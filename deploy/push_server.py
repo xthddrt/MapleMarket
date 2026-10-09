@@ -58,6 +58,7 @@ sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
     }}
     reverse_proxy 127.0.0.1:8765
 }}
+{www}
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable market
@@ -88,7 +89,9 @@ def main(argv):
         sec["server"] = f"https://{domain}"
         with open(SECRETS, "w") as f:
             json.dump(sec, f, indent=1)
-        script = SETUP.format(app=APP, data=DATA, token=sec["token"], password=sec["password"], host=domain)
+        # A bare domain (example.com) also answers on www.example.com, redirected to the bare name.
+        www = f"www.{domain} {{\n    redir https://{domain}{{uri}} permanent\n}}" if domain.count(".") == 1 else ""
+        script = SETUP.format(app=APP, data=DATA, token=sec["token"], password=sec["password"], host=domain, www=www)
         with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, newline="\n") as f:
             f.write(script)
         scp(args.host, f.name, "/tmp/market_setup.sh")
