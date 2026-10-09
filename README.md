@@ -1,0 +1,204 @@
+# Maple Market
+
+A screen-reading scraper for the Free Market of the owner's MapleStory server (the server allows it), and a
+website that publishes what's for sale and what sold: the most up-to-date price source for players, and data
+for the owner's own trading decisions.
+
+---
+
+## Claude: start here
+
+You were probably given only this repository's link. Do this, in order:
+
+1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
+   **website PC** (builds the website and the central server). Don't guess.
+2. Follow that section below step by step: [Scraping PC](#scraping-pc) or [Website PC](#website-pc).
+   Steps marked **Owner** need the owner (logins, copying secret files, admin rights); ask them and wait.
+3. Read [Working rules](#working-rules) before changing anything, and check [Status](#status-and-next-steps)
+   for what's being worked on.
+4. Before work: `git pull`. After a change: commit and push small changes often (two PCs share this repo).
+
+The repository is private: cloning needs the owner signed in to GitHub on that PC
+(`gh auth login --hostname github.com --git-protocol https --web`, then enter the code shown at
+https://github.com/login/device).
+
+---
+
+## The pieces
+
+```
+scraping PC:    game -> shop_reader / room_crawler / room_mover -> market.db (SQLite, on that PC)
+                sync_client.py, every 60 s while the scraper runs -> HTTPS uploads to the server
+central server: central_server.py -> central.db (SQLite) + images/<machine>/captures/... (kept 14 days)
+                works out sales as scans arrive; serves the review page (password-protected)
+website PC:     builds the website and the server code; deploys with deploy/push_server.py
+```
+
+| File | What it is |
+|---|---|
+| `shop_reader.py` | Reads a shop window: seller, title, items, prices, quantities, equipment stats (exact bitmap-font reading, OCR fallback flagged unverified) |
+| `room_crawler.py` | Finds and opens every shop in a Free Market room |
+| `room_mover.py`, `channel.py` | Walks between the Entrance and the 11 rooms; changes channel (only in the Entrance) and confirms it |
+| `task_runner.py` | Entry point of the scraper's scheduled task (runs as administrator); starts the uploads |
+| `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
+| `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers...); shared by scraper and server |
+| `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
+| `review_server.py`, `review/review.html` | The review page (internal checking tool: screenshots, verified flags) |
+| `central_server.py` | The server: review page + token-protected uploads (`/api/ingest`, `/api/files`, `/api/reference`, `/api/status`); standard library only |
+| `reverify.py`, `regress.py`, `tests/` | Re-checking stored readings against saved screenshots; regression checks |
+| `deploy/` | `provision_lightsail.py` (created the server), `push_server.py` (installs/updates the server) |
+
+---
+
+## Scraping PC
+
+The scraper reads the game's screen and drives its mouse and keyboard, so this PC is given over to the game
+while it runs. It pauses whenever another window is in front, and carries on 10 s after the last keyboard or
+mouse use.
+
+### 1. The game (**Owner**)
+- MapleStory installed and logged in on the **same character** as before: its key settings (M for the
+  minimap, Shift to jump, arrow keys, Esc menu > Change Channel) are saved with the character.
+- Game window **1366 x 768**, windowed, window title "MapleStory". Game windows (minimap etc.) where the game
+  puts them by default.
+
+### 2. Windows settings (**Owner**)
+- Settings > System > Power: screen and sleep **Never**; no lock screen or screensaver (a locked or switched
+  off screen reads as black). Stay logged in.
+
+### 3. Software
+```
+winget install --id Git.Git -e
+winget install --id Python.Python.3.12 -e
+winget install --id GitHub.cli -e
+gh auth login --hostname github.com --git-protocol https --web
+git clone https://github.com/xthddrt/MapleMarket.git maple-market
+cd maple-market
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+### 4. Data from the previous scraping PC (**Owner**: by USB stick, never through git or chat)
+Into the `maple-market` folder:
+- `market.db`: everything scraped so far, and the game's item data (`game_items`) the scraper checks names,
+  stats and upgrade slots against. **Required**: without it names can't be verified.
+- `config.local.json`: upload settings (`machine`, `server`, `token`; see `config.example.json`). Keep the
+  machine name `desk1` (it's the same scraper, moved). Then **delete config.local.json on the old PC**, so two
+  PCs never upload as the same machine.
+- `sync_state.db`, if it exists: what's already uploaded, so it isn't sent again.
+- Optional: `captures/` (screenshots: the evidence for re-checking readings; the last 14 days are uploaded) and
+  `ocr_cache.db` (speeds up regression checks).
+
+### 5. Register the scraper task (once; **Owner**, PowerShell as administrator)
+The game runs as administrator, so the scraper must too:
+```
+cd <path to maple-market>
+powershell -ExecutionPolicy Bypass -File setup_admin_task.ps1
+```
+
+### 6. Run
+Every channel, every room, pass after pass (a pass takes about 4 hours); uploads every minute:
+```
+Set-Content task_args.txt "--mover --channel 1-18 --repeat"
+schtasks /Run /TN MapleMarketCrawler
+```
+- Watch: `logs/crawler.log` (the scrape: "pass 1 done ... starting pass 2" between passes) and
+  `logs/sync.log` (uploads).
+- Stop after the current pass: create an empty file `stop_after_pass.txt` in the folder.
+- Stop now: `schtasks /End /TN MapleMarketCrawler`
+- Code updates: stop, `git pull`, start again.
+- One-off runs: `task_args.txt` with e.g. `--mover --channel 6 --rooms 9-11` (rooms route default:
+  `1,7-11,6-2`), or `--script tests/<name>.py` for a live test script.
+- Scraper fixes are made and tested on this PC (they need the game running). Check: `regress.py` (quick mode).
+
+---
+
+## Website PC
+
+Builds the public website and the central server code. It doesn't scrape (no `config.local.json` here).
+
+### 1. Software
+```
+winget install --id Git.Git -e
+winget install --id Python.Python.3.12 -e
+winget install --id GitHub.cli -e
+gh auth login --hostname github.com --git-protocol https --web
+git clone https://github.com/xthddrt/MapleMarket.git maple-market
+```
+The server code uses only Python's standard library, so no pip installs are needed for website work
+(`boto3` from requirements.txt only for Lightsail changes).
+
+### 2. Secret files (**Owner**: copy from the PC that set up the server, by USB stick or a password manager)
+- `~/.ssh/maple-lightsail.pem`: SSH key for the server (deploying, logs, copies of the data).
+- `~/.maple-market-secrets.json`: the upload token and the review page password.
+- Only if Lightsail itself needs changing (DNS records, the instance, snapshots): the `[maple]` section of
+  `~/.aws/credentials` (IAM user `maple-market-deploy`, Lightsail access only). The `[default]` profile there
+  belongs to another project (a Pokémon bot); never use it here.
+
+### 3. Work on the site with real data
+A consistent copy of the live database:
+```
+ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo sqlite3 /srv/market/data/central.db '.backup /tmp/central.db' && sudo chmod 644 /tmp/central.db"
+scp -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228:/tmp/central.db central/central.db
+```
+Run the site on it locally (PowerShell): `$env:MARKET_ROOT="central"; python central_server.py --port 8765`,
+then open http://localhost:8765 (no password set locally; screenshots don't show unless `images/` is copied
+too, not needed for most design work). The `central/` folder is for local copies only; keep it out of git.
+
+### 4. Deploy
+```
+python deploy/push_server.py --host 99.79.85.228
+```
+Copies `central_server.py`, `review_server.py`, `sales.py`, `schema.py`, `review/review.html` and restarts
+the service. A new file the server needs must be added to `FILES` in `deploy/push_server.py`.
+Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u market -n 50"`
+
+---
+
+## The central server
+
+- AWS Lightsail instance `maple-market`, Canada Central (ca-central-1), Ubuntu 24.04, $12/month plan,
+  static IP **99.79.85.228**, daily automatic snapshots (the backups).
+- Domain **maplestory-market.com** (registered through Lightsail, DNS zone in Lightsail: A records for the
+  bare domain and www point to the IP). Caddy serves HTTPS (Let's Encrypt, automatic) and proxies to the app on
+  127.0.0.1:8765; www redirects to the bare domain.
+- On the server: code `/srv/market/app`, data `/srv/market/data` (`central.db`, `images/`), settings
+  `/srv/market/env` (`MARKET_ROOT`, `INGEST_TOKEN`, `REVIEW_PASSWORD`), systemd service `market`, user `market`.
+- Switching the server's name: `python deploy/push_server.py --setup --host 99.79.85.228 --domain <name>`
+  (keeps the token and password).
+- Data: one SQLite database with the same tables as the scraper's, plus `origin` (each machine's row ids ->
+  central ids) and `uploads` (last upload per machine). New scans' sales are recorded as they arrive; when
+  uploaded rows change (corrections on the scraping PC), sales are rebuilt, at most every 10 minutes.
+
+---
+
+## Working rules
+
+- Ask, don't assume; simplest solution first; don't touch unrelated code; say so when unsure.
+- **Data accuracy matters most** (it's published and used for trading). Records carry `*_checked` /
+  `*_verified` flags: never show or store a reading as verified that wasn't.
+- Website: a public page for players is the goal; the review tool stays password-protected. What becomes
+  public (seller names, shop locations, screenshots, unverified records) is the owner's decision: ask.
+- Secrets (SSH key, token, password, AWS keys) never go in git or chat.
+- Scraping PC: **never move the character inside a Free Market room** (only clicks and reading from where it
+  arrives; jumping in place on arrival in rooms 7-11 is fine). `regress.py` runs in quick mode (max 5 minutes)
+  unless the owner asks for a full run. Channels are changed only in the Entrance.
+
+---
+
+## Status and next steps
+
+As of 2026-10-09:
+- **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). A full
+  18-channel pass takes about 4 hours. Repeat mode (`--repeat`) is new and not yet tested live: check the
+  first run's log for "pass 1 done".
+- **Server**: running. Waiting on DNS for the new domain to spread; then the server is switched to it
+  (`push_server.py --setup ... --domain maplestory-market.com`), the first upload from `desk1` (all data plus
+  ~18,600 screenshots) is checked against the scraping PC's database, and the review page is live (password).
+- **Website, next**:
+  1. Design the public page with the owner: item search, current offers cheapest first, recent sales and
+     price history, channel/room, data freshness, works on phones. The review tool stays as it is, behind
+     the password.
+  2. Server-side search and paging (the current API returns whole lists).
+  3. Monitoring: an alert when no uploads arrive for a while (scraper or game stopped).
+  4. Optional: SSH limited to the owner's IP (Lightsail firewall).

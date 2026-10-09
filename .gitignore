@@ -16,3 +16,6 @@ __pycache__/
 
 # Scraper control file
 stop_after_pass.txt
+
+# Local copies of the central data (website work)
+central/
