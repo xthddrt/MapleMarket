@@ -192,9 +192,11 @@ As of 2026-10-09:
 - **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). A full
   18-channel pass takes about 4 hours. Repeat mode (`--repeat`) is new and not yet tested live: check the
   first run's log for "pass 1 done".
-- **Server**: running. Waiting on DNS for the new domain to spread; then the server is switched to it
-  (`push_server.py --setup ... --domain maplestory-market.com`), the first upload from `desk1` (all data plus
-  ~18,600 screenshots) is checked against the scraping PC's database, and the review page is live (password).
+- **Server**: running at https://maplestory-market.com (HTTPS certificates issued; the review page asks for
+  the password). Next: the first upload from `desk1` (all data plus ~18,600 screenshots), checked against the
+  scraping PC's database (row counts, every listing field, the same sales and current offers). Note: the
+  owner's ISP (SaskTel) briefly cached "no such name" for the bare domain; www.maplestory-market.com worked
+  meanwhile.
 - **Website, next**:
   1. Design the public page with the owner: item search, current offers cheapest first, recent sales and
      price history, channel/room, data freshness, works on phones. The review tool stays as it is, behind
