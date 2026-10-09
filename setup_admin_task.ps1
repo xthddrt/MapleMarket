@@ -5,7 +5,7 @@
 # To remove it later:
 #     Unregister-ScheduledTask -TaskName MapleMarketCrawler -Confirm:$false
 
-$root = 'C:\Users\richa\maple-market'
+$root = $PSScriptRoot   # the folder this script is in (where the repository was cloned)
 $action = New-ScheduledTaskAction -Execute "$root\.venv\Scripts\pythonw.exe" `
     -Argument "`"$root\task_runner.py`"" -WorkingDirectory $root
 # Interactive: runs on your desktop so it can see and click the game. Highest: as administrator.

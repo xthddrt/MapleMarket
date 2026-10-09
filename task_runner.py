@@ -7,6 +7,7 @@ import ctypes
 import faulthandler
 import os
 import sys
+import time
 import traceback
 from datetime import datetime
 
@@ -68,7 +69,26 @@ try:
         threading.Thread(target=sync_client.run, daemon=True).start()
     if args[:1] == ["--mover"]:
         import room_mover
-        room_mover.main(args[1:])
+        # --repeat: pass after pass (the scraping PC's normal mode), until stop_after_pass.txt appears
+        # (removed when seen) or passes keep failing straight away.
+        stop_file = os.path.join(ROOT, "stop_after_pass.txt")
+        quick_failures, n = 0, 0
+        while True:
+            n += 1
+            started = time.time()
+            room_mover.main([a for a in args[1:] if a != "--repeat"])
+            if "--repeat" not in args:
+                break
+            if os.path.exists(stop_file):
+                os.remove(stop_file)
+                print(f"stop_after_pass.txt found: stopping after pass {n}")
+                break
+            quick_failures = quick_failures + 1 if time.time() - started < 120 else 0
+            if quick_failures >= 3:
+                print("three passes in a row ended within 2 minutes: something's wrong (see above); stopping")
+                break
+            print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)
+            time.sleep(30 if quick_failures else 5)
     elif args[:1] == ["--script"]:
         # A one-off script to run with the same rights (e.g. testing the room mover's controls).
         import runpy

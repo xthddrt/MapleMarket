@@ -4,10 +4,11 @@ A scraper for the Free Market of the owner's MapleStory server (the server allow
 publishes what's for sale and what sold, for players and for the owner's own trading decisions.
 
 ## Two computers, two jobs
-- **Scraping PC** (Richard's desktop, Windows): runs the game and the scraper, all 18 channels in a loop,
-  and uploads its data to the central server every minute. Scraper code changes are made there.
-- **Website PC** (this file's main reader): designs and builds the website. Website code changes are
-  made here. Don't change the scraper there (it needs the game running to test).
+- **Scraping PC** (a second Windows PC): runs the game and the scraper, all 18 channels in a loop
+  (`--mover --channel 1-18 --repeat`), and uploads its data to the central server every minute.
+  Setup: SCRAPER_SETUP.md. Scraper fixes are tested there (they need the game running).
+- **Website PC** (Richard's desktop, where this project started): builds the website and the central
+  server. It doesn't scrape any more (its config.local.json is removed once the scraping PC takes over).
 - Both push to the same GitHub repo (private: https://github.com/xthddrt/MapleMarket). `git pull` before
   starting work, commit and push small changes often, so the two don't collide.
 

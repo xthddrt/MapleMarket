@@ -13,3 +13,6 @@ config.local.json
 .venv/
 __pycache__/
 *.pyc
+
+# Scraper control file
+stop_after_pass.txt
