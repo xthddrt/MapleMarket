@@ -1,0 +1,214 @@
+"""Local review app: check scraped data by eye.
+
+  1. Rooms: each room's screenshot (latest sweep of a channel) with the shops the crawler found
+     circled; click to mark a shop it missed.
+  2. Shops: one shop at a time, its screenshots next to everything recorded from it.
+  3. Sales: every sale, sortable and filterable; click one to see the scans it came from.
+  4. Quotes: everything for sale now (the offers database), sortable and filterable (e.g. only each
+     item's cheapest offer); click one to see its shop's screenshots.
+
+Feedback is saved to review/feedback.json as you go.
+
+    python review_server.py [--channel 1] [--port 8765]     then open http://localhost:8765
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import sqlite3
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+CAPTURES = os.path.join(ROOT, "captures")
+DB_PATH = os.path.join(ROOT, "market.db")
+FEEDBACK = os.path.join(ROOT, "review", "feedback.json")
+PAGE = os.path.join(ROOT, "review", "review.html")
+
+
+def stamp(path):
+    """Time of day a capture was saved, from its file name (HHMMSS_...)."""
+    m = re.match(r"(\d{6})_", os.path.basename(path))
+    return m.group(1) if m else None
+
+
+def hhmmss(iso):
+    return datetime.fromisoformat(iso).strftime("%H%M%S")
+
+
+def rel(path):
+    return os.path.relpath(path, ROOT).replace("\\", "/") if path and os.path.exists(path) else None
+
+
+def room_image(crawl):
+    """The (marked) room screenshot a crawl saved just before it started visiting shops."""
+    if crawl is None:
+        return None
+    folder = os.path.join(CAPTURES, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}")
+    start = hhmmss(crawl["started_at"])
+    shots = sorted(p for p in glob.glob(os.path.join(folder, "*_room.png")) if stamp(p) and stamp(p) <= start)
+    return rel(shots[-1]) if shots else None
+
+
+def latest_crawls(db, channel):
+    """The latest crawl of each room on this channel, in the order they ran."""
+    return db.execute(
+        "SELECT * FROM crawls c WHERE channel = ? AND id = (SELECT MAX(id) FROM crawls c2 "
+        "WHERE c2.channel = c.channel AND c2.room = c.room) ORDER BY id", (channel,)).fetchall()
+
+
+def rooms(db, channel):
+    return [{"crawl_id": c["id"], "room": c["room"], "started_at": c["started_at"],
+             "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
+             "shops_failed": c["shops_failed"], "image": room_image(c)} for c in latest_crawls(db, channel)]
+
+
+def scan_detail(db, scan_id):
+    """Everything recorded from one scan, with the screenshots it came from."""
+    s = db.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
+    if s is None:
+        return None
+    listings = [dict(r) for r in db.execute(
+        "SELECT l.*, g.category, g.is_cash FROM listings l LEFT JOIN game_items g ON g.item_id = l.item_id "
+        "WHERE scan_id = ? ORDER BY position", (scan_id,))]
+    for it in listings:
+        it["stats"] = json.loads(it["stats"]) if it["stats"] else None
+    sales = [dict(r) for r in db.execute(
+        "SELECT kind, item_name, quantity, quantity_assumed, unit_price, bundle_size, mesos, name_verified, "
+        "price_verified, sold_after, seen_at FROM sales WHERE scan_id = ? ORDER BY id", (scan_id,))]
+    offers = [dict(r) for r in db.execute(
+        "SELECT slot, item_name, quantity, bundle_size, price, price_each, last_checked FROM current_offers "
+        "WHERE seller = ? COLLATE NOCASE ORDER BY slot", (s["seller"],))]
+    # Tooltips hovered during this scan: saved in the room's tooltips folder between its start and end.
+    folder = os.path.join(os.path.dirname(s["image_path"] or ""), "tooltips")
+    start, end = hhmmss(s["started_at"]) if s["started_at"] else "000000", hhmmss(s["scanned_at"])
+    tooltips = [rel(p) for p in sorted(glob.glob(os.path.join(folder, "*.png"))) if start <= (stamp(p) or "") <= end]
+    crawl = db.execute("SELECT * FROM crawls WHERE id = ?", (s["crawl_id"],)).fetchone() if s["crawl_id"] else None
+    return {"scan_id": s["id"], "seller": s["seller"], "seller_checked": s["seller_checked"],
+            "shop_title": s["shop_title"], "title_checked": s["title_checked"], "room": s["room"],
+            "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
+            "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
+            "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
+            "room_image": room_image(crawl), "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
+            "listings": listings, "sales": sales, "offers": offers}
+
+
+def safe(v):
+    """How capture file names spell a seller or item (shop_reader.capture_path)."""
+    return re.sub(r"[^\w-]+", "_", str(v)).strip("_")[:60].lower()
+
+
+def item_tooltips(channel, room, seller, item):
+    """Every tooltip ever saved for this seller's item in this room (any day): an unchanged listing re-uses
+    its stats without hovering again, so its tooltip can be from an earlier visit. Matched on the file
+    name, which has the name as read then (possibly cut short), so a prefix either way counts."""
+    head, want, found = safe(seller) + "_", safe(item), []
+    for path in glob.glob(os.path.join(CAPTURES, "*", f"ch{channel}-fm{room}", "tooltips", "*.png")):
+        name = os.path.basename(path)[7:-4].lower()          # drop "HHMMSS_" and ".png"
+        tag = name[len(head):] if name.startswith(head) else None
+        if tag and (want.startswith(tag) or tag.startswith(want)):
+            found.append(path)
+    return [rel(p) for p in sorted(found, key=lambda p: (p.split(os.sep)[-4], os.path.basename(p)))]
+
+
+def shops(db, channel):
+    crawl_ids = [c["id"] for c in latest_crawls(db, channel)]
+    if not crawl_ids:
+        return []
+    q = ",".join("?" * len(crawl_ids))
+    return [scan_detail(db, sid) for (sid,) in db.execute(
+        f"SELECT id FROM scans WHERE crawl_id IN ({q}) ORDER BY id", crawl_ids).fetchall()]
+
+
+def sales_list(db):
+    rows = db.execute(
+        "SELECT s.id, s.kind, s.item_name, s.quantity, s.quantity_assumed, s.unit_price, s.bundle_size, s.mesos, "
+        "1.0 * s.unit_price / s.bundle_size AS price_each, s.seller, s.shop_title, s.channel, s.room, "
+        "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
+        "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos "
+        "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
+        "ORDER BY s.seen_at DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def quotes_list(db):
+    rows = db.execute(
+        "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
+        "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked "
+        "FROM current_offers").fetchall()
+    return [dict(r) for r in rows]
+
+
+class Handler(BaseHTTPRequestHandler):
+    channel = 1
+
+    def send(self, body, ctype="application/json", code=200):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        query = parse_qs(url.query)
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        db.row_factory = sqlite3.Row
+        if url.path == "/":
+            self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
+        elif url.path == "/api/data":
+            ch = int(query.get("channel", [self.channel])[0])
+            channels = [c for (c,) in db.execute("SELECT DISTINCT channel FROM crawls WHERE channel IS NOT NULL ORDER BY channel")]
+            self.send({"channel": ch, "channels": channels, "rooms": rooms(db, ch), "shops": shops(db, ch)})
+        elif url.path == "/api/sales":
+            self.send(sales_list(db))
+        elif url.path == "/api/quotes":
+            self.send(quotes_list(db))
+        elif url.path == "/api/scan":
+            d = scan_detail(db, int(query.get("id", ["0"])[0]))
+            if d and "item" in query:
+                d["item_tooltips"] = item_tooltips(d["channel"], d["room"], d["seller"], query["item"][0])
+            self.send(d)
+        elif url.path == "/api/feedback":
+            self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
+        elif url.path == "/img":
+            path = os.path.abspath(os.path.join(ROOT, query.get("p", [""])[0]))
+            if not path.startswith(CAPTURES + os.sep) or not os.path.isfile(path):   # only screenshots
+                self.send({"error": "not found"}, code=404)
+            else:
+                self.send(open(path, "rb").read(), "image/png")
+        else:
+            self.send({"error": "not found"}, code=404)
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/feedback":
+            return self.send({"error": "not found"}, code=404)
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        body["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        os.makedirs(os.path.dirname(FEEDBACK), exist_ok=True)
+        tmp = FEEDBACK + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(body, f, indent=1, ensure_ascii=False)
+        os.replace(tmp, FEEDBACK)
+        self.send({"ok": True})
+
+    def log_message(self, *args):
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--channel", type=int, default=1)
+    ap.add_argument("--port", type=int, default=8765)
+    args = ap.parse_args()
+    Handler.channel = args.channel
+    print(f"Review app for channel {args.channel}: http://localhost:{args.port}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

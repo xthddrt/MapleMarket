@@ -1,0 +1,69 @@
+{
+ "rooms": {
+  "crawl15": {
+   "room": 1,
+   "status": null,
+   "marks": [],
+   "note": ""
+  },
+  "crawl16": {
+   "room": 7,
+   "status": "missed",
+   "marks": [
+    {
+     "x": 603,
+     "y": 526
+    }
+   ],
+   "note": "missed this one"
+  },
+  "crawl17": {
+   "room": 8,
+   "status": null,
+   "marks": [],
+   "note": ""
+  },
+  "crawl18": {
+   "room": 9,
+   "status": null,
+   "marks": [],
+   "note": ""
+  },
+  "crawl19": {
+   "room": 10,
+   "status": null,
+   "marks": [],
+   "note": ""
+  },
+  "crawl20": {
+   "room": 11,
+   "status": "missed",
+   "marks": [
+    {
+     "x": 422,
+     "y": 6
+    }
+   ],
+   "note": ""
+  }
+ },
+ "shops": {},
+ "channel": 1,
+ "saved_at": "2026-10-08T23:02:14-06:00",
+ "sales": {
+  "1222": {
+   "status": null,
+   "note": "",
+   "item": "White Label Ring",
+   "seller": "Polair"
+  }
+ },
+ "quotes": {
+  "6444": {
+   "status": null,
+   "note": "",
+   "item": "Adamantium Ingot",
+   "seller": "Diarkis"
+  }
+ }
+}

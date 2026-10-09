@@ -1,0 +1,379 @@
+"""Sales history.
+
+A shop "session" is one listing of a shop: to change anything (add, remove, reorder, reprice) the
+seller has to close the shop and list it again. A scan continues the seller's previous session
+only if the shop title, room, channel, the order of the items, their names, prices and bundle
+sizes are all unchanged, no quantity went up and no sold row came back. Otherwise it starts a new
+session. (The sign's position on screen is recorded but not compared: it moves with the camera.)
+
+Sales recorded:
+    same session: unsold -> sold (greyed)       "sold"                 the whole quantity it had
+    same session: quantity went down            "partial"              the difference
+    new session or first visit: a sold row      "sold_on_first_sight"  1 for equipment and pets
+                                                                       (they don't stack: exact),
+                                                                       else 1 bundle (assumed)
+A sold row is counted once per session.
+
+Guarding against misreads (a misread would look like a relisted shop, and count its sold rows again):
+- Scans not read to the end of the list (scans.complete = 0) or known to be misread
+  (scans.excluded) are left out; the next good scan is compared with the last good one.
+- A scan that differs from the scans before and after it, while those two match each other, was
+  misread: it's excluded automatically ("auto: ...") and its sales are taken back.
+- A seller name read slightly differently, in the same room with the same listing, is the same shop.
+- A sold row is never counted twice: relisting clears sold rows, so a sold row the seller's
+  previous scan already showed sold (same item, price and bundle) is the same sale, even when
+  something else makes the shop look relisted. Matched one for one: 2 sold before, 3 now = 1 new.
+
+Each sale row is complete on its own: shop (seller, title, room, channel, sign position, crawl),
+item (name, game id, category, type, NX or not, required level, Cash Shop NX price), quantity,
+bundle size, unit price, total mesos, the price text as shown, equipment stats, the time window it
+sold in (sold_after = start of the scan before, seen_at = the scan that saw it), its session, and
+whether the name, price, game id and stats were verified.
+mesos = quantity / bundle_size * unit_price (quantity = the number on the item's icon, which counts
+items: e.g. "1,000 for 850" arrows show 1000).
+
+    python sales.py             # summary
+    python sales.py --rebuild   # recompute sessions and sales from every saved scan
+"""
+import collections
+import difflib
+import json
+import os
+import re
+import sqlite3
+import sys
+
+SIMILAR = 0.85          # an unverified title or name this close to the previous one counts as the same
+SIMILAR_SELLER = 0.8    # a seller name this close, in the same room with the same listing, is the same seller
+USABLE = "excluded IS NULL AND complete IS NOT 0"
+SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_size", "mesos", "raw_price",
+                "seller", "shop_title", "channel", "room", "sign_x", "sign_y",
+                "item_name", "item_id", "category", "item_type", "is_cash", "req_level",
+                "nx_price", "nx_period_days", "stats", "stats_checked",
+                "name_verified", "price_verified", "item_id_verified",
+                "sold_after", "seen_at", "session_id", "session_first_seen",
+                "scan_id", "prev_scan_id", "listing_id", "prev_listing_id", "crawl_id")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "market.db")
+
+
+def ensure_table(db):
+    """Create the sales table (rebuilt from the scans if its columns changed), and add the scans
+    and listings columns this module reads."""
+    columns = {r[1] for r in db.execute("PRAGMA table_info(sales)")}
+    if columns and columns != set(SALE_COLUMNS) | {"id"}:
+        db.execute("DROP TABLE sales")   # an older layout; `python sales.py --rebuild` refills it
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS sales (
+            id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL,          -- sold, partial, sold_on_first_sight
+            quantity INTEGER,            -- items sold
+            quantity_assumed INTEGER,    -- 1: not seen, assumed (one bundle sold on first sight)
+            unit_price INTEGER,          -- mesos per bundle
+            bundle_size INTEGER,         -- items per bundle ("N for X mesos")
+            mesos INTEGER,               -- quantity / bundle_size * unit_price
+            raw_price TEXT,              -- the price line as read
+            seller TEXT,
+            shop_title TEXT,
+            channel INTEGER,
+            room INTEGER,
+            sign_x INTEGER,              -- where the shop's sign was on screen (NULL for old scans)
+            sign_y INTEGER,
+            item_name TEXT,
+            item_id INTEGER,             -- game_items.item_id
+            category TEXT,
+            item_type TEXT,
+            is_cash INTEGER,             -- 1: NX (Cash Shop) item
+            req_level INTEGER,
+            nx_price INTEGER,            -- Cash Shop price in NX, when the game data has one
+            nx_period_days INTEGER,      -- how long that NX purchase lasts (0 = permanent)
+            stats TEXT,                  -- equipment stats JSON from the tooltip
+            stats_checked INTEGER,
+            name_verified INTEGER,       -- 1: exactly a game item name in every scan used
+            price_verified INTEGER,      -- 1: price line read exactly in every scan used (NULL: not known)
+            item_id_verified INTEGER,    -- 0: several game items share this name; item_id is the likeliest
+            sold_after TEXT,             -- start of the scan before (it sold after this; NULL = unknown)
+            seen_at TEXT,                -- the scan that saw it sold (it sold before this)
+            session_id INTEGER,          -- scans.id of the first scan of this shop listing
+            session_first_seen TEXT,
+            scan_id INTEGER REFERENCES scans(id),
+            prev_scan_id INTEGER REFERENCES scans(id),
+            listing_id INTEGER REFERENCES listings(id),
+            prev_listing_id INTEGER REFERENCES listings(id),
+            crawl_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_sales_item ON sales(item_name, seen_at);
+        CREATE INDEX IF NOT EXISTS idx_sales_scan ON sales(scan_id);
+    """)
+    for table, cols in (("scans", (("sign_x", "INTEGER"), ("sign_y", "INTEGER"), ("session_id", "INTEGER"),
+                                   ("session_note", "TEXT"),
+                                   ("excluded", "TEXT"),      # why a scan is known to be misread
+                                   ("complete", "INTEGER"),   # 0: the list wasn't read to the end
+                                   ("started_at", "TEXT"), ("crawl_id", "INTEGER"))),
+                        ("listings", (("price_checked", "INTEGER"), ("item_id_checked", "INTEGER")))):
+        have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+        for col, kind in cols:
+            if col not in have:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    db.commit()
+
+
+def _scan(db, where, args):
+    db.row_factory = sqlite3.Row
+    try:
+        return db.execute("SELECT * FROM scans WHERE " + where, args).fetchone()
+    finally:
+        db.row_factory = None
+
+
+def _rows(db, scan_id):
+    db.row_factory = sqlite3.Row
+    try:
+        return db.execute("SELECT * FROM listings WHERE scan_id = ? ORDER BY position", (scan_id,)).fetchall()
+    finally:
+        db.row_factory = None
+
+
+def _norm(text):
+    return re.sub(r"\s+", "", (text or "").lower())
+
+
+def _same_text(a, b, both_checked):
+    """Equal, or when either reading is unverified, nearly equal (one misread letter). A name the
+    list cut off ("Claw Attack Scroll: Interm...") matches the full name it's the start of."""
+    if _norm(a) == _norm(b):
+        return True
+    for cut, full in ((a, b), (b, a)):
+        m = re.match(r"^(.*?)(\.\.+|…)$", cut or "")
+        if m and _norm(full).startswith(_norm(m.group(1))) and not re.search(r"(\.\.+|…)$", full or ""):
+            return True
+    return not both_checked and difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio() >= SIMILAR
+
+
+def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
+    """(True, "") if cur_scan is the same shop listing as prev_scan, else (False, why not)."""
+    if not _same_text(prev_scan["shop_title"], cur_scan["shop_title"],
+                      bool(prev_scan["title_checked"]) and bool(cur_scan["title_checked"])):
+        return False, f"title changed ({prev_scan['shop_title']!r} -> {cur_scan['shop_title']!r})"
+    if (prev_scan["room"], prev_scan["channel"]) != (cur_scan["room"], cur_scan["channel"]):
+        return False, (f"moved (ch{prev_scan['channel']} fm{prev_scan['room']} -> "
+                       f"ch{cur_scan['channel']} fm{cur_scan['room']})")
+    if len(prev_rows) != len(cur_rows):
+        return False, f"item count changed ({len(prev_rows)} -> {len(cur_rows)})"
+    for p, c in zip(prev_rows, cur_rows):
+        slot = f"slot {c['position'] + 1}"
+        if not _same_text(p["item_name"], c["item_name"], bool(p["name_checked"]) and bool(c["name_checked"])):
+            return False, f"{slot} item changed ({p['item_name']!r} -> {c['item_name']!r})"
+        if (p["price"], p["bundle_size"]) != (c["price"], c["bundle_size"]):
+            return False, (f"{slot} price changed ({p['bundle_size']} for {p['price']} -> "
+                           f"{c['bundle_size']} for {c['price']})")
+        if p["sold"] and not c["sold"]:
+            return False, f"{slot} sold item is back"
+        if (not c["sold"] and p["quantity"] is not None and c["quantity"] is not None
+                and c["quantity"] > p["quantity"]):
+            return False, f"{slot} quantity went up ({p['quantity']} -> {c['quantity']})"
+        if p["stats_checked"] and c["stats_checked"] and p["stats"] and c["stats"]:
+            # Compare the stats both readings have: one cut short (missing its last lines) is still
+            # the same copy; a different copy differs in a stat both show.
+            ps, cs = json.loads(p["stats"]), json.loads(c["stats"])
+            if any(ps[k] != cs[k] for k in ps.keys() & cs.keys() if k != "_unread"):
+                return False, f"{slot} equipment stats changed (a different copy of the item)"
+    return True, ""
+
+
+def previous_scan(db, scan):
+    """(the seller's last usable scan before this one, note). If the seller has none, a shop in
+    the same room and channel with a nearly identical seller name and the same listing counts:
+    the name was misread in one of the two scans."""
+    prev = _scan(db, f"seller = ? COLLATE NOCASE AND id < ? AND {USABLE} ORDER BY id DESC LIMIT 1", (scan["seller"], scan["id"]))
+    if prev is not None:
+        return prev, ""
+    db.row_factory = sqlite3.Row
+    try:
+        others = db.execute(f"SELECT * FROM scans WHERE id IN (SELECT MAX(id) FROM scans WHERE id < ? AND {USABLE} "
+                            "AND room IS ? AND channel IS ? AND seller != ? COLLATE NOCASE GROUP BY seller COLLATE NOCASE)",
+                            (scan["id"], scan["room"], scan["channel"], scan["seller"])).fetchall()
+    finally:
+        db.row_factory = None
+    cur_rows = _rows(db, scan["id"])
+    for other in sorted(others, key=lambda o: -o["id"]):
+        if (difflib.SequenceMatcher(None, other["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
+                and same_session(other, _rows(db, other["id"]), scan, cur_rows)[0]):
+            return other, f"seller read as {scan['seller']!r}, same shop as {other['seller']!r}"
+    return None, ""
+
+
+def _game_info(db, item_id):
+    row = None
+    if item_id is not None:
+        row = db.execute("SELECT category, item_type, is_cash, req_level, nx_price, nx_period_days "
+                         "FROM game_items WHERE item_id = ?", (item_id,)).fetchone()
+    return dict(zip(("category", "item_type", "is_cash", "req_level", "nx_price", "nx_period_days"),
+                    row or (None,) * 6))
+
+
+def _flag(*values):
+    """1 if all are true, 0 if any is false, None if any is unknown (NULL: older scans)."""
+    if any(v is not None and not v for v in values):
+        return 0
+    return None if any(v is None for v in values) else 1
+
+
+def _event(db, kind, qty, assumed, cur_scan, cur, prev_scan, prev, session_id, session_first_seen):
+    # The item: from the row as it was before it sold when that reading was verified (a greyed row
+    # is fainter), else from this scan.
+    item = prev if prev is not None and prev["name_checked"] else cur
+    stats_row = next((r for r in (cur, prev) if r is not None and r["stats"] and r["stats_checked"]),
+                     next((r for r in (cur, prev) if r is not None and r["stats"]), None))
+    bundle, price = cur["bundle_size"], cur["price"]
+    ev = {
+        "kind": kind, "quantity": qty, "quantity_assumed": int(assumed),
+        "unit_price": price, "bundle_size": bundle,
+        "mesos": None if price is None or not bundle else qty * price // bundle,
+        "raw_price": cur["raw_price"],
+        "seller": cur_scan["seller"], "shop_title": cur_scan["shop_title"],
+        "channel": cur_scan["channel"], "room": cur_scan["room"],
+        "sign_x": cur_scan["sign_x"], "sign_y": cur_scan["sign_y"],
+        "item_name": item["item_name"], "item_id": item["item_id"],
+        "stats": stats_row["stats"] if stats_row is not None else None,
+        "stats_checked": stats_row["stats_checked"] if stats_row is not None else None,
+        "name_verified": int(bool(cur["name_checked"]) and (prev is None or bool(prev["name_checked"]))),
+        "price_verified": _flag(cur["price_checked"], *([prev["price_checked"]] if prev is not None else [])),
+        "item_id_verified": item["item_id_checked"],
+        "sold_after": (prev_scan["started_at"] or prev_scan["scanned_at"]) if prev_scan is not None else None,
+        "seen_at": cur_scan["scanned_at"],
+        "session_id": session_id, "session_first_seen": session_first_seen,
+        "scan_id": cur_scan["id"], "prev_scan_id": prev_scan["id"] if prev_scan is not None else None,
+        "listing_id": cur["id"], "prev_listing_id": prev["id"] if prev is not None else None,
+        "crawl_id": cur_scan["crawl_id"],
+    }
+    ev.update(_game_info(db, ev["item_id"]))
+    return ev
+
+
+def _first_sight_quantity(db, row):
+    """(quantity, assumed) for a row already sold when its listing was first seen."""
+    category = _game_info(db, row["item_id"])["category"]
+    if category in ("Equip", "Pet") and row["item_id_checked"] != 0:
+        return 1, False   # these never stack: a listing holds exactly one
+    return (row["bundle_size"] or 1), True   # at least one bundle sold
+
+
+def record_for_scan(db, scan_id):
+    """Work out this scan's session and record its sales (in the caller's transaction: commit
+    after). Returns the sales as dicts."""
+    db.execute("DELETE FROM sales WHERE scan_id = ?", (scan_id,))
+    cur_scan = _scan(db, "id = ?", (scan_id,))
+    if cur_scan["excluded"] or cur_scan["complete"] == 0:
+        why = cur_scan["excluded"] or "the list wasn't read to the end"
+        db.execute("UPDATE scans SET session_id = NULL, session_note = ? WHERE id = ?", ("left out: " + why, scan_id))
+        return []
+    cur_rows = _rows(db, scan_id)
+    prev_scan, seller_note = previous_scan(db, cur_scan)
+    if prev_scan is None:
+        same, note = False, "first visit"
+    else:
+        same, note = same_session(prev_scan, _rows(db, prev_scan["id"]), cur_scan, cur_rows)
+        prev_note = prev_scan["session_note"] or ""
+        if not same and prev_note.startswith("new session") and not prev_note.endswith("first visit"):
+            # The previous scan broke from the one before it. If this scan matches that earlier
+            # one, the previous scan was the odd one out: misread, not a relisted shop.
+            before, _ = previous_scan(db, prev_scan)
+            if before is not None and same_session(before, _rows(db, before["id"]), cur_scan, cur_rows)[0]:
+                db.execute("UPDATE scans SET excluded = ?, session_id = NULL, session_note = ? WHERE id = ?",
+                           ("auto: differs from the scans before and after it (" + prev_note[len("new session: "):] + ")",
+                            "left out: misread", prev_scan["id"]))
+                db.execute("DELETE FROM sales WHERE scan_id = ?", (prev_scan["id"],))
+                prev_scan, same = before, True
+
+    events = []
+    if same:
+        session_id = prev_scan["session_id"] or prev_scan["id"]
+        first = _scan(db, "id = ?", (session_id,))
+        session_first_seen = first["scanned_at"] if first is not None else prev_scan["scanned_at"]
+        for p, c in zip(_rows(db, prev_scan["id"]), cur_rows):
+            if c["sold"] and not p["sold"]:
+                qty, assumed = (p["quantity"], False) if p["quantity"] else (1, True)
+                events.append(_event(db, "sold", qty, assumed, cur_scan, c, prev_scan, p,
+                                     session_id, session_first_seen))
+            elif (not c["sold"] and p["quantity"] is not None and c["quantity"] is not None
+                  and c["quantity"] < p["quantity"]):
+                events.append(_event(db, "partial", p["quantity"] - c["quantity"], False, cur_scan, c,
+                                     prev_scan, p, session_id, session_first_seen))
+    else:
+        # A new listing: anything already greyed out sold since it was listed (after the seller's
+        # previous scan, if any). How many isn't shown. A sold row the previous scan already showed
+        # sold was counted then (relisting clears sold rows), so it's skipped, one for one.
+        session_id, session_first_seen = scan_id, cur_scan["scanned_at"]
+        sold_before = collections.Counter()
+        if prev_scan is not None:
+            sold_before.update((r["item_name"], r["price"], r["bundle_size"]) for r in _rows(db, prev_scan["id"]) if r["sold"])
+        for c in cur_rows:
+            if c["sold"]:
+                key = (c["item_name"], c["price"], c["bundle_size"])
+                if sold_before[key]:
+                    sold_before[key] -= 1
+                    continue
+                qty, assumed = _first_sight_quantity(db, c)
+                events.append(_event(db, "sold_on_first_sight", qty, assumed, cur_scan, c, prev_scan, None,
+                                     session_id, session_first_seen))
+    note = "continues" if same else "new session: " + note
+    db.execute("UPDATE scans SET session_id = ?, session_note = ? WHERE id = ?",
+               (session_id, note + (f"; {seller_note}" if seller_note else ""), scan_id))
+    db.executemany(f"INSERT INTO sales ({', '.join(SALE_COLUMNS)}) VALUES ({', '.join('?' * len(SALE_COLUMNS))})",
+                   [tuple(ev[c] for c in SALE_COLUMNS) for ev in events])
+    return events
+
+
+def describe(ev):
+    qty = f"{ev['quantity']}{' (assumed)' if ev['quantity_assumed'] else ''}"
+    price = "?" if ev["unit_price"] is None else f"{ev['unit_price']:,}"
+    mesos = "?" if ev["mesos"] is None else f"{ev['mesos']:,}"
+    nx = ""
+    if ev.get("is_cash"):
+        nx = " [NX" + (f", {ev['nx_price']:,} NX in Cash Shop" if ev.get("nx_price") else "") + "]"
+    flags = [f for f, bad in (("name unverified", not ev["name_verified"]),
+                              ("price unverified", ev["price_verified"] == 0)) if bad]
+    return (f"SALE {ev['kind']}: {qty} x {ev['item_name']}{nx} at {ev['bundle_size']} for {price} "
+            f"= {mesos} mesos" + (f" ({', '.join(flags)})" if flags else ""))
+
+
+def rebuild(db):
+    """Recompute every scan's session and every sale, oldest scan first."""
+    ensure_table(db)
+    db.execute("DELETE FROM sales")
+    db.execute("UPDATE scans SET excluded = NULL WHERE excluded LIKE 'auto:%'")   # worked out again below
+    db.execute("UPDATE scans SET session_id = NULL, session_note = NULL")
+    for (scan_id,) in db.execute("SELECT id FROM scans ORDER BY id").fetchall():
+        record_for_scan(db, scan_id)
+    db.commit()
+
+
+def summary(db):
+    ensure_table(db)
+    print("Scans:", db.execute("SELECT COUNT(*) FROM scans").fetchone()[0],
+          " left out:", db.execute(f"SELECT COUNT(*) FROM scans WHERE NOT ({USABLE})").fetchone()[0],
+          " shop sessions:", db.execute("SELECT COUNT(DISTINCT session_id) FROM scans").fetchone()[0])
+    print("Sessions:")
+    for note, n in db.execute("SELECT CASE WHEN session_note LIKE 'new session: %' "
+                              "THEN substr(session_note, 14, instr(substr(session_note, 14) || ' (', ' (') - 1) "
+                              "ELSE session_note END AS why, COUNT(*) FROM scans GROUP BY why ORDER BY 2 DESC"):
+        print(f"  {n:>4}  {note}")
+    print("Sales:")
+    for kind, n, qty, mesos in db.execute("SELECT kind, COUNT(*), SUM(quantity), SUM(mesos) FROM sales GROUP BY kind"):
+        print(f"  {kind:<20} {n:>4} sales, {qty or 0:>5} items, {mesos or 0:>15,} mesos")
+    for label, where in (("quantity assumed", "quantity_assumed = 1"), ("name unverified", "name_verified = 0"),
+                         ("price unverified", "price_verified = 0"), ("game id ambiguous", "item_id_verified = 0"),
+                         ("equipment without stats",
+                          "category = 'Equip' AND is_cash = 0 AND stats IS NULL")):
+        print(f"  {label + ':':<26} {db.execute('SELECT COUNT(*) FROM sales WHERE ' + where).fetchone()[0]}")
+
+
+def main(argv):
+    db = sqlite3.connect(DB_PATH)
+    if "--rebuild" in argv:
+        rebuild(db)
+    summary(db)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

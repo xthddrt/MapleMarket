@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sweep Review</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
+    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  #chanSel { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.ok { border-color: var(--ok); color: var(--ok); }
+  .btn.bad { border-color: var(--bad); color: var(--bad); }
+  .btn.ok.on { background: var(--ok); color: #fff; } .btn.bad.on { background: var(--bad); color: #fff; }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .saved { font-size: 12px; color: var(--muted); }
+  main { padding: 14px 16px 120px; max-width: 1500px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .strip { display: flex; gap: 4px; flex-wrap: wrap; }
+  .strip span { min-width: 28px; text-align: center; padding: 3px 6px; border-radius: 4px; background: var(--chip);
+                cursor: pointer; font-size: 12px; }
+  .strip span.cur { outline: 2px solid var(--ink); }
+  .strip span.ok { background: #d7ecdc; } .strip span.bad { background: #f6d6d3; }
+  .roomwrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; }
+  .roomwrap img { display: block; max-width: 100%; height: auto; }
+  .roomwrap svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .grid { display: grid; grid-template-columns: minmax(300px, 520px) 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .px { image-rendering: pixelated; display: block; max-width: 100%; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .thumbs img { height: 120px; image-rendering: pixelated; border: 1px solid var(--line); cursor: zoom-in; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .flag { color: var(--bad); font-weight: 600; }
+  .sold td { color: var(--muted); text-decoration: line-through; }
+  .stats { font-size: 12px; color: #34495e; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
+           padding: 10px 16px; display: flex; gap: 10px; align-items: center; z-index: 5; }
+  footer textarea { flex: 1; min-height: 44px; max-height: 120px; resize: vertical; font: inherit; padding: 6px 8px;
+                    border: 1px solid var(--line); border-radius: 6px; }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; z-index: 20; }
+  #zoom img { max-width: 92vw; max-height: 92vh; image-rendering: pixelated; background: #fff; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(380px, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }
+  .filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .filters input[type=search] { width: 260px; max-width: 100%; }
+  .filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .tbl { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: calc(100vh - 230px); overflow: auto; }
+  .tbl th { position: sticky; top: 0; background: var(--panel); cursor: pointer; white-space: nowrap; user-select: none; z-index: 1; }
+  .tbl th.num { text-align: right; }
+  .tbl td { white-space: nowrap; }
+  .tbl td.wrap { white-space: normal; min-width: 160px; }
+  .tbl tbody tr { cursor: pointer; }
+  .tbl tbody tr:hover td { background: #f3f1ec; }
+  .tbl tbody tr.sel td { background: #e2eafb; }
+  .tbl td.st { width: 18px; font-weight: 700; }
+  .tbl td.st.ok { color: var(--ok); } .tbl td.st.issue { color: var(--bad); }
+  .detail { position: sticky; top: 64px; max-height: calc(100vh - 150px); overflow: auto; }
+  .crop { overflow: hidden; border: 1px solid var(--line); background: #fff; }
+  .crop img { display: block; image-rendering: pixelated; max-width: none; }
+  .rowswrap { position: relative; display: inline-block; }
+  .rowswrap svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  #zoomRoom { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: none; align-items: center; justify-content: center; z-index: 20; }
+  #zoomRoom .roomwrap { width: 96vw; max-width: 1366px; cursor: zoom-out; }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sweep review</h1>
+  <select id="chanSel" title="Channel shown in tabs 1 and 2 (its latest crawl of each room)"></select>
+  <span class="muted" id="chan"></span>
+  <div class="tabs"><button id="tabRooms" class="on">1. Rooms: missed shops</button><button id="tabShops">2. Shops: data check</button><button id="tabSales">3. Sales</button><button id="tabQuotes">4. Quotes</button></div>
+  <div class="spacer"></div>
+  <span class="saved" id="saved"></span>
+</header>
+<main id="main"></main>
+<footer id="foot"></footer>
+<div id="zoom"><img alt=""></div>
+<div id="zoomRoom"></div>
+<script>
+const $ = s => document.querySelector(s);
+const img = p => p ? `/img?p=${encodeURIComponent(p)}` : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = n => n == null ? "?" : Number(n).toLocaleString();
+let D, FB = {rooms: {}, shops: {}}, view = "rooms", ri = 0, si = 0, saveTimer;
+
+function save() {
+  $("#saved").textContent = "saving…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    FB.channel = D.channel;
+    const r = await fetch("/api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(FB)});
+    $("#saved").textContent = r.ok ? "saved " + new Date().toLocaleTimeString() : "NOT saved";
+  }, 400);
+}
+
+// ---------- 1. rooms ----------
+// keyed by crawl: a new sweep's screenshots start with no marks
+function roomFB(r) { return FB.rooms["crawl" + r.crawl_id] ||= {room: r.room, status: null, marks: [], note: ""}; }
+function renderRooms() {
+  const r = D.rooms[ri], f = roomFB(r);
+  const strip = D.rooms.map((x, i) => {
+    const s = (FB.rooms["crawl" + x.crawl_id] || {}).status;
+    return `<span class="${i === ri ? "cur" : ""} ${s === "ok" ? "ok" : s === "missed" ? "bad" : ""}" data-i="${i}">${x.room}</span>`;
+  }).join("");
+  $("#main").innerHTML = `
+    <div class="bar"><b>Room ${r.room}</b><span class="muted">${r.shops_found} shops found (red circles), ${r.shops_logged} logged,
+      ${r.shops_failed} didn't open · ${r.started_at.slice(11, 19)}</span><div class="spacer"></div><div class="strip">${strip}</div></div>
+    <p class="muted">Click on any shop the crawler <b>missed</b> to drop a blue circle (click a blue circle to remove it).
+      <kbd>←</kbd> <kbd>→</kbd> rooms, <kbd>N</kbd> no misses.</p>
+    ${r.image ? `<div class="roomwrap" id="rw"><img id="rimg" src="${img(r.image)}" alt="Room ${r.room}"><svg id="marks"></svg></div>`
+              : `<p class="flag">No room screenshot found for this crawl.</p>`}`;
+  document.querySelectorAll(".strip span").forEach(s => s.onclick = () => { ri = +s.dataset.i; renderRooms(); });
+  const rimg = $("#rimg");
+  if (rimg) {
+    const draw = () => {
+      const W = rimg.naturalWidth || 1366, H = rimg.naturalHeight || 768;
+      $("#marks").setAttribute("viewBox", `0 0 ${W} ${H}`);
+      $("#marks").innerHTML = f.marks.map((m, k) => `<circle cx="${m.x}" cy="${m.y}" r="16" fill="none" stroke="#1e64ff" stroke-width="3"/>
+        <text x="${m.x + 14}" y="${m.y - 14}" fill="#1e64ff" font-size="16" font-weight="700">M${k + 1}</text>`).join("");
+    };
+    rimg.onload = draw; draw();
+    $("#rw").onclick = e => {
+      const b = rimg.getBoundingClientRect(), sx = rimg.naturalWidth / b.width;
+      const x = Math.round((e.clientX - b.left) * sx), y = Math.round((e.clientY - b.top) * sx);
+      const hit = f.marks.findIndex(m => Math.hypot(m.x - x, m.y - y) < 20);
+      if (hit >= 0) f.marks.splice(hit, 1); else f.marks.push({x, y});
+      f.status = f.marks.length ? "missed" : (f.status === "missed" ? null : f.status); draw(); renderRoomFoot(); save();
+    };
+  }
+  renderRoomFoot();
+}
+function renderRoomFoot() {
+  const r = D.rooms[ri], f = roomFB(r);
+  $("#foot").innerHTML = `
+    <button class="btn" id="pr">← Prev</button>
+    <button class="btn ok ${f.status === "ok" ? "on" : ""}" id="nm">No misses (N)</button>
+    <span class="muted">${f.marks.length ? f.marks.length + " missed shop(s) marked" : ""}</span>
+    <textarea id="note" placeholder="Notes for room ${r.room} (optional)">${esc(f.note)}</textarea>
+    <button class="btn" id="nx">Next →</button>`;
+  $("#pr").onclick = () => { ri = Math.max(0, ri - 1); renderRooms(); };
+  $("#nx").onclick = () => { ri = Math.min(D.rooms.length - 1, ri + 1); renderRooms(); };
+  $("#nm").onclick = () => { f.marks = []; f.status = "ok"; save(); ri = Math.min(D.rooms.length - 1, ri + 1); renderRooms(); };
+  $("#note").oninput = e => { f.note = e.target.value; save(); };
+}
+
+// ---------- 2. shops ----------
+function shopFB(s) { return FB.shops[s.scan_id] ||= {status: null, note: ""}; }
+function statsText(st) {
+  if (!st) return "";
+  return Object.entries(st).map(([k, v]) => k === "_unread" ? `<span class="flag">unread: ${esc(v)}</span>`
+    : typeof v === "object" ? `${esc(k)} ${v.value}${v.base != null ? ` (base ${v.base})` : ""}` : `${esc(k)}: ${esc(v)}`).join(" · ");
+}
+function renderShops() {
+  const s = D.shops[si], f = shopFB(s);
+  const done = D.shops.filter(x => (FB.shops[x.scan_id] || {}).status).length;
+  const rows = s.listings.map(l => `
+    <tr class="${l.sold ? "sold" : ""}">
+      <td class="num">${l.position + 1}</td>
+      <td>${esc(l.item_name)}${l.name_checked ? "" : ' <span class="flag">name?</span>'}${l.is_cash ? ' <span class="muted">NX</span>' : ""}
+        ${l.stats ? `<div class="stats">${statsText(l.stats)}${l.stats_checked ? "" : ' <span class="flag">stats?</span>'}</div>` : ""}</td>
+      <td class="num">${l.sold ? "SOLD" : fmt(l.quantity)}</td>
+      <td class="num">${fmt(l.bundle_size)} for ${fmt(l.price)}${l.price_checked === 0 ? ' <span class="flag">price?</span>' : ""}</td>
+    </tr>`).join("");
+  const sales = s.sales.length ? `<table><tr><th>Kind</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Mesos</th></tr>
+    ${s.sales.map(x => `<tr><td>${esc(x.kind)}</td><td>${esc(x.item_name)}</td><td class="num">${fmt(x.quantity)}${x.quantity_assumed ? "*" : ""}</td>
+      <td class="num">${fmt(x.bundle_size)} for ${fmt(x.unit_price)}</td><td class="num">${fmt(x.mesos)}</td></tr>`).join("")}</table>
+    <p class="muted">* quantity assumed (already sold when first seen)</p>` : `<p class="muted">No sales recorded from this scan.</p>`;
+  const offers = s.offers.length ? `<table><tr><th class="num">Slot</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Each</th></tr>
+    ${s.offers.map(o => `<tr><td class="num">${o.slot}</td><td>${esc(o.item_name)}</td><td class="num">${fmt(o.quantity)}</td>
+      <td class="num">${fmt(o.bundle_size)} for ${fmt(o.price)}</td><td class="num">${Number(o.price_each).toLocaleString(undefined, {maximumFractionDigits: 2})}</td></tr>`).join("")}</table>`
+    : `<p class="muted">No current offers for this seller (everything sold, or a newer scan replaced this one).</p>`;
+  $("#main").innerHTML = `
+    <div class="bar"><b>Shop ${si + 1} of ${D.shops.length}</b><span class="muted">${done} reviewed</span>
+      <button class="btn" id="nextUn">Next unreviewed</button><div class="spacer"></div>
+      <span class="muted"><kbd>A</kbd> correct &amp; next · <kbd>X</kbd> has issues · <kbd>←</kbd> <kbd>→</kbd></span></div>
+    <div class="grid">
+      <div>
+        <div class="card"><h3>Screenshots</h3>
+          ${s.title_image ? `<div class="muted">Title</div><img class="px" style="width:${3 * 284}px;max-width:100%" src="${img(s.title_image)}" alt="title">` : ""}
+          ${s.seller_image ? `<div class="muted" style="margin-top:6px">Seller</div><img class="px" style="width:${3 * 83}px" src="${img(s.seller_image)}" alt="seller">` : ""}
+          ${s.rows_image ? `<div class="muted" style="margin-top:6px">Item rows</div><img class="px" style="width:${2 * 204}px;max-width:100%" src="${img(s.rows_image)}" alt="rows">` : ""}
+        </div>
+        ${s.tooltips.length ? `<div class="card"><h3>Tooltips (${s.tooltips.length}) · click to enlarge</h3><div class="thumbs">
+          ${s.tooltips.map(t => `<img src="${img(t)}" data-big="${img(t)}" title="${esc(t.split("/").pop())}">`).join("")}</div></div>` : ""}
+      </div>
+      <div>
+        <div class="card"><h3>Scan</h3><div class="kv">
+          <b>Seller</b><span>${esc(s.seller)}${s.seller_checked ? "" : ' <span class="flag">unverified</span>'}</span>
+          <b>Shop title</b><span>${esc(s.shop_title)}${s.title_checked ? "" : ' <span class="flag">unverified</span>'}</span>
+          <b>Where</b><span>Channel ${s.channel}, Free Market ${s.room}</span>
+          <b>Scanned</b><span>${esc(s.scanned_at)}</span>
+          <b>Listing</b><span>${esc(s.session_note)}</span>
+          <b>Read to end</b><span>${s.complete ? "yes" : '<span class="flag">no</span>'}</span></div></div>
+        <div class="card"><h3>Items recorded (${s.listings.length})</h3><table>
+          <tr><th class="num">#</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th></tr>${rows}</table></div>
+        <div class="card"><h3>Sales database: rows from this scan</h3>${sales}</div>
+        <div class="card"><h3>Offers database: this seller now</h3>${offers}</div>
+      </div>
+    </div>`;
+  document.querySelectorAll(".thumbs img").forEach(t => t.onclick = () => { $("#zoom img").src = t.dataset.big; $("#zoom").style.display = "flex"; });
+  $("#nextUn").onclick = () => { const k = D.shops.findIndex((x, i) => i > si && !(FB.shops[x.scan_id] || {}).status); if (k >= 0) { si = k; renderShops(); } };
+  $("#foot").innerHTML = `
+    <button class="btn" id="pr">← Prev</button>
+    <button class="btn ok ${f.status === "ok" ? "on" : ""}" id="ok">Correct (A)</button>
+    <button class="btn bad ${f.status === "issue" ? "on" : ""}" id="bad">Has issues (X)</button>
+    <textarea id="note" placeholder="What's wrong? e.g. slot 3 price should be 4,999; seller is Kyraxx">${esc(f.note)}</textarea>
+    <button class="btn" id="nx">Next →</button>`;
+  $("#pr").onclick = () => go(-1);
+  $("#nx").onclick = () => go(1);
+  $("#ok").onclick = () => { f.status = "ok"; save(); go(1); };
+  $("#bad").onclick = () => { f.status = "issue"; save(); renderShops(); $("#note").focus(); };
+  $("#note").oninput = e => { f.note = e.target.value; if (e.target.value && !f.status) f.status = "issue"; save(); };
+  window.scrollTo(0, 0);
+}
+function go(d) { si = Math.min(D.shops.length - 1, Math.max(0, si + d)); renderShops(); }
+
+// ---------- 3. sales / 4. quotes: sortable, filterable lists; click a row to see where it came from ----------
+const day = t => t ? t.slice(5, 10) + " " + t.slice(11, 16) : "";
+const each = n => n == null ? "?" : Number(n).toLocaleString(undefined, {maximumFractionDigits: 2});
+const flagIf = (bad, what) => bad ? ` <span class="flag">${what}?</span>` : "";
+const priceText = (bundle, price) => `${bundle > 1 ? fmt(bundle) + " for " : ""}${fmt(price)}`;
+const KIND = {sold: "sold", partial: "partial", sold_on_first_sight: "first sight"};
+const LISTS = {
+  sales: {
+    url: "/api/sales", key: r => String(r.id), sort: {k: "seen_at", dir: -1},
+    note: "Each row is one sale. Sort by Mesos to check the biggest first; tick “Not verified” for what the reader wasn't sure of.",
+    cols: [
+      ["kind", "Kind", r => KIND[r.kind] || r.kind],
+      ["item_name", "Item", r => esc(r.item_name) + (r.is_cash ? ' <span class="muted">NX</span>' : "") + flagIf(!r.name_verified, "name"), "wrap"],
+      ["quantity", "Qty", r => fmt(r.quantity) + (r.quantity_assumed ? "*" : ""), "num"],
+      ["unit_price", "Price", r => priceText(r.bundle_size, r.unit_price) + flagIf(!r.price_verified, "price"), "num"],
+      ["price_each", "Each", r => each(r.price_each), "num"],
+      ["mesos", "Mesos", r => fmt(r.mesos), "num"],
+      ["seller", "Seller", r => esc(r.seller)],
+      ["channel", "Ch", r => r.channel, "num"],
+      ["room", "Rm", r => r.room, "num"],
+      ["seen_at", "Seen sold", r => day(r.seen_at)],
+    ],
+  },
+  quotes: {
+    url: "/api/quotes", key: r => String(r.listing_id), sort: {k: "item_name", dir: 1},
+    note: "Everything for sale now. “Cheapest per item” keeps only each item's lowest offer (after the other filters): the ones that set prices.",
+    cols: [
+      ["item_name", "Item", r => esc(r.item_name) + (r.is_cash ? ' <span class="muted">NX</span>' : "") + flagIf(r.name_checked === 0, "name") + flagIf(r.stats_checked === 0, "stats"), "wrap"],
+      ["quantity", "Qty", r => fmt(r.quantity), "num"],
+      ["price", "Price", r => priceText(r.bundle_size, r.price) + flagIf(r.price_checked === 0, "price"), "num"],
+      ["price_each", "Each", r => each(r.price_each), "num"],
+      ["n_offers", "Offers", r => r.n_offers, "num"],
+      ["seller", "Seller", r => esc(r.seller)],
+      ["channel", "Ch", r => r.channel, "num"],
+      ["room", "Rm", r => r.room, "num"],
+      ["last_checked", "Checked", r => day(r.last_checked)],
+    ],
+  },
+};
+const LS = {};   // per list: rows, filters, sort, how many shown, selected row
+const PAGE_ROWS = 200;
+
+async function loadList(t) {
+  if (LS[t]) return LS[t];
+  const rows = await fetch(LISTS[t].url).then(r => r.json());
+  if (t === "quotes") {   // how many offers each item has right now
+    const n = {};
+    rows.forEach(r => n[r.item_name] = (n[r.item_name] || 0) + 1);
+    rows.forEach(r => r.n_offers = n[r.item_name]);
+  }
+  return LS[t] = {rows, sort: {...LISTS[t].sort}, shown: PAGE_ROWS, sel: null,
+                  f: {q: "", kind: "", ch: "", rm: "", cat: "", nx: false, unver: false, rev: "", cheapest: t === "quotes"}};
+}
+function listFB(t, r) { return FB[t][LISTS[t].key(r)] ||= {status: null, note: "", item: r.item_name, seller: r.seller}; }
+function unverified(t, r) {
+  return t === "sales" ? !(r.name_verified && r.price_verified)
+                       : r.name_checked === 0 || r.price_checked === 0 || r.stats_checked === 0;
+}
+function filtered(t) {
+  const L = LS[t], f = L.f, q = f.q.trim().toLowerCase();
+  const exact = q.length > 1 && q.startsWith('"') && q.endsWith('"') ? q.slice(1, -1) : null;   // "Item Name": that item only
+  let out = L.rows.filter(r => {
+    if (exact != null ? r.item_name.toLowerCase() !== exact
+        : q && !`${r.item_name} ${r.seller} ${r.shop_title}`.toLowerCase().includes(q)) return false;
+    if (f.kind && (f.kind === "real" ? r.kind === "sold_on_first_sight" : r.kind !== f.kind)) return false;
+    if (f.ch && String(r.channel) !== f.ch) return false;
+    if (f.rm && String(r.room) !== f.rm) return false;
+    if (f.cat && String(r.category ?? "?") !== f.cat) return false;
+    if (f.nx && !r.is_cash) return false;
+    if (f.unver && !unverified(t, r)) return false;
+    const st = (FB[t][LISTS[t].key(r)] || {}).status || "";
+    if (f.rev && (f.rev === "none" ? st : st !== f.rev)) return false;
+    return true;
+  });
+  if (t === "quotes" && f.cheapest) {
+    const lo = {};
+    out.forEach(r => lo[r.item_name] = Math.min(lo[r.item_name] ?? Infinity, r.price_each));
+    out = out.filter(r => r.price_each === lo[r.item_name]);
+  }
+  const {k, dir} = L.sort;
+  return out.sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;   // blanks last
+    const c = typeof x === "number" ? x - y : String(x).localeCompare(String(y));
+    return c * dir || a.price_each - b.price_each;                           // ties: cheapest first
+  });
+}
+const options = (vals, cur, label) => `<option value="">${label}</option>` +
+  vals.map(v => `<option value="${esc(v)}" ${String(v) === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+const uniq = (rows, k) => [...new Set(rows.map(r => r[k] ?? "?"))].sort((a, b) => typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)));
+
+async function renderList(t) {
+  if (!LS[t]) { $("#main").innerHTML = `<p class="muted">Loading…</p>`; $("#foot").innerHTML = ""; }
+  const L = await loadList(t), f = L.f, cfg = LISTS[t];
+  if (view !== t) return;
+  const kinds = [["real", "Real sales (seen listed, then sold)"], ["sold", "sold"], ["partial", "partial"], ["sold_on_first_sight", "sold on first sight"]];
+  const revs = [["", "Reviewed or not"], ["none", "Not reviewed yet"], ["ok", "Marked correct"], ["issue", "Marked with issues"]];
+  const opt = ([v, l], cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
+  $("#main").innerHTML = `
+    <div class="bar filters">
+      <input type="search" id="fq" placeholder='Search item / seller / shop  ("Exact Item")' value="${esc(f.q)}">
+      ${t === "sales" ? `<select id="fkind"><option value="">All kinds</option>${kinds.map(k => opt(k, f.kind)).join("")}</select>` : ""}
+      <select id="fch">${options(uniq(L.rows, "channel"), f.ch, "All channels")}</select>
+      <select id="frm">${options(uniq(L.rows, "room"), f.rm, "All rooms")}</select>
+      <select id="fcat">${options(uniq(L.rows, "category"), f.cat, "All categories")}</select>
+      ${t === "quotes" ? `<label><input type="checkbox" id="fcheap" ${f.cheapest ? "checked" : ""}> Cheapest per item</label>` : ""}
+      <label><input type="checkbox" id="fnx" ${f.nx ? "checked" : ""}> NX only</label>
+      <label><input type="checkbox" id="funver" ${f.unver ? "checked" : ""}> Not verified</label>
+      <select id="frev">${revs.map(k => opt(k, f.rev)).join("")}</select>
+      <span class="muted" id="count"></span>
+    </div>
+    <p class="muted" style="margin:0 0 8px">${cfg.note} Click a column to sort. <kbd>↑</kbd> <kbd>↓</kbd> rows · <kbd>A</kbd> correct &amp; next · <kbd>X</kbd> has issues.</p>
+    <div class="split"><div class="tbl" id="tbl"></div><div class="detail" id="detail"><div class="card muted">Click a row to see its screenshots.</div></div></div>`;
+  const on = (id, ev, fn) => $(id) && $(id).addEventListener(ev, fn);
+  const refilter = () => { L.shown = PAGE_ROWS; drawTable(t); };
+  on("#fq", "input", e => { f.q = e.target.value; refilter(); });
+  for (const [id, k] of [["#fkind", "kind"], ["#fch", "ch"], ["#frm", "rm"], ["#fcat", "cat"], ["#frev", "rev"]])
+    on(id, "change", e => { f[k] = e.target.value; refilter(); });
+  for (const [id, k] of [["#fcheap", "cheapest"], ["#fnx", "nx"], ["#funver", "unver"]])
+    on(id, "change", e => { f[k] = e.target.checked; refilter(); });
+  drawTable(t);
+  const sel = L.sel && L.rows.find(r => cfg.key(r) === L.sel);
+  if (sel) showDetail(t, sel); else $("#foot").innerHTML = "";
+}
+function drawTable(t) {
+  const L = LS[t], cfg = LISTS[t], rows = filtered(t);
+  L.view = rows;
+  $("#count").textContent = `${rows.length.toLocaleString()} of ${L.rows.length.toLocaleString()}`;
+  const arrow = k => L.sort.k === k ? (L.sort.dir > 0 ? " ▲" : " ▼") : "";
+  $("#tbl").innerHTML = `<table><thead><tr><th></th>${cfg.cols.map(([k, label, , cls]) =>
+      `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.slice(0, L.shown).map(r => {
+      const key = cfg.key(r), st = (FB[t][key] || {}).status;
+      return `<tr data-key="${key}" class="${key === L.sel ? "sel" : ""}"><td class="st ${st || ""}">${st === "ok" ? "✓" : st === "issue" ? "✗" : ""}</td>
+        ${cfg.cols.map(([k, , fn, cls]) => `<td class="${cls || ""}">${fn(r)}</td>`).join("")}</tr>`; }).join("")}</tbody></table>
+    ${rows.length > L.shown ? `<p style="text-align:center"><button class="btn" id="more">Show ${Math.min(PAGE_ROWS, rows.length - L.shown)} more</button></p>` : ""}`;
+  // first click: prices/quantities low→high, mesos high→low, text A→Z; second click reverses
+  document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
+    const k = h.dataset.k;
+    L.sort = L.sort.k === k ? {k, dir: -L.sort.dir} : {k, dir: ["mesos", "seen_at", "last_checked", "n_offers"].includes(k) ? -1 : 1};
+    drawTable(t);
+  });
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(t, tr.dataset.key));
+  $("#more") && ($("#more").onclick = () => { L.shown += PAGE_ROWS; drawTable(t); });
+}
+function select(t, key) {
+  const L = LS[t];
+  L.sel = key;
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.key === key));
+  const tr = document.querySelector(`#tbl tbody tr[data-key="${key}"]`);
+  tr && tr.scrollIntoView({block: "nearest"});
+  showDetail(t, L.rows.find(r => LISTS[t].key(r) === key));
+}
+function step(t, d) {
+  const L = LS[t], keys = (L.view || []).map(LISTS[t].key);
+  if (!keys.length) return;
+  const i = Math.max(0, Math.min(keys.length - 1, keys.indexOf(L.sel) + d));
+  if (i >= L.shown) { L.shown = i + 1; drawTable(t); }
+  select(t, keys[i]);
+}
+
+// One row of the shop's item list (rows are 38 px tall, slot k at y = 38k), cut out and enlarged.
+function slotCrop(rowsImage, slot, scale = 2) {
+  if (slot == null) return "";
+  if (!rowsImage) return `<p class="flag">No item-rows screenshot.</p>`;
+  return `<div class="crop" style="width:${204 * scale}px;height:${38 * scale}px">
+    <img src="${img(rowsImage)}" style="width:${204 * scale}px;margin-top:${-slot * 38 * scale}px" alt="slot ${slot + 1}"></div>`;
+}
+// The whole item list with this slot boxed.
+function rowsBoxed(rowsImage, slot) {
+  if (!rowsImage) return "";
+  return `<details style="margin-top:8px" ${slot == null ? "open" : ""}><summary class="muted">Whole item list of this scan</summary><div class="rowswrap">
+    <img class="px" src="${img(rowsImage)}" style="width:306px" onload="this.nextElementSibling.setAttribute('viewBox','0 0 '+this.naturalWidth+' '+this.naturalHeight)">
+    <svg preserveAspectRatio="none">${slot == null ? "" : `<rect x="1" y="${slot * 38 + 1}" width="202" height="36" fill="none" stroke="#e01e1e" stroke-width="3"/>`}</svg></div></details>`;
+}
+function roomShot(d) {
+  if (!d.room_image) return `<p class="muted">No room screenshot: this scan is from before the crawler saved one (Oct 7, or the Oct 8 morning crawl).</p>`;
+  const circle = d.sign ? `<circle cx="${d.sign[0]}" cy="${d.sign[1]}" r="34" fill="none" stroke="#e01e1e" stroke-width="5"/>` : "";
+  return `<div class="roomwrap" style="cursor:zoom-in"><img src="${img(d.room_image)}" alt="room"><svg viewBox="0 0 1366 768">${circle}</svg></div>
+    ${d.sign ? "" : '<p class="muted">No circle: shop positions were not recorded yet when this scan was made.</p>'}`;
+}
+function scanBlock(label, d, slot) {
+  return `<div class="card"><h3>${label}</h3>
+    <div class="kv" style="margin-bottom:8px"><b>Seller</b><span>${esc(d.seller)}${d.seller_checked ? "" : ' <span class="flag">unverified</span>'}</span>
+      <b>Shop</b><span>${esc(d.shop_title)}${d.title_checked ? "" : ' <span class="flag">unverified</span>'}</span>
+      <b>Scanned</b><span>${esc(d.scanned_at)} · ch ${d.channel} · FM${d.room}${d.complete ? "" : ' · <span class="flag">not read to end</span>'}</span>
+      <b>Slot</b><span>${slot == null ? "not in this scan" : slot + 1}</span></div>
+    ${slotCrop(d.rows_image, slot)}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+      ${d.title_image ? `<img class="px" style="width:${2 * 284}px;max-width:100%" src="${img(d.title_image)}" alt="title">` : ""}
+      ${d.seller_image ? `<img class="px" style="width:${2 * 83}px" src="${img(d.seller_image)}" alt="seller">` : ""}</div>
+    ${rowsBoxed(d.rows_image, slot)}</div>`;
+}
+let detailSeq = 0;
+async function showDetail(t, r) {
+  const seq = ++detailSeq, f = listFB(t, r);
+  const get = id => fetch(`/api/scan?id=${id}&item=${encodeURIComponent(r.item_name)}`).then(x => x.json());
+  const [d, p] = await Promise.all([get(r.scan_id), t === "sales" && r.prev_scan_id ? get(r.prev_scan_id) : null]);
+  if (seq !== detailSeq || view !== t) return;
+  const stats = r.stats ? statsText(JSON.parse(r.stats)) : "";
+  const same = t === "quotes" ? LS.quotes.rows.filter(x => x.item_name === r.item_name).sort((a, b) => a.price_each - b.price_each) : [];
+  const recorded = t === "sales" ? `
+      <b>Kind</b><span>${KIND[r.kind] || r.kind}${r.kind === "sold_on_first_sight" ? ' <span class="muted">(already greyed out the first time this listing was seen)</span>' : ""}</span>
+      <b>Item</b><span>${esc(r.item_name)}${flagIf(!r.name_verified, "name")}${r.is_cash ? " · NX" : ""} · ${esc(r.category || "?")}</span>
+      <b>Sold</b><span>${fmt(r.quantity)}${r.quantity_assumed ? " (assumed: one bundle)" : ""} at ${priceText(r.bundle_size, r.unit_price)}${flagIf(!r.price_verified, "price")} = <b>${fmt(r.mesos)}</b> mesos</span>
+      <b>When</b><span>${r.sold_after ? `between ${esc(r.sold_after)} and ` : "by "}${esc(r.seen_at)}</span>`
+    : `
+      <b>Item</b><span>${esc(r.item_name)}${flagIf(r.name_checked === 0, "name")}${r.is_cash ? " · NX" : ""} · ${esc(r.category || "?")}</span>
+      <b>Offer</b><span>${fmt(r.quantity)} left, ${priceText(r.bundle_size, r.price)}${flagIf(r.price_checked === 0, "price")} (${each(r.price_each)} each)</span>
+      <b>Checked</b><span>${esc(r.last_checked)}</span>`;
+  $("#detail").innerHTML = `
+    <div class="card"><h3>Recorded</h3><div class="kv">${recorded}
+      <b>Where</b><span>Channel ${r.channel}, FM${r.room}, ${esc(r.seller)} (“${esc(r.shop_title)}”)</span>
+      ${stats ? `<b>Stats</b><span class="stats">${stats}</span>` : ""}</div></div>
+    ${d ? scanBlock(t === "sales" ? "Scan that saw it sold" : "Shop scan", d, r.pos) : '<p class="flag">Scan not found.</p>'}
+    ${p ? (r.prev_pos != null ? scanBlock("Previous scan (still listed then)", p, r.prev_pos)
+         : scanBlock("Seller's previous scan: this listing wasn't in it yet", p, null)) : ""}
+    ${d && d.item_tooltips.length ? `<div class="card"><h3>Tooltips of this item (${d.item_tooltips.length}) · click to enlarge</h3><div class="thumbs">
+      ${d.item_tooltips.map(x => `<img src="${img(x)}" data-big="${img(x)}" title="${esc(x.split("/").slice(-4).join("/"))}">`).join("")}</div></div>` : ""}
+    ${same.length > 1 ? `<div class="card"><h3>All ${same.length} offers of this item</h3><table>
+      <tr><th class="num">Each</th><th class="num">Qty</th><th>Seller</th><th class="num">Ch</th><th class="num">Rm</th></tr>
+      ${same.slice(0, 15).map(x => `<tr ${x === r ? 'style="font-weight:700;background:#e2eafb"' : ""}><td class="num">${each(x.price_each)}</td>
+        <td class="num">${fmt(x.quantity)}</td><td>${esc(x.seller)}</td><td class="num">${x.channel}</td><td class="num">${x.room}</td></tr>`).join("")}</table>
+      <p class="muted">${same.length > 15 ? `… ${same.length - 15} more. ` : ""}<span class="link" id="allOffers">List them all in the table</span></p></div>` : ""}
+    ${d ? `<div class="card"><h3>Room · shop circled · click to enlarge</h3>${roomShot(d)}</div>` : ""}`;
+  document.querySelectorAll("#detail .thumbs img").forEach(x => x.onclick = () => { $("#zoom img").src = x.dataset.big; $("#zoom").style.display = "flex"; });
+  document.querySelectorAll("#detail .roomwrap").forEach(w => w.onclick = () => {
+    $("#zoomRoom").innerHTML = `<div class="roomwrap">${w.innerHTML}</div>`; $("#zoomRoom").style.display = "flex"; });
+  $("#allOffers") && ($("#allOffers").onclick = () => {
+    Object.assign(LS.quotes.f, {q: `"${r.item_name}"`, cheapest: false, ch: "", rm: "", cat: "", nx: false, unver: false, rev: ""});
+    LS.quotes.sort = {k: "price_each", dir: 1}; renderList("quotes"); });
+  $("#foot").innerHTML = `
+    <button class="btn" id="pr">↑ Prev</button>
+    <button class="btn ok ${f.status === "ok" ? "on" : ""}" id="ok">Correct (A)</button>
+    <button class="btn bad ${f.status === "issue" ? "on" : ""}" id="bad">Has issues (X)</button>
+    <textarea id="note" placeholder="What's wrong? e.g. price should be 4,999 / not actually sold / wrong item">${esc(f.note)}</textarea>
+    <button class="btn" id="nx">↓ Next</button>`;
+  const mark = st => {
+    f.status = st; save();
+    const td = document.querySelector(`#tbl tbody tr[data-key="${LISTS[t].key(r)}"] td.st`);
+    if (td) { td.className = "st " + (st || ""); td.textContent = st === "ok" ? "✓" : st === "issue" ? "✗" : ""; }
+  };
+  $("#pr").onclick = () => step(t, -1);
+  $("#nx").onclick = () => step(t, 1);
+  $("#ok").onclick = () => { mark("ok"); step(t, 1); };
+  $("#bad").onclick = () => { mark("issue"); $("#bad").classList.add("on"); $("#ok").classList.remove("on"); $("#note").focus(); };
+  $("#note").oninput = e => { f.note = e.target.value; if (e.target.value && !f.status) mark("issue"); else save(); };
+}
+
+function render() {
+  for (const v of ["rooms", "shops", "sales", "quotes"]) $("#tab" + v[0].toUpperCase() + v.slice(1)).classList.toggle("on", view === v);
+  view === "rooms" ? renderRooms() : view === "shops" ? renderShops() : renderList(view);
+}
+$("#tabRooms").onclick = () => { view = "rooms"; render(); };
+$("#tabShops").onclick = () => { view = "shops"; render(); };
+$("#tabSales").onclick = () => { view = "sales"; render(); };
+$("#tabQuotes").onclick = () => { view = "quotes"; render(); };
+$("#zoomRoom").onclick = () => $("#zoomRoom").style.display = "none";
+$("#zoom").onclick = () => $("#zoom").style.display = "none";
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.key === "Escape") { $("#zoomRoom").style.display = "none"; return $("#zoom").style.display = "none"; }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (view === "sales" || view === "quotes") {
+    if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") { e.preventDefault(); step(view, 1); }
+    if (e.key === "ArrowUp" || e.key.toLowerCase() === "k") { e.preventDefault(); step(view, -1); }
+    if (e.key.toLowerCase() === "a") $("#ok")?.click();
+    if (e.key.toLowerCase() === "x") { e.preventDefault(); $("#bad")?.click(); }
+    return;
+  }
+  if (view === "rooms") {
+    if (e.key === "ArrowRight") { ri = Math.min(D.rooms.length - 1, ri + 1); renderRooms(); }
+    if (e.key === "ArrowLeft") { ri = Math.max(0, ri - 1); renderRooms(); }
+    if (e.key.toLowerCase() === "n") $("#nm").click();
+  } else {
+    if (e.key === "ArrowRight") go(1);
+    if (e.key === "ArrowLeft") go(-1);
+    if (e.key.toLowerCase() === "a") $("#ok").click();
+    if (e.key.toLowerCase() === "x") { e.preventDefault(); $("#bad").click(); }
+  }
+});
+(async () => {
+  [D, FB] = await Promise.all([fetch("/api/data").then(r => r.json()), fetch("/api/feedback").then(r => r.json())]);
+  FB.rooms ||= {}; FB.shops ||= {}; FB.sales ||= {}; FB.quotes ||= {};
+  const showChannel = () => {
+    $("#chanSel").innerHTML = D.channels.map(c => `<option value="${c}" ${c === D.channel ? "selected" : ""}>Channel ${c}</option>`).join("");
+    $("#chan").textContent = `· ${D.rooms.length} rooms · ${D.shops.length} shops (latest crawl of each room)`;
+  };
+  // Rooms and shops of another channel (feedback is kept per crawl and per scan, so nothing mixes).
+  $("#chanSel").onchange = async e => {
+    D = await fetch(`/api/data?channel=${e.target.value}`).then(r => r.json());
+    ri = 0; si = 0; showChannel(); render();
+  };
+  showChannel();
+  render();
+})();
+</script>
+</body>
+</html>

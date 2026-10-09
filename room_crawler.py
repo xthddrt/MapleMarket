@@ -1,0 +1,587 @@
+"""Visit every shop in the current Free Market room and log each one with the shop reader.
+
+Usage (stand in a Free Market room with no shop open; run as administrator):
+    python room_crawler.py
+"""
+import ctypes
+import os
+import random
+from datetime import datetime
+import time
+
+import cv2
+import numpy as np
+import win32con
+
+import shop_reader as sr
+
+# Every shop sign has gold coins in its bottom-left corner: two coins on booths, one on signs
+# held by characters. Templates are taken from a live 1366x768 capture.
+COINS = [cv2.imread(os.path.join(sr.ROOT, "templates", name)) for name in ("coin_double.png", "coin_single.png")]
+COIN_MIN_MATCH = 0.75
+EDGE_CUT = 6          # signs cut off at the top edge: match only the coin's lower part (rows 6+)
+EDGE_MIN_MATCH = 0.8
+EDGE_MIN_ROWS = 4          # fewest coin rows on screen to still find a sign at the top edge
+EDGE_DEEP_MIN_MATCH = 0.95  # real coin rows match ~1.0; anything else on screen stays under ~0.75
+SAME_SHOP_PX = 15     # matches closer than this are the same sign
+SAME_ROW_PX = 40      # signs within this height of a row's first sign are on the same row
+LEAVE_STORE = (42, 58)   # relative to the shop window anchor (the button block)
+OK_BUTTON = cv2.imread(os.path.join(sr.ROOT, "templates", "ok_button.png"))   # game message box OK
+OK_MIN_MATCH = 0.92      # the real button scores 1.0; the shop window's orange buttons ~0.78
+# A sign's visitor-slot icons (blue ring = open, grey slash = closed, red slash = full) sit at a
+# fixed spot right of its coins. A sign cut off at the left edge shows only part of its last icon.
+SLOT_ICONS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"slot_{s}.png")) for s in ("open", "closed", "full")]
+SLOT_COIN_DX = [66, 86, 86]   # how far right of its sign's coins each icon sits
+BALLOON_END = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_right_end.png"))   # right end of a balloon sign
+BALLOON_COIN_ROW = 37   # row of BALLOON_END level with the sign's coins
+LEFT_EDGE_MIN_MATCH = 0.9
+# A booth's counter (yellow, wooden or pink), and where its sign's coins are from the counter's top-left.
+BOOTH_COUNTERS = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_counter_{c}.png")) for c in ("yellow", "wood", "pink")]
+BOOTH_MIN_MATCH = 0.85
+COUNTER_TO_SIGN = (8, -66)
+SAME_BOOTH_PX = 25
+# A sign's right end, for signs cut off at the left edge: the template, where its coins are from the
+# template's top-left, and where to click on the part that shows.
+BALLOON_END_TO_COIN, BALLOON_END_CLICK = (-86, 46), (-3, 25)
+BOOTH_SIDES = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_side_{c}.png")) for c in ("yellow", "wood", "pink")]
+BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK = (-96, 45), (8, 25)
+EDGE_SIGN_SEARCH_X = 100   # how far in from the left edge a cut-off sign's end can be
+BALLOON_TAIL = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_tail.png"))   # a balloon's bottom edge + tail
+TAIL_TIP = (22, 8)          # the tail's tip in that template
+TAIL_CLICK_UP = 8           # double-click this far above the tip: the bottom of the balloon (its message
+                            # box) the tail hangs from. Lower, on the tail, first tries missed (JackLiao,
+                            # Moonzan, 2026-10-09).
+TAIL_FROM_COIN = (32, 16)   # the tail's tip from its balloon's coin point (minus the point's +10 x)
+TAIL_MIN_MATCH = 0.8
+TAIL_TO_COIN_POINT = 42     # a balloon's tail tip is this far right of its coins' point
+# The tail template's balloon pixels only: in each column, down to and including the dark bottom outline.
+BALLOON_TAIL_MASK = np.zeros(BALLOON_TAIL.shape[:2], np.uint8)
+for _x in range(BALLOON_TAIL.shape[1]):
+    BALLOON_TAIL_MASK[:int(np.argmin(BALLOON_TAIL[:, _x].min(axis=1))) + 1, _x] = 255
+TAIL_MASKED_MIN_MATCH = 0.95   # real tails under the announcement score 1.0; one pixel off, 0.88
+EDGE_FOUND = set()   # points added by the cut-off sign check (cleared per frame)
+STANDS_FOR = {}      # a booth's counter / a balloon's tail -> the sign point it belongs to (cleared per frame)
+BOARD_FROM_COINS = (50, -15)   # the middle of a sign board, from its coins' top-left (booths and balloons)
+BOARD_CLICKS = {}   # sign point -> where to double-click it (filled by find_shops)
+TAIL_CLICKS = {}    # a balloon's tail tip (its sign above the screen) -> where to double-click the tail
+SLOT_TO_BOARD = 18   # a sign's board (text area) is this far above the top of its slot icons
+ROOM_PARK = (300, 746, 470, 763)   # client box where the cursor waits while the room is looked at
+TOP_BAR_H = 25   # the minimap's title bar and the announcement banner cover the top of the screen
+MINIMAP_BAR = (265, 23)   # the collapsed minimap's title bar at the top left (width, height): a click there hits it
+
+
+def find_shops(frame):
+    """Where to double-click each shop sign, top to bottom then left to right."""
+    hits = []   # top-left of each sign's coins
+
+    def add(scores, y_offset, threshold):
+        ys, xs = np.nonzero(scores >= threshold)
+        for score, x, y in sorted(zip(scores[ys, xs], xs, ys), reverse=True):
+            x, y = int(x), int(y) - y_offset
+            if all(abs(x - hx) > SAME_SHOP_PX or abs(y - hy) > SAME_SHOP_PX for hx, hy in hits):
+                hits.append((x, y))
+
+    for coin in COINS:
+        add(cv2.matchTemplate(frame, coin, cv2.TM_CCOEFF_NORMED), 0, COIN_MIN_MATCH)
+    for coin in COINS:
+        # Only positions within a few pixels of the top edge, where the coin's top is cut off.
+        scores = cv2.matchTemplate(frame[:25], coin[EDGE_CUT:], cv2.TM_CCOEFF_NORMED)[:4]
+        add(scores, EDGE_CUT, EDGE_MIN_MATCH)
+        # Cut off even further (e.g. a balloon sign with only its bottom few rows on screen): the
+        # coin's last few rows, starting exactly at the top edge. Few rows, so only a near-exact match.
+        for cut in range(EDGE_CUT + 1, coin.shape[0] - EDGE_MIN_ROWS + 1):
+            scores = cv2.matchTemplate(frame[:coin.shape[0]], coin[cut:], cv2.TM_CCOEFF_NORMED)[:1]
+            add(scores, cut, EDGE_DEEP_MIN_MATCH)
+    # Click the middle of the coins: they're on every sign, even ones cut off at the top edge.
+    points = [(x + 10, max(3, y + 7)) for x, y in hits]
+    BOARD_CLICKS.clear()
+    TAIL_CLICKS.clear()
+    EDGE_FOUND.clear()
+    STANDS_FOR.clear()
+    for (x, y), pt in zip(hits, points):
+        # Click the middle of the sign board rather than its coins: on a booth the coins sit at the
+        # board's left edge, where a double-click can land on the booth next door. (Signs cut off
+        # at the top only show their coins.)
+        if y + BOARD_FROM_COINS[1] >= 3:
+            BOARD_CLICKS[pt] = (x + BOARD_FROM_COINS[0], y + BOARD_FROM_COINS[1])
+    # Signs cut off at the left edge, with their coins off-screen: a slot icon (whole, or cut off at
+    # x=0) whose sign's coins would be left of the screen.
+    for icon, coin_dx in zip(SLOT_ICONS, SLOT_COIN_DX):
+        found = []
+        scores = cv2.matchTemplate(frame[:, :coin_dx + icon.shape[1]], icon, cv2.TM_CCOEFF_NORMED)
+        for y, x in zip(*np.nonzero(scores >= LEFT_EDGE_MIN_MATCH)):
+            if x < coin_dx:
+                found.append((int(x), int(y)))
+        for cut in range(2, icon.shape[1] - 3):   # columns of the icon that are off-screen
+            part = icon[:, cut:]
+            scores = cv2.matchTemplate(frame[:, :part.shape[1] + 2], part, cv2.TM_CCOEFF_NORMED)[:, :3]
+            found += [(0, int(y)) for y in np.nonzero(scores.max(axis=1) >= LEFT_EDGE_MIN_MATCH)[0]]
+        for x, y in found:
+            # Its own sign's coins (or another of its slot icons) are left of this icon; a sign to its
+            # right at the same height is the next shop (a room 11 booth at the edge was missed so).
+            if all(abs(y + 6 - py) > SAME_SHOP_PX or px > max(4, x + 3) for px, py in points):
+                pt = (max(4, x + 3), y + 6)
+                points.append(pt)
+                EDGE_FOUND.add(pt)   # so the edge checks below know this sign is found
+                # A slot icon is a button: double-clicking it doesn't open the shop (seen live). The
+                # sign's board (its text) is just above the slot row, on booths and balloons alike.
+                BOARD_CLICKS[pt] = (pt[0], y - SLOT_TO_BOARD)
+    # Speech-balloon signs cut off so far that only their right border shows (no slot icon): the
+    # right end of a balloon, cut down to the few columns still on screen.
+    for keep in range(4, BALLOON_END.shape[1] + 1):
+        part = BALLOON_END[:, -keep:]
+        scores = cv2.matchTemplate(frame[:, :keep + 2], part, cv2.TM_CCOEFF_NORMED)[:, :3]
+        for y in np.nonzero(scores.max(axis=1) >= LEFT_EDGE_MIN_MATCH)[0]:
+            click = (3, int(y) + BALLOON_COIN_ROW + 7)   # level with where its coins would be
+            if all(abs(click[1] - py) > SAME_SHOP_PX or px > 120 for px, py in points):
+                points.append(click)
+    # Signs cut off at the left edge with more than a sliver showing: the right end of a balloon, or
+    # the right side of a booth (roof end, board end cap), whose coins would be off-screen. Double-
+    # click the part that shows.
+    for template, coin_from, click_from, min_match in [(BALLOON_END, BALLOON_END_TO_COIN, BALLOON_END_CLICK, 0.78)] +             [(t, BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK, 0.85) for t in BOOTH_SIDES]:
+        area = frame[:, :EDGE_SIGN_SEARCH_X + template.shape[1]]
+        scores = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED)
+        for y, x in zip(*np.nonzero(scores >= min_match)):
+            coin_x, coin_y = int(x) + coin_from[0], int(y) + coin_from[1]
+            if coin_x >= 10:
+                continue   # its coins are on screen: found the usual way
+            click = (max(3, int(x) + click_from[0]), int(y) + click_from[1])
+            # Already found if another edge detection (of this sign) is at the same height; signs
+            # further right at that height are other shops.
+            if all(abs(click[1] - py) > SAME_BOOTH_PX or px > EDGE_SIGN_SEARCH_X for px, py in points
+                   if px < 20 or (px, py) in EDGE_FOUND):
+                points.append(click)
+                EDGE_FOUND.add(click)
+    # Balloon signs almost entirely above the screen: only the balloon's bottom edge and its tail
+    # show at the top (its coins are off-screen). Match the template's lowest rows at the very top
+    # (any amount cut off), and double-click the tail.
+    for cut in range(0, BALLOON_TAIL.shape[0] - 3):
+        part = BALLOON_TAIL[cut:]
+        scores = cv2.matchTemplate(frame[:part.shape[0] + 2], part, cv2.TM_CCOEFF_NORMED)[:1]
+        for x in np.nonzero(scores[0] >= TAIL_MIN_MATCH)[0]:
+            tip = (int(x) + TAIL_TIP[0], max(3, TAIL_TIP[1] - cut))
+            # the same balloon already found by its coins (cut off at the top edge)?
+            if all(abs(tip[0] - TAIL_FROM_COIN[0] - px) > 40 or py > 25 for px, py in points) and                     all(abs(tip[0] - px) > 25 or py > 25 for px, py in points):
+                points.append(tip)
+                STANDS_FOR[tip] = (tip[0] - TAIL_TO_COIN_POINT, 3)   # its balloon's coins, cut off at the top
+                TAIL_CLICKS[tip] = (tip[0], max(1, tip[1] - TAIL_CLICK_UP))
+    # The same, a few pixels lower, under the scrolling announcement: it darkens what's under it
+    # (matching doesn't mind) but its text runs right behind the tail. Match only the balloon's own
+    # pixels (masked), so whatever is behind the tail doesn't count. (A room 11 shop was missed so.)
+    scores = cv2.matchTemplate(frame[:TOP_BAR_H + BALLOON_TAIL.shape[0]], BALLOON_TAIL, cv2.TM_CCOEFF_NORMED,
+                               mask=BALLOON_TAIL_MASK)
+    scores = np.nan_to_num(scores, nan=0, posinf=0, neginf=0)   # flat patches give NaN under a mask
+    for y, x in zip(*np.nonzero(scores >= TAIL_MASKED_MIN_MATCH)):
+        tip = (int(x) + TAIL_TIP[0], int(y) + TAIL_TIP[1])
+        if all(abs(tip[0] - TAIL_FROM_COIN[0] - px) > 40 or py > 40 for px, py in points) and \
+                all(abs(tip[0] - px) > 25 or py > 40 for px, py in points):
+            points.append(tip)
+            STANDS_FOR[tip] = (tip[0] - TAIL_TO_COIN_POINT, max(3, tip[1] - TAIL_FROM_COIN[1]))
+            TAIL_CLICKS[tip] = (tip[0], max(1, tip[1] - TAIL_CLICK_UP))
+    # Booths whose sign isn't visible (its roof is above the screen, or the scrolling announcement
+    # covers it): every booth has the same counter at its foot, at a fixed spot below its sign's
+    # coins. A counter with no sign found above it is a booth to double-click on its counter.
+    for counter in BOOTH_COUNTERS:
+        scores = cv2.matchTemplate(frame, counter, cv2.TM_CCOEFF_NORMED)
+        for y, x in zip(*np.nonzero(scores >= BOOTH_MIN_MATCH)):
+            sign = (int(x) + COUNTER_TO_SIGN[0], int(y) + COUNTER_TO_SIGN[1])
+            click = (int(x) + counter.shape[1] // 2, int(y) + counter.shape[0] // 2)
+            if all(abs(sign[0] - px) > SAME_BOOTH_PX or abs(sign[1] - py) > SAME_BOOTH_PX for px, py in points) and                     all(abs(click[0] - px) > SAME_BOOTH_PX or abs(click[1] - py) > SAME_BOOTH_PX for px, py in points):
+                points.append(click)
+                STANDS_FOR[click] = (sign[0], max(3, sign[1]))   # its sign's point (as found by its coins)
+    return in_visit_order(points)
+
+
+def in_visit_order(points):
+    """Row by row, top to bottom, each row left to right. Signs on the same platform sit a few
+    pixels apart in height (booths vs signs held by characters), so group by nearness."""
+    rows = []
+    for x, y in sorted(points, key=lambda p: p[1]):
+        if rows and y - rows[-1][0][1] <= SAME_ROW_PX:
+            rows[-1].append((x, y))
+        else:
+            rows.append([(x, y)])
+    return [p for row in rows for p in sorted(row)]
+
+
+def popup_ok_button(frame):
+    """Where the OK button of a game message box (e.g. "The room is full.") is, or None."""
+    scores = cv2.matchTemplate(frame, OK_BUTTON, cv2.TM_CCOEFF_NORMED)
+    _, best, _, (x, y) = cv2.minMaxLoc(scores)
+    return (x + OK_BUTTON.shape[1] // 2, y + OK_BUTTON.shape[0] // 2) if best >= OK_MIN_MATCH else None
+
+
+def dismiss_popup(hwnd):
+    """Close a game message box (while one is open it blocks every other click): Esc, and only if
+    that doesn't close it, its OK button. Returns True if there was one."""
+    if popup_ok_button(sr.grab(hwnd)) is None:
+        return False
+    sr.press_key(win32con.VK_ESCAPE)
+    for _ in range(6):
+        time.sleep(0.1)
+        if popup_ok_button(sr.grab(hwnd)) is None:
+            return True
+    ok = popup_ok_button(sr.grab(hwnd))
+    if ok is not None:
+        sr.click(hwnd, *ok)
+        time.sleep(0.3)
+    return True
+
+
+def on_minimap_bar(x, y):
+    """True if a click at (x, y) would land on the collapsed minimap's title bar instead of the game."""
+    return x < MINIMAP_BAR[0] and y < MINIMAP_BAR[1]
+
+
+FULL_EDGE_MIN_ROWS, FULL_EDGE_MIN_MATCH = 5, 0.95   # the "full" icon cut off at the top edge: rows showing, match
+FULL_EDGE_SIGN_Y = 12   # only for a sign point this close to the top edge
+
+
+def sign_is_full(frame, x, y):
+    """True if the sign clicked at (x, y) shows the red "full" slot icon (a shop holds 3 visitors)."""
+    full = SLOT_ICONS[2]
+    area = frame[max(0, y - 20):y + 25, max(0, x - 25):x + 115]
+    if area.shape[0] < full.shape[0] or area.shape[1] < full.shape[1]:
+        return False
+    if cv2.minMaxLoc(cv2.matchTemplate(area, full, cv2.TM_CCOEFF_NORMED))[1] >= 0.85:
+        return True
+    # A sign cut off at the top edge: only the icon's lowest rows show, starting at the very top
+    # (a full shop's double-click opens its owner's CHARACTER INFO instead: FM8, 2026-10-09).
+    if y > FULL_EDGE_SIGN_Y:
+        return False   # (not a sign at the top edge: a full icon there is another shop's)
+    top = frame[:full.shape[0] + 2, max(0, x - 25):x + 115]
+    for cut in range(1, full.shape[0] - FULL_EDGE_MIN_ROWS + 1):
+        scores = cv2.matchTemplate(top[:full.shape[0] - cut + 2], full[cut:], cv2.TM_CCOEFF_NORMED)[:2]
+        if scores.max() >= FULL_EDGE_MIN_MATCH:
+            return True
+    return False
+
+
+def wait_for_shop(hwnd, open_, timeout=3.0):
+    """Wait until a shop window is open (open_=True) or closed (open_=False). While waiting for one
+    to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once."""
+    end = time.time() + timeout
+    while time.time() < end:
+        frame = sr.grab(hwnd)
+        if sr.is_blank(frame):   # the game drew nothing: no telling whether a shop is open
+            time.sleep(0.05)
+            continue
+        anchor = sr.find_anchor(frame)
+        if (anchor is not None) == open_:
+            return anchor if open_ else True
+        if open_ and popup_ok_button(frame) is not None:
+            return "popup"
+        time.sleep(0.05)
+    return None
+
+
+CHARACTER_INFO = cv2.imread(os.path.join(sr.ROOT, "templates", "character_info_title.png"))
+CHARACTER_INFO_X = (300, 8)   # its blue X button, from the title bar's top-left
+
+
+def close_character_info(hwnd):
+    """Close a player's CHARACTER INFO window (a double-click that lands on a player standing in front
+    of a sign opens it; it stays open across rooms and blocks clicks on the shops behind it): click
+    its blue X. True if one was open (and is closed now)."""
+    closed = False
+    for _ in range(3):
+        frame = sr.grab(hwnd)
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO, cv2.TM_CCOEFF_NORMED))
+        if score < 0.9:
+            return closed
+        print("      a CHARACTER INFO window is open: closing it (its X)")
+        sr.click(hwnd, x + CHARACTER_INFO_X[0], y + CHARACTER_INFO_X[1], jitter_x=1)
+        closed = True
+        time.sleep(0.3)
+    return closed
+
+
+def leave_shop(hwnd):
+    """Close the open shop: press Esc (no mouse movement needed); if the shop is still open after
+    about a second, click LEAVE STORE instead. Twice, before giving up. A black screenshot says
+    nothing about whether a shop is open, so it never counts as closed."""
+    frame = sr.grab(hwnd)
+    if sr.is_blank(frame):
+        print("      the screen is black; can't tell whether a shop is open")
+        return False
+    anchor = sr.find_anchor(frame)
+    if anchor is None:
+        return True
+    for attempt in range(2):
+        sr.press_key(win32con.VK_ESCAPE)
+        if wait_for_shop(hwnd, open_=False, timeout=1.2) is not None:
+            return True
+        frame = sr.grab(hwnd)
+        anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
+        # Anywhere on the LEAVE STORE button (it's ~70x14), not always its middle.
+        sr.click(hwnd, anchor[0] + LEAVE_STORE[0] + random.randint(-18, 18), anchor[1] + LEAVE_STORE[1] + random.randint(-3, 3))
+        if wait_for_shop(hwnd, open_=False) is not None:
+            return True
+        print(f"      the shop is still open after Esc and LEAVE STORE (try {attempt + 1})")
+    return False
+
+
+def park_for_room_shot(hwnd):
+    """Glide the cursor to the bottom status bar (over the level and character name: part of the
+    game's interface in every room, so no shop can be under it, and nothing pops up there)."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    x0, y0, x1, y1 = ROOM_PARK
+    sr.move_mouse(left + random.randint(x0, x1), top + random.randint(y0, y1))
+    time.sleep(random.uniform(0.15, 0.25))
+
+
+def crawl_room(hwnd, db, room=None):
+    """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
+    screenshots are waited out rather than read."""
+    sr.SKIP_BLANK = True
+    try:
+        return _crawl_room(hwnd, db, room)
+    finally:
+        sr.SKIP_BLANK = False
+
+
+def _crawl_room(hwnd, db, room=None):
+    """room: the room we're in, if the caller already confirmed it (the mover reads it on entering);
+    else it's read from the minimap."""
+    t_look = time.time()
+    import channel
+    if channel.STATE["channel"] != sr.CHANNEL:
+        raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
+                           f"({channel.STATE['channel']})")
+    sr.bring_to_front(hwnd)   # (returns once the game is in front)
+    close_character_info(hwnd)   # (left open from before, it would block clicks on shops behind it)
+    dismiss_popup(hwnd)   # a message box left over from before would block every click
+    if not leave_shop(hwnd):
+        raise RuntimeError("A shop window is open and LEAVE STORE didn't close it")
+    park_for_room_shot(hwnd)   # the game draws its cursor into screenshots: it hid a sign's coins in FM7
+    # Animated effects and chat bubbles can cover a sign for a moment: look a few times and combine.
+    shops, board_clicks, tail_clicks = [], {}, {}   # sign points; where to double-click each sign's board / tail
+    identities = []   # for each shop found, its sign's point (a counter or tail stands for its sign)
+    last_look = 0.0
+    for k in range(3):
+        # At least ~0.3 s apart, so a passing effect has moved; finding the shops in the previous
+        # look already takes most of that, so there's little or no extra waiting.
+        time.sleep(max(0.0, last_look + random.uniform(0.25, 0.35) - time.time()))
+        last_look = time.time()
+        frame = sr.grab(hwnd)
+        for x, y in find_shops(frame):
+            me = STANDS_FOR.get((x, y), (x, y))
+            if all(abs(x - sx) > SAME_SHOP_PX or abs(y - sy) > SAME_SHOP_PX for sx, sy in shops) and                     all(abs(me[0] - ix) > SAME_BOOTH_PX or abs(me[1] - iy) > SAME_BOOTH_PX for ix, iy in identities):
+                shops.append((x, y))
+                identities.append(me)
+                if (x, y) in BOARD_CLICKS:
+                    board_clicks[(x, y)] = BOARD_CLICKS[(x, y)]
+                if (x, y) in TAIL_CLICKS:
+                    tail_clicks[(x, y)] = TAIL_CLICKS[(x, y)]
+    # Where each shop stands: its sign's point (a booth found by its counter, or a balloon by its
+    # tail, stands for its sign). The character always arrives at the same spot in a room, so the
+    # same shop is at the same place on every visit; that's how a closed shop is told apart.
+    location = dict(zip(shops, identities))
+    shops = in_visit_order(shops)
+    if room is None:
+        room = sr.read_room_live(hwnd, frame)   # same for every shop, so read it once
+    if room is None:
+        raise RuntimeError("Couldn't read the Free Market room number; not crawling, since every "
+                           "scan would be saved without its room")
+    print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
+    # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
+    marked = frame.copy()
+    for i, (x, y) in enumerate(shops, 1):
+        cv2.circle(marked, (x, y), 12, (0, 0, 255), 2)
+        cv2.putText(marked, str(i), (x + 8, y - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+    room_path = sr.capture_path("room", room)
+    cv2.imwrite(room_path, marked)
+    cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
+
+    from pynput import keyboard
+    stop = []
+    keyboard.Listener(on_press=lambda k: stop.append(1) if k == keyboard.Key.f10 else None).start()
+    print("Press F10 to stop after the current shop.")
+
+    done, failed, full = 0, [], []
+    outcome = {p: ("not_tried", None) for p in shops}   # each shop found: what happened (and its scan)
+    # Record the crawl itself, so it's known how complete each look at the room was: shops found,
+    # logged and not opened (a seller missing from a complete crawl has closed their shop).
+    crawl_id = db.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (?, ?, ?, ?)",
+                          (datetime.now().astimezone().isoformat(timespec="seconds"), sr.CHANNEL, room,
+                           len(shops))).lastrowid
+    db.commit()
+    finished_all = False
+    try:
+        queue = [(i, p, False) for i, p in enumerate(shops, 1)]   # (number, click point, is a retry)
+        missed = 0   # signs whose double-click opened nothing (first tries and retries)
+        scanned, misclicked = set(), {}   # sellers scanned in this crawl; signs whose click opened another shop
+        char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
+        while queue:
+            i, (x, y), retry = queue.pop(0)
+            if stop:
+                print("Stopped by F10")
+                break
+            if not retry and (sign_is_full(frame, x, y) or sign_is_full(frame, *location.get((x, y), (x, y)))):
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) shows it's full; will try at the end")
+                full.append(i)
+                queue.append((i, (x, y), True))
+                continue
+            close_character_info(hwnd)   # it blocks clicks on the shops behind it
+            # A shop window still open (one that didn't close) would be read as this shop: close it first.
+            if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
+                print("  a shop window is still open and won't close; stopping")
+                break
+            print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
+                  + (" (retry: it was full)" if retry else ""))
+            # A little variation in where on the sign it clicks, like a person would.
+            # The middle of the sign board when it's safely clickable (on screen, below the top bar
+            # where the minimap title and the announcement banner sit); else its coins. A retry
+            # (it didn't open, or opened a neighbour) uses the other spot.
+            board = board_clicks.get((x, y))
+            usable = board is not None and board[1] >= TOP_BAR_H and board[0] <= frame.shape[1] - 6
+            cx, cy = board if usable and not (retry or misclicked.get(i)) else (x, y)
+            if on_minimap_bar(cx, cy):
+                if board is not None and not on_minimap_bar(*board) and board[1] >= 3:
+                    cx, cy = board
+                else:
+                    print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is under the minimap's title bar; can't click it")
+                    failed.append((x, y))
+                    outcome[(x, y)] = ("under_minimap", None)
+                    continue
+            if (x, y) in tail_clicks:
+                # Only the bottom of a balloon and its tail show (its sign above the screen): click
+                # the balloon's message box, a few rows at the top edge, without up/down wobble
+                # (it could leave the game's window there).
+                tx, ty = tail_clicks[(x, y)]
+                sr.click(hwnd, tx + random.randint(-6, 6), ty, double=True, jitter_x=1, jitter_y=0)
+            elif x < 10:
+                # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
+                # wobble; on its board if known (its slot icons are buttons that don't open the shop).
+                edge_y = board[1] if board is not None and board[1] >= 3 else y
+                sr.click(hwnd, 2, edge_y + random.randint(-2, 2), double=True, jitter_x=0)
+            else:
+                sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
+            opened = wait_for_shop(hwnd, open_=True)
+            if opened is None and close_character_info(hwnd) and not char_info_retry.get(i):
+                # The double-click hit a player standing in front of the sign: that opened their
+                # CHARACTER INFO instead. It's closed now: try this shop again straight away.
+                char_info_retry[i] = True
+                queue.insert(0, (i, (x, y), retry))
+                continue
+            if opened is None or opened == "popup":
+                path = sr.capture_path("failed", what=f"open_shop{i}_fm{room}")
+                shot = sr.grab(hwnd)
+                if opened != "popup":
+                    cv2.imwrite(path, shot)
+                if dismiss_popup(hwnd) or sign_is_full(shot, x, y):
+                    # Full ("The room is full." message, or the sign's red slot icon): a shop holds 3
+                    # visitors at a time, so try again at the end.
+                    outcome[(x, y)] = ("full", None)
+                    if not retry:
+                        print(f"      full (game message closed); will try again at the end")
+                        full.append(i)
+                        queue.append((i, (x, y), True))
+                    else:
+                        print(f"      still full; skipping")
+                        failed.append((x, y))
+                    continue
+                print(f"      didn't open; screenshot saved to {path}")
+                outcome[(x, y)] = ("not_opened", None)
+                missed += 1
+                if done == 0 and missed >= 3:
+                    print("The first 3 shops all failed to open; stopping so it doesn't click through the whole room")
+                    break
+                if not retry:
+                    # Maybe full without saying so (its slot icons off-screen), or the click missed:
+                    # one more try at the end.
+                    print("      will try again at the end")
+                    queue.append((i, (x, y), True))
+                    continue
+                failed.append((x, y))
+                continue
+            print(f"      {time.strftime('%H:%M:%S')} opened, scanning")
+            try:
+                scan = sr.scan_live(hwnd, room, db)
+            except RuntimeError as e:   # e.g. the shop window vanished
+                print(f"      couldn't read the shop: {e}")
+                scan = None
+            if scan is None or not scan["seller"]:
+                # Nothing read (e.g. the game drew a black screen): never save a shop without its seller.
+                print("      the shop didn't read (no seller); not saved")
+                if not leave_shop(hwnd):
+                    print("  LEAVE STORE didn't close the shop; stopping")
+                    break
+                outcome[(x, y)] = ("not_read", None)
+                if not retry:
+                    print("      will try again at the end")
+                    queue.append((i, (x, y), True))
+                else:
+                    failed.append((x, y))
+                continue
+            if scan["seller"].lower() in scanned:
+                # This shop was already scanned in this crawl: the double-click landed on a
+                # neighbouring sign. Don't save it again; try this sign once more on its coins.
+                print(f"      {scan['seller']}'s shop opened again (the click landed on a neighbouring sign)")
+                if not leave_shop(hwnd):
+                    print("  LEAVE STORE didn't close the shop; stopping")
+                    break
+                if not misclicked.get(i):
+                    misclicked[i] = True
+                    queue.insert(0, (i, (x, y), retry))
+                else:
+                    failed.append((x, y))
+                    outcome[(x, y)] = ("opens_another_shop", None)
+                continue
+            scanned.add(scan["seller"].lower())
+            scan["sign"] = location.get((x, y), (x, y))   # where the shop stands (its sign's point)
+            scan["crawl_id"] = crawl_id
+            events = sr.save_scan(db, scan)
+            outcome[(x, y)] = ("logged", db.execute("SELECT MAX(id) FROM scans WHERE crawl_id = ?", (crawl_id,)).fetchone()[0])
+            print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
+                  + ("" if scan["title_checked"] else " (title read by OCR)")
+                  + "".join("\n      " + sr.sales.describe(ev) for ev in events))
+            done += 1
+            if not leave_shop(hwnd):
+                print("  LEAVE STORE didn't close the shop; stopping")
+                break
+        else:
+            finished_all = True   # every shop found was tried (none skipped by stopping early)
+    finally:
+        db.execute("UPDATE crawls SET finished_at = ?, shops_logged = ?, shops_failed = ?, finished_all = ? "
+                   "WHERE id = ?", (datetime.now().astimezone().isoformat(timespec="seconds"), done,
+                                    len(failed), int(finished_all), crawl_id))
+        db.executemany("INSERT INTO crawl_shops (crawl_id, x, y, outcome, scan_id) VALUES (?, ?, ?, ?, ?)",
+                       [(crawl_id, *location.get(p, p), what, scan_id) for p, (what, scan_id) in outcome.items()])
+        db.commit()
+    print(f"Done: {done} of {len(shops)} shops logged, {len(failed)} didn't open"
+          + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--learn-tooltips", action="store_true",
+                    help="also hover every item to collect tooltip-font samples (slower)")
+    ap.add_argument("--fresh", action="store_true",
+                    help="read everything from scratch, without reusing the previous scan (for checking)")
+    args = ap.parse_args(argv)
+    import channel
+    hwnd = sr.find_game_window()
+    sr.bring_to_front(hwnd)
+    sr.CHANNEL = channel.current_channel(hwnd)   # read from the game: every scan records it
+    if sr.CHANNEL is None:
+        print("Couldn't read the channel from the game; stopping")
+        return
+    print(f"Channel {sr.CHANNEL}")
+    sr.LEARN_TOOLTIPS = args.learn_tooltips
+    sr.REUSE_PREVIOUS = not args.fresh
+    if args.fresh:
+        print("Fresh mode: not reusing anything from previous scans")
+    if args.learn_tooltips:
+        print("Learning mode: hovering every item to collect tooltip samples")
+    if not ctypes.windll.shell32.IsUserAnAdmin():
+        print("Warning: not running as administrator. If the game runs as administrator, "
+              "Windows will block the mouse clicks.")
+    crawl_room(hwnd, sr.open_db())
+    channel.current_channel(hwnd)   # a last read of the game's window confirms the crawl's channel
+
+
+if __name__ == "__main__":
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    main()

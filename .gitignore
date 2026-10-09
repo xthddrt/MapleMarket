@@ -1,0 +1,15 @@
+# Data and per-machine state (the central database holds the shared data)
+*.db
+*.db-journal
+captures/
+logs/
+exports/
+tests/regress_state.json
+task_args.txt
+sync_state.json
+config.local.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc

@@ -1,0 +1,130 @@
+# NX box rates from Nexon's official MapleStory posts, copied 2026-10-08.
+# Format: "== box" line with name | url | prices, "-- pool" line, then "item<TAB>rate%" lines.
+# Prices: "N for P CURRENCY", comma separated.
+
+== Mystery Face Coupon | https://www.nexon.com/maplestory/general-post/45537 | 1 for 3500 NX
+-- Male Face Styles
+Innocent Gaze	16.67%
+Distant Gaze	16.67%
+Rebel's Fire	16.67%
+Worrisome Glare	16.67%
+Alert Face	16.67%
+Overjoyed Smile	16.67%
+-- Female Face Styles
+Prim Face	16.67%
+Posh Look	16.67%
+Bulbous-Eyed Face	16.67%
+Round Eyed Face	16.67%
+Beauty Stare	16.67%
+Strong Stare	16.67%
+
+== Mystery Hair Coupon | https://www.nexon.com/maplestory/general-post/45537 | 1 for 5500 NX
+-- Male Hair Styles
+Bed Head Hair	16.67%
+Prince Cut Hair	16.67%
+Short Regent Cut	16.67%
+Dreamcatcher	16.67%
+Metrosexual Hair	16.67%
+Antagonist	16.67%
+-- Female Hair Styles
+Lovely Ladyhawk	16.67%
+Ponytail-to-the-Side	16.67%
+Vivacious Wavy Hair	16.67%
+Angelica Hair	16.67%
+Caspia Hair	16.67%
+Rose	16.67%
+
+== Founder's Mystery Fashion Crate | https://www.nexon.com/maplestory/general-post/45538 | 1 for 3500 NX, 11 for 35000 NX
+-- All
+Angel Halo	1.00%
+Toga	1.00%
+Baby Angel Wings	1.00%
+Angel Wand	1.00%
+Cherub's Bow	1.00%
+Blue Cap	2.00%
+Orange Baseball Jacket	2.50%
+Rainbow Knit	2.50%
+Ripped Jeans	2.50%
+Orange Toy Hammer	1.00%
+Blue Bucket Hat	2.50%
+Tourist T	2.50%
+White Jeans	2.50%
+Black Sunglasses	1.00%
+Cat Hat	2.50%
+Cat Suit	2.50%
+Gold Kitty Slippers	2.50%
+Kitty Chat Ring	2.50%
+Meshcap	2.50%
+Pink Allstar	2.50%
+Jean Shorts	2.50%
+Beret	2.50%
+Red Sailor Shirt	2.50%
+Red Sailor Skirt	2.50%
+Black Enamel Shoes	2.50%
+Patissier Hat	3.00%
+Patissier Uniform	3.00%
+Yellow Spatula	1.00%
+Bunny Ears	1.00%
+Bunny Earmuffs	1.00%
+Orange Mushroom Balloon	1.00%
+Blue Watch	2.50%
+Red Trainer Jacket	2.50%
+Red Trainer Pants	2.50%
+Yellow Rainbow Sneaks	2.50%
+Dollish Pink	1.00%
+Purple Dorothy Dress	2.50%
+Sailor Hat	2.00%
+Sailor Outfit	2.00%
+White Ribboned Sailor Dress	2.00%
+Slime T-Shirt	1.00%
+Slime Slippers	1.00%
+Slime Earrings	1.00%
+Reggae Hat	2.50%
+Orange Hooded Shirt	2.50%
+White Hooded Vest	2.50%
+Butterfly Skirt	2.50%
+Beetle Long Sleeve	2.50%
+Lined Hip-Hop Pants	2.50%
+White Label Ring	1.00%
+
+== Signature Style Collection | https://www.nexon.com/maplestory/general-post/44219 | 1 for 7900 NX, 10 for 79000 NX
+-- All
+Frieren Outfit Set Coupon	1.50%
+Frieren Outfit Set (Ringlets) Coupon	1.50%
+Frieren Outfit Set (Sleep) Coupon	1.50%
+Himmel Outfit Set Coupon	2.50%
+Fern Outfit Set Coupon	7.00%
+Übel Outfit Set Coupon	8.00%
+Stark Outfit Set Coupon	8.00%
+Aura Outfit Set Coupon	20.00%
+Linie Outfit Set Coupon	20.00%
+Lügner Outfit Set Coupon	30.00%
+
+== Aurora Mystery Fashion Crate | https://www.nexon.com/maplestory/general-post/45659 | 1 for 20 Aurora Stamps, 10 for 200 Aurora Stamps
+-- All
+White Choco Bunny	1.50%
+Splash Choco Boy	2.50%
+Splash Choco Girl	2.50%
+Cacao Bear Shoes	2.50%
+Chocolate Ribbon	2.50%
+Soft Chocolate Fondue Scepter	1.50%
+Choco Candy Cookie	2.00%
+Black Cat Beanie	5.00%
+Sky Blue Cat Beanie	5.00%
+Orange Cat Beanie	5.00%
+Heart Sunglasses	5.00%
+Red Check Rider	5.00%
+Violet Dot Jeans	5.00%
+Pink Bunny Sweater	5.00%
+Hearts Tights	5.00%
+Pink Elephant Slippers	5.00%
+Loose Fit Sweater	4.50%
+Stocking Shorts	4.50%
+Detective Glass	2.00%
+Blank Eye Patch	2.00%
+Heartbreaker Lips	2.00%
+Starlight Heart Scepter	2.00%
+Ink-and-Wash Thought Bubble Ring	5.75%
+Ink-and-Wash Painting Name Tag Ring	5.75%
+Chocolate Label Ring	5.75%
+Chocolate Chat Ring	5.75%

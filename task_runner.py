@@ -1,0 +1,74 @@
+"""Entry point for the MapleMarketCrawler scheduled task (runs as administrator, no console window).
+
+Runs the room crawler and writes everything it prints to logs/crawler.log, ending with a
+FINISHED line so whoever started the task knows it's done.
+"""
+import ctypes
+import faulthandler
+import os
+import sys
+import traceback
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+os.chdir(ROOT)
+os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+log = open(os.path.join(ROOT, "logs", "crawler.log"), "w", encoding="utf-8", buffering=1)   # latest run
+run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%S}.log"), "w",
+               encoding="utf-8", buffering=1)                                             # kept per run
+
+
+class HangWatchLog:
+    """Log writer that also acts as a hang detector: every write pushes back a timer, and if
+    nothing is written for 60 seconds, where every thread is stuck gets written to the log."""
+    def write(self, s):
+        faulthandler.dump_traceback_later(60, file=log)
+        run_log.write(s)
+        return log.write(s)
+
+    def flush(self):
+        log.flush()
+        run_log.flush()
+
+
+sys.stdout = sys.stderr = HangWatchLog()
+print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}")
+try:
+    # Scheduled tasks start at below-normal priority, and while the game is in front Windows also
+    # puts them in power-saving "efficiency mode", which made OCR about 8x slower. Undo both.
+    import ctypes.wintypes as wt
+    import win32api
+    import win32process
+    win32process.SetPriorityClass(win32api.GetCurrentProcess(), win32process.NORMAL_PRIORITY_CLASS)
+
+    class PowerThrottling(ctypes.Structure):
+        _fields_ = [("Version", wt.DWORD), ("ControlMask", wt.DWORD), ("StateMask", wt.DWORD)]
+    k32 = ctypes.windll.kernel32
+    k32.GetCurrentProcess.restype = wt.HANDLE
+    k32.SetProcessInformation.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD]
+    # ProcessPowerThrottling (4): take control of EXECUTION_SPEED (1) and turn it off (state 0).
+    opt_out = PowerThrottling(1, 1, 0)
+    if not k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(opt_out), ctypes.sizeof(opt_out)):
+        print("warning: couldn't turn off power throttling; OCR may be slow")
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    import room_crawler
+    # One-time arguments for this run (e.g. --learn-tooltips), since the task's command is fixed.
+    args_file = os.path.join(ROOT, "task_args.txt")
+    args = []
+    if os.path.exists(args_file):
+        with open(args_file, encoding="utf-8") as f:
+            args = f.read().split()
+        os.remove(args_file)
+        print("Arguments:", " ".join(args))
+    if args[:1] == ["--mover"]:
+        import room_mover
+        room_mover.main(args[1:])
+    elif args[:1] == ["--script"]:
+        # A one-off script to run with the same rights (e.g. testing the room mover's controls).
+        import runpy
+        runpy.run_path(args[1], run_name="__main__")
+    else:
+        room_crawler.main(args)
+except Exception:
+    traceback.print_exc()
+print(f"FINISHED {datetime.now():%Y-%m-%d %H:%M:%S}")

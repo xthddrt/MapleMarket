@@ -1,0 +1,305 @@
+"""Which channel the game is on, and changing it.
+
+Esc opens the game menu (above the MENU button) with CHANGE CHANNEL as its first item; Enter opens
+the Change Channel window: a grid of CH.1 ... CH.18 buttons, 8 per row, with the current channel's
+button blue and the rest grey. Double-clicking a channel's button goes there (a single click only
+selects it). Esc closes the window.
+
+    python channel.py                 read the channel (needs admin, like everything that presses keys)
+    python channel.py 3               change to channel 3
+"""
+import os
+import random
+import sqlite3
+import time
+from datetime import datetime
+
+import cv2
+import numpy as np
+import win32con
+
+import shop_reader as sr
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+MENU_TITLE = cv2.imread(os.path.join(ROOT, "templates", "game_menu_title.png"))         # "GAME MENU"
+WINDOW_TITLE = cv2.imread(os.path.join(ROOT, "templates", "channel_window_title.png"))  # "CHANGE CHANNEL"
+MATCH_MIN = 0.9
+# Measured on the window (offsets from the top-left of its title template):
+GRID = (1, 61)            # CH.1 button's top-left
+BUTTON = (68, 20)         # a channel button's size
+PITCH = (70, 22)          # button to button, across and down
+PER_ROW = 8
+CHANNELS = 18
+CHANGE_TIMEOUT_S = 20     # double-clicking a channel until the game has loaded it
+SETTLE_S = 0.3            # after the new channel's map shows
+
+
+def _find(frame, template):
+    res = cv2.matchTemplate(frame, template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, loc = cv2.minMaxLoc(res)
+    return loc if score >= MATCH_MIN else None
+
+
+def find_window(frame):
+    """Top-left of the Change Channel window's title, or None if it isn't open."""
+    return _find(frame, WINDOW_TITLE)
+
+
+def menu_open(frame):
+    return _find(frame, MENU_TITLE) is not None
+
+
+def button_box(anchor, ch):
+    """(x, y, w, h) of channel ch's button, in client coordinates."""
+    k = ch - 1
+    x = anchor[0] + GRID[0] + (k % PER_ROW) * PITCH[0]
+    y = anchor[1] + GRID[1] + (k // PER_ROW) * PITCH[1]
+    return x, y, BUTTON[0], BUTTON[1]
+
+
+def button_states(frame, anchor):
+    """{channel: "blue" | "dark" | "grey" | None} from each button's left margin (left of its CH.n
+    text). Blue = selected; dark grey (with a small arrow) = the channel we're on, shown once another
+    one is selected; light grey = the rest."""
+    states = {}
+    for ch in range(1, CHANNELS + 1):
+        x, y, _, _ = button_box(anchor, ch)
+        patch = frame[y + 3:y + 17, x + 2:x + 7].reshape(-1, 3).astype(int)
+        b, g, r = np.median(patch, axis=0)
+        neutral = abs(b - r) < 12 and abs(g - r) < 12
+        if b > 190 and r < 110 and b - r > 100:
+            states[ch] = "blue"
+        elif neutral and 150 < r < 200:
+            states[ch] = "grey"
+        elif neutral and 85 < r < 125:
+            states[ch] = "dark"
+        else:
+            states[ch] = None
+    return states
+
+
+def _only(states, kind):
+    found = [ch for ch, s in states.items() if s == kind]
+    return found[0] if len(found) == 1 else None
+
+
+def selected(frame, anchor):
+    """The one blue (selected) channel, or None if that isn't clear (or a button can't be read:
+    something covering the window)."""
+    states = button_states(frame, anchor)
+    return None if None in states.values() else _only(states, "blue")
+
+
+def on_channel(frame, anchor):
+    """The channel we're on: the dark button once another is selected, else the blue one (when the
+    window opens, our channel is the one selected). None if that isn't clear."""
+    states = button_states(frame, anchor)
+    if None in states.values():
+        return None
+    darks = [ch for ch, s in states.items() if s == "dark"]
+    if darks:
+        return darks[0] if len(darks) == 1 and _only(states, "blue") else None
+    return _only(states, "blue")
+
+
+def _key(vk):
+    """Press a key held ~0.15 s: shorter taps were sometimes missed right after the game came to the front."""
+    sr.key_down(vk)
+    time.sleep(random.uniform(0.13, 0.2))
+    sr.key_up(vk)
+
+
+def _wait_for(hwnd, test, timeout):
+    deadline = time.time() + timeout
+    while True:
+        f = sr.grab(hwnd)
+        got = test(f)
+        if got or time.time() > deadline:
+            return got, f
+        time.sleep(0.1)
+
+
+def open_window(hwnd, log=print):
+    """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None."""
+    f = sr.grab(hwnd)
+    anchor = find_window(f)
+    if anchor:
+        return anchor
+    for attempt in range(3):
+        if not menu_open(f):
+            _key(win32con.VK_ESCAPE)
+            ok, f = _wait_for(hwnd, menu_open, 1.5)
+            if not ok:
+                log(f"  Esc didn't open the game menu (try {attempt + 1})")
+                continue
+        _key(win32con.VK_RETURN)
+        anchor, f = _wait_for(hwnd, find_window, 2.0)
+        if anchor:
+            return anchor
+        log(f"  Enter didn't open the Change Channel window (try {attempt + 1})")
+        if menu_open(f):   # still on the menu, or something else opened: close it and start over
+            _key(win32con.VK_ESCAPE)
+            time.sleep(0.5)
+            f = sr.grab(hwnd)
+    return None
+
+
+def close_window(hwnd, log=print):
+    for _ in range(3):
+        f = sr.grab(hwnd)
+        if not find_window(f) and not menu_open(f):
+            return True
+        _key(win32con.VK_ESCAPE)
+        time.sleep(0.5)
+    f = sr.grab(hwnd)
+    if find_window(f) or menu_open(f):
+        log("  couldn't close the channel window")
+        return False
+    return True
+
+
+# ---------- the record: which channel every crawl was on ----------
+# The channel we're on as far as we know, since when, and sr.PAUSES when it was last read from the game.
+STATE = {"channel": None, "since": None, "pauses": 0}
+MISMATCHES = []   # reads that showed another channel than the one data was being labelled with
+
+
+def _now():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _log_db(event, channel, expected=None, note=None):
+    db = sqlite3.connect(sr.DB_PATH)
+    db.execute("""CREATE TABLE IF NOT EXISTS channel_log (   -- every read of the Change Channel window, and every change
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL,
+        event TEXT NOT NULL,      -- 'read': the window showed this channel; 'changed': moved to it;
+                                  -- 'mismatch': the window showed another channel than the data was labelled with
+        channel INTEGER, expected INTEGER, note TEXT)""")
+    db.execute("INSERT INTO channel_log (at, event, channel, expected, note) VALUES (?, ?, ?, ?, ?)",
+               (_now(), event, channel, expected, note))
+    return db
+
+
+def confirm_from_earlier_reads():
+    """Crawls of a run that was stopped never get the later read that confirms their channel. Each
+    still had one just before it (on entering the channel, and again after any pause): mark a crawl
+    channel_confirmed = 2 when the last read or change of the channel before it shows its channel.
+    Returns how many were marked."""
+    db = sqlite3.connect(sr.DB_PATH)
+    try:
+        crawls = db.execute("SELECT id, channel, started_at FROM crawls WHERE channel_confirmed IS NULL").fetchall()
+    except sqlite3.OperationalError:
+        return 0
+    n = 0
+    for cid, ch, start in crawls:
+        last = db.execute("SELECT event, channel FROM channel_log WHERE julianday(at) <= julianday(?) "
+                          "ORDER BY julianday(at) DESC LIMIT 1", (start,)).fetchone()
+        if last is not None and last[0] in ("read", "changed") and last[1] == ch:
+            db.execute("UPDATE crawls SET channel_confirmed = 2 WHERE id = ?", (cid,))
+            n += 1
+    db.commit()
+    return n
+
+
+def _record_read(read, log=print):
+    """The window shows we're on channel `read`. That confirms the channel every crawl since the last
+    change was labelled with (or, if it shows another channel, marks those crawls wrong). False on a
+    mismatch."""
+    expected, since = STATE["channel"], STATE["since"]
+    db = _log_db("read" if expected in (None, read) else "mismatch", read, expected)
+    ok = expected is None or read == expected
+    if expected is not None:
+        n = db.execute("UPDATE crawls SET channel_confirmed = ? WHERE channel = ? AND julianday(started_at) >= julianday(?) "
+                       "AND channel_confirmed IS NULL", (1 if ok else 0, expected, since)).rowcount
+        if not ok:
+            MISMATCHES.append((since, expected, read, n))
+            log(f"  !!! the game is on channel {read}, but data since {since} was labelled channel {expected}: "
+                f"{n} crawls marked wrong (channel_confirmed = 0)")
+    db.commit()
+    if not ok or expected is None:
+        STATE.update(channel=read, since=_now())
+    STATE["pauses"] = sr.PAUSES
+    return ok
+
+
+def current_channel(hwnd, log=print):
+    """Read the channel the game is on (opens the window, reads the blue button, closes it). None if
+    it can't be read. Counts only when two readings of the open window agree. Each read is recorded,
+    and confirms the channel of the crawls since the last change."""
+    anchor = open_window(hwnd, log)
+    if anchor is None:
+        return None
+    readings = [on_channel(sr.grab(hwnd), anchor) for _ in range(2)]
+    close_window(hwnd, log)
+    if readings[0] is None or readings[0] != readings[1]:
+        log(f"  couldn't read the channel (readings {readings})")
+        return None
+    _record_read(readings[0], log)
+    return readings[0]
+
+
+def change_channel(hwnd, ch, log=print):
+    """Go to channel ch. True if the game changed to it (or was already on it). Opens the Change
+    Channel window once: reads our channel (which also confirms the channel of everything crawled
+    since the last change), double-clicks ch's button, and confirms the change by watching the game
+    load the channel (the window closes and the screen goes dark, then comes back) rather than
+    opening the window again; the next read (the next change, or the end of the run) confirms it.
+    Changing channel inside a Free Market room lands in the Free Market Entrance (seen live
+    2026-10-08), so channels are only changed in the Entrance: anywhere else this refuses (returns False)."""
+    import room_mover   # (imports this module)
+    where = room_mover.where_am_i(hwnd)   # (no reading if it's known: e.g. we just came out of a room)
+    if where != "entrance":
+        log(f"  not changing channel: only done in the Free Market Entrance, and the map reads {where!r}")
+        return False
+    t0 = time.time()
+    anchor = open_window(hwnd, log)
+    if anchor is None:
+        return False
+    f = sr.grab(hwnd)
+    now = on_channel(f, anchor)
+    if now is None or now != on_channel(sr.grab(hwnd), anchor):
+        log("  couldn't read the current channel")
+        close_window(hwnd, log)
+        return False
+    if not _record_read(now, log):
+        close_window(hwnd, log)
+        return False
+    if now == ch:
+        log(f"  already on channel {ch}")
+        close_window(hwnd, log)
+        return True
+    x, y, w, h = button_box(anchor, ch)
+    sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
+    t1 = time.time()
+    deadline, darkest, closed, f = t1 + CHANGE_TIMEOUT_S, 255.0, False, None
+    while time.time() < deadline:
+        f = sr.grab(hwnd)
+        level = float(f[30:690:4, ::4].mean())
+        darkest = min(darkest, level)
+        closed = closed or find_window(f) is None
+        if closed and darkest < room_mover.FADE_DARK and level > 2 * room_mover.FADE_DARK:
+            time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
+            STATE.update(channel=ch, since=_now(), pauses=sr.PAUSES)
+            _log_db("changed", ch, now).commit()
+            log(f"  channel {now} -> {ch}: {time.time() - t0:.1f}s (window and double-click {t1 - t0:.1f}s, "
+                f"loading {time.time() - t1:.1f}s)")
+            return True
+        time.sleep(0.05)
+    log(f"  the change to channel {ch} didn't happen (window {'closed' if closed else 'still open'}, "
+        f"darkest screen {darkest:.0f}): channel full or change refused?")
+    if f is not None:
+        cv2.imwrite(sr.capture_path("failed", what=f"channel_{ch}"), f)
+    close_window(hwnd, log)
+    room_mover.set_location(None)   # (whatever happened, read the map before doing anything else)
+    STATE.update(channel=None, since=None)   # (read again before any crawl)
+    return False
+
+
+if __name__ == "__main__":
+    import sys
+    hwnd = sr.find_game_window()
+    sr.bring_to_front(hwnd)
+    time.sleep(0.5)
+    if len(sys.argv) > 1:
+        print("changed" if change_channel(hwnd, int(sys.argv[1])) else "change failed")
+    print("channel:", current_channel(hwnd))

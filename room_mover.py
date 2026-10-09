@@ -1,0 +1,537 @@
+"""Moving between Free Market rooms (prototype).
+
+The Free Market Entrance (map 080002000) has a portal to each room: rooms 1-6 on the ground floor,
+7-11 upstairs. Portal positions come from the game's own map data. The character's position is
+read from the minimap (toggled with M): the compact "MINI MAP" panel draws the map at 1/16 scale
+with our character as the yellow dot. Each portal is entered from the exact dot position where it
+has always worked (learned from every entry, templates/portal_dots.json). Walking is holding
+Left/Right; Up at a portal goes through it.
+Entering a room puts the character on that room's exit portal, and crawling doesn't move it, so
+Up again leads back to the Entrance.
+"""
+import json
+import os
+import re
+import time
+
+import cv2
+import numpy as np
+import win32con
+
+import shop_reader as sr
+
+# Free Market Entrance, from Map0_000.wz 080002000.img (portal x, floor y)
+ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (980, 3), 5: (1189, 3), 6: (1344, 3),
+                    7: (575, -267), 8: (727, -268), 9: (884, -267), 10: (1142, -267), 11: (1291, -265)}
+# The route through the rooms: room 1 is next to the up portal (left end of the ground floor), then
+# 7-11 along the upper floor to the down portal at its right end, then 6-2 back along the ground floor.
+ROUTE = "1,7-11,6-2"
+UP_PORTAL = 415      # ground floor: Up here leads upstairs (to x=462)
+DOWN_PORTAL = 1413   # upper floor: Up here leads down (to x=1455)
+GROUND_Y, UPPER_Y = 3, -267
+MINIMAP_CENTER = (478, 866)   # the entrance's miniMap centerX / centerY
+MINIMAP_SCALE = 16            # miniMap mag 4: one minimap pixel = 16 map pixels
+MINIMAP_SIZE = (133, 68)      # the entrance's miniMap width / height (2126 x 1090) at that scale
+COLLAPSED_BUTTONS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_collapsed_buttons.png"))
+COLLAPSED_BUTTONS_MIN_X = 150   # after a map's name ("Hidden Street : Free Market <1>" is ~200 px)
+MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titlebar.png"), cv2.IMREAD_GRAYSCALE)
+MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon.png"), cv2.IMREAD_GRAYSCALE)
+MINIMAP_BOTTOM_EDGE = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_bottom_edge.png"), cv2.IMREAD_GRAYSCALE)
+BOTTOM_EDGE_BELOW = {"compact": 93, "full": 137}   # bottom edge template's y minus the title bar's y
+LAST_PANEL_X = 4   # where the panel's title bar was last seen (the game's default spot)
+PICTURE_OFFSET = (17, 25)     # the map picture's top-left, from the title bar template's top-left (compact panel)
+WALK_SPEED = 160     # map pixels per second while an arrow key is held (measured)
+TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
+PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
+JUMP_ROOMS = range(7, 12)   # upstairs rooms: jump (Shift) on arrival to see the top row of shops
+FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
+
+
+def minimap_panel(frame):
+    """Top-left of the open minimap panel's "MINI MAP" title bar, or None (collapsed or hidden).
+    The panel is see-through; its title bar isn't, so that's what's matched. The server's
+    scrolling announcement can pass over the title bar: then the panel's bottom edge gives its
+    height, and its left edge is where the title bar was last seen (the panel doesn't move by itself)."""
+    global LAST_PANEL_X
+    area = cv2.cvtColor(frame[0:300, 0:400], cv2.COLOR_BGR2GRAY)
+    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, MINIMAP_TITLEBAR, cv2.TM_CCOEFF_NORMED))
+    if score >= 0.9:
+        LAST_PANEL_X = x
+        return x, y
+    _, score, _, (_, edge_y) = cv2.minMaxLoc(cv2.matchTemplate(area, MINIMAP_BOTTOM_EDGE, cv2.TM_CCOEFF_NORMED))
+    if score < 0.9:
+        return None
+    for panel_y in (edge_y - BOTTOM_EDGE_BELOW["full"], edge_y - BOTTOM_EDGE_BELOW["compact"]):
+        if panel_y >= 0 and (panel_y == edge_y - BOTTOM_EDGE_BELOW["compact"] or _has_header(frame, LAST_PANEL_X, panel_y)):
+            return LAST_PANEL_X, panel_y
+    return None
+
+
+def _has_header(frame, px, py):
+    """The full state's header with the map's emblem, under the title bar at (px, py)."""
+    header = cv2.cvtColor(frame[py:py + 70, px:px + 60], cv2.COLOR_BGR2GRAY)
+    return header.shape[0] >= MINIMAP_HEADER_ICON.shape[0] and         cv2.matchTemplate(header, MINIMAP_HEADER_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.8
+
+
+def minimap_picture(frame):
+    """(x0, y0, x1, y1) of the map picture in the compact minimap panel, or None if the panel
+    isn't open in that state. The picture sits at a fixed offset below the title bar. (It's
+    see-through, so it's told apart from the full state by what that one adds instead: a header
+    with the map's emblem.)"""
+    panel = minimap_panel(frame)
+    if panel is None:
+        return None
+    px, py = panel
+    if _has_header(frame, px, py):
+        return None   # the full state
+    x0, y0 = px + PICTURE_OFFSET[0], py + PICTURE_OFFSET[1]
+    w, h = MINIMAP_SIZE
+    return x0, y0, x0 + w - 1, y0 + h - 1
+
+
+def minimap_state(frame):
+    """"compact" (map only), "full" (map under a header with the map's name), "collapsed"
+    (title bar with the map's name only) or None."""
+    if minimap_panel(frame) is not None:
+        return "compact" if minimap_picture(frame) is not None else "full"
+    # Collapsed: the title bar's buttons (" -  +  WORLD") show with no panel under them (a picture
+    # match, ~1 ms; reading the bar's text with OCR took ~0.5 s and it's checked often).
+    # (The open panel's title bar has the same buttons, but right after "MINI MAP"; the collapsed bar
+    # has them after the map's long name.)
+    _, score, _, (bx, _) = cv2.minMaxLoc(cv2.matchTemplate(frame[0:24, 0:340], COLLAPSED_BUTTONS, cv2.TM_CCOEFF_NORMED))
+    if score >= 0.95 and bx >= COLLAPSED_BUTTONS_MIN_X:
+        return "collapsed"
+    return "collapsed" if "Market" in sr.ocr_text(frame[0:28, 0:330]) else None
+
+
+def set_minimap(hwnd, want):
+    """Press M until the minimap is in the wanted state."""
+    for _ in range(4):
+        before = minimap_state(sr.grab(hwnd))
+        if before == want:
+            return True
+        sr.press_key(ord("M"))
+        # Until the minimap has settled in a new state: the same state seen twice in a row (during
+        # its animation a frame can look like another state). Instead of a fixed 0.5 s.
+        end, last = time.time() + 1.0, None
+        while time.time() < end:
+            time.sleep(0.06)
+            now = minimap_state(sr.grab(hwnd))
+            if now is not None and now != before and now == last:
+                break
+            last = now
+    time.sleep(0.06)
+    return minimap_state(sr.grab(hwnd)) == want and minimap_state(sr.grab(hwnd)) == want
+
+
+def my_dot(frame):
+    """(dot x, floor y) of our character on the compact minimap: the yellow dot's centre in minimap
+    pixels (to the half pixel; one minimap pixel is 16 map pixels), or None if it isn't showing."""
+    pic = minimap_picture(frame)
+    if pic is None:
+        return None
+    x0, y0, x1, y1 = pic
+    area = frame[y0:y1 + 1, x0:x1 + 1].astype(int)
+    b, g, r = area[..., 0], area[..., 1], area[..., 2]
+    yellow = ((r > 200) & (g > 200) & (b < 80)).astype(np.uint8)
+    n, _, stats, centers = cv2.connectedComponentsWithStats(yellow)
+    if n < 2:
+        return None
+    k = 1 + int(np.argmax(stats[1:, 4]))   # the dot is the biggest yellow blob
+    if stats[k, 4] < 8:
+        return None
+    my = centers[k][1] * MINIMAP_SCALE - MINIMAP_CENTER[1]
+    floor = GROUND_Y if abs(my - GROUND_Y) < abs(my - UPPER_Y) else UPPER_Y
+    return round(centers[k][0] * 2) / 2, floor
+
+
+def find_dot(hwnd, tries=12):
+    """my_dot on fresh frames: another dot (a player, an NPC) can be drawn over ours for a moment."""
+    for _ in range(tries):
+        pos = my_dot(sr.grab(hwnd))
+        if pos is not None:
+            return pos
+        time.sleep(0.25)
+    return None
+
+
+def _portal_data():
+    try:
+        return json.load(open(PORTAL_DOTS, encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def portal_dots(key):
+    """The minimap dot positions to stand on for this portal, best first: where Up has let us in
+    (one where it has also failed ranks lower), then where the map data puts the portal."""
+    entries = _portal_data().get(str(key), {})
+    tried = sorted(((float(d), ok, bad) for d, (ok, bad) in entries.items() if ok > 0),
+                   key=lambda e: (-(e[1] - 3 * e[2]), e[0]))
+    x = ENTRANCE_PORTALS[key][0] if isinstance(key, int) else (UP_PORTAL if key == "up" else DOWN_PORTAL)
+    from_map = round((x + MINIMAP_CENTER[0]) / MINIMAP_SCALE * 2) / 2
+    return list(dict.fromkeys([d for d, _, _ in tried] + [from_map]))
+
+
+def record_portal(key, dot, entered):
+    """Count whether Up worked standing on this dot position (refines portal_dots over time)."""
+    data = _portal_data()
+    counts = data.setdefault(str(key), {}).setdefault(f"{dot:.1f}", [0, 0])
+    counts[0 if entered else 1] += 1
+    json.dump(data, open(PORTAL_DOTS, "w", encoding="utf-8"), indent=1)
+
+
+def walk_to_dot(hwnd, target, log=print):
+    """Walk along the floor until the dot is exactly on `target`: the long way in one hold (stopping
+    a minimap pixel short), the rest in taps that adjust if they overshoot or don't move."""
+    tap, last = TAP_S, None
+    for _ in range(30):
+        pos = find_dot(hwnd)
+        if pos is None:
+            path = sr.capture_path("failed", what="mover_no_dot")
+            cv2.imwrite(path, sr.grab(hwnd))
+            log(f"  can't see our dot on the minimap; screenshot: {path}")
+            return False
+        diff = target - pos[0]
+        if abs(diff) < 0.25:
+            return True
+        if last is not None and abs(last) <= 2:
+            if diff * last < 0:
+                tap *= 0.7    # overshot: shorter taps
+            elif diff == last:
+                tap *= 1.4    # didn't move: longer taps
+        key = win32con.VK_RIGHT if diff > 0 else win32con.VK_LEFT
+        cells = abs(diff)
+        sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
+        last = diff
+        time.sleep(0.3)   # let the minimap catch up
+    log(f"  couldn't get the dot onto {target}")
+    return False
+
+
+def go_through_portal(hwnd, key, went_through, log=print):
+    """Stand on this portal's learned dot position and press Up (went_through() presses it and says
+    whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
+    for dot in portal_dots(key)[:3]:
+        if not walk_to_dot(hwnd, dot, log):
+            return False
+        entered = went_through()
+        record_portal(key, dot, entered)
+        if entered:
+            return True
+        log(f"  Up at dot {dot} didn't go through portal {key}; trying the next spot")
+    return False
+
+
+def read_map_name(frame):
+    """"entrance", a room number, or None: one OCR of the minimap title's letters (black when it's
+    collapsed; white when open, tried second), which also leaves out the yellow announcement."""
+    x0, y0, x1, y1 = sr.MINIMAP_BOX
+    area = frame[y0:y1, x0:x1]
+    for mask in (area.max(axis=2) < 60, area.min(axis=2) > 190):
+        text = sr.ocr_text(cv2.cvtColor(np.where(mask, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR))
+        if "Entrance" in text:
+            return "entrance"
+        m = re.search(r"Market\s*\W*\s*(\d+)", text)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def map_name_now(hwnd, expect=None):
+    """"entrance", a room number, or None, read from the collapsed minimap's title bar (only
+    meaningful when it's collapsed). A reading that's exactly the map we expect to be on (we just
+    went through its portal) counts at once; anything else counts only when two readings agree: one
+    misread "room 7" would send the mover the wrong way. The scrolling announcement can cover the
+    title: up to 8 tries."""
+    readings = []
+    for k in range(8):
+        if k:
+            time.sleep(0.15)
+        name = read_map_name(sr.grab(hwnd))
+        if name is not None and (name == expect or name in readings):
+            return name
+        readings.append(name)
+    return None
+
+
+LOCATION = (None, 0)   # where we are as last confirmed ("entrance", a room, or None), and sr.PAUSES then
+
+
+def set_location(where):
+    global LOCATION
+    LOCATION = (where, sr.PAUSES)
+
+
+def known_location():
+    """Where we are, as last confirmed, if nothing since could have moved us: we only change maps
+    through portals (up_into_new_map forgets the location) and channel changes, and a pause means
+    someone else had the game."""
+    where, pauses = LOCATION
+    return where if pauses == sr.PAUSES else None
+
+
+def up_into_new_map(hwnd, wait=3.0, log=print):
+    """Press Up and wait for a new map. A map change fades the screen to black for a moment, which
+    walking or other players never do, so watch for that (no need to touch the minimap). True if
+    the map changed."""
+    set_location(None)   # wherever this leads, it's to be confirmed
+    sr.press_key(win32con.VK_UP)
+    deadline, darkest = time.time() + wait, 255.0
+    while time.time() < deadline:
+        f = sr.grab(hwnd)
+        level = float(f[30:690:4, ::4].mean())
+        darkest = min(darkest, level)
+        if darkest < FADE_DARK and level > FADE_DARK * 2:   # went dark, and the new map is showing
+            time.sleep(0.4)   # let it finish fading in
+            return True
+        time.sleep(0.03)
+    return darkest < FADE_DARK   # went dark and is still loading, or never changed
+
+
+def change_floor(hwnd, to_floor, log=print):
+    """Use the Entrance's up portal (ground floor, left end) or down portal (upper floor, right
+    end). Same map, so the minimap stays open and the dot shows which floor we're on."""
+    key = "up" if to_floor == UPPER_Y else "down"
+    log(f"  to the {'upper' if to_floor == UPPER_Y else 'ground'} floor")
+
+    def went_through():
+        sr.press_key(win32con.VK_UP)
+        time.sleep(0.6)
+        pos = find_dot(hwnd)
+        return pos is not None and pos[1] == to_floor
+
+    return go_through_portal(hwnd, key, went_through, log)
+
+
+def enter_room(hwnd, room, log=print):
+    """From the Entrance (compact minimap open), walk to the room's portal and go in. Upstairs rooms
+    get their jump the moment they appear (the camera settles while the room is confirmed). Inside,
+    the minimap is collapsed (so it can't cover a shop sign), which also shows the room's name to
+    confirm it's the right one. True if inside the room."""
+    t0 = time.time()
+    if not set_minimap(hwnd, "compact"):
+        log("  couldn't open the minimap")
+        return False
+    floor = GROUND_Y if ENTRANCE_PORTALS[room][1] > -100 else UPPER_Y
+    pos = find_dot(hwnd)
+    if pos is None:
+        log("  can't see our dot on the minimap")
+        return False
+    if pos[1] != floor and not change_floor(hwnd, floor, log):
+        log("  couldn't change floor")
+        return False
+    if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+        log("  Up at the portal didn't take us anywhere")
+        return False
+    t_in = time.time()
+    if room in JUMP_ROOMS:
+        # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
+        # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
+        sr.press_key(win32con.VK_SHIFT)
+    if not set_minimap(hwnd, "collapsed"):
+        log("  couldn't collapse the minimap")
+        return False
+    t_collapsed = time.time()
+    where = map_name_now(hwnd, expect=room)
+    if where != room:
+        log(f"  expected room {room}, but the map reads {where!r}")
+        return False
+    set_location(room)
+    log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, collapsing the minimap "
+        f"{t_collapsed - t_in:.1f}s, checking the room's name {time.time() - t_collapsed:.1f}s")
+    return True
+
+
+def leave_room(hwnd, log=print):
+    """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
+    the Entrance, read its name while the minimap is still collapsed, then open it for walking."""
+    if not up_into_new_map(hwnd, log=log):
+        log("  Up in the room didn't take us anywhere")
+        return False
+    where = map_name_now(hwnd, expect="entrance")
+    if where != "entrance":
+        log(f"  expected the Entrance, but the map reads {where!r}")
+        return False
+    set_location("entrance")
+    return set_minimap(hwnd, "compact")
+
+
+def where_am_i(hwnd, fresh=False):
+    """"entrance", a room number, or None. The location confirmed last, if nothing since could have
+    changed it (no minimap toggling, no reading); else (or with fresh=True) collapse the minimap and
+    read the map's name."""
+    if not fresh and known_location() is not None:
+        return known_location()
+    set_minimap(hwnd, "collapsed")
+    where = map_name_now(hwnd)
+    set_location(where)
+    return where
+
+
+def to_entrance(hwnd, log=print):
+    """Get to the Free Market Entrance. Starting inside a room, we're on its exit portal (where we
+    arrived; crawling doesn't move us), so Up leads out. True if in the Entrance."""
+    where = where_am_i(hwnd)
+    if where == "entrance":
+        return True
+    if isinstance(where, int):
+        log(f"In room {where}; going out to the Entrance")
+        if leave_room(hwnd, log):
+            return True
+    log(f"  couldn't get to the Entrance (map reads {where!r})")
+    return False
+
+
+def sweep(hwnd, rooms, crawl=None, log=print):
+    """Visit the rooms in order: enter, crawl (if given a function), leave. A room that goes wrong is
+    skipped: back to the Entrance and on to the next room. Returns the rooms skipped, or None if we
+    couldn't get back to the Entrance (then nothing more can be done safely: stop)."""
+    if not to_entrance(hwnd, log):
+        log("  stopping")
+        return None
+    import channel
+    skipped = []
+    for room in rooms:
+        if crawl is not None and sr.PAUSES != channel.STATE["pauses"]:
+            # Someone had the PC since the channel was last read from the game: read it again before
+            # crawling more under its label (this also confirms or flags what was crawled so far).
+            log("  the run was paused since the channel was last read; reading it again")
+            if channel.current_channel(hwnd, log) is None or channel.MISMATCHES:
+                log("  the channel isn't what the data is labelled with (or can't be read); stopping")
+                return None
+        log(f"Room {room}: {time.strftime('%H:%M:%S')}")
+        problem = None
+        t_start = time.time()
+        entered = enter_room(hwnd, room, log)
+        t_entered = time.time()
+        if not entered:
+            problem = f"couldn't get into room {room}"
+        elif crawl is not None:
+            log(f"  in room {room}")
+            # The open minimap panel would cover any shop sign under it: collapse it first.
+            if minimap_state(sr.grab(hwnd)) != "collapsed":   # it could hide a shop sign
+                problem = "the minimap isn't collapsed"
+            else:
+                try:
+                    crawl(room)
+                except Exception as e:   # (a closed game window fails again below and stops the run)
+                    problem = f"crawling room {room} failed: {e}"
+        else:
+            log(f"  in room {room}")
+        t_crawled = time.time()
+        if problem is None:
+            if leave_room(hwnd, log):
+                log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
+                    f"leaving {time.time() - t_crawled:.1f}s")
+                continue
+            problem = "couldn't leave the room"
+        log(f"  {problem}; skipping room {room}")
+        skipped.append(room)
+        if crawl is not None:
+            # A message box or a shop window left open blocks walking out: close them first.
+            import room_crawler
+            room_crawler.dismiss_popup(hwnd)
+            room_crawler.leave_shop(hwnd)
+        if not to_entrance(hwnd, log):
+            log("  couldn't get back to the Entrance; stopping")
+            return None
+    return skipped
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--channel", help='channel(s) to sweep, e.g. "3" or "1,3-5" (changes channel first); '
+                                      "default: whichever channel the game is on (read from the game)")
+    ap.add_argument("--rooms", default=ROUTE, help='e.g. "1,7-11,6-2" (the default route) or "4,5,7"')
+    ap.add_argument("--no-crawl", action="store_true", help="only move between rooms (testing the mover)")
+    args = ap.parse_args(argv)
+    rooms = []
+    for part in args.rooms.split(","):
+        a, _, b = part.partition("-")
+        a, b = int(a), int(b or a)
+        rooms += list(range(a, b + 1)) if a <= b else list(range(a, b - 1, -1))
+    rooms = list(dict.fromkeys(rooms)) if args.rooms == ROUTE else rooms
+    import channel
+    earlier = channel.confirm_from_earlier_reads()   # crawls of a run stopped before its last channel read
+    if earlier:
+        print(f"{earlier} crawls of a stopped run: channel confirmed by the read before them")
+    hwnd = sr.find_game_window()
+    sr.bring_to_front(hwnd)
+    time.sleep(0.5)
+    channels = []
+    for part in (args.channel or "").split(","):
+        if part:
+            a, _, b = part.partition("-")
+            channels += list(range(int(a), int(b or a) + 1))
+    crawl = None
+    if not args.no_crawl:
+        import room_crawler
+        db = sr.open_db()
+        crawl = lambda room: room_crawler.crawl_room(hwnd, db, room)   # (the room was confirmed on entering)
+    problems = []   # what was skipped, for the summary at the end
+    run_start = time.strftime("%Y-%m-%dT%H:%M:%S")
+    # Whatever was left open (a run stopped mid-shop, a message box) would block walking: close it.
+    import room_crawler
+    room_crawler.close_character_info(hwnd)
+    room_crawler.dismiss_popup(hwnd)
+    room_crawler.leave_shop(hwnd)
+    queue = list(channels or [None])
+    retried = set()   # channels that refused at first ("cannot move to the requested channel at this
+                      # time": full or busy), tried once more at the end of the run
+    n = 0
+    while queue:
+        ch = queue.pop(0)
+        n += 1
+        # Every record is labelled with the channel read from the game, never a number we were told.
+        # Channels are only changed in the Entrance (change_channel refuses anywhere else).
+        if ch is not None:
+            print(f"=== {n}/{len(channels)}: channel {ch}, {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+            if not to_entrance(hwnd):
+                print("Couldn't get to the Entrance; stopping")
+                problems.append(f"channel {ch}: stopped (couldn't get to the Entrance)")
+                break
+            changed = channel.change_channel(hwnd, ch)
+            if not changed and not channel.MISMATCHES:
+                time.sleep(5)
+                changed = to_entrance(hwnd) and channel.change_channel(hwnd, ch)
+            if channel.MISMATCHES:
+                print("A channel read didn't match what the data was labelled with; stopping")
+                problems.append("channel mismatch: see the channel_log table")
+                break
+            if not changed:
+                if ch not in retried:
+                    retried.add(ch)
+                    queue.append(ch)
+                    print(f"Couldn't change to channel {ch} (twice); trying it again at the end")
+                    continue
+                print(f"Couldn't change to channel {ch} (again at the end); skipping it")
+                problems.append(f"channel {ch}: skipped (couldn't change to it)")
+                continue
+        elif channel.current_channel(hwnd) is None:
+            print("Couldn't read the channel from the game; stopping")
+            problems.append("stopped: couldn't read the channel")
+            break
+        # Every crawl is labelled with the channel the game was read on or changed to (channel.STATE),
+        # and confirmed by the next read of the game's window (the next change, or the end of the run).
+        on = channel.STATE["channel"]
+        sr.CHANNEL = on
+        print(f"Channel {on}: rooms {rooms}" + (" (moving only)" if args.no_crawl else ""))
+        skipped = sweep(hwnd, rooms, crawl)
+        if skipped is None:
+            print(f"Channel {on}: sweep stopped")
+            problems.append(f"channel {on}: stopped (couldn't get back to the Entrance)")
+            break
+        print(f"Channel {on}: sweep finished" + (f"; skipped rooms {skipped}" if skipped else ""), flush=True)
+        if skipped:
+            problems.append(f"channel {on}: skipped rooms {skipped}")
+    # One last read of the game's window confirms the channel of the last channel's crawls.
+    if not channel.MISMATCHES and channel.current_channel(hwnd) is None:
+        problems.append("couldn't read the channel at the end: the last channel's crawls aren't confirmed")
+    print("Run summary: " + ("; ".join(problems) if problems else "every channel and room done"))
+    if not args.no_crawl:
+        counts = dict(db.execute("SELECT COALESCE(channel_confirmed, -1), COUNT(*) FROM crawls WHERE started_at >= ? "
+                                 "GROUP BY 1", (run_start,)).fetchall())
+        print(f"Channel labels: {counts.get(1, 0)} crawls confirmed by the game's window, {counts.get(0, 0)} wrong, "
+              f"{counts.get(-1, 0)} unconfirmed")

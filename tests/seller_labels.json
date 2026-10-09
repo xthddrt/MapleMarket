@@ -1,0 +1,687 @@
+{
+ "683": {
+  "name": "Mambaout",
+  "teach": false,
+  "checked": "sparkle specks on the label; name tag in the room"
+ },
+ "713": {
+  "name": "Tzeench",
+  "teach": false,
+  "checked": "top of the label covered (h read as r+i); name tag"
+ },
+ "734": {
+  "name": "Gwyndolin",
+  "teach": true,
+  "checked": "clean label"
+ },
+ "749": {
+  "name": "StarsRain",
+  "teach": false,
+  "checked": "label top covered (i dot); name tag"
+ },
+ "764": {
+  "name": "808TAKO",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "767": {
+  "name": "whitexflazh",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "795": {
+  "name": "Lordrain",
+  "teach": false,
+  "checked": "label top covered; name tag"
+ },
+ "820": {
+  "name": "Huanghou",
+  "teach": false,
+  "checked": "speck over the label; name tag"
+ },
+ "828": {
+  "name": "WipeDownThis",
+  "teach": false,
+  "checked": "name wider than the label (cut by the game); name tag"
+ },
+ "887": {
+  "name": "ParkerOppa",
+  "teach": false,
+  "checked": "sparkle specks; name tag"
+ },
+ "895": {
+  "name": "AxeAboutTim",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "905": {
+  "name": "Rekt",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "917": {
+  "name": "NoActualName",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "937": {
+  "name": "UHTA",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "940": {
+  "name": "Awesomesauce",
+  "teach": false,
+  "checked": "name wider than the label; name tag"
+ },
+ "947": {
+  "name": "VinnyWinn",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "960": {
+  "name": "Avaa",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "969": {
+  "name": "NillyWily",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1006": {
+  "name": "Leezy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1017": {
+  "name": "HaimonLemon",
+  "teach": true,
+  "checked": "clean label"
+ },
+ "1031": {
+  "name": "Avid",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1032": {
+  "name": "Precedent",
+  "teach": false,
+  "checked": "label top covered; name tag"
+ },
+ "1037": {
+  "name": "sweat",
+  "teach": true,
+  "checked": "clean label"
+ },
+ "1051": {
+  "name": "GhostXyyyy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1052": {
+  "name": "Overworld",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1061": {
+  "name": "BowJ0b",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1064": {
+  "name": "BartmanLlama",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1100": {
+  "name": "XXOOXX",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1104": {
+  "name": "MagicWand",
+  "teach": false,
+  "checked": "label top covered; name tag"
+ },
+ "1113": {
+  "name": "Type",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1122": {
+  "name": "Avereezy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1123": {
+  "name": "StayTrue",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1170": {
+  "name": "Glizzy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1196": {
+  "name": "Mushroomman",
+  "teach": false,
+  "checked": "name touches the label's edge; name tag"
+ },
+ "1205": {
+  "name": "XxSasukexX",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1206": {
+  "name": "Avryn",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1208": {
+  "name": "MeowYuzu",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1220": {
+  "name": "Sexyyy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1254": {
+  "name": "PsygerZero",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1255": {
+  "name": "Invisible",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1260": {
+  "name": "Atium",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1267": {
+  "name": "AJqq",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1272": {
+  "name": null,
+  "teach": false,
+  "checked": "name wider than the label and the tag is hidden: unknown"
+ },
+ "1311": {
+  "name": "LukyViet",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1314": {
+  "name": "IceOnMyWrist",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1347": {
+  "name": "PocketAce",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1353": {
+  "name": "BXxX",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1395": {
+  "name": "SexyHero",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1408": {
+  "name": "Crafty",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1427": {
+  "name": "JJAACCKK",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1447": {
+  "name": "DizzyOG",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1475": {
+  "name": "Nuzzy",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1501": {
+  "name": "Andrew",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1514": {
+  "name": "Redshift",
+  "teach": true,
+  "checked": "clean label"
+ },
+ "1516": {
+  "name": "xXDoofusXx",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1519": {
+  "name": "xJason",
+  "teach": true,
+  "checked": "clean label; name tag"
+ },
+ "1528": {
+  "name": "Starsxz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1569": {
+  "name": "Starsxz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1608": {
+  "name": "Starsxz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1559": {
+  "name": "Artwork",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1659": {
+  "name": "YAncient",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1701": {
+  "name": "YAncient",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1663": {
+  "name": "wxyz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1664": {
+  "name": "Treyx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1707": {
+  "name": "Treyx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1668": {
+  "name": "xXMannyXx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1842": {
+  "name": "xXMannyXx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1753": {
+  "name": "SubaruAwa",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1775": {
+  "name": "SniperTH",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1803": {
+  "name": "ZvuvAtzuv",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1829": {
+  "name": "KnightX",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1831": {
+  "name": "AyoDean",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1931": {
+  "name": "Orzz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1954": {
+  "name": "SnowTyger",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "1984": {
+  "name": "CptJack",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2018": {
+  "name": "ISALTYI",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2057": {
+  "name": "Lyth",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2082": {
+  "name": "SEXY",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2135": {
+  "name": "QuickWizard",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2152": {
+  "name": "FisherTiger",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2191": {
+  "name": "SilverTuna",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2215": {
+  "name": "Ragnarokz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2234": {
+  "name": "HuangLX",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2242": {
+  "name": "Iuckzara",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2269": {
+  "name": "zxzxzx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2280": {
+  "name": "axxxx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2286": {
+  "name": "Zyker",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2299": {
+  "name": "TwoThirtyTwo",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2345": {
+  "name": "DoTz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2362": {
+  "name": "SkyJuice",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2390": {
+  "name": "Puxxy",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2396": {
+  "name": "Turtwig",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2410": {
+  "name": "Affliction",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2460": {
+  "name": "DeLaGEEZY",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2474": {
+  "name": "Syfzg",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2481": {
+  "name": "Joeyy",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2499": {
+  "name": "0nyx",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2513": {
+  "name": "Drazyyn",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2529": {
+  "name": "MaryJane",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2534": {
+  "name": "WalkerX",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2570": {
+  "name": "WetFartz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2587": {
+  "name": "Gurzuk",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2590": {
+  "name": "Negahertzzz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2594": {
+  "name": "BlackJack",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2595": {
+  "name": "Buzzwole",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2621": {
+  "name": "MrAged",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2635": {
+  "name": "Twinkie",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2655": {
+  "name": "Moztcg",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2683": {
+  "name": "AvengedKtulu",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2684": {
+  "name": "ShadowThief",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2685": {
+  "name": "Iyft",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2690": {
+  "name": "ShiXy",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2691": {
+  "name": "Duckyy",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2693": {
+  "name": "FrostVow",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2723": {
+  "name": "WynnLeo",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2745": {
+  "name": "TWICE",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2768": {
+  "name": "M1KHOLJAS",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2789": {
+  "name": "Swayy",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2794": {
+  "name": "AAZEUS",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2801": {
+  "name": "Butterz",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2813": {
+  "name": "PickAName",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "2825": {
+  "name": "TzDurham",
+  "teach": true,
+  "checked": "clean shop-window name box (2026-10-09 accuracy pass)"
+ },
+ "218": {
+  "name": "Sylex",
+  "teach": false,
+  "checked": "room label, an icon over its right end (2026-10-09 accuracy pass)"
+ },
+ "272": {
+  "name": "StarsRain",
+  "teach": false,
+  "checked": "room label, an icon over it (2026-10-09 accuracy pass)"
+ },
+ "298": {
+  "name": "Tzeench",
+  "teach": false,
+  "checked": "room label, an icon over its right end (2026-10-09 accuracy pass)"
+ },
+ "415": {
+  "name": "ParkerOppa",
+  "teach": false,
+  "checked": "room label, an icon over its right end (2026-10-09 accuracy pass)"
+ },
+ "432": {
+  "name": "Mambaout",
+  "teach": false,
+  "checked": "specks over the letters (2026-10-09 accuracy pass)"
+ },
+ "627": {
+  "name": "ParkerOppa",
+  "teach": false,
+  "checked": "specks over the letters (2026-10-09 accuracy pass)"
+ },
+ "650": {
+  "name": "Mambaout",
+  "teach": false,
+  "checked": "specks over the letters (2026-10-09 accuracy pass)"
+ },
+ "1763": {
+  "name": "Congrats",
+  "teach": false,
+  "checked": "a speck over the end (2026-10-09 accuracy pass)"
+ },
+ "2156": {
+  "name": "RainDay",
+  "teach": false,
+  "checked": "a sparkle over the n and after the y (2026-10-09 accuracy pass)"
+ },
+ "2471": {
+  "name": "poogi",
+  "teach": false,
+  "checked": "a speck over the i (2026-10-09 accuracy pass)"
+ },
+ "541": {
+  "name": "Lordrain",
+  "teach": false,
+  "checked": "top of 'in' covered, same as scan 795; name tag (2026-10-09 accuracy pass)"
+ },
+ "2849": {
+  "name": "xTuki",
+  "teach": true,
+  "checked": "clean shop-window name box; name tag in the room (2026-10-09 ch6 FM9)"
+ },
+ "2922": {
+  "name": "AKAlong",
+  "teach": true,
+  "checked": "clean shop-window name box (room-by-room run 2026-10-09)"
+ },
+ "2926": {
+  "name": "MyFaceVThick",
+  "teach": true,
+  "checked": "clean shop-window name box (room-by-room run 2026-10-09)"
+ },
+ "2948": {
+  "name": "TTVlvlup",
+  "teach": true,
+  "checked": "clean shop-window name box (room-by-room run 2026-10-09)"
+ }
+}
