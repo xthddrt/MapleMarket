@@ -4,6 +4,8 @@
                                                           the service, and makes the upload token and the
                                                           review page password
     python deploy/push_server.py --host 1.2.3.4            later: new code, restart
+    python deploy/push_server.py --setup --host 1.2.3.4 --domain market.example.com    a real domain name
+                                                          (keeps the token and password already made)
 
 The token and password are kept in ~/.maple-market-secrets.json (not in git); the token also goes into
 this PC's config.local.json so sync_client.py can upload.
@@ -75,8 +77,10 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", required=True, help="the server's static IP")
     ap.add_argument("--setup", action="store_true")
+    ap.add_argument("--domain", help="the server's name, e.g. market.example.com (an A record pointing to --host); "
+                                     "default: <ip>.sslip.io")
     args = ap.parse_args(argv)
-    domain = args.host.replace(".", "-") + ".sslip.io"
+    domain = args.domain or args.host.replace(".", "-") + ".sslip.io"
     if args.setup:
         sec = json.load(open(SECRETS)) if os.path.exists(SECRETS) else {}
         sec.setdefault("token", secrets.token_urlsafe(32))
