@@ -135,15 +135,15 @@ The server code uses only Python's standard library, so no pip installs are need
   `~/.aws/credentials` (IAM user `maple-market-deploy`, Lightsail access only). The `[default]` profile there
   belongs to another project (a Pokémon bot); never use it here.
 
-### 3. Work on the site with real data
-A consistent copy of the live database:
+### 3. The central data on this PC
+Everything every scraping PC has uploaded lives on the server; this PC's own `market.db` (if any) is not
+updated. For a current copy (a consistent snapshot, downloaded to `central/central.db`, kept out of git):
 ```
-ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo sqlite3 /srv/market/data/central.db '.backup /tmp/central.db' && sudo chmod 644 /tmp/central.db"
-scp -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228:/tmp/central.db central/central.db
+python deploy/fetch_central.py
 ```
-Run the site on it locally (PowerShell): `$env:MARKET_ROOT="central"; python central_server.py --port 8765`,
-then open http://localhost:8765 (no password set locally; screenshots don't show unless `images/` is copied
-too, not needed for most design work). The `central/` folder is for local copies only; keep it out of git.
+Open it with any SQLite tool, or run the site locally on it (PowerShell):
+`$env:MARKET_ROOT="central"; python central_server.py --port 8765`, then http://localhost:8765 (no password
+locally; screenshots don't show unless `images/` is copied too, not needed for most design work).
 
 ### 4. Deploy
 ```
