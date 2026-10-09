@@ -1,0 +1,6 @@
+{
+  "machine": "desk1",
+  "server": "https://<server-ip-with-dashes>.sslip.io",
+  "token": "<the upload token from ~/.maple-market-secrets.json on the PC that set up the server>",
+  "interval_s": 60
+}

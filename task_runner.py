@@ -60,6 +60,12 @@ try:
             args = f.read().split()
         os.remove(args_file)
         print("Arguments:", " ".join(args))
+    # Upload to the central server in the background while this runs (when this PC is set up for it).
+    import sync_client
+    if sync_client.configured():
+        import threading
+        sync_client.LOG = os.path.join(ROOT, "logs", "sync.log")
+        threading.Thread(target=sync_client.run, daemon=True).start()
     if args[:1] == ["--mover"]:
         import room_mover
         room_mover.main(args[1:])
@@ -69,6 +75,11 @@ try:
         runpy.run_path(args[1], run_name="__main__")
     else:
         room_crawler.main(args)
+except Exception:
+    traceback.print_exc()
+try:
+    if sync_client.configured():
+        sync_client.run(once=True)   # what the last minutes added, before the task ends
 except Exception:
     traceback.print_exc()
 print(f"FINISHED {datetime.now():%Y-%m-%d %H:%M:%S}")

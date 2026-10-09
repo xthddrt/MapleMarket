@@ -1,0 +1,271 @@
+"""The central server: every scraping PC uploads its data here (sync_client.py), and the review page is
+served from here, password-protected.
+
+Data: one SQLite database, MARKET_ROOT/central.db, with the same tables as each PC's market.db, plus
+`origin`, which maps each machine's own row ids to the central ones. Screenshots go to
+MARKET_ROOT/images/<machine>/captures/... (the same layout as on the PC) and are kept IMAGE_DAYS days.
+
+Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
+    POST /api/ingest     {"machine": "desk1", "table": "scans", "rows": [...]}   rows as in the PC's
+                         database; a scan comes with its listings ({"scan": {...}, "listings": [...]})
+    POST /api/files      a zip of screenshots (paths inside it as on the PC: captures/...)
+    POST /api/reference  {"table": "game_items", "columns": [...], "rows": [[...], ...]}  (replaced whole)
+Sales: each new scan is recorded as it arrives (sales.record_for_scan, as the scraper does); when rows
+that were already here change (a correction on the PC), the sales are rebuilt, at most every
+REBUILD_EVERY_S seconds.
+
+    MARKET_ROOT=/srv/market INGEST_TOKEN=... REVIEW_PASSWORD=... python3 central_server.py [--port 8765]
+"""
+import argparse
+import io
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+import zipfile
+from http.server import ThreadingHTTPServer
+from urllib.parse import urlparse
+
+ROOT = os.environ.setdefault("MARKET_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "central"))
+os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
+import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
+import sales           # noqa: E402
+import schema          # noqa: E402
+
+DB_PATH = os.environ["MARKET_DB"]
+IMAGES = os.path.join(ROOT, "images")
+TOKEN = os.environ.get("INGEST_TOKEN")
+IMAGE_DAYS = 14
+REBUILD_EVERY_S = 600
+MAX_BODY = 200 * 1024 * 1024
+
+# Which columns point at rows of which table (machine ids, mapped to central ids on arrival).
+REFS = {"scans": {"crawl_id": "crawls"},
+        "listings": {"scan_id": "scans", "reused_from": "listings"},
+        "crawl_shops": {"crawl_id": "crawls", "scan_id": "scans"}}
+IMAGE_COLUMNS = {"scans": ("image_path", "title_image", "seller_image")}
+COMPUTED = {"scans": ("session_id", "session_note")}   # worked out here by sales.py, not taken from the PC
+TABLES = ("crawls", "scans", "listings", "crawl_shops", "channel_log", "item_kinds")
+REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
+
+write_lock = threading.Lock()
+state = {"pending": [], "rebuild": False, "last_rebuild": 0.0}
+
+
+def open_db():
+    db = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
+    db.execute("PRAGMA journal_mode=WAL")
+    schema.ensure(db)
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS channel_log (
+            id INTEGER PRIMARY KEY, at TEXT NOT NULL, event TEXT NOT NULL,
+            channel INTEGER, expected INTEGER, note TEXT);
+        CREATE TABLE IF NOT EXISTS origin (       -- a machine's row id -> the central row id
+            machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL, central_id INTEGER NOT NULL,
+            PRIMARY KEY (machine, tbl, local_id));
+        CREATE INDEX IF NOT EXISTS idx_origin_central ON origin(tbl, central_id);
+        CREATE TABLE IF NOT EXISTS uploads (      -- when each machine last sent something
+            machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
+    """)
+    if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
+        db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
+    db.commit()
+    return db
+
+
+DB = None
+
+
+def central_id(db, machine, tbl, local_id):
+    if local_id is None:
+        return None
+    r = db.execute("SELECT central_id FROM origin WHERE machine=? AND tbl=? AND local_id=?", (machine, tbl, local_id)).fetchone()
+    return r[0] if r else None
+
+
+def columns(db, tbl):
+    return [r[1] for r in db.execute(f"PRAGMA table_info({tbl})")]
+
+
+def upsert(db, machine, tbl, row, local_id):
+    """Insert or update one row from a machine; returns (central id, new?)."""
+    row = dict(row)
+    row.pop("id", None)
+    for col, target in REFS.get(tbl, {}).items():
+        if col in row:
+            row[col] = central_id(db, machine, target, row[col])
+    for col in IMAGE_COLUMNS.get(tbl, ()):
+        if row.get(col):
+            row[col] = os.path.join(IMAGES, machine, row[col].replace("\\", "/"))
+    for col in COMPUTED.get(tbl, ()):
+        row.pop(col, None)
+    if tbl == "scans":
+        row["machine"] = machine
+        if (row.get("excluded") or "").startswith("auto:"):
+            row["excluded"] = None   # sales.py works these out again here
+    cols = [c for c in row if c in columns(db, tbl)]
+    existing = central_id(db, machine, tbl, local_id)
+    if existing is None:
+        cur = db.execute(f"INSERT INTO {tbl} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                         [row[c] for c in cols])
+        cid = cur.lastrowid
+        db.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES (?, ?, ?, ?)", (machine, tbl, local_id, cid))
+        return cid, True
+    key = "rowid" if tbl == "crawl_shops" else "id"
+    db.execute(f"UPDATE {tbl} SET {', '.join(c + ' = ?' for c in cols)} WHERE {key} = ?", [row[c] for c in cols] + [existing])
+    return existing, False
+
+
+def ingest(body):
+    machine, tbl, rows = body["machine"], body["table"], body["rows"]
+    if tbl not in TABLES or not machine.replace("-", "").replace("_", "").isalnum():
+        raise ValueError("bad table or machine name")
+    new_scans, changed = [], False
+    with write_lock:
+        db = DB
+        for r in rows:
+            if tbl == "scans":
+                cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
+                for li in r.get("listings", []):
+                    _, li_new = upsert(db, machine, "listings", li, li["id"])
+                    changed |= not li_new and not new
+                if new:
+                    new_scans.append(cid)
+                else:
+                    changed = True
+            elif tbl == "item_kinds":
+                db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
+            else:
+                local_id = r.pop("rowid", None) if tbl == "crawl_shops" else r["id"]
+                _, new = upsert(db, machine, tbl, r, local_id)
+                changed |= not new and tbl == "listings"
+        db.execute("INSERT INTO uploads (machine, last_at, rows) VALUES (?, datetime('now'), ?) "
+                   "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, rows = rows + excluded.rows", (machine, len(rows)))
+        db.commit()
+        state["pending"] += new_scans
+        state["rebuild"] |= changed
+    return {"ok": True, "rows": len(rows), "new_scans": len(new_scans)}
+
+
+def store_files(machine, data):
+    """A zip of screenshots: saved under images/<machine>/ (only captures/... paths)."""
+    n = 0
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name in z.namelist():
+            clean = os.path.normpath(name.replace("\\", "/"))
+            if not clean.startswith("captures" + os.sep) or ".." in clean.split(os.sep) or not clean.endswith(".png"):
+                continue
+            dest = os.path.join(IMAGES, machine, clean)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(z.read(name))
+            n += 1
+    with write_lock:
+        DB.execute("INSERT INTO uploads (machine, last_at, files) VALUES (?, datetime('now'), ?) "
+                   "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, files = files + excluded.files", (machine, n))
+        DB.commit()
+    return {"ok": True, "files": n}
+
+
+def replace_reference(body):
+    tbl = body["table"]
+    if tbl not in REFERENCE_TABLES:
+        raise ValueError("bad table")
+    cols = body["columns"]
+    with write_lock:
+        DB.execute(f"DROP TABLE IF EXISTS {tbl}")
+        DB.execute(f"CREATE TABLE {tbl} ({', '.join(cols)})")
+        DB.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", body["rows"])
+        if tbl == "game_items":
+            DB.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
+        DB.commit()
+    return {"ok": True, "rows": len(body["rows"])}
+
+
+def worker():
+    """Record the sales of newly arrived scans (oldest first); rebuild them all after corrections;
+    delete screenshots older than IMAGE_DAYS once an hour."""
+    last_cleanup = 0.0
+    while True:
+        time.sleep(5)
+        try:
+            with write_lock:
+                pending, state["pending"] = sorted(state["pending"]), []
+                for scan_id in pending:
+                    sales.record_for_scan(DB, scan_id)
+                if state["rebuild"] and time.time() - state["last_rebuild"] >= REBUILD_EVERY_S:
+                    sales.rebuild(DB)
+                    state["rebuild"], state["last_rebuild"] = False, time.time()
+                DB.commit()
+            if time.time() - last_cleanup > 3600:
+                cleanup_images()
+                last_cleanup = time.time()
+        except Exception as e:   # keep serving; the next round tries again
+            print(f"worker error: {type(e).__name__}: {e}", flush=True)
+
+
+def cleanup_images():
+    cutoff = time.time() - IMAGE_DAYS * 86400
+    for machine in os.listdir(IMAGES) if os.path.isdir(IMAGES) else []:
+        days = os.path.join(IMAGES, machine, "captures")
+        for day in os.listdir(days) if os.path.isdir(days) else []:
+            path = os.path.join(days, day)
+            if os.path.isdir(path) and os.path.getmtime(path) < cutoff:
+                shutil.rmtree(path, ignore_errors=True)
+
+
+class Handler(review_server.Handler):
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path not in ("/api/ingest", "/api/files", "/api/reference"):
+            return super().do_POST()
+        if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return self.send({"error": "unauthorized"}, code=401)
+        length = int(self.headers.get("Content-Length", 0))
+        if length > MAX_BODY:
+            return self.send({"error": "too large"}, code=413)
+        data = self.rfile.read(length)
+        try:
+            if path == "/api/files":
+                machine = self.headers.get("X-Machine", "")
+                if not machine.replace("-", "").replace("_", "").isalnum():
+                    raise ValueError("bad machine name")
+                self.send(store_files(machine, data))
+            elif path == "/api/ingest":
+                self.send(ingest(json.loads(data)))
+            else:
+                self.send(replace_reference(json.loads(data)))
+        except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
+            self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+
+    def do_GET(self):
+        if urlparse(self.path).path == "/api/status":   # for the PCs: is the server up, what has it got
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            return self.send({"uploads": [dict(zip(("machine", "last_at", "rows", "files"), r))
+                                          for r in db.execute("SELECT machine, last_at, rows, files FROM uploads")],
+                              "scans": db.execute("SELECT COUNT(*) FROM scans").fetchone()[0],
+                              "sales": db.execute("SELECT COUNT(*) FROM sales").fetchone()[0]})
+        return super().do_GET()
+
+
+def main():
+    global DB
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1")
+    args = ap.parse_args()
+    os.makedirs(IMAGES, exist_ok=True)
+    DB = open_db()
+    if not TOKEN:
+        print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
+    threading.Thread(target=worker, daemon=True).start()
+    print(f"central server on {args.host}:{args.port}, data in {ROOT}", flush=True)
+    ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

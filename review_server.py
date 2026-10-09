@@ -12,6 +12,7 @@ Feedback is saved to review/feedback.json as you go.
     python review_server.py [--channel 1] [--port 8765]     then open http://localhost:8765
 """
 import argparse
+import base64
 import glob
 import json
 import os
@@ -21,11 +22,20 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+CODE = os.path.dirname(os.path.abspath(__file__))
+# Where the data is: this PC's (the defaults), or the central server's (MARKET_ROOT etc., see central_server.py).
+ROOT = os.environ.get("MARKET_ROOT", CODE)
 CAPTURES = os.path.join(ROOT, "captures")
-DB_PATH = os.path.join(ROOT, "market.db")
+DB_PATH = os.environ.get("MARKET_DB", os.path.join(ROOT, "market.db"))
 FEEDBACK = os.path.join(ROOT, "review", "feedback.json")
-PAGE = os.path.join(ROOT, "review", "review.html")
+PAGE = os.path.join(CODE, "review", "review.html")
+PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every page asks for it (HTTP basic auth, any user name)
+
+
+def capture_roots():
+    """Folders holding screenshots: this PC's captures/, and on the central server each scraping
+    machine's copy (images/<machine>/captures/)."""
+    return [os.path.abspath(p) for p in [CAPTURES] + sorted(glob.glob(os.path.join(ROOT, "images", "*", "captures")))]
 
 
 def stamp(path):
@@ -46,9 +56,10 @@ def room_image(crawl):
     """The (marked) room screenshot a crawl saved just before it started visiting shops."""
     if crawl is None:
         return None
-    folder = os.path.join(CAPTURES, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}")
     start = hhmmss(crawl["started_at"])
-    shots = sorted(p for p in glob.glob(os.path.join(folder, "*_room.png")) if stamp(p) and stamp(p) <= start)
+    shots = sorted((p for root in capture_roots()
+                    for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", "*_room.png"))
+                    if stamp(p) and stamp(p) <= start), key=stamp)
     return rel(shots[-1]) if shots else None
 
 
@@ -105,7 +116,7 @@ def item_tooltips(channel, room, seller, item):
     its stats without hovering again, so its tooltip can be from an earlier visit. Matched on the file
     name, which has the name as read then (possibly cut short), so a prefix either way counts."""
     head, want, found = safe(seller) + "_", safe(item), []
-    for path in glob.glob(os.path.join(CAPTURES, "*", f"ch{channel}-fm{room}", "tooltips", "*.png")):
+    for path in (p for root in capture_roots() for p in glob.glob(os.path.join(root, "*", f"ch{channel}-fm{room}", "tooltips", "*.png"))):
         name = os.path.basename(path)[7:-4].lower()          # drop "HHMMSS_" and ".png"
         tag = name[len(head):] if name.startswith(head) else None
         if tag and (want.startswith(tag) or tag.startswith(want)):
@@ -153,7 +164,26 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def authorized(self):
+        """True if no password is set, or the request carries it; otherwise asks for it."""
+        if not PASSWORD:
+            return True
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Basic "):
+            try:
+                if base64.b64decode(auth[6:]).decode().partition(":")[2] == PASSWORD:
+                    return True
+            except ValueError:
+                pass
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="Maple market"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def do_GET(self):
+        if not self.authorized():
+            return
         url = urlparse(self.path)
         query = parse_qs(url.query)
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
@@ -177,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
         elif url.path == "/img":
             path = os.path.abspath(os.path.join(ROOT, query.get("p", [""])[0]))
-            if not path.startswith(CAPTURES + os.sep) or not os.path.isfile(path):   # only screenshots
+            if not any(path.startswith(r + os.sep) for r in capture_roots()) or not os.path.isfile(path):   # only screenshots
                 self.send({"error": "not found"}, code=404)
             else:
                 self.send(open(path, "rb").read(), "image/png")
@@ -185,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send({"error": "not found"}, code=404)
 
     def do_POST(self):
+        if not self.authorized():
+            return
         if urlparse(self.path).path != "/api/feedback":
             return self.send({"error": "not found"}, code=404)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))

@@ -4,3 +4,4 @@ mss
 rapidocr_onnxruntime
 pywin32
 pynput
+boto3  # only for deploy/provision_lightsail.py
