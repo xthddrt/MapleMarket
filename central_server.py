@@ -26,7 +26,7 @@ import threading
 import time
 import zipfile
 from http.server import ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 ROOT = os.environ.setdefault("MARKET_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "central"))
 os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
@@ -241,7 +241,17 @@ class Handler(review_server.Handler):
             self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
 
     def do_GET(self):
-        if urlparse(self.path).path == "/api/status":   # for the PCs: is the server up, what has it got
+        url = urlparse(self.path)
+        if url.path == "/api/reference":   # a new scraping PC's starting data (sync_client.py --bootstrap)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            tbl = parse_qs(url.query).get("table", [""])[0]
+            if tbl not in REFERENCE_TABLES + ("item_kinds",):
+                return self.send({"error": "bad table"}, code=400)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            cur = db.execute(f"SELECT * FROM {tbl}")
+            return self.send({"table": tbl, "columns": [d[0] for d in cur.description], "rows": [list(r) for r in cur]})
+        if url.path == "/api/status":   # for the PCs: is the server up, what has it got
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)

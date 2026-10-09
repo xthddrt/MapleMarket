@@ -101,7 +101,8 @@ def main(argv):
         scp(args.host, os.path.join(ROOT, rel), f"/tmp/{os.path.basename(rel)}")
         ssh(args.host, f"sudo install -o market -g market -m 644 /tmp/{os.path.basename(rel)} {APP}/{rel} && rm /tmp/{os.path.basename(rel)}")
     ssh(args.host, "sudo systemctl restart market && sleep 2 && systemctl is-active market")
-    print(f"deployed: https://{domain}")
+    shown = args.domain or (json.load(open(SECRETS)).get("server") if os.path.exists(SECRETS) else None) or f"https://{domain}"
+    print(f"deployed: {shown if shown.startswith('https://') else 'https://' + shown}")
 
 
 if __name__ == "__main__":

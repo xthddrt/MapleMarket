@@ -78,16 +78,26 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-### 4. Data from the previous scraping PC (**Owner**: by USB stick, never through git or chat)
-Into the `maple-market` folder:
-- `market.db`: everything scraped so far, and the game's item data (`game_items`) the scraper checks names,
-  stats and upgrade slots against. **Required**: without it names can't be verified.
-- `config.local.json`: upload settings (`machine`, `server`, `token`; see `config.example.json`). Keep the
-  machine name `desk1` (it's the same scraper, moved). Then **delete config.local.json on the old PC**, so two
-  PCs never upload as the same machine.
-- `sync_state.db`, if it exists: what's already uploaded, so it isn't sent again.
-- Optional: `captures/` (screenshots: the evidence for re-checking readings; the last 14 days are uploaded) and
-  `ocr_cache.db` (speeds up regression checks).
+### 4. Connect to the central server (no data files to copy)
+The central server already has all scraped data and the game's item data the scraper checks against.
+1. **Owner**: give this PC the upload token. It's in `~/.maple-market-secrets.json` (`"token"`) on the
+   website PC; copy it by USB stick or a password manager, never through git or chat.
+2. Create `config.local.json` in the `maple-market` folder (see `config.example.json`):
+   ```
+   {"machine": "desk2", "server": "https://maplestory-market.com", "token": "<the token>", "interval_s": 60}
+   ```
+   `machine` must be a name **no PC has uploaded with before** (`desk1` is taken): each PC numbers its own
+   rows, and the server tells PCs apart by this name, so a reused name would overwrite that PC's records.
+3. Create this PC's database with the game data from the server:
+   ```
+   .venv\Scripts\python sync_client.py --bootstrap
+   ```
+   (It refuses if `market.db` already has scans or the name is taken.)
+
+If two PCs scrape at the same time, give them **different channels** (e.g. `--channel 1-9` and
+`--channel 10-18`): sales are worked out from each shop's visits in the order they arrive, which is only
+guaranteed when one PC sees each shop. Each scraping PC also needs its own game character (one character
+can't be logged in twice), with the same key settings.
 
 ### 5. Register the scraper task (once; **Owner**, PowerShell as administrator)
 The game runs as administrator, so the scraper must too:
