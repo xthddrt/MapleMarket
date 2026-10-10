@@ -76,16 +76,22 @@ def sale_key(kind, channel, room, seen_at, seller, position):
     return f"{kind}-{listing_key(channel, room, seen_at, seller, position)}"
 
 
-def room_image(crawl):
-    """The (marked) room screenshot a crawl saved just before it started visiting shops."""
+def room_image(crawl, clean=False):
+    """The room screenshot a crawl saved just before it started visiting shops: marked (every shop it found
+    circled and numbered, for the Rooms tab) or, with clean, as the game showed it (for one shop's detail,
+    where the page circles only that shop; the marked one if there's no clean one, before 2026-10-09)."""
     if crawl is None:
         return None
     start = hhmmss(crawl["started_at"])
-    shots = sorted((p for root in capture_roots()
-                    for pattern in ("*_room.png", "*_room.jpg")   # (.jpg: as uploaded to the server)
-                    for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", pattern))
-                    if stamp(p) and stamp(p) <= start), key=stamp)
-    return rel(shots[-1]) if shots else None
+    folder = os.path.join(crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}")
+    for kind in (("_room_raw", "_room") if clean else ("_room",)):
+        shots = sorted((p for root in capture_roots()
+                        for ext in (".png", ".jpg")   # (.jpg: as uploaded to the server)
+                        for p in glob.glob(os.path.join(root, folder, f"*{kind}{ext}"))
+                        if stamp(p) and stamp(p) <= start), key=stamp)
+        if shots:
+            return rel(shots[-1])
+    return None
 
 
 def latest_crawls(db, channel):
@@ -141,7 +147,7 @@ def scan_detail(db, scan_id, offers=None):
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
-            "room_image": room_image(crawl),
+            "room_image": room_image(crawl, clean=True),   # only this shop circled (by the page)
             "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
             "listings": listings, "sales": sales, "offers": offers}
 
