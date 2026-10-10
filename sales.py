@@ -238,11 +238,22 @@ def previous_scan(db, scan):
     seller name and the same listing counts: the name was misread in one of the two scans."""
     at = {"seller": scan["seller"], "at": scan["scanned_at"], "id": scan["id"],
           "room": scan["room"], "channel": scan["channel"]}
-    for here in ("AND room IS :room AND channel IS :channel ", ""):
-        prev = _scan(db, f"seller = :seller COLLATE NOCASE {here}AND {BEFORE} AND {USABLE} "
-                         f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
-        if prev is not None:
-            return prev, ""
+    here, latest = (_scan(db, f"seller = :seller COLLATE NOCASE {where}AND {BEFORE} AND {USABLE} "
+                              f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
+                    for where in ("AND room IS :room AND channel IS :channel ", ""))
+    if here is not None and latest is not None and here["id"] != latest["id"]:
+        # The seller's latest visit was in another room: another shop open at the same time, or this shop
+        # moved there and back (same title; 2 such returns in the data by 2026-10-10). The contents decide:
+        # the visit here only if this shop continues it and not the one seen elsewhere (compared as if in
+        # this room), else the latest, as before: comparing a moved-back shop with its old visit here would
+        # count the sales made elsewhere in between again.
+        cur_rows = _rows(db, scan["id"])
+        elsewhere = dict(latest, room=scan["room"], channel=scan["channel"])
+        if (same_session(here, _rows(db, here["id"]), scan, cur_rows)[0]
+                and not same_session(elsewhere, _rows(db, latest["id"]), scan, cur_rows)[0]):
+            return here, ""
+    if latest is not None:
+        return latest, ""
     db.row_factory = sqlite3.Row
     try:
         # Each other seller's last usable scan in this room before this one, the latest first.

@@ -120,6 +120,15 @@ checks.append(("two shops at once: nothing excluded as a misread",
                (db.execute("SELECT COUNT(*) FROM scans WHERE excluded IS NOT NULL").fetchone()[0], (None, "")), 0))
 checks.append(("...a shop that really moved is still a move", scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], room=5,
                t="2026-10-08T12:00:00", seller="Fluxy"), []))
+# A shop that moves to another room, sells there, and moves back: compared with its latest visit (the other
+# room), not its old one here, or the ore sold in the other room would be counted again.
+db = fresh()
+scan(db, base, t="2026-10-08T10:00:00", seller="Mover")
+scan(db, base, room=4, t="2026-10-08T10:30:00", seller="Mover")
+checks.append(("moved away and sold there", scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], room=4,
+               t="2026-10-08T11:00:00", seller="Mover"), [("partial", "Ore", 3, 0, 300)]))
+checks.append(("...moved back: those 3 ore not counted again", scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)],
+               t="2026-10-08T11:30:00", seller="Mover"), []))
 
 bad = 0
 for name, (got, sess), want in checks:
