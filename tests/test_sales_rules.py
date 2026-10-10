@@ -105,6 +105,21 @@ checks.append(("a stat both readings show differs: a different copy, new session
 db = fresh(); scan(db, [("Ore", 10, 100, 0), ("Charm...", 1, 5000, 0)])
 r = scan(db, [("Ore", 8, 100, 0), ("Charm", 1, 5000, 0)])
 checks.append(("a cut-off name, then its full name: same item, same session", r, [("partial", "Ore", 2, 0, 200)]))
+# One seller, two shops open at once in different rooms (a hired merchant and a personal shop: Fluxy, 2026-10-10),
+# visited in turn: each is compared with its own last visit. (Compared with the seller's latest visit anywhere,
+# every visit looked relisted and the second shop's visits were excluded as misreads.)
+db = fresh()
+glass = [("Gloves", 1, 9000, 0), ("Arrows", 1000, 850, 0, 1000)]
+scan(db, base, t="2026-10-08T10:00:00", seller="Fluxy")
+checks.append(("two shops at once: the second one's first visit", scan(db, glass, title="Glass Shoe", room=4, t="2026-10-08T10:05:00", seller="Fluxy"), []))
+checks.append(("two shops at once: the first one continues (10 -> 7 ore)",
+               scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], t="2026-10-08T11:00:00", seller="Fluxy"), [("partial", "Ore", 3, 0, 300)]))
+r = scan(db, [("Gloves", 1, 9000, 0), ("Arrows", 0, 850, 1, 1000)], title="Glass Shoe", room=4, t="2026-10-08T11:05:00", seller="Fluxy")
+checks.append(("two shops at once: the second one continues (arrows sold, exact)", r, [("sold", "Arrows", 1000, 0, 850)]))
+checks.append(("two shops at once: nothing excluded as a misread",
+               (db.execute("SELECT COUNT(*) FROM scans WHERE excluded IS NOT NULL").fetchone()[0], (None, "")), 0))
+checks.append(("...a shop that really moved is still a move", scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], room=5,
+               t="2026-10-08T12:00:00", seller="Fluxy"), []))
 
 bad = 0
 for name, (got, sess), want in checks:

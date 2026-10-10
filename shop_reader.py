@@ -1930,14 +1930,19 @@ def judge_scroll(sig_before, sig_after, thumb_before, thumb_after, at_top=False)
     return "unknown"
 
 
-def previous_listings(db, seller):
-    """{slot: listing} from this seller's latest fully read scan, to reuse what an earlier hover
-    read about the same listing (same slot, name and price = the same physical item). save_scan
+def previous_listings(db, seller, channel=None, room=None):
+    """{slot: listing} from this seller's latest fully read scan (in this room and channel when there is
+    one, as sales.previous_scan: a seller can have two shops open at once), to reuse what an earlier
+    hover read about the same listing (same slot, name and price = the same physical item). save_scan
     un-verifies what was reused if the shop turns out to have been relisted since."""
     if db is None:
         return {}
-    prev = db.execute("SELECT id, shop_title FROM scans WHERE seller = ? COLLATE NOCASE AND excluded IS NULL "
-                      "AND complete IS NOT 0 ORDER BY id DESC LIMIT 1", (seller,)).fetchone()
+    prev = None
+    for here, args in (("AND channel IS ? AND room IS ? ", (channel, room)), ("", ())):
+        prev = db.execute(f"SELECT id, shop_title FROM scans WHERE seller = ? COLLATE NOCASE {here}AND excluded IS NULL "
+                          "AND complete IS NOT 0 ORDER BY id DESC LIMIT 1", (seller, *args)).fetchone()
+        if prev:
+            break
     if not prev:
         return {}
     slots = {r[0]: {"item_name": r[1], "price": r[2], "name_checked": r[3],
@@ -2294,7 +2299,7 @@ def scan_live(hwnd, room=None, db=None):
             again = read_header(f, a)
             if again[4]:
                 seller, seller_checked, seller_img = again[1], True, again[5]
-    previous = previous_listings(db, seller)
+    previous = previous_listings(db, seller, CHANNEL, room)
     deferred = []   # (item, its tooltip's stats being read in the background): finished at the end
     # Stays True while everything read matches this seller's previous scan (see read_page).
     same_listing = {"so_far": bool(previous) and REUSE_PREVIOUS and not LEARN_TOOLTIPS

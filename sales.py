@@ -230,14 +230,19 @@ def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
 
 
 def previous_scan(db, scan):
-    """(the seller's last usable scan visited before this one, note). If the seller has none, a shop
-    in the same room and channel with a nearly identical seller name and the same listing counts:
-    the name was misread in one of the two scans."""
+    """(the seller's last usable scan visited before this one, note): in the same room and channel when
+    there is one, else anywhere (the shop moved). A seller can keep two shops open at once in different
+    rooms (a hired merchant and a personal shop: Fluxy, Climax, 2026-10-10): taking the latest anywhere
+    compared each with the other, so every visit looked relisted and the guard below excluded real visits
+    as misreads. If the seller has none, a shop in the same room and channel with a nearly identical
+    seller name and the same listing counts: the name was misread in one of the two scans."""
     at = {"seller": scan["seller"], "at": scan["scanned_at"], "id": scan["id"],
           "room": scan["room"], "channel": scan["channel"]}
-    prev = _scan(db, f"seller = :seller COLLATE NOCASE AND {BEFORE} AND {USABLE} ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
-    if prev is not None:
-        return prev, ""
+    for here in ("AND room IS :room AND channel IS :channel ", ""):
+        prev = _scan(db, f"seller = :seller COLLATE NOCASE {here}AND {BEFORE} AND {USABLE} "
+                         f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
+        if prev is not None:
+            return prev, ""
     db.row_factory = sqlite3.Row
     try:
         # Each other seller's last usable scan in this room before this one, the latest first.
