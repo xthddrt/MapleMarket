@@ -21,8 +21,9 @@ Guarding against misreads (a misread would look like a relisted shop, and count 
   misread: it's excluded automatically ("auto: ...") and its sales are taken back.
 - A seller name read slightly differently, in the same room with the same listing, is the same shop.
 - A sold row is never counted twice: relisting clears sold rows, so a sold row the seller's
-  previous scan already showed sold (same item, price and bundle) is the same sale, even when
-  something else makes the shop look relisted. Matched one for one: 2 sold before, 3 now = 1 new.
+  previous scan already showed sold (same price and bundle, and the same item name as a listing is
+  compared: nearly equal when either reading is unverified) is the same sale, even when something
+  else makes the shop look relisted. Matched one for one: 2 sold before, 3 now = 1 new.
 
 Each sale row is complete on its own: shop (seller, title, room, channel, sign position, crawl),
 item (name, game id, category, type, NX or not, required level, Cash Shop NX price), quantity,
@@ -35,7 +36,6 @@ items: e.g. "1,000 for 850" arrows show 1000).
     python sales.py             # summary
     python sales.py --rebuild   # recompute sessions and sales from every saved scan
 """
-import collections
 import difflib
 import json
 import os
@@ -302,16 +302,17 @@ def record_for_scan(db, scan_id):
     else:
         # A new listing: anything already greyed out sold since it was listed (after the seller's
         # previous scan, if any). How many isn't shown. A sold row the previous scan already showed
-        # sold was counted then (relisting clears sold rows), so it's skipped, one for one.
+        # sold was counted then (relisting clears sold rows), so it's skipped, one for one. Its name
+        # is compared as same_session compares names: a greyed row is fainter, and one reading a
+        # letter off ('Red Hwarang Shirl') was counted again when names had to be equal (2026-10-09).
         session_id, session_first_seen = scan_id, cur_scan["scanned_at"]
-        sold_before = collections.Counter()
-        if prev_scan is not None:
-            sold_before.update((r["item_name"], r["price"], r["bundle_size"]) for r in _rows(db, prev_scan["id"]) if r["sold"])
+        sold_before = [r for r in _rows(db, prev_scan["id"]) if r["sold"]] if prev_scan is not None else []
         for c in cur_rows:
             if c["sold"]:
-                key = (c["item_name"], c["price"], c["bundle_size"])
-                if sold_before[key]:
-                    sold_before[key] -= 1
+                earlier = [p for p in sold_before if (p["price"], p["bundle_size"]) == (c["price"], c["bundle_size"])
+                           and _same_text(p["item_name"], c["item_name"], bool(p["name_checked"]) and bool(c["name_checked"]))]
+                if earlier:   # the same reading first, if there is one
+                    sold_before.remove(next((p for p in earlier if _norm(p["item_name"]) == _norm(c["item_name"])), earlier[0]))
                     continue
                 qty, assumed = _first_sight_quantity(db, c)
                 events.append(_event(db, "sold_on_first_sight", qty, assumed, cur_scan, c, prev_scan, None,
