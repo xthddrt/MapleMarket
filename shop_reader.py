@@ -2360,7 +2360,10 @@ def scan_live(hwnd, room=None, db=None):
             cv2.imwrite(path, frame)
             print(f"  note: {short}; screenshot: {path}", flush=True)
             break
-        if thumb[0] != "above":
+        # (On page 1 "unknown" is the usual answer, not worth a note: the cursor waits on the track's top,
+        # where page 1's thumb is, and its hand and red arrow hide most of it; 2026-10-10. A thumb read
+        # as "bottom" or "none" that the list then contradicts is worth a look.)
+        if thumb[0] in ("bottom", "none"):
             path = capture_path("failed", what=f"onepage_{seller}")
             cv2.imwrite(path, frame)
             print(f"  note: the scrollbar showed no more items ({thumb[0]}), but the list moved: reading on; "
