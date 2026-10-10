@@ -82,7 +82,8 @@ def room_image(crawl):
         return None
     start = hhmmss(crawl["started_at"])
     shots = sorted((p for root in capture_roots()
-                    for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", "*_room.png"))
+                    for pattern in ("*_room.png", "*_room.jpg")   # (.jpg: as uploaded to the server)
+                    for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", pattern))
                     if stamp(p) and stamp(p) <= start), key=stamp)
     return rel(shots[-1]) if shots else None
 
@@ -254,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             if not any(path.startswith(r + os.sep) for r in capture_roots()) or not os.path.isfile(path):   # only screenshots
                 self.send({"error": "not found"}, code=404)
             else:
-                self.send(open(path, "rb").read(), "image/png")
+                self.send(open(path, "rb").read(), "image/jpeg" if path.endswith(".jpg") else "image/png")
         else:
             self.send({"error": "not found"}, code=404)
 

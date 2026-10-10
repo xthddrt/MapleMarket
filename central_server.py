@@ -179,7 +179,7 @@ def store_files(machine, data):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         for name in z.namelist():
             clean = os.path.normpath(name.replace("\\", "/"))
-            if not clean.startswith("captures" + os.sep) or ".." in clean.split(os.sep) or not clean.endswith(".png"):
+            if not clean.startswith("captures" + os.sep) or ".." in clean.split(os.sep) or not clean.endswith((".png", ".jpg")):
                 continue
             dest = os.path.join(IMAGES, machine, clean)
             os.makedirs(os.path.dirname(dest), exist_ok=True)

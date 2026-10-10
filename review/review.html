@@ -440,7 +440,7 @@ function rowsBoxed(rowsImage, slot) {
     <svg preserveAspectRatio="none">${slot == null ? "" : `<rect x="1" y="${slot * 38 + 1}" width="202" height="36" fill="none" stroke="#e01e1e" stroke-width="3"/>`}</svg></div></details>`;
 }
 function roomShot(d) {
-  if (!d.room_image) return `<p class="muted">No room screenshot: this scan is from before the crawler saved one (Oct 7, or the Oct 8 morning crawl).</p>`;
+  if (!d.room_image) return `<p class="muted">No room screenshot for this visit: the scraping PC hasn't uploaded it yet, or it's older than the 14 days screenshots are kept (or from before room screenshots were saved, Oct 7 and the Oct 8 morning crawl).</p>`;
   const circle = d.sign ? `<circle cx="${d.sign[0]}" cy="${d.sign[1]}" r="34" fill="none" stroke="#e01e1e" stroke-width="5"/>` : "";
   return `<div class="roomwrap" style="cursor:zoom-in"><img src="${img(d.room_image)}" alt="room"><svg viewBox="0 0 1366 768">${circle}</svg></div>
     ${d.sign ? "" : '<p class="muted">No circle: shop positions were not recorded yet when this scan was made.</p>'}`;

@@ -3,8 +3,8 @@
 Each round: every row of market.db is compared with what was last sent (a fingerprint per row, kept
 in sync_state.db), and new or changed rows go up in order (crawls, then each scan with its listings,
 then the rest), so corrections made here (reverify.py etc.) reach the server too. Then new screenshots
-from the last IMAGE_DAYS days (item rows, title, seller and tooltip images; not room shots) go up as
-zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
+from the last IMAGE_DAYS days (item rows, title, seller and tooltip images, and each room with its shops
+circled, as JPEG) go up as zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
 
 Settings in config.local.json (not in git):
     {"machine": "desk1", "server": "https://...", "token": "...", "interval_s": 60}
@@ -32,9 +32,11 @@ DB_PATH = os.path.join(ROOT, "market.db")
 STATE_PATH = os.path.join(ROOT, "sync_state.db")
 CONFIG = os.path.join(ROOT, "config.local.json")
 IMAGE_DAYS = 14
+ROOM_SHOT = "_room.png"   # the room with the shops it found circled: sent as JPEG (~0.2 MB instead of ~1.3)
+ROOM_JPEG_QUALITY = 85
 CHUNK_ROWS = 500           # rows per upload request
 ZIP_BYTES = 20 * 2 ** 20   # screenshots per upload request
-IMAGE_SUFFIXES = ("_rows.png", "_title.png", "_seller.png", "_sellerbox.png")
+IMAGE_SUFFIXES = ("_rows.png", "_title.png", "_seller.png", "_sellerbox.png", ROOM_SHOT)
 TABLES = ("crawls", "scans", "crawl_shops", "channel_log", "item_kinds")   # listings go with their scan
 REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
 IMAGE_COLUMNS = ("image_path", "title_image", "seller_image")
@@ -243,7 +245,13 @@ def send_screenshots(cfg, st):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:   # PNGs are compressed already
             for rel, _, _ in batch:
-                z.write(os.path.join(ROOT, rel), rel)
+                if rel.endswith(ROOM_SHOT):
+                    import cv2
+                    ok, jpg = cv2.imencode(".jpg", cv2.imread(os.path.join(ROOT, rel)), [cv2.IMWRITE_JPEG_QUALITY, ROOM_JPEG_QUALITY])
+                    if ok:
+                        z.writestr(rel[:-4] + ".jpg", jpg.tobytes())
+                else:
+                    z.write(os.path.join(ROOT, rel), rel)
         post(cfg, "/api/files", buf.getvalue(), "application/zip", {"X-Machine": cfg["machine"]})
         st.executemany("INSERT OR REPLACE INTO sent_files (path, size, mtime) VALUES (?, ?, ?)", batch)
         st.commit()
