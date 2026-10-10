@@ -97,8 +97,8 @@ The central server already has all scraped data and the game's item data the scr
 If two PCs scrape at the same time, give them **different channels** (e.g. `--channel 1-9` and
 `--channel 10-18`) so they don't visit the same rooms twice. The server works out sales from each shop's
 visits in the order they happened (the time each scan was saved, whichever PC uploads first), so both PCs'
-clocks must be right (Windows sets them automatically). Each scraping PC also needs its own game character
-(one character can't be logged in twice), with the same key settings.
+clocks must be right (Windows sets them automatically); two visits of one shop in the same second would be
+taken in the order they arrived. Each scraping PC also needs its own game character (one character can't be logged in twice), with the same key settings.
 
 ### 5. Register the scraper task (once; **Owner**, PowerShell as administrator)
 The game runs as administrator, so the scraper must too:
@@ -181,7 +181,7 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
   central ids) and `uploads` (last upload per machine). Sales are worked out in visit order: new and
   corrected scans within seconds of arriving; a scan that arrives after later visits were recorded (the other
   PC, a backlog after an outage) makes those be worked out again (at most every 10 minutes when that's more
-  than 2,000 scans); everything again after each restart (a deploy).
+  than 2,000 scans); everything again after a restart that brings a changed `sales.py` (a deploy).
 
 ---
 

@@ -132,6 +132,19 @@ checks.append(("one for one: 2 shirts sold before; now 3 (one read 'Shirl') and 
                brief(db), [("sold_on_first_sight", "Blue Hwarang Shirt", 1, ("desk2", 1)),
                            ("sold_on_first_sight", S, 1, ("desk1", 1)), ("sold_on_first_sight", S, 1, ("desk1", 1)),
                            ("sold_on_first_sight", S, 1, ("desk2", 1))]))
+# Not first come first served: a cut-off (or a letter off) HP scroll listed before the exact DEF one must not
+# take the DEF scroll's partner and leave the DEF row to be counted again; the same in either row order. Nor
+# may the cut-off one keep the HP scroll (its closest name) when the HP row is there exactly: it takes the DEF's.
+D60, HP60 = "Scroll for Helmet for DEF 60%", "Scroll for Helmet for HP 60%"
+for odd, exact in (("Scroll for Helmet for...", D60), ("Scroll for Helmet for HP 6O%", D60), ("Scroll for Helmet for...", HP60)):
+    for rows in (((odd, 0, 5000, 1, 1, 0), (exact, 0, 5000, 1)), ((exact, 0, 5000, 1), (odd, 0, 5000, 1, 1, 0))):
+        db = server()
+        g = PC("desk1")
+        send(g.scan("2026-10-09T17:00:00-06:00", [(D60, 0, 5000, 1), (HP60, 0, 5000, 1), (A, 10, 100, 0)], seller="Gil"),
+             g.scan("2026-10-09T18:00:00-06:00", list(rows) + [(A, 10, 90, 0)], seller="Gil"))   # arrows repriced
+        cs.record_sales()
+        checks.append((f"relisted, {rows[0][0]!r} listed first: the two scrolls not sold again", brief(db),
+                       [("sold_on_first_sight", D60, 1, ("desk1", 1)), ("sold_on_first_sight", HP60, 1, ("desk1", 1))]))
 
 # Arrival-order invariance: scans of several shops from both PCs, uploaded in many orders (in runs, the worker
 # running between some of them, restarts, scans sent again, big redos held back), always end as in visit order.
@@ -268,6 +281,98 @@ try:
 except ValueError as err:
     refused = str(err)
 checks.append(("a row copied from a listing not here yet: refused", refused, "listings.reused_from = 55: desk1's listings row 55 hasn't arrived yet"))
+
+# A visit time that can't be read can't be placed: left out (no sales), the same incrementally and in a rebuild.
+db = server()
+z = PC("desk1")
+send(z.scan("2026-10-09T17:00:00-06:00", [(A, 10, 100, 0), (O, 1, 300, 0)], seller="Zed"),
+     z.scan("2026-10-09 18:00:00 -0600", [(A, 5, 100, 0), (O, 0, 300, 1)], seller="Zed"))
+cs.record_sales()
+got = (db.execute("SELECT session_note FROM scans ORDER BY id").fetchall(), brief(db))
+sales.rebuild(db)
+checks.append(("unreadable visit time: left out, no sales; a rebuild agrees", (got, (db.execute("SELECT session_note FROM scans ORDER BY id").fetchall(), brief(db))),
+               (([("new session: first visit",), ("left out: visit time not readable ('2026-10-09 18:00:00 -0600')",)], []),) * 2))
+
+# A late scan doesn't redo the whole history. 20 shops visited hourly for 30 hours (two PCs), each read with a
+# row missing every third visit (excluded automatically by the next one: the exclusions overlap all along).
+# Then a scan of shop 5 arrives late, from between such a "misread" and the scan that excluded it, and shows
+# the same short list: that row really was gone, so nothing is excluded there any more. Only scans visited
+# after it are worked out again, and the result is still a rebuild's.
+db = server()
+h1, h2 = PC("desk1"), PC("desk2")
+t0 = datetime.datetime.fromisoformat("2026-10-09T00:00:00-06:00")
+at = lambda h, k: (t0 + datetime.timedelta(hours=h, minutes=k)).isoformat()
+def shop(h, k, short):
+    return [(A, 100 - h, 10, 0)] + ([] if short else [(O, 50, 300, 0)])
+for h in range(30):
+    send(*[(h1 if (h + k) % 2 else h2).scan(at(h, k), shop(h, k, (h + k) % 3 == 1), seller=f"Shop{k}") for k in range(20)])
+    cs.record_sales()
+before = db.execute("SELECT COUNT(*) FROM auto_exclusions").fetchone()[0]
+h, k = 26, 5   # (26 + 5) % 3 == 1: Shop5's 26:05 scan is short, excluded by its 27:05 one
+send(h2.scan(at(h, k + 30), shop(h, k, True), seller=f"Shop{k}"))
+after = db.execute(f"SELECT COUNT(*) FROM scans WHERE julianday(scanned_at) >= julianday('{at(h, k + 30)}')").fetchone()[0]
+redone = sales.record_new(db, max_redo=cs.REDO_NOW)
+db.commit()
+got = result(db)
+sales.rebuild(db)
+checks.append(("late scan in a long history with overlapping exclusions: only the scans after it redone (not 600)",
+               (before > 100, redone, after < 100), (True, after, True)))
+checks.append(("...the exclusion it disproves is undone, as a rebuild has it", got == result(db), True))
+
+# A scan sent again with a corrected visit time moves in visit order: what followed it is worked out again,
+# without a rebuild of everything.
+db = server()
+m = PC("desk1")
+m1 = m.scan("2026-10-09T17:00:00-06:00", [(A, 10, 100, 0)], seller="Mo")
+m2 = m.scan("2026-10-09T18:00:00-06:00", [(A, 4, 100, 0)], seller="Mo")
+m3 = m.scan("2026-10-09T19:00:00-06:00", [(A, 7, 100, 0)], seller="Mo")
+send(m1, m2, m3)
+cs.record_sales()
+m2[1]["scan"]["scanned_at"] = "2026-10-09T19:30:00-06:00"
+send(m2)
+cs.record_sales()
+got = (cs.state["rebuild"], brief(db), result(db))
+sales.rebuild(db)
+checks.append(("visit time corrected to later: 10 -> 7 -> 4, no full rebuild; = rebuild", got,
+               (False, [("partial", A, 3, ("desk1", 2)), ("partial", A, 3, ("desk1", 3))], result(db))))
+
+# Every sale is worked out again at a start only when sales.py changed (start_state).
+db = server()
+send(c1, c2)
+cs.record_sales()
+cs.start_state(db)
+checks.append(("restart, same sales.py: no rebuild", cs.state["rebuild"], False))
+db.execute("UPDATE sales_rules SET version = 'older'")
+cs.start_state(db)
+checks.append(("restart, another sales.py: rebuild", cs.state["rebuild"], True))
+cs.record_sales()
+checks.append(("...and its version is kept", db.execute("SELECT version FROM sales_rules").fetchall(), [(cs.rules_version(),)]))
+
+# A rebuild where (nearly) every scan fails changes nothing: the sales stay (the server logs it once), and on a
+# PC it fails as before.
+db = server()
+send(c1, c2)
+cs.record_sales()
+kept = brief(db)
+real, sales.record_for_scan = sales.record_for_scan, lambda db, scan_id: 1 / 0
+try:
+    cs.state["rebuild"] = True
+    try:
+        cs.record_sales()
+        raised = None
+    except RuntimeError as err:
+        raised = str(err)[:24]
+    try:
+        sales.rebuild(db)
+        pc_raised = False
+    except RuntimeError:
+        pc_raised = True
+finally:
+    sales.record_for_scan = real
+checks.append(("every scan failing: rebuild rolled back, sales kept, not retried each round",
+               (raised, brief(db), db.execute("SELECT COUNT(*) FROM scans WHERE session_note LIKE 'error:%'").fetchone()[0],
+                cs.state["rebuild"], pc_raised),
+               ("2 of 2 scans not worked ", kept, 0, False, True)))
 
 bad = 0
 for name, got, want_ in checks:

@@ -14,13 +14,15 @@ Sales: worked out in the order the shops were visited, not the order uploads arr
 new scan, or a scan sent again because it changed on the PC (a correction), waits in the database
 (session_note IS NULL) until the worker records it; one visited before scans already recorded makes those
 be worked out again, at most every REBUILD_EVERY_S seconds when that's more than REDO_NOW scans. After a
-(re)start everything is worked out again (sales.rebuild): a deploy may bring new sales rules.
+(re)start with a changed sales.py (a deploy may bring new sales rules) everything is worked out again
+(sales.rebuild).
 An upload pointing at a row that hasn't arrived yet (a scan of a crawl not sent yet) is refused: the PC
 sends it again next round, after that row.
 
     MARKET_ROOT=/srv/market INGEST_TOKEN=... REVIEW_PASSWORD=... python3 central_server.py [--port 8765]
 """
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -56,7 +58,7 @@ TABLES = ("crawls", "scans", "listings", "crawl_shops", "channel_log", "item_kin
 REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
 
 write_lock = threading.Lock()
-state = {"rebuild": True, "last_rebuild": 0.0}   # rebuild: work every sale out again (on start: maybe new rules)
+state = {"rebuild": True, "last_rebuild": 0.0}   # rebuild: work every sale out again (start_state: sales.py changed)
 
 
 def open_db():
@@ -73,6 +75,7 @@ def open_db():
         CREATE INDEX IF NOT EXISTS idx_origin_central ON origin(tbl, central_id);
         CREATE TABLE IF NOT EXISTS uploads (      -- when each machine last sent something
             machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py every sale was last worked out with
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -148,7 +151,12 @@ def ingest(body):
                     if not new:   # changed on the PC: worked out again (a new scan has no session_note yet)
                         db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))
                         if old and old[0] != r["scan"].get("scanned_at"):
-                            state["rebuild"] = True   # it moved in visit order: what followed it before changes too
+                            # It moved in visit order: what followed its old place is worked out again too, from
+                            # the next scan there (sales.record_new, throttled like any late scan; a full rebuild
+                            # per moved scan would redo the whole history for each chunk of a PC's fixed times).
+                            db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT id FROM scans WHERE "
+                                       "julianday(scanned_at) >= julianday(:old) AND (julianday(scanned_at), id) > (julianday(:old), :id) "
+                                       f"ORDER BY {sales.VISIT_ORDER} LIMIT 1)", {"old": old[0], "id": cid})
                 elif tbl == "item_kinds":
                     db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
                 else:
@@ -196,19 +204,38 @@ def replace_reference(body):
         DB.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", body["rows"])
         if tbl == "game_items":
             DB.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
+            DB.execute("CREATE INDEX IF NOT EXISTS idx_game_items_id ON game_items(item_id)")   # sales._game_info
         DB.commit()
     return {"ok": True, "rows": len(body["rows"])}
 
 
+def rules_version():
+    """sales.py's contents, hashed: sales worked out by another version may follow other rules."""
+    with open(sales.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def start_state(db):
+    """At start: every sale is worked out again only if sales.py changed since the last time (a deploy that
+    brings new rules). Not at every start: it holds up uploads longer the bigger the history gets (8 s for
+    35,160 made-up scans on desk2, 2026-10-09; the server is slower); what waits is in the database anyway."""
+    stored = db.execute("SELECT version FROM sales_rules").fetchone()
+    state.update(rebuild=stored is None or stored[0] != rules_version(), last_rebuild=0.0)
+
+
 def record_sales():
     """Work out the sessions and sales of the scans waiting (session_note IS NULL), in visit order; all of
-    them again when state["rebuild"] (after a start). What waits is in the database, so a restart or an
+    them again when state["rebuild"] (start_state). What waits is in the database, so a restart or an
     error loses nothing; a scan that can't be worked out is noted and doesn't hold up the others (sales.py)."""
     with write_lock:
         try:
             if state["rebuild"]:
-                sales.rebuild(DB)
+                # Once: if more than 1% of the scans fail (a bug in new rules), the rebuild is rolled back and
+                # logged, the sales stay as they were, and it's tried again at the next start.
                 state["rebuild"], state["last_rebuild"] = False, time.time()
+                sales.rebuild(DB, error_share=0.01)
+                DB.execute("DELETE FROM sales_rules")
+                DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
                 due = time.time() - state["last_rebuild"] >= REBUILD_EVERY_S
                 if (sales.record_new(DB, max_redo=None if due else REDO_NOW) or 0) > REDO_NOW:
@@ -298,6 +325,7 @@ def main():
     args = ap.parse_args()
     os.makedirs(IMAGES, exist_ok=True)
     DB = open_db()
+    start_state(DB)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()
