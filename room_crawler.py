@@ -45,6 +45,7 @@ SAME_BOOTH_PX = 25
 BALLOON_END_TO_COIN, BALLOON_END_CLICK = (-86, 46), (-3, 25)
 BOOTH_SIDES = [cv2.imread(os.path.join(sr.ROOT, "templates", f"booth_side_{c}.png")) for c in ("yellow", "wood", "pink")]
 BOOTH_SIDE_TO_COIN, BOOTH_SIDE_CLICK = (-96, 45), (8, 25)
+BOOTH_SIDE_MIN_COLS = 14   # fewest of the side template's columns on screen to still find a booth by them
 EDGE_SIGN_SEARCH_X = 100   # how far in from the left edge a cut-off sign's end can be
 BALLOON_TAIL = cv2.imread(os.path.join(sr.ROOT, "templates", "balloon_tail.png"))   # a balloon's bottom edge + tail
 TAIL_TIP = (22, 8)          # the tail's tip in that template
@@ -152,6 +153,18 @@ def find_shops(frame):
                    if px < 20 or (px, py) in EDGE_FOUND):
                 points.append(click)
                 EDGE_FOUND.add(click)
+    # Booths cut off so far that less than the whole side template shows: its right-most columns, at
+    # the very left edge (two yellow booths in rooms 2 and 3 showed 18-20 of its 22 columns and were
+    # missed, 2026-10-09: those columns match ~0.89, the whole template under 0.6).
+    for template in BOOTH_SIDES:
+        for keep in range(BOOTH_SIDE_MIN_COLS, template.shape[1]):
+            scores = cv2.matchTemplate(frame[:, :keep + 2], template[:, -keep:], cv2.TM_CCOEFF_NORMED)[:, :3]
+            for y in np.nonzero(scores.max(axis=1) >= BOOTH_MIN_MATCH)[0]:
+                click = (3, int(y) + BOOTH_SIDE_CLICK[1])
+                if all(abs(click[1] - py) > SAME_BOOTH_PX or px > EDGE_SIGN_SEARCH_X for px, py in points
+                       if px < 20 or (px, py) in EDGE_FOUND):
+                    points.append(click)
+                    EDGE_FOUND.add(click)
     # Balloon signs almost entirely above the screen: only the balloon's bottom edge and its tail
     # show at the top (its coins are off-screen). Match the template's lowest rows at the very top
     # (any amount cut off), and double-click the tail.
