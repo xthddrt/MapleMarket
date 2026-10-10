@@ -223,36 +223,75 @@ def go_through_portal(hwnd, key, went_through, log=print):
     return False
 
 
-def read_map_name(frame):
-    """"entrance", a room number, or None: one OCR of the minimap title's letters (black when it's
+# The minimap's title as OCR reads it: "Hidden Street : Free Market <3>" (the brackets also come out
+# as "≤1>" or "<10="), "... Free Market Entrance". Only that, with a room 1-11, is a map name: any digits
+# after "Market" were taken before, and the scrolling announcement or a sign under the title gave rooms
+# 2006, 2096, 0 and 2995000 (2026-10-09), one of them taken for a room and walked out of with Up.
+ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*(\d{1,2})\s*[>≥»›)\]}=]")
+ENTRANCE_TITLE = re.compile(r"Free\s*Market\s*Entrance")
+ROOMS = range(1, 12)
+MAP_READ_GAP_S = 0.5   # two readings of the map's name must agree this far apart (not one frame read twice)
+MAP_READ_TRIES = 10
+
+
+def parse_map_name(text):
+    """"entrance", a room number (1-11), or None for anything else (unknown)."""
+    if ENTRANCE_TITLE.search(text or ""):
+        return "entrance"
+    m = ROOM_TITLE.search(text or "")
+    if m and int(m.group(1)) in ROOMS:
+        return int(m.group(1))
+    return None
+
+
+def read_map_text(frame):
+    """(map name or None, the OCR text): one OCR of the minimap title's letters (black when it's
     collapsed; white when open, tried second), which also leaves out the yellow announcement."""
     x0, y0, x1, y1 = sr.MINIMAP_BOX
     area = frame[y0:y1, x0:x1]
+    texts = []
     for mask in (area.max(axis=2) < 60, area.min(axis=2) > 190):
-        text = sr.ocr_text(cv2.cvtColor(np.where(mask, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR))
-        if "Entrance" in text:
-            return "entrance"
-        m = re.search(r"Market\s*\W*\s*(\d+)", text)
-        if m:
-            return int(m.group(1))
-    return None
+        texts.append(sr.ocr_text(cv2.cvtColor(np.where(mask, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)))
+        name = parse_map_name(texts[-1])
+        if name is not None:
+            return name, texts[-1]
+    return None, " | ".join(texts)
 
 
-def map_name_now(hwnd, expect=None):
+def read_map_name(frame):
+    """"entrance", a room number, or None (see read_map_text)."""
+    return read_map_text(frame)[0]
+
+
+def map_name_now(hwnd, expect=None, log=print):
     """"entrance", a room number, or None, read from the collapsed minimap's title bar (only
-    meaningful when it's collapsed). A reading that's exactly the map we expect to be on (we just
-    went through its portal) counts at once; anything else counts only when two readings agree: one
-    misread "room 7" would send the mover the wrong way. The scrolling announcement can cover the
-    title: up to 8 tries."""
-    readings = []
-    for k in range(8):
+    meaningful when it's collapsed). Counts only when two readings at least MAP_READ_GAP_S apart
+    agree, even the map we expect to be on: one misread "room 7" would send the mover the wrong way,
+    or press Up somewhere unknown. The scrolling announcement can cover the title: up to
+    MAP_READ_TRIES tries. Anything but a clean agreement on what was expected is logged with the OCR
+    text and a screenshot (captures/<day>/failed/*_map_*.png)."""
+    readings, frame, name = [], None, None   # (time, name, OCR text)
+    for k in range(MAP_READ_TRIES):
         if k:
-            time.sleep(0.15)
-        name = read_map_name(sr.grab(hwnd))
-        if name is not None and (name == expect or name in readings):
-            return name
-        readings.append(name)
-    return None
+            # After a reading of a name, the next one no sooner than MAP_READ_GAP_S later (to agree with it).
+            last_t, last_name, _ = readings[-1]
+            time.sleep(max(0.15, last_t + MAP_READ_GAP_S - time.time()) if last_name is not None else 0.15)
+        frame = sr.grab(hwnd)
+        name, text = read_map_text(frame)
+        now = time.time()
+        if name is not None and any(n == name and now - t >= MAP_READ_GAP_S for t, n, _ in readings):
+            readings.append((now, name, text))
+            break
+        readings.append((now, name, text))
+        name = None
+    others = {n for _, n, _ in readings if n is not None and n != name}
+    if name is None or (expect is not None and name != expect) or others:
+        path = sr.capture_path("failed", what=f"map_expected_{expect}")
+        if frame is not None:
+            cv2.imwrite(path, frame)
+        log(f"  map name: {name!r}" + (f" (expected {expect!r})" if expect is not None else "")
+            + f"; readings {[n for _, n, _ in readings]}, OCR {[t for _, _, t in readings]}; screenshot: {path}")
+    return name
 
 
 LOCATION = (None, 0)   # where we are as last confirmed ("entrance", a room, or None), and sr.PAUSES then
@@ -333,7 +372,7 @@ def enter_room(hwnd, room, log=print):
         log("  couldn't collapse the minimap")
         return False
     t_collapsed = time.time()
-    where = map_name_now(hwnd, expect=room)
+    where = map_name_now(hwnd, expect=room, log=log)
     if where != room:
         log(f"  expected room {room}, but the map reads {where!r}")
         return False
@@ -349,7 +388,7 @@ def leave_room(hwnd, log=print):
     if not up_into_new_map(hwnd, log=log):
         log("  Up in the room didn't take us anywhere")
         return False
-    where = map_name_now(hwnd, expect="entrance")
+    where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
         log(f"  expected the Entrance, but the map reads {where!r}")
         return False
@@ -357,29 +396,31 @@ def leave_room(hwnd, log=print):
     return set_minimap(hwnd, "compact")
 
 
-def where_am_i(hwnd, fresh=False):
-    """"entrance", a room number, or None. The location confirmed last, if nothing since could have
-    changed it (no minimap toggling, no reading); else (or with fresh=True) collapse the minimap and
-    read the map's name."""
+def where_am_i(hwnd, fresh=False, log=print):
+    """"entrance", a room number (1-11), or None (unknown: unreadable, or not a Free Market map). The
+    location confirmed last, if nothing since could have changed it (no minimap toggling, no
+    reading); else (or with fresh=True) collapse the minimap and read the map's name."""
     if not fresh and known_location() is not None:
         return known_location()
     set_minimap(hwnd, "collapsed")
-    where = map_name_now(hwnd)
+    where = map_name_now(hwnd, log=log)
     set_location(where)
     return where
 
 
 def to_entrance(hwnd, log=print):
     """Get to the Free Market Entrance. Starting inside a room, we're on its exit portal (where we
-    arrived; crawling doesn't move us), so Up leads out. True if in the Entrance."""
-    where = where_am_i(hwnd)
+    arrived; crawling doesn't move us), so Up leads out. True if in the Entrance. Somewhere unknown,
+    nothing is pressed (Up there could lead anywhere)."""
+    where = where_am_i(hwnd, log=log)
     if where == "entrance":
         return True
-    if isinstance(where, int):
+    if where in ROOMS:
         log(f"In room {where}; going out to the Entrance")
         if leave_room(hwnd, log):
             return True
-    log(f"  couldn't get to the Entrance (map reads {where!r})")
+    log(f"  couldn't get to the Entrance (map reads {where!r})"
+        + ("; not pressing Up somewhere unknown" if where not in ROOMS else ""))
     return False
 
 
@@ -449,6 +490,16 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     return skipped
 
 
+def rotated(channels, k):
+    """The channel list started k channels in, wrapping: e.g. [13..18, 10..12] rotated by 2 starts at
+    15. Each pass of a --repeat run starts one channel later, so a channel that keeps failing (and
+    ends a pass early) can't keep the channels after it from ever being crawled."""
+    if not channels:
+        return channels
+    k %= len(channels)
+    return channels[k:] + channels[:k]
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
@@ -456,6 +507,9 @@ def main(argv=None):
                                       "default: whichever channel the game is on (read from the game)")
     ap.add_argument("--rooms", default=ROUTE, help='e.g. "1,7-11,6-2" (the default route) or "4,5,7"')
     ap.add_argument("--no-crawl", action="store_true", help="only move between rooms (testing the mover)")
+    ap.add_argument("--rotate", type=int, default=0,
+                    help="start this many channels into the --channel list (wrapping); task_runner's passes "
+                         "each start one channel later")
     args = ap.parse_args(argv)
     rooms = []
     for part in args.rooms.split(","):
@@ -475,6 +529,7 @@ def main(argv=None):
         if part:
             a, _, b = part.partition("-")
             channels += list(range(int(a), int(b or a) + 1))
+    channels = rotated(channels, args.rotate)
     crawl = None
     if not args.no_crawl:
         import room_crawler
@@ -526,8 +581,19 @@ def main(argv=None):
         skipped = sweep(hwnd, rooms, crawl)
         if skipped is None:
             print(f"Channel {on}: sweep stopped")
-            problems.append(f"channel {on}: stopped (couldn't get back to the Entrance)")
-            break
+            if channel.MISMATCHES:
+                problems.append(f"channel {on}: stopped (a channel read didn't match the data's label)")
+                break
+            # One stuck channel used to end the run, and the next pass started from the first channel
+            # again: channels 14-18 were never crawled in run 2026-10-09 21:06. If we can get back to the
+            # Entrance after all, go on with the next channel.
+            time.sleep(5)
+            if not back_to_entrance(hwnd):
+                problems.append(f"channel {on}: stopped (couldn't get back to the Entrance)")
+                break
+            print(f"Channel {on}: back in the Entrance after all; going on with the next channel")
+            problems.append(f"channel {on}: sweep stopped part-way (got back to the Entrance after)")
+            continue
         print(f"Channel {on}: sweep finished" + (f"; skipped rooms {skipped}" if skipped else ""), flush=True)
         if skipped:
             problems.append(f"channel {on}: skipped rooms {skipped}")
