@@ -44,6 +44,9 @@ def main():
     tmp = DEST + ".download"
     subprocess.run(["scp", "-q", *SSH, f"ubuntu@{HOST}:/tmp/central_copy.db", tmp], check=True)
     subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", "sudo rm -f /tmp/central_copy.db"], check=True)
+    for side in (DEST + "-wal", DEST + "-shm"):   # the old copy's: applied to the new one they corrupt it
+        if os.path.exists(side):
+            os.remove(side)
     os.replace(tmp, DEST)
     db = sqlite3.connect(DEST)
     latest = db.execute("SELECT MAX(scanned_at) FROM scans").fetchone()[0]
