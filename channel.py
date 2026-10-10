@@ -182,9 +182,10 @@ def _log_db(event, channel, expected=None, note=None):
 
 def confirm_from_earlier_reads():
     """Crawls of a run that was stopped never get the later read that confirms their channel. Each
-    still had one just before it (on entering the channel, and again after any pause): mark a crawl
-    channel_confirmed = 2 when the last read or change of the channel before it shows its channel.
-    Returns how many were marked."""
+    still had one just before it (right after changing to the channel, and again after any pause):
+    mark a crawl channel_confirmed = 2 when the last entry before it is a read of the Change Channel
+    window showing its channel. A 'changed' entry doesn't count: it only says the screen faded after
+    the double-click, not which channel the game is on. Returns how many were marked."""
     db = sqlite3.connect(sr.DB_PATH)
     try:
         crawls = db.execute("SELECT id, channel, started_at FROM crawls WHERE channel_confirmed IS NULL").fetchall()
@@ -192,9 +193,10 @@ def confirm_from_earlier_reads():
         return 0
     n = 0
     for cid, ch, start in crawls:
+        # (id: a read right after a change is logged in the same second as the change)
         last = db.execute("SELECT event, channel FROM channel_log WHERE julianday(at) <= julianday(?) "
-                          "ORDER BY julianday(at) DESC LIMIT 1", (start,)).fetchone()
-        if last is not None and last[0] in ("read", "changed") and last[1] == ch:
+                          "ORDER BY julianday(at) DESC, id DESC LIMIT 1", (start,)).fetchone()
+        if last is not None and last[0] == "read" and last[1] == ch:
             db.execute("UPDATE crawls SET channel_confirmed = 2 WHERE id = ?", (cid,))
             n += 1
     db.commit()
@@ -222,10 +224,9 @@ def _record_read(read, log=print):
     return ok
 
 
-def current_channel(hwnd, log=print):
-    """Read the channel the game is on (opens the window, reads the blue button, closes it). None if
-    it can't be read. Counts only when two readings of the open window agree. Each read is recorded,
-    and confirms the channel of the crawls since the last change."""
+def read_window(hwnd, log=print):
+    """The channel the game is on, from the Change Channel window (opens it, reads the blue button,
+    closes it), not recorded. None if it can't be read: counts only when two readings agree."""
     anchor = open_window(hwnd, log)
     if anchor is None:
         return None
@@ -234,8 +235,16 @@ def current_channel(hwnd, log=print):
     if readings[0] is None or readings[0] != readings[1]:
         log(f"  couldn't read the channel (readings {readings})")
         return None
-    _record_read(readings[0], log)
     return readings[0]
+
+
+def current_channel(hwnd, log=print):
+    """Read the channel the game is on (read_window). None if it can't be read. Each read is
+    recorded, and confirms the channel of the crawls since the last change."""
+    read = read_window(hwnd, log)
+    if read is not None:
+        _record_read(read, log)
+    return read
 
 
 def change_channel(hwnd, ch, log=print):
@@ -281,8 +290,23 @@ def change_channel(hwnd, ch, log=print):
             time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
             STATE.update(channel=ch, since=_now(), pauses=sr.PAUSES)
             _log_db("changed", ch, now).commit()
+            t2 = time.time()
+            # The fade only says the game loaded a map, not which channel: read the window now (~2 s), so
+            # every crawl on this channel has a real read before it (confirm_from_earlier_reads, for a
+            # run that's stopped before the read after them).
+            read = read_window(hwnd, log)
+            if read is not None and read != ch:
+                log(f"  !!! the screen faded after the change to channel {ch}, but the game is on channel {read}")
+                _log_db("read", read, ch, note="right after a change that seemed to happen").commit()
+                STATE.update(channel=read, since=_now(), pauses=sr.PAUSES)
+                room_mover.set_location(None)
+                return False
+            if read is None:
+                log(f"  couldn't read the channel after changing to {ch}; the next read confirms it")
+            else:
+                _log_db("read", read, ch, note="right after the change").commit()
             log(f"  channel {now} -> {ch}: {time.time() - t0:.1f}s (window and double-click {t1 - t0:.1f}s, "
-                f"loading {time.time() - t1:.1f}s)")
+                f"loading {t2 - t1:.1f}s, reading it {time.time() - t2:.1f}s)")
             return True
         time.sleep(0.05)
     log(f"  the change to channel {ch} didn't happen (window {'closed' if closed else 'still open'}, "
