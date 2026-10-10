@@ -4,7 +4,7 @@ corrections to the server (POST /api/correct), which keeps them over later uploa
 
     python deploy/fetch_central.py --images     # the data and the screenshots
     python deploy/verify_central.py             # show what it would correct, and why
-    python deploy/verify_central.py --apply     # send the corrections (needs config.local.json: server, token)
+    python deploy/verify_central.py --apply     # send them (the token: config.local.json or ~/.maple-market-secrets.json)
 
 Only proof counts (never a guess):
   - same listing: another visit of the shop on the same day read this slot verified, and the shop was exactly
@@ -20,6 +20,7 @@ Only proof counts (never a guess):
   - OWNER_CONFIRMED: names the owner confirmed.
   - a name saved verified that isn't a game item (cut off, before names were checked): un-verified.
 """
+import difflib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ import shop_reader as sr   # noqa: E402
 import sync_client         # noqa: E402
 
 CENTRAL = os.path.join(ROOT, "central", "central.db")
+SERVER = "https://maplestory-market.com"
 TOOLTIP_TIME_S = 120   # a tooltip saved within this long before its scan belongs to it
 # (machine, seller, scanned_at, slot) -> name the owner confirmed
 OWNER_CONFIRMED = {("desk1", "CatLady", "2026-10-09T11:16:35-06:00", 11): "One-Handed Sword Attack Scroll: Intermediate"}
@@ -93,13 +95,17 @@ def game_item(name, stats=None, quantity=None):
 
 
 def same_listing(db, l, slots_of):
-    """Other listings of the same slot, from visits of the shop the same day where it was exactly as in
+    """Other listings of the same slot, from visits of the shop (same room, day and seller) where it was exactly as in
     this visit in every slot both read (see the module's description)."""
     mine = slots_of(l["scan_id"])
     out = []
-    for s in db.execute("SELECT id, shop_title, title_checked FROM scans WHERE seller = ? COLLATE NOCASE AND id != ? AND channel = ? "
+    for s in db.execute("SELECT id, seller, seller_checked, shop_title, title_checked FROM scans WHERE id != ? AND channel = ? "
                         "AND room = ? AND substr(scanned_at, 1, 10) = ? AND excluded IS NULL",
-                        (l["seller"], l["scan_id"], l["channel"], l["room"], l["scanned_at"][:10])).fetchall():
+                        (l["scan_id"], l["channel"], l["room"], l["scanned_at"][:10])).fetchall():
+        # (the seller's name misread on one visit, flagged: 'VePyAlone' for 'VeryAlone')
+        if s["seller"].lower() != l["seller"].lower() and (
+                (s["seller_checked"] and l["seller_checked"]) or difflib.SequenceMatcher(None, s["seller"].lower(), l["seller"].lower()).ratio() < 0.75):
+            continue
         if s["shop_title"] != l["shop_title"] and s["title_checked"] and l["title_checked"]:
             continue
         theirs = slots_of(s["id"])
@@ -161,7 +167,7 @@ def main(argv):
             print(f"  L{l['id']} {l['machine']} {l['seller']} ch{l['channel']} fm{l['room']} slot {l['position'] + 1} "
                   f"{l['item_name']!r}: {note}\n      -> {values}")
 
-    todo = db.execute("""SELECT l.*, s.machine, s.seller, s.channel, s.room, s.scanned_at, s.image_path, s.shop_title, s.title_checked
+    todo = db.execute("""SELECT l.*, s.machine, s.seller, s.seller_checked, s.channel, s.room, s.scanned_at, s.image_path, s.shop_title, s.title_checked
                          FROM listings l JOIN scans s ON s.id = l.scan_id
                          WHERE l.name_checked = 0 OR l.stats_checked = 0
                             OR (l.name_checked = 1 AND l.item_name NOT IN (SELECT name FROM game_items))
@@ -231,7 +237,11 @@ def main(argv):
     if not apply:
         print("(nothing sent: run with --apply)")
         return
-    cfg = sync_client.load_config()
+    if sync_client.configured():   # a scraping PC (also the website PC)
+        cfg = sync_client.load_config()
+    else:   # the website PC: the token made when the server was set up
+        sec = json.load(open(os.path.expanduser(os.path.join("~", ".maple-market-secrets.json")), encoding="utf-8"))
+        cfg = {"server": SERVER, "token": sec["token"]}
     batch = [dict(c, note="; ".join(c["note"])) for c in corrections.values()]
     for i in range(0, len(batch), 200):
         print(sync_client.post(cfg, "/api/correct", {"corrections": batch[i:i + 200]}))
