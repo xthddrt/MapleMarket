@@ -572,6 +572,19 @@ def parse_rows_ocr(rows):
     return items
 
 
+def name_from_visible_start(line):
+    """The game name on a name line whose end is hidden (2026-10-09: the cursor, or the tooltip of the
+    row under it, drawn over the list): its start read exactly, up to the first shape the font doesn't
+    know and less the letter before it (it can be partly covered), when only one game name starts that
+    way; else None. (As for a name the list cut off with "...": the start decides.)"""
+    read = font_reader.read_line(line, FONT, guess=lambda img: "?")
+    if read is None or not read[1]:
+        return None
+    start = read[0].split("?")[0][:-1].rstrip(" .…")
+    names = game_names_starting(start) if start else []
+    return names[0] if len(names) == 1 else None
+
+
 def parse_rows(rows):
     """Rows into item dicts. Each line is read exactly with the game font's letter shapes
     (font_reader); only lines with a shape it hasn't learned fall back to OCR, and those items are
@@ -584,6 +597,8 @@ def parse_rows(rows):
                  for r in batch]
         ocr_texts = ocr_row_texts(batch) if any(None in pair for pair in exact) else None
         for k, (row, (name, price_line)) in enumerate(zip(batch, exact)):
+            if name is None:
+                name = name_from_visible_start(row[1:20, tx:TEXT_END])
             checked, price_checked = name is not None, price_line is not None
             if name is None:
                 name = ocr_texts[k][0]
@@ -1471,6 +1486,12 @@ def check_against_game(it):
         # Not a game item name: a misread (snap to the closest game name) or an item this game
         # version doesn't have. Either way it can't be verified, so it's flagged.
         it["name_checked"] = False
+        if len(game_names_starting(name.rstrip())) > 1:
+            # The start of several game names, the rest (and the "...") hidden: cut off, so it's
+            # hovered for the whole name. (Snapped, 'Overall Armor INT Scroll:' became the shortest
+            # of them, '...: Chaos', 2026-10-09.)
+            it["item_name"] = name.rstrip() + "..."
+            return check_against_game(it)
         close = difflib.get_close_matches(name, GAME_SORTED, n=2, cutoff=0.88)
         if close:
             ratio = lambda n: difflib.SequenceMatcher(None, name, n).ratio()
