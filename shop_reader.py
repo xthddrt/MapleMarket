@@ -602,6 +602,15 @@ TOOLTIP_NAVY_B_OVER_R, TOOLTIP_NAVY_B_OVER_G = 40, 35   # how much bluer than re
 OVERLAY_MIN_PX = 20   # tooltip-navy pixels in a row's text area that make it covered
 
 
+def overlay_start(line):
+    """The first column of a line of list text that a tooltip's navy is drawn over, or None."""
+    a = line.astype(np.int16)
+    b, g, r = a[..., 0], a[..., 1], a[..., 2]
+    navy = (b - r > TOOLTIP_NAVY_B_OVER_R) & (b - g > TOOLTIP_NAVY_B_OVER_G) & (a.max(axis=2) < 170)
+    cols = np.nonzero(navy.sum(axis=0) >= 2)[0]
+    return int(cols[0]) if len(cols) and navy.sum() >= OVERLAY_MIN_PX else None
+
+
 def line_overlaid(line):
     """True if a tooltip's navy is drawn over a line of list text where letters could be hidden
     under it: from the line's start, or within MAX_TEXT_GAP columns of the last letter before it (no
@@ -610,13 +619,9 @@ def line_overlaid(line):
     vanish instead of making the line unreadable (a navy box over "Stinger" read exactly "Sti" in
     tests/test_reader_integrity.py). A box further right, past the end of the text, is harmless
     (~120 saved scans of 2026-10-09 have one there: the cursor was left on the list)."""
-    a = line.astype(np.int16)
-    b, g, r = a[..., 0], a[..., 1], a[..., 2]
-    navy = (b - r > TOOLTIP_NAVY_B_OVER_R) & (b - g > TOOLTIP_NAVY_B_OVER_G) & (a.max(axis=2) < 170)
-    cols = np.nonzero(navy.sum(axis=0) >= 2)[0]
-    if not len(cols) or navy.sum() < OVERLAY_MIN_PX:
+    n0 = overlay_start(line)
+    if n0 is None:
         return False
-    n0 = cols[0]
     ink = np.nonzero(font_reader.ink_mask(line[:, :n0]).any(axis=0))[0] if n0 else []
     return not len(ink) or n0 - (ink[-1] + 1) <= font_reader.MAX_TEXT_GAP
 
@@ -641,9 +646,20 @@ def name_from_visible_start(line):
     row under it, drawn over the list): its start read exactly, up to the first shape the font doesn't
     know and less the letter before it (it can be partly covered), when only one game name starts that
     way; else None. (As for a name the list cut off with "...": the start decides.)"""
-    read = font_reader.read_line(line, FONT, guess=lambda img: "?")
-    if read is None or not read[1]:
+    # Only the part left of a tooltip over the line is read: with the box in it, the line's background
+    # level moves and letters under it vanish instead of reading as unknown (see line_overlaid).
+    n0 = overlay_start(line)
+    part = line if n0 is None else line[:, :n0]
+    read = font_reader.read_line(part, FONT, guess=lambda img: "?")
+    if read is None or not (read[1] or n0 is not None):
         return None
+    if not read[1]:
+        # Every letter read, and the text ends more than a word gap before the box (no name has a gap
+        # that wide; something between, like the cursor's outlined hand, would have shown as ink next to
+        # letters it covered): the whole name is visible ("Bunny Ears" with the cursor and a tooltip after).
+        runs = font_reader.split_shapes(font_reader.ink_mask(part), FONT.get(font_reader.JOIN_GAP_KEY, 0))
+        if runs and n0 - runs[-1][1] > font_reader.MAX_TEXT_GAP:
+            return read[0] if read[0] in GAME_ITEMS else game_name_same_glyphs(read[0])
     start = read[0].split("?")[0][:-1].rstrip(" .…")
     names = game_names_starting(start) if start else []
     return names[0] if len(names) == 1 else None

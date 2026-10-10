@@ -107,6 +107,31 @@ def main(argv):
             change("scans", s["id"], f"seller ({how})", s["seller"], new,
                    "seller = ?, seller_checked = 1", (new,))
 
+    # ---- scans left incomplete because the scrollbar couldn't be read ----
+    # Until 2026-10-10 the thumb drawn lit (the cursor parked over the scrollbar) wasn't recognised, so the
+    # page turn at the end of a list "couldn't tell whether the list moved" and the scan was saved
+    # incomplete: left out of the sales history, and names/stats copied from the last visit un-verified
+    # (desk1's run of 2026-10-10 00:29: 1,985 shops). The screenshot saved then, after that turn
+    # (failed/HHMMSS_scroll_unknown_<seller>.png), is read again: the thumb at the bottom, and the page
+    # shown the last page read, every line exactly the same, is the end of the list. (Not when that page's
+    # rows are all alike: a bulk seller's next page could look the same.)
+    for s in db.execute("SELECT id, seller, scanned_at, image_path FROM scans WHERE complete = 0 AND image_path IS NOT NULL"):
+        shot = scroll_unknown_shot(s)
+        rows_img = cv2.imread(s["image_path"]) if shot else None
+        if rows_img is None:
+            continue
+        frame = cv2.imread(shot)
+        anchor = sr.find_anchor(frame)
+        if anchor is None or sr.thumb_position(frame, anchor, sr.park_spot(anchor))[0] != "bottom":
+            continue
+        n = rows_img.shape[0] // sr.ROW_TEXT_H
+        if n < sr.VISIBLE_ROWS:
+            continue
+        read = [sr.exact_lines(rows_img[k * sr.ROW_TEXT_H:(k + 1) * sr.ROW_TEXT_H]) for k in range(n - sr.VISIBLE_ROWS, n)]
+        shown = [sr.exact_lines(r) for r in sr.row_images(frame, anchor)]
+        if read == shown and all(None not in pair for pair in read) and len(set(read)) > 1:
+            change("scans", s["id"], "complete (its last page turn re-read: the scrollbar at the bottom)", 0, 1, "complete = 1", ())
+
     # ---- shop titles ----
     for s in db.execute("SELECT id, shop_title, title_checked, title_image, scanned_at, channel, room FROM scans "
                         "WHERE title_image IS NOT NULL"):
@@ -138,6 +163,9 @@ def main(argv):
         # name
         named = False
         shown = sr.exact_lines(row)[0] if row is not None else None   # (None under a tooltip: sr.text_overlaid)
+        if shown is None and row is not None:
+            # its end hidden by the cursor or a tooltip: the start read exactly, left of it, can decide
+            shown = sr.name_from_visible_start(row[1:20, tx:sr.TEXT_END])
         # (only from an exact reading of the row: a valid-looking stored name proves nothing)
         if (not l["name_checked"] or l["item_name"] not in sr.GAME_ITEMS) and shown is not None:
             name = l["item_name"]
@@ -254,6 +282,20 @@ def main(argv):
         sales.rebuild(db)
         db.commit()
     print("done")
+
+
+def scroll_unknown_shot(s):
+    """The screenshot saved when this scan couldn't tell whether its last page turn moved the list
+    (failed/HHMMSS_scroll_unknown_<seller>.png, saved while the shop was being read), or None."""
+    folder = os.path.join(sr.CAPTURE_DIR, s["scanned_at"][:10], "failed")
+    if not os.path.isdir(folder):
+        return None
+    t = datetime.fromisoformat(s["scanned_at"])
+    end = t.hour * 3600 + t.minute * 60 + t.second
+    tail = "_scroll_unknown_" + re.sub(r"[^\w-]+", "_", str(s["seller"])).strip("_")[:60] + ".png"
+    found = [n for n in os.listdir(folder) if n.endswith(tail) and stamp_seconds(n) is not None
+             and end - TOOLTIP_TIME_S <= stamp_seconds(n) <= end]
+    return os.path.join(folder, max(found)) if found else None
 
 
 def fix_item_ids(db):
