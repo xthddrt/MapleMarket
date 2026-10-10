@@ -199,13 +199,13 @@ def main(argv):
         # A price saved as verified whose line doesn't read exactly and whole (or says another price).
         if l["price_checked"] == 1 and row is not None and not hand_checked(
                 l, "price", (l["bundle_size"], l["price"]), l["position"]):   # (checked by eye: the digits show)
-            line = sr.exact_lines(row)[1]
+            line = sr.exact_lines(row)[1] or sr.price_from_visible(row[21:38, tx:sr.TEXT_END])   # (the cursor over its end)
             if line is None or not sr.price_line_complete(line) or sr.parse_qty_price(line) != (l["bundle_size"], l["price"]):
                 change("listings", l["id"], "price (NOT verified: its line doesn't read exactly and whole)",
                        (l["bundle_size"], l["price"]), line, "price_checked = 0", ())
         # price
         if l["price_checked"] == 0 and row is not None:
-            line = sr.exact_lines(row)[1]
+            line = sr.exact_lines(row)[1] or sr.price_from_visible(row[21:38, tx:sr.TEXT_END])   # (the cursor over its end)
             if line is not None and sr.price_line_complete(line):
                 bundle, price = sr.parse_qty_price(line)
                 if (bundle, price) == (l["bundle_size"], l["price"]):

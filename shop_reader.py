@@ -665,6 +665,21 @@ def name_from_visible_start(line):
     return names[0] if len(names) == 1 else None
 
 
+def price_from_visible(line):
+    """A price line that the cursor or a tooltip is drawn over, read exactly left of it (as in
+    name_from_visible_start): the line when the whole "N for X mesos" shows before it (a covered digit
+    would read as unknown before "mesos"), else None. (2026-10-10: "1 for 7,500 mesos" with the
+    cursor after it was left unverified.)"""
+    n0 = overlay_start(line)
+    read = font_reader.read_line(line if n0 is None else line[:, :n0], FONT, guess=lambda img: "?")
+    if read is None:
+        return None
+    # The digits end where " m" follows them (as for a line the game cut inside "mesos"); a letter of
+    # "mesos" the font doesn't know ("me?s", grey sold-out text) doesn't matter.
+    m = re.match(r"(\s*[\d.,\s]*\d\s*for\s+[\d.,\s]*\d) m", read[0].split("?")[0])
+    return m.group(1) + " mesos" if m and price_line_complete(m.group(1) + " mesos") else None
+
+
 def parse_rows(rows):
     """Rows into item dicts. Each line is read exactly with the game font's letter shapes
     (font_reader); only lines with a shape it hasn't learned (or under a tooltip) fall back to OCR,
@@ -678,6 +693,8 @@ def parse_rows(rows):
         for k, (row, (name, price_line)) in enumerate(zip(batch, exact)):
             if name is None:
                 name = name_from_visible_start(row[1:20, tx:TEXT_END])
+            if price_line is None:
+                price_line = price_from_visible(row[21:38, tx:TEXT_END])
             checked, price_checked = name is not None, price_line is not None
             if name is None:
                 name = ocr_texts[k][0]
@@ -1103,6 +1120,10 @@ def _parse_stat_line(text):
         return key, (next(o for o in options if o.lower() == match[0]) if match else raw_value), ok and bool(match)
     # OCR slips: "O"/"o" for 0, "*" for %, stray trailing punctuation.
     cleaned = raw_value.replace("O", "0").replace("o", "0").replace("*", "%").rstrip(" ,.;")
+    if key == "Remaining Enhancements" and re.fullmatch(r"[\d+OolI|SBZg]+", cleaned):
+        # Shown without a sign, so a "+" is OCR's slip for its bold "4" (Cloy's earrings, 2026-10-10:
+        # "Remaining Enhancements: +"); check_stats_against_game bounds it by the item's slots.
+        cleaned = "".join(OCR_DIGIT_SLIPS.get(c, c) for c in cleaned)
     n = re.fullmatch(r"\+?\s*(-?\d+)\s*%?\s*(?:\(\s*(\d+)\s*([+-])\s*(\d+)\s*\))?\s*", cleaned)
     if not n:
         return key, raw_value, False
@@ -1570,6 +1591,9 @@ def check_stats_against_game(name, stats):
         ok = False   # a stat that can't be 0 isn't there: a line wasn't read
     if UPGRADE_SLOTS.get(name, 0) > 0 and "Remaining Enhancements" not in stats:
         ok = False   # always the last line for items with upgrade slots: the tooltip was cut short
+    left = stats.get("Remaining Enhancements")
+    if isinstance(left, dict) and UPGRADE_SLOTS.get(name) and left["value"] > UPGRADE_SLOTS[name]:
+        ok = False   # more slots left than the item has: misread (none of 51,953 verified readings, 2026-10-10)
     return stats, ok
 
 
