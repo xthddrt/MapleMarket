@@ -53,6 +53,14 @@ try:
         print("warning: couldn't turn off power throttling; OCR may be slow")
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
     import room_crawler
+    # A run ended by `schtasks /End` (or a crash) in the middle of holding a key never let it go: the game
+    # kept it held (2026-10-10 00:42: the character walked to the Entrance's left wall and wouldn't walk
+    # right; the next run sat there for minutes). Let go of every key the scraper holds, first.
+    # (Only this task can: the game runs as administrator, so a normal process's keys don't reach it.)
+    import shop_reader as _sr
+    import win32con as _wc
+    for _vk in (_wc.VK_LEFT, _wc.VK_RIGHT, _wc.VK_UP, _wc.VK_DOWN, _wc.VK_SHIFT, _wc.VK_MENU, _wc.VK_CONTROL):
+        _sr.key_up(_vk)
     # One-time arguments for this run (e.g. --learn-tooltips), since the task's command is fixed.
     args_file = os.path.join(ROOT, "task_args.txt")
     args = []
