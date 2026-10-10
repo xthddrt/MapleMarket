@@ -10,6 +10,7 @@ for the owner's own trading decisions.
 
 You were probably given only this repository's link. Do this, in order:
 
+0. If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
 1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
    **website PC** (builds the website and the central server). Don't guess.
 2. Follow that section below step by step: [Scraping PC](#scraping-pc) or [Website PC](#website-pc).
@@ -108,9 +109,10 @@ powershell -ExecutionPolicy Bypass -File setup_admin_task.ps1
 ```
 
 ### 6. Run
-Every channel, every room, pass after pass (a pass takes about 4 hours); uploads every minute:
+Every channel of this PC's share, every room, pass after pass; uploads every minute (desk1: `1-9`,
+desk2: `10-18`; a lone PC: `1-18`, about 4 hours a pass):
 ```
-Set-Content task_args.txt "--mover --channel 1-18 --repeat"
+Set-Content task_args.txt "--mover --channel 1-9 --repeat"
 schtasks /Run /TN MapleMarketCrawler
 ```
 - Watch: `logs/crawler.log` (the scrape: "pass 1 done ... starting pass 2" between passes) and
@@ -201,15 +203,15 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
 
 ## Status and next steps
 
-As of 2026-10-09:
-- **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). A full
-  18-channel pass takes about 4 hours. Repeat mode (`--repeat`) is new and not yet tested live: check the
-  first run's log for "pass 1 done".
-- **Server**: running at https://maplestory-market.com (HTTPS certificates issued; the review page asks for
-  the password). Next: the first upload from `desk1` (all data plus ~18,600 screenshots), checked against the
-  scraping PC's database (row counts, every listing field, the same sales and current offers). Note: the
-  owner's ISP (SaskTel) briefly cached "no such name" for the bare domain; www.maplestory-market.com worked
-  meanwhile.
+As of 2026-10-09 (evening): **read [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md) first** — what each PC
+must do after today's changes.
+- **Two scraping PCs**: `desk1` (old PC) scrapes channels **1-9**, `desk2` (new PC) channels **10-18**, both
+  `--repeat`, uploading to the server. Repeat mode works live ("pass 1 done ... starting pass 2").
+- **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). On desk2 a
+  room takes ~65-90 s to read (OCR threads fixed, 2026-10-09); a 9-channel pass ~2-2.5 hours.
+- **Server**: running at https://maplestory-market.com; desk1's history and both PCs' uploads are in.
+  **Next: deploy today's server changes** from the website PC ([deploy/DEPLOY_2026-10-09.md](deploy/DEPLOY_2026-10-09.md)):
+  sales by visit time, current / previously quoted offers. Until then the PCs must keep to separate channels.
 - **Website, next**:
   1. Design the public page with the owner: item search, current offers cheapest first, recent sales and
      price history, channel/room, data freshness, works on phones. The review tool stays as it is, behind
