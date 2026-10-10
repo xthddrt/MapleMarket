@@ -37,10 +37,18 @@ def stamp_seconds(path):
 
 def main(argv):
     apply = "--apply" in argv
+    sr.require_game_data()   # (every name check below needs it)
     db = sqlite3.connect(sr.DB_PATH)
     db.row_factory = sqlite3.Row
     font = sr.FONT
     changes, counts = [], Counter()
+    # Each scan's listings (position, name): a tooltip file saved before 2026-10-09 doesn't say which
+    # of a seller's listings it was, so it's used only if no other listing of the scan could have saved it.
+    by_scan = {}
+    for sid, pos, name in db.execute("SELECT scan_id, position, item_name FROM listings"):
+        by_scan.setdefault(sid, []).append((pos, name or ""))
+    others = lambda l: [n for p, n in by_scan.get(l["scan_id"], []) if p != l["position"]]
+    has_reuse_cols = "reused_stats" in {r[1] for r in db.execute("PRAGMA table_info(listings)")}
 
     def change(table, row_id, what, old, new, set_sql, args):
         changes.append((table, row_id, what, old, new, set_sql, args))
@@ -60,6 +68,17 @@ def main(argv):
             text = fr.read_line(im, font) if im is not None else None
             if text is None:
                 continue
+            # The saved seller line keeps only the white letters: whether something covered some of
+            # them (a covered letter can read exactly as another) is in the name box saved beside it.
+            # Without that box it can't be told: left as it is.
+            box = cv2.imread(s["seller_image"].replace("_seller.png", "_sellerbox.png"))
+            if box is None:
+                continue
+            if sr.cover_changes_seller(im, sr.seller_hidden_in_box(box)):
+                if s["seller_checked"]:
+                    change("scans", s["id"], "seller (NOT verified: covered letters)", s["seller"], s["seller"],
+                           "seller_checked = 0", ())
+                continue
             new, how = re.sub(r"[^A-Za-z0-9]", "", text), "read exactly"
         if new != s["seller"] or not s["seller_checked"]:
             change("scans", s["id"], f"seller ({how})", s["seller"], new,
@@ -68,52 +87,71 @@ def main(argv):
     # ---- shop titles ----
     for s in db.execute("SELECT id, shop_title, title_checked, title_image FROM scans WHERE title_image IS NOT NULL"):
         im = cv2.imread(s["title_image"])
-        text = fr.read_line(im, font) if im is not None else None
-        if text is None and im is not None:
-            text = sr.read_title_visible(im)   # a picture over the title, or a title too long for its box
-        if text is not None and (text != s["shop_title"] or not s["title_checked"]):
+        # (the whole box, text after a wide gap included; a picture over the title, or a title too long
+        # for its box: see sr.read_title)
+        text, exact = sr.read_title(im, guess=False) if im is not None else (None, False)
+        if text is not None and exact and (text != s["shop_title"] or not s["title_checked"]):
             change("scans", s["id"], "title", s["shop_title"], text, "shop_title = ?, title_checked = 1", (text,))
+        elif text is not None and not exact and s["title_checked"]:
+            change("scans", s["id"], "title (NOT verified: text after a wide gap doesn't read)", s["title_checked"], 0,
+                   "title_checked = 0", ())
 
     # ---- listings: names, prices, stats ----
     tx = sr.TEXT_X0 - sr.ROW_X0
     images = {}
     for l in db.execute("""SELECT l.*, s.image_path, s.seller, s.channel, s.room, s.scanned_at, s.session_note FROM listings l
                            JOIN scans s ON s.id = l.scan_id ORDER BY l.id"""):
-        row = None
-        if not l["name_checked"] or l["price_checked"] == 0:
-            if l["image_path"] not in images:
-                im = cv2.imread(l["image_path"]) if l["image_path"] else None
-                images.clear()
-                images[l["image_path"]] = im
-            im = images[l["image_path"]]
-            if im is not None and (l["position"] + 1) * 38 <= im.shape[0]:
-                row = im[l["position"] * 38:(l["position"] + 1) * 38]
+        row = None   # (every listing's row: verified names and prices are checked against it too)
+        if l["image_path"] not in images:
+            im = cv2.imread(l["image_path"]) if l["image_path"] else None
+            images.clear()
+            images[l["image_path"]] = im
+        im = images[l["image_path"]]
+        if im is not None and (l["position"] + 1) * 38 <= im.shape[0]:
+            row = im[l["position"] * 38:(l["position"] + 1) * 38]
         # name
         named = False
-        shown = fr.read_line(row[1:20, tx:sr.TEXT_END], font) if row is not None else None
+        shown = sr.exact_lines(row)[0] if row is not None else None   # (None under a tooltip: sr.text_overlaid)
         # (only from an exact reading of the row: a valid-looking stored name proves nothing)
         if (not l["name_checked"] or l["item_name"] not in sr.GAME_ITEMS) and shown is not None:
             name = l["item_name"]
             it = {"item_name": shown, "name_checked": True}
             sr.check_against_game(it)
             cut = re.search(r"(\.+|…)$", it["item_name"])
-            if cut and it.get("candidates") and not complete_from_saved_tooltip(it, l):
+            if cut and it.get("candidates") and not complete_from_saved_tooltip(it, l, others(l)):
                 it = None   # still cut off: leave it as it is
             if it and not re.search(r"(\.+|…)$", it["item_name"]) and it["name_checked"] and it["item_name"] in sr.GAME_ITEMS:
                 if it["item_name"] != name or not l["name_checked"]:
+                    # (read from this scan's own row and tooltips: no longer a copy of an earlier scan's)
                     change("listings", l["id"], "item name", name, it["item_name"],
-                           "item_name = ?, name_checked = 1", (it["item_name"],))
+                           "item_name = ?, name_checked = 1" + (", reused_name = 0" if has_reuse_cols else ""),
+                           (it["item_name"],))
                     named = True
         # a name still unverified (cut off, or too faint to read exactly): the saved tooltips
         if not l["name_checked"] and not named:
-            full = full_name_from_tooltips(l)
+            full = full_name_from_tooltips(l, others(l))
             if full:
                 change("listings", l["id"], "item name (from its saved tooltips)", l["item_name"], full,
-                       "item_name = ?, name_checked = 1", (full,))
+                       "item_name = ?, name_checked = 1" + (", reused_name = 0" if has_reuse_cols else ""), (full,))
+        # A name saved as verified that nothing backs: its row doesn't read exactly (until 2026-10-09 an
+        # OCR guess that was a game name was marked verified, and so was a cut name completed from an OCR
+        # start; 51 such names, most under a tooltip left over the list), it wasn't copied from an earlier
+        # scan (sr.unverify_stale_reuse judges those), and its saved tooltips don't confirm it.
+        copied_name = (l["reused_name"] == 1 or l["reused_name"] is None) if has_reuse_cols and l["reused_from"] else bool(l["reused_from"])
+        if l["name_checked"] and not named and row is not None and shown is None and not copied_name:
+            if full_name_from_tooltips(l, others(l)) != l["item_name"]:
+                change("listings", l["id"], "item name (NOT verified: its row doesn't read exactly)", l["item_name"],
+                       l["item_name"], "name_checked = 0, item_id_checked = 0", ())
+        # A price saved as verified whose line doesn't read exactly and whole (or says another price).
+        if l["price_checked"] == 1 and row is not None:
+            line = sr.exact_lines(row)[1]
+            if line is None or not sr.price_line_complete(line) or sr.parse_qty_price(line) != (l["bundle_size"], l["price"]):
+                change("listings", l["id"], "price (NOT verified: its line doesn't read exactly and whole)",
+                       (l["bundle_size"], l["price"]), line, "price_checked = 0", ())
         # price
         if l["price_checked"] == 0 and row is not None:
-            line = fr.read_line(row[21:38, tx:sr.TEXT_END], font)
-            if line is not None:
+            line = sr.exact_lines(row)[1]
+            if line is not None and sr.price_line_complete(line):
                 bundle, price = sr.parse_qty_price(line)
                 if (bundle, price) == (l["bundle_size"], l["price"]):
                     change("listings", l["id"], "price (read exactly: same)", l["price"], price, "price_checked = 1", ())
@@ -126,20 +164,23 @@ def main(argv):
             if sr.ITEM_TYPES.get(l["item_name"]):
                 stats["Type"] = sr.ITEM_TYPES[l["item_name"]]
             stats, ok = sr.check_stats_against_game(l["item_name"], stats)
-            if ok is False and not l["reused_from"]:
-                again = stats_from_saved_tooltip(l, stats)
+            copied = l["reused_stats"] if has_reuse_cols and l["reused_stats"] is not None else bool(l["reused_from"])
+            if ok is False and not copied:
+                again = stats_from_saved_tooltip(l, stats, others(l))
                 if again is not None:
                     stats, ok = again, True
             if ok is not None:
-                if l["stats_checked"] is not None and not l["stats_checked"] and l["reused_from"] and ok                         and l["session_note"] != "continues":
+                if l["stats_checked"] is not None and not l["stats_checked"] and copied and ok and l["session_note"] != "continues":
                     ok = False   # copied from an earlier scan of a shop since relisted: not this copy's
+                    # (and one whose source no longer holds is un-verified again after the rebuild:
+                    # sr.unverify_stale_reuse)
                 new = json.dumps(stats)
                 if new != l["stats"] or int(ok) != (l["stats_checked"] or 0):
                     change("listings", l["id"], f"stats ({'verified' if ok else 'NOT verified'} by game data)",
                            l["stats_checked"], int(ok), "stats = ?, stats_checked = ?", (new, int(ok)))
         elif l["stats_checked"] == 0 and not l["reused_from"]:
             # Equipment saved without stats (its tooltip couldn't be read): its saved tooltips.
-            again = stats_from_all_saved_tooltips(l)
+            again = stats_from_all_saved_tooltips(l, others(l))
             if again is not None:
                 change("listings", l["id"], "stats (from its saved tooltips, verified by game data)",
                        None, again, "stats = ?, stats_checked = 1", (json.dumps(again),))
@@ -174,21 +215,38 @@ def main(argv):
     if filled:
         sales.rebuild(db)
         db.commit()
+    # Names and stats copied from an earlier scan whose copy no longer holds after the rebuild (the
+    # session doesn't continue, the source scan isn't usable): un-verified, and the sales worked out
+    # again with that (which can change sessions again: until nothing changes).
+    for _ in range(3):
+        stale = sr.unverify_stale_reuse(db)
+        print(f"un-verified {stale['names']} copied names and {stale['stats']} copied stats whose source no longer holds")
+        if not stale["scans"]:
+            break
+        db.commit()
+        sales.rebuild(db)
+        db.commit()
     print("done")
 
 
 def fix_item_ids(db):
     """The game item id of every listing whose id doesn't belong to its (corrected) name, chosen the
-    way a scan does (sr.set_game_item: stats, quantity). Names changed here didn't update it."""
+    way a scan does (sr.set_game_item: stats, quantity), and item_id_checked off wherever the name
+    isn't verified (until 2026-10-09 a unique id counted as verified whatever the name). Names changed
+    here didn't update it."""
     n = 0
-    for lid, name, quantity, stats in db.execute(
-            """SELECT id, item_name, quantity, stats FROM listings
-               WHERE item_id IS NULL OR item_id NOT IN (SELECT item_id FROM game_items WHERE name = listings.item_name)""").fetchall():
-        it = {"item_name": name, "quantity": quantity, "stats": json.loads(stats) if stats else None}
+    for lid, name, quantity, stats, name_checked in db.execute(
+            """SELECT id, item_name, quantity, stats, name_checked FROM listings
+               WHERE item_id IS NULL OR item_id NOT IN (SELECT item_id FROM game_items WHERE name = listings.item_name)
+                  OR (item_id_checked = 1 AND NOT name_checked)""").fetchall():
+        it = {"item_name": name, "quantity": quantity, "stats": json.loads(stats) if stats else None,
+              "name_checked": bool(name_checked)}
         sr.set_game_item(it)
         if it["item_id"] is not None:
             db.execute("UPDATE listings SET item_id = ?, item_id_checked = ? WHERE id = ?", (it["item_id"], int(it["item_id_checked"]), lid))
             n += 1
+        elif not name_checked:
+            db.execute("UPDATE listings SET item_id_checked = 0 WHERE id = ?", (lid,))
     db.commit()
     return n
 
@@ -219,27 +277,60 @@ def fill_from_session(db):
     return n
 
 
-def saved_tooltips(l, item_name):
-    """Tooltips saved for this item of this seller shortly before the scan (paths, newest first)."""
+def _file_item(name):
+    """An item name as it appears in a tooltip's file name (a cut-off name: its visible start)."""
+    return sr.safe_file_part(re.sub(r"(\.+|…)$", "", name))
+
+
+def _compatible(file_item, name):
+    """True if a tooltip file's item part could be this name's (the name itself, or its cut-off
+    start when it was hovered, or the other way round)."""
+    a, b = squash(file_item), squash(_file_item(name))
+    return bool(a) and bool(b) and (a.startswith(b) or b.startswith(a))
+
+
+def listing_tooltips(l, others, exact_name=None):
+    """Tooltips saved for this listing shortly before its scan (paths, newest first). A tooltip saved
+    since 2026-10-09 names the listing's slot (sr.TOOLTIP_FILE): only this listing's slot counts. One
+    saved before names only the time (to the second), seller and item, and two copies of an item in one
+    shop shared one file (scans 41, 409, 484, 752): such a file is used only if no other listing of the
+    scan (others: their names) could have saved it. exact_name: the file's item part must be exactly
+    this name's (stats: another item's tooltip is no use); else any name compatible with the listing's."""
     folder = os.path.join(sr.CAPTURE_DIR, l["scanned_at"][:10], f"ch{l['channel']}-fm{l['room']}", "tooltips")
     if not os.path.isdir(folder):
         return []
-    head = re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60] + "_"
-    item = re.sub(r"[^\w-]+", "_", item_name).strip("_")[:60]
+    seller = sr.safe_file_part(l["seller"])
     t = datetime.fromisoformat(l["scanned_at"])
     end = t.hour * 3600 + t.minute * 60 + t.second
-    return [os.path.join(folder, n) for n in sorted(os.listdir(folder), reverse=True)
-            if stamp_seconds(n) is not None and end - TOOLTIP_TIME_S <= stamp_seconds(n) <= end
-            and n[7:] == head + item + ".png"]
+    fits = (lambda f: f == sr.safe_file_part(exact_name)) if exact_name else (lambda f: _compatible(f, l["item_name"]))
+    paths = []
+    for n in sorted(os.listdir(folder), reverse=True):
+        sec = stamp_seconds(n)
+        if sec is None or not end - TOOLTIP_TIME_S <= sec <= end:
+            continue
+        m = sr.TOOLTIP_FILE.fullmatch(n)
+        if m:   # time_ms_slot_seller_item
+            if m.group(4) == seller and int(m.group(3)) == l["position"] and not m.group(5).endswith("_OTHER") and fits(m.group(5)):
+                paths.append(os.path.join(folder, n))
+        elif n[7:].startswith(seller + "_"):   # old style: time_seller_item
+            item = n[7 + len(seller) + 1:-4]
+            if fits(item) and not any(_compatible(item, o) for o in others):
+                paths.append(os.path.join(folder, n))
+    return paths
 
 
-def stats_from_saved_tooltip(l, stats):
+def saved_tooltips(l, item_name, others):
+    """Tooltips saved for this item of this listing shortly before the scan (paths, newest first)."""
+    return listing_tooltips(l, others, exact_name=item_name)
+
+
+def stats_from_saved_tooltip(l, stats, others):
     """Unverified stats re-read from the tooltip saved when the item was hovered. The seller may
     sell several copies of an item, so it's used only if every saved tooltip of it whose reading
     agrees with what was read in the scan gives the same verified stats. The stats, or None."""
     known = {k: v for k, v in stats.items() if k != "_unread"}
     found = set()
-    for path in saved_tooltips(l, l["item_name"]):
+    for path in saved_tooltips(l, l["item_name"], others):
         box = cv2.imread(path)
         if box is None:
             continue
@@ -254,12 +345,12 @@ def stats_from_saved_tooltip(l, stats):
     return json.loads(found.pop()) if len(found) == 1 else None
 
 
-def stats_from_all_saved_tooltips(l):
+def stats_from_all_saved_tooltips(l, others):
     """Stats for a listing saved with none, from the tooltips saved when its item was hovered. With
     nothing read in the scan to tell a seller's copies apart, every saved tooltip of the item must
     give stats verified by the game data, and all the same. The stats, or None."""
     found = set()
-    for path in saved_tooltips(l, l["item_name"]):
+    for path in saved_tooltips(l, l["item_name"], others):
         box = cv2.imread(path)
         is_eq, again, _ = sr.read_tooltip_stats(box) if box is not None else (False, {}, False)
         if not is_eq:
@@ -282,7 +373,7 @@ def squash(name):
     return re.sub(r"[\W_]", "", name).lower()
 
 
-def full_name_from_tooltips(l):
+def full_name_from_tooltips(l, others):
     """The full game name of a listing whose name the list cut off or showed too faintly to read
     exactly, from the tooltips saved when it was hovered: OCR of the whole tooltip at three sizes;
     of the game names starting the way the list showed, one must fit a line (or two: a long name
@@ -293,16 +384,9 @@ def full_name_from_tooltips(l):
         for n in sr.GAME_ITEMS:
             _SQUASHED.setdefault(squash(n), []).append(n)
     shown = re.sub(r"(\.+|…)$", "", l["item_name"]).rstrip()
-    folder = os.path.join(sr.CAPTURE_DIR, l["scanned_at"][:10], f"ch{l['channel']}-fm{l['room']}", "tooltips")
-    if not os.path.isdir(folder):
+    paths = listing_tooltips(l, others)
+    if not paths:
         return None
-    head = re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60] + "_"
-    file_item = re.sub(r"[^\w-]+", "_", shown).strip("_")[:60]
-    t = datetime.fromisoformat(l["scanned_at"])
-    end = t.hour * 3600 + t.minute * 60 + t.second
-    paths = [os.path.join(folder, n) for n in os.listdir(folder)
-             if stamp_seconds(n) is not None and end - TOOLTIP_TIME_S <= stamp_seconds(n) <= end
-             and n[7:].startswith(head) and (file_item.startswith(n[7 + len(head):-4]) or n[7 + len(head):-4].startswith(file_item))]
     # the game names this one can be: those whose start fits what the list showed best (allowing
     # an OCR slip or two in it: "Cape Wweapon Def. Scroll")
     fit = {n: difflib.SequenceMatcher(None, squash(shown), squash(n)[:len(squash(shown))]).ratio() for n in sr.GAME_ITEMS}
@@ -349,29 +433,21 @@ def full_name_from_tooltips(l):
     return names.pop() if len(names) == 1 else None
 
 
-def complete_from_saved_tooltip(it, l):
-    """A cut-off name completed from the tooltip saved when it was hovered (same seller and room,
-    saved shortly before the scan). True if that gives a verified game name."""
-    folder = os.path.join(sr.CAPTURE_DIR, l["scanned_at"][:10], f"ch{l['channel']}-fm{l['room']}", "tooltips")
-    if not os.path.isdir(folder):
-        return False
-    head = re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60] + "_"
-    shown = re.sub(r"[^\w-]+", "_", re.sub(r"(\.+|…)$", "", it["item_name"])).strip("_")[:60]
-    t = datetime.fromisoformat(l["scanned_at"])
-    end = t.hour * 3600 + t.minute * 60 + t.second
-    for name in sorted(os.listdir(folder), reverse=True):
-        sec = stamp_seconds(name)
-        if sec is None or not (end - TOOLTIP_TIME_S <= sec <= end) or name[7:].find(head) != 0:
-            continue
-        if not shown.startswith(name[7 + len(head):-4]) and not name[7 + len(head):-4].startswith(shown):
-            continue
-        box = cv2.imread(os.path.join(folder, name))
+def complete_from_saved_tooltip(it, l, others):
+    """A cut-off name completed from the tooltip saved when it was hovered (same seller, room and
+    slot, saved shortly before the scan; see listing_tooltips). True if that gives a verified game
+    name (sr.decide_cut_name's rule)."""
+    cut_name, start_exact = it["item_name"], it["name_checked"]
+    for path in listing_tooltips(l, others):
+        box = cv2.imread(path)
         line = sr.tooltip_title_line(box, (-100, -100)) if box is not None else None
         if line is None:
             continue
+        it["item_name"], it["name_checked"] = cut_name, start_exact
         sr.complete_cut_name(it, line)
         if it["name_checked"] and it["item_name"] in sr.GAME_ITEMS:
             return True
+    it["item_name"], it["name_checked"] = cut_name, start_exact
     return False
 
 
