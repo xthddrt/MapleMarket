@@ -76,7 +76,10 @@ try:
         while True:
             n += 1
             started = time.time()
-            room_mover.main([a for a in args[1:] if a != "--repeat"])
+            # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
+            # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
+            # never reached channels 14-18).
+            room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
             if "--repeat" not in args:
                 break
             if os.path.exists(stop_file):
