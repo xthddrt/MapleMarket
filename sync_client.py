@@ -236,6 +236,18 @@ def new_screenshots(st):
     return out
 
 
+def room_jpeg(path):
+    """A room shot as JPEG bytes, or None if it can't be read or encoded (then the PNG goes up as it
+    is): a cv2.error here isn't one of the errors run() retries on, and would stop the uploads."""
+    import cv2
+    try:
+        im = cv2.imread(path)
+        ok, jpg = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, ROOM_JPEG_QUALITY]) if im is not None else (False, None)
+    except cv2.error:
+        return None
+    return jpg.tobytes() if ok else None
+
+
 def send_screenshots(cfg, st):
     files, n = new_screenshots(st), 0
     while files:
@@ -246,11 +258,9 @@ def send_screenshots(cfg, st):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:   # PNGs are compressed already
             for rel, _, _ in batch:
-                if rel.endswith(ROOM_SHOTS):
-                    import cv2
-                    ok, jpg = cv2.imencode(".jpg", cv2.imread(os.path.join(ROOT, rel)), [cv2.IMWRITE_JPEG_QUALITY, ROOM_JPEG_QUALITY])
-                    if ok:
-                        z.writestr(rel[:-4] + ".jpg", jpg.tobytes())
+                jpg = room_jpeg(os.path.join(ROOT, rel)) if rel.endswith(ROOM_SHOTS) else None
+                if jpg is not None:
+                    z.writestr(rel[:-4] + ".jpg", jpg)
                 else:
                     z.write(os.path.join(ROOT, rel), rel)
         post(cfg, "/api/files", buf.getvalue(), "application/zip", {"X-Machine": cfg["machine"]})
