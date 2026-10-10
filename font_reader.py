@@ -37,10 +37,12 @@ def ink_mask(line):
     return (np.median(gray) - gray) > INK_DIFF
 
 
-def split_shapes(ink, join_gap=0):
+def split_shapes(ink, join_gap=0, max_gap=MAX_TEXT_GAP):
     """(start, end) column ranges of shapes separated by blank columns. Shapes only join_gap
     columns apart are one shape (in the bold font, letters like "h" have a 1-column split).
-    Anything after a gap wider than MAX_TEXT_GAP isn't part of the text (e.g. a border remnant)."""
+    Anything after a gap wider than max_gap isn't part of the text (e.g. a border remnant); None:
+    no limit (shop titles: their box has no border remnant, and text after a wide gap is part of
+    the title)."""
     cols = ink.any(axis=0)
     runs, x = [], 0
     while x < len(cols):
@@ -48,7 +50,7 @@ def split_shapes(ink, join_gap=0):
             start = x
             while x < len(cols) and cols[x]:
                 x += 1
-            if runs and start - runs[-1][1] > MAX_TEXT_GAP:
+            if runs and max_gap is not None and start - runs[-1][1] > max_gap:
                 break
             if runs and start - runs[-1][1] <= join_gap:
                 runs[-1] = (runs[-1][0], x)
@@ -86,21 +88,31 @@ def fix_capital_i(text):
     return "".join(chars)
 
 
-def read_line(line, font, guess=None):
+def wide_gap_spaces(gap):
+    """How many spaces a blank gap wider than MAX_TEXT_GAP stands for. In shop titles one space
+    leaves 4-5 blank columns and each further space ~3 more (gaps of 4-5, 7-8, 10-11, 14 columns in
+    the 2026-10-09 titles), e.g. scan 305's "TOWN SCROLLS", 47 columns, "<3": 15 spaces."""
+    return max(1, 1 + round((gap - 4.5) / 3))
+
+
+def read_line(line, font, guess=None, max_gap=MAX_TEXT_GAP):
     """The text on one line, or None if any shape on it isn't in the library. With guess (a
     function from a shape's image to text), unknown shapes are guessed instead and the result is
-    (text, number of guessed shapes)."""
+    (text, number of guessed shapes). max_gap: see split_shapes; with None, text after a gap wider
+    than MAX_TEXT_GAP is kept, after a run of spaces as wide as the gap (wide_gap_spaces)."""
     ink = ink_mask(line)
     space_gap = font.get(SPACE_GAP_KEY, SPACE_GAP)
     space_after = font.get(SPACE_AFTER_KEY, {})   # some letters (e.g. "t") leave a narrower gap
     out, prev_end, guessed = [], None, 0
-    for start, end in split_shapes(ink, font.get(JOIN_GAP_KEY, 0)):
+    for start, end in split_shapes(ink, font.get(JOIN_GAP_KEY, 0), max_gap):
         label = font.get(shape_key(ink, start, end))
         if label is None:
             if guess is None:
                 return None
             label, guessed = guess(line[:, start:end]) or "?", guessed + 1
-        if prev_end is not None and start - prev_end >= space_after.get(out[-1][-1], space_gap):
+        if prev_end is not None and start - prev_end > MAX_TEXT_GAP:
+            out.append(" " * wide_gap_spaces(start - prev_end))
+        elif prev_end is not None and start - prev_end >= space_after.get(out[-1][-1], space_gap):
             out.append(" ")
         out.append(label)
         prev_end = end
@@ -148,6 +160,39 @@ def read_line_hidden(line, hidden, font):
         out.append(label)
         prev_end = end
     return fix_capital_i("".join(out)), repaired
+
+
+COVER_REACH = 8   # a letter wholly covered just beyond the visible text could be this many columns out
+
+
+def cover_is_harmless(line, hidden, font):
+    """False if something covering part of the line (hidden: True where a pixel is covered) may
+    have changed what the line reads as. A cover only removes ink, so a covered letter can read
+    exactly as another letter (h as n, d as a, i as l); read_line doesn't know. Harmless only if
+    every shape with covered pixels is the one library shape of its width that fits what shows
+    (as read_line_hidden requires), and no covered pixel is in a gap between shapes or within
+    COVER_REACH columns beyond the text, where a letter, or the part of one that would make it
+    wider, could be hidden whole."""
+    ink = ink_mask(line)
+    covered_cols = hidden.any(axis=0)
+    if not covered_cols.any():
+        return True
+    runs = split_shapes(ink, font.get(JOIN_GAP_KEY, 0))
+    if not runs:
+        return False
+    in_shape = np.zeros(len(covered_cols), bool)
+    for start, end in runs:
+        in_shape[start:end] = True
+        cover = hidden[:, start:end]
+        if not cover.any():
+            continue
+        seen = ink[:, start:end]
+        fits = {t for bitmap, t in _bitmaps(font, end - start, ink.shape[0])
+                if not (seen & ~bitmap).any() and not (bitmap & ~seen & ~cover).any()}
+        if len(fits) != 1:
+            return False
+    lo, hi = max(0, runs[0][0] - COVER_REACH), min(len(covered_cols), runs[-1][1] + COVER_REACH)
+    return not (covered_cols[lo:hi] & ~in_shape[lo:hi]).any()
 
 
 # ---------- learning ----------

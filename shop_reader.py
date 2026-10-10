@@ -88,6 +88,9 @@ MINIMAP_BOX = (0, 0, 300, 110)   # client coords; holds the map name, e.g. "Hidd
 CHANNEL = 1   # set from the game's Change Channel window (channel.py) by room_crawler / room_mover
 QTY_X, QTY_Y = 5, 26   # top-left of the quantity digits drawn on the item icon, within a row image
 DIGIT_MIN_MATCH = 0.9
+DIGIT_DOUBT = 0.5   # where the digits stop, the best digit scores below this: in 8,577 rows of 2026-10-09
+                    # always <= 0.49 (a correct digit: >= 0.9). Between the two, a digit may have been
+                    # missed ("100" read as "10"): the quantity is doubtful.
 
 
 def load_digits():
@@ -491,9 +494,11 @@ def parse_qty_price(text):
     return int(qty), int(price) if price else None
 
 
-def read_quantity(row):
+def read_quantity(row, doubts=None):
     """Read the count drawn on the item icon, left to right. Compares light/dark patterns rather
-    than exact colors, so it also works on the faded icons of sold rows."""
+    than exact colors, so it also works on the faded icons of sold rows. doubts (a list): gets an
+    entry when the reading stopped at something digit-like that didn't match well enough
+    (DIGIT_DOUBT), so a digit may be missing."""
     gray = cv2.cvtColor(row, cv2.COLOR_BGR2GRAY).astype(float)
     x, digits = QTY_X, ""
     while len(digits) < 5:
@@ -507,6 +512,8 @@ def read_quantity(row):
             if best is None or score > best[0]:
                 best = (score, d, w)
         if best is None or best[0] < DIGIT_MIN_MATCH:
+            if best is not None and best[0] >= DIGIT_DOUBT and doubts is not None:
+                doubts.append((digits, round(float(best[0]), 2)))
             break
         digits += best[1]
         x += best[2]
@@ -544,18 +551,37 @@ def row_is_sold(row):
     return grey > int((letters <= BLACK_TEXT_MAX).sum())
 
 
+_PRICE_LINE = re.compile(r"\s*([\d.,\s]*\d)\s*for\s+([\d.,\s]*\d)\s+(?:mesos|m(?:e(?:s(?:o)?)?)?(?:\.{2,}|…))\s*")
+_GROUPED = re.compile(r"\d+|\d{1,3}(?:[.,]\d{3})+")
+
+
+def price_line_complete(line):
+    """True if a price line read exactly is whole: "N for X mesos" from start to end, both numbers
+    with their thousands groups complete (the font reader's "1 for 1 9.999 mesos" is 19,999: its
+    "," reads as "." and "1" leaves a space-wide gap). A line too long for the list is cut by the game
+    inside "mesos" ("1 for 499.999.999.999 me..."): the space and "m" after the price show it ended.
+    Anything else (e.g. a line cut inside its digits, which parse_qty_price would still take a number
+    from) can't be verified."""
+    m = _PRICE_LINE.fullmatch(line or "")
+    return bool(m) and all(_GROUPED.fullmatch(re.sub(r"\s", "", g)) for g in m.groups())
+
+
 def make_item(row, name, price_line, name_checked, price_checked=False):
     tx = TEXT_X0 - ROW_X0
     bundle_size, price = parse_qty_price(price_line)
     sold = row_is_sold(row)
+    doubts = []
+    quantity = 0 if sold else read_quantity(row, doubts)
     return {
         "item_name": name,
         "name_checked": name_checked,   # True: every letter matched the font exactly; False: OCR guess
         # How many are available: the number on the icon, or 0 once sold out.
-        "quantity": 0 if sold else read_quantity(row),
+        "quantity": quantity,
+        "quantity_doubtful": bool(doubts),   # (no column: a scan with one is left out of the sales history)
         "bundle_size": bundle_size,       # the N in "N for X mesos"
         "price": price,
-        "price_checked": price_checked and price is not None,   # True: the price line was read exactly
+        # True: the price line was read exactly, and whole (it ends in "mesos").
+        "price_checked": bool(price_checked) and price is not None and price_line_complete(price_line),
         "sold": sold,
         "raw_price": price_line,
     }
@@ -572,16 +598,53 @@ def parse_rows_ocr(rows):
     return items
 
 
+TOOLTIP_NAVY_B_OVER_R, TOOLTIP_NAVY_B_OVER_G = 40, 35   # how much bluer than red / green the tooltip's navy is
+OVERLAY_MIN_PX = 20   # tooltip-navy pixels in a row's text area that make it covered
+
+
+def line_overlaid(line):
+    """True if a tooltip's navy is drawn over a line of list text where letters could be hidden
+    under it: from the line's start, or within MAX_TEXT_GAP columns of the last letter before it (no
+    name has a wider gap). Its exact reading can't be trusted then: a box over most of a line moves
+    the line's background level (font_reader.ink_mask goes by the median), and the letters under it
+    vanish instead of making the line unreadable (a navy box over "Stinger" read exactly "Sti" in
+    tests/test_reader_integrity.py). A box further right, past the end of the text, is harmless
+    (~120 saved scans of 2026-10-09 have one there: the cursor was left on the list)."""
+    a = line.astype(np.int16)
+    b, g, r = a[..., 0], a[..., 1], a[..., 2]
+    navy = (b - r > TOOLTIP_NAVY_B_OVER_R) & (b - g > TOOLTIP_NAVY_B_OVER_G) & (a.max(axis=2) < 170)
+    cols = np.nonzero(navy.sum(axis=0) >= 2)[0]
+    if not len(cols) or navy.sum() < OVERLAY_MIN_PX:
+        return False
+    n0 = cols[0]
+    ink = np.nonzero(font_reader.ink_mask(line[:, :n0]).any(axis=0))[0] if n0 else []
+    return not len(ink) or n0 - (ink[-1] + 1) <= font_reader.MAX_TEXT_GAP
+
+
+def text_overlaid(row):
+    """True if a tooltip covers a row's name or price line where letters could be (line_overlaid)."""
+    tx = TEXT_X0 - ROW_X0
+    return line_overlaid(row[1:20, tx:TEXT_END]) or line_overlaid(row[21:38, tx:TEXT_END])
+
+
+def exact_lines(row):
+    """(name line, price line) of a row read exactly, None where a line doesn't read (or a tooltip
+    covers the row's text, see text_overlaid)."""
+    tx = TEXT_X0 - ROW_X0
+    name, price = row[1:20, tx:TEXT_END], row[21:38, tx:TEXT_END]
+    return (None if line_overlaid(name) else font_reader.read_line(name, FONT),
+            None if line_overlaid(price) else font_reader.read_line(price, FONT))
+
+
 def parse_rows(rows):
     """Rows into item dicts. Each line is read exactly with the game font's letter shapes
-    (font_reader); only lines with a shape it hasn't learned fall back to OCR, and those items are
-    marked name_checked=False. Empty rows are dropped."""
+    (font_reader); only lines with a shape it hasn't learned (or under a tooltip) fall back to OCR,
+    and those items are marked name_checked=False. Empty rows are dropped."""
     tx = TEXT_X0 - ROW_X0
     items = []
     for i in range(0, len(rows), VISIBLE_ROWS):
         batch = [r for r in rows[i:i + VISIBLE_ROWS] if not is_empty_row(r)]
-        exact = [(font_reader.read_line(r[1:20, tx:TEXT_END], FONT), font_reader.read_line(r[21:38, tx:TEXT_END], FONT))
-                 for r in batch]
+        exact = [exact_lines(r) for r in batch]
         ocr_texts = ocr_row_texts(batch) if any(None in pair for pair in exact) else None
         for k, (row, (name, price_line)) in enumerate(zip(batch, exact)):
             checked, price_checked = name is not None, price_line is not None
@@ -624,7 +687,12 @@ def seller_line(frame, anchor):
 def seller_hidden(frame, anchor):
     """Where the seller's name box is covered (by the seller's character, an effect): pixels that are
     neither the box's navy nor the name's white. Laid out like seller_line."""
-    box = crop(frame, anchor, SELLER_BOX)[1:, :-3].astype(int)
+    return seller_hidden_in_box(crop(frame, anchor, SELLER_BOX))
+
+
+def seller_hidden_in_box(box):
+    """seller_hidden, from the name box as cropped (SELLER_BOX; saved as *_sellerbox.png)."""
+    box = box[1:, :-3].astype(int)
     b, g, r = box[..., 0], box[..., 1], box[..., 2]
     text = box.min(axis=2) > 200
     navy = (b - r > 35) & (b < 130) & (r < 70)
@@ -652,7 +720,8 @@ def read_title_visible(line):
     ink = font_reader.ink_mask(line)
     colored = (line.max(axis=2).astype(int) - line.min(axis=2)) > 80
     icon_end = TITLE_ICON_W if colored[:, :TITLE_ICON_W].sum() >= 20 else 0
-    runs = font_reader.split_shapes(ink, FONT.get(font_reader.JOIN_GAP_KEY, 0))
+    # (The whole box: text after a wide gap is part of the title, see read_title.)
+    runs = font_reader.split_shapes(ink, FONT.get(font_reader.JOIN_GAP_KEY, 0), max_gap=None)
     clean = line.copy()
     cut_left = cut_right = False
     for s, e in runs:
@@ -664,12 +733,48 @@ def read_title_visible(line):
         clean[:, :icon_end] = 255
     if not (cut_left or cut_right):
         return None   # nothing hidden: an unknown letter is just unknown
-    text = font_reader.read_line(clean, FONT)
+    text = font_reader.read_line(clean, FONT, max_gap=None)
     if text is None:
         return None
     if not text.strip():
         return "…"   # nothing of the title shows
     return ("…" if cut_left else "") + text.strip() + ("…" if cut_right else "")
+
+
+def read_title(line, guess=True):
+    """(shop title, read exactly?) from its line image. Read with the list's exact letter shapes;
+    with guess, shapes the library hasn't learned yet (e.g. symbols item names never have) are
+    guessed by OCR one at a time, and the title is then unverified (without guess: (None, False)).
+    The whole box counts: the letter splitter stops at a gap wider than any inside an item name,
+    and titles were saved without what follows one, as verified (scan 305, 2026-10-09: "TOWN
+    SCROLLS", 47 blank columns, then "<3", saved as "TOWN SCROLLS"). Text after a wide gap is kept after a
+    run of spaces as wide as the gap; if it can't be read exactly (3 of 1,027 titles: a picture at
+    the box's right end), the title is kept without it but unverified."""
+    if guess:
+        title, guessed = font_reader.read_line(line, FONT, guess=guess_shape)
+    else:
+        title = font_reader.read_line(line, FONT)
+        guessed = int(title is None)
+    if guessed:
+        visible = read_title_visible(line)   # a picture over the title, or a title too long for its box
+        if visible is not None:
+            return visible, True
+        return title, False
+    whole = font_reader.read_line(line, FONT, max_gap=None)
+    if whole is None:
+        print(f"  note: the shop title {title!r} has something after a wide gap that doesn't read exactly; "
+              "saved without it, unverified")
+        return title, False
+    return whole, True
+
+
+def cover_changes_seller(sline, hidden):
+    """True if something drawn over the seller's name box (hidden, laid out like the seller line) may
+    have changed what the name reads as: a cover only removes ink, so a covered letter can read
+    exactly as another one ("Renshi" read "Rensh1" with the i's dot covered, "Mambaout" as
+    "Mambaou" with its t covered, 2026-10-09: 22 of 1,027 name boxes had a cover next to the
+    letters). See font_reader.cover_is_harmless."""
+    return not font_reader.cover_is_harmless(sline, hidden, FONT)
 
 
 def read_header(frame, anchor):
@@ -678,18 +783,14 @@ def read_header(frame, anchor):
     hasn't learned yet (e.g. symbols item names never have) are guessed by OCR one at a time, and
     then that one is marked unverified."""
     line = title_line(frame, anchor)
-    title, guessed = font_reader.read_line(line, FONT, guess=guess_shape)
-    if guessed:
-        visible = read_title_visible(line)   # a picture over the title, or a title too long for its box
-        if visible is not None:
-            title, guessed = visible, 0
-    title_checked = guessed == 0
+    title, title_checked = read_title(line)
     sline = seller_line(frame, anchor)
+    hidden = seller_hidden(frame, anchor)
     seller, guessed = font_reader.read_line(sline, FONT, guess=guess_shape)
     if guessed:
         # Part of the name may be covered (the seller's character stands over the box): read the
         # covered letters as the one letter that fits everything still showing.
-        through = font_reader.read_line_hidden(sline, seller_hidden(frame, anchor), FONT)
+        through = font_reader.read_line_hidden(sline, hidden, FONT)
         if through is not None:
             seller, guessed = through[0], 0
     # Character names are letters and digits only; anything else is an icon or speck misread as text.
@@ -698,7 +799,7 @@ def read_header(frame, anchor):
     # touching the box's edge mean part of the name isn't shown, so it can't be verified.
     text_cols = np.nonzero((sline[..., 0] < 128).any(axis=0))[0]
     clipped = len(text_cols) and (text_cols[0] <= 1 or text_cols[-1] >= sline.shape[1] - 2)
-    seller_checked = guessed == 0 and bool(seller) and not clipped
+    seller_checked = guessed == 0 and bool(seller) and not clipped and not cover_changes_seller(sline, hidden)
     if not seller:   # nothing readable: whole-box OCR as a last resort (unverified)
         big = cv2.resize(crop(frame, anchor, SELLER_BOX), None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
         res, _ = ocr_small(cv2.copyMakeBorder(big, 20, 20, 20, 20, cv2.BORDER_REPLICATE))
@@ -717,9 +818,6 @@ def first_run(mask, max_gap=3):
             break
         end = i
     return idx[0], end
-
-
-TOOLTIP_NAVY_B_OVER_R, TOOLTIP_NAVY_B_OVER_G = 40, 35   # how much bluer than red / green the tooltip's navy is
 
 
 BULLET_BGR = np.array((0, 102, 255), np.int16)   # the orange bullet starting each tooltip line
@@ -835,6 +933,35 @@ def read_tooltip(frame, cx, cy):
         return None
     box, bx, by = found
     return tooltip_title_line(box, (cx - bx, cy - by)), box
+
+
+def tooltip_title_text(line):
+    """OCR of a tooltip's title line at one size, or "" (in 300 saved tooltips: ~88% within a slip
+    or two of the item's name, the rest empty or a fragment; the bold font often loses its spaces)."""
+    big = cv2.resize(line, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    res, _ = stats_ocr(cv2.copyMakeBorder(big, 20, 20, 20, 20, cv2.BORDER_REPLICATE))
+    return " ".join(r[1] for r in sorted(res or [], key=lambda r: r[0][0][0])).strip()
+
+
+TITLE_OTHER_MIN, TITLE_OTHER_MARGIN = 0.8, 0.15   # see tooltip_shows_other_item
+
+
+def tooltip_shows_other_item(title, name, page_names):
+    """The name of another item listed on the page that a tooltip's title (OCR) clearly is, instead
+    of the hovered row's name; else None. Only a clear case counts (fits the other name at least
+    TITLE_OTHER_MIN and TITLE_OTHER_MARGIN better than this one): OCR of the title is often only a
+    fragment, which proves nothing either way."""
+    squash = lambda s: re.sub(r"[\W_]", "", s).lower()
+    t = squash(title or "")
+    if len(t) < 5:
+        return None
+    ratio = lambda n: difflib.SequenceMatcher(None, t, squash(n)).ratio()
+    mine = ratio(name)
+    others = {n: ratio(n) for n in set(page_names) if squash(n) != squash(name)}
+    best = max(others, key=others.get, default=None)
+    if best is not None and others[best] >= TITLE_OTHER_MIN and others[best] >= mine + TITLE_OTHER_MARGIN:
+        return best
+    return None
 
 
 def per_copy_stats(name):
@@ -1054,21 +1181,33 @@ def read_tooltip_stats(box, stats_only=None):
     return True, stats, checked
 
 
-def capture_path(kind, room=None, seller=None, item=None, what=None):
+def safe_file_part(v):
+    return re.sub(r"[^\w-]+", "_", str(v)).strip("_")[:60]
+
+
+# A tooltip's file name: time to the millisecond and the listing's slot (its position in the shop,
+# from 0), then seller and item. Until 2026-10-09 it was <HHMMSS>_<seller>_<item>.png: two copies of
+# an item in one shop hovered within a second shared one file (the second overwrote the first), and
+# a later re-read could give one copy's tooltip to the other (scans 41, 409, 484, 752).
+TOOLTIP_FILE = re.compile(r"(\d{6})_(\d{3})ms_slot(\d+)_([^_]*)_(.*?)(?:-\d+)?\.png")   # time, ms, slot, seller, item
+
+
+def capture_path(kind, room=None, seller=None, item=None, what=None, slot=None):
     """Where a saved image goes:
         captures/<date>/ch<channel>-fm<room>/<time>_<seller>_rows.png   (and _title.png, _seller.png)
         captures/<date>/ch<channel>-fm<room>/<time>_room.png
-        captures/<date>/ch<channel>-fm<room>/tooltips/<time>_<seller>_<item>.png
+        captures/<date>/ch<channel>-fm<room>/tooltips/<time>_<ms>ms_slot<slot>_<seller>_<item>.png
         captures/<date>/failed/<time>_<what>.png"""
     now = datetime.now()
     day = os.path.join(CAPTURE_DIR, f"{now:%Y-%m-%d}")
-    safe = lambda v: re.sub(r"[^\w-]+", "_", str(v)).strip("_")[:60]
+    safe = safe_file_part
     if kind == "failed":
         folder, name = os.path.join(day, "failed"), f"{now:%H%M%S}_{safe(what)}.png"
     else:
         folder = os.path.join(day, f"ch{CHANNEL}-fm{room if room is not None else 'unknown'}")
         if kind == "tooltip":
-            folder, name = os.path.join(folder, "tooltips"), f"{now:%H%M%S}_{safe(seller)}_{safe(item)}.png"
+            folder = os.path.join(folder, "tooltips")
+            name = f"{now:%H%M%S}_{now.microsecond // 1000:03d}ms_slot{slot}_{safe(seller)}_{safe(item)}.png"
         elif kind == "room":
             name = f"{now:%H%M%S}_room.png"
         else:   # rows, title
@@ -1077,9 +1216,17 @@ def capture_path(kind, room=None, seller=None, item=None, what=None):
     return os.path.join(folder, name)
 
 
-def save_tooltip_image(box, room, seller, name):
-    """Keep a whole hover tooltip (name, stats, description), as evidence for what was read."""
-    cv2.imwrite(capture_path("tooltip", room, seller, item=name), box)
+def save_tooltip_image(box, room, seller, name, slot):
+    """Keep a whole hover tooltip (name, stats, description), as evidence for what was read. slot:
+    the listing's position in the shop. Never overwrites a file (a re-hover of the same listing in
+    the same millisecond gets a "-2" name). Returns the path."""
+    path = capture_path("tooltip", room, seller, item=name, slot=slot)
+    k = 1
+    while os.path.exists(path):
+        k += 1
+        path = re.sub(r"(-\d+)?\.png$", f"-{k}.png", path)
+    cv2.imwrite(path, box)
+    return path
 
 
 def complete_name(cut_name, tooltip_name):
@@ -1199,15 +1346,23 @@ def complete_cut_name_from_screen(it, frame, cx, cy):
 
 
 def decide_cut_name(it, prefix, endings):
-    """The full name from readings of a cut-off name's ending (see complete_cut_name)."""
+    """The full name from readings of a cut-off name's ending (see complete_cut_name). Verified
+    (it["name_checked"] left True) only if the visible start was read exactly (name_checked True
+    on the way in), and either every reading voted clearly for the same candidate, or all three
+    spell the same ending and the result is a game item name (one of the candidates, if known).
+    Until 2026-10-09 the crawler also verified any 2-of-3 result that was a game name (15 of 120
+    re-checked cut names, the readings correlated) and a candidate vote with an unreadable third
+    reading; OCR's 2 of 3 picks a wrong neighbour in sets like "Ticket to Construction Site
+    B1/B2/B3"."""
     it["endings_read"] = [prefix + e for e in endings if e]   # for choosing among candidates if they disagree
+    start_exact = bool(it.get("name_checked"))
     # Vote on the letters (spacing aside: "Greater" and " Greater" agree), then use the most
     # common spelling among the agreeing readings.
     candidates = it.get("candidates") or []
     if candidates:
         # The game list says which endings are possible ("Chaos", "Greater", "Intermediate",
         # "Lesser"): each reading votes for the one it's closest to, so OCR slips ("Greter",
-        # "crll:") don't matter. Verified when at least two readings vote and all for the same one.
+        # "crll:") don't matter. Verified when every reading votes, clearly, for the same one.
         squash = lambda t: re.sub(r"\s", "", t).lower()
         picks = []
         for e in endings:
@@ -1217,18 +1372,19 @@ def decide_cut_name(it, prefix, endings):
                 best = sorted(score, key=score.get, reverse=True)
                 if len(best) == 1 or score[best[0]] - score[best[1]] >= 0.05:
                     picks.append(best[0])
-        if len(picks) >= 2 and len(set(picks)) == 1:
-            it["item_name"], it["name_checked"] = picks[0], True
+        if len(picks) == len(endings) >= 3 and len(set(picks)) == 1:
+            it["item_name"], it["name_checked"] = picks[0], start_exact
             return
     votes = Counter(re.sub(r"\s", "", e) for e in endings if e)
     letters, count = votes.most_common(1)[0] if votes else (None, 0)
     ending = Counter(e for e in endings if e and re.sub(r"\s", "", e) == letters).most_common(1)[0][0] if letters else None
     if count >= 2:
         it["item_name"] = complete_name(prefix + "...", prefix + ending)
-    if count < 3:
-        it["name_checked"] = False
-        print(f"  warning: full name of {prefix}... unverified (readings of the ending: {endings}); "
-              f"saved {it['item_name']!r}")
+    known = (it["item_name"] in candidates) if candidates else (not GAME_ITEMS or it["item_name"] in GAME_ITEMS)
+    it["name_checked"] = start_exact and count >= 3 and known
+    if not it["name_checked"]:
+        print(f"  warning: full name of {prefix}... unverified (readings of the ending: {endings}"
+              f"{'' if start_exact else '; its start is an OCR reading'}); saved {it['item_name']!r}")
 
 
 def load_game_items():
@@ -1246,6 +1402,14 @@ def load_game_items():
         names.setdefault(name, []).append((item_id, int(category == "Equip" and not is_cash), int(bool(is_cash)),
                                            int(category not in ("Equip", "Pet"))))
     return names
+
+
+def require_game_data():
+    """Refuse to read shops without the game's item list: every name check (verified names, cut-off
+    names completed, item ids, NX vs equipment) silently turns off without it, and nothing said so."""
+    if not GAME_ITEMS:
+        raise RuntimeError(f"No game item data (the game_items table in {DB_PATH} is missing or empty; "
+                           "build it with build_game_items.py): names can't be checked, so no shop is read")
 
 
 STAT_COLUMNS = {"Weapon Attack": "weapon_attack", "Magic Attack": "magic_attack", "Weapon Def.": "weapon_def",
@@ -1405,19 +1569,24 @@ def set_game_item(it):
     if (it.get("quantity") or 0) > 1:
         fit = [e for e in fit if e[3]] or fit
     it["item_id"] = ([e for e in fit if not e[2]] or fit)[0][0]
-    it["item_id_checked"] = len(fit) == 1
+    # Verified only for a verified name: an unverified one may be a neighbour's (8 listings had
+    # name_checked 0 but item_id_checked 1, 2026-10-09).
+    it["item_id_checked"] = bool(it.get("name_checked")) and len(fit) == 1
 
 
 def check_against_game(it):
     """Confirm, complete or correct a name read from the list using the game's item names.
-    - exact game name: verified
+    - exact game name: verified if it was read exactly (an OCR guess stays unverified)
     - cut-off name whose visible start fits exactly one game name: completed (no hover needed)
+    - a name read without "..." that is the start of several game names is taken as cut off (OCR
+      can drop the dots)
     - otherwise a close misread is snapped to the closest game name, but stays flagged.
     Sets it["candidates"] for cut-off names that fit several game names."""
     name = it["item_name"]
     it["candidates"] = None
     if not GAME_ITEMS:
         return
+    longer = [n for n in game_names_starting(name.strip()) if n != name.strip()] if name.strip() else []
     if re.search(r"(\.+|…)$", name):
         prefix = re.sub(r"(\.+|…)$", "", name).rstrip()
         candidates = game_names_starting(prefix)
@@ -1427,8 +1596,24 @@ def check_against_game(it):
             it["name_checked"] = False   # no game item starts like this: can't be verified
         elif candidates:
             it["candidates"] = candidates
-    elif name in GAME_ITEMS:
-        it["name_checked"] = True
+    elif name in GAME_ITEMS and (it["name_checked"] or not longer):
+        # Verified only if read exactly: until 2026-10-09 an OCR guess that happened to be a game
+        # name was marked verified here, but many names are a word or a letter apart ("Black
+        # Sneak" / "Black Sneak Pants", "Garnet" / "Garnet Ore", DEF / DEX, HP / MP, Shirt / Skirt).
+        pass
+    elif longer and (len(longer) >= 2 or name.strip() in GAME_ITEMS):
+        # The start of several game names, without "...": OCR dropped the dots of a cut-off name
+        # (2026-10-09: "Overall Armor LUK Scroll:" was snapped to "...: Chaos"; it was "...: Greater").
+        # Read it as cut off: the hover's tooltip tells which (unverified, the start being OCR's).
+        it["name_checked"] = False
+        it["item_name"] = name.strip() + "..."
+        it["candidates"] = game_names_starting(name.strip())
+        print(f"  note: {name!r} is the start of {len(it['candidates'])} game item names; read as cut off (flagged)")
+    elif longer:
+        # The start of exactly one game name: that one, with the dots lost; flagged.
+        it["name_checked"] = False
+        it["item_name"] = longer[0]
+        print(f"  note: {name!r} is not a game item name; saved as the one it starts, {longer[0]!r} (flagged)")
     elif game_name_same_glyphs(name):
         # The same letters as a game name, once the two things this font can't show are allowed
         # for: capital I and lowercase l are the same glyph, and spaces at the ends are invisible.
@@ -1481,21 +1666,131 @@ def park_cursor_away(hwnd, anchor):
     time.sleep(random.uniform(0.06, 0.25))
 
 
-def scroll_at_bottom(frame, anchor):
-    """True if the item list can't scroll further down: its scrollbar thumb (a blue block) sits at
-    the bottom of the track, or there's no thumb (everything fits on one page)."""
-    return scroll_thumb(frame, anchor) != "above"
+# The scrollbar's thumb and an empty row of its track, as the game draws them (exact pixels, the
+# columns of the crop in thumb_position; from captures/2026-10-09/failed/211220_*.png, the same in
+# 185043_*.png with the thumb at the bottom).
+THUMB_IMG = cv2.imread(os.path.join(ROOT, "templates", "scroll_thumb.png")).astype(np.int16)
+TRACK_ROW = cv2.imread(os.path.join(ROOT, "templates", "scroll_track.png")).astype(np.int16)[0]
+THUMB_TOL = 3   # the game's pixels are exact; allow a little
+THUMB_MIN_SEEN = 60   # pixels of the thumb (of 350) that must show to place it (the parked cursor hides
+                      # its right part when it's at the top: ~146 still show)
+THUMB_MIN_MATCH = 0.9   # of those, this share must be exactly the thumb's
+CURSOR_MARGIN = 3   # extra pixels around the cursor's drawn area (CURSOR_SIZE) treated as hidden
 
 
-def scroll_thumb(frame, anchor):
-    """Where the item list's scrollbar thumb is: "bottom", "above" (more below) or "none" seen."""
+def thumb_position(frame, anchor, cursor=None):
+    """(state, offset): where the item list's scrollbar thumb is. state "above" (more items below),
+    "bottom", "none" (the track is all visible and has no thumb) or "unknown" (no thumb seen, and
+    something other than the track is drawn over it, e.g. a tooltip); offset: the thumb's top row
+    in the track, or None. The thumb is recognised by its own exact pixels within the track only.
+    cursor: the cursor's point (client coordinates), whose drawn hand is left out of the comparison.
+    (Until 2026-10-09 any blue-ish row counted as thumb: a tooltip's navy over the track's lower end
+    read as "at the bottom", and 138+ shops were saved, as complete, with only their first page.)"""
     ax, ay = anchor
-    track = frame[ay + SCROLL_TRACK[0]:ay + SCROLL_TRACK[1], ax + SCROLL_DOWN[0] - 7:ax + SCROLL_DOWN[0] + 7].astype(int)
-    b, g, r = track[:, :, 0], track[:, :, 1], track[:, :, 2]
-    thumb_rows = np.nonzero(((b > r + 30) & (b > g + 10)).sum(axis=1) >= 4)[0]
-    if len(thumb_rows) == 0:
-        return "none"
-    return "bottom" if thumb_rows.max() >= track.shape[0] - 4 else "above"
+    x0, y0 = ax + SCROLL_DOWN[0] - 7, ay + SCROLL_TRACK[0]
+    track = frame[y0:ay + SCROLL_TRACK[1], x0:x0 + THUMB_IMG.shape[1]].astype(np.int16)
+    n, th = track.shape[0], THUMB_IMG.shape[0]
+    visible = np.ones(track.shape[:2], bool)
+    if cursor is not None:
+        cx, cy = cursor[0] - x0, cursor[1] - y0
+        visible[max(0, cy - CURSOR_SIZE[2] - CURSOR_MARGIN):max(0, cy + CURSOR_SIZE[3] + CURSOR_MARGIN),
+                max(0, cx - CURSOR_SIZE[0] - CURSOR_MARGIN):max(0, cx + CURSOR_SIZE[1] + CURSOR_MARGIN)] = False
+    background = np.abs(track - TRACK_ROW).max(axis=2) <= THUMB_TOL
+    best = None
+    for t in range(n - th + 1):
+        seen = visible[t:t + th]
+        k = int(seen.sum())
+        if k < THUMB_MIN_SEEN:
+            continue
+        match = int(((np.abs(track[t:t + th] - THUMB_IMG).max(axis=2) <= THUMB_TOL) & seen).sum())
+        if match >= THUMB_MIN_MATCH * k and (best is None or match / k > best[1]):
+            best = (t, match / k)
+    if best is not None:
+        return ("bottom" if best[0] >= n - th else "above"), best[0]
+    if (~background & visible).any():
+        return "unknown", None
+    return "none", None
+
+
+def scroll_thumb(frame, anchor, cursor=None):
+    """Where the item list's scrollbar thumb is: "bottom", "above" (more below), "none" (no thumb
+    on a clear track) or "unknown" (see thumb_position)."""
+    return thumb_position(frame, anchor, cursor)[0]
+
+
+LIST_CLEAR_WAIT_S = 1.5   # how long to wait for a tooltip over the item list to go away
+
+
+def tooltip_over_list(frame, anchor):
+    """True if a tooltip box (its dark navy, as find_tooltip looks for it) covers part of the item
+    list or its scrollbar track. Item pictures are smaller than this and the thumb's blues aren't
+    navy enough (blue only 34 over green)."""
+    ax, ay = anchor
+    area = np.ascontiguousarray(frame[max(0, ay + ROW_TOP):ay + ROW_TOP + VISIBLE_ROWS * ROW_H,
+                                      max(0, ax + ROW_X0):ax + SCROLL_DOWN[0] + 8])
+    b, g, r = cv2.split(area)
+    brightest = cv2.max(cv2.max(b, g), r)
+    navy = ((cv2.subtract(b, r) > TOOLTIP_NAVY_B_OVER_R) & (cv2.subtract(b, g) > TOOLTIP_NAVY_B_OVER_G)
+            & (brightest < 170)).astype(np.uint8)
+    navy = cv2.morphologyEx(navy, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(navy)
+    return any(s[2] >= 40 and s[3] >= 12 and s[4] >= 400 and s[4] >= 0.5 * s[2] * s[3] for s in stats[1:n])
+
+
+def page_signature(rows):
+    """What a page of the list shows, to tell pages apart: per row None (empty) or (name line, price
+    line, quantity, sold), the lines read exactly (None where a line doesn't read, see exact_lines)."""
+    sig = []
+    for r in rows:
+        if is_empty_row(r):
+            sig.append(None)
+            continue
+        sold = row_is_sold(r)
+        sig.append((*exact_lines(r), 0 if sold else read_quantity(r), sold))
+    return sig
+
+
+def compare_pages(a, b):
+    """"different" if two page signatures show other text (a line read exactly on both differs, or a
+    row is empty on one only), "same" if every row reads exactly the same (text, quantity, sold),
+    else "unknown" (a line that doesn't read, or only a quantity or sold mark differs: something drawn
+    over a row could do that). Pictures aren't compared: until 2026-10-09 pages were compared by mean
+    pixel difference (< 8), and rows differing only in price or quantity differ by as little as 0.06,
+    while a tooltip going away differs by more."""
+    if len(a) != len(b):
+        return "different"
+    differ = unknown = False
+    for x, y in zip(a, b):
+        if (x is None) != (y is None):
+            differ = True
+        elif x is None:
+            continue
+        else:
+            for p, q in zip(x[:2], y[:2]):
+                if p is None or q is None:
+                    unknown = True
+                elif p != q:
+                    differ = True
+            if x[2:] != y[2:]:
+                unknown = True
+    return "different" if differ else "unknown" if unknown else "same"
+
+
+def judge_scroll(sig_before, sig_after, thumb_before, thumb_after):
+    """Did turning the page move the list? "scrolled", "not scrolled" or "unknown", from evidence an
+    overlay can't fake: the thumb's position when it's seen both times (it moves at least ~18 rows a
+    page); otherwise the text read exactly on the page (a different line: moved; the same text with no
+    thumb on a clear track both times: didn't move). The same text with the thumb not seen could be a
+    bulk seller's next page of identical rows: unknown."""
+    (state_b, off_b), (state_a, off_a) = thumb_before, thumb_after
+    if off_b is not None and off_a is not None:
+        return "scrolled" if off_a > off_b else "not scrolled" if off_a == off_b else "unknown"
+    content = compare_pages(sig_before, sig_after)
+    if content == "different":
+        return "scrolled"
+    if content == "same" and state_b == "none" and state_a == "none":
+        return "not scrolled"
+    return "unknown"
 
 
 def previous_listings(db, seller):
@@ -1535,6 +1830,7 @@ def scan_live(hwnd, room=None, db=None):
     items, rows_img}. Pass room when it's already known (it's the same for every shop in a room)
     to skip reading it. Pass db to reuse full names read by hovering in this seller's
     previous scan."""
+    require_game_data()
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
     bring_to_front(hwnd)
     anchor = None
@@ -1546,20 +1842,53 @@ def scan_live(hwnd, room=None, db=None):
             break
     if anchor is None:
         raise RuntimeError("No shop window found on screen")
-    # The game draws its own cursor into the picture; if it's resting on the item list (e.g. where
-    # the shop's sign was double-clicked) it corrupts what's read. Park it on the chat area first.
-    park_cursor(hwnd, anchor)
-    frame = grab(hwnd)
-    anchor = find_anchor(frame) or anchor
 
-    def same_page(a, b):
-        return all(same_image(x, y) for x, y in zip(a, b))
+    def cursor_point():
+        """The cursor's point in client coordinates (its drawn hand is left out of the scrollbar check)."""
+        left, top, _, _ = client_rect(hwnd)
+        x, y = win32api.GetCursorPos()
+        return x - left, y - top
 
-    def page_after_scroll_down(rows):
-        """Scroll one page down, then return the next page once it has finished drawing."""
+    def clear_view():
+        """A fresh screenshot with nothing over the item list: the cursor parked on the scrollbar
+        track (it may still be where the sign was double-clicked, or on the last item hovered), then
+        up to LIST_CLEAR_WAIT_S for a tooltip over the list to go away (one over the track made the
+        scrollbar read "at the bottom": 2026-10-09). Updates frame and anchor; returns the
+        scrollbar's (state, offset), "unknown" while something still covers the track."""
+        nonlocal frame, anchor
+        cx, cy = cursor_point()
+        px, py = park_spot(anchor)
+        if abs(cx - px) > 4 or abs(cy - py) > 4:
+            park_cursor(hwnd, anchor)
+        deadline, seen = time.time() + LIST_CLEAR_WAIT_S, False
+        while True:
+            f = grab(hwnd)
+            a = find_anchor(f)
+            if a is not None:
+                frame, anchor = f, a
+                if not tooltip_over_list(f, a):
+                    if seen:
+                        print("  note: a tooltip over the item list went away; reading on", flush=True)
+                    break
+                seen = True
+            if time.time() >= deadline:
+                print(f"  note: a tooltip stayed over the item list for {LIST_CLEAR_WAIT_S}s; "
+                      "what the scrollbar shows is not trusted", flush=True)
+                break
+            time.sleep(0.1)
+        return thumb_position(frame, anchor, cursor_point())
+
+    def rows_differ(a, b):
+        """Any row with more than a few pixels clearly changed (a digit of a price is ~20)."""
+        return any(x.shape != y.shape or int((np.abs(x.astype(np.int16) - y).max(axis=2) > 40).sum()) > 8
+                   for x, y in zip(a, b))
+
+    def next_page(rows):
+        """Turn one page (one wheel notch), wait for the list to redraw, and look again with nothing
+        over it: (rows, scrollbar (state, offset)). Whether it moved is for judge_scroll to say."""
         nonlocal anchor, frame
         scroll_list_down(hwnd, anchor)
-        new, prev = rows, None
+        prev = None
         for _ in range(25):   # up to ~1.25 s for the game to redraw
             time.sleep(0.05)
             f = grab(hwnd)
@@ -1568,10 +1897,11 @@ def scan_live(hwnd, room=None, db=None):
                 continue
             anchor, frame = found, f
             new = row_images(f, anchor)
-            if not same_page(rows, new) and prev is not None and same_page(prev, new):
+            if rows_differ(rows, new) and prev is not None and not rows_differ(prev, new):
                 break   # changed, and the same on two grabs in a row: done drawing
             prev = new
-        return new
+        thumb = clear_view()
+        return row_images(frame, anchor), thumb
 
     def read_page(rows, first_slot):
         """Parse a page's rows, then hover items to read what the list can't show: full names the
@@ -1648,31 +1978,55 @@ def scan_live(hwnd, room=None, db=None):
                 time.sleep(0.04)
             return None if last is None else last + ((hx, hy),)
 
-        # Hover the items one after another; each tooltip's stats are read in the background
-        # (STATS_POOL) while the cursor moves on to the next item.
+        # Hover the items one after another; each tooltip's stats (and, for a full name, its title
+        # line, see other_item) are read in the background (STATS_POOL) while the cursor moves on.
+        page_names = [x["item_name"] for x in page]
+
+        def submit(it, cut, found):
+            """Background readings of a tooltip: (stats, title text or None)."""
+            stats = STATS_POOL.submit(read_tooltip_stats, found[1])
+            title = None if cut or found[0] is None else STATS_POOL.submit(tooltip_title_text, found[0])
+            return stats, title
+
+        def other_item(it, title):
+            """The other listed item a tooltip's title shows instead of this row's, or None (see
+            tooltip_shows_other_item). Until 2026-10-09 nothing checked that the tooltip read was the
+            hovered row's: for a full name its title was never compared with the row."""
+            return None if title is None else tooltip_shows_other_item(title.result(), it["item_name"], page_names)
+
         pending = []
         for it, cut in to_hover:
             found = hover(it)
-            pending.append((it, cut, found, None if found is None else STATS_POOL.submit(read_tooltip_stats, found[1])))
+            pending.append((it, cut, found, *(submit(it, cut, found) if found is not None else (None, None))))
 
         # Before leaving the page: collect the readings. A tooltip that came out without what's
         # needed (the title line for a cut-off name, or stats down to their last line; a tooltip
-        # over a pale background can be found without its top or bottom) is hovered again and
-        # read on the spot until it's complete.
-        for it, cut, found, future in pending:
+        # over a pale background can be found without its top or bottom), or whose title is another
+        # listed item's, is hovered again and read on the spot until it's complete.
+        for it, cut, found, future, title in pending:
             result, stats = (found[:2], future) if found is not None else (None, None)
             tries = 0
-            while (result is None or (cut and result[0] is None) or not shows_last_stat_line(it["item_name"], result[1])) and tries < MAX_REHOVERS:
+            while (result is None or (cut and result[0] is None) or not shows_last_stat_line(it["item_name"], result[1])
+                   or other_item(it, title)) and tries < MAX_REHOVERS:
                 tries += 1
                 why = ("no tooltip" if result is None else "name line hidden" if cut and result[0] is None
-                       else "stats cut off")
+                       else f"its tooltip shows {other_item(it, title)!r}" if other_item(it, title) else "stats cut off")
                 print(f"  re-hovering {it['item_name']!r} ({why})", flush=True)
                 again = hover(it, "lower" if tries % 2 else "upper")
                 if again is None:
                     continue
-                if (result is None or (again[0] is not None and result[0] is None)
+                if (result is None or other_item(it, title) or (again[0] is not None and result[0] is None)
                         or (shows_last_stat_line(it["item_name"], again[1]) and not shows_last_stat_line(it["item_name"], result[1]))):
-                    result, stats = again[:2], STATS_POOL.submit(read_tooltip_stats, again[1])
+                    result, (stats, title) = again[:2], submit(it, cut, again)
+            if result is not None and other_item(it, title):
+                # Still another item's tooltip: its stats aren't this listing's.
+                print(f"  warning: the tooltip of {it['item_name']!r} shows {other_item(it, title)!r}; "
+                      "its stats are not used")
+                save_tooltip_image(result[1], room, seller, it["item_name"] + "_OTHER", first_slot + it["position"])
+                if per_copy_stats(it["item_name"]):
+                    flag_missing_stats(it, "the tooltip was another item's")
+                continue
+            start_exact = bool(it["name_checked"])   # (a cut name's visible start read exactly)
             if result is None:
                 path = capture_path("failed", what=f"tooltip_{seller}_{it['item_name']}")
                 now = grab(hwnd)   # (the cursor is still on this item, from its last hover)
@@ -1691,34 +2045,47 @@ def scan_live(hwnd, room=None, db=None):
                     flag_missing_stats(it, "no tooltip")
                 continue
             line, box = result
-            save_tooltip_image(box, room, seller, it["item_name"])
+            save_tooltip_image(box, room, seller, it["item_name"], first_slot + it["position"])
             if cut and line is None:
                 print(f"  warning: couldn't find the name line in the tooltip of {it['item_name']!r}; name left unverified")
                 it["name_checked"] = False
             elif cut:
                 cut_name = it["item_name"]
                 complete_cut_name(it, line)
+                verified = lambda: it["name_checked"] and it["item_name"] in GAME_ITEMS
+                # The best reading so far: verified, else a game name (flagged), else anything.
+                rank = lambda: 2 if verified() else 1 if it["item_name"] in GAME_ITEMS else 0
+                best = (rank(), it["item_name"], it["name_checked"], it.get("endings_read"))
                 tries = 0
-                while it.get("candidates") and not (GAME_ITEMS and it["item_name"] in GAME_ITEMS) and tries < MAX_REHOVERS:
-                    # The title line gave no full name: the box can be found narrower than the
-                    # tooltip (a pale background beside it) and cut the name's ending off
-                    # (2026-10-09). Hover again: the new tooltip's title, else the title read off
-                    # the screen under the cursor, which doesn't depend on finding the box's edges.
+                # (A start read by OCR can't be verified however often it's hovered: only an
+                # unreadable ending is worth another hover then.)
+                while (it.get("candidates") and tries < MAX_REHOVERS
+                       and (it["item_name"] not in GAME_ITEMS or (start_exact and not verified()))):
+                    # The title line gave no full name, or not a verified one: the box can be found
+                    # narrower than the tooltip (a pale background beside it) and cut the name's
+                    # ending off (2026-10-09). Hover again: the new tooltip's title, else the title
+                    # read off the screen under the cursor, which doesn't depend on finding the box's edges.
                     tries += 1
-                    print(f"  re-hovering {cut_name!r} (name ending unread)", flush=True)
+                    print(f"  re-hovering {cut_name!r} (name ending {'unread' if it['item_name'] not in GAME_ITEMS else 'unverified'})", flush=True)
                     again = hover(it, "lower" if tries % 2 else "upper")
                     if again is not None and again[0] is not None:
-                        it["item_name"] = cut_name
+                        it["item_name"], it["name_checked"] = cut_name, start_exact
                         complete_cut_name(it, again[0])
-                    if not (GAME_ITEMS and it["item_name"] in GAME_ITEMS):
-                        it["item_name"] = cut_name
+                    if not verified():
+                        it["item_name"], it["name_checked"] = cut_name, start_exact
                         complete_cut_name_from_screen(it, grab(hwnd), *it["hovered_at"])
-                        if GAME_ITEMS and it["item_name"] in GAME_ITEMS:
+                        if verified():
                             print(f"  ... read its title off the screen instead: {it['item_name']!r}")
-                if GAME_ITEMS and it["item_name"] in GAME_ITEMS:
-                    it["name_checked"] = True   # the readings landed on a real item name
+                    if rank() > best[0]:
+                        best = (rank(), it["item_name"], it["name_checked"], it.get("endings_read"))
+                _, it["item_name"], it["name_checked"], it["endings_read"] = best
+                if verified():
+                    # (decide_cut_name verified it: the start read exactly, and the ending three
+                    # times the same, or every reading voting for one of the names it can be)
                     if tries:   # (after an "unverified" warning from the first reading)
                         print(f"  ... re-hover read it: {it['item_name']!r} (checked)")
+                elif it["item_name"] in GAME_ITEMS:
+                    it["name_checked"] = False   # (a game name, from readings that didn't all agree: flagged)
                 elif it.get("candidates") and it.get("endings_read"):
                     # The readings didn't agree: take the game name that's closest to them (e.g.
                     # "croll:Greater" / "crll:Great" -> "...Scroll: Greater"), still flagged.
@@ -1759,8 +2126,11 @@ def scan_live(hwnd, room=None, db=None):
         if it["name_checked"]:
             ITEM_KINDS[it["item_name"]] = int(it["has_stats"])
 
-    # A shop opens on page 1. Each scroll-down click moves a whole page of 6 rows. Only click
-    # when there's more below: no empty row on this page and the scrollbar isn't at the bottom.
+    # The game draws its own cursor into the picture; if it's resting on the item list (e.g. where
+    # the shop's sign was double-clicked) it corrupts what's read, and the item under it shows its
+    # tooltip over the list (and the scrollbar). Park it on the scrollbar's track and let any
+    # tooltip go before reading anything.
+    thumb = clear_view()
     if room is None:
         room = read_room_live(hwnd, frame)
     title, seller, title_checked, title_img, seller_checked, seller_img = read_header(frame, anchor)
@@ -1784,8 +2154,7 @@ def scan_live(hwnd, room=None, db=None):
     text_x = TEXT_X0 - ROW_X0
 
     def readable(r):
-        return is_empty_row(r) or (font_reader.read_line(r[1:20, text_x:TEXT_END], FONT) is not None
-                                   and font_reader.read_line(r[21:38, text_x:TEXT_END], FONT) is not None)
+        return is_empty_row(r) or None not in exact_lines(r)
 
     def settle(rows):
         """Rows that don't read exactly may have something drawn over them for a moment (the game
@@ -1816,36 +2185,62 @@ def scan_live(hwnd, room=None, db=None):
     rows = settle(row_images(frame, anchor))
     collected = list(rows)
     items = read_page(rows, 0)
-    first_page = True
-    for _ in range(MAX_PAGES - 1):
-        # Last page: it has an empty row, or the scrollbar is already at the bottom.
+    sig = page_signature(rows)
+    # Turn pages until the end of the list is confirmed: an empty row, the scrollbar's thumb (seen
+    # clearly, see thumb_position) at the bottom, or a page turn that verifiably didn't move the list
+    # (judge_scroll). Anything else (the thumb says more below but the list won't move, or it can't be
+    # told whether it moved) leaves the scan incomplete: saved, but left out of the sales history.
+    # (2026-10-09: a tooltip over the scrollbar read as "at the bottom", and 138+ shops were saved
+    # complete with their first 6 items; then a one-page shop whose first screenshot had a tooltip
+    # "changed" when the tooltip went, and its 6 listings were read twice, scan 569.)
+    end, short = None, None   # how the end was confirmed / why it wasn't
+    pages = 1
+    while True:
         if any(is_empty_row(r) for r in rows):
+            end = "an empty row"
             break
-        at_bottom = scroll_at_bottom(frame, anchor)
-        # A full first page with no thumb seen "above" is either exactly 6 items or a scrollbar not
-        # read: scroll once to see. (2026-10-09, after OCR got faster: 28+ shops of 12-23 items were
-        # saved with only their first 6, as complete, and the next visit looked like a relisted shop.)
-        if at_bottom and not first_page:
+        if thumb[0] == "bottom" and pages > 1:
+            end = "the scrollbar at the bottom"
             break
-        new = page_after_scroll_down(rows)
-        if at_bottom and first_page:
-            if same_page(rows, new):
-                break   # one page after all
-            path = capture_path("failed", what=f"onepage_{seller}")
-            cv2.imwrite(path, frame)   # the frame whose scrollbar said "no more", for working out why
-            print(f"  note: the scrollbar showed no more items ({scroll_thumb(frame, anchor)}), but the list "
-                  f"scrolled: reading on; screenshot: {path}")
-        first_page = False
-        for _ in range(2):   # the wheel notch didn't register: the list isn't at the bottom, so try again
-            if not same_page(rows, new) or scroll_at_bottom(frame, anchor):
+        if pages >= MAX_PAGES:
+            short = f"still more after {MAX_PAGES} pages"
+            break
+        # (On the first page, a full list whose scrollbar doesn't show more below is either exactly 6
+        # items or a scrollbar not read: turn the page to see.)
+        new, new_thumb = next_page(rows)
+        new_sig = page_signature(new)
+        verdict = judge_scroll(sig, new_sig, thumb, new_thumb)
+        for _ in range(2):   # the wheel notch didn't register (the thumb, seen both times, didn't move): again
+            if verdict != "not scrolled" or thumb[0] != "above":
                 break
-            new = page_after_scroll_down(rows)
-        if same_page(rows, new):
+            print("  note: the list didn't move; turning the page again", flush=True)
+            new, new_thumb = next_page(rows)
+            new_sig = page_signature(new)
+            verdict = judge_scroll(sig, new_sig, thumb, new_thumb)
+        if verdict == "not scrolled":
+            if thumb[0] == "bottom" or (thumb[0] == "none" and pages == 1):
+                end = f"a page turn that didn't move the list (scrollbar {thumb[0]})"
+                if pages == 1:
+                    print(f"  note: one page: turning it didn't move the list (scrollbar {thumb[0]} -> {new_thumb[0]})", flush=True)
+            else:   # the thumb shows more below, or no thumb past the first page: something's wrong
+                short = f"the list didn't move, but the scrollbar shows {thumb[0]!r}"
             break
+        if verdict == "unknown":
+            short = f"couldn't tell whether the list moved (scrollbar {thumb[0]} -> {new_thumb[0]}, page {compare_pages(sig, new_sig)})"
+            path = capture_path("failed", what=f"scroll_unknown_{seller}")
+            cv2.imwrite(path, frame)
+            print(f"  note: {short}; screenshot: {path}", flush=True)
+            break
+        if thumb[0] != "above":
+            path = capture_path("failed", what=f"onepage_{seller}")
+            cv2.imwrite(path, frame)
+            print(f"  note: the scrollbar showed no more items ({thumb[0]}), but the list moved: reading on; "
+                  f"screenshot: {path}", flush=True)
         new = settle(new)
         collected.extend(new)
         items += read_page(new, len(items))
-        rows = new
+        rows, sig, thumb = new, page_signature(new), new_thumb
+        pages += 1
     for i, it in enumerate(items):
         it["position"] = i
     for it, future in deferred:
@@ -1853,15 +2248,19 @@ def scan_live(hwnd, room=None, db=None):
 
     # Read to the end of the list? A shop read only partly would look like a relisted shop to the
     # sales history, so it's marked and left out of it.
-    # (No thumb at all is only trusted on the first page: past it, the thumb must have been there.)
-    thumb = scroll_thumb(frame, anchor)
-    complete = any(is_empty_row(r) for r in rows) or thumb == "bottom" or (thumb == "none" and len(collected) == VISIBLE_ROWS)
+    complete = end is not None
     unreadable = [it["position"] + 1 for it in items if not it["item_name"] or it["price"] is None]
     if unreadable:
         print(f"  warning: rows {unreadable} couldn't be read; this scan is left out of the sales history")
         complete = False
-    if not complete:
-        print(f"  warning: couldn't scroll to the end of the list ({len(items)} items read); "
+    doubtful = [it["position"] + 1 for it in items if it.get("quantity_doubtful")]
+    if doubtful:
+        # (No column flags a quantity: the whole scan is left out instead. Never seen in 8,577 rows.)
+        print(f"  warning: the quantities of rows {doubtful} may be missing a digit; this scan is left out of "
+              "the sales history")
+        complete = False
+    if not complete and short:
+        print(f"  warning: couldn't confirm the end of the list ({short}; {len(items)} items read); "
               "this scan is saved but left out of the sales history")
     seller, seller_checked, seller_img = confirm_seller(hwnd, seller, seller_checked, seller_img)
     # The name box as the game drew it (colour), so a name can be read again later with what's
@@ -1913,10 +2312,104 @@ def scan_image(path):
 # ---------- storage ----------
 
 def open_db():
+    require_game_data()   # (before a crawl moves anything)
     db = sqlite3.connect(DB_PATH)
     schema.ensure(db)
+    ensure_reuse_columns(db)
     ITEM_KINDS.update(db.execute("SELECT item_name, has_stats FROM item_kinds"))
     return db
+
+
+def ensure_reuse_columns(db):
+    """listings.reused_name / reused_stats: 1 if that listing's full name / stats were copied from the
+    seller's previous scan (reused_from) instead of read in this one, 0 if read here, NULL for rows
+    saved before 2026-10-09 (unverify_stale_reuse works those out)."""
+    have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}
+    missing = [col for col in ("reused_name", "reused_stats") if col not in have]
+    for col in missing:
+        db.execute(f"ALTER TABLE listings ADD COLUMN {col} INTEGER")
+    if missing:
+        db.commit()
+
+
+def _copied_name_legacy(row, images):
+    """For a listing saved before reused_name existed: was its name copied (True) or read in its own
+    scan? Only a cut-off name was ever copied. Re-read from the scan's saved rows image: an exact
+    reading that is the whole name means it was read; a cut-off one, another name, or none (no image,
+    unreadable row) counts as copied (when in doubt, unverify)."""
+    path = row["image_path"]
+    if path not in images:
+        images.clear()
+        images[path] = cv2.imread(path) if path and os.path.exists(path) else None
+    im = images[path]
+    if im is None or (row["position"] + 1) * ROW_TEXT_H > im.shape[0]:
+        return True
+    shown = exact_lines(im[row["position"] * ROW_TEXT_H:(row["position"] + 1) * ROW_TEXT_H])[0]
+    return shown is None or bool(re.search(r"(\.+|…)$", shown)) or _glyphs(shown) != _glyphs(row["item_name"])
+
+
+def unverify_stale_reuse(db, scan_ids=None):
+    """Un-verify names and stats copied from a seller's previous scan (read_page reuses them while a
+    shop looks unchanged) where that copy no longer holds: the listing's scan doesn't continue the
+    source's session (session_note not 'continues', or another session), the source scan is no longer
+    usable (complete = 0, excluded), or the source listing itself is no longer verified or now says
+    something else. save_scan did this once, at save time; nothing looked again after rebuilds or later
+    corrections (2026-10-09: 109 copied stats and 30 copied names still verified in scans that no longer
+    continued their source). For rows saved before the reused_name / reused_stats columns, works out
+    which fields were copied (stats equal to the source's; a cut-off name, see _copied_name_legacy) and
+    records it. A copy of a copy loses its verification with its source (passes repeat until nothing
+    changes). scan_ids: only those scans (default all). Doesn't commit. Returns {"names": n,
+    "stats": n, "scans": {scan ids changed}}."""
+    ensure_reuse_columns(db)
+    out = {"names": 0, "stats": 0, "scans": set()}
+    for _ in range(20):
+        before = (out["names"], out["stats"])
+        _unverify_stale_reuse_pass(db, scan_ids, out)
+        if (out["names"], out["stats"]) == before:
+            break
+    return out
+
+
+def _unverify_stale_reuse_pass(db, scan_ids, out):
+    where = "" if scan_ids is None else f" AND l.scan_id IN ({','.join(str(int(s)) for s in scan_ids)})"
+    db_rf = db.row_factory
+    db.row_factory = sqlite3.Row
+    try:
+        rows = db.execute(f"""SELECT l.id, l.scan_id, l.position, l.item_name, l.stats, l.name_checked, l.stats_checked,
+                                     l.reused_name, l.reused_stats, s.session_note, s.session_id, s.image_path,
+                                     o.item_name AS src_name, o.stats AS src_stats, o.name_checked AS src_name_checked,
+                                     o.stats_checked AS src_stats_checked, os.complete AS src_complete,
+                                     os.excluded AS src_excluded, os.session_id AS src_session, o.id AS src_id
+                              FROM listings l JOIN scans s ON s.id = l.scan_id
+                              LEFT JOIN listings o ON o.id = l.reused_from
+                              LEFT JOIN scans os ON os.id = o.scan_id
+                              WHERE l.reused_from IS NOT NULL{where}
+                              ORDER BY l.scan_id, l.position""").fetchall()
+    finally:
+        db.row_factory = db_rf
+    images = {}
+    for r in rows:
+        name_copied, stats_copied = r["reused_name"], r["reused_stats"]
+        if name_copied is None or stats_copied is None:   # saved before the columns: work it out once
+            if stats_copied is None:
+                stats_copied = int(bool(r["stats"]) and (r["src_id"] is None or r["stats"] == r["src_stats"]))
+            if name_copied is None:
+                name_copied = int(_copied_name_legacy(r, images))
+            db.execute("UPDATE listings SET reused_name = ?, reused_stats = ? WHERE id = ?",
+                       (name_copied, stats_copied, r["id"]))
+        if not ((name_copied and r["name_checked"]) or (stats_copied and r["stats_checked"])):
+            continue
+        holds = (r["src_id"] is not None and r["session_note"] == "continues" and r["src_complete"] != 0
+                 and r["src_excluded"] is None and r["session_id"] is not None and r["src_session"] == r["session_id"])
+        if name_copied and r["name_checked"] and not (holds and r["src_name_checked"] and r["src_name"] == r["item_name"]):
+            db.execute("UPDATE listings SET name_checked = 0, item_id_checked = 0 WHERE id = ?", (r["id"],))
+            out["names"] += 1
+            out["scans"].add(r["scan_id"])
+        if stats_copied and r["stats_checked"] and not (holds and r["src_stats_checked"] and r["src_stats"] == r["stats"]):
+            db.execute("UPDATE listings SET stats_checked = 0 WHERE id = ?", (r["id"],))
+            out["stats"] += 1
+            out["scans"].add(r["scan_id"])
+    return out
 
 
 def save_scan(db, scan):
@@ -1943,16 +2436,20 @@ def save_scan(db, scan):
          int(scan.get("complete", True)), scan.get("started_at"),
          None if scan.get("seller_checked") is None else int(scan["seller_checked"]), seller_path))
     scan_id = cur.lastrowid
+    ensure_reuse_columns(db)
     db.executemany(
         "INSERT INTO listings (scan_id, position, item_name, quantity, bundle_size, price, sold, raw_price, "
-        "name_checked, stats, stats_checked, item_id, price_checked, reused_from, item_id_checked) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "name_checked, stats, stats_checked, item_id, price_checked, reused_from, item_id_checked, "
+        "reused_name, reused_stats) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(scan_id, it["position"], it["item_name"], it["quantity"], it["bundle_size"], it["price"],
           int(it["sold"]), it["raw_price"], int(it["name_checked"]),
           json.dumps(it["stats"]) if it.get("stats") else None,
           None if it.get("stats_checked") is None else int(it["stats_checked"]), it.get("item_id"),
           int(it.get("price_checked", False)), (it.get("reused") or {}).get("listing_id"),
-          int(bool(it.get("item_id_checked")))) for it in items])
+          int(bool(it.get("item_id_checked"))),
+          *((int(it["reused"]["name"]), int(it["reused"]["stats"])) if it.get("reused") else (None, None)))
+         for it in items])
     db.executemany("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)",
                    [(it["item_name"], int(it["has_stats"])) for it in items
                     if it.get("has_stats") is not None and it["name_checked"]])
@@ -1965,20 +2462,17 @@ def save_scan(db, scan):
     events = sales.record_for_scan(db, scan_id)   # also works out whether the shop was relisted
     # A full name or stats copied from the previous scan (instead of hovering) belong to the same
     # listing only if the shop wasn't relisted in between. If it was, they're no longer verified
-    # (the next visit hovers them again), and the sales are worked out again with that.
+    # (the next visit hovers them again), and the sales are worked out again with that. Copies in
+    # earlier scans are looked at again too: recording this scan can leave one of them no longer
+    # continuing its source (e.g. its source scan excluded as misread).
     note = db.execute("SELECT session_note FROM scans WHERE id = ?", (scan_id,)).fetchone()[0]
-    reused = [it for it in items if it.get("reused")]
-    if reused and note != "continues":
-        for it in reused:
-            if it["reused"]["name"]:
-                db.execute("UPDATE listings SET name_checked = 0 WHERE scan_id = ? AND position = ?",
-                           (scan_id, it["position"]))
-            if it["reused"]["stats"]:
-                db.execute("UPDATE listings SET stats_checked = 0 WHERE scan_id = ? AND position = ?",
-                           (scan_id, it["position"]))
-        print(f"  note: the shop was relisted ({note}); {len(reused)} names/stats copied from the "
-              "last scan are marked unverified")
+    stale = unverify_stale_reuse(db)
+    if scan_id in stale["scans"]:
+        print(f"  note: the shop was relisted ({note}); names/stats copied from the last scan are marked unverified")
         events = sales.record_for_scan(db, scan_id)
+    if stale["scans"] - {scan_id}:
+        print(f"  note: copied names/stats un-verified in earlier scans {sorted(stale['scans'] - {scan_id})} "
+              "(their source no longer holds); their sales' flags update at the next sales rebuild (reverify.py)")
     db.commit()
     return events
 
@@ -1997,10 +2491,26 @@ def print_shop(title, seller, room, items):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--image", help="parse a saved screenshot instead of the live game")
+    ap.add_argument("--unverify-stale-reuse", action="store_true",
+                    help="un-verify copied names/stats whose source no longer holds (see unverify_stale_reuse); "
+                         "with --apply it's saved, then rebuild the sales (python sales.py --rebuild)")
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--db", default=DB_PATH, help="the database (default market.db)")
     args = ap.parse_args()
 
     if args.image:
         print_shop(*scan_image(args.image))
+        return
+    if args.unverify_stale_reuse:
+        db = sqlite3.connect(args.db)
+        stale = unverify_stale_reuse(db)
+        print(f"{stale['names']} copied names and {stale['stats']} copied stats un-verified, in {len(stale['scans'])} scans")
+        if args.apply:
+            db.commit()
+            print("saved; now rebuild the sales: python sales.py --rebuild")
+        else:
+            db.rollback()
+            print("(nothing saved: run with --apply)")
         return
 
     from pynput import keyboard
