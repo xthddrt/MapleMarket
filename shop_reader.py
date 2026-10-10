@@ -138,10 +138,15 @@ def use_ocr_cache(path=os.path.join(ROOT, "ocr_cache.db")):
     CachedOCR.db.execute("CREATE TABLE IF NOT EXISTS ocr (key TEXT PRIMARY KEY, result BLOB)")
 
 
-ocr = CachedOCR("ocr", RapidOCR(use_cls=False))   # shop text is never rotated, so skip the angle classifier
+# CPU threads per OCR engine. Left at the default (one per core), each of the engines running at once
+# spins up a thread on every core and they wait on each other: on a 20-core Core Ultra 7 265 (8 fast,
+# 12 efficiency cores) a tooltip took 2.6 s, against 0.56 s at 4 threads (2026-10-09, 40 tooltips,
+# two at a time like STATS_POOL), and the game lagged meanwhile.
+OCR_THREADS = {"intra_op_num_threads": 4, "inter_op_num_threads": 1}
+ocr = CachedOCR("ocr", RapidOCR(use_cls=False, **OCR_THREADS))   # shop text is never rotated, so skip the angle classifier
 # For one small strip of text: by default OCR enlarges every image to at least 736px before
 # looking for text, which costs ~0.7s even for a tiny crop. This instance doesn't (~80ms).
-ocr_small = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000))
+ocr_small = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000, **OCR_THREADS))
 # Tooltip stats are read on background threads while the cursor moves on to the next item, each
 # thread with its own engine (same settings and cache name as ocr_small, so results are identical).
 # Two at once: with one, the tooltips hovered on a page queued up, and the end of the page waited.
@@ -155,7 +160,8 @@ class PerThreadOCR:
 
     def engine(self):
         if getattr(self.local, "ocr", None) is None:
-            self.local.ocr = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000))
+            self.local.ocr = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max", det_limit_side_len=2000,
+                                                             **OCR_THREADS))
         return self.local.ocr
 
     def __call__(self, *args, **kwargs):
@@ -990,7 +996,13 @@ def read_tooltip_stats(box, stats_only=None):
     if start:
         jobs = [-1]   # read from under the job-class bar: every line is a stat line
     if not jobs:
-        return False, {}, True
+        # A box found without its top (over a pale background) has lost the job-class bar, but the
+        # stats start with the "Type:" line: if that's in the box, so is every stat line (2026-10-09:
+        # 18 items in a channel saved without their stats).
+        types = [i for i, t in enumerate(texts) if (parse_stat_line(t) or (None,))[0] == "Type"]
+        if not types:
+            return False, {}, True
+        jobs = [types[0] - 1]
     stats, checked = {}, True
     bullets, bullet_x = stat_bullet_rows(box, start) if start else ([], None)
     read_bullets = set()

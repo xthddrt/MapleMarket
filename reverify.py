@@ -25,6 +25,8 @@ import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LABELS = os.path.join(ROOT, "tests", "seller_labels.json")
+LABELS_MACHINE = "desk1"   # the labels are keyed by scan ids of that machine's market.db: on another
+                           # PC the same ids are other shops (2026-10-09, desk2: 'DarkScythe' -> 'Sylex')
 TOOLTIP_TIME_S = 120   # a tooltip saved within this long before its scan belongs to it
 
 
@@ -45,7 +47,10 @@ def main(argv):
         counts[f"{table}: {what}"] += 1
 
     # ---- seller names ----
-    labels = json.load(open(LABELS, encoding="utf-8")) if os.path.exists(LABELS) else {}
+    machine = None
+    if os.path.exists(os.path.join(ROOT, "config.local.json")):
+        machine = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
+    labels = json.load(open(LABELS, encoding="utf-8")) if os.path.exists(LABELS) and machine in (None, LABELS_MACHINE) else {}
     for s in db.execute("SELECT id, seller, seller_checked, seller_image FROM scans WHERE seller_image IS NOT NULL"):
         label = labels.get(str(s["id"]))
         if label and label["name"]:
@@ -132,6 +137,12 @@ def main(argv):
                 if new != l["stats"] or int(ok) != (l["stats_checked"] or 0):
                     change("listings", l["id"], f"stats ({'verified' if ok else 'NOT verified'} by game data)",
                            l["stats_checked"], int(ok), "stats = ?, stats_checked = ?", (new, int(ok)))
+        elif l["stats_checked"] == 0 and not l["reused_from"]:
+            # Equipment saved without stats (its tooltip couldn't be read): its saved tooltips.
+            again = stats_from_all_saved_tooltips(l)
+            if again is not None:
+                change("listings", l["id"], "stats (from its saved tooltips, verified by game data)",
+                       None, again, "stats = ?, stats_checked = 1", (json.dumps(again),))
 
     print(f"{len(changes)} changes:")
     for what, n in sorted(counts.items()):
@@ -240,6 +251,25 @@ def stats_from_saved_tooltip(l, stats):
         again, ok = sr.check_stats_against_game(l["item_name"], again)
         if ok and all(again.get(k) == v for k, v in known.items()):
             found.add(json.dumps(again, sort_keys=True))
+    return json.loads(found.pop()) if len(found) == 1 else None
+
+
+def stats_from_all_saved_tooltips(l):
+    """Stats for a listing saved with none, from the tooltips saved when its item was hovered. With
+    nothing read in the scan to tell a seller's copies apart, every saved tooltip of the item must
+    give stats verified by the game data, and all the same. The stats, or None."""
+    found = set()
+    for path in saved_tooltips(l, l["item_name"]):
+        box = cv2.imread(path)
+        is_eq, again, _ = sr.read_tooltip_stats(box) if box is not None else (False, {}, False)
+        if not is_eq:
+            return None
+        if sr.ITEM_TYPES.get(l["item_name"]):
+            again["Type"] = sr.ITEM_TYPES[l["item_name"]]
+        again, ok = sr.check_stats_against_game(l["item_name"], again)
+        if not ok:
+            return None
+        found.add(json.dumps(again, sort_keys=True))
     return json.loads(found.pop()) if len(found) == 1 else None
 
 
