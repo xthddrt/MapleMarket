@@ -373,6 +373,22 @@ def title_score(board, title):
     return best
 
 
+WORD_MATCH = 0.7   # every word on a board this close to a word of the title: the board is that shop's
+
+
+def word_score(board, title):
+    """How well every word (3+ letters) read on a board matches some word of the title (0..1: the worst
+    board word's best match), or None. The sign's lettering can come out of OCR as fragments in another
+    order ('HILNG BNG' for "equip, etc, BING CHILLING", Knowl, 2026-10-10: 0.77, where the whole-text
+    score is 0.36): only used to accept a shop at its own sign, never to move it to another."""
+    words = lambda t: [w for w in (re.sub(r"[^a-z0-9]", "", x).translate(_FOLD) for x in (t or "").lower().split())
+                       if len(w) >= 3]
+    b, t = words(board), words(title)
+    if not b or not t:
+        return None
+    return min(max(difflib.SequenceMatcher(None, w, u).ratio() for u in t) for w in b)
+
+
 def judge_title(title, own, others):
     """Which sign the shop that opened belongs to, from its title: ("own", None) for the sign clicked
     (also whenever that can't be told: its board unread or too short, or the title matches it well
@@ -385,7 +401,7 @@ def judge_title(title, own, others):
     if own is None or len(_norm(own)) < SIGN_TEXT_MIN_CHARS or len(_norm(title)) < SIGN_TEXT_MIN_CHARS:
         return "own", None   # (a title of symbols, "~~~0.0~~~", can't be matched either)
     score = title_score(own, title)
-    if score is None or score >= TITLE_MISMATCH:
+    if score is None or score >= TITLE_MISMATCH or (word_score(own, title) or 0.0) >= WORD_MATCH:
         return "own", None
     ranked = sorted(((title_score(text, title) or 0.0, spot) for spot, text in others.items()
                      if text is not None and len(_norm(text)) >= SIGN_TEXT_MIN_CHARS), reverse=True)

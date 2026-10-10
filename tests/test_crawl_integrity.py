@@ -114,6 +114,9 @@ for found, prev, want in [(0, None, True), (0, 5, True), (10, 22, True), (11, 22
     check(f"relook_needed(found={found}, previous={prev})", rc.relook_needed(found, prev), want)
 check("share_still_there: all within 15 px", rc.share_still_there([(10, 10), (100, 100)], [(20, 5), (110, 112)]), 1.0)
 check("share_still_there: moved 40 px", rc.share_still_there([(10, 10), (100, 100)], [(50, 10), (140, 100)]), 0.0)
+# A board whose lettering OCR returns as fragments: every word still matches the title (Knowl, 2026-10-10).
+check("judge_title: board 'HILNG BNG' for 'equip, etc, BING CHILLING' is its own", rc.judge_title("equip, etc, BING CHILLING", "HILNG BNG", {}), ("own", None))
+check("judge_title: 'sada' for 'S>Spot' is still in doubt", rc.judge_title("S>Spot", "sada", {}), ("doubt", None))
 # remembered_spot: 2026-10-10 ch10 FM8, LittleTuan's sign (970,12) opened ZweiLast's shop, which stood at the
 # sign found by its counter (893,69) -> (849,3) on both earlier visits.
 mem = sqlite3.connect(":memory:")
