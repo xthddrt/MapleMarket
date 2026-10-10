@@ -5,9 +5,10 @@
   2. Shops: one shop at a time, its screenshots next to everything recorded from it.
   3. Sales: every sale, sortable and filterable; click one to see the scans it came from.
   4. Quotes: everything for sale now (the offers database), sortable and filterable (e.g. only each
-     item's cheapest offer); click one to see its shop's screenshots.
+     item's cheapest offer), or what was offered before (previously quoted); click one to see its
+     shop's screenshots.
 
-Feedback is saved to review/feedback.json as you go.
+Feedback is saved to review/feedback.json as you go, keyed by what was reviewed (see room_key).
 
     python review_server.py [--channel 1] [--port 8765]     then open http://localhost:8765
 """
@@ -52,32 +53,74 @@ def rel(path):
     return os.path.relpath(path, ROOT).replace("\\", "/") if path and os.path.exists(path) else None
 
 
-def room_image(crawl):
+# Feedback is keyed by what was reviewed, named the same on every PC and on the central server: row ids
+# are each machine's own (desk1's crawl 15 is channel 1 room 1, desk2's is room 2) and sale ids change on
+# every sales rebuild, so notes keyed by them showed on the wrong room (2026-10-09). Older keys ("crawl12",
+# scan, sale and listing ids): review/migrate_feedback_keys.py.
+def room_key(channel, room, started_at):
+    return f"ch{channel}-fm{room}-{started_at}"
+
+
+def scan_key(channel, room, scanned_at, seller):
+    return f"ch{channel}-fm{room}-{scanned_at}-{seller}"
+
+
+def listing_key(channel, room, scanned_at, seller, position):
+    return f"{scan_key(channel, room, scanned_at, seller)}-slot{'?' if position is None else position + 1}"
+
+
+def sale_key(kind, channel, room, seen_at, seller, position):
+    """A sale: its kind and the listing that showed it sold (a rebuild that changes its kind is a new sale)."""
+    return f"{kind}-{listing_key(channel, room, seen_at, seller, position)}"
+
+
+def crawl_capture_roots(db, crawl_id):
+    """Folders that can hold a crawl's screenshots: on the central server only those of the PC that made
+    it (file names carry that PC's clock time, and another PC's shots of the same room aren't this
+    crawl's); elsewhere all of them."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'origin'").fetchone():
+        r = db.execute("SELECT machine FROM origin WHERE tbl = 'crawls' AND central_id = ?", (crawl_id,)).fetchone()
+        if r:
+            return [os.path.abspath(os.path.join(ROOT, "images", r[0], "captures"))]
+    return capture_roots()
+
+
+def room_image(crawl, roots=None):
     """The (marked) room screenshot a crawl saved just before it started visiting shops."""
     if crawl is None:
         return None
     start = hhmmss(crawl["started_at"])
-    shots = sorted((p for root in capture_roots()
+    shots = sorted((p for root in roots or capture_roots()
                     for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", "*_room.png"))
                     if stamp(p) and stamp(p) <= start), key=stamp)
     return rel(shots[-1]) if shots else None
 
 
 def latest_crawls(db, channel):
-    """The latest crawl of each room on this channel, in the order they ran."""
+    """The latest crawl of each room on this channel, in the order they ran. By visit time, not id (the
+    central server numbers crawls as they arrive; julianday because each PC writes its own UTC offset);
+    one that finished before one still running (or killed: its shops weren't recorded), and one whose
+    channel was shown wrong (channel_confirmed = 0) only if there's no other."""
     return db.execute(
-        "SELECT * FROM crawls c WHERE channel = ? AND id = (SELECT MAX(id) FROM crawls c2 "
-        "WHERE c2.channel = c.channel AND c2.room = c.room) ORDER BY id", (channel,)).fetchall()
+        "SELECT * FROM (SELECT c.*, ROW_NUMBER() OVER (PARTITION BY room ORDER BY channel_confirmed IS 0, "
+        "finished_at IS NULL, julianday(started_at) DESC, id DESC) AS n FROM crawls c WHERE channel = ?) "
+        "WHERE n = 1 ORDER BY julianday(started_at), id", (channel,)).fetchall()
 
 
 def rooms(db, channel):
-    return [{"crawl_id": c["id"], "room": c["room"], "started_at": c["started_at"],
+    return [{"crawl_id": c["id"], "channel": c["channel"], "room": c["room"], "started_at": c["started_at"],
+             "fb_key": room_key(c["channel"], c["room"], c["started_at"]),
              "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
-             "shops_failed": c["shops_failed"], "image": room_image(c)} for c in latest_crawls(db, channel)]
+             "shops_failed": c["shops_failed"], "finished_all": c["finished_all"],
+             "image": room_image(c, crawl_capture_roots(db, c["id"]))} for c in latest_crawls(db, channel)]
 
 
-def scan_detail(db, scan_id):
-    """Everything recorded from one scan, with the screenshots it came from."""
+OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
+
+
+def scan_detail(db, scan_id, offers=None):
+    """Everything recorded from one scan, with the screenshots it came from. offers: every current offer
+    by lower-case seller, when already looked up (for many scans at once)."""
     s = db.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
     if s is None:
         return None
@@ -89,20 +132,24 @@ def scan_detail(db, scan_id):
     sales = [dict(r) for r in db.execute(
         "SELECT kind, item_name, quantity, quantity_assumed, unit_price, bundle_size, mesos, name_verified, "
         "price_verified, sold_after, seen_at FROM sales WHERE scan_id = ? ORDER BY id", (scan_id,))]
-    offers = [dict(r) for r in db.execute(
-        "SELECT slot, item_name, quantity, bundle_size, price, price_each, last_checked FROM current_offers "
-        "WHERE seller = ? COLLATE NOCASE ORDER BY slot", (s["seller"],))]
+    if offers is None:
+        offers = [dict(r) for r in db.execute(
+            f"SELECT {OFFER_COLUMNS} FROM current_offers WHERE seller = ? COLLATE NOCASE ORDER BY slot", (s["seller"],))]
+    else:
+        offers = offers.get((s["seller"] or "").lower(), [])
     # Tooltips hovered during this scan: saved in the room's tooltips folder between its start and end.
     folder = os.path.join(os.path.dirname(s["image_path"] or ""), "tooltips")
     start, end = hhmmss(s["started_at"]) if s["started_at"] else "000000", hhmmss(s["scanned_at"])
     tooltips = [rel(p) for p in sorted(glob.glob(os.path.join(folder, "*.png"))) if start <= (stamp(p) or "") <= end]
     crawl = db.execute("SELECT * FROM crawls WHERE id = ?", (s["crawl_id"],)).fetchone() if s["crawl_id"] else None
-    return {"scan_id": s["id"], "seller": s["seller"], "seller_checked": s["seller_checked"],
+    return {"scan_id": s["id"], "fb_key": scan_key(s["channel"], s["room"], s["scanned_at"], s["seller"]),
+            "seller": s["seller"], "seller_checked": s["seller_checked"],
             "shop_title": s["shop_title"], "title_checked": s["title_checked"], "room": s["room"],
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
-            "room_image": room_image(crawl), "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
+            "room_image": room_image(crawl, crawl and crawl_capture_roots(db, crawl["id"])),
+            "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
             "listings": listings, "sales": sales, "offers": offers}
 
 
@@ -129,8 +176,11 @@ def shops(db, channel):
     if not crawl_ids:
         return []
     q = ",".join("?" * len(crawl_ids))
-    return [scan_detail(db, sid) for (sid,) in db.execute(
-        f"SELECT id FROM scans WHERE crawl_id IN ({q}) ORDER BY id", crawl_ids).fetchall()]
+    offers = {}   # the offers view is worked out whole: once, not once per shop
+    for r in db.execute(f"SELECT seller, {OFFER_COLUMNS} FROM current_offers ORDER BY slot"):
+        offers.setdefault(r["seller"].lower(), []).append({k: r[k] for k in r.keys() if k != "seller"})
+    return [scan_detail(db, sid, offers) for (sid,) in db.execute(
+        f"SELECT id FROM scans WHERE crawl_id IN ({q}) ORDER BY julianday(scanned_at), id", crawl_ids).fetchall()]
 
 
 def sales_list(db):
@@ -140,16 +190,18 @@ def sales_list(db):
         "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
         "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
-        "ORDER BY s.seen_at DESC").fetchall()
-    return [dict(r) for r in rows]
+        "ORDER BY julianday(s.seen_at) DESC, s.id DESC").fetchall()
+    return [dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"])) for r in rows]
 
 
-def quotes_list(db):
+def quotes_list(db, previous=False):
+    """Current offers, or (previous) what sellers offered before where they're not current any more."""
     rows = db.execute(
         "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
-        "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked "
-        "FROM current_offers").fetchall()
-    return [dict(r) for r in rows]
+        "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked, "
+        "last_visit_unopened, last_visit_outcome, room_visit_complete, room_visited_at"
+        + (", last_seen, reason FROM previous_offers" if previous else " FROM current_offers")).fetchall()
+    return [dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -196,8 +248,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send({"channel": ch, "channels": channels, "rooms": rooms(db, ch), "shops": shops(db, ch)})
         elif url.path == "/api/sales":
             self.send(sales_list(db))
-        elif url.path == "/api/quotes":
-            self.send(quotes_list(db))
+        elif url.path == "/api/quotes":   # ?set=previous: previously quoted
+            self.send(quotes_list(db, query.get("set", [""])[0] == "previous"))
         elif url.path == "/api/scan":
             d = scan_detail(db, int(query.get("id", ["0"])[0]))
             if d and "item" in query:

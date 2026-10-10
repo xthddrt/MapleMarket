@@ -41,7 +41,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `room_mover.py`, `channel.py` | Walks between the Entrance and the 11 rooms; changes channel (only in the Entrance) and confirms it |
 | `task_runner.py` | Entry point of the scraper's scheduled task (runs as administrator); starts the uploads |
 | `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
-| `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers...); shared by scraper and server |
+| `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers, previous_offers...); shared by scraper and server |
 | `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
 | `review_server.py`, `review/review.html` | The review page (internal checking tool: screenshots, verified flags) |
 | `central_server.py` | The server: review page + token-protected uploads (`/api/ingest`, `/api/files`, `/api/reference`, `/api/status`); standard library only |
