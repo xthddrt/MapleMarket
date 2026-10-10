@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import sqlite3
 import threading
 import time
@@ -560,6 +561,50 @@ class Handler(review_server.Handler):
                         "scans_waiting": count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"),
                         # sales not worked out (tried again every REBUILD_EVERY_S): see the server's log
                         "scans_failed": count("SELECT COUNT(*) FROM scans WHERE session_note LIKE 'error:%'")}
+            finally:
+                db.close()
+            return self.send(body)
+        if url.path == "/api/snapshot":   # for the PCs: a consistent copy of the whole central database
+            # (SQLite backup, screenshots not included), with the PCs' token: query everything locally, as on
+            # the website PC with deploy/fetch_central.py, without the SSH key (2026-10-10).
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            fd, path = tempfile.mkstemp(suffix=".db")
+            os.close(fd)
+            try:
+                src = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+                dst = sqlite3.connect(path)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+                    src.close()
+                with open(path, "rb") as f:
+                    data = f.read()
+            finally:
+                os.remove(path)
+            return self.send(data, "application/vnd.sqlite3")
+        if url.path == "/api/crawls":   # for the PCs: every room visit in a time window, from every machine
+            # (?since=ISO&until=ISO, by visit time; default the last 24 h). Read-only, with the PCs' token: a
+            # scraping PC can compare machines and check the shared data without the website PC's SSH key.
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            since, until = q.get("since", [None])[0], q.get("until", [None])[0]
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                rows = db.execute(
+                    "SELECT c.id, (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) AS machine, "
+                    "c.channel, c.room, c.started_at, c.finished_at, c.shops_found, c.shops_logged, c.shops_failed, "
+                    "c.finished_all, c.channel_confirmed, "
+                    "(SELECT COUNT(*) FROM scans s WHERE s.crawl_id = c.id) AS scans, "
+                    "(SELECT COUNT(*) FROM listings l JOIN scans s ON s.id = l.scan_id WHERE s.crawl_id = c.id) AS listings "
+                    "FROM crawls c WHERE julianday(c.started_at) >= julianday(COALESCE(?, datetime('now', '-1 day'))) "
+                    "AND julianday(c.started_at) < julianday(COALESCE(?, datetime('now', '+1 day'))) "
+                    "ORDER BY julianday(c.started_at), c.id", (since, until)).fetchall()
+                cols = ("id", "machine", "channel", "room", "started_at", "finished_at", "shops_found", "shops_logged",
+                        "shops_failed", "finished_all", "channel_confirmed", "scans", "listings")
+                body = {"crawls": [dict(zip(cols, r)) for r in rows]}
             finally:
                 db.close()
             return self.send(body)
