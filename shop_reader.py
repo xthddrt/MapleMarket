@@ -900,7 +900,44 @@ def tooltip_box_over(frame, ref, cx, cy):
     if not boxes:
         return None
     x, y, w, h, _ = max(boxes, key=lambda s: s[4])
-    return frame[y0 + y:y0 + y + h, x0 + x:x0 + x + w], x0 + x, y0 + y
+    # Something that changed behind the box between the two screenshots (chat scrolling under its lower
+    # part, 2026-10-10 desk2: rows 5-6's tooltips, which open above the cursor and reach the chat box) breaks
+    # the fit across its whole width: the box comes out in pieces, one above the other, with the same left
+    # edge and width. Put them together.
+    merged = True
+    while merged:
+        merged = False
+        for bx, by, bw, bh, _ in boxes:
+            if (abs(bx - x) <= 3 and abs(bw - w) <= 6 and (by, bh) != (y, h)
+                    and by <= y + h + TOOLTIP_PIECES_GAP and y <= by + bh + TOOLTIP_PIECES_GAP):
+                y, h = min(y, by), max(y + h, by + bh) - min(y, by)
+                boxes = [s for s in boxes if (s[1], s[3]) != (by, bh)]
+                merged = True
+                break
+    top, bottom = y0 + y, y0 + y + h
+    if top < cy + TOOLTIP_BELOW_CURSOR:
+        # Placed above its usual spot (no room below the cursor): the game pushes it up just enough, so it
+        # ends TOOLTIP_SCREEN_MARGIN rows above the screen's bottom, whatever was found of its lower part.
+        bottom = frame.shape[0] - TOOLTIP_SCREEN_MARGIN
+    else:
+        # Its lower part lost (nothing below to rejoin): each stat line starts with an opaque orange bullet a
+        # fixed distance in from the box's left edge, the same on any background; carry on down while they do.
+        col = frame[:, x0 + x + BULLET_X[0]:x0 + x + BULLET_X[1]].astype(np.int16)
+        bullets = (np.abs(col - BULLET_BGR).max(axis=2) <= 6).any(axis=1)
+        # (the first bullet can be further down, when what was found ends above the job-class bar)
+        reach = BULLET_NEXT if bullets[top:bottom].any() else BULLET_FIRST
+        while True:
+            below = np.nonzero(bullets[bottom:bottom + reach])[0]
+            if len(below) == 0:
+                break
+            bottom = min(frame.shape[0], bottom + below[-1] + 1 + BULLET_BELOW)
+            reach = BULLET_NEXT
+    return frame[top:bottom, x0 + x:x0 + x + w], x0 + x, top
+
+
+TOOLTIP_PIECES_GAP = 80   # rows between pieces of one tooltip that something moving behind it split apart
+TOOLTIP_BELOW_CURSOR = 21   # a tooltip's top is this far below the cursor's point when there's room below
+TOOLTIP_SCREEN_MARGIN = 5   # else it's pushed up to end this far above the screen's bottom (24 lab hovers, 2026-10-09)
 
 
 def find_tooltip(frame, cx, cy, ref=None):
