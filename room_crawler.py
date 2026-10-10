@@ -4,8 +4,10 @@ Usage (stand in a Free Market room with no shop open; run as administrator):
     python room_crawler.py
 """
 import ctypes
+import difflib
 import os
 import random
+import re
 from datetime import datetime
 import time
 
@@ -272,6 +274,8 @@ def sign_is_full(frame, x, y):
         return False
     if cv2.minMaxLoc(cv2.matchTemplate(area, full, cv2.TM_CCOEFF_NORMED))[1] >= 0.85:
         return True
+    if sign_is_full_at_left_edge(frame, x, y):
+        return True
     # A sign cut off at the top edge: only the icon's lowest rows show, starting at the very top
     # (a full shop's double-click opens its owner's CHARACTER INFO instead: FM8, 2026-10-09).
     if y > FULL_EDGE_SIGN_Y:
@@ -282,6 +286,132 @@ def sign_is_full(frame, x, y):
         if scores.max() >= FULL_EDGE_MIN_MATCH:
             return True
     return False
+
+
+FULL_LEFT_MIN_COLS = 4   # the "full" icon cut off at the left edge: fewest of its columns showing (3 red + 1 white
+                         # in ch12 FM1, 2026-10-09)
+FULL_LEFT_SIGN_X = 10    # only for a sign point this close to the left edge
+FULL_LEFT_MIN_RED = 5    # strongly red pixels the matched part must hold (so a few plain columns can't match)
+
+
+def sign_is_full_at_left_edge(frame, x, y):
+    """A sign cut off at the left edge whose last slot icon, cut off at x=0, is the red "full" one:
+    only the icon's right-most columns show, starting at the very left (like the top-edge check in
+    sign_is_full). Two full shops at the edge were recorded not_opened because of this (ch12 FM1 at
+    (4, 496), ch1 FM10 at (4, 537), 2026-10-09)."""
+    if x >= FULL_LEFT_SIGN_X:
+        return False
+    full = SLOT_ICONS[2]
+    top = max(0, y - 20)
+    band = frame[top:y + 25, :full.shape[1] + 2]
+    if band.shape[0] < full.shape[0]:
+        return False
+    for cut in range(1, full.shape[1] - FULL_LEFT_MIN_COLS + 1):
+        part = full[:, cut:]
+        scores = cv2.matchTemplate(band[:, :part.shape[1] + 2], part, cv2.TM_CCOEFF_NORMED)[:, :3]
+        _, best, _, (mx, my) = cv2.minMaxLoc(np.nan_to_num(scores))
+        if best >= FULL_EDGE_MIN_MATCH:
+            seen = band[my:my + part.shape[0], mx:mx + part.shape[1]].astype(int)
+            red = (seen[..., 2] >= 200) & (seen[..., 1] <= 130) & (seen[..., 0] <= 130)
+            if red.sum() >= FULL_LEFT_MIN_RED:
+                return True
+    return False
+
+
+# ---------- which shop opened: its title against the signs' text ----------
+# A double-click can open the shop next door, and a window that opens late belongs to the click before.
+# Each sign's board text is read when the room is looked at; the title of the shop that opened (read
+# exactly by the reader) says which sign it is. Audit of 2026-10-09: 603 of the 615 logged titles
+# matched the board read at their spot with this box; the rest were boards not wholly on screen.
+SIGN_TEXT_BOX = (-22, -50, 112, -12)   # a sign's board text, from its sign point (x0, y0, x1, y1)
+SIGN_TEXT_MIN_CHARS = 4    # fewer letters read on a board say nothing about which shop it is
+TITLE_MISMATCH = 0.4       # a title scoring under this against its sign's text isn't that shop's
+TITLE_CLEAR_MATCH = 0.8    # ... and is another sign's only if it scores this against that one
+TITLE_RUNNER_UP = 0.6      # while no third sign scores this much (two alike boards: can't tell)
+TITLE_PREFIX_MIN = 8       # a board text this long may be cut off (the board's end, or the box's)
+# Letters the sign font and OCR mix up (a board of "SSSSSSSSSSSS" read as "888888888888", 2026-10-09).
+_FOLD = str.maketrans({"0": "o", "1": "i", "l": "i", "|": "i", "!": "i", "5": "s", "8": "s", "$": "s"})
+
+
+def sign_text(frame, point):
+    """The OCR'd text of the sign board above a sign point, or None when the board isn't wholly on
+    screen: under the top bar (the minimap's title and the announcement get read instead: "Hidden
+    Street : Free Market", "+ WORLD"), or cut off at the left edge."""
+    x, y = point
+    x0, y0, x1, y1 = x + SIGN_TEXT_BOX[0], y + SIGN_TEXT_BOX[1], x + SIGN_TEXT_BOX[2], y + SIGN_TEXT_BOX[3]
+    if y0 < TOP_BAR_H or x0 < 0 or y1 > frame.shape[0]:
+        return None
+    # As sr.ocr_text, but with the engine for small strips: ~35 ms a board instead of ~400 ms, and as
+    # good (on the saved room shots, 2026-10-09: the same verdicts but one, a title of only symbols).
+    big = cv2.resize(frame[y0:y1, x0:min(x1, frame.shape[1])], None, fx=sr.OCR_SCALE, fy=sr.OCR_SCALE,
+                     interpolation=cv2.INTER_CUBIC)
+    big = cv2.copyMakeBorder(big, 20, 20, 20, 20, cv2.BORDER_REPLICATE)   # margin keeps spaces between words
+    res, _ = sr.ocr_small(big)
+    return " ".join(r[1] for r in (res or [])).strip()
+
+
+def _norm(text):
+    return re.sub(r"[^a-z0-9|!$]", "", (text or "").lower()).translate(_FOLD)
+
+
+def title_score(board, title):
+    """How well a sign board's text matches a shop title (0..1), or None if either has no letters.
+    The board shows the title's start (a long one is cut off), and the reader can miss a title's
+    first letters (a picture over the title box's left end): both are allowed for, only for texts
+    long enough that a short word can't match a long title by chance ("cheap" is not "CHEAP CHEAP
+    CHEAP"), or a board the game marked cut off ("..")."""
+    b, t = _norm(board), _norm(title)
+    if not b or not t:
+        return None
+    best = difflib.SequenceMatcher(None, b, t).ratio()
+    cut = re.search(r"(\.\.|…)\s*$", board) is not None   # the game's own mark: "Gems.." for "Gems, Equips, ..."
+    if (cut or len(b) >= TITLE_PREFIX_MIN) and len(t) > len(b):
+        best = max(best, difflib.SequenceMatcher(None, b, t[:len(b)]).ratio())
+    if len(t) >= TITLE_PREFIX_MIN and len(b) > len(t):
+        best = max(best, max(difflib.SequenceMatcher(None, b[i:i + len(t)], t).ratio()
+                             for i in range(len(b) - len(t) + 1)))
+    return best
+
+
+def judge_title(title, own, others):
+    """Which sign the shop that opened belongs to, from its title: ("own", None) for the sign clicked
+    (also whenever that can't be told: its board unread or too short, or the title matches it well
+    enough), ("other", spot) when it clearly doesn't match the clicked sign and clearly matches one
+    other sign (and no third), else ("doubt", None). own: the clicked sign's board text (None if
+    unread); others: {spot: board text or None} for the room's other signs. Saved room shots of
+    2026-10-09: of 1,027 logged scans (573 with a readable board), none moved and 2 in doubt, both
+    balloons whose board really showed other text than the shop's title. OCR noise on a board
+    must never make a shop look like another one: only a clear match elsewhere moves it."""
+    if own is None or len(_norm(own)) < SIGN_TEXT_MIN_CHARS or len(_norm(title)) < SIGN_TEXT_MIN_CHARS:
+        return "own", None   # (a title of symbols, "~~~0.0~~~", can't be matched either)
+    score = title_score(own, title)
+    if score is None or score >= TITLE_MISMATCH:
+        return "own", None
+    ranked = sorted(((title_score(text, title) or 0.0, spot) for spot, text in others.items()
+                     if text is not None and len(_norm(text)) >= SIGN_TEXT_MIN_CHARS), reverse=True)
+    if ranked and ranked[0][0] >= TITLE_CLEAR_MATCH and (len(ranked) < 2 or ranked[1][0] < TITLE_RUNNER_UP):
+        return "other", ranked[0][1]
+    return "doubt", None
+
+
+SAME_SELLER_MIN = 0.8   # seller names this alike (an unverified read of a name) can be the same shop
+
+
+def same_shop(a, b):
+    """Is scan a the same shop as scan b (both read in this crawl)? The same seller (whatever the
+    capitals); or a seller name this alike (a misread name) with a matching title or the same items;
+    or the same title and the same item list. (A name alone that's only alike isn't enough: two
+    sellers with alike names in one room would skip the second's shop.)"""
+    sa, sb = (a["seller"] or "").lower(), (b["seller"] or "").lower()
+    if sa and sa == sb:
+        return True
+    items = lambda s: [it["item_name"] for it in s["items"]]
+    same_items = bool(a["items"]) and items(a) == items(b)
+    same_title = _norm(a["title"]) == _norm(b["title"]) and len(_norm(a["title"])) > 0
+    if difflib.SequenceMatcher(None, sa, sb).ratio() >= SAME_SELLER_MIN:
+        if same_items or (title_score(a["title"], b["title"]) or 0) >= TITLE_CLEAR_MATCH:
+            return True
+    return same_title and same_items
 
 
 def wait_for_shop(hwnd, open_, timeout=3.0):
@@ -357,6 +487,119 @@ def park_for_room_shot(hwnd):
     time.sleep(random.uniform(0.15, 0.25))
 
 
+# ---------- looking at the room ----------
+LOOKS = 3                 # looks per round, combined: an effect or a chat bubble can cover a sign for a moment
+BLANK_LOOK_TRIES = 3      # black looks (after grab's own wait for a picture) before a round gives up
+RELOOK_WAIT_S = 2.5       # before looking at the room again when a round found too few shops
+RELOOK_FRACTION = 0.5     # too few: none, or under this share of the room's last complete crawl's count
+STILL_THERE_MIN_SHARE = 0.75   # signs (still to visit) found again where they were, for the view to be the same
+LATE_SHOP_WAIT_S = 1.5    # after wait_for_shop gave up: a shop window that opens later still belongs to this click
+
+
+def look_round(hwnd):
+    """Look at the room LOOKS times (~0.3 s apart) and combine what's found. Returns {"shops": sign
+    points to double-click, in visiting order; "location": each one's sign point (a booth found by its
+    counter, or a balloon by its tail, stands for its sign); "board_clicks", "tail_clicks"; "seen_in":
+    the frame each shop was first found in (to read its board); "frame": the last look}. None if every
+    look came out black: grab() gives up waiting for a picture after sr.BLANK_WAIT_S and returns the
+    black frame, which finds no shops, and a room that "has no shops" counts as completely crawled."""
+    shops, identities, board_clicks, tail_clicks, seen_in = [], [], {}, {}, {}
+    frame, last_look, looks, blanks = None, 0.0, 0, 0
+    while looks < LOOKS:
+        # At least ~0.3 s apart, so a passing effect has moved; finding the shops in the previous
+        # look already takes most of that, so there's little or no extra waiting.
+        time.sleep(max(0.0, last_look + random.uniform(0.25, 0.35) - time.time()))
+        last_look = time.time()
+        shot = sr.grab(hwnd)
+        if sr.is_blank(shot):
+            blanks += 1
+            print(f"  note: a look at the room came out black ({blanks} of at most {BLANK_LOOK_TRIES}); not used")
+            if blanks >= BLANK_LOOK_TRIES:
+                break
+            continue
+        looks += 1
+        frame = shot
+        for x, y in find_shops(frame):
+            me = STANDS_FOR.get((x, y), (x, y))
+            if all(abs(x - sx) > SAME_SHOP_PX or abs(y - sy) > SAME_SHOP_PX for sx, sy in shops) and \
+                    all(abs(me[0] - ix) > SAME_BOOTH_PX or abs(me[1] - iy) > SAME_BOOTH_PX for ix, iy in identities):
+                shops.append((x, y))
+                identities.append(me)
+                seen_in[(x, y)] = frame
+                if (x, y) in BOARD_CLICKS:
+                    board_clicks[(x, y)] = BOARD_CLICKS[(x, y)]
+                if (x, y) in TAIL_CLICKS:
+                    tail_clicks[(x, y)] = TAIL_CLICKS[(x, y)]
+    if frame is None:
+        return None
+    # Where each shop stands: its sign's point. The character always arrives at the same spot in a
+    # room, so the same shop is at the same place on every visit; that's how a closed shop is told apart.
+    return {"shops": in_visit_order(shops), "location": dict(zip(shops, identities)), "board_clicks": board_clicks,
+            "tail_clicks": tail_clicks, "seen_in": seen_in, "frame": frame}
+
+
+def relook_needed(found, previous):
+    """Should the room be looked at again? found: shops this look found; previous: shops_found of the
+    room's last complete crawl on this channel (None if there's none). No shops at all, or under half
+    of last time: a look while the game drew a black or half-drawn frame, or with the camera still low
+    (the upstairs rooms' jump on arrival is pressed blindly while the room fades in), would otherwise
+    count as a complete visit that found the shops gone."""
+    if found == 0:
+        return True
+    return previous is not None and found < RELOOK_FRACTION * previous
+
+
+def previous_found(db, channel, room):
+    """shops_found of the room's latest complete crawl on this channel, or None."""
+    row = db.execute("SELECT shops_found FROM crawls WHERE channel = ? AND room = ? AND finished_all = 1 "
+                     "ORDER BY julianday(started_at) DESC, id DESC LIMIT 1", (channel, room)).fetchone()
+    return row[0] if row else None
+
+
+def share_still_there(points, found, tol=SAME_SHOP_PX):
+    """The share of points (1.0 if there are none) with a found point within tol pixels each way."""
+    if not points:
+        return 1.0
+    return sum(any(abs(x - fx) <= tol and abs(y - fy) <= tol for fx, fy in found) for x, y in points) / len(points)
+
+
+def recheck_after_pause(hwnd, room, remaining):
+    """After a pause (someone used the PC: they could have moved the character, changed the map or
+    the window), is it still the same room seen the same way? Reads the room's name again and finds the
+    shops again: most of the signs still to visit must be where they were. None if so, else why not."""
+    import room_mover
+    where = room_mover.map_name_now(hwnd, expect=room)
+    if where != room:
+        return f"the map now reads {where!r}, not room {room}"
+    park_for_room_shot(hwnd)
+    found = []
+    for k in range(2):
+        if k:
+            time.sleep(0.3)
+        shot = sr.grab(hwnd)
+        if not sr.is_blank(shot):
+            found += find_shops(shot)
+    share = share_still_there(remaining, found)
+    if share < STILL_THERE_MIN_SHARE:
+        return f"only {share:.0%} of the {len(remaining)} signs still to visit are where they were"
+    return None
+
+
+_F10 = []            # F10 pressed since the current crawl started: stop after the current shop
+_F10_LISTENER = []   # one keyboard listener per process. One started per room and never stopped piled up
+                     # (~100 keyboard hooks an hour on --repeat, each one slowing every key event: audit 2026-10-09).
+
+
+def listen_for_f10():
+    if not _F10_LISTENER:
+        from pynput import keyboard
+        listener = keyboard.Listener(on_press=lambda k: _F10.append(1) if k == keyboard.Key.f10 else None)
+        listener.daemon = True
+        listener.start()
+        _F10_LISTENER.append(listener)
+    _F10.clear()
+
+
 def crawl_room(hwnd, db, room=None):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
     screenshots are waited out rather than read."""
@@ -372,6 +615,7 @@ def _crawl_room(hwnd, db, room=None):
     else it's read from the minimap."""
     t_look = time.time()
     import channel
+    import room_mover
     if channel.STATE["channel"] != sr.CHANNEL:
         raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
                            f"({channel.STATE['channel']})")
@@ -380,36 +624,49 @@ def _crawl_room(hwnd, db, room=None):
     dismiss_popup(hwnd)   # a message box left over from before would block every click
     if not leave_shop(hwnd):
         raise RuntimeError("A shop window is open and LEAVE STORE didn't close it")
+    if room is None:
+        # Read before looking (the room's last complete crawl says how many shops to expect), the
+        # mover's strict way: "Free Market <1-11>" read twice alike.
+        room = room_mover.map_name_now(hwnd)
+        if not isinstance(room, int):
+            raise RuntimeError(f"Couldn't read the Free Market room number (map reads {room!r}); not crawling, "
+                               "since every scan would be saved without its room")
+    elif room_mover.known_location() != room:
+        # Paused since the mover confirmed the room (someone had the PC): read it again.
+        where = room_mover.map_name_now(hwnd, expect=room)
+        if where != room:
+            raise RuntimeError(f"Not crawling: expected room {room}, but the map reads {where!r}")
+    room_mover.set_location(room)
+    pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
     park_for_room_shot(hwnd)   # the game draws its cursor into screenshots: it hid a sign's coins in FM7
-    # Animated effects and chat bubbles can cover a sign for a moment: look a few times and combine.
-    shops, board_clicks, tail_clicks = [], {}, {}   # sign points; where to double-click each sign's board / tail
-    identities = []   # for each shop found, its sign's point (a counter or tail stands for its sign)
-    last_look = 0.0
-    for k in range(3):
-        # At least ~0.3 s apart, so a passing effect has moved; finding the shops in the previous
-        # look already takes most of that, so there's little or no extra waiting.
-        time.sleep(max(0.0, last_look + random.uniform(0.25, 0.35) - time.time()))
-        last_look = time.time()
-        frame = sr.grab(hwnd)
-        for x, y in find_shops(frame):
-            me = STANDS_FOR.get((x, y), (x, y))
-            if all(abs(x - sx) > SAME_SHOP_PX or abs(y - sy) > SAME_SHOP_PX for sx, sy in shops) and                     all(abs(me[0] - ix) > SAME_BOOTH_PX or abs(me[1] - iy) > SAME_BOOTH_PX for ix, iy in identities):
-                shops.append((x, y))
-                identities.append(me)
-                if (x, y) in BOARD_CLICKS:
-                    board_clicks[(x, y)] = BOARD_CLICKS[(x, y)]
-                if (x, y) in TAIL_CLICKS:
-                    tail_clicks[(x, y)] = TAIL_CLICKS[(x, y)]
-    # Where each shop stands: its sign's point (a booth found by its counter, or a balloon by its
-    # tail, stands for its sign). The character always arrives at the same spot in a room, so the
-    # same shop is at the same place on every visit; that's how a closed shop is told apart.
-    location = dict(zip(shops, identities))
-    shops = in_visit_order(shops)
-    if room is None:
-        room = sr.read_room_live(hwnd, frame)   # same for every shop, so read it once
-    if room is None:
-        raise RuntimeError("Couldn't read the Free Market room number; not crawling, since every "
-                           "scan would be saved without its room")
+    look = look_round(hwnd)
+    if look is None:
+        raise RuntimeError("Every look at the room came out black; not crawling (a room that seems empty "
+                           "would count as completely crawled)")
+    previous = previous_found(db, sr.CHANNEL, room)
+    if relook_needed(len(look["shops"]), previous):
+        print(f"  note: found {len(look['shops'])} shops; the room's last complete crawl found {previous}: "
+              f"looking again in {RELOOK_WAIT_S:.1f}s")
+        jumped = room in room_mover.JUMP_ROOMS
+        if jumped:
+            # The jump on arrival is pressed while the room fades in, unseen: if the game missed it, the
+            # camera is still low and the top row of shops out of view. The same jump in place again.
+            print("  note: jumping in place again (the jump on arrival may not have been seen)")
+            sr.press_key(win32con.VK_SHIFT)
+        time.sleep(RELOOK_WAIT_S)
+        again = look_round(hwnd)
+        if again is not None:
+            # The look with the most shops (a tie: the later one, the camera surely settled). After a jump,
+            # the first look's points are only good if the camera came back to where it was.
+            use_again = len(again["shops"]) >= len(look["shops"])
+            if not use_again and jumped and share_still_there(look["shops"], again["shops"]) < STILL_THERE_MIN_SHARE:
+                print("  note: the view changed with the jump: using the new look")
+                use_again = True
+            look = again if use_again else look
+        print(f"  note: looked again: using the look that found {len(look['shops'])} shops"
+              + (" (a room with no shops: two looks agree)" if not look["shops"] else ""))
+    shops, location, frame = look["shops"], look["location"], look["frame"]
+    board_clicks, tail_clicks, seen_in = look["board_clicks"], look["tail_clicks"], look["seen_in"]
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
     marked = frame.copy()
@@ -420,9 +677,7 @@ def _crawl_room(hwnd, db, room=None):
     cv2.imwrite(room_path, marked)
     cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
 
-    from pynput import keyboard
-    stop = []
-    keyboard.Listener(on_press=lambda k: stop.append(1) if k == keyboard.Key.f10 else None).start()
+    listen_for_f10()
     print("Press F10 to stop after the current shop.")
 
     done, failed, full = 0, [], []
@@ -432,18 +687,65 @@ def _crawl_room(hwnd, db, room=None):
     crawl_id = db.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (?, ?, ?, ?)",
                           (datetime.now().astimezone().isoformat(timespec="seconds"), sr.CHANNEL, room,
                            len(shops))).lastrowid
+    # Each spot's row is written now and updated as its outcome is decided, so a run that's killed
+    # still shows what each spot came to (it was all written at the end before).
+    rowid = {p: db.execute("INSERT INTO crawl_shops (crawl_id, x, y, outcome, scan_id) VALUES (?, ?, ?, ?, NULL)",
+                           (crawl_id, *location.get(p, p), "not_tried")).lastrowid for p in shops}
     db.commit()
+
+    def set_outcome(p, what, scan_id=None):
+        outcome[p] = (what, scan_id)
+        db.execute("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?", (what, scan_id, rowid[p]))
+        db.commit()
+
+    boards = {}   # sign point -> its board's text as read in the look it was found in (None: not in view)
+
+    def board(p):
+        if p not in boards:   # read when first needed (~35 ms each)
+            me = location.get(p, p)
+            boards[p] = sign_text(seen_in[p], me) if me == p else None   # (a counter or a tail stands for an unseen sign)
+        return boards[p]
+
+    def save(scan, spot, why_no_spot=None):
+        """Save a scan at a spot (its sign point), or with no spot; returns the scan's id."""
+        nonlocal done
+        scan["sign"] = None if spot is None else location.get(spot, spot)   # where the shop stands
+        scan["crawl_id"] = crawl_id
+        events = sr.save_scan(db, scan)
+        scan_id = db.execute("SELECT MAX(id) FROM scans WHERE crawl_id = ?", (crawl_id,)).fetchone()[0]
+        scanned.append(scan)
+        print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
+              + ("" if scan["title_checked"] else " (title read by OCR)")
+              + (f" (saved without a spot: {why_no_spot})" if spot is None else "")
+              + "".join("\n      " + sr.sales.describe(ev) for ev in events))
+        done += 1
+        return scan_id
+
     finished_all = False
+    scanned = []   # the shops read in this crawl (their scans)
     try:
         queue = [(i, p, False) for i, p in enumerate(shops, 1)]   # (number, click point, is a retry)
         missed = 0   # signs whose double-click opened nothing (first tries and retries)
-        scanned, misclicked = set(), {}   # sellers scanned in this crawl; signs whose click opened another shop
+        misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
+        doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
         while queue:
             i, (x, y), retry = queue.pop(0)
-            if stop:
+            if _F10:
                 print("Stopped by F10")
                 break
+            if outcome[(x, y)][0] == "logged":
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}): already read (another sign's click opened it)")
+                continue
+            if sr.PAUSES != pauses:
+                pauses = sr.PAUSES
+                remaining = list(dict.fromkeys(p for _, p, _ in [(i, (x, y), retry)] + queue if outcome[p][0] != "logged"))
+                why = recheck_after_pause(hwnd, room, remaining)
+                if why is not None:
+                    print(f"  note: the run was paused during this crawl, and {why}; stopping (the crawl isn't complete)")
+                    break
+                print("  note: the run was paused during this crawl; the room and its signs are as before")
+                room_mover.set_location(room)
             if not retry and (sign_is_full(frame, x, y) or sign_is_full(frame, *location.get((x, y), (x, y)))):
                 print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) shows it's full; will try at the end")
                 full.append(i)
@@ -460,16 +762,16 @@ def _crawl_room(hwnd, db, room=None):
             # The middle of the sign board when it's safely clickable (on screen, below the top bar
             # where the minimap title and the announcement banner sit); else its coins. A retry
             # (it didn't open, or opened a neighbour) uses the other spot.
-            board = board_clicks.get((x, y))
-            usable = board is not None and board[1] >= TOP_BAR_H and board[0] <= frame.shape[1] - 6
-            cx, cy = board if usable and not (retry or misclicked.get(i)) else (x, y)
+            board_click = board_clicks.get((x, y))
+            usable = board_click is not None and board_click[1] >= TOP_BAR_H and board_click[0] <= frame.shape[1] - 6
+            cx, cy = board_click if usable and not (retry or misclicked.get(i)) else (x, y)
             if on_minimap_bar(cx, cy):
-                if board is not None and not on_minimap_bar(*board) and board[1] >= 3:
-                    cx, cy = board
+                if board_click is not None and not on_minimap_bar(*board_click) and board_click[1] >= 3:
+                    cx, cy = board_click
                 else:
                     print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is under the minimap's title bar; can't click it")
                     failed.append((x, y))
-                    outcome[(x, y)] = ("under_minimap", None)
+                    set_outcome((x, y), "under_minimap")
                     continue
             if (x, y) in tail_clicks:
                 # Only the bottom of a balloon and its tail show (its sign above the screen): click
@@ -480,11 +782,21 @@ def _crawl_room(hwnd, db, room=None):
             elif x < 10:
                 # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
                 # wobble; on its board if known (its slot icons are buttons that don't open the shop).
-                edge_y = board[1] if board is not None and board[1] >= 3 else y
+                edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
                 sr.click(hwnd, 2, edge_y + random.randint(-2, 2), double=True, jitter_x=0)
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             opened = wait_for_shop(hwnd, open_=True)
+            if opened is None:
+                # A shop window that opens after the wait would be read as the next shop: wait a moment
+                # more and close any that appears (unread: it's tried again at the end like any other).
+                time.sleep(LATE_SHOP_WAIT_S)
+                late = sr.grab(hwnd)
+                if not sr.is_blank(late) and sr.find_anchor(late) is not None:
+                    print("      note: a shop window opened late; closing it unread")
+                    if not leave_shop(hwnd):
+                        print("  LEAVE STORE didn't close the shop; stopping")
+                        break
             if opened is None and close_character_info(hwnd) and not char_info_retry.get(i):
                 # The double-click hit a player standing in front of the sign: that opened their
                 # CHARACTER INFO instead. It's closed now: try this shop again straight away.
@@ -499,7 +811,7 @@ def _crawl_room(hwnd, db, room=None):
                 if dismiss_popup(hwnd) or sign_is_full(shot, x, y):
                     # Full ("The room is full." message, or the sign's red slot icon): a shop holds 3
                     # visitors at a time, so try again at the end.
-                    outcome[(x, y)] = ("full", None)
+                    set_outcome((x, y), "full")
                     if not retry:
                         print(f"      full (game message closed); will try again at the end")
                         full.append(i)
@@ -509,7 +821,7 @@ def _crawl_room(hwnd, db, room=None):
                         failed.append((x, y))
                     continue
                 print(f"      didn't open; screenshot saved to {path}")
-                outcome[(x, y)] = ("not_opened", None)
+                set_outcome((x, y), "not_opened")
                 missed += 1
                 if done == 0 and missed >= 3:
                     print("The first 3 shops all failed to open; stopping so it doesn't click through the whole room")
@@ -534,17 +846,20 @@ def _crawl_room(hwnd, db, room=None):
                 if not leave_shop(hwnd):
                     print("  LEAVE STORE didn't close the shop; stopping")
                     break
-                outcome[(x, y)] = ("not_read", None)
+                set_outcome((x, y), "not_read")
                 if not retry:
                     print("      will try again at the end")
                     queue.append((i, (x, y), True))
                 else:
                     failed.append((x, y))
                 continue
-            if scan["seller"].lower() in scanned:
+            dup = next((s for s in scanned if same_shop(scan, s)), None)
+            if dup is not None:
                 # This shop was already scanned in this crawl: the double-click landed on a
                 # neighbouring sign. Don't save it again; try this sign once more on its coins.
-                print(f"      {scan['seller']}'s shop opened again (the click landed on a neighbouring sign)")
+                # (Alike, not only the same name: a seller name not read exactly can differ a letter.)
+                print(f"      {scan['seller']}'s shop opened again (read as {dup['seller']}'s already; "
+                      "the click landed on a neighbouring sign)")
                 if not leave_shop(hwnd):
                     print("  LEAVE STORE didn't close the shop; stopping")
                     break
@@ -553,28 +868,76 @@ def _crawl_room(hwnd, db, room=None):
                     queue.insert(0, (i, (x, y), retry))
                 else:
                     failed.append((x, y))
-                    outcome[(x, y)] = ("opens_another_shop", None)
+                    set_outcome((x, y), "opens_another_shop")
                 continue
-            scanned.add(scan["seller"].lower())
-            scan["sign"] = location.get((x, y), (x, y))   # where the shop stands (its sign's point)
-            scan["crawl_id"] = crawl_id
-            events = sr.save_scan(db, scan)
-            outcome[(x, y)] = ("logged", db.execute("SELECT MAX(id) FROM scans WHERE crawl_id = ?", (crawl_id,)).fetchone()[0])
-            print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
-                  + ("" if scan["title_checked"] else " (title read by OCR)")
-                  + "".join("\n      " + sr.sales.describe(ev) for ev in events))
-            done += 1
+            # Which sign is this shop's? Its title (read exactly) against the boards' text: a click
+            # that opened the shop next door must not save it at this sign's spot, where it would
+            # stand for this sign's shop (which the offers views then retire) while this one is never read.
+            title = scan["title"]
+            verdict, other = judge_title(title, board((x, y)), {})
+            if verdict != "own":
+                verdict, other = judge_title(title, board((x, y)), {q: board(q) for q in shops if q != (x, y)})
+                if verdict == "other" and outcome[other][0] == "logged":
+                    verdict, other = "doubt", None   # (that sign's shop was read already: it can't be both)
+            if verdict == "doubt":
+                if not leave_shop(hwnd):
+                    print("  LEAVE STORE didn't close the shop; stopping")
+                    break
+                # The sign may have changed since the room was looked at (a shop closed and another
+                # opened in its place): read it again now, with the cursor out of the way.
+                park_for_room_shot(hwnd)
+                fresh = sr.grab(hwnd)
+                now = None if sr.is_blank(fresh) or location.get((x, y), (x, y)) != (x, y) else sign_text(fresh, (x, y))
+                if now is not None and (title_score(now, title) or 0.0) >= TITLE_MISMATCH:
+                    print(f"      note: the sign reads {now!r} now ({board((x, y))!r} when the room was looked at)")
+                    boards[(x, y)] = now
+                    verdict = "own"
+                elif not doubted.get(i):
+                    print(f"      note: the title {title!r} matches neither this sign ({board((x, y))!r}) nor another; "
+                          "not saved yet: trying this sign once more, on its other spot")
+                    doubted[i] = scan
+                    misclicked[i] = True   # (the retry clicks the other spot)
+                    queue.insert(0, (i, (x, y), retry))
+                    continue
+                else:
+                    # Opened from this sign twice and still not matching its board: most likely the board
+                    # was misread. Saved, but not at the spot (where it would retire whoever stood there
+                    # before); the spot is marked so the views keep its last reading.
+                    scan_id = save(scan, None, f"the title doesn't match this sign's {board((x, y))!r}")
+                    set_outcome((x, y), "sign_mismatch", scan_id)
+                    continue
+            if verdict == "other":
+                j = shops.index(other) + 1
+                print(f"      note: the title {title!r} isn't this sign's ({board((x, y))!r}) but sign {j}'s "
+                      f"({board(other)!r}): the click opened that shop; saved at its spot")
+                set_outcome(other, "logged", save(scan, other))
+                if other in failed:   # (it had been given up on: full twice, or didn't open)
+                    failed.remove(other)
+            else:
+                set_outcome((x, y), "logged", save(scan, (x, y)))
             if not leave_shop(hwnd):
                 print("  LEAVE STORE didn't close the shop; stopping")
                 break
+            if verdict == "other":
+                # This sign's own shop is still to be read: once more, on its other spot.
+                if not misclicked.get(i):
+                    misclicked[i] = True
+                    queue.insert(0, (i, (x, y), retry))
+                else:
+                    failed.append((x, y))
+                    set_outcome((x, y), "opens_another_shop")
         else:
             finished_all = True   # every shop found was tried (none skipped by stopping early)
+        # A shop opened in doubt (its title matched no board) and not read since: keep it, without a spot.
+        for scan in doubted.values():
+            if not any(same_shop(scan, s) for s in scanned):
+                save(scan, None, "opened from another sign whose board it doesn't match")
     finally:
         db.execute("UPDATE crawls SET finished_at = ?, shops_logged = ?, shops_failed = ?, finished_all = ? "
                    "WHERE id = ?", (datetime.now().astimezone().isoformat(timespec="seconds"), done,
                                     len(failed), int(finished_all), crawl_id))
-        db.executemany("INSERT INTO crawl_shops (crawl_id, x, y, outcome, scan_id) VALUES (?, ?, ?, ?, ?)",
-                       [(crawl_id, *location.get(p, p), what, scan_id) for p, (what, scan_id) in outcome.items()])
+        db.executemany("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?",
+                       [(what, scan_id, rowid[p]) for p, (what, scan_id) in outcome.items()])
         db.commit()
     print(f"Done: {done} of {len(shops)} shops logged, {len(failed)} didn't open"
           + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
