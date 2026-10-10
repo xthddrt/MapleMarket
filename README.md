@@ -162,12 +162,23 @@ Open it with any SQLite tool, or run the site locally on it (PowerShell):
 `$env:MARKET_ROOT="central"; python central_server.py --port 8765`, then http://localhost:8765 (no password
 locally; screenshots don't show unless `images/` is copied too, not needed for most design work).
 
+Verifying what the scraping PCs saved unverified (proof only: the same listing read verified on another
+visit, a name's exactly-read visible start, saved tooltips for every copy; see the script's description):
+```
+python deploy/fetch_central.py --images
+python deploy/verify_central.py            # what it would correct, and why
+python deploy/verify_central.py --apply    # sends them (POST /api/correct; the token: ~/.maple-market-secrets.json)
+```
+The server keeps each correction over later uploads of the row (table `corrections`), unless the PC itself
+changes the value. What has no proof left in the uploads stays flagged for the next visit to re-read.
+
 ### 4. Deploy
 ```
 python deploy/push_server.py --host 99.79.85.228
 ```
-Copies `central_server.py`, `review_server.py`, `sales.py`, `schema.py`, `review/review.html` and restarts
-the service. A new file the server needs must be added to `FILES` in `deploy/push_server.py`.
+Copies `central_server.py`, `review_server.py`, `sales.py`, `schema.py`, `review/review.html`,
+`review/market.html` (the public page: Sales and Quotes) and restarts the service. A new file the server
+needs must be added to `FILES` in `deploy/push_server.py`.
 Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u market -n 50"`
 
 ---
@@ -211,6 +222,11 @@ As of 2026-10-09 (evening): **read [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md) 
 must do after today's changes.
 - **Two scraping PCs**: `desk1` (old PC) scrapes channels **1-9**, `desk2` (new PC) channels **10-18**, both
   `--repeat`, uploading to the server. Repeat mode works live ("pass 1 done ... starting pass 2").
+- **2026-10-10, both scraping PCs: `git pull` before the next run.** shop_reader finds tooltips exactly on
+  any background (they were cut off over stone and grass: names and stats left unverified), reads the item
+  list only from a screenshot showing the cursor parked (desk2 read rows from under a tooltip), and reads a
+  name whose end is hidden by its exact start. Website PC: `deploy/verify_central.py` (above) verified 130
+  rows from the uploads; the rest have no proof left and wait for the next visit.
 - **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). On desk2 a
   room takes ~65-90 s to read (OCR threads fixed, 2026-10-09); a 9-channel pass ~2-2.5 hours.
 - **Server**: running at https://maplestory-market.com; desk1's history and both PCs' uploads are in.
