@@ -101,7 +101,9 @@ def minimap_state(frame):
     _, score, _, (bx, _) = cv2.minMaxLoc(cv2.matchTemplate(frame[0:24, 0:340], COLLAPSED_BUTTONS, cv2.TM_CCOEFF_NORMED))
     if score >= 0.95 and bx >= COLLAPSED_BUTTONS_MIN_X:
         return "collapsed"
-    return "collapsed" if "Market" in sr.ocr_text(frame[0:28, 0:330]) else None
+    # (The map's own title words: a shop sign behind the strip can say "Market" too, e.g. "Pastel Meta
+    # Market :)" in room 1 made an open minimap count as collapsed, 2026-10-09.)
+    return "collapsed" if re.search(r"Hidden\s*Street|Free\s*Market", sr.ocr_text(frame[0:28, 0:330])) else None
 
 
 def set_minimap(hwnd, want):
@@ -325,6 +327,7 @@ def enter_room(hwnd, room, log=print):
         log("  Up at the portal didn't take us anywhere")
         return False
     t_in = time.time()
+    record_entrance(hwnd, room, log)   # where we arrive = the exit portal (for walking back here later)
     if room in JUMP_ROOMS:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
         # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
@@ -347,14 +350,175 @@ def leave_room(hwnd, log=print):
     """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
     the Entrance, read its name while the minimap is still collapsed, then open it for walking."""
     if not up_into_new_map(hwnd, log=log):
-        log("  Up in the room didn't take us anywhere")
-        return False
+        # Not on the portal (the game was logged back in, or the character was moved): walk back to the
+        # room's entrance, then Up again.
+        room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True)
+        if not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log) or not up_into_new_map(hwnd, log=log):
+            log("  Up in the room didn't take us anywhere")
+            return False
     where = map_name_now(hwnd, expect="entrance")
     if where != "entrance":
         log(f"  expected the Entrance, but the map reads {where!r}")
         return False
     set_location("entrance")
     return set_minimap(hwnd, "compact")
+
+
+# ---- inside a room: getting back to its entrance (the exit portal, where we arrive) ----
+# The owner's method (2026-10-09), for when the character isn't where it arrived (the game disconnected
+# and was logged back in, or it was moved): drop to the bottom level (Down + jump, repeated), then
+#   rooms 1-6: walk to the entrance (it's on the bottom level);
+#   rooms 7-11: walk to the ladder at the foot of the central rock, climb it (Up), then walk right to
+#   the entrance on top of the rock.
+# Positions are the character's dot on the room's minimap (minimap pixels): the entrance is recorded
+# each time we arrive in a room (templates/room_dots.json); rooms 7-11 share one layout, ladder included.
+ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots.json")
+LAYOUT_ENTRANCE = {"downstairs": (102.5, 74.5), "upstairs": (70.5, 72.5)}   # rooms 1-6 / 7-11 (recorded
+                                                                           # on arrival in every room, 2026-10-09)
+UPSTAIRS_LADDER = (64.5, 78.5)   # the ladder's foot on rooms 7-11's minimap (shown by the owner, 2026-10-09)
+ROOM_DOT_AREA = (24, 112, 0, 146)  # rows, columns of a room minimap's picture (the panel's inside; past it,
+                                    # a shop sign's coins are yellow too, as in room 1)
+AT_ENTRANCE_X, AT_ENTRANCE_Y = 1.0, 2.0
+PICTURE_BELOW_TITLE = 24   # the room minimap's picture starts below its title bar (rows of the screen)   # how close (minimap pixels) counts as standing on it
+
+
+DOT_COLOURS = np.array([(68, 221, 255), (34, 238, 255)], np.int16)   # our marker's yellow, exactly (BGR)
+DOT_TOLERANCE = 6
+
+
+def room_dot(frame):
+    """(x, y) of our character's marker on a room's open minimap (any room size), or None. Told by its exact
+    opaque yellows: the minimap is see-through, so yellow things behind it (a shop sign's coins, room 1)
+    show tinted; other players' markers are red, the portal blue, the map's arrows tiny specks."""
+    y0, y1, x0, x1 = ROOM_DOT_AREA
+    a = frame[y0:y1, x0:x1].astype(np.int16)
+    ours = np.zeros(a.shape[:2], np.uint8)
+    for c in DOT_COLOURS:
+        ours |= (np.abs(a - c).max(axis=2) <= DOT_TOLERANCE).astype(np.uint8)
+    n, _, stats, centers = cv2.connectedComponentsWithStats(ours)
+    if n < 2:
+        return None
+    k = 1 + int(np.argmax(stats[1:, 4]))
+    if stats[k, 4] < 8:
+        return None
+    return float(centers[k][0]) + x0, float(centers[k][1]) + y0
+
+
+def find_room_dot(hwnd, tries=6):
+    for _ in range(tries):
+        pos = room_dot(sr.grab(hwnd))
+        if pos is not None:
+            return pos
+        time.sleep(0.2)
+    return None
+
+
+def show_room_minimap(hwnd):
+    """Open the minimap until our dot shows (M toggles it; the room's panel isn't the Entrance's size,
+    so it's told by the dot). Our dot, or None."""
+    for _ in range(3):
+        pos = find_room_dot(hwnd, tries=3)
+        if pos is not None:
+            return pos
+        sr.press_key(ord("M"))
+        time.sleep(0.5)
+    return find_room_dot(hwnd)
+
+
+def room_dots():
+    try:
+        return json.load(open(ROOM_DOTS, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def record_entrance(hwnd, room, log=print):
+    """Note where we arrived in the room (its entrance), right after coming in: the minimap is still open."""
+    pos = find_room_dot(hwnd, tries=4)
+    if pos is None:
+        return
+    dots = room_dots()
+    old = dots.get(str(room), {}).get("entrance")
+    if old is None or abs(old[0] - pos[0]) > AT_ENTRANCE_X or abs(old[1] - pos[1]) > AT_ENTRANCE_Y:
+        if old is not None:
+            log(f"  room {room}: arrived at minimap {pos}, not {old} as before; using the new spot")
+        dots.setdefault(str(room), {})["entrance"] = [round(pos[0], 1), round(pos[1], 1)]
+        with open(ROOM_DOTS, "w", encoding="utf-8") as f:
+            json.dump(dots, f, indent=1)
+
+
+def walk_to_x(hwnd, target, log=print):
+    """Walk along the level we're on until our dot's x is on target (like walk_to_dot, room minimap)."""
+    tap, last = TAP_S, None
+    for _ in range(30):
+        pos = find_room_dot(hwnd)
+        if pos is None:
+            return None
+        diff = target - pos[0]
+        if abs(diff) <= AT_ENTRANCE_X / 2:
+            return pos
+        if last is not None and abs(last) <= 2:
+            tap = tap * 0.7 if diff * last < 0 else tap * 1.4 if abs(diff - last) < 0.25 else tap
+        key = win32con.VK_RIGHT if diff > 0 else win32con.VK_LEFT
+        cells = abs(diff)
+        sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
+        last = diff
+        time.sleep(0.3)
+    return find_room_dot(hwnd)
+
+
+def to_bottom_level(hwnd, log=print):
+    """Down + jump drops through the platform we stand on; repeat until the dot stops going down."""
+    pos, still = find_room_dot(hwnd), 0
+    for _ in range(10):
+        if pos is None:
+            return None
+        sr.key_down(win32con.VK_DOWN)
+        time.sleep(0.08)
+        sr.press_key(win32con.VK_SHIFT)
+        time.sleep(0.08)
+        sr.key_up(win32con.VK_DOWN)
+        time.sleep(1.0)   # falling
+        new = find_room_dot(hwnd)
+        if new is not None and new[1] <= pos[1] + 0.5:
+            still += 1
+            if still >= 2:
+                return new
+        else:
+            still = 0
+        pos = new
+    return pos
+
+
+def at_entrance(pos, entrance):
+    return pos is not None and abs(pos[0] - entrance[0]) <= AT_ENTRANCE_X and abs(pos[1] - entrance[1]) <= AT_ENTRANCE_Y
+
+
+def back_to_room_entrance(hwnd, room, log=print):
+    """From anywhere in the room, back onto its entrance (the exit portal), by the owner's method above.
+    True if standing there. Leaves the minimap collapsed (so the next map's name can be read)."""
+    entrance = room_dots().get(str(room), {}).get("entrance") or \
+        LAYOUT_ENTRANCE["upstairs" if room in JUMP_ROOMS else "downstairs"]
+    pos = show_room_minimap(hwnd)
+    if pos is None:
+        log("  can't see our dot on the room's minimap")
+        return False
+    if at_entrance(pos, entrance):
+        set_minimap(hwnd, "collapsed")
+        return True
+    log(f"  room {room}: at minimap {tuple(round(v, 1) for v in pos)}, entrance {tuple(entrance)}: walking back")
+    pos = to_bottom_level(hwnd, log)
+    if room in JUMP_ROOMS:
+        pos = walk_to_x(hwnd, UPSTAIRS_LADDER[0], log)
+        if pos is None:
+            return False
+        sr.hold_key(win32con.VK_UP, 2.0)   # climb the ladder onto the central rock
+        time.sleep(0.3)
+    pos = walk_to_x(hwnd, entrance[0], log)
+    ok = at_entrance(pos, entrance)
+    log(f"  room {room}: " + ("back on the entrance" if ok else f"not back: at {pos}, entrance {tuple(entrance)}"))
+    set_minimap(hwnd, "collapsed")   # (the room's name shows again, and Up reads the next map's)
+    return ok
 
 
 def where_am_i(hwnd, fresh=False):
