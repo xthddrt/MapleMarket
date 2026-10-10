@@ -131,6 +131,13 @@ check("... -> unknown, not scrolled", sr.judge_scroll(hidden, A, ("unknown", Non
 check("thumb seen twice, same place -> not scrolled", sr.judge_scroll(A, B, ("above", 0), ("above", 0)) == "not scrolled")
 check("thumb moved, identical rows (bulk seller) -> scrolled", sr.judge_scroll(A, A, ("above", 0), ("above", 37)) == "scrolled")
 check("identical rows, no thumb both times -> not scrolled", sr.judge_scroll(A, A, ("none", None), ("none", None)) == "not scrolled")
+# 2026-10-10 FPMage: page 1's thumb hidden by the parked cursor, then seen at the bottom, pages alike.
+check("first page turn, thumb hidden then at the bottom -> scrolled",
+      sr.judge_scroll(A, A, ("unknown", None), ("bottom", 186), at_top=True) == "scrolled")
+check("... not on a later page (where the thumb was isn't known)",
+      sr.judge_scroll(A, A, ("unknown", None), ("bottom", 186)) == "unknown")
+check("first page turn, thumb hidden then seen at the top -> not scrolled",
+      sr.judge_scroll(A, A, ("unknown", None), ("above", 0), at_top=True) == "not scrolled")
 check("identical rows, thumb unknown -> unknown (could be an identical next page)",
       sr.judge_scroll(A, A, ("unknown", None), ("none", None)) == "unknown")
 qty = sig(("Arrow for Bow", "1000 for 1 for 999 mesos", 4, False), ("Ore", "1 for 100 mesos", 3, False))

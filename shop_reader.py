@@ -1892,13 +1892,18 @@ def compare_pages(a, b):
     return "different" if differ else "unknown" if unknown else "same"
 
 
-def judge_scroll(sig_before, sig_after, thumb_before, thumb_after):
+def judge_scroll(sig_before, sig_after, thumb_before, thumb_after, at_top=False):
     """Did turning the page move the list? "scrolled", "not scrolled" or "unknown", from evidence an
     overlay can't fake: the thumb's position when it's seen both times (it moves at least ~18 rows a
     page); otherwise the text read exactly on the page (a different line: moved; the same text with no
     thumb on a clear track both times: didn't move). The same text with the thumb not seen could be a
-    bulk seller's next page of identical rows: unknown."""
+    bulk seller's next page of identical rows: unknown.
+    at_top: the page before was the first (a shop opens at the top of its list): the thumb was at the
+    top even when the parked cursor hid it (2026-10-10, FPMage "oops all ryden": page 1's thumb hidden,
+    then seen at the bottom, the pages alike; the scan was left incomplete)."""
     (state_b, off_b), (state_a, off_a) = thumb_before, thumb_after
+    if at_top and off_b is None and state_b == "unknown":
+        off_b = 0
     if off_b is not None and off_a is not None:
         return "scrolled" if off_a > off_b else "not scrolled" if off_a == off_b else "unknown"
     content = compare_pages(sig_before, sig_after)
@@ -2338,14 +2343,14 @@ def scan_live(hwnd, room=None, db=None):
         # items or a scrollbar not read: turn the page to see.)
         new, new_thumb = next_page(rows)
         new_sig = page_signature(new)
-        verdict = judge_scroll(sig, new_sig, thumb, new_thumb)
+        verdict = judge_scroll(sig, new_sig, thumb, new_thumb, at_top=pages == 1)
         for _ in range(2):   # the wheel notch didn't register (the thumb, seen both times, didn't move): again
             if verdict != "not scrolled" or thumb[0] != "above":
                 break
             print("  note: the list didn't move; turning the page again", flush=True)
             new, new_thumb = next_page(rows)
             new_sig = page_signature(new)
-            verdict = judge_scroll(sig, new_sig, thumb, new_thumb)
+            verdict = judge_scroll(sig, new_sig, thumb, new_thumb, at_top=pages == 1)
         if verdict == "not scrolled":
             if thumb[0] == "bottom" or (thumb[0] == "none" and pages == 1):
                 end = f"a page turn that didn't move the list (scrollbar {thumb[0]})"
