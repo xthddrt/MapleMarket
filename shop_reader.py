@@ -1793,10 +1793,14 @@ def scan_live(hwnd, room=None, db=None):
         "Gloves Accuracy Scroll..." into "Scrolr:"): take those rows again from a fresh screenshot,
         up to 3 times, as long as every row that did read still looks the same (same page)."""
         nonlocal frame, anchor
-        for _ in range(3):
+        for k_try in range(3):
             bad = [k for k, r in enumerate(rows) if not readable(r)]
             if not bad:
                 break
+            if k_try == 0:
+                # The cursor (and the tooltip of the item under it) can still be over the list
+                # (2026-10-09: GeeZ's first row hovered, its tooltip over five rows' prices): park again.
+                park_cursor(hwnd, anchor)
             time.sleep(0.25)
             f = grab(hwnd)
             a = find_anchor(f)
@@ -1812,11 +1816,26 @@ def scan_live(hwnd, room=None, db=None):
     rows = settle(row_images(frame, anchor))
     collected = list(rows)
     items = read_page(rows, 0)
+    first_page = True
     for _ in range(MAX_PAGES - 1):
         # Last page: it has an empty row, or the scrollbar is already at the bottom.
-        if any(is_empty_row(r) for r in rows) or scroll_at_bottom(frame, anchor):
+        if any(is_empty_row(r) for r in rows):
+            break
+        at_bottom = scroll_at_bottom(frame, anchor)
+        # A full first page with no thumb seen "above" is either exactly 6 items or a scrollbar not
+        # read: scroll once to see. (2026-10-09, after OCR got faster: 28+ shops of 12-23 items were
+        # saved with only their first 6, as complete, and the next visit looked like a relisted shop.)
+        if at_bottom and not first_page:
             break
         new = page_after_scroll_down(rows)
+        if at_bottom and first_page:
+            if same_page(rows, new):
+                break   # one page after all
+            path = capture_path("failed", what=f"onepage_{seller}")
+            cv2.imwrite(path, frame)   # the frame whose scrollbar said "no more", for working out why
+            print(f"  note: the scrollbar showed no more items ({scroll_thumb(frame, anchor)}), but the list "
+                  f"scrolled: reading on; screenshot: {path}")
+        first_page = False
         for _ in range(2):   # the wheel notch didn't register: the list isn't at the bottom, so try again
             if not same_page(rows, new) or scroll_at_bottom(frame, anchor):
                 break
