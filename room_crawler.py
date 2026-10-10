@@ -395,6 +395,33 @@ def judge_title(title, own, others):
 
 
 SAME_SELLER_MIN = 0.8   # seller names this alike (an unverified read of a name) can be the same shop
+REMEMBERED_DAYS = 1     # how far back a shop's spot in the room is remembered (remembered_spot)
+
+
+def remembered_spot(db, scan, channel, room, location, clicked, crawl_id):
+    """The click point of the sign where this shop stood on its latest earlier visit to this room, when that
+    is another sign found now: the click opened the shop next door. A shop stands at the same spot on every
+    visit (the character arrives at the same place), so this tells it even where no board can be read
+    (2026-10-10, ch10 FM8: both signs above the screen; the click at LittleTuan's sign opened ZweiLast's
+    shop, which had stood at the other sign on both earlier visits, and was saved at LittleTuan's spot).
+    Same shop: the same seller (or an alike name, read unverified) and the same title; a seller who
+    relisted elsewhere under another title isn't taken for it. None when not known or it's this sign."""
+    sa, title = (scan["seller"] or "").lower(), scan["title"]
+    for seller, shop_title, sx, sy in db.execute(
+            "SELECT seller, shop_title, sign_x, sign_y FROM scans WHERE channel = ? AND room = ? AND sign_x IS NOT NULL "
+            "AND crawl_id IS NOT ? AND julianday(scanned_at) > julianday('now') - ? "
+            "ORDER BY julianday(scanned_at) DESC, id DESC", (channel, room, crawl_id, REMEMBERED_DAYS)):
+        sb = (seller or "").lower()
+        if not (sa and sa == sb or difflib.SequenceMatcher(None, sa, sb).ratio() >= SAME_SELLER_MIN):
+            continue
+        if (title_score(shop_title, title) or 0.0) < TITLE_CLEAR_MATCH:
+            return None   # its latest visit had another title: relisted, maybe elsewhere
+        here = location.get(clicked, clicked)
+        if abs(here[0] - sx) <= SAME_BOOTH_PX and abs(here[1] - sy) <= SAME_BOOTH_PX:
+            return None   # this sign's own shop
+        return next((q for q, (ix, iy) in location.items()
+                     if abs(ix - sx) <= SAME_BOOTH_PX and abs(iy - sy) <= SAME_BOOTH_PX), None)
+    return None
 
 
 def same_shop(a, b):
@@ -875,7 +902,14 @@ def _crawl_room(hwnd, db, room=None):
             # stand for this sign's shop (which the offers views then retire) while this one is never read.
             title = scan["title"]
             verdict, other = judge_title(title, board((x, y)), {})
-            if verdict != "own":
+            by_spot = False
+            if verdict == "own" and len(_norm(board((x, y)))) < SIGN_TEXT_MIN_CHARS:
+                # This sign's board can't be read (above the screen, cut off): where did this shop stand
+                # on its last visit? Another sign found now, not read yet: the click opened that one.
+                prev = remembered_spot(db, scan, sr.CHANNEL, room, location, (x, y), crawl_id)
+                if prev is not None and outcome[prev][0] != "logged":
+                    verdict, other, by_spot = "other", prev, True
+            if verdict != "own" and not by_spot:
                 verdict, other = judge_title(title, board((x, y)), {q: board(q) for q in shops if q != (x, y)})
                 if verdict == "other" and outcome[other][0] == "logged":
                     verdict, other = "doubt", None   # (that sign's shop was read already: it can't be both)
@@ -908,8 +942,12 @@ def _crawl_room(hwnd, db, room=None):
                     continue
             if verdict == "other":
                 j = shops.index(other) + 1
-                print(f"      note: the title {title!r} isn't this sign's ({board((x, y))!r}) but sign {j}'s "
-                      f"({board(other)!r}): the click opened that shop; saved at its spot")
+                if by_spot:
+                    print(f"      note: {scan['seller']}'s shop stood at sign {j}'s spot on its last visit and this "
+                          "sign's board can't be read: the click opened that shop; saved at its spot")
+                else:
+                    print(f"      note: the title {title!r} isn't this sign's ({board((x, y))!r}) but sign {j}'s "
+                          f"({board(other)!r}): the click opened that shop; saved at its spot")
                 set_outcome(other, "logged", save(scan, other))
                 if other in failed:   # (it had been given up on: full twice, or didn't open)
                     failed.remove(other)

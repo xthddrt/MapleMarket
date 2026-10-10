@@ -114,6 +114,25 @@ for found, prev, want in [(0, None, True), (0, 5, True), (10, 22, True), (11, 22
     check(f"relook_needed(found={found}, previous={prev})", rc.relook_needed(found, prev), want)
 check("share_still_there: all within 15 px", rc.share_still_there([(10, 10), (100, 100)], [(20, 5), (110, 112)]), 1.0)
 check("share_still_there: moved 40 px", rc.share_still_there([(10, 10), (100, 100)], [(50, 10), (140, 100)]), 0.0)
+# remembered_spot: 2026-10-10 ch10 FM8, LittleTuan's sign (970,12) opened ZweiLast's shop, which stood at the
+# sign found by its counter (893,69) -> (849,3) on both earlier visits.
+mem = sqlite3.connect(":memory:")
+mem.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, seller, shop_title, channel, room, sign_x, sign_y, crawl_id, scanned_at)")
+recent = datetime.now().astimezone().isoformat(timespec="seconds")
+for seller, title, sx, sy, cid in (("ZweiLast", "Equips/NX", 849, 3, 55), ("Indra", "cheap eps and some", 418, 476, 55),
+                                   ("LittleTuan", "BULK", 970, 12, 55)):
+    mem.execute("INSERT INTO scans (seller, shop_title, channel, room, sign_x, sign_y, crawl_id, scanned_at) VALUES (?, ?, 10, 8, ?, ?, ?, ?)",
+                (seller, title, sx, sy, cid, recent))
+loc = {(970, 12): (970, 12), (893, 69): (849, 3), (400, 470): (418, 476)}
+zw = {"seller": "ZweiLast", "title": "Equips/NX"}
+check("remembered_spot: the shop next door, by its last spot", rc.remembered_spot(mem, zw, 10, 8, loc, (970, 12), 77), (893, 69))
+check("remembered_spot: its own sign", rc.remembered_spot(mem, zw, 10, 8, loc, (893, 69), 77), None)
+check("remembered_spot: a misread name, same title", rc.remembered_spot(mem, {"seller": "ZweiLasl", "title": "Equips/NX"}, 10, 8, loc, (970, 12), 77), (893, 69))
+check("remembered_spot: relisted under another title: not moved",
+      rc.remembered_spot(mem, {"seller": "Indra", "title": "Eqps n Dim sum"}, 10, 8, loc, (970, 12), 77), None)
+check("remembered_spot: another room: not known", rc.remembered_spot(mem, zw, 10, 7, loc, (970, 12), 77), None)
+check("remembered_spot: the spot isn't a sign found now", rc.remembered_spot(mem, zw, 10, 8, {(970, 12): (970, 12)}, (970, 12), 77), None)
+check("remembered_spot: this crawl's own scans don't count", rc.remembered_spot(mem, zw, 10, 8, loc, (970, 12), 55), None)
 chs = list(range(13, 19)) + [10, 11, 12]
 check("rotated by 0", rm.rotated(chs, 0), chs)
 check("rotated by 2 (pass 3)", rm.rotated(chs, 2), [15, 16, 17, 18, 10, 11, 12, 13, 14])
@@ -161,7 +180,8 @@ def run_crawl(world, room=3, previous=None):
     db.executescript("""CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, channel INTEGER,
             room INTEGER, shops_found INTEGER, shops_logged INTEGER, shops_failed INTEGER, finished_all INTEGER, channel_confirmed INTEGER);
         CREATE TABLE crawl_shops (crawl_id INTEGER NOT NULL, x INTEGER, y INTEGER, outcome TEXT, scan_id INTEGER);
-        CREATE TABLE scans (id INTEGER PRIMARY KEY, seller TEXT, shop_title TEXT, sign_x INTEGER, sign_y INTEGER, crawl_id INTEGER);""")
+        CREATE TABLE scans (id INTEGER PRIMARY KEY, seller TEXT, shop_title TEXT, sign_x INTEGER, sign_y INTEGER, crawl_id INTEGER,
+                            channel INTEGER, room INTEGER, scanned_at TEXT);""")
     if previous is not None:
         db.execute("INSERT INTO crawls (started_at, channel, room, shops_found, finished_all) VALUES ('2026-10-09T09:00:00-06:00', 1, ?, ?, 1)",
                    (room, previous))
