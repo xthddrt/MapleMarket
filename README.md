@@ -213,6 +213,12 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
 - Scraping PC: **never move the character inside a Free Market room** (only clicks and reading from where it
   arrives; jumping in place on arrival in rooms 7-11 is fine). `regress.py` runs in quick mode (max 5 minutes)
   unless the owner asks for a full run. Channels are changed only in the Entrance.
+- Owner decisions (2026-10-10), don't change them without asking:
+  - A shop unchanged since its last visit reuses that visit's names and stats (no hover) and keeps them
+    verified; they're un-verified only if the shop turns out relisted (`shop_reader.unverify_stale_reuse`).
+    Accepted risk: a relist of the same items at the same prices with another copy can't be told apart.
+  - Seller names read exactly stay verified even though capital I and lowercase l are one shape in the game's
+    font (`fix_capital_i` guesses which); e.g. "EIPatron" may really be "ElPatron".
 
 ---
 
