@@ -260,7 +260,7 @@ r2b = crawl(db, "2026-10-09T12:00:00-06:00", room=2, finished_all=None)    # sti
 r3a = crawl(db, "2026-10-09T09:00:00-06:00", room=3, finished_all=0)
 r3b = crawl(db, "2026-10-09T13:00:00-06:00", room=3, finished_all=None)
 got = [(c["room"], c["id"]) for c in review_server.latest_crawls(db, 1)]
-checks.append(("review rooms: latest complete crawl per room by visit time", got, [(3, r3a), (1, r1a), (2, r2a)]))
+checks.append(("review rooms: latest complete crawl per room by visit time", got, [(3, r3a), (2, r2a), (1, r1c)]))
 checks.append(("feedback keys: the same on every PC (visit, not row id)",
                [review_server.room_key(1, 3, "2026-10-09T19:11:07-06:00"),
                 review_server.sale_key("sold", 1, 3, "2026-10-09T19:12:14-06:00", "Ilbi", 14)],
@@ -320,13 +320,14 @@ checks.append(("another seller read at a shop's spot later: that shop is gone", 
                ({(1, 1, "Dora"): (d2, 0, None, 1), (1, 1, "Kendrlck"): (k2, 0, None, 1), (1, 2, "New"): (new, 0, None, 0)},
                 {(1, 1, "Anna"): (a1, SPOT), (1, 1, "Kendrick"): (k1, SPOT), (1, 2, "Old"): (old, SPOT)})))
 
-# 20. A "complete" crawl that found no shop (no sign seen: rooms hold ~20) doesn't define the room.
+# 20. A complete crawl that found no shop is the room's version (quiet channels' rooms really empty):
+#     the shops read before are previously quoted.
 db = fresh()
 c1 = crawl(db, "2026-10-09T10:00:00-06:00")
 a1 = scan(db, c1, "2026-10-09T10:01:00-06:00", "Anna", 100, 200)
 c2 = crawl(db, "2026-10-09T14:00:00-06:00", found=0)
-checks.append(("complete crawl that found no shop: ignored", (current(db), previous(db)),
-               ({(1, 1, "Anna"): (a1, 0, None, 1)}, {})))
+checks.append(("complete crawl that found no shop: the room is empty", set(current(db)), set()))
+checks.append(("complete crawl that found no shop: earlier shops previously quoted", set(previous(db)), {(1, 1, "Anna")}))
 
 # 21. Moved: the newest reading (in another room) couldn't be used; the old room's listing isn't current.
 db = fresh()

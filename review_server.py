@@ -95,7 +95,7 @@ def latest_crawls(db, channel):
     running (or killed); one whose channel was shown wrong (channel_confirmed = 0) only if there's no other."""
     return db.execute(
         "SELECT * FROM (SELECT c.*, ROW_NUMBER() OVER (PARTITION BY room ORDER BY channel_confirmed IS 0, "
-        "NOT (finished_all IS 1 AND shops_found IS NOT 0), finished_at IS NULL, julianday(started_at) DESC, id DESC) AS n "
+        "finished_all IS NOT 1, finished_at IS NULL, julianday(started_at) DESC, id DESC) AS n "
         "FROM crawls c WHERE channel = ?) WHERE n = 1 ORDER BY julianday(started_at), id", (channel,)).fetchall()
 
 

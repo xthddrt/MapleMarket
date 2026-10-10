@@ -383,11 +383,21 @@ def to_entrance(hwnd, log=print):
     return False
 
 
+def back_to_entrance(hwnd, log=print):
+    """to_entrance, looking again once if it fails: a misread map name looks like being lost
+    (2026-10-09, channel 13: "map reads None" stopped the pass, while the channel change right
+    after, which only works in the Entrance, went through)."""
+    if to_entrance(hwnd, log):
+        return True
+    time.sleep(3)
+    return to_entrance(hwnd, log)
+
+
 def sweep(hwnd, rooms, crawl=None, log=print):
     """Visit the rooms in order: enter, crawl (if given a function), leave. A room that goes wrong is
     skipped: back to the Entrance and on to the next room. Returns the rooms skipped, or None if we
     couldn't get back to the Entrance (then nothing more can be done safely: stop)."""
-    if not to_entrance(hwnd, log):
+    if not back_to_entrance(hwnd, log):
         log("  stopping")
         return None
     import channel
@@ -433,7 +443,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             import room_crawler
             room_crawler.dismiss_popup(hwnd)
             room_crawler.leave_shop(hwnd)
-        if not to_entrance(hwnd, log):
+        if not back_to_entrance(hwnd, log):
             log("  couldn't get back to the Entrance; stopping")
             return None
     return skipped

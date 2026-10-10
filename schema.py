@@ -117,8 +117,8 @@ def ensure_views(db):
         -- so this goes by visit time: julianday(), since each PC writes its own UTC offset and text
         -- order can then be wrong. The owner's decisions (2026-10-09):
         -- - A room's version is its latest complete crawl (every shop found was tried; channel not shown
-        --   wrong; at least one shop found: rooms hold ~20 shops (desk2, 2026-10-09), so a crawl that
-        --   found none saw no signs rather than an empty room). The shops it read are current, each with
+        --   wrong). One that found no shop counts too: quiet channels' rooms 9-11 really hold 0-2 shops
+        --   (desk2, 2026-10-09), and the room was confirmed by name before looking. The shops it read are current, each with
         --   its newest usable reading; so are shops read since, by an interrupted crawl or another PC
         --   (each reading judged by its own time): an interrupted crawl never hides a shop or makes one
         --   look older than it is.
@@ -161,7 +161,7 @@ def ensure_views(db):
                 SELECT id, channel, room, started_at, t FROM (
                     SELECT id, channel, room, started_at, julianday(started_at) AS t,
                            ROW_NUMBER() OVER (PARTITION BY channel, room ORDER BY julianday(started_at) DESC, id DESC) AS n
-                    FROM crawls WHERE finished_all = 1 AND channel_confirmed IS NOT 0 AND shops_found IS NOT 0)
+                    FROM crawls WHERE finished_all = 1 AND channel_confirmed IS NOT 0)
                 WHERE n = 1
             ), here AS (       -- the room each seller was last seen in
                 SELECT channel, room, who FROM good WHERE newest = 1
@@ -195,7 +195,7 @@ def ensure_views(db):
                   AND NOT EXISTS (
                       SELECT 1 FROM crawls c
                       WHERE c.channel = z.channel AND c.room = z.room AND c.finished_all = 1
-                        AND c.channel_confirmed IS NOT 0 AND c.shops_found IS NOT 0 AND julianday(c.started_at) > z.t
+                        AND c.channel_confirmed IS NOT 0 AND julianday(c.started_at) > z.t
                         AND NOT EXISTS (SELECT 1 FROM scans y WHERE y.crawl_id = c.id AND lower(y.seller) = z.who)
                         AND CASE WHEN EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id)
                                  THEN NOT EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id
