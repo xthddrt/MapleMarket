@@ -176,7 +176,11 @@ def item_tooltips(channel, room, seller, item):
     name, which has the name as read then (possibly cut short), so a prefix either way counts."""
     head, want, found = safe(seller) + "_", safe(item), []
     for path in (p for root in capture_roots() for p in glob.glob(os.path.join(root, "*", f"ch{channel}-fm{room}", "tooltips", "*.png"))):
-        name = os.path.basename(path)[7:-4].lower()          # drop "HHMMSS_" and ".png"
+        # drop "HHMMSS_" (and since 2026-10-09 "mmmms_slotN_"), a "-2" for a second file and ".png"; a
+        # tooltip saved as "_OTHER" showed another item than the row: not this item's
+        if os.path.basename(path).endswith("_OTHER.png"):
+            continue
+        name = re.sub(r"-\d+$", "", re.sub(r"^\d{6}_(\d{3}ms_slot\d+_)?", "", os.path.basename(path)[:-4])).lower()
         tag = name[len(head):] if name.startswith(head) else None
         if tag and (want.startswith(tag) or tag.startswith(want)):
             found.append(path)

@@ -35,8 +35,28 @@ def stamp_seconds(path):
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) if m else None
 
 
+HAND_CHECKS = os.path.join(ROOT, "tests", "hand_checks.json")
+
+
+def load_hand_checks():
+    """{(visit, channel, room, slot or None, field): value} of readings the owner approved as checked by eye
+    against their screenshots (tests/hand_checks.json): machine-independent keys, so they hold on every PC."""
+    if not os.path.exists(HAND_CHECKS):
+        return {}
+    out = {}
+    for c in json.load(open(HAND_CHECKS, encoding="utf-8"))["checks"]:
+        value = tuple(c["value"]) if isinstance(c["value"], list) else c["value"]
+        out[(c["visit"], c["channel"], c["room"], c.get("slot"), c["field"])] = value
+    return out
+
+
 def main(argv):
     apply = "--apply" in argv
+    hand = load_hand_checks()
+
+    def hand_checked(s, field, value, slot=None):
+        """True if this reading (still the same value) was checked by eye: not to be undone by a re-read."""
+        return hand.get((s["scanned_at"], s["channel"], s["room"], slot, field)) == value
     sr.require_game_data()   # (every name check below needs it)
     db = sqlite3.connect(sr.DB_PATH)
     db.row_factory = sqlite3.Row
@@ -59,8 +79,11 @@ def main(argv):
     if os.path.exists(os.path.join(ROOT, "config.local.json")):
         machine = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
     labels = json.load(open(LABELS, encoding="utf-8")) if os.path.exists(LABELS) and machine in (None, LABELS_MACHINE) else {}
-    for s in db.execute("SELECT id, seller, seller_checked, seller_image FROM scans WHERE seller_image IS NOT NULL"):
+    for s in db.execute("SELECT id, seller, seller_checked, seller_image, scanned_at, channel, room FROM scans "
+                        "WHERE seller_image IS NOT NULL"):
         label = labels.get(str(s["id"]))
+        if s["seller_checked"] and hand_checked(s, "seller", s["seller"]):
+            continue   # checked by eye (a covered or cut name the reader can't confirm, e.g. Mambaout)
         if label and label["name"]:
             new, how = label["name"], "hand-checked"
         else:
@@ -85,7 +108,10 @@ def main(argv):
                    "seller = ?, seller_checked = 1", (new,))
 
     # ---- shop titles ----
-    for s in db.execute("SELECT id, shop_title, title_checked, title_image FROM scans WHERE title_image IS NOT NULL"):
+    for s in db.execute("SELECT id, shop_title, title_checked, title_image, scanned_at, channel, room FROM scans "
+                        "WHERE title_image IS NOT NULL"):
+        if s["title_checked"] and hand_checked(s, "shop_title", s["shop_title"]):
+            continue   # checked by eye
         im = cv2.imread(s["title_image"])
         # (the whole box, text after a wide gap included; a picture over the title, or a title too long
         # for its box: see sr.read_title)
@@ -143,7 +169,8 @@ def main(argv):
                 change("listings", l["id"], "item name (NOT verified: its row doesn't read exactly)", l["item_name"],
                        l["item_name"], "name_checked = 0, item_id_checked = 0", ())
         # A price saved as verified whose line doesn't read exactly and whole (or says another price).
-        if l["price_checked"] == 1 and row is not None:
+        if l["price_checked"] == 1 and row is not None and not hand_checked(
+                l, "price", (l["bundle_size"], l["price"]), l["position"]):   # (checked by eye: the digits show)
             line = sr.exact_lines(row)[1]
             if line is None or not sr.price_line_complete(line) or sr.parse_qty_price(line) != (l["bundle_size"], l["price"]):
                 change("listings", l["id"], "price (NOT verified: its line doesn't read exactly and whole)",

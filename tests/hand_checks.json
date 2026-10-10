@@ -1,0 +1,465 @@
+{
+ "about": "Readings checked by eye against their screenshots and approved by the owner (2026-10-09, desk2). reverify.py leaves these values verified while they're unchanged. Key: the visit's scanned_at, channel, room (and slot for a listing).",
+ "checks": [
+  {
+   "visit": "2026-10-09T18:46:54-06:00",
+   "channel": 1,
+   "room": 7,
+   "field": "seller",
+   "value": "wwww"
+  },
+  {
+   "visit": "2026-10-09T18:58:40-06:00",
+   "channel": 1,
+   "room": 11,
+   "field": "seller",
+   "value": "myfirstlove"
+  },
+  {
+   "visit": "2026-10-09T18:58:52-06:00",
+   "channel": 1,
+   "room": 11,
+   "field": "seller",
+   "value": "Xxxc"
+  },
+  {
+   "visit": "2026-10-09T19:14:42-06:00",
+   "channel": 1,
+   "room": 2,
+   "field": "seller",
+   "value": "Sylex"
+  },
+  {
+   "visit": "2026-10-09T19:15:06-06:00",
+   "channel": 1,
+   "room": 2,
+   "field": "seller",
+   "value": "Mambaout"
+  },
+  {
+   "visit": "2026-10-09T18:14:59-06:00",
+   "channel": 2,
+   "room": 1,
+   "field": "seller",
+   "value": "SkuLLy"
+  },
+  {
+   "visit": "2026-10-09T18:53:50-06:00",
+   "channel": 1,
+   "room": 9,
+   "field": "seller",
+   "value": "LewisSmithVA"
+  },
+  {
+   "visit": "2026-10-09T19:07:12-06:00",
+   "channel": 1,
+   "room": 5,
+   "field": "seller",
+   "value": "J3WZ"
+  },
+  {
+   "visit": "2026-10-09T20:19:53-06:00",
+   "channel": 1,
+   "room": 2,
+   "field": "seller",
+   "value": "Villa"
+  },
+  {
+   "visit": "2026-10-09T20:26:59-06:00",
+   "channel": 3,
+   "room": 1,
+   "field": "seller",
+   "value": "Dewful"
+  },
+  {
+   "visit": "2026-10-09T21:09:58-06:00",
+   "channel": 10,
+   "room": 8,
+   "field": "seller",
+   "value": "ZweiLast"
+  },
+  {
+   "visit": "2026-10-09T21:42:37-06:00",
+   "channel": 10,
+   "room": 8,
+   "field": "seller",
+   "value": "ZweiLast"
+  },
+  {
+   "visit": "2026-10-09T21:17:12-06:00",
+   "channel": 10,
+   "room": 3,
+   "field": "seller",
+   "value": "Lyric"
+  },
+  {
+   "visit": "2026-10-09T21:47:00-06:00",
+   "channel": 10,
+   "room": 3,
+   "field": "seller",
+   "value": "Lyric"
+  },
+  {
+   "visit": "2026-10-09T21:21:31-06:00",
+   "channel": 11,
+   "room": 7,
+   "field": "seller",
+   "value": "SylasLyra"
+  },
+  {
+   "visit": "2026-10-09T21:49:56-06:00",
+   "channel": 11,
+   "room": 7,
+   "field": "seller",
+   "value": "SylasLyra"
+  },
+  {
+   "visit": "2026-10-09T21:27:01-06:00",
+   "channel": 11,
+   "room": 3,
+   "field": "seller",
+   "value": "Adon"
+  },
+  {
+   "visit": "2026-10-09T21:30:10-06:00",
+   "channel": 12,
+   "room": 1,
+   "field": "seller",
+   "value": "NotAThief"
+  },
+  {
+   "visit": "2026-10-09T20:19:49-06:00",
+   "channel": 1,
+   "room": 2,
+   "field": "seller",
+   "value": "Mambaout"
+  },
+  {
+   "visit": "2026-10-09T20:21:16-06:00",
+   "channel": 3,
+   "room": 3,
+   "field": "seller",
+   "value": "AhitzTommy"
+  },
+  {
+   "visit": "2026-10-09T20:26:38-06:00",
+   "channel": 3,
+   "room": 1,
+   "field": "seller",
+   "value": "TrashyJazz"
+  },
+  {
+   "visit": "2026-10-09T21:13:40-06:00",
+   "channel": 10,
+   "room": 6,
+   "field": "seller",
+   "value": "skyzzzz"
+  },
+  {
+   "visit": "2026-10-09T21:44:42-06:00",
+   "channel": 10,
+   "room": 6,
+   "field": "seller",
+   "value": "skyzzzz"
+  },
+  {
+   "visit": "2026-10-09T21:14:51-06:00",
+   "channel": 10,
+   "room": 5,
+   "field": "seller",
+   "value": "Markzzz1"
+  },
+  {
+   "visit": "2026-10-09T21:45:31-06:00",
+   "channel": 10,
+   "room": 5,
+   "field": "seller",
+   "value": "Markzzz1"
+  },
+  {
+   "visit": "2026-10-09T21:16:09-06:00",
+   "channel": 10,
+   "room": 4,
+   "field": "seller",
+   "value": "xArcher"
+  },
+  {
+   "visit": "2026-10-09T21:46:19-06:00",
+   "channel": 10,
+   "room": 4,
+   "field": "seller",
+   "value": "xArcher"
+  },
+  {
+   "visit": "2026-10-09T21:24:12-06:00",
+   "channel": 11,
+   "room": 5,
+   "field": "seller",
+   "value": "SpuRkZ"
+  },
+  {
+   "visit": "2026-10-09T21:40:25-06:00",
+   "channel": 10,
+   "room": 1,
+   "field": "seller",
+   "value": "VeryAlone"
+  },
+  {
+   "visit": "2026-10-09T21:06:35-06:00",
+   "channel": 10,
+   "room": 1,
+   "field": "seller",
+   "value": "VeryAlone"
+  },
+  {
+   "visit": "2026-10-09T21:52:00-06:00",
+   "channel": 11,
+   "room": 5,
+   "field": "seller",
+   "value": "SpuRkZ"
+  },
+  {
+   "visit": "2026-10-09T18:53:16-06:00",
+   "channel": 1,
+   "room": 9,
+   "field": "shop_title",
+   "value": "5slot, pets and more <(*o*)z"
+  },
+  {
+   "visit": "2026-10-09T18:56:22-06:00",
+   "channel": 1,
+   "room": 10,
+   "field": "shop_title",
+   "value": "ULTRA CHEAP"
+  },
+  {
+   "visit": "2026-10-09T19:03:44-06:00",
+   "channel": 1,
+   "room": 6,
+   "field": "shop_title",
+   "value": "THANK ME LATER !!!!!!!!"
+  },
+  {
+   "visit": "2026-10-09T21:32:14-06:00",
+   "channel": 12,
+   "room": 8,
+   "field": "shop_title",
+   "value": "AMAZE AMAZE AMAZE"
+  },
+  {
+   "visit": "2026-10-09T21:11:42-06:00",
+   "channel": 10,
+   "room": 10,
+   "field": "shop_title",
+   "value": "zzzz"
+  },
+  {
+   "visit": "2026-10-09T21:43:35-06:00",
+   "channel": 10,
+   "room": 10,
+   "field": "shop_title",
+   "value": "zzzz"
+  },
+  {
+   "visit": "2026-10-09T21:14:37-06:00",
+   "channel": 10,
+   "room": 5,
+   "field": "shop_title",
+   "value": "Enter if you're cute (you are)"
+  },
+  {
+   "visit": "2026-10-09T21:27:23-06:00",
+   "channel": 11,
+   "room": 3,
+   "field": "shop_title",
+   "value": "Pan Lid+3-Mage equipment-orescroll-ore---Lowest"
+  },
+  {
+   "visit": "2026-10-09T18:18:36-06:00",
+   "channel": 2,
+   "room": 2,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    14999
+   ]
+  },
+  {
+   "visit": "2026-10-09T18:19:52-06:00",
+   "channel": 2,
+   "room": 2,
+   "slot": 1,
+   "field": "price",
+   "value": [
+    1,
+    7999
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:18:41-06:00",
+   "channel": 1,
+   "room": 3,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    129999
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:18:41-06:00",
+   "channel": 1,
+   "room": 3,
+   "slot": 1,
+   "field": "price",
+   "value": [
+    1,
+    888
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:18:41-06:00",
+   "channel": 1,
+   "room": 3,
+   "slot": 2,
+   "field": "price",
+   "value": [
+    1,
+    349
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:18:41-06:00",
+   "channel": 1,
+   "room": 3,
+   "slot": 3,
+   "field": "price",
+   "value": [
+    1,
+    999
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:18:41-06:00",
+   "channel": 1,
+   "room": 3,
+   "slot": 4,
+   "field": "price",
+   "value": [
+    1,
+    24999
+   ]
+  },
+  {
+   "visit": "2026-10-09T20:26:38-06:00",
+   "channel": 3,
+   "room": 1,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    16999
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:07:35-06:00",
+   "channel": 10,
+   "room": 1,
+   "slot": 1,
+   "field": "price",
+   "value": [
+    1,
+    60000
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:07:35-06:00",
+   "channel": 10,
+   "room": 1,
+   "slot": 2,
+   "field": "price",
+   "value": [
+    1,
+    38000
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:07:35-06:00",
+   "channel": 10,
+   "room": 1,
+   "slot": 3,
+   "field": "price",
+   "value": [
+    1,
+    37000
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:07:35-06:00",
+   "channel": 10,
+   "room": 1,
+   "slot": 4,
+   "field": "price",
+   "value": [
+    1,
+    4000
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:09:11-06:00",
+   "channel": 10,
+   "room": 7,
+   "slot": 3,
+   "field": "price",
+   "value": [
+    1,
+    23999
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:13:24-06:00",
+   "channel": 10,
+   "room": 6,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    39999
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:49:25-06:00",
+   "channel": 11,
+   "room": 1,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    29999
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:49:25-06:00",
+   "channel": 11,
+   "room": 1,
+   "slot": 1,
+   "field": "price",
+   "value": [
+    1,
+    12999
+   ]
+  },
+  {
+   "visit": "2026-10-09T21:51:20-06:00",
+   "channel": 11,
+   "room": 6,
+   "slot": 0,
+   "field": "price",
+   "value": [
+    1,
+    38888
+   ]
+  }
+ ]
+}

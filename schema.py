@@ -55,7 +55,8 @@ def ensure(db):
         CREATE TABLE IF NOT EXISTS crawl_shops (   -- every shop a crawl found, where it stands, and what happened
             crawl_id INTEGER NOT NULL REFERENCES crawls(id),
             x INTEGER, y INTEGER,       -- the shop's sign point on screen (the same spot on every visit)
-            outcome TEXT,               -- logged, full, not_opened, opens_another_shop, under_minimap, not_tried
+            outcome TEXT,               -- logged, full, not_opened, not_read, opens_another_shop, under_minimap,
+                                        -- not_tried, sign_mismatch (the shop that opened isn't this sign's)
             scan_id INTEGER             -- the scan, when logged
         );
         CREATE INDEX IF NOT EXISTS idx_crawl_shops ON crawl_shops(crawl_id);
