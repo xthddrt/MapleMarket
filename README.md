@@ -120,6 +120,10 @@ schtasks /Run /TN MapleMarketCrawler
 - Stop after the current pass: create an empty file `stop_after_pass.txt` in the folder.
 - Stop now: `schtasks /End /TN MapleMarketCrawler`
 - Code updates: stop, `git pull`, start again.
+- Disconnected by the server: the pass in progress ends, and the next one logs back in by itself (`login.py`:
+  Login with the game's saved ID, world Windia, CH.18 or another lit channel, Select a character), then walks
+  back to the room's entrance if needed (`room_mover.back_to_room_entrance`) and carries on. The game's
+  "Save login ID" (and saved password) must be on; the game client must still be open.
 - One-off runs: `task_args.txt` with e.g. `--mover --channel 6 --rooms 9-11` (rooms route default:
   `1,7-11,6-2`), or `--script tests/<name>.py` for a live test script.
 - Scraper fixes are made and tested on this PC (they need the game running). Check: `regress.py` (quick mode).

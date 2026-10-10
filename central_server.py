@@ -11,6 +11,8 @@ Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
     POST /api/files      a zip of screenshots (paths inside it as on the PC: captures/...)
     POST /api/reference  {"table": "game_items", "columns": [...], "rows": [[...], ...]}  (replaced whole)
     POST /api/delete     {"machine": "desk1", "table": "scans", "ids": [...]}   rows deleted on the PC
+    POST /api/correct    {"corrections": [{"listing": central id, "set": {...}, "note": "..."}]}  fixes worked
+                         out here from the uploaded readings (deploy/verify_central.py); kept over re-uploads
 The server keeps what each PC has: a scan's listings as last sent (rows no longer in it are deleted), rows
 deleted on the PC are deleted here (delete_rows), and columns a PC has that this database lacks are added
 (add_columns).
@@ -43,6 +45,8 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.environ.setdefault("MARKET_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "central"))
 os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
 import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
+# The public page: Sales and Quotes only (the full checking tool, review.html, is for a scraping PC's own data)
+review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
 import sales           # noqa: E402
 import schema          # noqa: E402
 
@@ -89,6 +93,9 @@ def open_db():
         CREATE TABLE IF NOT EXISTS deleted (      -- a machine's rows deleted there (and here): what points at one
             machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL,   -- points at nothing
             PRIMARY KEY (machine, tbl, local_id));
+        CREATE TABLE IF NOT EXISTS corrections (  -- fixes made here (deploy/verify_central.py) to a machine's rows
+            machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL, col TEXT NOT NULL,
+            value, was, note TEXT, at TEXT, PRIMARY KEY (machine, tbl, local_id, col));
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -138,6 +145,8 @@ def forget(db, machine, tbl, central_ids):
                                       (machine, tbl, cid)).fetchall():
             db.execute("DELETE FROM origin WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
             db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
+            # A correction made here (correct) belonged to the row deleted: not to a later row the PC gives its id.
+            db.execute("DELETE FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
 
 
 def drop_listings(db, machine, ids):
@@ -173,6 +182,12 @@ def upsert(db, machine, tbl, row, local_id):
             row[col] = os.path.join(IMAGES, machine, row[col].replace("\\", "/"))
     for col in COMPUTED.get(tbl, ()):
         row.pop(col, None)
+    # A correction made here (correct) stays while the machine still sends the value it replaced; if the
+    # machine changes that value itself, its own reading is taken.
+    for col, value, was in db.execute("SELECT col, value, was FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ?",
+                                      (machine, tbl, local_id)).fetchall():
+        if col in row and row[col] == was:
+            row[col] = value
     if tbl == "scans":
         row["machine"] = machine
         if (row.get("excluded") or "").startswith("auto:"):
@@ -316,6 +331,41 @@ def ingest(body):
     return {"ok": True, "rows": len(rows), "new_scans": new_scans}
 
 
+CORRECTABLE = ("item_name", "name_checked", "stats", "stats_checked", "item_id", "item_id_checked")   # listings
+
+
+def correct(body):
+    """Corrections worked out on the website PC from the uploaded readings and screenshots
+    (deploy/verify_central.py): {"corrections": [{"listing": central id, "set": {column: value}, "note": why}]}.
+    Each is applied now and kept in `corrections`, so the machine's later uploads of the row don't undo it
+    (upsert). The scan's sales are worked out again."""
+    n = 0
+    with write_lock:
+        db = DB
+        try:
+            for c in body["corrections"]:
+                lid, values = int(c["listing"]), c["set"]
+                o = db.execute("SELECT machine, local_id FROM origin WHERE tbl = 'listings' AND central_id = ?", (lid,)).fetchone()
+                if o is None or not values or any(col not in CORRECTABLE for col in values):
+                    raise ValueError(f"listing {lid}: not here, or a column that can't be corrected")
+                now = db.execute(f"SELECT {', '.join(values)} FROM listings WHERE id = ?", (lid,)).fetchone()
+                for (col, value), current in zip(values.items(), now):
+                    old = db.execute("SELECT value, was FROM corrections WHERE machine = ? AND tbl = 'listings' AND local_id = ? AND col = ?",
+                                     (o[0], o[1], col)).fetchone()
+                    # (corrected again: it still replaces what the machine sent, unless the machine has sent something else since)
+                    was = old[1] if old and old[0] == current else current
+                    db.execute("INSERT OR REPLACE INTO corrections (machine, tbl, local_id, col, value, was, note, at) "
+                               "VALUES (?, 'listings', ?, ?, ?, ?, ?, datetime('now'))", (o[0], o[1], col, value, was, c.get("note")))
+                db.execute(f"UPDATE listings SET {', '.join(col + ' = ?' for col in values)} WHERE id = ?", [*values.values(), lid])
+                db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT scan_id FROM listings WHERE id = ?)", (lid,))
+                n += 1
+            db.commit()
+        except Exception:
+            db.rollback()   # all or nothing
+            raise
+    return {"ok": True, "corrected": n}
+
+
 def store_files(machine, data):
     """A zip of screenshots: saved under images/<machine>/ (only captures/... paths)."""
     n = 0
@@ -456,7 +506,7 @@ def cleanup_images():
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete"):
+        if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -474,6 +524,8 @@ class Handler(review_server.Handler):
                 self.send(ingest(json.loads(data)))
             elif path == "/api/delete":
                 self.send(delete_rows(json.loads(data)))
+            elif path == "/api/correct":
+                self.send(correct(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:

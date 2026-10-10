@@ -1,0 +1,104 @@
+"""Back into the game from its login screens, e.g. after the server disconnected us (the owner's steps,
+2026-10-09): Login (the game has the ID and password saved; nothing is typed), the world Windia, a channel
+(CH.18, double-click; another one if it's greyed out), Select a character (the one highlighted, the last
+played). That lands in a Free Market room or the Entrance, where the mover carries on.
+
+Every button is found by reading its text on the screen (OCR), not by fixed positions.
+"""
+import time
+
+import cv2
+
+import shop_reader as sr
+
+LOGIN_CHANNEL = 18
+LOAD_TIMEOUT_S = 120
+CHANNEL_LIT_SATURATION = 110   # from the login screen to standing in the game
+
+
+def words(frame):
+    """[(text, x, y)] of the text on screen (centre of each OCR box), in client coordinates."""
+    res, _ = sr.ocr(frame)
+    return [(t.strip(), int((b[0][0] + b[2][0]) / 2), int((b[0][1] + b[2][1]) / 2)) for b, t, _ in res or []]
+
+
+def find(ws, test, right_of=0):
+    hits = [w for w in ws if test(w[0].replace(" ", "").lower()) and w[1] >= right_of]
+    return min(hits, key=lambda w: w[2]) if hits else None   # the highest one
+
+
+def screen(ws):
+    """Which login screen this is: "login", "world", "channels", "character", or None (the game, or loading)."""
+    if find(ws, lambda t: t.startswith("ch.") and t[3:].isdigit()):
+        return "channels"
+    if find(ws, lambda t: "log-in" in t) or (find(ws, lambda t: t == "password") and find(ws, lambda t: t == "login")):
+        return "login"
+    if find(ws, lambda t: "world/channel" in t):
+        return "world"
+    if find(ws, lambda t: t in ("character", "characfer")) and find(ws, lambda t: t.startswith("select"), right_of=700):
+        return "character"
+    return None
+
+
+def in_game(frame):
+    """The game's own screen: its status bar at the bottom (level, HP/MP/EXP, Cash Shop, Menu)."""
+    text = sr.ocr_text(frame[frame.shape[0] - 60:, 280:1100]).upper()
+    return sum(k in text for k in ("LV", "HP", "MP", "EXP", "CASH", "MENU")) >= 3
+
+
+def channel_lit(frame, x, y):
+    """A channel tile you can pick is coloured (its gauge); a full or closed one is greyed out."""
+    gauge = frame[int(y) + 6:int(y) + 16, int(x) - 25:int(x) + 35]   # the bar under the "CH.n" label
+    if gauge.size == 0:
+        return False
+    # saturation: ~160-170 on a channel you can pick, ~57-64 greyed out (2026-10-09)
+    return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
+
+
+def ensure_in_game(hwnd, log=print):
+    """If the game is on its login screens, go through them into the game. True when in the game."""
+    deadline, last = time.time() + LOAD_TIMEOUT_S, None
+    while time.time() < deadline:
+        frame = sr.grab(hwnd)
+        ws = words(frame)
+        now = screen(ws)
+        if now is None:
+            if in_game(frame):
+                if last is not None:
+                    log("  login: back in the game")
+                return True
+            time.sleep(1.0)   # loading
+            continue
+        if now != last:
+            log(f"  login: on the {now} screen")
+        last = now
+        if now == "login":
+            w = find(ws, lambda t: t == "login", right_of=800)
+            if w:
+                sr.click(hwnd, w[1], w[2])
+        elif now == "world":
+            w = find(ws, lambda t: t == "windia")
+            if w:
+                sr.click(hwnd, w[1], w[2])
+        elif now == "channels":
+            tiles = {}
+            for t, x, y in ws:
+                t = t.replace(" ", "").upper()
+                if t.startswith("CH.") and t[3:].isdigit():
+                    tiles[int(t[3:])] = (x, y)
+            order = [LOGIN_CHANNEL] + sorted(c for c in tiles if c != LOGIN_CHANNEL)
+            pick = next((c for c in order if c in tiles and channel_lit(frame, *tiles[c])), None)
+            if pick is None:
+                log("  login: no channel can be picked right now; waiting")
+                time.sleep(5)
+                continue
+            log(f"  login: channel {pick}")
+            sr.click(hwnd, *tiles[pick], double=True)
+        elif now == "character":
+            w = find(ws, lambda t: t.startswith("select"), right_of=700)
+            sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")
+        time.sleep(2.5)
+    path = sr.capture_path("failed", what="login")
+    cv2.imwrite(path, sr.grab(hwnd))
+    log(f"  login: not in the game after {LOAD_TIMEOUT_S} s (last screen: {last}); screenshot: {path}")
+    return False

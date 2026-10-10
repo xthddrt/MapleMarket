@@ -76,12 +76,18 @@ try:
         while True:
             n += 1
             started = time.time()
-            # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
-            # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
-            # never reached channels 14-18).
-            room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
             if "--repeat" not in args:
+                room_mover.main(args[1:])
                 break
+            try:
+                # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
+                # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
+                # never reached channels 14-18).
+                room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
+            except Exception:
+                # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
+                traceback.print_exc()
+                print(f"pass {n} ended with an error (above); starting the next pass", flush=True)
             if os.path.exists(stop_file):
                 os.remove(stop_file)
                 print(f"stop_after_pass.txt found: stopping after pass {n}")

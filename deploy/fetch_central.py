@@ -3,10 +3,13 @@ central/central.db, taken as a consistent snapshot on the server first. Needs th
 (~/.ssh/maple-lightsail.pem).
 
     python deploy/fetch_central.py
+    python deploy/fetch_central.py --images   # also the uploaded screenshots, to central/images/<machine>/
+                                              # (not this PC's own: its captures/ has them; for verify_central.py)
 
 Open central/central.db with any SQLite tool, or run the review page on it locally:
     PowerShell: $env:MARKET_ROOT="central"; python central_server.py --port 8765
 """
+import json
 import os
 import sqlite3
 import subprocess
@@ -21,6 +24,20 @@ SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 
 def main():
     os.makedirs(os.path.dirname(DEST), exist_ok=True)
+    if "--images" in sys.argv:
+        images = os.path.join(os.path.dirname(DEST), "images")
+        os.makedirs(images, exist_ok=True)
+        own = None
+        if os.path.exists(os.path.join(ROOT, "config.local.json")):
+            own = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
+        listing = subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", "sudo ls /srv/market/data/images"],
+                                 check=True, capture_output=True, text=True).stdout.split()
+        for machine in (m for m in listing if m != own):
+            print(f"screenshots of {machine}...", flush=True)
+            ssh = subprocess.Popen(["ssh", *SSH, f"ubuntu@{HOST}", f"sudo tar -C /srv/market/data/images -cf - {machine}"],
+                                   stdout=subprocess.PIPE)
+            subprocess.run(["tar", "-C", images, "-xf", "-"], stdin=ssh.stdout, check=True)
+            ssh.wait()
     subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}",
                     "sudo sqlite3 /srv/market/data/central.db '.backup /tmp/central_copy.db' && sudo chmod 644 /tmp/central_copy.db"],
                    check=True)

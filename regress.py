@@ -46,9 +46,13 @@ import font_reader as fr  # noqa: E402
 
 BASELINE = os.path.join(ROOT, "tests", "baseline.json")
 STATE = os.path.join(ROOT, "tests", "regress_state.json")
-# Full screenshots with a tooltip open, and where the cursor was (the tooltip is found near it).
+# Full screenshots with a tooltip open, and where the cursor was (the tooltip is found near it), and
+# for some the same screen without the tooltip (cursor parked: what a scan has), which finds it exactly.
+LAB = "captures/tooltip_lab/20261009_234617/"   # room 8: tooltips over the stone floor (tests/tooltip_lab_live.py)
 TOOLTIP_FRAMES = {"captures/2026-10-08/failed/072529_tooltip_Roadkill_Juno.png": (490, 538),
-                  "captures/2026-10-08/failed/070807_tooltip_FMHime_Squishy_Shoes.png": (562, 482)}
+                  "captures/2026-10-08/failed/070807_tooltip_FMHime_Squishy_Shoes.png": (562, 482),
+                  **{LAB + f"s{s}_hover5.png": (525, 523, LAB + f"s{s}_ref.png") for s in range(4)},
+                  LAB + "s2_hover0.png": (525, 323, LAB + "s2_ref.png")}
 
 
 def rel(path):
@@ -87,13 +91,17 @@ def check_tooltip(path):
 
 
 def check_tooltip_frame(path):
-    cx, cy = TOOLTIP_FRAMES[path]
-    found = sr.read_tooltip(cv2.imread(os.path.join(ROOT, path)), cx, cy)
+    cx, cy, *ref = TOOLTIP_FRAMES[path]
+    frame = cv2.imread(os.path.join(ROOT, path))
+    found = sr.read_tooltip(frame, cx, cy, cv2.imread(os.path.join(ROOT, ref[0])) if ref else None)
     if found is None:
         return None
     line, box = found
     _, stats, checked = sr.read_tooltip_stats(box)
-    return {"box": list(box.shape[:2]), "title_line": line is not None, "stats": stats, "checked": checked}
+    out = {"box": list(box.shape[:2]), "title_line": line is not None, "stats": stats, "checked": checked}
+    if ref:
+        out["cursor_drawn"] = sr.cursor_drawn_at(frame, cx, cy)
+    return out
 
 
 def check_rows(path):
@@ -120,7 +128,8 @@ PARTS = {
     "tooltips": (lambda: [rel(p) for p in sorted(glob.glob(os.path.join(ROOT, "captures", "**", "tooltips", "*.png"), recursive=True))],
                  check_tooltip, ["shop_reader.read_tooltip_stats"], ["tooltip*", "shop_font.json"]),
     "tooltip_frames": (lambda: [p for p in TOOLTIP_FRAMES if os.path.exists(os.path.join(ROOT, p))], check_tooltip_frame,
-                       ["shop_reader.read_tooltip", "shop_reader.read_tooltip_stats"], ["tooltip*", "shop_font.json"]),
+                       ["shop_reader.read_tooltip", "shop_reader.read_tooltip_stats", "shop_reader.cursor_drawn_at"],
+                       ["tooltip*", "shop_font.json", "cursor_hand.png"]),
 }
 SALES_FILES = ["sales.py", os.path.join("tests", "test_sales_rules.py")]
 
@@ -257,7 +266,8 @@ def main(argv):
             keys = [k for k in keys_of() if k not in passed]   # new screenshots too, to add them to the baseline
         else:
             # a regression check: screenshots with an accepted result, not yet passed under this code
-            keys = [k for k in old if k not in passed]
+            # (and on this PC: captures are each PC's own)
+            keys = [k for k in old if k not in passed and os.path.exists(os.path.join(ROOT, k))]
         # (accepting: the screenshots that differ from the baseline first, then new ones)
         keys = sorted((k for k in keys if match in k), key=lambda k: (k not in old, priority(k)))
         if not keys:

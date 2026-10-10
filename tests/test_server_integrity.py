@@ -407,7 +407,7 @@ try:
     get = lambda path, auth=False: json.loads(urllib.request.urlopen(urllib.request.Request(
         url + path, headers={"Authorization": "Bearer t"} if auth else {}), timeout=30).read())
     sl, qu, scan1, status = get("/api/sales"), get("/api/quotes"), get("/api/scan?id=1"), get("/api/status", auth=True)
-    page = urllib.request.urlopen(url + "/", timeout=30).read().decode()
+    public = urllib.request.urlopen(url + "/", timeout=30).read().decode()   # the server's page: market.html
 finally:
     sqlite3.connect = real_connect
     httpd.shutdown()
@@ -427,6 +427,11 @@ want_quote = ("name_checked", "price_checked", "item_id_checked", "stats_checked
 checks.append(("review JSON: sales, quotes and a scan's sales carry every flag",
                (all(k in s for s in sl for k in want_sale), all(k in x for x in qu for k in want_quote),
                 all(k in s for s in scan1["sales"] for k in want_sale)), (True, True, True)))
+# The review page (review.html, on the PCs) and the public page the server shows (market.html, 188e6c4).
+page = open(os.path.join(ROOT, "review", "review.html"), encoding="utf-8").read()
+checks.append(("public page: NULL counts as not verified; 'Not verified' looks at every flag",
+               ("const notOk = v => v !== 1;" in public, ".some(notOk)" in public,
+                "=== 0, \"" not in public and "flagIf(!r." not in public), (True, True, True)))
 checks.append(("review page: NULL counts as not verified; 'Not verified' looks at every flag",
                ("const notOk = v => v !== 1;" in page, "Object.values(checks(t, r)).some(notOk)" in page,
                 "r.name_checked === 0" not in page and "r.price_checked === 0" not in page), (True, True, True)))
