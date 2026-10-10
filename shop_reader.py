@@ -1781,6 +1781,11 @@ def park_cursor_away(hwnd, anchor):
 # columns of the crop in thumb_position; from captures/2026-10-09/failed/211220_*.png, the same in
 # 185043_*.png with the thumb at the bottom).
 THUMB_IMG = cv2.imread(os.path.join(ROOT, "templates", "scroll_thumb.png")).astype(np.int16)
+# The same thumb lit up, as the game draws it while the cursor is over the scrollbar (parked on its track:
+# the cursor shows as a red up-down arrow). Same outline, lighter blues: from 2026-10-10's
+# failed/003019_onepage_verti.png, where only the normal one was known and every lit thumb read "unknown"
+# (the first run after the audit fixes left multi-page shops incomplete). Either one places the thumb.
+THUMB_IMGS = (THUMB_IMG, cv2.imread(os.path.join(ROOT, "templates", "scroll_thumb_lit.png")).astype(np.int16))
 TRACK_ROW = cv2.imread(os.path.join(ROOT, "templates", "scroll_track.png")).astype(np.int16)[0]
 THUMB_TOL = 3   # the game's pixels are exact; allow a little
 THUMB_MIN_SEEN = 60   # pixels of the thumb (of 350) that must show to place it (the parked cursor hides
@@ -1813,7 +1818,7 @@ def thumb_position(frame, anchor, cursor=None):
         k = int(seen.sum())
         if k < THUMB_MIN_SEEN:
             continue
-        match = int(((np.abs(track[t:t + th] - THUMB_IMG).max(axis=2) <= THUMB_TOL) & seen).sum())
+        match = max(int(((np.abs(track[t:t + th] - img).max(axis=2) <= THUMB_TOL) & seen).sum()) for img in THUMB_IMGS)
         if match >= THUMB_MIN_MATCH * k and (best is None or match / k > best[1]):
             best = (t, match / k)
     if best is not None:

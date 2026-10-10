@@ -60,6 +60,14 @@ if FAILED and os.path.isdir(FAILED):
         a = sr.find_anchor(frame)
         got = sr.thumb_position(frame, a)
         check(f"scrollbar of {f[:6]} is {want!r}", got[0] == want, got)
+# The thumb lit up (the cursor over the scrollbar): read "unknown" in the first run after the audit fixes
+# (2026-10-10), which left multi-page shops incomplete.
+LIT = os.path.join(os.path.dirname(DAY), "2026-10-10", "failed") if DAY else None
+for f, want in (("003019_onepage_verti.png", "bottom"), ("003015_onepage_brah.png", "above")):
+    if LIT and os.path.exists(os.path.join(LIT, f)):
+        frame = cv2.imread(os.path.join(LIT, f))
+        got = sr.thumb_position(frame, sr.find_anchor(frame))
+        check(f"lit scrollbar thumb of {f[:6]} is {want!r}", got[0] == want, got)
     frame = cv2.imread(os.path.join(FAILED, "185655_tooltip_Equip_Battle_Axe.png"))
     a = sr.find_anchor(frame)
     check("tooltip over the list seen (185655)", sr.tooltip_over_list(frame, a))
