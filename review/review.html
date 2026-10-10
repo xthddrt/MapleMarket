@@ -189,7 +189,7 @@ function renderShops() {
   const offers = s.offers.length ? `<table><tr><th class="num">Slot</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Each</th></tr>
     ${s.offers.map(o => `<tr><td class="num">${o.slot}</td><td>${esc(o.item_name)}</td><td class="num">${fmt(o.quantity)}</td>
       <td class="num">${fmt(o.bundle_size)} for ${fmt(o.price)}</td><td class="num">${Number(o.price_each).toLocaleString(undefined, {maximumFractionDigits: 2})}</td></tr>`).join("")}</table>
-    ${s.offers[0].last_visit_unopened ? `<p class="flag">Couldn't be read on the room's last visit (${OUTCOME[s.offers[0].last_visit_outcome] || esc(s.offers[0].last_visit_outcome)}): listing as last read, ${esc(s.offers[0].last_checked)}.</p>` : ""}`
+    ${s.offers[0].last_visit_unopened ? `<p class="flag">Couldn't be read on the latest visit (${OUTCOME[s.offers[0].last_visit_outcome] || esc(s.offers[0].last_visit_outcome)}): listing as last read, ${esc(s.offers[0].last_checked)}.</p>` : ""}`
     : `<p class="muted">No current offers for this seller (everything sold, or a newer scan replaced this one).</p>`;
   $("#main").innerHTML = `
     <div class="bar"><b>Shop ${si + 1} of ${D.shops.length}</b><span class="muted">${done} reviewed</span>
@@ -242,10 +242,10 @@ const each = n => n == null ? "?" : Number(n).toLocaleString(undefined, {maximum
 const flagIf = (bad, what) => bad ? ` <span class="flag">${what}?</span>` : "";
 const priceText = (bundle, price) => `${bundle > 1 ? fmt(bundle) + " for " : ""}${fmt(price)}`;
 const KIND = {sold: "sold", partial: "partial", sold_on_first_sight: "first sight"};
-// why the room's last visit couldn't read a shop (crawl_shops.outcome; left_out: read, but the reading was left out)
+// why the latest visit couldn't read a shop (crawl_shops.outcome; left_out: read, but the reading was left out)
 const OUTCOME = {full: "full", not_opened: "didn't open", opens_another_shop: "its sign opened another shop",
                  under_minimap: "under the minimap", not_read: "didn't read", not_tried: "not tried", left_out: "reading left out"};
-const unopened = r => (r.last_visit_unopened ? ` <span class="flag" title="The room's last complete visit (${esc(r.room_visited_at)}) couldn't read this shop: this is its listing as last read">not read last visit</span>` : "")
+const unopened = r => (r.last_visit_unopened ? ` <span class="flag" title="The latest visit to this shop couldn't read it: this is its listing as last read">not read last visit</span>` : "")
   + (r.room_visit_complete === 0 ? ` <span class="flag" title="This room has had no complete visit yet: every shop read there is listed, and one an interrupted visit didn't reach may have closed">room not fully visited</span>` : "");
 // ISO times carry their PC's UTC offset (desk1 and desk2 may differ): sorted as times, not as text
 const TIMES = ["seen_at", "last_checked", "last_seen"];
@@ -475,7 +475,7 @@ async function showDetail(t, r) {
       <b>Offer</b><span>${fmt(r.quantity)} left, ${priceText(r.bundle_size, r.price)}${flagIf(r.price_checked === 0, "price")} (${each(r.price_each)} each)</span>
       ${r.reason ? `<b>Last seen</b><span>${esc(r.last_seen)} · <span class="flag">not current: ${esc(r.reason)}</span></span>`
         : `<b>Checked</b><span>${esc(r.last_checked)}</span>`}
-      ${r.last_visit_unopened ? `<b>Last visit</b><span class="flag">The room's last complete visit (${esc(r.room_visited_at)}) couldn't read this shop
+      ${r.last_visit_unopened ? `<b>Last visit</b><span class="flag">The latest visit to this shop couldn't read it
         (${OUTCOME[r.last_visit_outcome] || esc(r.last_visit_outcome)}): this is its listing as last read.</span>` : ""}
       ${r.room_visit_complete === 0 ? `<b>Room</b><span class="flag">No complete visit of this room yet: every shop read there is listed (one an interrupted visit didn't reach may have closed).</span>` : ""}`;
   $("#detail").innerHTML = `

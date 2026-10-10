@@ -59,134 +59,9 @@ def ensure(db):
             scan_id INTEGER             -- the scan, when logged
         );
         CREATE INDEX IF NOT EXISTS idx_crawl_shops ON crawl_shops(crawl_id);
-        -- Offers by Free Market room (channel + room), as of each room's latest visit. The central
-        -- server numbers rows in the order they arrive from the PCs, not the order shops were visited,
-        -- so this goes by visit time: julianday(), since each PC writes its own UTC offset and text
-        -- order can then be wrong. The owner's decisions (2026-10-09):
-        -- - A room's version is its latest complete crawl (every shop found was tried; channel not shown
-        --   wrong). Its shops are current, each with its newest usable reading. A newer crawl that was
-        --   interrupted doesn't define the room, but the shops it read count too, with those readings:
-        --   an interrupted crawl never hides a shop or makes one look older than it is.
-        -- - A shop that crawl couldn't read (full, didn't open, or its reading was left out) keeps its
-        --   last listing: the newest usable reading at its spot (within 30 px: the character arrives at
-        --   the same place in a room, so a shop's sign is at the same point on every visit), flagged
-        --   last_visit_unopened. Not when that seller has been seen since somewhere else, or when a
-        --   complete crawl since tried every shop it found, didn't scan them and found no shop it couldn't
-        --   open at their spot (closed).
-        -- - Crawls from before shop spots were recorded (no crawl_shops rows): only the shops they read
-        --   count; a full shop can't be told apart there.
-        -- - A room with no complete crawl yet: every shop read there counts (room_visit_complete = 0),
-        --   rather than dropping the shops an interrupted crawl didn't reach.
-        -- A seller has one shop: a later reading in another room means they moved. Left out: scans from
-        -- a crawl whose channel turned out wrong (channel_confirmed = 0: labelled with the wrong
-        -- channel), and scans without a channel, room or seller (they can't be placed).
-        -- offer_scans: per room, the reading behind each seller's listing there: is_current 1 for
-        -- current_offers, 0 for previous_offers (their newest usable reading in a room where it isn't
-        -- current; older readings are in listing_log).
-        DROP VIEW IF EXISTS current_offers;
-        DROP VIEW IF EXISTS previous_offers;
-        DROP VIEW IF EXISTS offer_scans;
-        CREATE VIEW offer_scans AS
-            WITH good AS (
-                SELECT s.id, s.channel, s.room, s.seller, lower(s.seller) AS who, s.sign_x, s.sign_y,
-                       julianday(s.scanned_at) AS t, s.excluded IS NULL AND s.complete IS NOT 0 AS usable,
-                       c.id AS crawl, julianday(c.started_at) AS crawl_t
-                FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id
-                WHERE s.channel IS NOT NULL AND s.room IS NOT NULL AND s.seller IS NOT NULL AND s.seller != ''
-                  AND c.channel_confirmed IS NOT 0
-            ), visit AS (      -- each room's latest complete crawl
-                SELECT id, channel, room, started_at, t FROM (
-                    SELECT id, channel, room, started_at, julianday(started_at) AS t,
-                           ROW_NUMBER() OVER (PARTITION BY channel, room ORDER BY julianday(started_at) DESC, id DESC) AS n
-                    FROM crawls WHERE finished_all = 1 AND channel_confirmed IS NOT 0)
-                WHERE n = 1
-            ), ranked AS (     -- usable readings, newest first: the seller's anywhere (newest = 1: their latest), and here
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY who ORDER BY t DESC, id DESC) AS newest,
-                          ROW_NUMBER() OVER (PARTITION BY channel, room, who ORDER BY t DESC, id DESC) AS newest_here
-                FROM good WHERE usable
-            ), seen AS (       -- sellers read in the room's latest complete crawl, or since (a newer interrupted
-                               -- crawl, or a scan whose crawl isn't known)
-                SELECT DISTINCT g.channel, g.room, g.who
-                FROM ranked g LEFT JOIN visit v ON v.channel = g.channel AND v.room = g.room
-                WHERE v.id IS NULL OR g.crawl = v.id OR g.crawl_t > v.t OR (g.crawl IS NULL AND g.t > v.t)
-            ), fresh AS (      -- their latest reading, when it's in that room
-                SELECT x.id FROM ranked x JOIN seen USING (channel, room, who) WHERE x.newest = 1
-            ), kept AS (       -- shops the latest complete crawl couldn't read: the newest usable reading at the
-                               -- spot (when it was logged with a reading left out: of the same seller)
-                SELECT id, MIN(outcome) AS outcome FROM (
-                    SELECT x.id, x.newest, x.who, x.t, x.channel, x.room, x.sign_x, x.sign_y, ks.seller AS logged,
-                           CASE WHEN cs.outcome = 'logged' THEN 'left_out' ELSE cs.outcome END AS outcome,
-                           ROW_NUMBER() OVER (PARTITION BY cs.rowid ORDER BY x.t DESC, x.id DESC) AS n
-                    FROM visit v JOIN crawl_shops cs ON cs.crawl_id = v.id
-                    LEFT JOIN scans ks ON ks.id = cs.scan_id
-                    JOIN ranked x ON x.channel = v.channel AND x.room = v.room
-                                 AND abs(x.sign_x - cs.x) <= 30 AND abs(x.sign_y - cs.y) <= 30
-                    WHERE cs.outcome != 'logged' OR NOT (ks.excluded IS NULL AND ks.complete IS NOT 0)) z
-                WHERE n = 1 AND newest = 1 AND (logged IS NULL OR lower(logged) = who)
-                  AND id NOT IN (SELECT id FROM fresh)
-                  AND NOT EXISTS (
-                      SELECT 1 FROM crawls c
-                      WHERE c.channel = z.channel AND c.room = z.room AND c.finished_all = 1
-                        AND c.channel_confirmed IS NOT 0 AND julianday(c.started_at) > z.t
-                        AND NOT EXISTS (SELECT 1 FROM scans y WHERE y.crawl_id = c.id AND lower(y.seller) = z.who)
-                        AND CASE WHEN EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id)
-                                 THEN NOT EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id
-                                                  AND j.outcome != 'logged'
-                                                  AND abs(j.x - z.sign_x) <= 30 AND abs(j.y - z.sign_y) <= 30)
-                                 ELSE c.shops_failed = 0 END)
-                GROUP BY id
-            )
-            SELECT x.id AS scan_id, x.channel, x.room, x.seller, 1 AS is_current, 0 AS last_visit_unopened,
-                   NULL AS last_visit_outcome, v.id IS NOT NULL AS room_visit_complete,
-                   v.started_at AS room_visited_at, NULL AS reason
-            FROM fresh f JOIN ranked x ON x.id = f.id LEFT JOIN visit v ON v.channel = x.channel AND v.room = x.room
-            UNION ALL
-            SELECT x.id, x.channel, x.room, x.seller, 1, 1, k.outcome, 1, v.started_at, NULL
-            FROM kept k JOIN ranked x ON x.id = k.id JOIN visit v ON v.channel = x.channel AND v.room = x.room
-            UNION ALL
-            SELECT x.id, x.channel, x.room, x.seller, 0, 0, NULL, v.id IS NOT NULL, v.started_at,
-                   CASE WHEN x.newest > 1 THEN 'seen later in another channel or room'
-                        ELSE 'not in the room''s latest complete visit' END
-            FROM ranked x LEFT JOIN visit v ON v.channel = x.channel AND v.room = x.room
-            WHERE x.newest_here = 1 AND x.id NOT IN (SELECT id FROM fresh) AND x.id NOT IN (SELECT id FROM kept);
-        -- Everything for sale now, cheapest first: the unsold items of each current shop's reading.
-        -- last_visit_unopened = 1: the room's latest complete visit couldn't read this shop
-        -- (last_visit_outcome: full, not_opened, ..., left_out), so this is its listing from
-        -- last_checked, when it was last read.
-        -- "+li.item_id": game_items copied from the server has untyped columns, and comparing them with
-        -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 0.38 s
-        -- for desk2's 2,486 offers on 2026-10-09, 0.01 s with "+" (the ids are integers on both sides).
-        CREATE VIEW current_offers AS
-            SELECT li.item_name, li.quantity, li.bundle_size, li.price,
-                   1.0 * li.price / li.bundle_size AS price_each,
-                   s.channel, s.room, s.sign_x AS shop_x, s.sign_y AS shop_y,
-                   s.seller, s.shop_title, s.scanned_at AS last_checked,
-                   li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
-                   li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
-                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at
-            FROM offer_scans o
-            JOIN scans s ON s.id = o.scan_id
-            JOIN listings li ON li.scan_id = s.id
-            LEFT JOIN game_items g ON g.item_id = +li.item_id
-            WHERE o.is_current AND li.sold = 0
-            ORDER BY price_each, li.item_name;
-        -- Previously quoted: what each seller last offered in a room where they're not current any more
-        -- (closed, or moved), with when that was (last_seen) and why it's not current (reason).
-        CREATE VIEW previous_offers AS
-            SELECT li.item_name, li.quantity, li.bundle_size, li.price,
-                   1.0 * li.price / li.bundle_size AS price_each,
-                   s.channel, s.room, s.sign_x AS shop_x, s.sign_y AS shop_y,
-                   s.seller, s.shop_title, s.scanned_at AS last_checked,
-                   li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
-                   li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
-                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
-                   s.scanned_at AS last_seen, o.reason
-            FROM offer_scans o
-            JOIN scans s ON s.id = o.scan_id
-            JOIN listings li ON li.scan_id = s.id
-            LEFT JOIN game_items g ON g.item_id = +li.item_id
-            WHERE NOT o.is_current AND li.sold = 0
-            ORDER BY price_each, li.item_name;
+    """)
+    ensure_views(db)
+    db.executescript("""
         DROP VIEW IF EXISTS listing_log;
         CREATE VIEW listing_log AS
             SELECT s.scanned_at, s.channel, s.room, s.seller, s.shop_title, l.position, l.item_name,
@@ -231,4 +106,161 @@ def ensure(db):
             FROM k LEFT JOIN o USING (item_id, item_name, channel, room)
                    LEFT JOIN s USING (item_id, item_name, channel, room)
             ORDER BY k.item_name, k.channel, k.room;
+    """)
+
+
+def ensure_views(db):
+    """(Re)create the offers views; also on their own, by the review page (no table is touched)."""
+    db.executescript("""
+        -- Offers by Free Market room (channel + room), as of each room's latest visit. The central
+        -- server numbers rows in the order they arrive from the PCs, not the order shops were visited,
+        -- so this goes by visit time: julianday(), since each PC writes its own UTC offset and text
+        -- order can then be wrong. The owner's decisions (2026-10-09):
+        -- - A room's version is its latest complete crawl (every shop found was tried; channel not shown
+        --   wrong; at least one shop found: rooms hold ~20 shops (desk2, 2026-10-09), so a crawl that
+        --   found none saw no signs rather than an empty room). The shops it read are current, each with
+        --   its newest usable reading; so are shops read since, by an interrupted crawl or another PC
+        --   (each reading judged by its own time): an interrupted crawl never hides a shop or makes one
+        --   look older than it is.
+        -- - A shop read there or since whose newest reading couldn't be used (not read to the end, or
+        --   left out) keeps its newest usable reading in the room, flagged last_visit_unopened
+        --   (last_visit_outcome 'left_out').
+        -- - A shop that crawl couldn't open (full, didn't open; or opened but the reading was left out
+        --   and its seller has no usable reading here) keeps its last listing: the newest usable reading
+        --   at its spot (within 30 px: the character arrives at the same place in a room, so a shop's
+        --   sign is at the same point on every visit), flagged last_visit_unopened. Not when that seller
+        --   has been seen since somewhere else, or when a complete crawl since tried every shop it found,
+        --   didn't scan them and found no shop it couldn't open or read at their spot (closed).
+        -- - At each spot only the newest reading stands: a shop where a later usable reading found
+        --   another seller's shop (even an interrupted crawl's) is gone.
+        -- - Crawls from before shop spots were recorded (no crawl_shops rows): only the shops they read
+        --   count; a full shop can't be told apart there. Likewise readings without a sign point (old or
+        --   manual scans) can't be matched to a full spot, so they aren't kept for one.
+        -- - A room with no complete crawl yet: every shop read there counts (room_visit_complete = 0),
+        --   rather than dropping the shops an interrupted crawl didn't reach.
+        -- A seller has one shop: a later reading (usable or not) in another room means they moved. Left
+        -- out: scans from a crawl whose channel turned out wrong (channel_confirmed = 0: labelled with
+        -- the wrong channel), and scans without a channel, room or seller (they can't be placed).
+        -- offer_scans: per room, the reading behind each seller's listing there: is_current 1 for
+        -- current_offers, 0 for previous_offers (their newest usable reading in a room where it isn't
+        -- current; older readings are in listing_log).
+        DROP VIEW IF EXISTS current_offers;
+        DROP VIEW IF EXISTS previous_offers;
+        DROP VIEW IF EXISTS offer_scans;
+        CREATE VIEW offer_scans AS
+            WITH good AS (     -- newest = 1: the seller's latest reading anywhere (usable or not)
+                SELECT s.id, s.channel, s.room, s.seller, lower(s.seller) AS who, s.sign_x, s.sign_y,
+                       julianday(s.scanned_at) AS t, s.excluded IS NULL AND s.complete IS NOT 0 AS usable,
+                       c.id AS crawl,
+                       ROW_NUMBER() OVER (PARTITION BY lower(s.seller)
+                                          ORDER BY julianday(s.scanned_at) DESC, s.id DESC) AS newest
+                FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id
+                WHERE s.channel IS NOT NULL AND s.room IS NOT NULL AND s.seller IS NOT NULL AND s.seller != ''
+                  AND c.channel_confirmed IS NOT 0
+            ), visit AS (      -- each room's latest complete crawl
+                SELECT id, channel, room, started_at, t FROM (
+                    SELECT id, channel, room, started_at, julianday(started_at) AS t,
+                           ROW_NUMBER() OVER (PARTITION BY channel, room ORDER BY julianday(started_at) DESC, id DESC) AS n
+                    FROM crawls WHERE finished_all = 1 AND channel_confirmed IS NOT 0 AND shops_found IS NOT 0)
+                WHERE n = 1
+            ), here AS (       -- the room each seller was last seen in
+                SELECT channel, room, who FROM good WHERE newest = 1
+            ), ranked AS (     -- usable readings, the newest per seller and room first; moved: seen elsewhere since
+                SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g.channel, g.room, g.who ORDER BY g.t DESC, g.id DESC) AS newest_here,
+                       h.who IS NULL AS moved
+                FROM good g LEFT JOIN here h USING (channel, room, who) WHERE g.usable
+            ), seen AS (       -- sellers read (usable or not) in the room's latest complete crawl or since; t: the latest look
+                SELECT g.channel, g.room, g.who, MAX(g.t) AS t
+                FROM good g LEFT JOIN visit v ON v.channel = g.channel AND v.room = g.room
+                WHERE v.id IS NULL OR g.crawl = v.id OR g.t > v.t
+                GROUP BY g.channel, g.room, g.who
+            ), fresh AS (      -- their newest usable reading there (stale: a later look couldn't be used)
+                SELECT x.id, x.t < s.t AS stale FROM ranked x JOIN seen s USING (channel, room, who)
+                WHERE x.newest_here = 1 AND NOT x.moved
+            ), kept AS (       -- shops the latest complete crawl couldn't open: the newest usable reading at the spot
+                SELECT id, MIN(outcome) AS outcome FROM (
+                    SELECT x.id, x.newest_here, x.moved, x.who, x.t, x.channel, x.room, x.sign_x, x.sign_y,
+                           CASE WHEN cs.outcome = 'logged' THEN 'left_out' ELSE cs.outcome END AS outcome,
+                           ROW_NUMBER() OVER (PARTITION BY cs.rowid ORDER BY x.t DESC, x.id DESC) AS n
+                    FROM visit v JOIN crawl_shops cs ON cs.crawl_id = v.id
+                    LEFT JOIN scans ks ON ks.id = cs.scan_id
+                    JOIN ranked x ON x.channel = v.channel AND x.room = v.room
+                                 AND abs(x.sign_x - cs.x) <= 30 AND abs(x.sign_y - cs.y) <= 30
+                    WHERE cs.outcome != 'logged'
+                       OR (NOT (ks.id IS NOT NULL AND ks.excluded IS NULL AND ks.complete IS NOT 0)   -- left out, and whoever was read
+                           AND NOT EXISTS (SELECT 1 FROM fresh f JOIN ranked r ON r.id = f.id   -- isn't current anyway
+                                           WHERE r.channel = v.channel AND r.room = v.room AND r.who = lower(ks.seller)))) z
+                WHERE n = 1 AND newest_here = 1 AND NOT moved
+                  AND id NOT IN (SELECT id FROM fresh)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM crawls c
+                      WHERE c.channel = z.channel AND c.room = z.room AND c.finished_all = 1
+                        AND c.channel_confirmed IS NOT 0 AND c.shops_found IS NOT 0 AND julianday(c.started_at) > z.t
+                        AND NOT EXISTS (SELECT 1 FROM scans y WHERE y.crawl_id = c.id AND lower(y.seller) = z.who)
+                        AND CASE WHEN EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id)
+                                 THEN NOT EXISTS (SELECT 1 FROM crawl_shops j WHERE j.crawl_id = c.id
+                                                  AND (j.outcome != 'logged' OR NOT EXISTS (   -- or read, but left out
+                                                       SELECT 1 FROM scans u WHERE u.id = j.scan_id
+                                                       AND u.excluded IS NULL AND u.complete IS NOT 0))
+                                                  AND abs(j.x - z.sign_x) <= 30 AND abs(j.y - z.sign_y) <= 30)
+                                 ELSE c.shops_failed = 0 END)
+                GROUP BY id
+            ), cur AS (        -- those whose spot no later usable reading found another seller at
+                SELECT c.* FROM (SELECT id, stale AS unopened, CASE WHEN stale THEN 'left_out' END AS outcome FROM fresh
+                                 UNION ALL SELECT id, 1, outcome FROM kept) c
+                JOIN ranked x ON x.id = c.id
+                WHERE NOT EXISTS (SELECT 1 FROM ranked y WHERE y.channel = x.channel AND y.room = x.room
+                                  AND y.who != x.who AND y.t > x.t
+                                  AND abs(y.sign_x - x.sign_x) <= 30 AND abs(y.sign_y - x.sign_y) <= 30)
+            )
+            SELECT x.id AS scan_id, x.channel, x.room, x.seller, c.id IS NOT NULL AS is_current,
+                   coalesce(c.unopened, 0) AS last_visit_unopened, c.outcome AS last_visit_outcome,
+                   v.id IS NOT NULL AS room_visit_complete, v.started_at AS room_visited_at,
+                   CASE WHEN c.id IS NOT NULL THEN NULL
+                        WHEN x.moved THEN 'seen later in another channel or room'
+                        WHEN f.id IS NOT NULL OR k.id IS NOT NULL THEN 'another shop read at its spot since'
+                        ELSE 'not in the room''s latest complete visit' END AS reason
+            FROM ranked x LEFT JOIN cur c ON c.id = x.id LEFT JOIN fresh f ON f.id = x.id LEFT JOIN kept k ON k.id = x.id
+            LEFT JOIN visit v ON v.channel = x.channel AND v.room = x.room
+            WHERE x.newest_here = 1;   -- (current readings are among these)
+        -- Everything for sale now, cheapest first: the unsold items of each current shop's reading.
+        -- last_visit_unopened = 1: the room's latest complete visit (or a later look) couldn't read this
+        -- shop (last_visit_outcome: full, not_opened, ..., left_out), so this is its listing from
+        -- last_checked, when it was last read.
+        -- "+li.item_id": game_items copied from the server has untyped columns, and comparing them with
+        -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 0.38 s
+        -- for desk2's 2,486 offers on 2026-10-09, 0.01 s with "+" (the ids are integers on both sides).
+        -- CROSS JOIN keeps this order (the few offer scans first): SQLite otherwise chose to scan every
+        -- listing, 6.7 s instead of 0.55 s for previous_offers on a made-up 765k listings (2026-10-09).
+        CREATE VIEW current_offers AS
+            SELECT li.item_name, li.quantity, li.bundle_size, li.price,
+                   1.0 * li.price / li.bundle_size AS price_each,
+                   s.channel, s.room, s.sign_x AS shop_x, s.sign_y AS shop_y,
+                   s.seller, s.shop_title, s.scanned_at AS last_checked,
+                   li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
+                   li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
+                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at
+            FROM offer_scans o
+            CROSS JOIN scans s ON s.id = o.scan_id
+            CROSS JOIN listings li ON li.scan_id = s.id
+            LEFT JOIN game_items g ON g.item_id = +li.item_id
+            WHERE o.is_current AND li.sold = 0
+            ORDER BY price_each, li.item_name;
+        -- Previously quoted: what each seller last offered in a room where they're not current any more
+        -- (closed, or moved), with when that was (last_seen) and why it's not current (reason).
+        CREATE VIEW previous_offers AS
+            SELECT li.item_name, li.quantity, li.bundle_size, li.price,
+                   1.0 * li.price / li.bundle_size AS price_each,
+                   s.channel, s.room, s.sign_x AS shop_x, s.sign_y AS shop_y,
+                   s.seller, s.shop_title, s.scanned_at AS last_checked,
+                   li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
+                   li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
+                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
+                   s.scanned_at AS last_seen, o.reason
+            FROM offer_scans o
+            CROSS JOIN scans s ON s.id = o.scan_id
+            CROSS JOIN listings li ON li.scan_id = s.id
+            LEFT JOIN game_items g ON g.item_id = +li.item_id
+            WHERE NOT o.is_current AND li.sold = 0
+            ORDER BY price_each, li.item_name;
     """)

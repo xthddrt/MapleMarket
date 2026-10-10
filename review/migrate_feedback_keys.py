@@ -17,6 +17,10 @@ desk1's, from the committed file (saved on desk1 on 2026-10-08):
 
     python review/migrate_feedback_keys.py --other-rev HEAD --other-machine desk1            (dry run)
     python review/migrate_feedback_keys.py --other-rev HEAD --other-machine desk1 --write
+
+desk1, once it has pulled that file (its own keys are then under legacy_desk1_*), against its own market.db:
+
+    python review/migrate_feedback_keys.py --this-machine desk1            (dry run; then --write)
 """
 import argparse
 import json
@@ -87,12 +91,28 @@ def new_key(db, section, key, entry):
     return key_of, None
 
 
-def migrate(fb, db, other, machine):
-    """The re-keyed feedback, and what happened to each old key."""
+def migrate(fb, db, other, machine, this_machine=None):
+    """The re-keyed feedback, and what happened to each old key. this_machine: also re-key the keys the other
+    PC's run moved to legacy_<this_machine>_<section> (this PC's, when its file came from the other PC)."""
     out, log = dict(fb), []
     for section in SECTIONS:
         entries = fb.get(section) or {}
         kept = {}
+        mine = f"legacy_{this_machine}_{section}"
+        if this_machine and fb.get(mine):
+            left = {}
+            for key, entry in fb[mine].items():
+                key2, why = new_key(db, section, key, entry)
+                if key2 is None or key2 in entries or key2 in kept:
+                    left[key] = entry
+                    log.append(f"{mine} {key}: {why or key2 + ' is taken already'}; left there")
+                else:
+                    kept[key2] = entry
+                    log.append(f"{mine} {key} -> {section} {key2}")
+            if left:
+                out[mine] = left
+            else:
+                del out[mine]
         for key, entry in entries.items():
             if key in other.get(section, ()):
                 out.setdefault(f"legacy_{machine}_{section}", {})[key] = entry
@@ -110,7 +130,7 @@ def migrate(fb, db, other, machine):
             else:
                 kept[key2] = entry
                 log.append(f"{section} {key} -> {key2}")
-        if section in fb:
+        if section in fb or kept:
             out[section] = kept
     return out, log
 
@@ -122,6 +142,8 @@ def main(argv=None):
     ap.add_argument("--other-rev", help="git revision whose review/feedback.json holds the other PC's keys")
     ap.add_argument("--other-file", help="or: a file holding them")
     ap.add_argument("--other-machine", default="other", help="the other PC's name, for the legacy sections")
+    ap.add_argument("--this-machine", help="this PC's name: also re-key its keys that the other PC's run moved to "
+                                           "legacy_<this machine>_<section>")
     ap.add_argument("--write", action="store_true", help="rewrite the file (default: only print the result)")
     args = ap.parse_args(argv)
     with open(args.feedback, encoding="utf-8") as f:
@@ -129,7 +151,7 @@ def main(argv=None):
     other = other_keys(args.other_rev, args.other_file) if args.other_rev or args.other_file else {}
     db = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
-    out, log = migrate(fb, db, other, args.other_machine)
+    out, log = migrate(fb, db, other, args.other_machine, args.this_machine)
     print("\n".join(log) or "nothing to re-key")
     if not args.write:
         print(json.dumps(out, indent=1, ensure_ascii=False))

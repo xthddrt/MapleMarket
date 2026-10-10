@@ -23,6 +23,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import schema
+
 CODE = os.path.dirname(os.path.abspath(__file__))
 # Where the data is: this PC's (the defaults), or the central server's (MARKET_ROOT etc., see central_server.py).
 ROOT = os.environ.get("MARKET_ROOT", CODE)
@@ -74,37 +76,27 @@ def sale_key(kind, channel, room, seen_at, seller, position):
     return f"{kind}-{listing_key(channel, room, seen_at, seller, position)}"
 
 
-def crawl_capture_roots(db, crawl_id):
-    """Folders that can hold a crawl's screenshots: on the central server only those of the PC that made
-    it (file names carry that PC's clock time, and another PC's shots of the same room aren't this
-    crawl's); elsewhere all of them."""
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'origin'").fetchone():
-        r = db.execute("SELECT machine FROM origin WHERE tbl = 'crawls' AND central_id = ?", (crawl_id,)).fetchone()
-        if r:
-            return [os.path.abspath(os.path.join(ROOT, "images", r[0], "captures"))]
-    return capture_roots()
-
-
-def room_image(crawl, roots=None):
+def room_image(crawl):
     """The (marked) room screenshot a crawl saved just before it started visiting shops."""
     if crawl is None:
         return None
     start = hhmmss(crawl["started_at"])
-    shots = sorted((p for root in roots or capture_roots()
+    shots = sorted((p for root in capture_roots()
                     for p in glob.glob(os.path.join(root, crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}", "*_room.png"))
                     if stamp(p) and stamp(p) <= start), key=stamp)
     return rel(shots[-1]) if shots else None
 
 
 def latest_crawls(db, channel):
-    """The latest crawl of each room on this channel, in the order they ran. By visit time, not id (the
-    central server numbers crawls as they arrive; julianday because each PC writes its own UTC offset);
-    one that finished before one still running (or killed: its shops weren't recorded), and one whose
-    channel was shown wrong (channel_confirmed = 0) only if there's no other."""
+    """Each room's visit on this channel, in the order they ran: its latest complete crawl, as for the
+    offers (schema.py: the owner's decision of 2026-10-09; a crawl that found no shop doesn't count). By
+    visit time, not id (the central server numbers crawls as they arrive; julianday because each PC writes
+    its own UTC offset). A room with no complete crawl: its latest one that stopped early, else one still
+    running (or killed); one whose channel was shown wrong (channel_confirmed = 0) only if there's no other."""
     return db.execute(
         "SELECT * FROM (SELECT c.*, ROW_NUMBER() OVER (PARTITION BY room ORDER BY channel_confirmed IS 0, "
-        "finished_at IS NULL, julianday(started_at) DESC, id DESC) AS n FROM crawls c WHERE channel = ?) "
-        "WHERE n = 1 ORDER BY julianday(started_at), id", (channel,)).fetchall()
+        "NOT (finished_all IS 1 AND shops_found IS NOT 0), finished_at IS NULL, julianday(started_at) DESC, id DESC) AS n "
+        "FROM crawls c WHERE channel = ?) WHERE n = 1 ORDER BY julianday(started_at), id", (channel,)).fetchall()
 
 
 def rooms(db, channel):
@@ -112,7 +104,7 @@ def rooms(db, channel):
              "fb_key": room_key(c["channel"], c["room"], c["started_at"]),
              "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
              "shops_failed": c["shops_failed"], "finished_all": c["finished_all"],
-             "image": room_image(c, crawl_capture_roots(db, c["id"]))} for c in latest_crawls(db, channel)]
+             "image": room_image(c)} for c in latest_crawls(db, channel)]
 
 
 OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
@@ -148,7 +140,7 @@ def scan_detail(db, scan_id, offers=None):
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
-            "room_image": room_image(crawl, crawl and crawl_capture_roots(db, crawl["id"])),
+            "room_image": room_image(crawl),
             "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
             "listings": listings, "sales": sales, "offers": offers}
 
@@ -290,6 +282,13 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     args = ap.parse_args()
     Handler.channel = args.channel
+    # The page reads the offers views, which the scraper remakes only when it starts: after a code update
+    # while it runs, the old views lacked the columns read here and the Quotes and Shops tabs failed
+    # (2026-10-09). So remake them as this code has them (just the views: no table is touched).
+    if os.path.exists(DB_PATH):
+        db = sqlite3.connect(DB_PATH, timeout=30)
+        schema.ensure_views(db)
+        db.close()
     print(f"Review app for channel {args.channel}: http://localhost:{args.port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
