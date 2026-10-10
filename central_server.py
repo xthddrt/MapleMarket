@@ -37,6 +37,8 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.environ.setdefault("MARKET_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "central"))
 os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
 import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
+# The public page: Sales and Quotes only (the full checking tool, review.html, is for a scraping PC's own data)
+review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
 import sales           # noqa: E402
 import schema          # noqa: E402
 

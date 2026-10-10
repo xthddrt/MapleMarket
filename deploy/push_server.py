@@ -21,7 +21,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
-FILES = ["central_server.py", "review_server.py", "sales.py", "schema.py", "review/review.html"]
+FILES = ["central_server.py", "review_server.py", "sales.py", "schema.py", "review/review.html", "review/market.html"]
 APP, DATA = "/srv/market/app", "/srv/market/data"
 
 SETUP = r"""
