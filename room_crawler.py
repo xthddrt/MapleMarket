@@ -71,6 +71,21 @@ TOP_BAR_H = 25   # the minimap's title bar and the announcement banner cover the
 MINIMAP_BAR = (265, 23)   # the collapsed minimap's title bar at the top left (width, height): a click there hits it
 
 
+def masked_match(image, template, mask):
+    """cv2.matchTemplate (TM_CCOEFF_NORMED) with a mask. opencv-python 5.0 throws "Unknown C++
+    exception" for this masked match when it runs on several threads (every saved room shot of
+    2026-10-09, read offline; the live crawl got through): the same match on one thread works."""
+    try:
+        return cv2.matchTemplate(image, template, cv2.TM_CCOEFF_NORMED, mask=mask)
+    except cv2.error:
+        threads = cv2.getNumThreads()
+        cv2.setNumThreads(1)
+        try:
+            return cv2.matchTemplate(image, template, cv2.TM_CCOEFF_NORMED, mask=mask)
+        finally:
+            cv2.setNumThreads(threads)
+
+
 def find_shops(frame):
     """Where to double-click each shop sign, top to bottom then left to right."""
     hits = []   # top-left of each sign's coins
@@ -181,8 +196,7 @@ def find_shops(frame):
     # The same, a few pixels lower, under the scrolling announcement: it darkens what's under it
     # (matching doesn't mind) but its text runs right behind the tail. Match only the balloon's own
     # pixels (masked), so whatever is behind the tail doesn't count. (A room 11 shop was missed so.)
-    scores = cv2.matchTemplate(frame[:TOP_BAR_H + BALLOON_TAIL.shape[0]], BALLOON_TAIL, cv2.TM_CCOEFF_NORMED,
-                               mask=BALLOON_TAIL_MASK)
+    scores = masked_match(frame[:TOP_BAR_H + BALLOON_TAIL.shape[0]], BALLOON_TAIL, BALLOON_TAIL_MASK)
     scores = np.nan_to_num(scores, nan=0, posinf=0, neginf=0)   # flat patches give NaN under a mask
     for y, x in zip(*np.nonzero(scores >= TAIL_MASKED_MIN_MATCH)):
         tip = (int(x) + TAIL_TIP[0], int(y) + TAIL_TIP[1])
