@@ -14,6 +14,11 @@ Sales recorded:
                                                                        else 1 bundle (assumed)
 A sold row is counted once per session.
 
+Scans are taken in the order the shops were visited (scanned_at), not the order they were saved: on
+the central server two PCs' uploads arrive interleaved, and late after an outage (2026-10-09). A scan
+that arrives after later visits were recorded makes those be worked out again (record_new), so the
+result is always the same as recording every scan in visit order.
+
 Guarding against misreads (a misread would look like a relisted shop, and count its sold rows again):
 - Scans not read to the end of the list (scans.complete = 0) or known to be misread
   (scans.excluded) are left out; the next good scan is compared with the last good one.
@@ -46,6 +51,15 @@ import sys
 SIMILAR = 0.85          # an unverified title or name this close to the previous one counts as the same
 SIMILAR_SELLER = 0.8    # a seller name this close, in the same room with the same listing, is the same seller
 USABLE = "excluded IS NULL AND complete IS NOT 0"
+# Visit order. Not ids: the central server numbers rows in the order uploads arrive (2026-10-09). scanned_at,
+# not started_at: every scan has it (started_at was added later, NULL on older scans); through julianday()
+# because the times carry their UTC offset ("...-06:00"), which text comparison would get wrong. A scan's
+# visits before it: BEFORE (named parameters :at = its scanned_at, :id; the first comparison lets the
+# indexes below narrow the search, the second breaks ties of the same second by id).
+VISIT_ORDER = "julianday(scanned_at), id"
+VISIT_ORDER_DESC = "julianday(scanned_at) DESC, id DESC"
+BEFORE = "julianday(scanned_at) <= julianday(:at) AND (julianday(scanned_at), id) < (julianday(:at), :id)"
+SINCE = "julianday(scanned_at) >= :jd AND (julianday(scanned_at), id) >= (:jd, :id)"   # at or after (:jd, :id)
 SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_size", "mesos", "raw_price",
                 "seller", "shop_title", "channel", "room", "sign_x", "sign_y",
                 "item_name", "item_id", "category", "item_type", "is_cash", "req_level",
@@ -57,8 +71,8 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "market.db")
 
 
 def ensure_table(db):
-    """Create the sales table (rebuilt from the scans if its columns changed), and add the scans
-    and listings columns this module reads."""
+    """Create the sales table (rebuilt from the scans if its columns changed), add the scans and
+    listings columns this module reads, and the indexes its lookups use."""
     columns = {r[1] for r in db.execute("PRAGMA table_info(sales)")}
     if columns and columns != set(SALE_COLUMNS) | {"id"}:
         db.execute("DROP TABLE sales")   # an older layout; `python sales.py --rebuild` refills it
@@ -103,6 +117,10 @@ def ensure_table(db):
         );
         CREATE INDEX IF NOT EXISTS idx_sales_item ON sales(item_name, seen_at);
         CREATE INDEX IF NOT EXISTS idx_sales_scan ON sales(scan_id);
+        CREATE TABLE IF NOT EXISTS auto_exclusions (   -- scans excluded automatically ("auto: ...") and the
+            scan_id INTEGER PRIMARY KEY,               -- later scan that showed it: working that one out
+            by_scan_id INTEGER NOT NULL                -- again (record_new) starts before this one
+        );
     """)
     for table, cols in (("scans", (("sign_x", "INTEGER"), ("sign_y", "INTEGER"), ("session_id", "INTEGER"),
                                    ("session_note", "TEXT"),
@@ -114,6 +132,16 @@ def ensure_table(db):
         for col, kind in cols:
             if col not in have:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    # A seller's and a room's scans in visit order, every scan in visit order, scans not worked out yet,
+    # a scan's rows. Without them each lookup reads the whole table: rebuilding 7,920 made-up scans (two
+    # passes over every room) took 143 s, against 1.7 s with them (2026-10-09).
+    db.executescript("""
+        CREATE INDEX IF NOT EXISTS idx_scans_seller_visit ON scans(seller COLLATE NOCASE, julianday(scanned_at));
+        CREATE INDEX IF NOT EXISTS idx_scans_room_visit ON scans(channel, room, julianday(scanned_at));
+        CREATE INDEX IF NOT EXISTS idx_scans_visit ON scans(julianday(scanned_at));
+        CREATE INDEX IF NOT EXISTS idx_scans_unrecorded ON scans(julianday(scanned_at), id) WHERE session_note IS NULL;
+        CREATE INDEX IF NOT EXISTS idx_listings_scan ON listings(scan_id, position);
+    """)
     db.commit()
 
 
@@ -181,21 +209,25 @@ def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
 
 
 def previous_scan(db, scan):
-    """(the seller's last usable scan before this one, note). If the seller has none, a shop in
-    the same room and channel with a nearly identical seller name and the same listing counts:
+    """(the seller's last usable scan visited before this one, note). If the seller has none, a shop
+    in the same room and channel with a nearly identical seller name and the same listing counts:
     the name was misread in one of the two scans."""
-    prev = _scan(db, f"seller = ? COLLATE NOCASE AND id < ? AND {USABLE} ORDER BY id DESC LIMIT 1", (scan["seller"], scan["id"]))
+    at = {"seller": scan["seller"], "at": scan["scanned_at"], "id": scan["id"],
+          "room": scan["room"], "channel": scan["channel"]}
+    prev = _scan(db, f"seller = :seller COLLATE NOCASE AND {BEFORE} AND {USABLE} ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
     if prev is not None:
         return prev, ""
     db.row_factory = sqlite3.Row
     try:
-        others = db.execute(f"SELECT * FROM scans WHERE id IN (SELECT MAX(id) FROM scans WHERE id < ? AND {USABLE} "
-                            "AND room IS ? AND channel IS ? AND seller != ? COLLATE NOCASE GROUP BY seller COLLATE NOCASE)",
-                            (scan["id"], scan["room"], scan["channel"], scan["seller"])).fetchall()
+        # Each other seller's last usable scan in this room before this one, the latest first.
+        others = db.execute(f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY seller COLLATE NOCASE "
+                            f"ORDER BY {VISIT_ORDER_DESC}) AS nth FROM scans WHERE {BEFORE} AND {USABLE} "
+                            "AND room IS :room AND channel IS :channel AND seller != :seller COLLATE NOCASE) "
+                            f"WHERE nth = 1 ORDER BY {VISIT_ORDER_DESC}", at).fetchall()
     finally:
         db.row_factory = None
     cur_rows = _rows(db, scan["id"])
-    for other in sorted(others, key=lambda o: -o["id"]):
+    for other in others:
         if (difflib.SequenceMatcher(None, other["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
                 and same_session(other, _rows(db, other["id"]), scan, cur_rows)[0]):
             return other, f"seller read as {scan['seller']!r}, same shop as {other['seller']!r}"
@@ -282,6 +314,8 @@ def record_for_scan(db, scan_id):
                 db.execute("UPDATE scans SET excluded = ?, session_id = NULL, session_note = ? WHERE id = ?",
                            ("auto: differs from the scans before and after it (" + prev_note[len("new session: "):] + ")",
                             "left out: misread", prev_scan["id"]))
+                db.execute("INSERT OR REPLACE INTO auto_exclusions (scan_id, by_scan_id) VALUES (?, ?)",
+                           (prev_scan["id"], scan_id))
                 db.execute("DELETE FROM sales WHERE scan_id = ?", (prev_scan["id"],))
                 prev_scan, same = before, True
 
@@ -338,15 +372,63 @@ def describe(ev):
             f"= {mesos} mesos" + (f" ({', '.join(flags)})" if flags else ""))
 
 
+def _record_each(db, scan_ids):
+    """record_for_scan for each scan in turn, each in its own savepoint: a scan that can't be worked
+    out is noted ("error: ...", tried again by the next rebuild) and the others are still recorded."""
+    for scan_id in scan_ids:
+        db.execute("SAVEPOINT scan")
+        try:
+            record_for_scan(db, scan_id)
+        except Exception as e:
+            db.execute("ROLLBACK TO scan")
+            why = f"{type(e).__name__}: {e}"
+            db.execute("UPDATE scans SET session_id = NULL, session_note = ? WHERE id = ?", ("error: " + why, scan_id))
+            print(f"sales: scan {scan_id} not worked out ({why})", flush=True)
+        db.execute("RELEASE scan")
+
+
 def rebuild(db):
-    """Recompute every scan's session and every sale, oldest scan first."""
+    """Recompute every scan's session and every sale, in visit order."""
     ensure_table(db)
     db.execute("DELETE FROM sales")
+    db.execute("DELETE FROM auto_exclusions")
     db.execute("UPDATE scans SET excluded = NULL WHERE excluded LIKE 'auto:%'")   # worked out again below
     db.execute("UPDATE scans SET session_id = NULL, session_note = NULL")
-    for (scan_id,) in db.execute("SELECT id FROM scans ORDER BY id").fetchall():
-        record_for_scan(db, scan_id)
+    _record_each(db, [scan_id for (scan_id,) in db.execute(f"SELECT id FROM scans ORDER BY {VISIT_ORDER}").fetchall()])
     db.commit()
+
+
+def record_new(db, max_redo=None):
+    """Work out the scans not worked out yet (session_note IS NULL: new or corrected uploads on the
+    central server), in visit order, in the caller's transaction (commit after). What a scan means
+    depends on the scans visited before it, so if one of these was visited before scans already
+    recorded (it arrived late), those are worked out again too: every scan from its visit on, and
+    from any scan one of them excluded automatically (auto_exclusions), as that exclusion may not
+    hold any more. The result is the same as a rebuild. Returns how many scans were worked out, or
+    None (nothing done) when that would mean working out more than max_redo scans already recorded."""
+    first = db.execute("SELECT julianday(scanned_at), id FROM scans WHERE session_note IS NULL "
+                       f"AND julianday(scanned_at) IS NOT NULL ORDER BY {VISIT_ORDER} LIMIT 1").fetchone()
+    if first is None:
+        return 0
+    start = {"jd": first[0], "id": first[1]}
+    while True:
+        excluded = db.execute("SELECT julianday(p.scanned_at), p.id FROM auto_exclusions a "
+                              "JOIN scans p ON p.id = a.scan_id JOIN scans q ON q.id = a.by_scan_id "
+                              "WHERE (julianday(q.scanned_at), q.id) >= (:jd, :id) AND (julianday(p.scanned_at), p.id) < (:jd, :id) "
+                              "ORDER BY 1, 2 LIMIT 1", start).fetchone()
+        if excluded is None:
+            break
+        start = {"jd": excluded[0], "id": excluded[1]}
+    if max_redo is not None and db.execute(f"SELECT COUNT(*) FROM scans WHERE {SINCE} AND session_note IS NOT NULL",
+                                           start).fetchone()[0] > max_redo:
+        return None
+    scan_ids = [scan_id for (scan_id,) in db.execute(f"SELECT id FROM scans WHERE {SINCE} ORDER BY {VISIT_ORDER}", start)]
+    db.execute(f"DELETE FROM sales WHERE scan_id IN (SELECT id FROM scans WHERE {SINCE})", start)
+    db.execute(f"DELETE FROM auto_exclusions WHERE scan_id IN (SELECT id FROM scans WHERE {SINCE})", start)
+    db.execute(f"UPDATE scans SET excluded = NULL WHERE excluded LIKE 'auto:%' AND {SINCE}", start)   # worked out again
+    db.execute(f"UPDATE scans SET session_id = NULL, session_note = NULL WHERE {SINCE}", start)
+    _record_each(db, scan_ids)
+    return len(scan_ids)
 
 
 def summary(db):

@@ -95,9 +95,10 @@ The central server already has all scraped data and the game's item data the scr
    (It refuses if `market.db` already has scans or the name is taken.)
 
 If two PCs scrape at the same time, give them **different channels** (e.g. `--channel 1-9` and
-`--channel 10-18`): sales are worked out from each shop's visits in the order they arrive, which is only
-guaranteed when one PC sees each shop. Each scraping PC also needs its own game character (one character
-can't be logged in twice), with the same key settings.
+`--channel 10-18`) so they don't visit the same rooms twice. The server works out sales from each shop's
+visits in the order they happened (the time each scan was saved, whichever PC uploads first), so both PCs'
+clocks must be right (Windows sets them automatically). Each scraping PC also needs its own game character
+(one character can't be logged in twice), with the same key settings.
 
 ### 5. Register the scraper task (once; **Owner**, PowerShell as administrator)
 The game runs as administrator, so the scraper must too:
@@ -177,8 +178,10 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
 - Switching the server's name: `python deploy/push_server.py --setup --host 99.79.85.228 --domain <name>`
   (keeps the token and password).
 - Data: one SQLite database with the same tables as the scraper's, plus `origin` (each machine's row ids ->
-  central ids) and `uploads` (last upload per machine). New scans' sales are recorded as they arrive; when
-  uploaded rows change (corrections on the scraping PC), sales are rebuilt, at most every 10 minutes.
+  central ids) and `uploads` (last upload per machine). Sales are worked out in visit order: new and
+  corrected scans within seconds of arriving; a scan that arrives after later visits were recorded (the other
+  PC, a backlog after an outage) makes those be worked out again (at most every 10 minutes when that's more
+  than 2,000 scans); everything again after each restart (a deploy).
 
 ---
 

@@ -10,9 +10,13 @@ Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
                          database; a scan comes with its listings ({"scan": {...}, "listings": [...]})
     POST /api/files      a zip of screenshots (paths inside it as on the PC: captures/...)
     POST /api/reference  {"table": "game_items", "columns": [...], "rows": [[...], ...]}  (replaced whole)
-Sales: each new scan is recorded as it arrives (sales.record_for_scan, as the scraper does); when rows
-that were already here change (a correction on the PC), the sales are rebuilt, at most every
-REBUILD_EVERY_S seconds.
+Sales: worked out in the order the shops were visited, not the order uploads arrive (sales.record_new): a
+new scan, or a scan sent again because it changed on the PC (a correction), waits in the database
+(session_note IS NULL) until the worker records it; one visited before scans already recorded makes those
+be worked out again, at most every REBUILD_EVERY_S seconds when that's more than REDO_NOW scans. After a
+(re)start everything is worked out again (sales.rebuild): a deploy may bring new sales rules.
+An upload pointing at a row that hasn't arrived yet (a scan of a crawl not sent yet) is refused: the PC
+sends it again next round, after that row.
 
     MARKET_ROOT=/srv/market INGEST_TOKEN=... REVIEW_PASSWORD=... python3 central_server.py [--port 8765]
 """
@@ -39,6 +43,7 @@ IMAGES = os.path.join(ROOT, "images")
 TOKEN = os.environ.get("INGEST_TOKEN")
 IMAGE_DAYS = 14
 REBUILD_EVERY_S = 600
+REDO_NOW = 2000   # scans already recorded that are worked out again at once after a late one (0.4 s on desk2)
 MAX_BODY = 200 * 1024 * 1024
 
 # Which columns point at rows of which table (machine ids, mapped to central ids on arrival).
@@ -51,7 +56,7 @@ TABLES = ("crawls", "scans", "listings", "crawl_shops", "channel_log", "item_kin
 REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
 
 write_lock = threading.Lock()
-state = {"pending": [], "rebuild": False, "last_rebuild": 0.0}
+state = {"rebuild": True, "last_rebuild": 0.0}   # rebuild: work every sale out again (on start: maybe new rules)
 
 
 def open_db():
@@ -94,8 +99,14 @@ def upsert(db, machine, tbl, row, local_id):
     row = dict(row)
     row.pop("id", None)
     for col, target in REFS.get(tbl, {}).items():
-        if col in row:
-            row[col] = central_id(db, machine, target, row[col])
+        if row.get(col) is not None:
+            mapped = central_id(db, machine, target, row[col])
+            if mapped is None:
+                # Not here yet, e.g. a crawl that started after this round read the crawls. Stored as NULL
+                # it would stay NULL (the row isn't sent again unless it changes): refused instead, and the
+                # PC sends it again next round, after crawls (2026-10-09).
+                raise ValueError(f"{tbl}.{col} = {row[col]}: {machine}'s {target} row {row[col]} hasn't arrived yet")
+            row[col] = mapped
     for col in IMAGE_COLUMNS.get(tbl, ()):
         if row.get(col):
             row[col] = os.path.join(IMAGES, machine, row[col].replace("\\", "/"))
@@ -122,31 +133,36 @@ def ingest(body):
     machine, tbl, rows = body["machine"], body["table"], body["rows"]
     if tbl not in TABLES or not machine.replace("-", "").replace("_", "").isalnum():
         raise ValueError("bad table or machine name")
-    new_scans, changed = [], False
+    new_scans = 0
     with write_lock:
         db = DB
-        for r in rows:
-            if tbl == "scans":
-                cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
-                for li in r.get("listings", []):
-                    _, li_new = upsert(db, machine, "listings", li, li["id"])
-                    changed |= not li_new and not new
-                if new:
-                    new_scans.append(cid)
+        try:
+            for r in rows:
+                if tbl == "scans":
+                    existing = central_id(db, machine, "scans", r["scan"]["id"])
+                    old = existing and db.execute("SELECT scanned_at FROM scans WHERE id = ?", (existing,)).fetchone()
+                    cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
+                    for li in r.get("listings", []):
+                        upsert(db, machine, "listings", li, li["id"])
+                    new_scans += new
+                    if not new:   # changed on the PC: worked out again (a new scan has no session_note yet)
+                        db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))
+                        if old and old[0] != r["scan"].get("scanned_at"):
+                            state["rebuild"] = True   # it moved in visit order: what followed it before changes too
+                elif tbl == "item_kinds":
+                    db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
                 else:
-                    changed = True
-            elif tbl == "item_kinds":
-                db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
-            else:
-                local_id = r.pop("rowid", None) if tbl == "crawl_shops" else r["id"]
-                _, new = upsert(db, machine, tbl, r, local_id)
-                changed |= not new and tbl == "listings"
-        db.execute("INSERT INTO uploads (machine, last_at, rows) VALUES (?, datetime('now'), ?) "
-                   "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, rows = rows + excluded.rows", (machine, len(rows)))
-        db.commit()
-        state["pending"] += new_scans
-        state["rebuild"] |= changed
-    return {"ok": True, "rows": len(rows), "new_scans": len(new_scans)}
+                    local_id = r.pop("rowid", None) if tbl == "crawl_shops" else r["id"]
+                    cid, _ = upsert(db, machine, tbl, r, local_id)
+                    if tbl == "listings":   # a scan's rows changed: worked out again
+                        db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT scan_id FROM listings WHERE id = ?)", (cid,))
+            db.execute("INSERT INTO uploads (machine, last_at, rows) VALUES (?, datetime('now'), ?) "
+                       "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, rows = rows + excluded.rows", (machine, len(rows)))
+            db.commit()
+        except Exception:
+            db.rollback()   # none of a refused upload is kept: the PC sends all of it again
+            raise
+    return {"ok": True, "rows": len(rows), "new_scans": new_scans}
 
 
 def store_files(machine, data):
@@ -184,21 +200,32 @@ def replace_reference(body):
     return {"ok": True, "rows": len(body["rows"])}
 
 
+def record_sales():
+    """Work out the sessions and sales of the scans waiting (session_note IS NULL), in visit order; all of
+    them again when state["rebuild"] (after a start). What waits is in the database, so a restart or an
+    error loses nothing; a scan that can't be worked out is noted and doesn't hold up the others (sales.py)."""
+    with write_lock:
+        try:
+            if state["rebuild"]:
+                sales.rebuild(DB)
+                state["rebuild"], state["last_rebuild"] = False, time.time()
+            else:
+                due = time.time() - state["last_rebuild"] >= REBUILD_EVERY_S
+                if (sales.record_new(DB, max_redo=None if due else REDO_NOW) or 0) > REDO_NOW:
+                    state["last_rebuild"] = time.time()
+            DB.commit()
+        except Exception:
+            DB.rollback()   # nothing half done is kept: it's all tried again next round
+            raise
+
+
 def worker():
-    """Record the sales of newly arrived scans (oldest first); rebuild them all after corrections;
-    delete screenshots older than IMAGE_DAYS once an hour."""
+    """Record sales (record_sales) every 5 seconds; delete screenshots older than IMAGE_DAYS once an hour."""
     last_cleanup = 0.0
     while True:
         time.sleep(5)
         try:
-            with write_lock:
-                pending, state["pending"] = sorted(state["pending"]), []
-                for scan_id in pending:
-                    sales.record_for_scan(DB, scan_id)
-                if state["rebuild"] and time.time() - state["last_rebuild"] >= REBUILD_EVERY_S:
-                    sales.rebuild(DB)
-                    state["rebuild"], state["last_rebuild"] = False, time.time()
-                DB.commit()
+            record_sales()
             if time.time() - last_cleanup > 3600:
                 cleanup_images()
                 last_cleanup = time.time()
@@ -238,6 +265,7 @@ class Handler(review_server.Handler):
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
+            print(f"{path} refused: {type(e).__name__}: {e}", flush=True)   # the PC's log only shows "HTTP Error 400"
             self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
 
     def do_GET(self):
