@@ -333,32 +333,37 @@ def ingest(body):
 
 
 CORRECTABLE = ("item_name", "name_checked", "stats", "stats_checked", "item_id", "item_id_checked", "price_checked")   # listings
+CORRECTABLE_SCANS = ("seller_checked", "title_checked")   # (confirmations only: a changed name would regroup the sales)
 
 
 def correct(body):
     """Corrections worked out on the website PC from the uploaded readings and screenshots
-    (deploy/verify_central.py): {"corrections": [{"listing": central id, "set": {column: value}, "note": why}]}.
-    Each is applied now and kept in `corrections`, so the machine's later uploads of the row don't undo it
-    (upsert). The scan's sales are worked out again."""
+    (deploy/verify_central.py): {"corrections": [{"listing": central id, "set": {column: value}, "note": why}]},
+    or {"scan": central id, ...} for a scan's seller_checked / title_checked. Each is applied now and kept in
+    `corrections`, so the machine's later uploads of the row don't undo it (upsert). The scan's sales are
+    worked out again."""
     n = 0
     with write_lock:
         db = DB
         try:
             for c in body["corrections"]:
-                lid, values = int(c["listing"]), c["set"]
-                o = db.execute("SELECT machine, local_id FROM origin WHERE tbl = 'listings' AND central_id = ?", (lid,)).fetchone()
-                if o is None or not values or any(col not in CORRECTABLE for col in values):
-                    raise ValueError(f"listing {lid}: not here, or a column that can't be corrected")
-                now = db.execute(f"SELECT {', '.join(values)} FROM listings WHERE id = ?", (lid,)).fetchone()
+                tbl = "scans" if "scan" in c else "listings"
+                lid, values = int(c["scan" if tbl == "scans" else "listing"]), c["set"]
+                o = db.execute("SELECT machine, local_id FROM origin WHERE tbl = ? AND central_id = ?", (tbl, lid)).fetchone()
+                allowed = CORRECTABLE_SCANS if tbl == "scans" else CORRECTABLE
+                if o is None or not values or any(col not in allowed for col in values):
+                    raise ValueError(f"{tbl} {lid}: not here, or a column that can't be corrected")
+                now = db.execute(f"SELECT {', '.join(values)} FROM {tbl} WHERE id = ?", (lid,)).fetchone()
                 for (col, value), current in zip(values.items(), now):
-                    old = db.execute("SELECT value, was FROM corrections WHERE machine = ? AND tbl = 'listings' AND local_id = ? AND col = ?",
-                                     (o[0], o[1], col)).fetchone()
+                    old = db.execute("SELECT value, was FROM corrections WHERE machine = ? AND tbl = ? AND local_id = ? AND col = ?",
+                                     (o[0], tbl, o[1], col)).fetchone()
                     # (corrected again: it still replaces what the machine sent, unless the machine has sent something else since)
                     was = old[1] if old and old[0] == current else current
                     db.execute("INSERT OR REPLACE INTO corrections (machine, tbl, local_id, col, value, was, note, at) "
-                               "VALUES (?, 'listings', ?, ?, ?, ?, ?, datetime('now'))", (o[0], o[1], col, value, was, c.get("note")))
-                db.execute(f"UPDATE listings SET {', '.join(col + ' = ?' for col in values)} WHERE id = ?", [*values.values(), lid])
-                db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT scan_id FROM listings WHERE id = ?)", (lid,))
+                               "VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))", (o[0], tbl, o[1], col, value, was, c.get("note")))
+                db.execute(f"UPDATE {tbl} SET {', '.join(col + ' = ?' for col in values)} WHERE id = ?", [*values.values(), lid])
+                db.execute("UPDATE scans SET session_note = NULL WHERE id = ?",
+                           (lid if tbl == "scans" else db.execute("SELECT scan_id FROM listings WHERE id = ?", (lid,)).fetchone()[0],))
                 n += 1
             db.commit()
         except Exception:

@@ -1510,6 +1510,9 @@ def decide_cut_name(it, prefix, endings):
               f"{'' if start_exact else '; its start is an OCR reading'}); saved {it['item_name']!r}")
 
 
+ITEM_CATEGORIES = {}   # item_id -> category (Equip, Use, Etc, Setup, Cash, Pet), filled by load_game_items
+
+
 def load_game_items():
     """{name: [(item_id, has_stats, is_cash, stackable)]} from the game_items table (built from the
     game's data files by build_game_items.py). has_stats: non-NX equipment, whose stats differ
@@ -1522,6 +1525,7 @@ def load_game_items():
     except sqlite3.OperationalError:
         return {}
     for item_id, name, category, is_cash in rows:
+        ITEM_CATEGORIES[item_id] = category
         names.setdefault(name, []).append((item_id, int(category == "Equip" and not is_cash), int(bool(is_cash)),
                                            int(category not in ("Equip", "Pet"))))
     return names
@@ -1682,7 +1686,7 @@ def set_game_item(it):
     (e.g. "Leaf" is an Etc drop, an NX face accessory and a pair of gloves), so narrow them down
     by what was seen: stats in the tooltip (non-NX equipment) or a hover with none (not that), and
     more than one for sale (stackable, so not equipment). If several still fit, take the non-NX
-    one and set it["item_id_checked"] False."""
+    one; it["item_id_checked"] is False only if those left differ in category."""
     entries = sorted(GAME_ITEMS.get(it["item_name"], []))
     if not entries:
         it["item_id"], it["item_id_checked"] = None, False
@@ -1694,10 +1698,14 @@ def set_game_item(it):
         fit = [e for e in fit if not e[1]] or fit
     if (it.get("quantity") or 0) > 1:
         fit = [e for e in fit if e[3]] or fit
-    it["item_id"] = ([e for e in fit if not e[2]] or fit)[0][0]
+    # The non-NX one when there is one (owner, 2026-10-10: which of the same-named items it is doesn't
+    # matter, only NX or not); and the item is settled when all that still fit are classified alike (NX or
+    # not, and category): two NX "White Label Ring"s, two "Blue Potion"s.
+    pick = [e for e in fit if not e[2]] or fit
+    it["item_id"] = pick[0][0]
     # Verified only for a verified name: an unverified one may be a neighbour's (8 listings had
     # name_checked 0 but item_id_checked 1, 2026-10-09).
-    it["item_id_checked"] = bool(it.get("name_checked")) and len(fit) == 1
+    it["item_id_checked"] = bool(it.get("name_checked")) and len({ITEM_CATEGORIES.get(e[0]) for e in pick}) == 1
 
 
 def check_against_game(it):

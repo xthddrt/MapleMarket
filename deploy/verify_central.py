@@ -20,6 +20,8 @@ Only proof counts (never a guess):
   - the price line's "N for X mesos" read exactly left of the cursor or a tooltip over it (sr.price_from_visible).
   - a hidden name's ending from the title of the tooltip saved when it was hovered (files found under the
     seller's name as it was saved, even if corrected since).
+  - the game item of a verified name, when the same-named items that fit are classified alike (NX or not,
+    category; the non-NX one first, the owner's rule of 2026-10-10).
   - OWNER_CONFIRMED: names the owner confirmed.
   - a name saved verified that isn't a game item (cut off, before names were checked): un-verified.
 """
@@ -99,7 +101,8 @@ def visible_start(row):
 
 
 def game_item(name, stats=None, quantity=None):
-    it = {"item_name": name, "stats": stats, "quantity": quantity}
+    """item_id and item_id_checked for a verified name (sr.set_game_item)."""
+    it = {"item_name": name, "stats": stats, "quantity": quantity, "name_checked": True}
     sr.set_game_item(it)
     return {"item_id": it.get("item_id"), "item_id_checked": int(bool(it.get("item_id_checked")))}
 
@@ -213,7 +216,7 @@ def main(argv):
             cache[scan_id] = db.execute("SELECT * FROM listings WHERE scan_id = ? ORDER BY position", (scan_id,)).fetchall()
         return cache[scan_id]
 
-    corrections, why = {}, Counter()
+    corrections, why, scan_fixes = {}, Counter(), []
 
     def fix(l, values, note):
         values = {k: v for k, v in values.items() if l[k] != v}
@@ -227,7 +230,7 @@ def main(argv):
 
     todo = db.execute("""SELECT l.*, s.machine, s.seller, s.seller_checked, s.channel, s.room, s.scanned_at, s.image_path, s.shop_title, s.title_checked
                          FROM listings l JOIN scans s ON s.id = l.scan_id
-                         WHERE l.name_checked = 0 OR l.stats_checked = 0 OR l.price_checked = 0
+                         WHERE l.name_checked = 0 OR l.stats_checked = 0 OR l.price_checked = 0 OR (l.name_checked = 1 AND l.item_id_checked IS NOT 1)
                             OR (l.name_checked = 1 AND l.item_name NOT IN (SELECT name FROM game_items))
                          ORDER BY l.id""").fetchall()
     print(f"{len(todo)} listings with something unverified (or a verified name that isn't a game item)")
@@ -260,6 +263,11 @@ def main(argv):
                 name, name_ok = full, True
                 fix(l, {"item_name": name, "name_checked": 1, **game_item(name, None, l["quantity"])},
                     f"saved tooltip: its title ends the name whose start {start!r} the row showed")
+        # the game item: settled when what fits is classified alike (sr.set_game_item: the non-NX one first)
+        if name_ok and l["name_checked"] and l["item_id_checked"] != 1:
+            gi = game_item(name, json.loads(l["stats"]) if l["stats"] else None, l["quantity"])
+            if gi["item_id_checked"]:
+                fix(l, gi, "game item: the same-named items that fit are classified alike (the non-NX one first)")
         if not name_ok and l["name_checked"]:
             fix(l, {"name_checked": 0}, "not a game item name: saved verified before names were checked; un-verified")
             continue
@@ -311,7 +319,23 @@ def main(argv):
                 fix(l, {"stats": json.dumps(stats), "stats_checked": 1, **game_item(name, stats, l["quantity"])},
                     f"saved tooltips: {len(read)} for its {len(copies)} copies, all checked by the game data; this copy's is the one left")
 
-    print(f"\n{len(corrections)} listings to correct:")
+    # seller names and shop titles: confirmed where another visit of the same shop (same room, within a
+    # day; the other field alike) read exactly the same text. (Not changed to another reading: a seller's
+    # name groups the sales history. Not shown on the public page anyway, owner 2026-10-10.)
+    for field, chk in (("seller", "seller_checked"), ("shop_title", "title_checked")):
+        for s in db.execute(f"SELECT id, seller, shop_title, channel, room, scanned_at FROM scans WHERE {chk} IS NOT 1").fetchall():
+            others = db.execute(f"SELECT seller, shop_title FROM scans WHERE id != ? AND channel = ? AND room = ? AND {chk} = 1 "
+                                "AND abs(julianday(scanned_at) - julianday(?)) <= 1",
+                                (s["id"], s["channel"], s["room"], s["scanned_at"])).fetchall()
+            alike = lambda a, b: difflib.SequenceMatcher(None, (a or "").lower(), (b or "").lower()).ratio() >= 0.75
+            if field == "seller":
+                same = [o for o in others if o["seller"] == s["seller"] and alike(o["shop_title"], s["shop_title"])]
+            else:
+                same = [o for o in others if (o["seller"] or "").lower() == (s["seller"] or "").lower() and o["shop_title"] == s["shop_title"]]
+            if same and s[field]:
+                scan_fixes.append({"scan": s["id"], "set": {chk: 1}, "note": f"{field}: read exactly the same on another visit of the shop"})
+                why[f"{field} confirmed"] += 1
+    print(f"\n{len(corrections)} listings and {len(scan_fixes)} scans to correct:")
     for k, n in why.most_common():
         print(f"  {n:>4}  {k}")
     if not apply:
@@ -322,7 +346,7 @@ def main(argv):
     else:   # the website PC: the token made when the server was set up
         sec = json.load(open(os.path.expanduser(os.path.join("~", ".maple-market-secrets.json")), encoding="utf-8"))
         cfg = {"server": SERVER, "token": sec["token"]}
-    batch = [dict(c, note="; ".join(c["note"])) for c in corrections.values()]
+    batch = [dict(c, note="; ".join(c["note"])) for c in corrections.values()] + scan_fixes
     for i in range(0, len(batch), 200):
         print(sync_client.post(cfg, "/api/correct", {"corrections": batch[i:i + 200]}))
 
