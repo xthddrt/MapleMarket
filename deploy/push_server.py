@@ -56,6 +56,7 @@ sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
     request_body {{
         max_size 200MB
     }}
+    encode zstd gzip
     reverse_proxy 127.0.0.1:8765
 }}
 {www}

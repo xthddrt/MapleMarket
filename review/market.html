@@ -202,7 +202,14 @@ function filtered(t) {
   if (t === "quotes" && f.cheapest) {
     const lo = {};
     out.forEach(r => lo[r.item_name] = Math.min(lo[r.item_name] ?? Infinity, r.price_each));
-    out = out.filter(r => r.price_each === lo[r.item_name]);
+    // one row per item: of the offers at its lowest price, the one checked most recently (a seller with six
+    // identical listings showed six identical rows; "Offers" still counts them all)
+    const pick = {};
+    out.filter(r => r.price_each === lo[r.item_name]).forEach(r => {
+      const p = pick[r.item_name];
+      if (!p || Date.parse(r.last_checked) > Date.parse(p.last_checked)) pick[r.item_name] = r;
+    });
+    out = Object.values(pick);
   }
   const {k, dir} = L.sort;
   return out.sort((a, b) => {
