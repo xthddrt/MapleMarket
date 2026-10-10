@@ -319244,6 +319244,76 @@ true
 }
 },
 "title_line": false
+},
+"captures/tooltip_lab/20261009_234617/s0_hover5.png": {
+"box": [
+223,
+236
+],
+"checked": true,
+"cursor_drawn": true,
+"stats": {
+"Type": "Outfit"
+},
+"title_line": true
+},
+"captures/tooltip_lab/20261009_234617/s1_hover5.png": {
+"box": [
+189,
+288
+],
+"checked": true,
+"cursor_drawn": true,
+"stats": {},
+"title_line": true
+},
+"captures/tooltip_lab/20261009_234617/s2_hover0.png": {
+"box": [
+318,
+236
+],
+"checked": true,
+"cursor_drawn": true,
+"stats": {
+"Type": "Ring"
+},
+"title_line": true
+},
+"captures/tooltip_lab/20261009_234617/s2_hover5.png": {
+"box": [
+223,
+236
+],
+"checked": true,
+"cursor_drawn": true,
+"stats": {
+"Type": "Top"
+},
+"title_line": true
+},
+"captures/tooltip_lab/20261009_234617/s3_hover5.png": {
+"box": [
+223,
+236
+],
+"checked": true,
+"cursor_drawn": true,
+"stats": {
+"LUK": {
+"value": 1
+},
+"Magic Def.": {
+"value": 12
+},
+"Remaining Enhancements": {
+"value": 7
+},
+"Type": "Bottom",
+"Weapon Def.": {
+"value": 9
+}
+},
+"title_line": true
 }
 },
 "tooltips": {

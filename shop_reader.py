@@ -729,9 +729,43 @@ BULLET_FIRST = 90    # the first stat line's bullet, below the requirements and 
 BULLET_BELOW = 9     # rows of a line's text below its bullet's lowest row
 
 
-def find_tooltip(frame, cx, cy):
+TOOLTIP_SEE_THROUGH = 0.29   # the tooltip box shows this much of what's behind it:
+TOOLTIP_TINT = (58, 10.4, 8.6)   # every pixel of its background is 0.29 x behind + this (BGR) (fitted on
+                                 # 24 hovers over the sky, the shop window, grass and stone, 2026-10-09)
+TOOLTIP_BLEND_TOL = 6   # per colour; the fitted pixels are within 6, and only ~2 pixels elsewhere on screen fit
+
+
+def tooltip_box_over(frame, ref, cx, cy):
+    """The tooltip's box by what it does to the screen: ref is the same screen without it (taken with
+    the cursor parked), and every pixel of the box's background is exactly TOOLTIP_SEE_THROUGH x the
+    pixel behind it + TOOLTIP_TINT, whatever the background is. (The colour test in find_tooltip only
+    sees the box where the background makes it navy enough: over grass, stone or a busy room it found
+    it too small or not at all, and names and stats came out cut off, 2026-10-09.) Text, the picture
+    and anything that moved behind the box don't fit; the box is the large, solid area that does.
+    (box image, x, y) like find_tooltip, or None."""
+    x0, y0 = max(0, cx - 80), max(0, cy - 400)
+    area, behind = frame[y0:cy + 400, x0:cx + 560], ref[y0:cy + 400, x0:cx + 560]
+    expected = np.clip(behind.astype(np.float32) * TOOLTIP_SEE_THROUGH + np.float32(TOOLTIP_TINT), 0, 255).astype(np.uint8)
+    fits = ((cv2.absdiff(area, expected).max(axis=2) <= TOOLTIP_BLEND_TOL)
+            & (cv2.absdiff(area, behind).max(axis=2) > TOOLTIP_BLEND_TOL)).astype(np.uint8)   # (and not unchanged)
+    fits = cv2.morphologyEx(fits, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))   # fill text holes
+    n, _, stats, _ = cv2.connectedComponentsWithStats(fits)
+    boxes = [s for s in stats[1:n] if s[2] >= 80 and s[3] >= 25 and s[4] >= 5000 and s[4] >= 0.5 * s[2] * s[3]]
+    if not boxes:
+        return None
+    x, y, w, h, _ = max(boxes, key=lambda s: s[4])
+    return frame[y0 + y:y0 + y + h, x0 + x:x0 + x + w], x0 + x, y0 + y
+
+
+def find_tooltip(frame, cx, cy, ref=None):
     """The hover tooltip's box near the cursor at (cx, cy), or None. It's a dark navy box, usually
-    below-right of the cursor but above it when there's no room below."""
+    below-right of the cursor but above it when there's no room below. With ref (the same screen
+    without the tooltip), found exactly by tooltip_box_over; this colour test is for when that
+    finds nothing."""
+    if ref is not None:
+        found = tooltip_box_over(frame, ref, cx, cy)
+        if found is not None:
+            return found
     x0, y0 = max(0, cx - 80), max(0, cy - 400)
     area = np.ascontiguousarray(frame[y0:cy + 400, x0:cx + 560])
     b, g, r = cv2.split(area)
@@ -826,11 +860,11 @@ def tooltip_title_line(box, cursor):
     return cv2.cvtColor(np.where(line, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
 
 
-def read_tooltip(frame, cx, cy):
+def read_tooltip(frame, cx, cy, ref=None):
     """The hover tooltip near the cursor at (cx, cy): (title line image, whole tooltip image),
     or None if there's no tooltip (yet). The title line is None when the box was found without its
-    top (over a pale background); the stats below can still be read."""
-    found = find_tooltip(frame, cx, cy)
+    top (over a pale background); the stats below can still be read. ref: see find_tooltip."""
+    found = find_tooltip(frame, cx, cy, ref)
     if found is None:
         return None
     box, bx, by = found
@@ -1464,6 +1498,62 @@ def park_spot(anchor):
     return anchor[0] + SCROLL_DOWN[0], anchor[1] + SCROLL_TRACK[0] + 14
 
 
+# The game draws its own cursor (a white hand) into its picture, a moment after the mouse moves: the
+# first screenshot after parking still showed it elsewhere in 2 of 4 shops (2026-10-09), and a list
+# read in such a moment had the cursor and the tooltip of the row under it over the rows (desk2:
+# "Hat Accuracy Scroll: In DCOII"). The palm only: over the scrollbar's thumb the hand is drawn a
+# few pixels further left with another finger (and arrows).
+CURSOR_HAND = cv2.imread(os.path.join(ROOT, "templates", "cursor_hand.png"), cv2.IMREAD_UNCHANGED)
+CURSOR_HAND_POINT = (2, 6)   # the cursor's point in that picture
+CURSOR_SEARCH = 6   # pixels around the cursor's point to look for the hand
+CURSOR_MIN_MATCH = 0.9   # share of the palm's pixels exactly as drawn: 0.95-1.0 where it is, at most 0.13 elsewhere
+CURSOR_WAIT_S = 1.5   # how long to wait for the game to draw the cursor where it was moved
+
+
+def cursor_point(hwnd):
+    """Where the mouse is, in the game's client coordinates."""
+    left, top, _, _ = client_rect(hwnd)
+    x, y = win32api.GetCursorPos()
+    return x - left, y - top
+
+
+def cursor_drawn_at(frame, x, y):
+    """True if this screenshot shows the game's cursor at client point (x, y): the game has caught up
+    with the mouse, so what it shows is for the cursor being there (the tooltip of the row under it,
+    or none at all when it's parked off the list)."""
+    tpl, mask = CURSOR_HAND[..., :3].astype(np.int16), CURSOR_HAND[..., 3] > 0
+    th, tw = mask.shape
+    best = 0.0
+    for dy in range(-CURSOR_SEARCH, CURSOR_SEARCH + 1):
+        for dx in range(-CURSOR_SEARCH, CURSOR_SEARCH + 1):
+            x0, y0 = x - CURSOR_HAND_POINT[0] + dx, y - CURSOR_HAND_POINT[1] + dy
+            if x0 < 0 or y0 < 0 or x0 + tw > frame.shape[1] or y0 + th > frame.shape[0]:
+                continue
+            win = frame[y0:y0 + th, x0:x0 + tw].astype(np.int16)
+            best = max(best, float((np.abs(win - tpl).max(axis=2) <= 3)[mask].mean()))
+    return best >= CURSOR_MIN_MATCH
+
+
+def parked_screen(hwnd, anchor):
+    """A screenshot with the cursor parked off the item list, as the game shows it (see CURSOR_HAND):
+    the list is read only from such a screenshot, never while the cursor or a tooltip could still be
+    over its rows. Parks the cursor again if the game hasn't drawn it there in CURSOR_WAIT_S.
+    (frame, anchor, parked); parked is False if it never showed (then frame is the last screenshot)."""
+    frame, found = None, anchor
+    for attempt in range(2):
+        if attempt:
+            park_cursor(hwnd, found or anchor)
+        end = time.time() + CURSOR_WAIT_S
+        while time.time() < end:
+            frame = grab(hwnd)
+            found = find_anchor(frame)
+            if found is not None and cursor_drawn_at(frame, *cursor_point(hwnd)):
+                return frame, found, True
+            time.sleep(0.05)
+    print("  warning: the game didn't show the cursor parked off the item list")
+    return frame, found or anchor, False
+
+
 def park_cursor_away(hwnd, anchor):
     """(The old way: a random spot near the scrollbar, off the list and buttons.)"""
     left, top, width, height = client_rect(hwnd)
@@ -1547,10 +1637,10 @@ def scan_live(hwnd, room=None, db=None):
     if anchor is None:
         raise RuntimeError("No shop window found on screen")
     # The game draws its own cursor into the picture; if it's resting on the item list (e.g. where
-    # the shop's sign was double-clicked) it corrupts what's read. Park it on the chat area first.
+    # the shop's sign was double-clicked) it corrupts what's read. Park it off the list first, and
+    # read the list from a screenshot that shows it parked.
     park_cursor(hwnd, anchor)
-    frame = grab(hwnd)
-    anchor = find_anchor(frame) or anchor
+    frame, anchor, _ = parked_screen(hwnd, anchor)
 
     def same_page(a, b):
         return all(same_image(x, y) for x, y in zip(a, b))
@@ -1568,8 +1658,9 @@ def scan_live(hwnd, room=None, db=None):
                 continue
             anchor, frame = found, f
             new = row_images(f, anchor)
-            if not same_page(rows, new) and prev is not None and same_page(prev, new):
-                break   # changed, and the same on two grabs in a row: done drawing
+            if (not same_page(rows, new) and prev is not None and same_page(prev, new)
+                    and cursor_drawn_at(f, *cursor_point(hwnd))):
+                break   # changed, the same on two grabs in a row (done drawing), and the cursor shown parked
             prev = new
         return new
 
@@ -1578,6 +1669,7 @@ def scan_live(hwnd, room=None, db=None):
         game cut off ("..."), and equipment stats. Not hovered: items known (from an earlier hover)
         to have no stats, and listings seen in this seller's previous scan (same slot, name and
         price), whose full name is reused (equipment is still hovered for its stats)."""
+        ref = frame   # the page's screenshot (cursor parked, no tooltip): what's behind each tooltip
         page = parse_rows(rows)
         for it in page:
             p = previous.get(first_slot + it["position"])
@@ -1636,11 +1728,14 @@ def scan_live(hwnd, room=None, db=None):
 
         def wait_for_tooltip(hx, hy):
             """A short human pause, then the tooltip as soon as two grabs in a row show it the same
-            (fully drawn); None if none shows up."""
+            (fully drawn), from screenshots that show the game's cursor on the item (until the game
+            catches up with the mouse, a tooltip on screen is the previous item's); None if none
+            shows up."""
             time.sleep(random.uniform(*TOOLTIP_MIN_WAIT))
             last, deadline = None, time.time() + TOOLTIP_TIMEOUT
             while time.time() < deadline:
-                found = read_tooltip(grab(hwnd), hx, hy)
+                f = grab(hwnd)
+                found = read_tooltip(f, hx, hy, ref) if cursor_drawn_at(f, hx, hy) else None
                 if found is not None:
                     if last is not None and found[1].shape == last[1].shape and same_image(found[1], last[1]):
                         return found + ((hx, hy),)
@@ -1783,34 +1878,34 @@ def scan_live(hwnd, room=None, db=None):
                     and sales._norm(previous.get("title")) == sales._norm(title)}
     text_x = TEXT_X0 - ROW_X0
 
+    def row_text(r):
+        """A row's two lines read exactly (None for a line that doesn't)."""
+        return font_reader.read_line(r[1:20, text_x:TEXT_END], FONT), font_reader.read_line(r[21:38, text_x:TEXT_END], FONT)
+
     def readable(r):
-        return is_empty_row(r) or (font_reader.read_line(r[1:20, text_x:TEXT_END], FONT) is not None
-                                   and font_reader.read_line(r[21:38, text_x:TEXT_END], FONT) is not None)
+        return is_empty_row(r) or None not in row_text(r)
 
     def settle(rows):
-        """Rows that don't read exactly may have something drawn over them for a moment (the game
-        draws its cursor into the picture a moment late; effects; 2026-10-09 a cursor turned
-        "Gloves Accuracy Scroll..." into "Scrolr:"): take those rows again from a fresh screenshot,
-        up to 3 times, as long as every row that did read still looks the same (same page)."""
+        """Rows that don't read exactly may have something drawn over them for a moment (effects;
+        the cursor and the tooltip of the row under it, 2026-10-09: GeeZ's first row hovered, its
+        tooltip over five rows' prices): take the page again from a fresh screenshot that shows the
+        cursor parked, up to 3 times, if it's still the same page: every row that read reads the
+        same. (Not "looks the same": where a tooltip went away the rows that did read look different
+        too, and comparing pictures turned every fresh screenshot down; desk2 then read "Hat
+        Accuracy Scroll: In DCOII" from under a tooltip.)"""
         nonlocal frame, anchor
         for k_try in range(3):
             bad = [k for k, r in enumerate(rows) if not readable(r)]
             if not bad:
                 break
             if k_try == 0:
-                # The cursor (and the tooltip of the item under it) can still be over the list
-                # (2026-10-09: GeeZ's first row hovered, its tooltip over five rows' prices): park again.
                 park_cursor(hwnd, anchor)
             time.sleep(0.25)
-            f = grab(hwnd)
-            a = find_anchor(f)
-            if a is None:
-                continue
+            f, a, _ = parked_screen(hwnd, anchor)
             fresh = row_images(f, a)
-            if len(fresh) != len(rows) or any(not same_image(rows[k], fresh[k]) for k in range(len(rows)) if k not in bad):
+            if len(fresh) != len(rows) or any(row_text(rows[k]) != row_text(fresh[k]) for k in range(len(rows)) if k not in bad):
                 continue
-            rows = [fresh[k] if k in bad else rows[k] for k in range(len(rows))]
-            frame, anchor = f, a
+            rows, frame, anchor = fresh, f, a
         return rows
 
     rows = settle(row_images(frame, anchor))
