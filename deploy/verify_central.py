@@ -7,16 +7,19 @@ corrections to the server (POST /api/correct), which keeps them over later uploa
     python deploy/verify_central.py --apply     # send them (the token: config.local.json or ~/.maple-market-secrets.json)
 
 Only proof counts (never a guess):
-  - same listing: another visit of the shop on the same day read this slot verified, and the shop was exactly
-    the same in every slot both visits read (title; each slot's price, bundle, quantity and sold, and its name
-    where both read it verified). The same listing, so the same item and the same copy (the scraper's own rule
+  - same listing: another visit of the shop within a day read this slot verified, and the shop was exactly
+    the same in every slot both visits read (title; each slot's price and bundle, its quantity no higher later and not back from sold,
+    and its name where both read it verified). The same listing, so the same item and the same copy (the scraper's own rule
     for reusing an earlier reading). E.g. desk2's first visits read only page 1, so stats copied from them
     were left unverified (2026-10-09).
   - the name's visible start: a name line the cursor or a tooltip covered the end of, read exactly up to
     there (shop_reader.name_from_visible_start), when only one game name starts that way.
-  - saved tooltips, for equipment saved without stats: every copy of the item in the shop has a tooltip
-    saved when it was hovered, all checked by the game data, and the one left over after the copies already
-    verified is this copy's.
+  - saved tooltips: since 2026-10-10 a tooltip's file names its slot, so this listing's own, read again
+    whole and checked by the game data, verifies it. Older files don't say which copy: then every copy of the
+    item in the shop must have one, and the one left over after the copies already verified is this copy's.
+  - the price line's "N for X mesos" read exactly left of the cursor or a tooltip over it (sr.price_from_visible).
+  - a hidden name's ending from the title of the tooltip saved when it was hovered (files found under the
+    seller's name as it was saved, even if corrected since).
   - OWNER_CONFIRMED: names the owner confirmed.
   - a name saved verified that isn't a game item (cut off, before names were checked): un-verified.
 """
@@ -42,7 +45,14 @@ SERVER = "https://maplestory-market.com"
 TOOLTIP_TIME_S = 120   # a tooltip saved within this long before its scan belongs to it
 # (machine, seller, scanned_at, slot) -> name the owner confirmed
 OWNER_CONFIRMED = {("desk1", "CatLady", "2026-10-09T11:16:35-06:00", 11): "One-Handed Sword Attack Scroll: Intermediate"}
-SLOT = ("price", "bundle_size", "quantity", "sold")
+SLOT = ("price", "bundle_size")
+
+
+def unchanged(early, late):
+    """The same listing on a later visit, as the scraper's own reuse rule has it: the same price and bundle,
+    its quantity the same or lower (sales), and not back from sold."""
+    return (all(early[k] == late[k] for k in SLOT) and (late["sold"] or not early["sold"])
+            and (early["quantity"] is None or late["quantity"] is None or late["quantity"] <= early["quantity"]))
 
 
 def image(machine, path):
@@ -95,13 +105,13 @@ def game_item(name, stats=None, quantity=None):
 
 
 def same_listing(db, l, slots_of):
-    """Other listings of the same slot, from visits of the shop (same room, day and seller) where it was exactly as in
+    """Other listings of the same slot, from visits of the shop (same room and seller, within a day) where it was exactly as in
     this visit in every slot both read (see the module's description)."""
     mine = slots_of(l["scan_id"])
     out = []
-    for s in db.execute("SELECT id, seller, seller_checked, shop_title, title_checked FROM scans WHERE id != ? AND channel = ? "
-                        "AND room = ? AND substr(scanned_at, 1, 10) = ? AND excluded IS NULL",
-                        (l["scan_id"], l["channel"], l["room"], l["scanned_at"][:10])).fetchall():
+    for s in db.execute("SELECT id, seller, seller_checked, shop_title, title_checked, scanned_at FROM scans WHERE id != ? AND channel = ? "
+                        "AND room = ? AND abs(julianday(scanned_at) - julianday(?)) <= 1 AND excluded IS NULL",
+                        (l["scan_id"], l["channel"], l["room"], l["scanned_at"])).fetchall():
         # (the seller's name misread on one visit, flagged: 'VePyAlone' for 'VeryAlone')
         if s["seller"].lower() != l["seller"].lower() and (
                 (s["seller_checked"] and l["seller_checked"]) or difflib.SequenceMatcher(None, s["seller"].lower(), l["seller"].lower()).ratio() < 0.75):
@@ -112,26 +122,74 @@ def same_listing(db, l, slots_of):
         n = min(len(mine), len(theirs))
         if n <= l["position"]:
             continue
-        if all(all(a[k] == b[k] for k in SLOT) and (a["item_name"] == b["item_name"] or not (a["name_checked"] and b["name_checked"]))
+        later = s["scanned_at"] > l["scanned_at"]
+        if all((unchanged(a, b) if later else unchanged(b, a))
+               and (a["item_name"] == b["item_name"] or not (a["name_checked"] and b["name_checked"]))
                for a, b in zip(mine[:n], theirs[:n])):
             out.append(theirs[l["position"]])
     return out
 
 
-def tooltip_stats(l, name):
-    """[stats] read from the tooltips saved for this seller's item shortly before the scan, or None if any
-    of them doesn't read whole and check against the game data."""
+def saved_seller(l):
+    """The seller's name as the scan's screenshots were saved under it (HHMMSS_<seller>_rows.png): a name
+    corrected later ('Trashazz' -> 'TrashyJazz') still names its files the first way."""
+    m = re.match(r"\d{6}_(.+)_rows\.png$", os.path.basename((l["image_path"] or "").replace("\\", "/")))
+    return m.group(1) if m else re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60]
+
+
+def name_from_tooltips(l, start):
+    """The full game name of a listing whose name's end was hidden, from the title of the tooltip saved when
+    it was hovered (sr.complete_cut_name: the ending read at three sizes, all agreeing), when every such
+    tooltip gives the same verified game name; else None."""
     folder = captures_dir(l["machine"], l["scanned_at"][:10], l["channel"], l["room"], "tooltips")
-    if folder is None:
-        return []
-    head = re.sub(r"[^\w-]+", "_", str(l["seller"])).strip("_")[:60] + "_" + re.sub(r"[^\w-]+", "_", name).strip("_")[:60] + ".png"
+    if folder is None or len(start) < 4:
+        return None
+    head, item = saved_seller(l) + "_", re.sub(r"[^\w-]+", "_", start).strip("_")
     t = datetime.fromisoformat(l["scanned_at"])
     end = t.hour * 3600 + t.minute * 60 + t.second
-    out = []
+    names = set()
     for n in sorted(os.listdir(folder)):
-        m = re.match(r"(\d\d)(\d\d)(\d\d)_(.*)$", n)
-        if not m or m[4] != head or not end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end:
+        m = re.match(r"(\d\d)(\d\d)(\d\d)_(?:\d{3}ms_)?(?:slot(\d+)_)?(.*?)(?:-\d+)?\.png$", n)
+        if (not m or not m[5].startswith(head) or (m[4] is not None and int(m[4]) != l["position"])
+                or not end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end):
             continue
+        saved = m[5][len(head):]
+        if not (saved.startswith(item) or item.startswith(saved)):
+            continue
+        line = sr.tooltip_title_line(cv2.imread(os.path.join(folder, n)), (-100, -100))
+        if line is None:
+            return None
+        it = {"item_name": start + "...", "name_checked": True}
+        sr.check_against_game(it)
+        if it.get("candidates"):
+            sr.complete_cut_name(it, line)
+        if not (it["name_checked"] and it["item_name"] in sr.GAME_ITEMS):
+            return None
+        names.add(it["item_name"])
+    return names.pop() if len(names) == 1 else None
+
+
+def tooltip_stats(l, name):
+    """([stats], slot_named) read from the tooltips saved for this seller's item shortly before the scan; None
+    if any of them doesn't read whole and check against the game data. Files saved since 2026-10-10 name the
+    slot (HHMMSS_mmmms_slotN_<seller>_<item>.png): then only this listing's own (slot_named True)."""
+    folder = captures_dir(l["machine"], l["scanned_at"][:10], l["channel"], l["room"], "tooltips")
+    if folder is None:
+        return [], False
+    head = saved_seller(l) + "_" + re.sub(r"[^\w-]+", "_", name).strip("_")[:60]
+    t = datetime.fromisoformat(l["scanned_at"])
+    end = t.hour * 3600 + t.minute * 60 + t.second
+    found = []
+    for n in sorted(os.listdir(folder)):
+        m = re.match(r"(\d\d)(\d\d)(\d\d)_(?:\d{3}ms_)?(?:slot(\d+)_)?(.*?)(?:-\d+)?\.png$", n)
+        if not m or m[5] != head or not end - TOOLTIP_TIME_S <= int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) <= end:
+            continue
+        found.append((n, None if m[4] is None else int(m[4])))
+    slot_named = any(slot is not None for _, slot in found)
+    if slot_named:
+        found = [(n, slot) for n, slot in found if slot == l["position"]]
+    out = []
+    for n, _ in found:
         is_eq, stats, _ = sr.read_tooltip_stats(cv2.imread(os.path.join(folder, n)))
         if not is_eq:
             return None
@@ -141,7 +199,7 @@ def tooltip_stats(l, name):
         if not ok:
             return None
         out.append(stats)
-    return out
+    return out, slot_named
 
 
 def main(argv):
@@ -169,7 +227,7 @@ def main(argv):
 
     todo = db.execute("""SELECT l.*, s.machine, s.seller, s.seller_checked, s.channel, s.room, s.scanned_at, s.image_path, s.shop_title, s.title_checked
                          FROM listings l JOIN scans s ON s.id = l.scan_id
-                         WHERE l.name_checked = 0 OR l.stats_checked = 0
+                         WHERE l.name_checked = 0 OR l.stats_checked = 0 OR l.price_checked = 0
                             OR (l.name_checked = 1 AND l.item_name NOT IN (SELECT name FROM game_items))
                          ORDER BY l.id""").fetchall()
     print(f"{len(todo)} listings with something unverified (or a verified name that isn't a game item)")
@@ -196,9 +254,21 @@ def main(argv):
                     fix(l, {"item_name": name, "name_checked": 1, **game_item(name, None, l["quantity"])},
                         f"same listing: read verified on another visit (listing {o['id']}), the shop the same in every slot; starts {start!r}")
                     break
+        if not name_ok and row is not None:
+            full = name_from_tooltips(l, start)
+            if full:
+                name, name_ok = full, True
+                fix(l, {"item_name": name, "name_checked": 1, **game_item(name, None, l["quantity"])},
+                    f"saved tooltip: its title ends the name whose start {start!r} the row showed")
         if not name_ok and l["name_checked"]:
             fix(l, {"name_checked": 0}, "not a game item name: saved verified before names were checked; un-verified")
             continue
+        # price: the whole "N for X mesos" read exactly left of the cursor or a tooltip over its line
+        if l["price_checked"] == 0:
+            prow = row if row is not None else row_image(l)
+            line = sr.price_from_visible(prow[21:38, sr.TEXT_X0 - sr.ROW_X0:sr.TEXT_END]) if prow is not None else None
+            if line and sr.parse_qty_price(line) == (l["bundle_size"], l["price"]):
+                fix(l, {"price_checked": 1}, f"visible price: {line!r} read exactly, the same as saved")
         if not name_ok or l["stats_checked"] != 0:
             continue
         # stats
@@ -211,12 +281,22 @@ def main(argv):
                         f"same listing: stats read verified on another visit (listing {o['id']}), the shop the same in every slot")
                     break
         else:
-            if mine is not None:
+            found = tooltip_stats(l, name)
+            if found is None:
+                continue
+            read, slot_named = found
+            shown = lambda st: {k: v for k, v in st.items() if k not in ("_unread", "Type")}
+            if slot_named and read and all(shown(r) == shown(read[0]) for r in read) and (
+                    mine is None or all(mine[k] == read[0][k] for k in shown(mine).keys() & read[0].keys())):
+                stats = read[0]
+                fix(l, {"stats": json.dumps(stats), "stats_checked": 1, **game_item(name, stats, l["quantity"])},
+                    "saved tooltip: this slot's own, read again whole and checked by the game data")
+                continue
+            if mine is not None or slot_named:
                 continue
             copies = [c for c in slots_of(l["scan_id"]) if c["item_name"] == name]
             unverified = [c for c in copies if not (c["stats_checked"] and c["stats"])]
-            read = tooltip_stats(l, name)
-            if read is None or len(read) != len(copies) or len(unverified) != 1:
+            if len(read) != len(copies) or len(unverified) != 1:
                 continue
             left = [json.dumps(s, sort_keys=True) for s in read]
             for c in copies:

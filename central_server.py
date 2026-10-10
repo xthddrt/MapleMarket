@@ -332,7 +332,7 @@ def ingest(body):
     return {"ok": True, "rows": len(rows), "new_scans": new_scans}
 
 
-CORRECTABLE = ("item_name", "name_checked", "stats", "stats_checked", "item_id", "item_id_checked")   # listings
+CORRECTABLE = ("item_name", "name_checked", "stats", "stats_checked", "item_id", "item_id_checked", "price_checked")   # listings
 
 
 def correct(body):
