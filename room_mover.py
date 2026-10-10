@@ -478,8 +478,6 @@ def main(argv=None):
     room_crawler.dismiss_popup(hwnd)
     room_crawler.leave_shop(hwnd)
     queue = list(channels or [None])
-    retried = set()   # channels that refused at first ("cannot move to the requested channel at this
-                      # time": full or busy), tried once more at the end of the run
     n = 0
     while queue:
         ch = queue.pop(0)
@@ -501,12 +499,9 @@ def main(argv=None):
                 problems.append("channel mismatch: see the channel_log table")
                 break
             if not changed:
-                if ch not in retried:
-                    retried.add(ch)
-                    queue.append(ch)
-                    print(f"Couldn't change to channel {ch} (twice); trying it again at the end")
-                    continue
-                print(f"Couldn't change to channel {ch} (again at the end); skipping it")
+                # Refused twice ("cannot move to the requested channel at this time": full or busy):
+                # skip it this pass; with --repeat the next pass tries it again.
+                print(f"Couldn't change to channel {ch} (twice); skipping it")
                 problems.append(f"channel {ch}: skipped (couldn't change to it)")
                 continue
         elif channel.current_channel(hwnd) is None:
