@@ -56,6 +56,8 @@ TEXT_END = -2   # text lines stop this many columns before a row's right edge: t
                 # reading of long names and prices (text ends ~10 columns earlier)
 SCROLL_DOWN = (77, 323)
 TOOLTIP_LINE_H = 14   # tooltip title line: tallest letter top to lowest descender
+TOOLTIP_MAX_STROKE = 20   # letters' white cores run at most 10 px across; longer runs are background
+                          # (pale window behind or above the box: 30-130 px in 22 of 163 tooltips, 2026-10-09)
 TOOLTIP_MAX_GAP = 8   # rows of a tooltip that may look un-blue in a row (a line of text, a separator, the picture's edge)
 TOOLTIP_SPLIT_GAP = 20   # pieces of one tooltip (same left edge and width) at most this far apart are joined
 TOOLTIP_MIN_WAIT = (0.06, 0.1)   # human pause after pointing at an item before looking for its tooltip (s)
@@ -792,6 +794,14 @@ def tooltip_title_line(box, cursor):
     white[:, white.mean(axis=0) > 0.6] = False
     white[white.mean(axis=1) > 0.6, :] = False
     white[:, :8] = False   # left edge (border plus the title's bullet area)
+    # The box can be found reaching above the tooltip onto the shop window, whose pale areas are
+    # white for long stretches: those rows (with slivers of the window's frame left in them) would
+    # pass for the title (2026-10-09). Letters are short strokes, and the tooltip is dark behind
+    # them: a row with a long run of white is background, not the title.
+    for row in white:
+        edges = np.diff(np.concatenate(([0], row.view(np.int8), [0])))
+        if (np.nonzero(edges == -1)[0] - np.nonzero(edges == 1)[0] > TOOLTIP_MAX_STROKE).any():
+            row[:] = False
     # The title is the first run of 8+ rows that all have white in them (letters are ~10-13 rows
     # tall; stray fragments are shorter). Cut it at a fixed height: the item picture below the
     # title would otherwise join it to the description.
@@ -1695,6 +1705,8 @@ def scan_live(hwnd, room=None, db=None):
                             print(f"  ... read its title off the screen instead: {it['item_name']!r}")
                 if GAME_ITEMS and it["item_name"] in GAME_ITEMS:
                     it["name_checked"] = True   # the readings landed on a real item name
+                    if tries:   # (after an "unverified" warning from the first reading)
+                        print(f"  ... re-hover read it: {it['item_name']!r} (checked)")
                 elif it.get("candidates") and it.get("endings_read"):
                     # The readings didn't agree: take the game name that's closest to them (e.g.
                     # "croll:Greater" / "crll:Great" -> "...Scroll: Greater"), still flagged.
