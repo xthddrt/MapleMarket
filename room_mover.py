@@ -634,6 +634,12 @@ def main(argv=None):
     hwnd = sr.find_game_window()
     sr.bring_to_front(hwnd)
     time.sleep(0.5)
+    # Disconnected (the game is on its login screens): log back in (saved ID; the owner's steps).
+    import login
+    if not login.ensure_in_game(hwnd):
+        print("Not in the game (and couldn't log back in); stopping this pass")
+        print("Run summary: stopped: not in the game")
+        return
     channels = []
     for part in (args.channel or "").split(","):
         if part:

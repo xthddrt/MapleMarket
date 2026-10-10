@@ -76,9 +76,15 @@ try:
         while True:
             n += 1
             started = time.time()
-            room_mover.main([a for a in args[1:] if a != "--repeat"])
             if "--repeat" not in args:
+                room_mover.main(args[1:])
                 break
+            try:
+                room_mover.main([a for a in args[1:] if a != "--repeat"])
+            except Exception:
+                # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
+                traceback.print_exc()
+                print(f"pass {n} ended with an error (above); starting the next pass", flush=True)
             if os.path.exists(stop_file):
                 os.remove(stop_file)
                 print(f"stop_after_pass.txt found: stopping after pass {n}")
