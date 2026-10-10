@@ -10,12 +10,17 @@ Uploads (each needs the header "Authorization: Bearer <INGEST_TOKEN>"):
                          database; a scan comes with its listings ({"scan": {...}, "listings": [...]})
     POST /api/files      a zip of screenshots (paths inside it as on the PC: captures/...)
     POST /api/reference  {"table": "game_items", "columns": [...], "rows": [[...], ...]}  (replaced whole)
+    POST /api/delete     {"machine": "desk1", "table": "scans", "ids": [...]}   rows deleted on the PC
+The server keeps what each PC has: a scan's listings as last sent (rows no longer in it are deleted), rows
+deleted on the PC are deleted here (delete_rows), and columns a PC has that this database lacks are added
+(add_columns).
 Sales: worked out in the order the shops were visited, not the order uploads arrive (sales.record_new): a
 new scan, or a scan sent again because it changed on the PC (a correction), waits in the database
 (session_note IS NULL) until the worker records it; one visited before scans already recorded makes those
 be worked out again, at most every REBUILD_EVERY_S seconds when that's more than REDO_NOW scans. After a
-(re)start with a changed sales.py (a deploy may bring new sales rules) everything is worked out again
-(sales.rebuild).
+(re)start with a changed sales.py (a deploy may bring new sales rules), or when game_items' contents
+change, everything is worked out again (sales.rebuild). Scans that failed ("error: ...") are tried again
+every REBUILD_EVERY_S.
 An upload pointing at a row that hasn't arrived yet (a scan of a crawl not sent yet) is refused: the PC
 sends it again next round, after that row.
 
@@ -26,6 +31,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -52,13 +58,16 @@ MAX_BODY = 200 * 1024 * 1024
 REFS = {"scans": {"crawl_id": "crawls"},
         "listings": {"scan_id": "scans", "reused_from": "listings"},
         "crawl_shops": {"crawl_id": "crawls", "scan_id": "scans"}}
+REQUIRED = {("listings", "scan_id"), ("crawl_shops", "crawl_id")}   # NOT NULL: no row without it
 IMAGE_COLUMNS = {"scans": ("image_path", "title_image", "seller_image")}
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")   # a column name a machine may add (add_columns)
 COMPUTED = {"scans": ("session_id", "session_note")}   # worked out here by sales.py, not taken from the PC
 TABLES = ("crawls", "scans", "listings", "crawl_shops", "channel_log", "item_kinds")
 REFERENCE_TABLES = ("game_items", "nx_boxes", "nx_box_items")
 
 write_lock = threading.Lock()
-state = {"rebuild": True, "last_rebuild": 0.0}   # rebuild: work every sale out again (start_state: sales.py changed)
+state = {"rebuild": True, "last_rebuild": 0.0,   # rebuild: work every sale out again (start_state: sales.py changed)
+         "last_retry": 0.0}                       # when scans noted "error: ..." were last tried again
 
 
 def open_db():
@@ -75,7 +84,11 @@ def open_db():
         CREATE INDEX IF NOT EXISTS idx_origin_central ON origin(tbl, central_id);
         CREATE TABLE IF NOT EXISTS uploads (      -- when each machine last sent something
             machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py every sale was last worked out with
+        CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py (and game_items) every sale was
+                                                                 -- last worked out with (rules_version)
+        CREATE TABLE IF NOT EXISTS deleted (      -- a machine's rows deleted there (and here): what points at one
+            machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL,   -- points at nothing
+            PRIMARY KEY (machine, tbl, local_id));
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -97,18 +110,63 @@ def columns(db, tbl):
     return [r[1] for r in db.execute(f"PRAGMA table_info({tbl})")]
 
 
+def add_columns(db, tbl, names):
+    """Add the columns a machine sends that this database doesn't have yet (e.g. listings.reused_name,
+    added by shop_reader on the PCs). They were dropped, and the rows marked sent, so the values never
+    arrived even after an upgrade here (audit 2026-10-09). No declared type: values are kept exactly as
+    sent (an INTEGER column would turn the text '5' into 5)."""
+    have = {c.lower() for c in columns(db, tbl)}
+    for name in names:
+        if name.lower() in have:
+            continue
+        if not isinstance(name, str) or not IDENT.match(name) or name.lower() in ("rowid", "oid", "_rowid_"):
+            raise ValueError(f"{tbl}: bad column name {name!r}")
+        db.execute(f'ALTER TABLE {tbl} ADD COLUMN "{name}"')
+        have.add(name.lower())
+
+
+def was_deleted(db, machine, tbl, local_id):
+    return db.execute("SELECT 1 FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?",
+                      (machine, tbl, local_id)).fetchone() is not None
+
+
+def forget(db, machine, tbl, central_ids):
+    """These central rows of a machine are being deleted: their machine ids are no longer theirs (origin),
+    and are noted as deleted (what still points at one on the PC points at nothing here)."""
+    for cid in central_ids:
+        for (local_id,) in db.execute("SELECT local_id FROM origin WHERE machine = ? AND tbl = ? AND central_id = ?",
+                                      (machine, tbl, cid)).fetchall():
+            db.execute("DELETE FROM origin WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))
+            db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
+
+
+def drop_listings(db, machine, ids):
+    """Delete these central listings of a machine (a scan's rows deleted on the PC, or the scan itself)."""
+    forget(db, machine, "listings", ids)
+    for lid in ids:
+        db.execute("DELETE FROM listings WHERE id = ?", (lid,))
+        db.execute("UPDATE listings SET reused_from = NULL WHERE reused_from = ?", (lid,))   # a central id: may be used again
+
+
 def upsert(db, machine, tbl, row, local_id):
-    """Insert or update one row from a machine; returns (central id, new?)."""
+    """Insert or update one row from a machine; returns (central id, new?), or (None, False) when the row
+    it belongs to (REQUIRED) was deleted on the PC: not kept, as there's nothing for it to belong to here."""
     row = dict(row)
     row.pop("id", None)
     for col, target in REFS.get(tbl, {}).items():
         if row.get(col) is not None:
             mapped = central_id(db, machine, target, row[col])
             if mapped is None:
-                # Not here yet, e.g. a crawl that started after this round read the crawls. Stored as NULL
-                # it would stay NULL (the row isn't sent again unless it changes): refused instead, and the
-                # PC sends it again next round, after crawls (2026-10-09).
-                raise ValueError(f"{tbl}.{col} = {row[col]}: {machine}'s {target} row {row[col]} hasn't arrived yet")
+                if was_deleted(db, machine, target, row[col]):
+                    # Deleted on the PC since (sync_client.send_deletions, or a scan's listings sent without
+                    # it): refusing would hold up every upload after this one for good.
+                    if (tbl, col) in REQUIRED:
+                        return None, False
+                else:
+                    # Not here yet, e.g. a crawl that started after this round read the crawls. Stored as NULL
+                    # it would stay NULL (the row isn't sent again unless it changes): refused instead, and the
+                    # PC sends it again next round, after crawls (2026-10-09).
+                    raise ValueError(f"{tbl}.{col} = {row[col]}: {machine}'s {target} row {row[col]} hasn't arrived yet")
             row[col] = mapped
     for col in IMAGE_COLUMNS.get(tbl, ()):
         if row.get(col):
@@ -119,17 +177,90 @@ def upsert(db, machine, tbl, row, local_id):
         row["machine"] = machine
         if (row.get("excluded") or "").startswith("auto:"):
             row["excluded"] = None   # sales.py works these out again here
-    cols = [c for c in row if c in columns(db, tbl)]
+    add_columns(db, tbl, row)
+    cols = list(row)
+    names = [f'"{c}"' for c in cols]   # (checked by add_columns, or the table's own)
     existing = central_id(db, machine, tbl, local_id)
     if existing is None:
-        cur = db.execute(f"INSERT INTO {tbl} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+        cur = db.execute(f"INSERT INTO {tbl} ({', '.join(names)}) VALUES ({', '.join('?' * len(cols))})",
                          [row[c] for c in cols])
         cid = cur.lastrowid
         db.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES (?, ?, ?, ?)", (machine, tbl, local_id, cid))
+        db.execute("DELETE FROM deleted WHERE machine = ? AND tbl = ? AND local_id = ?", (machine, tbl, local_id))   # id used again
         return cid, True
     key = "rowid" if tbl == "crawl_shops" else "id"
-    db.execute(f"UPDATE {tbl} SET {', '.join(c + ' = ?' for c in cols)} WHERE {key} = ?", [row[c] for c in cols] + [existing])
+    db.execute(f"UPDATE {tbl} SET {', '.join(n + ' = ?' for n in names)} WHERE {key} = ?", [row[c] for c in cols] + [existing])
     return existing, False
+
+
+def redo_after(db, at, scan_id):
+    """Work out again (sales.record_new) what was visited after this place in visit order (scanned_at at,
+    then id): from the next scan there on."""
+    db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT id FROM scans WHERE "
+               "julianday(scanned_at) >= julianday(:old) AND (julianday(scanned_at), id) > (julianday(:old), :id) "
+               f"ORDER BY {sales.VISIT_ORDER} LIMIT 1)", {"old": at, "id": scan_id})
+
+
+def forget_scan(db, machine, cid):
+    """Delete a central scan (deleted on its PC) with its listings and sales; what depended on it is
+    worked out again: the scans visited after it, and a scan it had shown to be misread (auto_exclusions:
+    nothing shows that any more), from there on."""
+    s = db.execute("SELECT scanned_at FROM scans WHERE id = ?", (cid,)).fetchone()
+    if s is None:
+        return
+    redo_after(db, s[0], cid)
+    for (excluded,) in db.execute("SELECT scan_id FROM auto_exclusions WHERE by_scan_id = ?", (cid,)).fetchall():
+        db.execute("UPDATE scans SET excluded = NULL WHERE id = ? AND excluded LIKE 'auto:%'", (excluded,))
+        db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (excluded,))
+        db.execute("DELETE FROM auto_exclusions WHERE scan_id = ?", (excluded,))
+    db.execute("DELETE FROM auto_exclusions WHERE scan_id = ?", (cid,))
+    db.execute("DELETE FROM sales WHERE scan_id = ?", (cid,))
+    drop_listings(db, machine, [i for (i,) in db.execute("SELECT id FROM listings WHERE scan_id = ?", (cid,)).fetchall()])
+    db.execute("UPDATE crawl_shops SET scan_id = NULL WHERE scan_id = ?", (cid,))   # (central ids may be used again)
+    db.execute("DELETE FROM scans WHERE id = ?", (cid,))
+
+
+DELETABLE = ("crawls", "scans", "crawl_shops", "channel_log")
+
+
+def delete_rows(body):
+    """Rows a machine deleted (sync_client.send_deletions): {"machine", "table", "ids": [its row ids]}.
+    Deleted here too, with what belongs to them (a scan's listings and sales, a crawl's crawl_shops);
+    what still points at them points at nothing (NULL), and sales are worked out again where they
+    depended on them. An id not here (never arrived, or deleted already) is only noted."""
+    machine, tbl, ids = body["machine"], body["table"], body["ids"]
+    if tbl not in DELETABLE or not machine.replace("-", "").replace("_", "").isalnum():
+        raise ValueError("bad table or machine name")
+    if not all(isinstance(i, int) for i in ids):
+        raise ValueError("bad ids")
+    n = 0
+    with write_lock:
+        db = DB
+        try:
+            for local_id in ids:
+                cid = central_id(db, machine, tbl, local_id)
+                db.execute("INSERT OR IGNORE INTO deleted (machine, tbl, local_id) VALUES (?, ?, ?)", (machine, tbl, local_id))
+                if cid is None:
+                    continue
+                forget(db, machine, tbl, [cid])
+                if tbl == "scans":
+                    forget_scan(db, machine, cid)
+                elif tbl == "crawls":
+                    db.execute("UPDATE scans SET crawl_id = NULL, session_note = NULL WHERE crawl_id = ?", (cid,))
+                    shops = [i for (i,) in db.execute("SELECT rowid FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()]
+                    forget(db, machine, "crawl_shops", shops)
+                    db.execute("DELETE FROM crawl_shops WHERE crawl_id = ?", (cid,))
+                    db.execute("DELETE FROM crawls WHERE id = ?", (cid,))
+                elif tbl == "crawl_shops":
+                    db.execute("DELETE FROM crawl_shops WHERE rowid = ?", (cid,))
+                else:
+                    db.execute(f"DELETE FROM {tbl} WHERE id = ?", (cid,))
+                n += 1
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return {"ok": True, "deleted": n}
 
 
 def ingest(body):
@@ -145,8 +276,22 @@ def ingest(body):
                     existing = central_id(db, machine, "scans", r["scan"]["id"])
                     old = existing and db.execute("SELECT scanned_at FROM scans WHERE id = ?", (existing,)).fetchone()
                     cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
+                    kept = set()
                     for li in r.get("listings", []):
-                        upsert(db, machine, "listings", li, li["id"])
+                        before = central_id(db, machine, "listings", li["id"])
+                        was_in = before and db.execute("SELECT scan_id FROM listings WHERE id = ?", (before,)).fetchone()
+                        lid, _ = upsert(db, machine, "listings", li, li["id"])
+                        kept.add(lid)
+                        if was_in and was_in[0] != cid:
+                            # The PC used this listing id again for another scan's row (its newest row deleted
+                            # by hand): the scan it was in changed too, and is worked out again.
+                            db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (was_in[0],))
+                    # A scan comes with all its listings: those it had here and no longer has were deleted on
+                    # the PC (a misread row removed by hand). They stayed here, in the sales and the current
+                    # offers, for good (audit 2026-10-09).
+                    gone = [i for (i,) in db.execute("SELECT id FROM listings WHERE scan_id = ?", (cid,)).fetchall()
+                            if i not in kept]
+                    drop_listings(db, machine, gone)
                     new_scans += new
                     if not new:   # changed on the PC: worked out again (a new scan has no session_note yet)
                         db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))
@@ -154,15 +299,13 @@ def ingest(body):
                             # It moved in visit order: what followed its old place is worked out again too, from
                             # the next scan there (sales.record_new, throttled like any late scan; a full rebuild
                             # per moved scan would redo the whole history for each chunk of a PC's fixed times).
-                            db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT id FROM scans WHERE "
-                                       "julianday(scanned_at) >= julianday(:old) AND (julianday(scanned_at), id) > (julianday(:old), :id) "
-                                       f"ORDER BY {sales.VISIT_ORDER} LIMIT 1)", {"old": old[0], "id": cid})
+                            redo_after(db, old[0], cid)
                 elif tbl == "item_kinds":
                     db.execute("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", (r["item_name"], r["has_stats"]))
                 else:
                     local_id = r.pop("rowid", None) if tbl == "crawl_shops" else r["id"]
                     cid, _ = upsert(db, machine, tbl, r, local_id)
-                    if tbl == "listings":   # a scan's rows changed: worked out again
+                    if cid is not None and tbl == "listings":   # a scan's rows changed: worked out again
                         db.execute("UPDATE scans SET session_note = NULL WHERE id = (SELECT scan_id FROM listings WHERE id = ?)", (cid,))
             db.execute("INSERT INTO uploads (machine, last_at, rows) VALUES (?, datetime('now'), ?) "
                        "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, rows = rows + excluded.rows", (machine, len(rows)))
@@ -193,34 +336,68 @@ def store_files(machine, data):
     return {"ok": True, "files": n}
 
 
+def table_hash(db, tbl):
+    """A table's contents, hashed (None if there's no such table)."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (tbl,)).fetchone():
+        return None
+    cur = db.execute(f"SELECT * FROM {tbl} ORDER BY rowid")
+    h = hashlib.sha256(json.dumps([d[0] for d in cur.description]).encode())
+    for row in cur:
+        h.update(json.dumps(row, default=repr).encode())
+    return h.hexdigest()
+
+
 def replace_reference(body):
-    tbl = body["table"]
+    """A reference table sent whole: replaced in one transaction. The DROP used to commit at once (Python
+    3.12's sqlite3 opens no transaction for it), so a refused upload left the table empty, and the rows
+    inserted before the error were committed by the next upload (audit 2026-10-09). When game_items'
+    contents change, every sale is worked out again: sales take an item's category, type, NX price etc.
+    from it, and the Equip/Pet rule (an exact quantity) its category."""
+    tbl, cols, rows = body["table"], body["columns"], body["rows"]
     if tbl not in REFERENCE_TABLES:
         raise ValueError("bad table")
-    cols = body["columns"]
+    if (not cols or not all(isinstance(c, str) and IDENT.match(c) for c in cols)
+            or len({c.lower() for c in cols}) != len(cols)):
+        raise ValueError("bad column names")
+    changed = False
     with write_lock:
-        DB.execute(f"DROP TABLE IF EXISTS {tbl}")
-        DB.execute(f"CREATE TABLE {tbl} ({', '.join(cols)})")
-        DB.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", body["rows"])
-        if tbl == "game_items":
-            DB.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
-            DB.execute("CREATE INDEX IF NOT EXISTS idx_game_items_id ON game_items(item_id)")   # sales._game_info
-        DB.commit()
-    return {"ok": True, "rows": len(body["rows"])}
+        db = DB
+        before = table_hash(db, tbl)
+        db.execute("BEGIN")
+        try:
+            db.execute(f"DROP TABLE IF EXISTS {tbl}")
+            db.execute(f"CREATE TABLE {tbl} ({', '.join(cols)})")
+            db.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", rows)
+            if tbl == "game_items":
+                db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
+                db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_id ON game_items(item_id)")   # sales._game_info
+                changed = table_hash(db, tbl) != before
+            db.commit()
+        except Exception:
+            db.rollback()   # the table as it was
+            raise
+        if changed:
+            state["rebuild"] = True   # (rules_version has the contents too: a restart first still rebuilds)
+    return {"ok": True, "rows": len(rows), "sales_rebuild": changed}
 
 
-def rules_version():
-    """sales.py's contents, hashed: sales worked out by another version may follow other rules."""
+def rules_version(db=None):
+    """sales.py's contents and game_items', hashed: sales worked out by another version may follow other
+    rules, or other game data (category, NX price, ...)."""
     with open(sales.__file__, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
+        h = hashlib.sha256(f.read())
+    h.update((table_hash(db or DB, "game_items") or "").encode())
+    return h.hexdigest()
 
 
 def start_state(db):
-    """At start: every sale is worked out again only if sales.py changed since the last time (a deploy that
-    brings new rules). Not at every start: it holds up uploads longer the bigger the history gets (8 s for
-    35,160 made-up scans on desk2, 2026-10-09; the server is slower); what waits is in the database anyway."""
+    """At start: every sale is worked out again only if sales.py or game_items changed since the last time
+    (a deploy that brings new rules). Not at every start: it holds up uploads longer the bigger the history
+    gets (8 s for 35,160 made-up scans on desk2, 2026-10-09; the server is slower); what waits is in the
+    database anyway. Scans whose sales couldn't be worked out ("error: ...") are tried again at the first
+    round (record_sales)."""
     stored = db.execute("SELECT version FROM sales_rules").fetchone()
-    state.update(rebuild=stored is None or stored[0] != rules_version(), last_rebuild=0.0)
+    state.update(rebuild=stored is None or stored[0] != rules_version(db), last_rebuild=0.0, last_retry=0.0)
 
 
 def record_sales():
@@ -237,6 +414,12 @@ def record_sales():
                 DB.execute("DELETE FROM sales_rules")
                 DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
+                if time.time() - state["last_retry"] >= REBUILD_EVERY_S:
+                    # Scans whose sales couldn't be worked out were tried again only by a rebuild, i.e. only
+                    # after sales.py changed (audit 2026-10-09): now at the worker's start and every
+                    # REBUILD_EVERY_S (what made them fail may be fixed: a row arrived, game_items replaced).
+                    state["last_retry"] = time.time()
+                    DB.execute("UPDATE scans SET session_note = NULL WHERE session_note LIKE 'error:%'")
                 due = time.time() - state["last_rebuild"] >= REBUILD_EVERY_S
                 if (sales.record_new(DB, max_redo=None if due else REDO_NOW) or 0) > REDO_NOW:
                     state["last_rebuild"] = time.time()
@@ -273,7 +456,7 @@ def cleanup_images():
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/ingest", "/api/files", "/api/reference"):
+        if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -289,6 +472,8 @@ class Handler(review_server.Handler):
                 self.send(store_files(machine, data))
             elif path == "/api/ingest":
                 self.send(ingest(json.loads(data)))
+            elif path == "/api/delete":
+                self.send(delete_rows(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -304,16 +489,28 @@ class Handler(review_server.Handler):
             if tbl not in REFERENCE_TABLES + ("item_kinds",):
                 return self.send({"error": "bad table"}, code=400)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-            cur = db.execute(f"SELECT * FROM {tbl}")
-            return self.send({"table": tbl, "columns": [d[0] for d in cur.description], "rows": [list(r) for r in cur]})
+            try:   # (closed: one left open per request, audit 2026-10-09)
+                cur = db.execute(f"SELECT * FROM {tbl}")
+                body = {"table": tbl, "columns": [d[0] for d in cur.description], "rows": [list(r) for r in cur]}
+            finally:
+                db.close()
+            return self.send(body)
         if url.path == "/api/status":   # for the PCs: is the server up, what has it got
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-            return self.send({"uploads": [dict(zip(("machine", "last_at", "rows", "files"), r))
-                                          for r in db.execute("SELECT machine, last_at, rows, files FROM uploads")],
-                              "scans": db.execute("SELECT COUNT(*) FROM scans").fetchone()[0],
-                              "sales": db.execute("SELECT COUNT(*) FROM sales").fetchone()[0]})
+            try:
+                count = lambda sql: db.execute(sql).fetchone()[0]
+                body = {"uploads": [dict(zip(("machine", "last_at", "rows", "files"), r))
+                                    for r in db.execute("SELECT machine, last_at, rows, files FROM uploads")],
+                        "scans": count("SELECT COUNT(*) FROM scans"),
+                        "sales": count("SELECT COUNT(*) FROM sales"),
+                        "scans_waiting": count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"),
+                        # sales not worked out (tried again every REBUILD_EVERY_S): see the server's log
+                        "scans_failed": count("SELECT COUNT(*) FROM scans WHERE session_note LIKE 'error:%'")}
+            finally:
+                db.close()
+            return self.send(body)
         return super().do_GET()
 
 

@@ -227,6 +227,10 @@ def ensure_views(db):
         -- last_visit_unopened = 1: the room's latest complete visit (or a later look) couldn't read this
         -- shop (last_visit_outcome: full, not_opened, ..., left_out), so this is its listing from
         -- last_checked, when it was last read.
+        -- What was read exactly: name_checked, price_checked, stats_checked (the item row), item_id_checked
+        -- (only one game item has that name; the id is still a guess when the name isn't checked),
+        -- seller_checked, title_checked (the scan). NULL: not known (older readings): not verified.
+        -- (Added at the end of both views, 2026-10-09: what read them by position keeps working.)
         -- "+li.item_id": game_items copied from the server has untyped columns, and comparing them with
         -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 0.38 s
         -- for desk2's 2,486 offers on 2026-10-09, 0.01 s with "+" (the ids are integers on both sides).
@@ -239,7 +243,8 @@ def ensure_views(db):
                    s.seller, s.shop_title, s.scanned_at AS last_checked,
                    li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
                    li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
-                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at
+                   o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
+                   s.seller_checked, s.title_checked, li.item_id_checked
             FROM offer_scans o
             CROSS JOIN scans s ON s.id = o.scan_id
             CROSS JOIN listings li ON li.scan_id = s.id
@@ -256,7 +261,7 @@ def ensure_views(db):
                    li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
                    li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
                    o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
-                   s.scanned_at AS last_seen, o.reason
+                   s.scanned_at AS last_seen, o.reason, s.seller_checked, s.title_checked, li.item_id_checked
             FROM offer_scans o
             CROSS JOIN scans s ON s.id = o.scan_id
             CROSS JOIN listings li ON li.scan_id = s.id

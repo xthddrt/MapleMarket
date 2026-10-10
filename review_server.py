@@ -76,16 +76,28 @@ def sale_key(kind, channel, room, seen_at, seller, position):
     return f"{kind}-{listing_key(channel, room, seen_at, seller, position)}"
 
 
-def room_image(crawl, clean=False):
+def crawl_roots(db, crawl):
+    """The screenshot folders a crawl's pictures can be in: on the central server only the copy of the
+    machine that ran it (origin), else every machine's: with two PCs in the same room on the same day, the
+    other PC's room picture was shown (audit 2026-10-09)."""
+    if crawl is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name = 'origin'").fetchone():
+        r = db.execute("SELECT machine FROM origin WHERE tbl = 'crawls' AND central_id = ?", (crawl["id"],)).fetchone()
+        if r:
+            return [os.path.abspath(os.path.join(ROOT, "images", r[0], "captures"))]
+    return capture_roots()
+
+
+def room_image(crawl, clean=False, roots=None):
     """The room screenshot a crawl saved just before it started visiting shops: marked (every shop it found
     circled and numbered, for the Rooms tab) or, with clean, as the game showed it (for one shop's detail,
-    where the page circles only that shop; the marked one if there's no clean one, before 2026-10-09)."""
+    where the page circles only that shop; the marked one if there's no clean one, before 2026-10-09).
+    roots: where to look (crawl_roots), else every screenshot folder."""
     if crawl is None:
         return None
     start = hhmmss(crawl["started_at"])
     folder = os.path.join(crawl["started_at"][:10], f"ch{crawl['channel']}-fm{crawl['room']}")
     for kind in (("_room_raw", "_room") if clean else ("_room",)):
-        shots = sorted((p for root in capture_roots()
+        shots = sorted((p for root in (roots or capture_roots())
                         for ext in (".png", ".jpg")   # (.jpg: as uploaded to the server)
                         for p in glob.glob(os.path.join(root, folder, f"*{kind}{ext}"))
                         if stamp(p) and stamp(p) <= start), key=stamp)
@@ -111,7 +123,7 @@ def rooms(db, channel):
              "fb_key": room_key(c["channel"], c["room"], c["started_at"]),
              "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
              "shops_failed": c["shops_failed"], "finished_all": c["finished_all"],
-             "image": room_image(c)} for c in latest_crawls(db, channel)]
+             "image": room_image(c, roots=crawl_roots(db, c))} for c in latest_crawls(db, channel)]
 
 
 OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
@@ -130,7 +142,8 @@ def scan_detail(db, scan_id, offers=None):
         it["stats"] = json.loads(it["stats"]) if it["stats"] else None
     sales = [dict(r) for r in db.execute(
         "SELECT kind, item_name, quantity, quantity_assumed, unit_price, bundle_size, mesos, name_verified, "
-        "price_verified, sold_after, seen_at FROM sales WHERE scan_id = ? ORDER BY id", (scan_id,))]
+        f"price_verified, item_id_verified, stats, stats_checked, {sale_flags(db, '')}, sold_after, seen_at "
+        "FROM sales WHERE scan_id = ? ORDER BY id", (scan_id,))]
     if offers is None:
         offers = [dict(r) for r in db.execute(
             f"SELECT {OFFER_COLUMNS} FROM current_offers WHERE seller = ? COLLATE NOCASE ORDER BY slot", (s["seller"],))]
@@ -147,7 +160,7 @@ def scan_detail(db, scan_id, offers=None):
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
-            "room_image": room_image(crawl, clean=True),   # only this shop circled (by the page)
+            "room_image": room_image(crawl, clean=True, roots=crawl_roots(db, crawl)),   # only this shop circled (by the page)
             "sign": [s["sign_x"], s["sign_y"]] if s["sign_x"] is not None else None,
             "listings": listings, "sales": sales, "offers": offers}
 
@@ -182,11 +195,19 @@ def shops(db, channel):
         f"SELECT id FROM scans WHERE crawl_id IN ({q}) ORDER BY julianday(scanned_at), id", crawl_ids).fetchall()]
 
 
+def sale_flags(db, prefix):
+    """seller_verified, title_verified as SELECT columns: NULL (shown as not verified) on a PC whose sales
+    table is still of the older layout (the scraper remakes it when it starts; this page may run first)."""
+    have = {r[1] for r in db.execute("PRAGMA table_info(sales)")}
+    return ", ".join(f"{prefix}{c}" if c in have else f"NULL AS {c}" for c in ("seller_verified", "title_verified"))
+
+
 def sales_list(db):
     rows = db.execute(
         "SELECT s.id, s.kind, s.item_name, s.quantity, s.quantity_assumed, s.unit_price, s.bundle_size, s.mesos, "
         "1.0 * s.unit_price / s.bundle_size AS price_each, s.seller, s.shop_title, s.channel, s.room, "
         "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
+        f"s.stats_checked, s.item_id, s.item_id_verified, {sale_flags(db, 's.')}, "
         "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
         "ORDER BY julianday(s.seen_at) DESC, s.id DESC").fetchall()
@@ -198,6 +219,7 @@ def quotes_list(db, previous=False):
     rows = db.execute(
         "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
         "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked, "
+        "item_id, item_id_checked, seller_checked, title_checked, "
         "last_visit_unopened, last_visit_outcome, room_visit_complete, room_visited_at"
         + (", last_seen, reason FROM previous_offers" if previous else " FROM current_offers")).fetchall()
     return [dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows]
@@ -239,6 +261,12 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
         db.row_factory = sqlite3.Row
+        try:   # closed after each request: they were left open (audit 2026-10-09)
+            self.answer(url, query, db)
+        finally:
+            db.close()
+
+    def answer(self, url, query, db):
         if url.path == "/":
             self.send(open(PAGE, "rb").read(), "text/html; charset=utf-8")
         elif url.path == "/api/data":

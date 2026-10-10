@@ -34,7 +34,8 @@ Each sale row is complete on its own: shop (seller, title, room, channel, sign p
 item (name, game id, category, type, NX or not, required level, Cash Shop NX price), quantity,
 bundle size, unit price, total mesos, the price text as shown, equipment stats, the time window it
 sold in (sold_after = start of the scan before, seen_at = the scan that saw it), its session, and
-whether the name, price, game id and stats were verified.
+whether the name, price, game id, stats, seller and shop title were verified (NULL: not known, e.g. a
+scan from before that was checked; shown as not verified).
 mesos = quantity / bundle_size * unit_price (quantity = the number on the item's icon, which counts
 items: e.g. "1,000 for 850" arrows show 1000).
 
@@ -66,7 +67,7 @@ SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_si
                 "seller", "shop_title", "channel", "room", "sign_x", "sign_y",
                 "item_name", "item_id", "category", "item_type", "is_cash", "req_level",
                 "nx_price", "nx_period_days", "stats", "stats_checked",
-                "name_verified", "price_verified", "item_id_verified",
+                "name_verified", "price_verified", "item_id_verified", "seller_verified", "title_verified",
                 "sold_after", "seen_at", "session_id", "session_first_seen",
                 "scan_id", "prev_scan_id", "listing_id", "prev_listing_id", "crawl_id")
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "market.db")
@@ -78,6 +79,9 @@ def ensure_table(db):
     columns = {r[1] for r in db.execute("PRAGMA table_info(sales)")}
     if columns and columns != set(SALE_COLUMNS) | {"id"}:
         db.execute("DROP TABLE sales")   # an older layout; `python sales.py --rebuild` refills it
+        # auto_exclusions keeps an excluded scan's sales as SALE_COLUMNS tuples: rows of the older layout
+        # would no longer fit the INSERT that gives them back (record_new). They go with the sales.
+        db.execute("DROP TABLE IF EXISTS auto_exclusions")
     db.executescript("""
         CREATE TABLE IF NOT EXISTS sales (
             id INTEGER PRIMARY KEY,
@@ -106,7 +110,10 @@ def ensure_table(db):
             stats_checked INTEGER,
             name_verified INTEGER,       -- 1: exactly a game item name in every scan used
             price_verified INTEGER,      -- 1: price line read exactly in every scan used (NULL: not known)
-            item_id_verified INTEGER,    -- 0: several game items share this name; item_id is the likeliest
+            item_id_verified INTEGER,    -- 1: the name was verified and only one game item has it; 0: several
+                                         -- share it (item_id is the likeliest) or the name is unverified
+            seller_verified INTEGER,     -- 1: seller name read exactly (scans.seller_checked); NULL: not known
+            title_verified INTEGER,      -- 1: shop title read exactly (scans.title_checked); NULL: not known
             sold_after TEXT,             -- start of the scan before (it sold after this; NULL = unknown)
             seen_at TEXT,                -- the scan that saw it sold (it sold before this)
             session_id INTEGER,          -- scans.id of the first scan of this shop listing
@@ -134,7 +141,8 @@ def ensure_table(db):
                                    ("session_note", "TEXT"),
                                    ("excluded", "TEXT"),      # why a scan is known to be misread
                                    ("complete", "INTEGER"),   # 0: the list wasn't read to the end
-                                   ("started_at", "TEXT"), ("crawl_id", "INTEGER"))),
+                                   ("started_at", "TEXT"), ("crawl_id", "INTEGER"),
+                                   ("seller_checked", "INTEGER"))),   # (schema.py's; sales read it too)
                         ("listings", (("price_checked", "INTEGER"), ("item_id_checked", "INTEGER")))):
         have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
         for col, kind in cols:
@@ -283,7 +291,12 @@ def _event(db, kind, qty, assumed, cur_scan, cur, prev_scan, prev, session_id, s
         "stats_checked": stats_row["stats_checked"] if stats_row is not None else None,
         "name_verified": int(bool(cur["name_checked"]) and (prev is None or bool(prev["name_checked"]))),
         "price_verified": _flag(cur["price_checked"], *([prev["price_checked"]] if prev is not None else [])),
-        "item_id_verified": item["item_id_checked"],
+        # The game id is looked up from the name as read (shop_reader.set_game_item): item_id_checked says
+        # only that one game item has that name, so with an unverified (OCR-guessed) name the id is a guess
+        # too, and was published as verified (audit 2026-10-09).
+        "item_id_verified": item["item_id_checked"] if item["name_checked"] else 0,
+        "seller_verified": _flag(cur_scan["seller_checked"]),
+        "title_verified": _flag(cur_scan["title_checked"]),
         "sold_after": (prev_scan["started_at"] or prev_scan["scanned_at"]) if prev_scan is not None else None,
         "seen_at": cur_scan["scanned_at"],
         "session_id": session_id, "session_first_seen": session_first_seen,
@@ -298,7 +311,9 @@ def _event(db, kind, qty, assumed, cur_scan, cur, prev_scan, prev, session_id, s
 def _first_sight_quantity(db, row):
     """(quantity, assumed) for a row already sold when its listing was first seen."""
     category = _game_info(db, row["item_id"])["category"]
-    if category in ("Equip", "Pet") and row["item_id_checked"] != 0:
+    # Only when the name was read exactly: the id (and so the category) comes from the name, and an
+    # OCR-guessed name made a bundle of stackable items an exact single sale (audit 2026-10-09).
+    if category in ("Equip", "Pet") and row["name_checked"] and row["item_id_checked"] != 0:
         return 1, False   # these never stack: a listing holds exactly one
     return (row["bundle_size"] or 1), True   # at least one bundle sold
 
@@ -510,7 +525,8 @@ def summary(db):
     for kind, n, qty, mesos in db.execute("SELECT kind, COUNT(*), SUM(quantity), SUM(mesos) FROM sales GROUP BY kind"):
         print(f"  {kind:<20} {n:>4} sales, {qty or 0:>5} items, {mesos or 0:>15,} mesos")
     for label, where in (("quantity assumed", "quantity_assumed = 1"), ("name unverified", "name_verified = 0"),
-                         ("price unverified", "price_verified = 0"), ("game id ambiguous", "item_id_verified = 0"),
+                         ("price unverified", "price_verified = 0"), ("game id not sure", "item_id_verified IS NOT 1"),
+                         ("seller unverified", "seller_verified IS NOT 1"), ("title unverified", "title_verified IS NOT 1"),
                          ("equipment without stats",
                           "category = 'Equip' AND is_cash = 0 AND stats IS NULL")):
         print(f"  {label + ':':<26} {db.execute('SELECT COUNT(*) FROM sales WHERE ' + where).fetchone()[0]}")
