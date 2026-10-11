@@ -106,8 +106,8 @@ DIGITS = load_digits()
 FONT = font_reader.load_font()
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
-REUSE_PREVIOUS = True
-BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page   # reuse full names of unchanged listings from the seller's last scan
+REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
+BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page
 GAME_ITEMS, GAME_SORTED = {}, []   # game item names (build_game_items.py), loaded at the end of this file
 
 

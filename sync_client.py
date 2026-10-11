@@ -83,9 +83,9 @@ def post(cfg, path, data, ctype="application/json", extra=None):
         return json.loads(r.read())
 
 
-def get(cfg, path):
+def get(cfg, path, timeout=120):
     req = urllib.request.Request(cfg["server"].rstrip("/") + path, headers={"Authorization": f"Bearer {cfg['token']}"})
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 

@@ -36,6 +36,7 @@ DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
 BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
 PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer one every 5
 MAX_AGE_MIN = 45          # no decisions on a feed older than this (its snapshot), e.g. desk1 off
+FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
@@ -58,7 +59,7 @@ def feed():
     if now - _feed["pulled"] >= PULL_EVERY_S and sync_client.configured():
         _feed["pulled"] = now
         try:
-            d = sync_client.get(sync_client.load_config(), "/api/feed")
+            d = sync_client.get(sync_client.load_config(), "/api/feed", timeout=FEED_TIMEOUT_S)
             _feed["items"] = {r["item_id"]: r for r in d["items"]}
             _feed["meta"] = d["meta"]
         except Exception as e:   # keep the last one (its age decides)
@@ -176,7 +177,12 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             continue
-        rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units)
+        try:
+            rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units)
+        except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
+            import room_crawler as rc
+            rc.dismiss_popup(hwnd)
+            rec["outcome"] = f"error: {type(e).__name__}: {e}"
         attempts += 1
         if rec["outcome"] == "bought":
             _held[it["item_id"]] = held + units
@@ -253,13 +259,15 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
     sr.press_key(win32con.VK_RETURN)
     # a message box instead of the item ("You do not have enough Mesos." and the like), or the row grey (sold out) /
     # showing the quantity left (part of a stack bought): whichever shows first; neither within RESULT_WAIT_S: not bought
-    end = time.time() + RESULT_WAIT_S
+    end, confirm = time.time() + RESULT_WAIT_S, text
     while time.time() < end:
         time.sleep(0.1)
         f = sr.grab(hwnd)
         ok = rc.popup_ok_button(f)
         if ok is not None:
             text = _box_text(f, ok)
+            if text == confirm:
+                continue   # the confirmation box still closing
             rc.dismiss_popup(hwnd)
             return f"message: {text}"
         a = sr.find_anchor(f) or anchor
