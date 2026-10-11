@@ -206,7 +206,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             continue
         try:
-            rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units)
+            rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units, expect=it)
         except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
             import room_crawler as rc
             rc.dismiss_popup(hwnd)
@@ -217,12 +217,31 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             n += 1
             mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos
-        elif "meso" in rec["outcome"].lower():
+        elif out_of_mesos(rec["outcome"]):
             _broke["since"] = _broke["since"] or rec["at"]
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
     return attempts if live else 0
+
+
+def out_of_mesos(outcome):
+    """True for the game's "You do not have enough Mesos." only. (Any "meso" in the outcome also matched a buy
+    cancelled over a misread total, "...The total price is 2,500 mesos...", and stopped every buy for the run.)"""
+    return outcome.startswith("message:") and re.search(r"enough\s*meso", outcome, re.I) is not None
+
+
+def row_matches(row, it):
+    """True if a row shown now is the offer read (it): its price line reads the same bundle and price, and its name,
+    where readable, is the same (or the start of it, cut off by the list). Reading the page and buying are seconds
+    apart: nothing is double-clicked on the strength of an index alone, with no limit on what a buy can cost."""
+    tx = sr.TEXT_X0 - sr.ROW_X0
+    name, price_line = sr.exact_lines(row)
+    price_line = price_line or sr.price_from_visible(row[21:38, tx:sr.TEXT_END])
+    if price_line is None or sr.parse_qty_price(price_line) != (it["bundle_size"], it["price"]):
+        return False
+    shown = re.sub(r"(\.+|…)$", "", name or "").rstrip()
+    return name is None or name == it["item_name"] or (shown != name and it["item_name"].startswith(shown))
 
 
 def _box_text(frame, ok):
@@ -236,17 +255,25 @@ def _type_number(n):
         sr.press_key(ch)   # (a digit's key name is the digit)
 
 
-def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
-    """The owner's buy steps on a row of the page shown (row 0-5). Returns "bought", "sold before the click",
+def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+    """The owner's buy steps on a row of the page shown (row 0-5); expect: the offer as read (row_matches is checked
+    before the click). Returns "bought", "sold before the click", "row isn't the offer read ...",
     "no confirmation box", "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or
     "not bought".
     A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
     typed and confirmed, then the confirmation box is expected as usual."""
     import room_crawler as rc   # (the message-box helpers)
+    # The cursor off the list first (after a buy it's on the row bought, and that row's tooltip can cover this one).
+    sr.park_cursor(hwnd, anchor)
+    time.sleep(0.25)
     f = sr.grab(hwnd)   # sold to someone else since the page was read (the row grey now): not clicked
     rows = sr.row_images(f, sr.find_anchor(f) or anchor)
-    if row < len(rows) and sr.row_is_sold(rows[row]):
+    if row >= len(rows):
+        return "row not shown"
+    if sr.row_is_sold(rows[row]):
         return "sold before the click"
+    if expect is not None and not row_matches(rows[row], expect):
+        return "row isn't the offer read (changed, or not readable now): not clicked"
     x = anchor[0] + sr.TEXT_X0 + 60
     y = anchor[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2
     sr.click(hwnd, x, y, double=True)
