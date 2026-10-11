@@ -99,7 +99,7 @@ K_DEF = "k_cheaper/v1: rows of the as-of book (liftable, no placeholders, valid_
         "scan time < t) priced strictly below the ask, our lifted lineages (or the listing's own lineage) excluded"
 
 DEFAULT = dict(
-    min_edge=0.0,            # the buy threshold is at most fair x (1 - min_edge) (owner, 2026-10-11: 0.25)
+    min_edge=0.0,            # the buy threshold is at most fair x (1 - min_edge) (owner, 2026-10-11: 0.20)
     cap_units_fn=None,       # callable(key, avg units sold per 12 h known before t) -> max units held of the key
                              # (a units cap; None = none). Applied after the mesos cap.
     mark_rule="sigma",       # end mark of unsold stock: "sigma" = 0.97 x fair x 10^(-sigma) (conservative quick
