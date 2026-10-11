@@ -84,6 +84,8 @@ STORE_TOPS = (18, 25, 40)
 OPT_Z = 1.6449                     # optimistic fill table: p + OPT_Z x se (the upper end of the 90% interval)
 # (name, label, start, end in days before T, the fill table's cutoff in hours before T)
 WINDOWS = (("prev", "previous 12 h", 1.0, 0.5, 24), ("recent", "recent 12 h", 0.5, 0.0, 12))
+BACKTEST_WINDOW = ("day", "last 24 h", 1.0, 0.0, 24)   # the Backtest tab's run: ONE 24 h window (owner, 2026-10-11; was
+                                                       #   the recent 12 h), its fill table fitted before its start (T-24h)
 FIT_FIELDS_SKIP = ("lean",)        # a fill table fitted on the full cache serves a lean (server) run of the same snapshot
 
 Cand = namedtuple("Cand", "kind key cid J iv seq")   # a store candidate: iv = [(start, end)], seq = causal tie-break
@@ -96,7 +98,9 @@ def windows(t_end=None):
 
 
 def window(name, t_end=None):
-    return next(w for w in windows(t_end) if w[0] == name)
+    """One window by name: the Scalp tab's (WINDOWS) or the Backtest tab's (BACKTEST_WINDOW)."""
+    t = T if t_end is None else t_end
+    return next((n, lab, t - a, t - b, h) for n, lab, a, b, h in WINDOWS + (BACKTEST_WINDOW,) if n == name)
 
 
 # ------------------------------------------------------------------ kinds

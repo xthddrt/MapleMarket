@@ -483,29 +483,37 @@ def scalp_params(cfgs, table):
 
 
 def collect_scalp(args):
-    """The Scalp strategy on the latest 12 h (strategy.run_window "recent"), unlimited slots (--source scalp)."""
+    """The Scalp strategy on the last 24 h as one run (strategy.BACKTEST_WINDOW; owner, 2026-10-11), unlimited slots
+    (--source scalp). If that window isn't measurable yet (no fill table fitted before its start), the recent 12 h."""
     sys.path.insert(0, HERE)
     sys.path.insert(0, OPTIMIZE)
     import engine
     import strategy as ST
-    name, label, w0, w1, hours = ST.window("recent")
+    wname = ST.BACKTEST_WINDOW[0]
+    try:
+        ST.load_table(wname)
+    except ST.NotMeasurable as e:
+        print(f"the {ST.BACKTEST_WINDOW[1]} isn't measurable ({e}): the recent 12 h instead", flush=True)
+        wname = "recent"
+    name, label, w0, w1, hours = ST.window(wname)
     data = engine.load_data(key_start=w0)
     kind, stack = ST.kinds(data)
     sales, quotes = market_frames(data)
     data["sales"] = data["ev"] = None          # (memory: the runs read only the per-key structures)
     model = engine.warm_fair_model("v3", data, t_fit=w0)
-    res = ST.run_window(data, "recent", kind, record=True)
+    res = ST.run_window(data, wname, kind, record=True)
     items = res["items"].assign(kind=lambda x: x.key.map(kind), J=lambda x: x.net_mark_le_cost)
     items["a"] = items.kind.map(ST.B_KIND)
     items["b"] = items.a * ST.SELL_FRAC   # (the label only: the run sells at fair x 10^(b sigma), SELL_FRAC 0 = at fair)
-    table = ST.load_table("recent")
+    table = ST.load_table(wname)
     print(f"scalp run, {label}: {len(res['buys'])} buys, J {items.J.sum():,.0f}, realized {items.realized.sum():,.0f}",
           flush=True)
     return dict(items=items, buys=res["buys"], fills=res["fills"].assign(t=res["fills"].t_credit)
                 if len(res["fills"]) else res["fills"].assign(t=[]), epochs=res["epochs"], sales=sales, quotes=quotes,
                 hfair=res["fair"], window=(w0, w1), model=model, fair_name="v3", run_fair="v3", run_at=None, spec=None,
                 params=scalp_params(res["cfg"], table),
-                label=f"Scalp strategy on the {label} (unlimited slots): the same run as the Scalp tab's {label} window",
+                label=f"Scalp strategy on the {label} (unlimited slots, one run)" + (
+                    f": the same run as the Scalp tab's {label} window" if wname in [w[0] for w in ST.WINDOWS] else ""),
                 extra_meta={"source": "scalp", "kinds": {k: int((items.kind == k).sum()) for k in ST.KINDS},
                             "fill_table": {"cutoff_ms": ms(table["cutoff"]), "labels": table["labels"],
                                            "p": [rnd(x, 3) for x in table["p"]], "thin_bins": table["thin_bins"]}})
