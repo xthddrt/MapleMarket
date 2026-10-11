@@ -99,9 +99,7 @@ function drawChart(d) {
   const inX = t => t >= x0 && t <= x1;
   const q = d.q.filter(p => inX(p[0])), s = d.s.filter(p => inX(p[0]));
   const fair = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1);
-  const lots = d.lots.map(l => ({...l, epochs: l.epochs.filter(e => e[1] >= x0)}));
-  const ours = [...d.buys.filter(b => inX(b.t)).map(b => b.price), ...d.fills.filter(f => inX(f.t)).map(f => f.ask),
-                ...lots.flatMap(l => l.epochs.map(e => e[2]))];
+  const ours = [...d.buys.filter(b => inX(b.t)).map(b => b.price), ...d.fills.filter(f => inX(f.t)).map(f => f.ask)];
   const minPos = Math.min(...[...q.map(p => p[1]), ...s.map(p => p[2]), ...ours].filter(v => v > 0));
   const log = S.log && isFinite(minPos);
   const [lo, hi] = yRange(q, s, fair, ours, !S.robust, log);
@@ -166,16 +164,8 @@ function drawChart(d) {
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
       + (fl.includes("x") ? `<path d="M${f1(x - 4)} ${f1(y - 4)} l8 8 m0 -8 l-8 8" stroke="var(--bad)" stroke-width="1.5"/>` : ""); }).join("");
-  // our asks: a step line per lot
-  for (const l of lots) {
-    if (!l.epochs.length) continue;
-    let path = "";
-    l.epochs.forEach((e, i) => { const xa = X(Math.max(e[0], x0)), xb = X(e[1]), y = Y(e[2]);
-      path += `${i ? "L" : "M"}${f1(xa)} ${f1(y)} L${f1(xb)} ${f1(y)} `;
-      marks.push({x: xa, y, r: 3, html: `<b>Our ask</b> ${each(e[2])} · lot ${esc(l.lot)}${e[3] == null ? "" : `<br>${fmt(e[3])} cheaper offers below it${e[4] == null ? "" : ` · p(k) ${pct(e[4])} of each sale at or above it`}`}<br><span class="h">${when(e[0])} – ${when(e[1])}${
-        i === l.epochs.length - 1 ? (l.sold_out ? " (sold out)" : " (window end)") : " (repriced)"}</span>`}); });
-    svg += `<path d="${path}" fill="none" stroke="var(--ask)" stroke-width="2" stroke-linejoin="round"/>`;
-  }
+  // (our asks per lot are not drawn (owner, 2026-10-11: they covered everything; the ask follows fair, the blue
+  // line); the trades table below the chart lists them)
   // our fills: teal diamonds
   svg += d.fills.filter(f => inX(f.t)).map(f => { const x = X(f.t), y = Y(f.ask);
     marks.push({x, y, r: 5, span: f.sale_after ? [X(f.sale_after), x, y, "var(--fill)"] : null,
