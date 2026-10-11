@@ -90,7 +90,10 @@ def write(tmp, ev, model, gen):
         rows.append({
             "key": key, "item_id": int(info["item_id"]), "name": info["item_name"], "kind": kind,
             "fair": W.rnd(fair, 6), "sigma_log10": W.rnd(sg, 4),
-            "buy_limit": W.rnd(min(fair * 10 ** (-ST.B_KIND[kind] * sg), fair * (1 - ST.MIN_EDGE)), 6),
+            # (equipment pieces also at >= MIN_ROI_KIND ROI before fees: price <= fair / 1.5; the buyer scales the
+            # limit by the copy factor, so it holds on the copy's fair)
+            "buy_limit": W.rnd(min(fair * 10 ** (-ST.B_KIND[kind] * sg), fair * (1 - ST.MIN_EDGE),
+                                   fair / (1 + ST.MIN_ROI_KIND.get(kind, 0.0))), 6),
             "sell_at": W.rnd(fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
             "stock_cap": None if cap_fn is None else W.rnd(cap_fn(key, avg12), 4),
             "avg_units_12h": W.rnd(avg12, 4),
@@ -107,7 +110,7 @@ def write(tmp, ev, model, gen):
             "rule": "buy at or below buy_limit = min(fair x 10^(-b x sigma_log10), fair x (1 - min_edge)); sell at sell_at "
                     "(never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
-            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE,
+            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE, "min_roi_kind": ST.MIN_ROI_KIND,
             "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_roi": ST.BUY_FILTER_ROI,
             "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
             "stats_window": stats_file["window"] if stats_file else None,

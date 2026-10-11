@@ -4,7 +4,8 @@ the fill tables, the store candidates and the 18-slot store. Every research/opti
 and the research scripts run the same strategy.
 
 Owner's decisions (2026-10-10):
-  pricing   buy any offer priced at or below fair x 10^(-b sigma) and at least MIN_EDGE = 25% below fair; list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
+  pricing   buy any offer priced at or below fair x 10^(-b sigma) and at least MIN_EDGE = 25% below fair (equipment
+            pieces also at >= 50% ROI before fees, MIN_ROI_KIND, 2026-10-11); list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
             below cost / 0.97, repriced to the current fair every REPRICE_MIN = 60 min (2026-10-11; was 2 h), no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
             (see B_KIND); no mesos cap since 2026-10-10; units cap (2026-10-11, every kind): at most
             max(1, CAP_FRAC x the item's units sold per 12 h) held, CAP_FRAC = 50% = 25% of its 24 h volume (owner,
@@ -69,6 +70,9 @@ BUY_FILTER_ROI = 0.25              #   24 h (research/optimize/export_item_stats
                                    #   fair, after the fee) >= BUY_FILTER_NET, and this trade's ROI >= BUY_FILTER_ROI
 STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
 STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
+MIN_ROI_KIND = {"equip piece": 0.50}   # owner, 2026-10-11: equipment pieces (every piece that isn't NX) are bought only
+                                   #   at >= 50% ROI before fees: price <= (copy) fair / 1.5, on top of the other rules;
+                                   #   stackables and NX pieces as before
 REPRICE_MIN = 60                   # owner, 2026-10-11: the ask follows the current fair, adjusted about every hour (was 120)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
                equip_stats=True)   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
@@ -180,6 +184,9 @@ def config(b, w0, w1, table, record=False, kind=None, **kw):
     fair_v3 and the fill table both fitted before w0."""
     if kind is not None and "cap_units_fn" not in kw:
         kw["cap_units_fn"] = units_cap(kind)
+    if kind is not None and "min_roi_keys" not in kw and MIN_ROI_KIND:   # (one kind's ROI floor: equipment pieces)
+        (kd_, roi_), = MIN_ROI_KIND.items()
+        kw.update(min_roi_keys={k for k, v in kind.items() if v == kd_}, min_roi=roi_)
     return dict(PRICING, **FILL, a=b, b=b * SELL_FRAC, buy_start=w0, buy_end=w1, horizon_end=w1, fair_t_fit=w0,
                 fill_table=table, record=record, **kw)
 

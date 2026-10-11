@@ -99,6 +99,8 @@ K_DEF = "k_cheaper/v1: rows of the as-of book (liftable, no placeholders, valid_
         "scan time < t) priced strictly below the ask, our lifted lineages (or the listing's own lineage) excluded"
 
 DEFAULT = dict(
+    min_roi_keys=None,       # keys (a set) whose buys also need price <= fair / (1 + min_roi): owner, 2026-10-11, the
+    min_roi=0.0,             #   equipment pieces at 50% ROI before fees (strategy.MIN_ROI_KIND); applied on the copy's fair
     equip_stats=False,       # True (owner, 2026-10-11): regular equipment priced by each copy's stats (equip_value.py):
                              # a listing is bought against item fair x its copy factor (unscrolled, verified stats only),
                              # our ask is our copy's fair, and a market sale counts toward our fills when it sold at or
@@ -1194,6 +1196,8 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 checks["unpriced_checks"] += 1
                 continue
             thr = buy_threshold(f, cfg)
+            if cfg["min_roi_keys"] is not None and kd.key in cfg["min_roi_keys"]:
+                thr = min(thr, f["fair"] / (1 + cfg["min_roi"]))   # (x the copy factor below, like the rest)
             # equip_stats: each listing's copy factor (None: scrolled, stats unverified / unread, or no typical copy
             # yet: not bought); the threshold scales with it (buy_threshold is linear in fair)
             typ = typical_at(kd, t - lag) if eq else None

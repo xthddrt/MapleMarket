@@ -239,6 +239,7 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   the scraper reads it.
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced to the current fair every hour (2026-10-11; was 2 h).
 - **Buy filter** (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (backtest, hourly) + this trade's expected gain >= 30,000, and this trade's ROI >= 25%.
+- **Equipment pieces** (owner, 2026-10-11): also >= 50% ROI before fees (price <= copy fair / 1.5); stackables and NX as before.
 - **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
 - **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 25% of its usual 24 h volume) held (raised from 10% of 12 h, 2026-10-11); no mesos cap.
 - **Equipment priced by its stats** (owner, 2026-10-11; `equip_value.py`): the item's fair is its typical copy's; a copy is worth x1.17 per attack point (weapons) or x1.41 per STR/DEX/INT/LUK point and x1.045 per Weapon Def. point (armor, accessories) above or below the typical copy, and is bought, sold and limited by that copy fair. Only unscrolled copies (every enhancement slot left) are bought; not copies without verified stats.
