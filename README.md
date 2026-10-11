@@ -49,6 +49,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
 | `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers, previous_offers...); shared by scraper and server |
 | `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
+| `build_game_items.py`, `wz_reader.py` | The `game_items` table (every item's game data) from the game client's data files; run after a game patch. `stack_limit` / `stack_limit_source`: how many fit in one slot (slotMax; 100 when the data sets none; equipment and pets 1), checked against every shop stack by `tools/check_stack_limits.py` |
 | `review_server.py`, `review/review.html` | The review page (internal checking tool: screenshots, verified flags) |
 | `central_server.py` | The server: review page + token-protected uploads (`/api/ingest`, `/api/files`, `/api/reference`, `/api/status`); standard library only |
 | `reverify.py`, `regress.py`, `tests/` | Re-checking stored readings against saved screenshots; regression checks |

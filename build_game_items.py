@@ -2,16 +2,24 @@
 every item's id, name, category, NX (cash) flag, requirements, upgrade slots, base stats, NPC price
 and description. Run again after a game patch.
 
-    python build_game_items.py
+    python build_game_items.py                      # into market.db
+    python build_game_items.py --db other.db        # (e.g. to compare first)
+
+The data files: the game's Data folder (Windows: C:\\Nexon\\...; the Mac client keeps them in its Wine bottle), or
+MM_GAME_DATA=<folder>.
 """
 import glob
 import json
 import os
 import sqlite3
+import sys
 
 import wz_reader
 
-DATA = r"C:\Nexon\Library\maplestorycw\appdata\Data"
+DATA = os.environ.get("MM_GAME_DATA") or (
+    os.path.expanduser("~/Library/Application Support/MapleStoryNA/Bottles/maplestory/drive_c/Nexon/Library/"
+                       "maplestorycw/appdata/Data") if sys.platform == "darwin"
+    else r"C:\Nexon\Library\maplestorycw\appdata\Data")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # Equipment id ranges (id // 10000) -> what the tooltip calls the item type.
@@ -72,9 +80,10 @@ def load_info():
         wz = wz_reader.WzFile(path)
         for img in wz.images:
             tree = wz.read_image(img)
-            # Item images hold many items: {"02000000": {"info": {...}}, ...}; pets are one per image.
-            items = tree.items() if not img.rsplit("/", 1)[-1][:-4].isdigit() or len(tree) > 3 else \
-                [(img.rsplit("/", 1)[-1][:-4], tree)]
+            # Item images hold many items: {"02000000": {"info": {...}}, ...}; pets are one per image, its info
+            # at the top. (Until 2026-10-11 an image of up to 3 items was taken for a pet, and those items lost
+            # all their data: Pet Food's stack limit and price, the EXP coupons, Safety Charm... 47 images.)
+            items = [(img.rsplit("/", 1)[-1][:-4], tree)] if isinstance(tree.get("info"), dict) else tree.items()
             for iid, node in items:
                 if iid.isdigit() and isinstance(node, dict) and isinstance(node.get("info"), dict):
                     info[int(iid)] = scalars(node["info"])
@@ -97,15 +106,29 @@ def load_nx_prices():
     return {item: (price, period) for item, (_, price, period) in offers.items()}
 
 
+DEFAULT_STACK = 100   # the game's stack limit for an item whose data sets no slotMax
+
+
+def stack_limit(category, slot_max):
+    """(how many fit in one inventory slot, where that comes from). Checked 2026-10-11 against every verified shop
+    listing on the central server (956 items, desk1 + desk2 + mac): no stack ever above its limit; 56 of the 68 items
+    with their own slotMax and 42 of the 214 on the default seen at exactly the limit (a shop slot holds one stack)."""
+    if category in ("Equip", "Pet"):
+        return 1, "not stackable (equipment, pet)"
+    if slot_max:
+        return int(slot_max), "game data (slotMax)"
+    return DEFAULT_STACK, "game default (no slotMax in the data)"
+
+
 def item_type(item_id, category):
     if category != "Equip":
         return category
     return WEAPON_TYPES.get(item_id // 10000) or EQUIP_TYPES.get(item_id // 10000)
 
 
-def main():
+def main(argv):
     names, info, nx = load_names(), load_info(), load_nx_prices()
-    db = sqlite3.connect(os.path.join(ROOT, "market.db"))
+    db = sqlite3.connect(argv[argv.index("--db") + 1] if "--db" in argv else os.path.join(ROOT, "market.db"))
     db.executescript("""
         DROP TABLE IF EXISTS game_items;
         CREATE TABLE game_items (
@@ -129,9 +152,11 @@ def main():
             npc_price INTEGER,      -- what an NPC shop pays
             nx_price INTEGER,       -- Cash Shop price in NX for one (NULL: not sold directly, e.g. box-only)
             nx_period_days INTEGER, -- how long the Cash Shop version lasts (0 = permanent)
-            max_stack INTEGER,
+            max_stack INTEGER,      -- slotMax as in the game data (NULL: not set there)
             description TEXT,
-            info TEXT               -- every info field from the game data, as JSON
+            info TEXT,              -- every info field from the game data, as JSON
+            stack_limit INTEGER,    -- how many fit in one inventory slot (and one shop / store slot): see stack_limit()
+            stack_limit_source TEXT -- "game data (slotMax)", "game default (no slotMax in the data)", "not stackable ..."
         );
         CREATE INDEX idx_game_items_name ON game_items(name);
     """)
@@ -152,15 +177,15 @@ def main():
                      stats["critical_rate"], stats["critical_damage"], stats["knockback_chance"],
                      i.get("attackSpeed"), int(bool(i.get("tradeBlock"))), int(bool(i.get("only"))),
                      i.get("reqPOP"), i.get("price"), *nx.get(iid, (None, None)), i.get("slotMax"), desc,
-                     json.dumps(i) if i else None))
-    db.executemany(f"INSERT INTO game_items VALUES ({','.join('?' * 40)})", rows)
+                     json.dumps(i) if i else None, *stack_limit(category, i.get("slotMax"))))
+    db.executemany(f"INSERT INTO game_items VALUES ({','.join('?' * 42)})", rows)
     db.commit()
     by = {}
     for r in rows:
         by[r[2]] = by.get(r[2], 0) + 1
     print(f"{len(rows)} items ({', '.join(f'{k} {v}' for k, v in sorted(by.items()))}); "
-          f"{sum(1 for r in rows if r[-1])} with game info, {sum(r[5] for r in rows)} NX")
+          f"{sum(1 for r in rows if r[-3])} with game info, {sum(r[5] for r in rows)} NX")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
