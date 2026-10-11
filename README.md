@@ -325,8 +325,8 @@ The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 e
 4. price each <= buy limit = min(fair x 10^-sigma, 75% of fair, and for equipment pieces fair / 1.5 = 50% ROI before
    fees), all on the copy's fair for equipment;
 5. the item filter: its item NET over the last 24 h >= 10,000; a full store slot at this offer's edge, (fair - price) x its stack limit (1 for a piece), >= 5,000; ROI = fair / price - 1 >= 25% (equipment 50%); all as sold at fair before the 3% fee;
-6. the stock limit: held (what this PC bought of it in the last 12 h, `logs/buys.jsonl`; no selling yet) + this lot
-   <= max(1, 25% of the item's 24 h volume); a stack cut to what fits;
+6. no stock limit (owner, 2026-10-11: "as long as it meets my filters which means it makes good meso per slot";
+   the feed's stock_cap is None; was max(1, 25% of the item's 24 h volume));
 7. our mesos (read from the shop window) pay for it, a stack cut to the bundles they pay for; unreadable: tried,
    and after the game's "not enough mesos" offers costing at least that are skipped until the next reading;
 8. the row re-read just before the double-click (`row_matches`, sold or changed: not clicked), the quantity box and
@@ -347,7 +347,8 @@ finish it**. Owner's decisions, all 2026-10-11:
   equipment sales with verified stats (central data); the same on each machine's data alone.
 - **Only unscrolled equipment is bought**: every enhancement slot left ("Remaining Enhancements" = the item's
   upgrade_slots). Not bought: scrolled, enhancements line unread, slots unknown, stats unverified, under 5 sold copies.
-- **Stock limit** `strategy.CAP_FRAC` 0.10 -> **0.50** of 12 h volume = 25% of 24 h volume (backtest and feed alike).
+- **Stock limit** `strategy.CAP_FRAC` 0.10 -> 0.50 of 12 h volume, then **none** (owner, 2026-10-11, later: the buy
+  filter's meso per slot decides; backtest and feed alike).
 - Low-sale items stay buyable when the trade has enough edge (owner: "more opportunity than bad trades"): no change.
 - Already done and pushed by desk2 (commits f8f1367, a7d7498): `equip_value.py`; `buyer.py` (copy pricing, real
   equipment only: a chair is still priced by its item); `shop_reader.py` (a page's equipment stats are finished before
@@ -399,8 +400,7 @@ As of 2026-10-11 (morning):
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
   leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below
   min(fair x 10^(-sigma), 75% of fair); the item filter (24 h NET >= 10k, a full slot at this edge >= 5k, ROI >= 25% / equipment 50%, before the fee);
-  a stock limit of max(1, 25% of 24 h volume) held (counted as what this PC bought in the last 12 h, from
-  `logs/buys.jsonl`, until selling exists); each offer decided against our mesos read from the shop window.
+  no stock limit (owner, 2026-10-11); each offer decided against our mesos read from the shop window.
 - **Switching buying on, per PC**: `config.local.json` (per PC, not in git; it also holds the upload token, never
   print it): `"buy_live": true` buys, `false` (or missing) is a dry run that logs would-buys to
   `logs/would_buy.jsonl`; `"buy_keep_trying": false` (true only for watching the logic: every buy attempted). Read

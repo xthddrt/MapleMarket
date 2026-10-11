@@ -18,10 +18,10 @@
      **and at least 25% below fair** (2026-10-11; briefly 20%: the buy limit is the lower of the two; `strategy.MIN_EDGE`);
    - **sell** at **fair** (never below cost / 0.97), repriced to the current fair about **every hour** as fair moves
      (2026-10-11: "i would realistically have a 1 hour period or so of adjusting it"; was every 2 h);
-   - stock limit (2026-10-11): no mesos cap; of any item, stacks and pieces alike, at most **max(1, 50%** of the
-     item's average units sold per 12 h**)** held (`strategy.CAP_FRAC`; raised from 10%, `research/optimize/
-     cap_test_volume.py`; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the last
-     12 h until the store's stock is tracked;
+   - **no stock limit** and no mesos cap (2026-10-11, later: "i don't think there should be a stock limit as long as it
+     meets my filters which means it makes good meso per slot"; `strategy.CAP_FRAC` None; was max(1, 50%, before that
+     10%, of the item's average units sold per 12 h; 1 of a piece): the store's slots and the buy filter limit a
+     position;
    - **store slots** (2026-10-11): each of the 18 slots holds one stack or one piece; a stackable item takes one slot per
      full or partial stack it holds, ceil(units / its stack limit) (`game_items.stack_limit`: 100 ores, gems,
      potions, scrolls; 200 monster drops and Pet Food); several stacks of one item allowed; a buy that needs more

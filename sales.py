@@ -229,6 +229,32 @@ def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
     return True, ""
 
 
+def _newer_misread_visit(db, scan, prev, at):
+    """A visit of this same shop after prev and before this scan under a nearly identical seller name (one PC misread
+    it: 2026-10-11, the Mac read a name one letter short; desk2's next visit, read right, was compared with desk1's
+    older visit and its 50 Leather sold were counted again: 11 listings' sales counted twice by then), the latest
+    such; else None. Same room and channel, a seller name SIMILAR_SELLER alike with it or this scan's unverified (one of
+    the two is the misread; 2026-10-11: also desk2 reading a name one letter short twice around the Mac's verified
+    reading), and it continues as this shop: same_session(it, this scan)."""
+    db.row_factory = sqlite3.Row
+    try:
+        later = db.execute(f"SELECT * FROM scans WHERE {BEFORE} AND {USABLE} AND room IS :room AND channel IS :channel "
+                           "AND seller != :seller COLLATE NOCASE AND (seller_checked IS NOT 1 OR :checked IS NOT 1) "
+                           # (one of the two names is the misread: it can't be verified)
+                           "AND (julianday(scanned_at), id) > (julianday(:pat), :pid) "
+                           f"ORDER BY {VISIT_ORDER_DESC}", dict(at, pat=prev["scanned_at"], pid=prev["id"], checked=scan["seller_checked"])).fetchall()
+    finally:
+        db.row_factory = None
+    if not later:
+        return None
+    cur_rows = _rows(db, scan["id"])
+    for c in later:
+        if (difflib.SequenceMatcher(None, c["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
+                and same_session(c, _rows(db, c["id"]), scan, cur_rows)[0]):
+            return c
+    return None
+
+
 def previous_scan(db, scan):
     """(the seller's last usable scan visited before this one, note): in the same room and channel when
     there is one, else anywhere (the shop moved). A seller can keep two shops open at once in different
@@ -253,7 +279,9 @@ def previous_scan(db, scan):
                 and not same_session(elsewhere, _rows(db, latest["id"]), scan, cur_rows)[0]):
             return here, ""
     if latest is not None:
-        return latest, ""
+        newer = _newer_misread_visit(db, scan, latest, at)
+        return (newer, f"seller read as {newer['seller']!r} on a later visit of the same shop") if newer is not None \
+            else (latest, "")
     db.row_factory = sqlite3.Row
     try:
         # Each other seller's last usable scan in this room before this one, the latest first.

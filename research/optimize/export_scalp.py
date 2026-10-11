@@ -68,9 +68,11 @@ DEFS = {
     "strategy": "Pricing (owner's rule), per kind: buy any offer priced at or below fair x 10^(-b sigma) "
                 f"and at least {ST.MIN_EDGE:.0%} below fair; list it at "
                 f"once at fair, never below cost / 0.97, repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
-                f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. Stock limit (no mesos cap): at most max(1, "
-                f"{ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) held at once, stacks and pieces alike "
-                "(known before the buy); a buy is cut to what fits. Stackable: Etc / Use / Setup items the game data "
+                f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. "
+                + ("No stock limit and no mesos cap: what limits a position is the store's slots. " if ST.CAP_FRAC is None else
+                   f"Stock limit (no mesos cap): at most max(1, {ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) "
+                   "held at once, stacks and pieces alike (known before the buy); a buy is cut to what fits. ")
+                + "Stackable: Etc / Use / Setup items the game data "
                 "lets stack, and any item ever seen listed more than 1 to a slot.",
     "selling": "Selling: each sale at or above our ask after we list gives us p(k) of its units, up to what we hold; "
                "k = how many other sellers' live offers sat below our ask when we listed or last repriced. p(k) is "

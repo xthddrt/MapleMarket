@@ -31,10 +31,9 @@ An item is bought only once at least the feed's min_sales (the backtest's K = 10
 (owner, 2026-10-11).
 
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
-offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the stock limit: of any
-item (stacks and pieces alike) at most the feed's stock_cap = max(1, 25% of its units sold per 24 h) (owner,
-2026-10-11; strategy.CAP_FRAC). Until our store's stock is tracked, "held" is what this PC bought of it in the last
-12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
+offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the feed's stock_cap
+when it has one (owner, 2026-10-11: no stock limit, stock_cap None; strategy.CAP_FRAC). With one, "held" is what this
+PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
 """
 import json
 import os
