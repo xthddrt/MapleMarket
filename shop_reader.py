@@ -1205,22 +1205,43 @@ def read_bullet_line(box, row, x):
 
 
 STATS_TEXT_MIN = 190   # a stats pixel this bright (its brightest channel) is text, dimmer ones are dropped
-if sys.platform == "darwin":
-    # The Mac draws tooltip text with twice the soft edge pixels (2026-10-11: 0.146 vs desk2's 0.073 per bright
-    # pixel): at 190 its digits lost their edges, and 3% of equipment stats were unverified, some read wrong AND
-    # verified ("Weapon Def. +16" for +6). 150-170 read all of 590 Mac tooltips, the same at each; 160 between.
-    STATS_TEXT_MIN = 160
+STATS_CUTS_MAC = (160, 175, 150)   # see read_tooltip_stats
 
 
 def read_tooltip_stats(box, stats_only=None):
-    """Equipment stats from a whole tooltip: (is_equipment, {stat: value}, checked).
+    """Equipment stats from a whole tooltip: (is_equipment, {stat: value}, checked); see _read_tooltip_stats_at.
+    On the Mac, read at more than one brightness cut, and checked only when two readings agree: the Mac draws tooltip
+    text with twice the soft edge pixels (2026-10-11: 0.146 vs desk2's 0.073 per bright pixel); at the 190 cut its
+    digits lost their edges (3% of stats unverified, some read wrong AND verified: "Remaining Enhancements 3" for
+    5), and no one cut read every digit (a "5" over a bright patch read as 6 at 160 and 165, 5 at 150 and 170+).
+    Read at STATS_CUTS_MAC[0] and [1]: both checked and the same, done; else a third reading at [2] decides (two
+    checked readings the same); else the first reading, not checked."""
+    if sys.platform != "darwin":
+        return _read_tooltip_stats_at(box, stats_only, STATS_TEXT_MIN)
+    readings = [_read_tooltip_stats_at(box, stats_only, c) for c in STATS_CUTS_MAC[:2]]
+    if readings[0][2] and readings[1][2] and readings[0][1] == readings[1][1]:
+        return readings[0]
+    if not readings[0][0] and not readings[1][0]:
+        return readings[0]   # (not equipment)
+    readings.append(_read_tooltip_stats_at(box, stats_only, STATS_CUTS_MAC[2]))
+    good = [r for r in readings if r[0] and r[2]]
+    for i, a in enumerate(good):
+        if any(a[1] == b[1] for b in good[i + 1:]):
+            return a
+    first = readings[0]
+    return first[0], first[1], False
+
+
+def _read_tooltip_stats_at(box, stats_only, cut):
+    """Equipment stats from a whole tooltip, text taken as the pixels at least cut bright: (is_equipment,
+    {stat: value}, checked).
     Numeric stats are {"value": 54} or, when the tooltip shows how this copy differs from the
     item's base, {"value": 54, "base": 55}. A stat line that won't parse is re-read from its own
     crop at other sizes; if it still won't, its text is kept under "_unread" and checked is False.
     checked is also False when a stat name isn't a known one or the numbers don't add up (e.g.
     "+54 (55 -1)" must satisfy 55 - 1 = 54)."""
     clean = box.copy()
-    clean[box.max(axis=2) < STATS_TEXT_MIN] = (90, 50, 45)   # the tooltip is see-through: drop dim text behind it
+    clean[box.max(axis=2) < cut] = (90, 50, 45)   # the tooltip is see-through: drop dim text behind it
     sep = stats_separator(box) if (STATS_ONLY if stats_only is None else stats_only) else None
     start = sep + 1 if sep is not None else 0   # (OCR only below the job-class bar: the stats)
     big = cv2.resize(clean[start:], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
