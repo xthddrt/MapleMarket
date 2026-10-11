@@ -237,7 +237,10 @@ def _arrived(row, refs, st):
     the server takes it as pointing at nothing.)"""
     for col, tbl in refs.items():
         k = row.get(col)
-        if k is None or int(k) in st.sent_cache.setdefault(tbl, _sent_ids(st, tbl)):
+        sent = st.sent_cache.get(tbl)
+        if sent is None:   # (once per table and round: setdefault(tbl, _sent_ids(...)) read the whole table every row)
+            sent = st.sent_cache[tbl] = _sent_ids(st, tbl)
+        if k is None or int(k) in sent:
             continue
         if st.db.execute(f"SELECT 1 FROM {tbl} WHERE id = ?", (int(k),)).fetchone():
             return False
