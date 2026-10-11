@@ -78,7 +78,7 @@ def box_gone_shop_open(name, **info):
     shop_open = sr.find_anchor(sr.grab(hwnd)) is not None
     shot(name, box_still_open=ok is not None, text=text, shop_open=shop_open, **info)
     if ok is not None:
-        rc.dismiss_popup(hwnd)
+        rc.dismiss_popup(hwnd, allow_ok=False)
     return ok is None and shop_open
 
 
@@ -141,7 +141,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
     sr.click(hwnd, cx, cy, double=True)
     anchor = rc.wait_for_shop(hwnd, open_=True)
     if anchor is None or anchor == "popup":
-        rc.dismiss_popup(hwnd)
+        rc.dismiss_popup(hwnd, allow_ok=False)
         rc.close_character_info(hwnd)
         continue
     _anchor_now[0] = anchor

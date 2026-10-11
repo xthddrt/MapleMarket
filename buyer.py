@@ -178,8 +178,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     if items is None:
         return 0
     live, keep_trying = settings()
-    if live and _stop["why"]:
-        note(f"buying stopped for this run: {_stop['why']}")
+    if live and _stopped():
+        note(f"buying stopped: {_stopped()}")
         return 0
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     n = attempts = 0
@@ -288,8 +288,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             continue
-        if _stop["why"]:   # (stopped by a box earlier on this page: nothing more is bought)
-            rec["outcome"] = f"buying stopped: {_stop['why']}"
+        if _stopped():   # (stopped by a box earlier on this page: nothing more is bought)
+            rec["outcome"] = f"buying stopped: {_stopped()}"
             _log(BUY_LOG, rec)
             break
         try:
@@ -362,10 +362,22 @@ def _shot(hwnd, tag, frames):
 _stop = {"why": None}   # set when a purchase box couldn't be closed: no more buys this run
 
 
+def _stopped():
+    """Why buying is stopped (None: it isn't): a box left open this run, or in an earlier run (the flag file
+    room_crawler.NEVER_OK_FLAG, kept across restarts until the owner closes the box by hand and deletes it)."""
+    import room_crawler as rc
+    if _stop["why"]:
+        return _stop["why"]
+    if os.path.exists(rc.NEVER_OK_FLAG):
+        return f"a message box was left open in an earlier run (close it by hand, then delete {rc.NEVER_OK_FLAG})"
+    return None
+
+
 def _cancel(hwnd):
     """Close the box open now without buying: Esc only, its OK is never clicked inside a buy (whatever OCR reads its
-    text as). A box still open after that stops all buying until the scraper is restarted: the next buy's Enter
-    would confirm it (code review 2026-10-11)."""
+    text as). A box still open after that stops all buying, also after a restart (the flag file NEVER_OK_FLAG, until
+    the owner closes the box by hand and deletes it): the next buy's Enter would confirm it (code review
+    2026-10-11)."""
     import room_crawler as rc
     try:
         rc.dismiss_popup(hwnd, allow_ok=False)
@@ -374,8 +386,15 @@ def _cancel(hwnd):
     if _stop["why"] is None and rc.popup_ok_button(sr.grab(hwnd)) is not None:
         _stop["why"] = "a message box is still open"
     if _stop["why"]:
-        rc.NEVER_OK[0] = True   # (the box may be a purchase box: nobody clicks a box's OK from now on)
-        print(f"      !!! BUYING STOPPED until the scraper is restarted: {_stop['why']} (close it by hand)", flush=True)
+        rc.NEVER_OK[0] = True   # (the box may be a purchase box: nobody clicks a box's OK from now on, also after a
+        try:                    # restart, until the owner closes it by hand and deletes the flag file)
+            os.makedirs(os.path.dirname(rc.NEVER_OK_FLAG), exist_ok=True)
+            with open(rc.NEVER_OK_FLAG, "w", encoding="utf-8") as f:
+                f.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} {_stop['why']}\n")
+        except OSError:
+            pass
+        print(f"      !!! BUYING STOPPED: {_stop['why']}: close it by hand, then delete {rc.NEVER_OK_FLAG} and restart "
+              f"the scraper", flush=True)
 
 
 def _close_boxes(hwnd):
@@ -395,8 +414,8 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     steps' screenshots are saved, after every try that didn't buy."""
     outcome = None
     for attempt in range(BUY_TRIES):
-        if _stop["why"]:
-            return outcome or f"buying stopped: {_stop['why']}"
+        if _stopped():
+            return outcome or f"buying stopped: {_stopped()}"
         frames = []
         outcome = buy_row_once(hwnd, anchor, row, bundles, price, left, expect, frames)
         if outcome == "bought" or outcome.startswith(("sold before", "row ")):
@@ -422,8 +441,8 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     sr.park_cursor(hwnd, anchor)
     time.sleep(0.25)
     f = sr.grab(hwnd)   # sold to someone else since the page was read (the row grey now): not clicked
-    if _stop["why"]:
-        return f"buying stopped: {_stop['why']}"
+    if _stopped():
+        return f"buying stopped: {_stopped()}"
     if rc.popup_ok_button(f) is not None:   # (a box open now: the Enter below would answer it, not this buy's box)
         return "a message box is already open: not clicked"
     rows = sr.row_images(f, sr.find_anchor(f) or anchor)

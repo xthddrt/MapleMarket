@@ -716,7 +716,10 @@ def channel_ages(channels, rooms, db=None, log=print):
     me = None
     try:
         if sync_client.configured():
-            cfg = sync_client.load_config()
+            try:
+                cfg = sync_client.load_config()
+            except SystemExit as e:   # (config.local.json incomplete: load_config exits; not a reason to stop scraping)
+                raise RuntimeError(f"config.local.json: {e}") from None
             me = cfg.get("machine")
             cov = sync_client.get(cfg, "/api/coverage", timeout=15)
             for ch, room, at, _machine in cov.get("rooms", []):
@@ -729,9 +732,13 @@ def channel_ages(channels, rooms, db=None, log=print):
                     busy.add(int(ch))
     except Exception as e:   # (an older server without /api/coverage, or no network: this PC's own crawls only)
         log(f"  channel order: the server's coverage couldn't be read ({type(e).__name__}: {e}); using this PC's crawls")
-    own = (db or sr.open_db()).execute(
-        "SELECT channel, room, MAX(COALESCE(finished_at, started_at)) FROM crawls WHERE channel IS NOT NULL "
-        "AND room IS NOT NULL AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
+    con = db or sr.open_db()
+    own = con.execute(   # (finished crawls only: one that failed part-way doesn't make its room fresh)
+        "SELECT channel, room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(finished_at))) FROM crawls "
+        "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
+        "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
+    if db is None:
+        con.close()
     for ch, room, at in own:
         t = _jd(at)
         if t is not None:
@@ -740,6 +747,8 @@ def channel_ages(channels, rooms, db=None, log=print):
 
 
 def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
+    # (skip: the channels swept or refused this pass: each channel at most once a pass, the stalest first; code
+    # review 2026-10-11: a room that couldn't be entered kept its channel the stalest, re-picked again and again)
     """The channel to scrape next (--next oldest; owner, 2026-10-11): of `channels` (not in skip), the one whose
     stalest room was crawled longest ago by any PC, leaving out channels another PC is scraping now unless every
     channel is; ties: the channel we're on, then the lowest. None if there's nothing left to pick."""
@@ -756,6 +765,18 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
 
 
 def main(argv=None):
+    """A pass (see _main). A message box stuck open in the game (room_crawler.BoxLeftOpen: Esc doesn't close it and
+    its OK mustn't be clicked) ends the pass with a clear message instead of a traceback: nothing can be done with
+    it open (code review 2026-10-11)."""
+    import room_crawler
+    try:
+        return _main(argv)
+    except room_crawler.BoxLeftOpen as e:
+        print(f"!!! {e}: a message box is stuck open in the game; close it by hand. Stopping this pass.", flush=True)
+        print("Run summary: stopped: a message box is stuck open in the game (close it by hand)")
+
+
+def _main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--channel", help='channel(s) to sweep, e.g. "3" or "1,3-5" (changes channel first); '
@@ -810,16 +831,28 @@ def main(argv=None):
     retried = set()   # channels refused once this pass and put back at the end of the queue
     oldest = args.next == "oldest" and bool(channels)
     refused = set()   # (oldest: channels refused this pass, not picked again in it; retried once at the end)
+    if oldest and args.no_crawl:
+        raise SystemExit("--next oldest needs crawls to order by: not with --no-crawl")
+    swept = set()     # (oldest: channels swept this pass, not picked again in it)
+    pass_start = time.time()
     if oldest:
         queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
     n = 0
     while queue:
         ch = queue.pop(0)
         if oldest and ch == "pick":
-            ch = pick_oldest(channels, rooms, skip=refused, current=channel.STATE.get("channel"),
+            ch = pick_oldest(channels, rooms, skip=refused | swept, current=channel.STATE.get("channel"),
                              db=db if crawl is not None else None)
             if ch is None:
-                continue   # (every channel refused this pass: only the retries queued at the end are left)
+                continue   # (every channel swept or refused this pass: only the retries queued at the end are left)
+        elif oldest and ch in retried:
+            # (the end-of-pass retry of a refused channel: not if another PC has covered it since this pass began,
+            # or is on it now)
+            age, busy = channel_ages([ch], rooms, db if crawl is not None else None).get(ch, (0.0, False))
+            if busy or age > pass_start:
+                print(f"Channel {ch}: covered by another PC since this pass began" + (" (busy now)" if busy else "")
+                      + "; its retry isn't needed")
+                continue
         n += 1
         # Every record is labelled with the channel read from the game, never a number we were told.
         # Channels are only changed in the Entrance (change_channel refuses anywhere else).
@@ -863,6 +896,7 @@ def main(argv=None):
         sr.CHANNEL = on
         print(f"Channel {on}: rooms {rooms}" + (" (moving only)" if args.no_crawl else ""))
         skipped = sweep(hwnd, rooms, crawl)
+        swept.update({on, ch} - {None})   # (oldest: not picked again this pass, however the sweep went)
         if skipped is None:
             print(f"Channel {on}: sweep stopped")
             if channel.MISMATCHES:

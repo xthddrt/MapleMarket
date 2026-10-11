@@ -248,6 +248,12 @@ def popup_text(frame, ok):
 
 
 NEVER_OK = [False]   # set by the buyer when it left a box open: from then on no box's OK is clicked by anyone
+NEVER_OK_FLAG = os.path.join(sr.ROOT, "logs", "never_ok.flag")   # (the same across restarts: delete it once the box
+                                                                 # is closed by hand)
+# The only boxes whose OK may be clicked: information messages known to need nothing else (fail closed: any other
+# box that Esc doesn't close stops what is being done; code review 2026-10-11)
+INFO_BOX = re.compile(r"room is full|is full|not enough|enough\s*meso|cannot|can.t|unable|closed|try again|busy|"
+                      r"not available|no longer", re.I)
 
 
 class BoxLeftOpen(RuntimeError):
@@ -257,10 +263,12 @@ class BoxLeftOpen(RuntimeError):
 
 def dismiss_popup(hwnd, allow_ok=True):
     """Close a game message box (while one is open it blocks every other click): Esc (up to 3 times), and only if
-    that doesn't close it, its OK button, unless the box is a purchase box (its OK buys: "Are you sure you want to
-    buy it?", "The total price is ...", "How many ...": code review 2026-10-11, a lost Esc would have bought) or
-    allow_ok is False (the buyer: inside a buy every box is treated as a purchase box, whatever OCR reads). Returns
-    True if there was one, False if not; raises BoxLeftOpen if one is still open."""
+    that doesn't close it, its OK button, only when its text reads as an information message (INFO_BOX: "The room
+    is full", "not enough mesos", ...) and not as a purchase box (its OK buys: "Are you sure you want to buy it?",
+    "The total price is ...", "How many ...": code review 2026-10-11, a lost Esc would have bought). Never when
+    allow_ok is False (the buyer: inside a buy every box is treated as a purchase box, whatever OCR reads) or after
+    the buyer left a box open (NEVER_OK, NEVER_OK_FLAG). Returns True if there was one, False if not; raises
+    BoxLeftOpen if one is still open."""
     if popup_ok_button(sr.grab(hwnd)) is None:
         return False
     text = ""
@@ -275,8 +283,8 @@ def dismiss_popup(hwnd, allow_ok=True):
         if ok is None:
             return True
         text = popup_text(frame, ok)
-        # (text that can't be read counts as a purchase box: fail closed)
-        if allow_ok and not NEVER_OK[0] and len(re.sub(r"\W", "", text)) >= 6 and not PURCHASE_BOX.search(text):
+        never = NEVER_OK[0] or os.path.exists(NEVER_OK_FLAG)
+        if allow_ok and not never and INFO_BOX.search(text) and not PURCHASE_BOX.search(text):
             sr.click(hwnd, *ok)   # (an information box: its OK only closes it)
             time.sleep(0.3)
             if popup_ok_button(sr.grab(hwnd)) is None:

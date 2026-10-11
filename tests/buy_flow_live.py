@@ -85,7 +85,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
     sr.click(hwnd, cx, cy, double=True)
     anchor = rc.wait_for_shop(hwnd, open_=True)
     if anchor is None or anchor == "popup":
-        rc.dismiss_popup(hwnd)
+        rc.dismiss_popup(hwnd, allow_ok=False)
         rc.close_character_info(hwnd)
         continue
     sr.park_cursor(hwnd, anchor)
@@ -108,7 +108,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
             ok2, text2 = wait_box(0.8)
             shot(f"{s}_cancel_after_esc", box_still_open=ok2 is not None, text=text2, shop_open=sr.find_anchor(sr.grab(hwnd)) is not None)
             if ok2 is not None:
-                rc.dismiss_popup(hwnd)
+                rc.dismiss_popup(hwnd, allow_ok=False)
             todo.discard("cancel")
         acted = True
     # 2. a real buy of the cheapest single item
@@ -123,7 +123,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
             ok2, text2 = wait_box(1.5, not_text=text)
             f = shot(f"{s}_buy_result", box=text2)
             if ok2 is not None:
-                rc.dismiss_popup(hwnd)
+                rc.dismiss_popup(hwnd, allow_ok=False)
                 shot(f"{s}_buy_after_dismiss", shop_open=sr.find_anchor(sr.grab(hwnd)) is not None)
             else:
                 time.sleep(0.3)
@@ -134,7 +134,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
                 shot(f"{s}_buy_row", item=it["item_name"], row_grey=grey)
             todo.discard("buy")
         elif ok is not None:
-            rc.dismiss_popup(hwnd)
+            rc.dismiss_popup(hwnd, allow_ok=False)
         acted = True
     # 3. a stack offer: which box comes first
     stacks = [it for it in live if (it["quantity"] or 0) > it["bundle_size"] and it["price"] <= MAX_SPEND]
@@ -156,14 +156,14 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
                     ok3, text3 = wait_box(1.5, not_text=text2)
                     shot(f"{s}_stack_result", box=text3)
                     if ok3 is not None:
-                        rc.dismiss_popup(hwnd)
+                        rc.dismiss_popup(hwnd, allow_ok=False)
                 elif ok2 is not None:
-                    rc.dismiss_popup(hwnd)
+                    rc.dismiss_popup(hwnd, allow_ok=False)
             else:
                 sr.press_key("esc")   # the confirmation straight away: cancelled
                 time.sleep(0.5)
                 shot(f"{s}_stack_cancelled", box_still_open=rc.popup_ok_button(sr.grab(hwnd)) is not None)
-                rc.dismiss_popup(hwnd)
+                rc.dismiss_popup(hwnd, allow_ok=False)
             todo.discard("stack")
         acted = True
     # 4. leave: Esc first, then LEAVE STORE

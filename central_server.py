@@ -576,14 +576,15 @@ class Handler(review_server.Handler):
                 return self.send({"error": "unauthorized"}, code=401)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
+                # (finished crawls only: one that failed part-way doesn't make its room fresh; times compared as
+                # times and sent in UTC: the PCs store them with their own offset)
                 rows = db.execute(
-                    "SELECT c.channel, c.room, MAX(COALESCE(c.finished_at, c.started_at)), "
-                    "       (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) "
-                    "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL "
+                    "SELECT c.channel, c.room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.finished_at))), NULL "
+                    "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND c.finished_at IS NOT NULL "
                     "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
                     "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
                 active = db.execute(
-                    "SELECT c.channel, o.machine, MAX(c.started_at) FROM crawls c "
+                    "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                     "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
             finally:

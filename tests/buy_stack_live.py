@@ -35,7 +35,7 @@ for n, (x, y) in enumerate(rc.in_visit_order(rc.find_shops(room_frame))[:15]):
     sr.click(hwnd, cx, cy, double=True)
     anchor = rc.wait_for_shop(hwnd, open_=True)
     if anchor is None or anchor == "popup":
-        rc.dismiss_popup(hwnd)
+        rc.dismiss_popup(hwnd, allow_ok=False)
         rc.close_character_info(hwnd)
         continue
     sr.park_cursor(hwnd, anchor)

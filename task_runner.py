@@ -68,6 +68,10 @@ try:
         threading.Thread(target=sync_client.run, daemon=True).start()
     if args[:1] == ["--mover"]:
         import room_mover
+        import room_crawler
+        if os.path.exists(room_crawler.NEVER_OK_FLAG):   # (a box left open in an earlier run: see buyer._cancel)
+            print(f"!!! {room_crawler.NEVER_OK_FLAG} is there: no buying and no box's OK clicked until it's deleted "
+                  f"(close the box in the game by hand first)", flush=True)
         # --repeat: pass after pass (the scraping PC's normal mode), until stop_after_pass.txt appears
         # (removed when seen) or passes keep failing straight away.
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
