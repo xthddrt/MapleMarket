@@ -122,10 +122,13 @@ def main(argv):
             continue
         frame = cv2.imread(shot)
         anchor = sr.find_anchor(frame)
-        if anchor is None or sr.thumb_position(frame, anchor, sr.park_spot(anchor))[0] != "bottom":
-            continue
+        state = sr.thumb_position(frame, anchor, sr.park_spot(anchor))[0] if anchor is not None else None
         n = rows_img.shape[0] // sr.ROW_TEXT_H
-        if n < sr.VISIBLE_ROWS:
+        if state == "none" and n == sr.VISIBLE_ROWS:
+            # no thumb on a clear track: one page, all of it read (Realtalk, 2026-10-10)
+            change("scans", s["id"], "complete (one page: no scrollbar thumb)", 0, 1, "complete = 1", ())
+            continue
+        if state != "bottom" or n < sr.VISIBLE_ROWS:
             continue
         read = [sr.exact_lines(rows_img[k * sr.ROW_TEXT_H:(k + 1) * sr.ROW_TEXT_H]) for k in range(n - sr.VISIBLE_ROWS, n)]
         shown = [sr.exact_lines(r) for r in sr.row_images(frame, anchor)]

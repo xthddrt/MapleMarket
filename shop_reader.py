@@ -1157,6 +1157,10 @@ def _parse_stat_line(text):
         return key, (next(o for o in options if o.lower() == match[0]) if match else raw_value), ok and bool(match)
     # OCR slips: "O"/"o" for 0, "*" for %, stray trailing punctuation.
     cleaned = raw_value.replace("O", "0").replace("o", "0").replace("*", "%").rstrip(" ,.;")
+    # A "%" read as '"' or "*:" ("Knockback Chance: 20*:", '30"': 5 tooltips on 2026-10-10)
+    trailing = re.fullmatch(r"(.*\d)\s*[%:\"'`]+", cleaned)
+    if trailing:
+        cleaned = trailing.group(1) + "%"
     if key == "Remaining Enhancements" and re.fullmatch(r"[\d+OolI|SBZg]+", cleaned):
         # Shown without a sign, so a "+" is OCR's slip for its bold "4" (Cloy's earrings, 2026-10-10:
         # "Remaining Enhancements: +"); check_stats_against_game bounds it by the item's slots.
@@ -1987,6 +1991,10 @@ def judge_scroll(sig_before, sig_after, thumb_before, thumb_after, at_top=False)
     top even when the parked cursor hid it (2026-10-10, FPMage "oops all ryden": page 1's thumb hidden,
     then seen at the bottom, the pages alike; the scan was left incomplete)."""
     (state_b, off_b), (state_a, off_a) = thumb_before, thumb_after
+    if state_b == "none" and state_a == "none":
+        # No thumb on a clear track, before and after: the list fits on one page and can't scroll, whatever
+        # the rows read (2026-10-10, Realtalk: 6 items, a row that didn't read exactly made it "unknown").
+        return "not scrolled"
     if at_top and off_b is None and state_b == "unknown":
         off_b = 0
     if off_b is not None and off_a is not None:
@@ -2168,6 +2176,7 @@ def scan_live(hwnd, room=None, db=None):
             # Learning mode hovers everything, to collect whole tooltips.
             if not (cut or LEARN_TOOLTIPS or kind is None or kind == 1):
                 continue
+            it["start_exact"] = bool(cut) and bool(it["name_checked"])   # (its start read exactly: finish_stats)
             to_hover.append((it, cut))
 
         def hover(it, band=None):
@@ -2329,6 +2338,14 @@ def scan_live(hwnd, room=None, db=None):
         """An item's equipment stats (they differ between copies, so they matter for price), from its
         tooltip read in the background."""
         is_equipment, stats, stats_ok = future.result()
+        if is_equipment and re.search(r"(\.+|…)$", it["item_name"]) and it.get("candidates") and it.get("start_exact"):
+            # A cut name its tooltip's title didn't settle (it wraps onto two lines: "Orihalcon Master /
+            # Sergeant Kilt", 2026-10-10): of the game names starting that way, the one of the type its
+            # stats show ("Type: Bottom"; the Sergeant is a top, the Kilt a bottom).
+            fits = [c for c in it["candidates"] if ITEM_TYPES.get(c) and ITEM_TYPES.get(c) == stats.get("Type")]
+            if len(fits) == 1:
+                print(f"  ... its stats' type ({stats['Type']}) settles {it['item_name']!r}: {fits[0]!r}")
+                it["item_name"], it["name_checked"] = fits[0], True
         if is_equipment and ITEM_TYPES.get(it["item_name"]):
             stats["Type"] = ITEM_TYPES[it["item_name"]]   # (OCR reads e.g. "Dagger" as "[ayyel")
         if is_equipment:

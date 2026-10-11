@@ -257,6 +257,15 @@ def main(argv):
                     fix(l, {"item_name": name, "name_checked": 1, **game_item(name, None, l["quantity"])},
                         f"same listing: read verified on another visit (listing {o['id']}), the shop the same in every slot; starts {start!r}")
                     break
+        if not name_ok and row is not None and l["stats"] and re.search(r"(\.+|…)$", l["item_name"]) and len(start) >= 4:
+            # a cut equipment name its tooltip's title didn't settle (wrapped onto two lines): the type its
+            # stats show picks the game name starting that way ("Orihalcon Master Sergea..." + "Type: Bottom")
+            seen_type = json.loads(l["stats"]).get("Type")
+            fits = [n for n in sr.game_names_starting(start) if sr.ITEM_TYPES.get(n) and sr.ITEM_TYPES.get(n) == seen_type]
+            if len(fits) == 1:
+                name, name_ok = fits[0], True
+                fix(l, {"item_name": name, "name_checked": 1, **game_item(name, json.loads(l["stats"]), l["quantity"])},
+                    f"type in its stats: {seen_type!r}, the only game name starting {start!r} of that type")
         if not name_ok and row is not None:
             full = name_from_tooltips(l, start)
             if full:
