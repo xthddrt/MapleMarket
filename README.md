@@ -239,7 +239,8 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 - **Buy** any offer at or below **fair x 10^(-1.0 x sigma)** (about 28% below fair for a typical item), at the moment
   the scraper reads it.
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced to the current fair every hour (2026-10-11; was 2 h).
-- **Buy filter** (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (backtest, hourly) + this trade's expected gain >= 30,000, and this trade's ROI >= 25%.
+- **Buy filter** (owner, 2026-10-11, second version): an offer is bought only if its item NET over the last 24 h >= 10,000; a full store slot at this offer's edge, (fair - price) x its stack limit (1 for a piece), >= 5,000; ROI = fair / price - 1 >= 25% (equipment 50%); all as sold at fair before the 3% fee (`strategy.BUY_FILTER_*`).
+- **Store slots** (owner, 2026-10-11): each of the 18 slots holds one stack or one piece; a stackable item takes ceil(units / its stack limit) slots (`game_items.stack_limit`), several stacks allowed; the Scalp tab's NET per slot-hour and 18-slot store count it so.
 - **Equipment pieces** (owner, 2026-10-11): also >= 50% ROI before fees (price <= copy fair / 1.5); stackables and NX as before.
 - **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
 - **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 25% of its usual 24 h volume) held (raised from 10% of 12 h, 2026-10-11); no mesos cap.
@@ -323,8 +324,7 @@ The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 e
    (`fair_v3.EQUIP_STATS`);
 4. price each <= buy limit = min(fair x 10^-sigma, 75% of fair, and for equipment pieces fair / 1.5 = 50% ROI before
    fees), all on the copy's fair for equipment;
-5. the item filter: its 24 h backtest NET + this trade's expected gain (sold at fair, after the 3% fee) >= 30,000,
-   and this trade's ROI >= 25%;
+5. the item filter: its item NET over the last 24 h >= 10,000; a full store slot at this offer's edge, (fair - price) x its stack limit (1 for a piece), >= 5,000; ROI = fair / price - 1 >= 25% (equipment 50%); all as sold at fair before the 3% fee;
 6. the stock limit: held (what this PC bought of it in the last 12 h, `logs/buys.jsonl`; no selling yet) + this lot
    <= max(1, 25% of the item's 24 h volume); a stack cut to what fits;
 7. our mesos (read from the shop window) pay for it, a stack cut to the bundles they pay for; unreadable: tried,
@@ -398,7 +398,7 @@ As of 2026-10-11 (morning):
 - **Buying in the scraper** (`buyer.py`, hooked into every shop page read): tested live in the game (single buys,
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
   leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below
-  min(fair x 10^(-sigma), 75% of fair); the item filter (24 h NET + this trade's gain >= 30k, trade ROI >= 25%);
+  min(fair x 10^(-sigma), 75% of fair); the item filter (24 h NET >= 10k, a full slot at this edge >= 5k, ROI >= 25% / equipment 50%, before the fee);
   a stock limit of max(1, 25% of 24 h volume) held (counted as what this PC bought in the last 12 h, from
   `logs/buys.jsonl`, until selling exists); each offer decided against our mesos read from the shop window.
 - **Switching buying on, per PC**: `config.local.json` (per PC, not in git; it also holds the upload token, never

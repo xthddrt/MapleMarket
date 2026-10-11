@@ -105,6 +105,24 @@ del META["equip_factors"]
 checks.append(("a feed without equip_factors: no equipment bought", decide([cutlus(30_000, 30)]), []))
 META["equip_factors"] = FACTORS
 
+# The filter, second version (owner, 2026-10-11; before the 3% fee): item NET 24 h >= 10k; (fair - price) x one full
+# slot's units >= 5k; fair / price - 1 >= 25% (equipment 50%)
+F2 = dict(META, buy_filter_net=10_000, buy_filter_slot_gain=5_000, buy_filter_roi=0.25,
+          buy_filter_roi_kind={"equip piece": 0.50})
+slotted = {k: dict(r, slot_units=100 if k == ORE else 1) for k, r in FEED.items()}
+checks.append(("filter v2: ore at 600 (a full 100-slot at this edge makes 40k, ROI 67%): bought",
+               decide([ore(600)], feed=slotted, meta=F2), [(0, 100, None)]))
+checks.append(("filter v2: the same ore stacking to 10 (a full slot makes 4k < 5k): skipped",
+               decide([ore(600)], feed={**slotted, ORE: dict(slotted[ORE], slot_units=10)}, meta=F2),
+               [(0, 100, "filter: a full slot (10) at this edge makes 4,000 < 5,000")]))
+checks.append(("filter v2: an item whose 24 h NET is 9k (< 10k): skipped",
+               decide([ore(600)], feed={**slotted, ORE: dict(slotted[ORE], net_24h=9_000)}, meta=F2),
+               [(0, 100, "filter: item NET 24 h 9,000 < 10,000")]))
+checks.append(("filter v2: typical Cutlus at 65k (ROI 54% >= equipment's 50%): bought",
+               decide([cutlus(65_000, 30)], feed=slotted, meta=F2), [(0, 1, None)]))
+checks.append(("filter v2: typical Cutlus at 69k (ROI 45% < equipment's 50%): skipped",
+               decide([cutlus(69_000, 30)], feed=slotted, meta=F2), [(0, 1, "filter: this trade's ROI 45% < 50%")]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

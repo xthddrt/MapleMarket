@@ -235,12 +235,17 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
-        # The item filter (owner, 2026-10-11): the item's NET over the last 24 h (the backtest, in the feed) + this trade's
-        # expected gain >= buy_filter_net, and this trade's ROI >= buy_filter_roi (thresholds from the feed's meta)
-        f_net, f_roi = _feed["meta"].get("buy_filter_net"), _feed["meta"].get("buy_filter_roi")
+        # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE
+        # the 3% fee): the item's NET over the last 24 h (the backtest) >= buy_filter_net; what one full store slot of it
+        # makes at this offer's edge, (fair - price) x slot_units (its stack limit; 1 for a piece), >= buy_filter_slot_gain;
+        # this offer's ROI, fair / price - 1, >= buy_filter_roi (buy_filter_roi_kind for its kind, e.g. equipment 50%)
+        meta = _feed["meta"]
+        f_net, f_slot, f_roi = meta.get("buy_filter_net"), meta.get("buy_filter_slot_gain"), meta.get("buy_filter_roi")
+        f_roi = (meta.get("buy_filter_roi_kind") or {}).get(row["kind"], f_roi)
         item_net = row.get("net_24h")
-        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"),
-                   trade_roi=round(rec["expected_profit"] / rec["cost"], 4) if rec["cost"] else None)
+        slot_gain = (row["fair"] - each) * (row.get("slot_units") or 1)
+        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"), slot_units=row.get("slot_units"),
+                   slot_gain=round(slot_gain), trade_roi=round(row["fair"] / each - 1, 4) if each else None)
         short = (f"not enough mesos ({mesos:,})" if mesos is not None else
                  f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
         min_sales = _feed["meta"].get("min_sales")
@@ -252,9 +257,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
         elif f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
-        elif f_net is not None and item_net + rec["expected_profit"] < f_net:
-            rec["skipped"] = (f"filter: item NET 24 h {item_net:,.0f} + this trade {rec['expected_profit']:,} "
-                              f"< {f_net:,}")
+        elif f_net is not None and item_net < f_net:
+            rec["skipped"] = f"filter: item NET 24 h {item_net:,.0f} < {f_net:,}"
+        elif f_slot is not None and slot_gain < f_slot:
+            rec["skipped"] = (f"filter: a full slot ({row.get('slot_units') or 1:g}) at this edge makes {slot_gain:,.0f} "
+                              f"< {f_slot:,}")
         elif f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
             rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and not keep_trying and mesos is not None and it["price"] > mesos:

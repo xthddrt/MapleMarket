@@ -185,6 +185,26 @@ class Store(unittest.TestCase):
         c = ST.candidates(b, f, {"k": 80.0}, set(), t_end=2.0)
         self.assertAlmostEqual(c[0].J, -20.0)
 
+    def test_a_stack_takes_a_slot_per_stack(self):
+        """150 units of an item stacking to 100 hold 2 slots (owner, 2026-10-11): they don't fit 1 slot."""
+        buys = pd.DataFrame(dict(key=["k"], lot_id=["k#1"], t=[1.0], units=[150.0], price_each=[100.0]))
+        c = ST.candidates(buys, pd.DataFrame(dict(lot_id=[], t_credit=[], units=[], pnl=[])), {"k": 120.0}, {"k"},
+                          t_end=2.0, limits={"k": 100})
+        self.assertEqual(sorted(c[0].iv), [(1.0, 2.0), (1.0, 2.0)])   # 2 slot-days
+        self.assertEqual(ST.store_fcfs(c, {"k"}, slots=1), (0.0, {}))
+        self.assertAlmostEqual(ST.store_fcfs(c, {"k"}, slots=2)[0], 150 * 20.0)
+
+    def test_sales_free_stack_slots_and_lots_merge(self):
+        """Lots of one item merge into its stacks; units sold free their slot for a later buy, not an earlier one."""
+        buys = pd.DataFrame(dict(key=["k", "k"], lot_id=["k#1", "k#2"], t=[1.0, 1.2], units=[60.0, 60.0],
+                                 price_each=[100.0, 100.0]))
+        fills = pd.DataFrame(dict(lot_id=["k#1"], t_credit=[1.5], units=[60.0], pnl=[600.0]))
+        c = ST.candidates(buys, fills, {"k": 100.0}, {"k"}, t_end=2.0, limits={"k": 100})
+        self.assertEqual(sorted(iv for x in c for iv in x.iv), [(1.0, 2.0), (1.2, 1.5)])   # 120 units: 2 slots, then 1
+        piece = lambda t: ST.Cand("piece", "p", f"p@{t}", 5.0, [(t, 2.0)], (t, "p", f"p@{t}"))
+        self.assertEqual(ST.store_fcfs(c + [piece(1.4)], {"k", "p"}, slots=2)[1].get("p"), None)   # 2 slots taken
+        self.assertEqual(ST.store_fcfs(c + [piece(1.6)], {"k", "p"}, slots=2)[1].get("p"), 5.0)    # one freed at 1.5
+
     def test_piece_lot_never_stacks(self):
         b, f = self._frames(units=3.0)
         with self.assertRaises(AssertionError):
