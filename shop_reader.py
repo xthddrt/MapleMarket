@@ -100,10 +100,15 @@ def load_digits():
 
 DIGITS = load_digits()
 FONT = font_reader.load_font()
-if sys.platform == "darwin":
+# Whose screenshots are read: "mac" (the Mac's own) or "win" (desk1's, desk2's). Each PC reads its own; the website PC
+# (the Mac) checking the desks' uploaded screenshots (deploy/verify_central.py) sets MM_READ_AS=win for them.
+READ_AS = os.environ.get("MM_READ_AS") or ("mac" if sys.platform == "darwin" else "win")
+if READ_AS == "mac":
     # On the Mac the game draws a few shapes differently: "d" with a rounder bottom, and some letter pairs touch
     # ("st", "sy", "mw"); 29% of name lines didn't read exactly (2026-10-11). Learned from the Mac's own shop
-    # lists by tools/learn_mac_font.py; only shapes the Windows font doesn't have.
+    # lists by tools/learn_mac_font.py, plus 8 touching pairs in shop titles labelled by eye ("s/", "my", "sw", "/W",
+    # "//", "s-", "sf", "s/W": Mac titles read exactly 96.3% -> 98.6%) and 6 in seller names ("sty", "mt", "KW", "fx",
+    # "wx", "ZZ"); only shapes the Windows font doesn't have.
     FONT.update({k: t for k, t in font_reader.load_font(os.path.join(ROOT, "templates", "shop_font_mac.json")).items()
                  if k not in FONT})
     # It also leaves 3 blank columns after a capital M inside a word ("M ithril Pole Arm", "M achete", "M okbi
@@ -1216,7 +1221,7 @@ def read_tooltip_stats(box, stats_only=None):
     5), and no one cut read every digit (a "5" over a bright patch read as 6 at 160 and 165, 5 at 150 and 170+).
     Read at STATS_CUTS_MAC[0] and [1]: both checked and the same, done; else a third reading at [2] decides (two
     checked readings the same); else the first reading, not checked."""
-    if sys.platform != "darwin":
+    if READ_AS != "mac":
         return _read_tooltip_stats_at(box, stats_only, STATS_TEXT_MIN)
     readings = [_read_tooltip_stats_at(box, stats_only, c) for c in STATS_CUTS_MAC[:2]]
     if readings[0][2] and readings[1][2] and readings[0][1] == readings[1][1]:
