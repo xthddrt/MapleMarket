@@ -591,6 +591,7 @@ def write(args, tmp, X):
             "sales": int(v.n_sales) if v is not None else 0, "quotes": int(nq.get(key, 0)),
             "buys": int(col("buys") or 0), "bought": rnd(col("units_bought") or 0, 6), "sold": rnd(col("units_sold") or 0, 6),
             "sell_through": rnd(col("sell_through"), 3), "cost": rnd(col("cost_bought") or 0, 7),
+            "roi": rnd(col("net") / col("cost_bought"), 5) if col("buys") and (col("cost_bought") or 0) > 0 else None,
             "realized": rnd(col("realized") or 0, 7), "net": rnd(col("net") or 0, 7),
             "J": rnd(col("J"), 7) if col("buys") else None, "fair_src": src,
         })

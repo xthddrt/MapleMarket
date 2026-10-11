@@ -92,6 +92,8 @@ const COLS = [
   ["category", "Category", r => esc(r.category), "", 1],
   ["kind", "Kind", r => r.kind ? esc(r.kind) + ` <span class="muted">a ${r.a} · b ${r.b}</span>` : "", "", 1],
   ["net", "Net", r => r.buys ? signed(r.net) : "–", "num", -1],
+  ["roi", "ROI", r => r.roi == null ? "–" : `<span class="${r.roi > 0 ? "pos" : r.roi < 0 ? "neg" : ""}">${r.roi > 0 ? "+" : ""}${pct(r.roi)}</span>`, "num", -1],
+  ["sell_through", "Sell rate", r => pct(r.sell_through), "num", -1],
   ["mkt_edge", "Market edge", r => signed(r.mkt_edge), "num", -1],
   ["matched_units", "Matched units", r => fmt(r.matched_units, 1), "num", -1],
   ["capture", "Capture", r => pct(r.capture), "num", -1],
@@ -204,7 +206,7 @@ function drawTable() {
     <tfoot><tr>${COLS.map(([k]) => k === "name" ? `<td>Total (${rows.length})</td>`
       : k === "sold" ? `<td class="num">${fmt(sum("sold"), 1)} / ${fmt(sum("bought"), 1)}</td>`
       : k === "capture" ? `<td class="num">${pct(sum("mkt_edge") ? sum("realized") / sum("mkt_edge") : null)}</td>`
-      : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
+      : `<td class="num">${k === "roi" ? (sum("cost") > 0 ? pct(sum("net") / sum("cost")) : "") : k === "sell_through" ? (sum("bought") > 0 ? pct(sum("sold") / sum("bought")) : "") : FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;   // (ROI, sell rate: of the totals)
   document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
     const k = h.dataset.k, c = COLS.find(x => x[0] === k);
     S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};

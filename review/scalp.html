@@ -93,9 +93,11 @@ const COLS = [
   ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>`, "wrap", 1],
   ["category", "Category", r => esc(r.category), "", 1],
   ["kind", "Kind", r => esc(r.kind) + ` <span class="muted">a ${r.a}${r.b == null ? "" : ` · b ${r.b}`}</span>`, "", 1],
+  ["J", "NET total", r => r.buys ? signed(r.J) : "–", "num", -1],
+  ["roi", "ROI", r => r.roi == null ? "–" : `<span class="${r.roi > 0 ? "pos" : r.roi < 0 ? "neg" : ""}">${r.roi > 0 ? "+" : ""}${pct(r.roi)}</span>`, "num", -1],
+  ["sell_through", "Sell rate", r => pct(r.sell_through), "num", -1],
   ["J_prev", "NET prev 12 h", r => r.buys ? signed(r.J_prev) : "–", "num", -1],
   ["J_recent", "NET recent 12 h", r => r.buys ? signed(r.J_recent) : "–", "num", -1],
-  ["J", "NET total", r => r.buys ? signed(r.J) : "–", "num", -1],
   ["J_alt", "NET (optimistic)", r => r.buys && r.J_alt != null ? signed(r.J_alt) : "–", "num", -1],
   ["slot_hours", "Slot-h", r => r.buys ? fmt(r.slot_hours, 1) : "–", "num", -1],
   ["J_per_slot_hour", "NET / slot-h", r => r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour), "num", -1],
@@ -106,7 +108,6 @@ const COLS = [
   ["J_store40_hindsight", "NET in store (hindsight)", r => r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight), "num", -1],
   ["buys", "Buys", r => fmt(r.buys), "num", -1],
   ["sold", "Sold / bought", r => r.bought ? `${fmt(r.sold, 1)} / ${fmt(r.bought, 1)}` : "–", "num", -1],
-  ["sell_through", "Sell-through", r => pct(r.sell_through), "num", -1],
   ["realized", "Realized", r => r.buys ? signed(r.realized) : "–", "num", -1],
   ["mkt_sales", "Mkt sales", r => fmt(r.mkt_sales), "num", -1],
   ["mkt_units", "Mkt units", r => fmt(r.mkt_units), "num", -1],
@@ -216,7 +217,7 @@ function drawTable() {
       `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody>
     <tfoot><tr>${COLS.map(([k], i) => k === "name" ? `<td>Total (${rows.length})</td>`
       : k === "sold" ? `<td class="num">${fmt(sum("sold"), 1)} / ${fmt(sum("bought"), 1)}</td>`
-      : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
+      : `<td class="num">${k === "roi" ? (sum("cost") > 0 ? pct(sum("J") / sum("cost")) : "") : k === "sell_through" ? (sum("bought") > 0 ? pct(sum("sold") / sum("bought")) : "") : FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;   // (ROI, sell rate: of the totals)
   document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
     const k = h.dataset.k, c = COLS.find(x => x[0] === k);
     S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};

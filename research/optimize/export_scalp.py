@@ -59,7 +59,7 @@ FILL_COLS = ["key", "lot_id", "t_credit", "units", "pnl", "ask", "sale_id", "sal
 EPOCH_COLS = ["key", "lot_id", "start", "ask", "k_cheaper", "p_fill"]
 FAIR_COLS = ["key", "t", "fair", "sigma_log10", "fair_src"]
 ITEM_COLS = ["key", "name", "group", "buys", "units_bought", "units_sold", "realized", "net_mark_le_cost",
-             "mark_per_unit_end", "net", "leftover_cost"]
+             "mark_per_unit_end", "net", "leftover_cost", "cost_bought"]
 _B = ST.B_KIND
 _KIND_TEXT = {"stackable": "stackable items", "NX piece": "NX pieces", "equip piece": "equipment pieces"}
 _B_TEXT = "; ".join(f"b = {v:g} for " + " and ".join(_KIND_TEXT.get(k, k) for k, x in _B.items() if x == v)
@@ -308,6 +308,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
         nb = int(sum(it_w[n].buys for n in names))
         ub = sum(it_w[n].units_bought for n in names)
         us = sum(it_w[n].units_sold for n in names)
+        cost = sum(it_w[n].cost_bought for n in names)   # what the buys cost (ROI = NET / cost)
         s = sales_by.get(key, sales.iloc[0:0])
         s = s[(s._t >= w0) & (s._t <= w1)]
         q = quotes_by.get(key, quotes.iloc[0:0])
@@ -323,7 +324,9 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
             "windows_pos": int(sum(v > 0 for v in J.values())),
             "passes": bool(ST.passes(J.values(), Jt)) if both_measured else None,   # (needs both windows)
             "buys": nb, "bought": W.rnd(ub, 6), "sold": W.rnd(us, 6),
-            "sell_through": W.rnd(us / ub, 3) if ub else None,
+            "sell_through": W.rnd(us / ub, 3) if ub else None,   # (the Sell rate column: units sold / bought)
+            "cost": W.rnd(cost, 7) if nb else None,
+            "roi": W.rnd(Jt / cost, 5) if nb and cost > 0 else None,   # NET / what was paid (owner, 2026-10-11)
             "realized": W.rnd(sum(it_w[n].realized for n in names), 7),
             "mkt_sales": len(s), "mkt_units": int(s.quantity.sum()), "mkt_mesos": W.rnd((s.price_each * s.quantity).sum(), 7),
             "med_price": W.rnd(s.price_each.median(), 6) if len(s) else None,
