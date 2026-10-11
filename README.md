@@ -10,7 +10,9 @@ for the owner's own trading decisions.
 
 You were probably given only this repository's link. Do this, in order:
 
-0. If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
+0. **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
+   settled, what is next (the 3-account trader), and which questions are still open for the owner.
+   If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
 1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
    **website PC** (builds the website and the central server). Don't guess.
 2. Follow that section below step by step: [Scraping PC](#scraping-pc) or [Website PC](#website-pc).
@@ -200,6 +202,63 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
   PC, a backlog after an outage) makes those be worked out again (at most every 10 minutes when that's more
   than 2,000 scans); everything again after a restart that brings a changed `sales.py` (a deploy).
 
+## Research: pricing, the trading strategy and the Backtest / Scalp tabs
+
+Everything is under `research/` (code and notes in git; caches, pickles, exports and logs are gitignored and rebuilt
+from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
+`research/optimize/strategy.py` (the strategy's constants, in one place).
+
+**The strategy the owner settled on (2026-10-10):**
+- **Fair price and sigma** per item: `research/fairprice/fair_v3.py` (explained in `research/fairprice/FAIR_V3.md`).
+  A robust damped-trend smoother in log10 price per item, keyed by item_id (all stat rolls of an equipment item
+  together): each shop visit's sales move the level a little (8%) toward their median, a surprise is capped at
+  1.25 sigma (chosen by next-sale accuracy), the item's own trend fades (90% kept per day; NX items share a market
+  trend), quotes nudge it every 30 minutes (the 25th-percentile offer minus a learned ask premium), and the published
+  value glides over ~20 min. Sigma = the typical spread of sale prices around fair. Only data known before the
+  decision time is used; every sale enters at its recorded price.
+- **Buy** any offer at or below **fair x 10^(-1.0 x sigma)** (about 28% below fair for a typical item), at the moment
+  the scraper reads it.
+- **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced every 2 h.
+- **Stock limit:** at most 1 of the same piece; a stack up to 10% of the item's usual 12 h volume; no mesos cap.
+- **Store:** 18 slots (Pink / Fall permit); items ranked by realized profit per slot-hour.
+- **Rotation:** two accounts scrape and buy, one hosts the shop; when a buyer runs out of mesos it collects all items
+  and becomes the host, and the old host (holding the sale mesos) goes buying. Mesos are never traded.
+
+**How "would it have sold" is modelled** (`research/backtest/engine.py`, fill `A_rank`): each sale at or above our
+ask after we list gives us a share p(k) of its units, k = how many other offers sat below our ask (about 16% when we
+are the cheapest, 2% with 20+ cheaper), fitted by `research/optimize/fill_check.py` on real listings that ended
+before the window being tested. Each 12 h window is its own run, scored only on data up to its own end.
+
+**Pieces:**
+
+| Path | What it is |
+|---|---|
+| `research/fairprice/` | fair_v3 (the model), the scoring harness (`harness/`), earlier candidates and FAIR_V2/FAIR_V3 docs |
+| `research/backtest/engine.py`, `run.py` | the backtest engine (buy/sell/fill rules, P&L) and its checks; `README_backtest.md` |
+| `research/backtest/export_web.py` | the Backtest tab's data (the Scalp strategy, latest 12 h, unlimited slots) |
+| `research/optimize/strategy.py` | the Scalp strategy constants, store candidates and the 18-slot store |
+| `research/optimize/export_scalp.py`, `refresh_scalp.py` | the Scalp tab's data; the one-command refresh (fetch, freeze, rebuild caches, export) |
+| `research/optimize/b_grid.py`, `cap_test.py`, `roi_list.py`, `store_roi.py` | how b, the stock limit, the ROI list and the 18-slot ranking were chosen |
+| `research/mm_paths.py` | snapshot paths (MM_DB / MM_TAG / MM_WORK), cache fingerprints, duplicate-sale removal |
+| `research/CODE_REVIEW.md`, `research/optimize/RERUN_RESULTS.md` | the code review (fixed) and the results after the fixes |
+| `research/automation/DESIGN.md` | the design for the 3-account trader (the next work) |
+| `review/backtest.html`, `review/scalp.html`, `review/chart.js` | the Backtest and Scalp tabs (routes in review_server.py) |
+
+**Run it on the website PC** (needs the SSH key, like `deploy/fetch_central.py`):
+```
+python -m venv .venv && .venv/bin/python -m pip install -r research/requirements.txt
+.venv/bin/python research/optimize/refresh_scalp.py        # latest data -> central/scalp_web, central/backtest_web
+MARKET_ROOT=central .venv/bin/python central_server.py --port 8765   # then http://localhost:8765/backtest and /scalp
+```
+(Windows: `.venv\Scripts\python`.) Not deployed yet: the Backtest/Scalp tabs on maplestory-market.com and the
+hourly server refresh (`deploy/setup_scalp_server.py`, `research/optimize/SERVER_REFRESH.md`) wait for the
+owner's go-ahead.
+
+**Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
+tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;
+choices so far rest on 6 h -> 6 h steps. Stackable fills are somewhat optimistic (the fill model over-predicts
+multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair price.
+
 ---
 
 ## Working rules
@@ -211,7 +270,8 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
   public (seller names, shop locations, screenshots, unverified records) is the owner's decision: ask.
 - Secrets (SSH key, token, password, AWS keys) never go in git or chat.
 - Scraping PC: **never move the character inside a Free Market room** (only clicks and reading from where it
-  arrives; jumping in place on arrival in rooms 7-11 is fine). `regress.py` runs in quick mode (max 5 minutes)
+  arrives; jumping in place on arrival in rooms 7-11 is fine). Exception (owner, 2026-10-10): the **shop-hosting**
+  account of the planned trader may walk to its store spot; scraping/buying accounts keep the rule. `regress.py` runs in quick mode (max 5 minutes)
   unless the owner asks for a full run. Channels are changed only in the Entrance.
 - Owner decisions (2026-10-10), don't change them without asking:
   - A shop unchanged since its last visit reuses that visit's names and stats (no hover) and keeps them
@@ -224,24 +284,19 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
 
 ## Status and next steps
 
-As of 2026-10-09 (evening): **read [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md) first** — what each PC
-must do after today's changes.
-- **Two scraping PCs**: `desk1` (old PC) scrapes channels **1-9**, `desk2` (new PC) channels **10-18**, both
-  `--repeat`, uploading to the server. Repeat mode works live ("pass 1 done ... starting pass 2").
-- **2026-10-10, both scraping PCs: `git pull` before the next run.** shop_reader finds tooltips exactly on
-  any background (they were cut off over stone and grass: names and stats left unverified), reads the item
-  list only from a screenshot showing the cursor parked (desk2 read rows from under a tooltip), and reads a
-  name whose end is hidden by its exact start. Website PC: `deploy/verify_central.py` (above) verified 130
-  rows from the uploads; the rest have no proof left and wait for the next visit.
-- **Scraper**: accurate (a 24-hour audit checked every field; what's still unverified is flagged). On desk2 a
-  room takes ~65-90 s to read (OCR threads fixed, 2026-10-09); a 9-channel pass ~2-2.5 hours.
-- **Server**: running at https://maplestory-market.com; desk1's history and both PCs' uploads are in.
-  **Next: deploy today's server changes** from the website PC ([deploy/DEPLOY_2026-10-09.md](deploy/DEPLOY_2026-10-09.md)):
-  sales by visit time, current / previously quoted offers. Until then the PCs must keep to separate channels.
-- **Website, next**:
-  1. Design the public page with the owner: item search, current offers cheapest first, recent sales and
-     price history, channel/room, data freshness, works on phones. The review tool stays as it is, behind
-     the password.
-  2. Server-side search and paging (the current API returns whole lists).
-  3. Monitoring: an alert when no uploads arrive for a while (scraper or game stopped).
-  4. Optional: SSH limited to the owner's IP (Lightsail firewall).
+As of 2026-10-10 (late evening):
+- **Two scraping PCs**: `desk1` channels 1-9, `desk2` channels 10-18, `--repeat`, uploading to the server.
+- **Server**: https://maplestory-market.com (Sales / Quotes). The Backtest and Scalp tabs run locally on the website
+  PC (above) and are not deployed yet.
+- **Research**: pricing model, buy/sell rules and the store strategy are settled (section above). Code-reviewed: 61
+  findings fixed and re-verified (`research/CODE_REVIEW.md`, `research/optimize/RERUN_RESULTS.md`).
+- **Next: the 3-account trader** (`research/automation/DESIGN.md`, decisions in
+  `research/automation/OWNER_DECISIONS.md`). Website PC first:
+  1. the pricing feed: per-item fair, sigma, buy limit, ask, stock limit and Scalp-list membership published by
+     the server (e.g. `GET /api/trader/prices`, token per PC), computed by the hourly refresh;
+  2. the shared ledger and coordination service on the central server (who holds which item at what cost, the
+     rotation trigger and the handover steps, an audit log), with dry-run mode;
+  3. then, on the game PCs with the owner's screenshots of each new screen: buying in an open shop, reading our
+     inventory and mesos, opening and pricing the store, the trade window between accounts, and the macOS
+     platform layer for the Mac account.
+- **Pending owner go-ahead**: deploying the Backtest/Scalp tabs and the hourly refresh on the server.

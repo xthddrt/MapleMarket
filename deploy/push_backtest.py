@@ -1,0 +1,80 @@
+"""Copy the Backtest and Scalp tabs' data to the server's data folder, replacing what's there:
+central/backtest_web (research/backtest/export_web.py) -> /srv/market/data/backtest_web, and central/scalp_web
+(research/optimize/export_scalp.py, run by research/optimize/refresh_scalp.py) -> /srv/market/data/scalp_web.
+Needs the server's SSH key (~/.ssh/maple-lightsail.pem). The pages themselves (review/backtest.html,
+review/scalp.html) go with deploy/push_server.py.
+
+    python deploy/push_backtest.py                # backtest_web (as before)
+    python deploy/push_backtest.py scalp          # scalp_web only
+    python deploy/push_backtest.py backtest scalp # both (refresh_scalp.py --push runs this)
+    ... --force                                   # also over a folder the server's own refresh publishes
+No restart needed: the server reads the files per request.
+
+Once the server refreshes these tabs itself (deploy/setup_scalp_server.py: /srv/market/data/scalp_web and
+backtest_web are symlinks to its own exports), a push would replace its newer result with this PC's older copy, and
+the server would then skip refreshing until a new scan arrives (code review 2.6). So a push to a symlinked folder is
+refused unless --force.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HOST = "99.79.85.228"
+KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = "/srv/market/data"
+SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
+FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web"}
+
+
+def remote_script(d, tar, force=False):
+    """The server side of a push: unpacked next to the old copy, then swapped in, so the page never reads half a
+    copy. A symlinked folder is the server's own refresh output: refused (exit 3) unless force, which replaces the
+    link by this copy (the link's target stays until the server's next export removes it)."""
+    guard = "" if force else (f"if [ -L {d} ]; then rm -f {tar}; echo '{d} is a symlink: the server refresh publishes it; "
+                              f"not replaced (--force replaces it)' >&2; exit 3; fi; ")
+    return (f"set -e; {guard}sudo rm -rf {d}.new {d}.old; sudo mkdir {d}.new; "
+            f"sudo tar -C {d}.new -xzf {tar} --strip-components=1; "
+            f"sudo chown -R market:market {d}.new; "
+            f"if [ -e {d} ] || [ -L {d} ]; then sudo mv {d} {d}.old; fi; "
+            f"sudo mv {d}.new {d}; sudo rm -rf {d}.old {tar}")
+
+
+def push(name, force=False):
+    src = os.path.join(ROOT, "central", name)
+    if not os.path.isfile(os.path.join(src, "items.json")):
+        sys.exit(f"no {src}/items.json: export it first")
+    fd, tar = tempfile.mkstemp(suffix=".tar.gz")
+    os.close(fd)
+    try:
+        with tarfile.open(tar, "w:gz") as t:   # one file up, not 800 (one item file per key)
+            t.add(src, arcname=name)
+        subprocess.run(["scp", "-q", *SSH, tar, f"ubuntu@{HOST}:/tmp/{name}.tar.gz"], check=True)
+    finally:
+        os.remove(tar)
+    d = f"{DATA}/{name}"
+    r = subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", remote_script(d, f"/tmp/{name}.tar.gz", force)])
+    if r.returncode == 3:
+        sys.exit(f"not pushed: {HOST}:{d} is the server's own refresh output (--force replaces it)")
+    if r.returncode:
+        sys.exit(f"push of {name} failed (exit {r.returncode})")
+    print(f"copied {src} ({len(os.listdir(os.path.join(src, 'item')))} items) to {HOST}:{d}")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("names", nargs="*", default=["backtest"], help=f"which: {list(FOLDERS)} (default backtest)")
+    ap.add_argument("--force", action="store_true", help="also replace a folder the server's own refresh publishes")
+    args = ap.parse_args(argv)
+    bad = [n for n in args.names if n not in FOLDERS]
+    if bad:
+        sys.exit(f"unknown {bad}: choose from {list(FOLDERS)}")
+    for n in args.names:
+        push(FOLDERS[n], args.force)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

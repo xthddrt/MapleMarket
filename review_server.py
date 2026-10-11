@@ -33,6 +33,23 @@ DB_PATH = os.environ.get("MARKET_DB", os.path.join(ROOT, "market.db"))
 FEEDBACK = os.path.join(ROOT, "review", "feedback.json")
 PAGE = os.path.join(CODE, "review", "review.html")
 PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every page asks for it (HTTP basic auth, any user name)
+# The Backtest and Scalp tabs: the market-maker backtest's results and the store-scalping table, item by item
+# (research/backtest/export_web.py and research/optimize/export_scalp.py write them to MARKET_ROOT/backtest_web
+# and MARKET_ROOT/scalp_web; deploy/push_backtest.py copies them to the server).
+BACKTEST = os.path.join(ROOT, "backtest_web")
+BACKTEST_PAGE = os.path.join(CODE, "review", "backtest.html")
+SCALP = os.path.join(ROOT, "scalp_web")
+SCALP_PAGE = os.path.join(CODE, "review", "scalp.html")
+CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared chart code
+
+
+def backtest_file(key, folder=BACKTEST):
+    """An item's series file for its key (an item_id, or a stat-bucketed '1442004|+'), as export_web.item_file
+    names it; None for anything else (so no other path can be asked for)."""
+    m = re.fullmatch(r"(\d{1,9})(?:\|([-0+]))?", key or "")
+    if not m:
+        return None
+    return os.path.join(folder, "item", m.group(1) + ({"-": "_m", "0": "_0", "+": "_p"}[m.group(2)] if m.group(2) else "") + ".json")
 
 
 def capture_roots():
@@ -288,6 +305,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send(d)
         elif url.path == "/api/feedback":
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
+        elif url.path in ("/backtest", "/scalp"):
+            self.send(open(BACKTEST_PAGE if url.path == "/backtest" else SCALP_PAGE, "rb").read(), "text/html; charset=utf-8")
+        elif url.path == "/chart.js":
+            self.send(open(CHART_JS, "rb").read(), "text/javascript; charset=utf-8")
+        elif url.path in ("/api/backtest/items", "/api/backtest/item", "/api/scalp/items", "/api/scalp/item"):   # as exported (JSON)
+            folder = BACKTEST if url.path.startswith("/api/backtest/") else SCALP
+            path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
+            data = None
+            if path:
+                try:   # (a refresh can switch or remove the folder while this reads: then 404, not an error)
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    pass
+            self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
         elif url.path == "/img":
             path = os.path.abspath(os.path.join(ROOT, query.get("p", [""])[0]))
             if not any(path.startswith(r + os.sep) for r in capture_roots()) or not os.path.isfile(path):   # only screenshots

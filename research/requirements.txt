@@ -1,0 +1,13 @@
+# The research stack (research/: fair price, backtest, Scalp / Backtest tab exports), pinned to the versions the
+# results were made with on the website PC (Python 3.9.6) and installed on the central server's venv by
+# deploy/setup_scalp_server.py (which reads this file). research/optimize/refresh_scalp.py logs the versions it runs
+# with and says when they differ from these. (The scraper's own packages are in the repository's requirements.txt.)
+#   python -m pip install -r research/requirements.txt
+numpy==2.0.2
+pandas==2.3.3
+scipy==1.13.1
+# pandas' own dependencies
+python-dateutil==2.9.0.post0
+pytz==2026.5
+tzdata==2026.5
+six==1.17.0

@@ -1,0 +1,531 @@
+"""Quote (order book) reconstruction for the Maple Market backtest.
+
+Read-only on the research snapshot. Builds, from the scans and their listing rows:
+
+  quote_events(db)  one row per OBSERVATION of an unsold listing row (a "quote observation"):
+                    when, where, who, what, price each, items available, whether it is liftable at
+                    that instant, and what the NEXT look at the same shop showed for it (outcome).
+  quotes(events)    one row per QUOTE: a (shop session, slot) pair = one listing row of one shop
+                    listing; first seen, last seen unsold, number of looks, terminal outcome.
+  book_at(events, item_key, t)   the order book for an item as KNOWN at time t (no look-ahead).
+  link_sales(db, events)         each recorded sale -> the quote observation it consumed (if any).
+
+Identity of a quote across scans
+--------------------------------
+sales.py already chains each usable scan to the seller's previous usable scan
+(sales.previous_scan: same room preferred, misread seller names matched) and starts a new
+session whenever anything about the shop changed (title, room, item order, names, prices,
+bundle sizes, quantity up, a sold row back). So inside one session the slot (position) is a
+stable identity: quote_id = "<session_id>:<position>". The scan's successor ("next look") is the
+scan whose sales.previous_scan is this scan.
+
+Across sessions (a relist) the same seller often lists the same item again. Those rows are
+matched one for one to the previous look's unsold rows by item name (sales._same_text) and bundle
+size (and stats when both readings have checked stats), the same price first: lineage_id carries
+the economic quote across relists (relisted at the same price, or repriced).
+
+Outcome of a quote observation at the shop's next look
+------------------------------------------------------
+  still_listed         same session, row unsold, same quantity
+  partial              same session, quantity went down (a "partial" sale)
+  sold                 same session, row greyed (a "sold" sale)
+  relisted_same_price  new session; the item is listed again at the same price
+  repriced_down / repriced_up   new session; same item, other price
+  relisted_then_sold   new session; the item is a greyed (sold) row at the same price
+                       (sales.py: a sold_on_first_sight sale with a known sold_after)
+  withdrawn            new session; the item is not in the shop any more (taken off, or sold
+                       and then the shop relisted: indistinguishable)
+  shop_gone            no later usable look at this seller; a later complete crawl of the room
+                       did not find the shop (closed; possibly sold out)
+  shop_not_opened      no later usable look; a later crawl found a shop at its spot but
+                       could not open/read it (full, not_opened, ...)
+  unreadable_next      the seller's later scans were all unusable (incomplete / excluded)
+  censored             no later complete crawl of the room before the snapshot ended
+
+Liftable at the observation instant (liftable = 1)
+--------------------------------------------------
+The scraper is standing in the shop at scanned_at: a buyer there could buy the row at that
+moment. Required: usable scan (excluded IS NULL AND complete IS NOT 0, crawl channel not shown
+wrong), unsold row with >= 1 bundle, name read exactly (name_checked = 1), price read exactly
+(price_checked = 1), game item known (item_id not NULL, item_id_checked = 1), price each below
+the game's meso cap. Equipment carries stats: flagged (equip_with_stats), since one name covers
+copies of very different value. Carried-forward readings (current_offers' last_visit_unopened)
+are never observations here: only the scan itself is.
+
+Times are julian days (julianday() of the ISO text, which carries its UTC offset).
+"""
+import os
+import sqlite3
+import sys
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESEARCH = os.path.dirname(os.path.dirname(HERE))
+if RESEARCH not in sys.path:
+    sys.path.append(RESEARCH)
+import mm_paths  # noqa: E402  (REPO, the snapshot, MM_WORK / MM_DB / MM_TAG)
+
+REPO = mm_paths.REPO
+DB_URI = mm_paths.ro_uri()
+OUT_DIR = mm_paths.work_dir(HERE, "quotes")   # quote_events.pkl (+ the csv exports) go here
+
+
+def quote_events_path(tag=None):
+    """The one place quote_events.pkl lives (review 2.4): OUT_DIR/quote_events.pkl, with MM_TAG's suffix
+    (quote_events.pkl.<tag>) for another snapshot's table. Written by this module's main with a stamp of its
+    snapshot (mm_paths.stamp_pickle); readers check it with mm_paths.check_stamp(path, mm_paths.fingerprint())."""
+    tag = mm_paths.TAG if tag is None else tag
+    return os.path.join(OUT_DIR, "quote_events.pkl" + ("." + tag if tag else ""))
+
+
+sys.path.insert(0, REPO)
+import sales  # noqa: E402  (stdlib only; we call its read-only previous_scan / _same_text)
+
+T_END = mm_paths.last_scan_jd()     # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
+TEST_START = T_END - 0.5            # last 12 h
+MESO_CAP = 2_147_483_647            # the game's int32 meso limit: a price above it can't be paid
+USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
+# MM_LEAN=1 (the server's refresh): quote_events keeps only the columns harness/data.py and backtest/engine.py read
+LEAN_COLS = ("listing_id", "scan_id", "t", "channel", "room", "who", "session_id", "position", "item_name", "item_id",
+             "category", "is_cash", "bundle_size", "price_bundle", "price_each", "qty_items", "qty_bundles", "liftable",
+             "next_t", "valid_until", "outcome", "next_listing_id")
+
+
+def connect(uri=DB_URI):
+    return sqlite3.connect(uri, uri=True)
+
+
+def _norm(text):
+    return sales._norm(text)
+
+
+# ---------------------------------------------------------------- scans and their chain
+def load_scans(db):
+    return pd.read_sql(f"""
+        SELECT s.id AS scan_id, julianday(s.scanned_at) AS t, s.scanned_at, julianday(s.started_at) AS t_start,
+               s.machine, s.channel, s.room, s.seller, lower(s.seller) AS who, s.shop_title,
+               s.sign_x, s.sign_y, s.session_id, s.session_note, s.crawl_id, c.channel_confirmed,
+               ({USABLE}) AS usable
+        FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id""", db)
+
+
+def predecessors(db, scans):
+    """{scan_id: the scan sales.previous_scan chains it to (None: first visit)} for usable scans.
+    Exactly the chaining the server used to work out sessions and sales."""
+    pred = {}
+    db.row_factory = None
+    usable_ids = scans.loc[scans.usable == 1, "scan_id"].tolist()
+    for sid in usable_ids:
+        row = sales._scan(db, "id = ?", (sid,))
+        prev, _ = sales.previous_scan(db, row)
+        pred[sid] = prev["id"] if prev is not None else None
+    return pred
+
+
+def successors(scans, pred):
+    """{scan_id: next look at the same shop} (the earliest scan whose predecessor it is)."""
+    t = scans.set_index("scan_id").t.to_dict()
+    succ = {}
+    for s, p in pred.items():
+        if p is None:
+            continue
+        if p not in succ or (t[s], s) < (t[succ[p]], succ[p]):
+            succ[p] = s
+    return succ
+
+
+# ---------------------------------------------------------------- listing rows
+ROWS_SQL = """
+        SELECT l.id AS listing_id, l.scan_id, l.position, l.item_name, l.item_id, l.item_id_checked,
+               l.name_checked, l.price_checked, l.quantity, l.bundle_size, l.price, l.sold,
+               l.stats, l.stats_checked, g.category, g.is_cash
+        FROM listings l LEFT JOIN game_items g ON g.item_id = +l.item_id"""
+
+
+def load_rows(db):
+    return pd.read_sql(ROWS_SQL, db)
+
+
+class _Row(tuple):
+    """One listing row, read by column name like the dict it stands for (r["price"]), in a quarter of the memory."""
+    __slots__ = ()
+    FIELDS = {}
+
+    def __getitem__(self, k):
+        return tuple.__getitem__(self, _Row.FIELDS[k])
+
+
+class _ScanRows:
+    """{scan_id: its rows in position order} for the usable scans, read from the database when asked for (each scan is
+    asked for twice: as itself and as its predecessor's next look) instead of all held at once (memory). Each row is
+    a _Row with load_rows' columns and values as load_rows gives them (a numeric column with a NULL anywhere: floats,
+    NULL = NaN); equal texts are one shared string. Iterates like the dict: (scan_id, rows), scan_ids ascending."""
+
+    def __init__(self, db, scan_ids):
+        self.db = db
+        cur = db.execute(ROWS_SQL + " LIMIT 0")
+        cols = [d[0] for d in cur.description]
+        _Row.FIELDS = {c: i for i, c in enumerate(cols)}
+        # the columns read_sql makes float: numbers with a NULL somewhere (in any row: load_rows reads every row)
+        agg = db.execute("SELECT " + ", ".join(f"MAX({c} IS NULL), MAX(typeof({c}) IN ('integer', 'real'))" for c in cols)
+                         + f" FROM ({ROWS_SQL})").fetchone()
+        self.num = [i for i in range(len(cols)) if agg[2 * i] and agg[2 * i + 1]]
+        self.text = [_Row.FIELDS[c] for c in ("item_name", "stats", "category")]
+        self.pool = {}
+        have = {r[0] for r in db.execute("SELECT DISTINCT scan_id FROM listings")}
+        self.ids = sorted(i for i in scan_ids if i in have)
+        self.sql = ROWS_SQL + " WHERE l.scan_id = ? ORDER BY l.position"   # (positions are unique within a scan)
+
+    def get(self, sid, default=None):
+        rows = []
+        nan, pool = float("nan"), self.pool
+        for t in self.db.execute(self.sql, (sid,)):
+            t = list(t)
+            for i in self.num:
+                t[i] = nan if t[i] is None else float(t[i])
+            for i in self.text:
+                if t[i] is not None:
+                    t[i] = pool.setdefault(t[i], t[i])
+            rows.append(_Row(t))
+        return rows if rows else default
+
+    def items(self):
+        for sid in self.ids:
+            yield sid, self.get(sid)
+
+
+def item_key(item_id, item_id_checked, name_checked, item_name):
+    """The game id when it is sure, else the normalised name (flagged by the 'name:' prefix)."""
+    if item_id is not None and not pd.isna(item_id) and item_id_checked == 1 and name_checked == 1:
+        return str(int(item_id))
+    return "name:" + _norm(item_name)
+
+
+def _same_item(a, b):
+    if a["bundle_size"] != b["bundle_size"]:
+        return False
+    if not sales._same_text(a["item_name"], b["item_name"], bool(a["name_checked"]) and bool(b["name_checked"])):
+        return False
+    if a["stats"] and b["stats"] and a["stats_checked"] and b["stats_checked"]:
+        import json
+        sa, sb = json.loads(a["stats"]), json.loads(b["stats"])
+        if any(sa[k] != sb[k] for k in sa.keys() & sb.keys() if k != "_unread"):
+            return False
+    return True
+
+
+def _match_relist(prev_rows, next_rows):
+    """One-for-one match of prev unsold rows to next rows (new session). Returns
+    {prev listing_id: (next listing_id, outcome)}; same price first, then sold same price, then other price."""
+    out, used = {}, set()
+    passes = (("relisted_same_price", lambda p, n: not n["sold"] and n["price"] == p["price"]),
+              ("relisted_then_sold", lambda p, n: n["sold"] and n["price"] == p["price"]),
+              ("repriced", lambda p, n: not n["sold"]))
+    for outcome, ok in passes:
+        for p in prev_rows:
+            if p["listing_id"] in out:
+                continue
+            for n in next_rows:
+                if n["listing_id"] in used or not ok(p, n) or not _same_item(p, n):
+                    continue
+                o = outcome
+                if outcome == "repriced":
+                    o = "repriced_down" if n["price"] < p["price"] else "repriced_up"
+                out[p["listing_id"]] = (n["listing_id"], o)
+                used.add(n["listing_id"])
+                break
+    return out
+
+
+def _later_room_visit(db):
+    """(channel, room) -> sorted complete-crawl start times (channel not shown wrong)."""
+    v = pd.read_sql("SELECT channel, room, julianday(started_at) AS t FROM crawls "
+                    "WHERE finished_all = 1 AND channel_confirmed IS NOT 0", db)
+    return {k: np.sort(g.t.values) for k, g in v.groupby(["channel", "room"])}
+
+
+# ---------------------------------------------------------------- the quote event table
+_CHUNK = 65536                      # rows per chunk while the table is built (memory)
+
+
+def _flush(recs, done):
+    """This chunk's values -> arrays, typed by pandas' own inference (pd.Series); the lists are emptied."""
+    for k, v in recs.items():
+        if v:
+            done.setdefault(k, []).append(pd.Series(v).values)
+            v.clear()
+
+
+def _combine(parts):
+    """The chunks' arrays as one column, typed as pandas types the whole list: ints and floats -> float64; a chunk
+    of only None in a numeric column -> NaN; anything else from the values themselves."""
+    if len(parts) == 1:
+        return parts[0]
+    kinds = {a.dtype.kind for a in parts}
+    if kinds <= {"i", "f"} or kinds == {"O"}:
+        return np.concatenate(parts)
+    if "O" in kinds and kinds - {"O"} <= {"i", "f"} and all(x is None for a in parts if a.dtype.kind == "O" for x in a):
+        return np.concatenate([np.full(len(a), np.nan) if a.dtype.kind == "O" else a for a in parts])
+    return pd.Series([x for a in parts for x in a.tolist()]).values
+def quote_events(db=None, pred=None):
+    """One row per unsold listing row in a usable scan (see module docstring for columns' meaning)."""
+    own = db is None
+    db = db or connect()
+    scans = load_scans(db)
+    if pred is None:
+        pred = predecessors(db, scans)
+    succ = successors(scans, pred)
+    S = scans.set_index("scan_id")
+    usable_ids = set(scans.loc[scans.usable == 1, "scan_id"].tolist())
+    by_scan = _ScanRows(db, usable_ids)   # load_rows' rows of the usable scans, read per scan
+
+    # later unusable scans of a seller (to tell "unreadable" from "gone")
+    unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
+    room_visits = _later_room_visit(db)
+    cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
+                     "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
+    failed_spots = {k: g for k, g in cs.groupby(["channel", "room"])}
+
+    recs, done = {}, {}             # column -> this chunk's values / the finished chunks' arrays (memory)
+    for sid, srows in by_scan.items():
+        sc = S.loc[sid]
+        nxt = succ.get(sid)
+        nsc = S.loc[nxt] if nxt is not None else None
+        same_session = nsc is not None and nsc.session_id == sc.session_id
+        nrows = by_scan.get(nxt, []) if nxt is not None else []
+        relist = {}
+        if nsc is not None and not same_session:
+            relist = _match_relist([r for r in srows if not r["sold"]], nrows)
+        nby_pos = {r["position"]: r for r in nrows}
+        no_next_outcome = None
+        # valid_until: when this reading stops being the latest knowledge of the shop, known at that
+        # moment (no look-ahead): its next look, or the start of the room's next complete crawl that
+        # did not find it (shop_gone / shop_not_opened). NaN: nothing later (censored / unreadable).
+        valid_until = nsc.t if nsc is not None else np.nan
+        if nsc is None:
+            later_bad = unusable.get(sc.who)
+            if later_bad is not None and (later_bad > sc.t).any():
+                no_next_outcome = "unreadable_next"
+            else:
+                vis = room_visits.get((sc.channel, sc.room))
+                if vis is not None and (vis > sc.t).any():
+                    no_next_outcome = "shop_gone"
+                    valid_until = vis[vis > sc.t][0]
+                    f = failed_spots.get((sc.channel, sc.room))
+                    if f is not None and sc.sign_x is not None and not pd.isna(sc.sign_x):
+                        near = f[(f.t > sc.t) & ((f.x - sc.sign_x).abs() <= 30) & ((f.y - sc.sign_y).abs() <= 30)]
+                        if len(near):
+                            no_next_outcome = "shop_not_opened"
+                else:
+                    no_next_outcome = "censored"
+        unsold_in_scan = sum(1 for r in srows if not r["sold"])
+        for r in srows:
+            if r["sold"]:
+                continue
+            bundle = r["bundle_size"] or 1
+            pe = r["price"] / bundle
+            out, nlid, nqty = no_next_outcome, None, None
+            if nsc is not None:
+                if same_session:
+                    n = nby_pos.get(r["position"])
+                    nlid = n["listing_id"] if n is not None else None
+                    if n is None:
+                        out = "unmatched"            # should not happen inside a session
+                    elif n["sold"]:
+                        out, nqty = "sold", 0
+                    elif n["quantity"] < r["quantity"]:
+                        out, nqty = "partial", n["quantity"]
+                    else:
+                        out, nqty = "still_listed", n["quantity"]
+                else:
+                    m = relist.get(r["listing_id"])
+                    if m is None:
+                        out = "withdrawn"
+                    else:
+                        nlid, out = m
+                        n = next(x for x in nrows if x["listing_id"] == nlid)
+                        nqty = 0 if n["sold"] else n["quantity"]
+            reasons = []
+            if r["name_checked"] != 1:
+                reasons.append("name_unverified")
+            if r["price_checked"] != 1:
+                reasons.append("price_unverified")
+            if r["item_id"] is None or pd.isna(r["item_id"]) or r["item_id_checked"] != 1:
+                reasons.append("item_id_unsure")
+            if r["quantity"] < bundle:
+                reasons.append("no_full_bundle")
+            if r["price"] > MESO_CAP:
+                reasons.append("over_meso_cap")
+            if sc.channel_confirmed == 0:
+                reasons.append("channel_wrong")
+            rec = {
+                "listing_id": r["listing_id"], "scan_id": sid, "t": sc.t, "scanned_at": sc.scanned_at,
+                "machine": sc.machine, "channel": sc.channel, "room": sc.room, "seller": sc.seller, "who": sc.who,
+                "sign_x": sc.sign_x, "sign_y": sc.sign_y,
+                "session_id": int(sc.session_id) if not pd.isna(sc.session_id) else sid,
+                "position": r["position"],
+                "item_key": item_key(r["item_id"], r["item_id_checked"], r["name_checked"], r["item_name"]),
+                "item_name": r["item_name"], "item_id": r["item_id"], "category": r["category"],
+                "is_cash": r["is_cash"],
+                "equip_with_stats": int(r["category"] == "Equip" and bool(r["stats"])),
+                "stats": r["stats"], "stats_checked": r["stats_checked"],
+                "bundle_size": bundle, "price_bundle": r["price"], "price_each": pe,
+                "qty_items": r["quantity"], "qty_bundles": r["quantity"] // bundle,
+                "unsold_rows_in_shop": unsold_in_scan,
+                "liftable": int(not reasons), "not_liftable_why": ",".join(reasons) or None,
+                "next_scan_id": nxt, "next_t": nsc.t if nsc is not None else np.nan,
+                "valid_until": valid_until,
+                "next_same_session": int(bool(same_session)) if nsc is not None else None,
+                "next_moved": int(nsc is not None and (nsc.channel, nsc.room) != (sc.channel, sc.room)),
+                "outcome": out, "next_listing_id": nlid, "next_qty_items": nqty,
+            }
+            if not recs:
+                recs = {k: [] for k in rec if not mm_paths.LEAN or k in LEAN_COLS}
+            for k, v in recs.items():
+                v.append(rec[k])
+            if len(recs["listing_id"]) >= _CHUNK:
+                _flush(recs, done)
+    del by_scan
+    _flush(recs, done)
+    if not done:
+        ev = pd.DataFrame.from_records([])
+    else:                           # column by column, typed as pd.DataFrame(recs) would type them
+        n = sum(len(a) for a in done["listing_id"])
+        ev = pd.DataFrame(index=pd.RangeIndex(n))
+        for k in list(done):
+            ev[k] = _combine(done.pop(k))
+    pool = {}                       # (one string per quote, shared by its readings: memory)
+    ev["quote_id"] = [pool.setdefault(q, q) for q in (f"{a}:{b}" for a, b in zip(ev.session_id.tolist(),
+                                                                                    ev.position.tolist()))]
+    del pool
+    try:                            # = ev.sort_values(["quote_id", "t"]).reset_index(drop=True), a column at a time
+        from pandas.core.sorting import lexsort_indexer
+    except ImportError:
+        ev = ev.sort_values(["quote_id", "t"]).reset_index(drop=True)
+    else:
+        order = lexsort_indexer([ev["quote_id"].values, ev["t"].values], orders=True, na_position="last")
+        for c in list(ev.columns):
+            ev[c] = ev[c].values[order]
+    if not mm_paths.LEAN:
+        ev["obs_n"] = ev.groupby("quote_id").cumcount()
+        ev["gap_h"] = (ev.next_t - ev.t) * 24
+        ev["in_test"] = (ev.t >= TEST_START).astype(int)
+    # lineage: follow relisted/repriced links to the earliest quote of the chain
+    nxt_quote = {}
+    lid2q = dict(zip(ev.listing_id, ev.quote_id))
+    for lid, o, nlid in zip(ev.listing_id, ev.outcome, ev.next_listing_id):
+        if o in ("relisted_same_price", "repriced_down", "repriced_up") and nlid in lid2q:
+            nxt_quote[lid2q[lid]] = lid2q[nlid]
+    parent = {}
+    for a, b in nxt_quote.items():
+        parent.setdefault(b, a)
+    def root(q):
+        seen = set()
+        while q in parent and q not in seen:
+            seen.add(q)
+            q = parent[q]
+        return q
+    ev["lineage_id"] = [root(q) for q in ev.quote_id]
+    if own:
+        db.close()
+    return ev
+
+
+def quotes(ev):
+    """One row per quote (session, slot): its life as seen."""
+    g = ev.sort_values("t").groupby("quote_id")
+    q = g.agg(item_key=("item_key", "first"), item_name=("item_name", "first"), seller=("seller", "first"),
+              channel=("channel", "first"), room=("room", "first"), lineage_id=("lineage_id", "first"),
+              price_each=("price_each", "first"), bundle_size=("bundle_size", "first"),
+              first_seen=("t", "min"), last_seen=("t", "max"), n_obs=("t", "size"),
+              qty_first=("qty_items", "first"), qty_last=("qty_items", "last"),
+              liftable_any=("liftable", "max"), equip_with_stats=("equip_with_stats", "max"),
+              terminal=("outcome", "last"), terminal_next_t=("next_t", "last"))
+    q["seen_h"] = (q.last_seen - q.first_seen) * 24
+    q["sold_some"] = g.outcome.apply(lambda o: o.isin(["partial", "sold", "relisted_then_sold"]).any())
+    return q.reset_index()
+
+
+def book_at(ev, t, item_key=None, max_age_h=3.0, liftable_only=False, exclude_quotes=()):
+    """The book as known at time t: for each shop, the latest usable look at or before t that was
+    not superseded by t (valid_until > t: its next look, or the complete room crawl that found
+    the shop gone, is later than t); its unsold rows. No look-ahead: valid_until is only used to
+    drop readings already superseded AT t. max_age_h drops readings older than that (stale; a room
+    is revisited every ~2.5 h, so 3 h keeps about one visit). exclude_quotes: quote_ids or
+    lineage_ids we already bought (they are not in anyone's book any more)."""
+    e = ev[(ev.t <= t) & ~(ev.valid_until <= t)]
+    if item_key is not None:
+        e = e[e.item_key == item_key]
+    if max_age_h is not None:
+        e = e[(t - e.t) * 24 <= max_age_h]
+    if liftable_only:
+        e = e[e.liftable == 1]
+    if len(exclude_quotes):
+        ex = set(exclude_quotes)
+        e = e[~e.quote_id.isin(ex) & ~e.lineage_id.isin(ex)]
+    return e.assign(age_h=(t - e.t) * 24).sort_values("price_each")
+
+
+def link_sales(db, ev):
+    """Each sale -> the quote observation it consumed: sold/partial via prev_listing_id (the
+    previous look's row); sold_on_first_sight via a relisted_then_sold match (next_listing_id)."""
+    s = pd.read_sql("SELECT id AS sale_id, kind, quantity, quantity_assumed, unit_price, bundle_size, "
+                    "listing_id, prev_listing_id, julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen, "
+                    "item_name, item_id FROM sales", db)
+    by_prev = dict(zip(ev.listing_id, ev.quote_id))
+    by_next = {nl: q for nl, q, o in zip(ev.next_listing_id, ev.quote_id, ev.outcome) if o == "relisted_then_sold"}
+    s["quote_id"] = [by_prev.get(p) if k in ("sold", "partial") else by_next.get(l)
+                     for k, p, l in zip(s.kind, s.prev_listing_id, s.listing_id)]
+    return s
+
+
+def displaced_sales(sales_linked, ev, lifts):
+    """Sales that could not have happened because WE bought the quote first.
+    lifts: iterable of (quote_id, t_lift, items_bought, items_available_at_lift). A later sale of
+    that quote (or of its relisted lineage) consumed items that are now ours: it is removed from
+    the demand stream used to fill our resale listings, and it is never our fill (its price is our
+    cost, below our ask). After the lift the seller has (available - bought) items, so later
+    recorded sales of the lineage beyond that are displaced (the latest ones, since the earliest
+    are the most likely to have been the ones left). Returns {sale_id: items to remove}."""
+    lin = dict(zip(ev.quote_id, ev.lineage_id))
+    sl = sales_linked.assign(lineage=sales_linked.quote_id.map(lambda q: lin.get(q, q)))
+    out = {}
+    for quote_id, t_lift, bought, available in lifts:
+        later = sl[(sl.lineage == lin.get(quote_id, quote_id)) & (sl.t_seen > t_lift)].sort_values("t_seen")
+        keep = max(0, available - bought)        # items the seller still had to sell
+        for sid, qty in zip(later.sale_id, later.quantity):
+            from_kept = min(qty, keep)
+            keep -= from_kept
+            if qty - from_kept > 0:
+                out[sid] = out.get(sid, 0) + (qty - from_kept)
+    return out
+
+
+if __name__ == "__main__":
+    import time
+    out_dir = OUT_DIR
+    os.makedirs(out_dir, exist_ok=True)
+    t0 = time.time()
+    fp = mm_paths.fingerprint(mm_paths.DB)      # the snapshot this table is built from (MM_LEAN included)
+    db = connect()
+    ev = quote_events(db)
+    print(f"quote observations: {len(ev):,} in {time.time() - t0:.0f} s")
+    if mm_paths.fingerprint(mm_paths.DB) != fp:
+        raise RuntimeError(f"{mm_paths.DB} changed while quote_events was built")
+    path = quote_events_path()                  # MM_TAG: quote_events.pkl.<tag> (was always the untagged file)
+    tmp = f"{path}.tmp{os.getpid()}"
+    ev.to_pickle(tmp)
+    os.replace(tmp, path)                       # a reader never sees half a file
+    mm_paths.stamp_pickle(path, fp)
+    print("saved", path, "(stamped)")
+    if "--pkl-only" not in sys.argv:   # (the server's refresh: the csv exports are for reading by eye only)
+        # (for reading by eye; no seller names in them; MM_TAG: <name>_<tag>.csv.gz, not the current snapshot's)
+        sfx = "_" + mm_paths.TAG if mm_paths.TAG else ""
+        names = ["seller", "who"]
+        for name, frame in (("quote_events", ev.drop(columns=["stats"])), ("quotes", quotes(ev)),
+                            ("sales_linked", link_sales(db, ev))):
+            frame.drop(columns=[c for c in names if c in frame.columns]).to_csv(
+                os.path.join(out_dir, f"{name}{sfx}.csv.gz"), index=False)
+    print("saved", out_dir)

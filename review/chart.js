@@ -1,0 +1,228 @@
+// Shared by review/backtest.html and review/scalp.html (code review 4.2: these lines were copied in both pages):
+// formatting helpers, JSON fetches with visible errors and an export-version check, the trade list and the price chart.
+// Each page defines S (items, meta, the chart toggles ctx / log / robust / rings, item, cache), step(d) and
+// reloadItems() (fetch items.json again into S and redraw the page). Served by review_server.py at /chart.js.
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (n, d = 0) => n == null ? "–" : Number(n).toLocaleString(undefined, {maximumFractionDigits: d});
+const each = n => n == null ? "–" : Number(n).toLocaleString(undefined, {maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0});
+const signed = n => n == null ? "–" : `<span class="${n > 0 ? "pos" : n < 0 ? "neg" : ""}">${n > 0 ? "+" : ""}${fmt(n)}</span>`;
+const short = v => { const a = Math.abs(v);
+  return a >= 1e9 ? +(v / 1e9).toPrecision(3) + "B" : a >= 1e6 ? +(v / 1e6).toPrecision(3) + "M" : a >= 1e4 ? +(v / 1e3).toPrecision(3) + "k" : +v.toPrecision(3) + ""; };
+const pad2 = n => String(n).padStart(2, "0");
+const hm = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const when = t => t == null ? "–" : new Date(t).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+const KIND = {s: "sold", p: "partial", f: "sold on first sight"};
+const pct = v => v == null ? "–" : `${(100 * v).toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0})}%`;
+const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${(m / 60).toFixed(1)} h ago` : `${Math.round(m / 1440)} days ago`; };
+
+// ---------- fetches: an error is shown, never a stale chart or an endless "Loading" ----------
+async function getJSON(url) {
+  let r;
+  try { r = await fetch(url, {cache: "no-store"}); } catch (e) { throw new Error(`network error (${e.message})`); }
+  if (!r.ok) { const err = new Error(r.status === 404 ? "not found (404)" : `HTTP ${r.status}`); err.status = r.status; throw err; }
+  try { return await r.json(); } catch (e) { throw new Error("the answer was not JSON"); }
+}
+// An item's series from the same export as the items.json shown: every file carries the export's generated_ms;
+// when they differ (the export was replaced since the page loaded), items.json is loaded again first.
+async function fetchItem(api, key) {
+  const url = `${api}/item?key=${encodeURIComponent(key)}`;
+  let d = await getJSON(url);
+  if (d.generated_ms !== S.meta.generated_ms) {
+    await reloadItems();
+    d = await getJSON(url);
+    if (d.generated_ms !== S.meta.generated_ms) throw new Error("the data is being updated right now; click the item again in a moment");
+  }
+  return d;
+}
+function fairDriftNote(m) {
+  const fc = m.fair_check || {};
+  return fc.drift ? `<p class="flag" style="margin:6px 0 0">The chart's fair line differs from the fair the run decided with by up to ${(100 * fc.max_rel_diff).toPrecision(2)}% (published with --allow-fair-drift).</p>` : "";
+}
+
+function tradesTable(d, fairName, runFair) {
+  if (!d.buys.length && !d.fills.length) return `<p class="muted" style="margin:8px 0 0">The backtest didn't buy this item.</p>`;
+  const sameFair = fairName === runFair;
+  const buys = d.buys.map(b => `<tr><td>${when(b.t)}</td><td>buy ${esc(b.lot.split("#")[1] ?? "")}</td><td class="num">${fmt(b.units, 1)}</td>
+    <td class="num">${each(b.price)}</td><td class="num">${each(b.fair_chart)}${sameFair ? "" : ` <span class="muted">(${runFair} ${each(b.fair)})</span>`}</td>
+    <td class="num">${each(b.threshold)}</td><td class="num">${each(b.next_best)}</td><td class="num">${each(b.planned_ask)}</td>
+    <td class="num">${signed(b.edge)}</td><td class="num">${signed(b.lot_pnl)}</td></tr>`);
+  const fills = d.fills.map(f => `<tr><td>${when(f.t)}</td><td>fill ${esc(f.lot.split("#")[1] ?? "")} <span class="muted">${esc(KIND[f.kind] || f.kind || "")}</span></td>
+    <td class="num">${fmt(f.units, 2)}</td><td class="num">${each(f.ask)}</td><td class="num">${each(f.fair_chart)}</td>
+    <td></td><td></td><td></td><td class="num">${signed(f.edge)}</td><td class="num">${signed(f.pnl)}</td></tr>`);
+  const lots = new Set(d.buys.map(b => b.lot));
+  return `<details open style="margin-top:10px"><summary class="muted">Our trades (${d.buys.length} buys in ${lots.size} lots, ${d.fills.length} fills)</summary>
+    <div style="overflow-x:auto"><table style="margin-top:6px;white-space:nowrap"><thead><tr><th>Time</th><th>Lot</th><th class="num">Units</th><th class="num">Price / ask</th>
+    <th class="num">Fair (${fairName})</th><th class="num">Threshold</th><th class="num">Next best</th><th class="num">Planned ask</th>
+    <th class="num">Our edge</th><th class="num">P&amp;L (lot / fill)</th></tr></thead>
+    <tbody>${[...buys.map((h, i) => [d.buys[i].t, h]), ...fills.map((h, i) => [d.fills[i].t, h])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join("")}</tbody></table></div>
+    <p class="muted" style="margin:4px 0 0;font-size:12px">Threshold: the buy limit fair×10^(−aσ) as the run computed it. Next best: the cheapest other offer after the buy.
+      A fill is credited when the sale was seen (its time here); P&amp;L is after the ${esc(S.meta.params.fee ? 100 * S.meta.params.fee + "%" : "")} fee.</p></details>`;
+}
+
+// ---------- the chart: inline SVG, redrawn on resize ----------
+function quantile(a, p) { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * p, lo = Math.floor(i);
+  return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo); }
+function logTicks(lo, hi) {
+  const out = [];
+  for (let k = Math.floor(Math.log10(lo)); k <= Math.ceil(Math.log10(hi)); k++)
+    for (const m of [1, 2, 5]) { const v = m * 10 ** k; if (v >= lo && v <= hi) out.push(v); }
+  return out.length >= 3 ? out : linTicks(lo, hi);
+}
+function linTicks(lo, hi) {
+  const raw = (hi - lo) / 5, mag = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => x >= raw);
+  const out = []; for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) out.push(+v.toPrecision(12)); return out;
+}
+let marks = [];
+// The y range fits the item: the 2nd-98th percentile of its sales on the chart, the fair band and our trades,
+// with 10% padding (in log10 when the scale is log). Without sales: its quotes' 2nd-98th percentile.
+// "All points": every quote and sale too. Points outside are pinned to the top or bottom edge.
+function yRange(q, s, fair, ours, all, log) {
+  const sp = s.map(p => p[2]).filter(v => v > 0), qp = q.map(p => p[1]).filter(v => v > 0);
+  const base = sp.length ? sp : qp, vals = [...ours, ...fair.flatMap(p => [p[2], p[3]])].filter(v => v > 0);
+  if (base.length) vals.push(...(all || base.length < 5 ? [Math.min(...base), Math.max(...base)] : [quantile(base, .02), quantile(base, .98)]));
+  if (all) vals.push(...qp, ...sp);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (!isFinite(lo) || !isFinite(hi)) { lo = 1; hi = 10; }
+  if (log) {
+    let a = Math.log10(lo), b = Math.log10(hi);
+    if (b - a < 0.04) { const c = (a + b) / 2; a = c - 0.02; b = c + 0.02; }   // at least ±5% around a flat price
+    const pd = (b - a) * 0.1; return [10 ** (a - pd), 10 ** (b + pd)];
+  }
+  if (hi - lo < hi * 0.1) { const c = (lo + hi) / 2; lo = c * 0.95; hi = c * 1.05; }
+  const pd = (hi - lo) * 0.1; return [Math.max(0, lo - pd), hi + pd];
+}
+function drawChart(d) {
+  const el = $("#chart"), W = Math.max(300, el.clientWidth), H = W < 600 ? 300 : 400;
+  const M = {l: 50, r: 10, t: 10, b: 26}, pw = W - M.l - M.r, ph = H - M.t - M.b;
+  const [w0, w1] = S.meta.window_ms, x0 = S.ctx ? S.meta.context_ms : w0, x1 = w1 + (w1 - x0) * 0.01;
+  const inX = t => t >= x0 && t <= x1;
+  const q = d.q.filter(p => inX(p[0])), s = d.s.filter(p => inX(p[0]));
+  const fair = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1);
+  const lots = d.lots.map(l => ({...l, epochs: l.epochs.filter(e => e[1] >= x0)}));
+  const ours = [...d.buys.filter(b => inX(b.t)).map(b => b.price), ...d.fills.filter(f => inX(f.t)).map(f => f.ask),
+                ...lots.flatMap(l => l.epochs.map(e => e[2]))];
+  const minPos = Math.min(...[...q.map(p => p[1]), ...s.map(p => p[2]), ...ours].filter(v => v > 0));
+  const log = S.log && isFinite(minPos);
+  const [lo, hi] = yRange(q, s, fair, ours, !S.robust, log);
+  const X = t => M.l + (t - x0) / (x1 - x0) * pw;
+  const Yr = v => log ? M.t + ph - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * ph : M.t + ph - (v - lo) / (hi - lo) * ph;
+  const Y = v => Math.max(M.t, Math.min(M.t + ph, Yr(Math.max(v, log ? lo / 10 : -Infinity))));   // clamped to the plot
+  const side = v => v > hi ? 1 : v < lo ? -1 : 0;
+  const offNote = v => side(v) ? `<br><span class="flag">off the scale (${side(v) > 0 ? "above" : "below"}): “All points” shows it</span>` : "";
+  const pin = (x, v, fill) => { const up = side(v) > 0, y = up ? M.t + 1 : M.t + ph - 1;   // a small triangle at the edge
+    return `<path d="M${f1(x - 3.5)} ${f1(up ? y + 6 : y - 6)} L${f1(x)} ${f1(y)} L${f1(x + 3.5)} ${f1(up ? y + 6 : y - 6)} Z" fill="${fill}" opacity=".75"/>`; };
+  const f1 = n => n.toFixed(1);
+  const edgeText = (fv, pe, n, mu, mg, inWin) => (fv == null ? "fair –" : `fair before it ${each(fv)} · ${pe < fv ? "below fair" : pe > fv ? "above fair" : "at fair"}`)
+    + (!inWin ? "" : mu > 0 ? `<br>round trip: ${fmt(mu, 1)} of ${fmt(n)} matched ${pe < fv ? "as a buy" : `as a sell, earning ${signed(mg)}`}`
+       : fv != null && pe !== fv ? "<br>not matched in a round trip" : "");
+  marks = [];
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Price over time for ${esc(d.name)}">
+    <defs><clipPath id="clip"><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+  // grid and axes (recessive)
+  const yt = log ? logTicks(lo, hi) : linTicks(lo, hi);
+  svg += yt.map(v => `<line x1="${M.l}" x2="${W - M.r}" y1="${f1(Yr(v))}" y2="${f1(Yr(v))}" stroke="var(--line)"/>
+    <text x="${M.l - 6}" y="${f1(Yr(v) + 4)}" text-anchor="end">${short(v)}</text>`).join("");
+  const hour = 36e5, span = (x1 - x0) / hour, stepH = [1, 2, 3, 6, 12].find(h => span / h <= pw / 64) || 24;
+  const t0 = new Date(x0); t0.setMinutes(0, 0, 0);
+  let lastDay = null;
+  for (let t = t0.getTime(); t <= x1; t += hour) {
+    const dt = new Date(t);
+    if (t < x0 || dt.getHours() % stepH) continue;
+    const day = dt.toDateString(), lab = day !== lastDay ? `${dt.toLocaleDateString(undefined, {month: "short", day: "numeric"})} ${hm(t)}` : hm(t);
+    lastDay = day;
+    svg += `<line x1="${f1(X(t))}" x2="${f1(X(t))}" y1="${M.t}" y2="${M.t + ph}" stroke="var(--line)" stroke-dasharray="2 3"/>
+      <text x="${f1(X(t))}" y="${H - 8}" text-anchor="middle">${lab}</text>`;
+  }
+  if (S.ctx) svg += `<rect x="${M.l}" y="${M.t}" width="${f1(X(w0) - M.l)}" height="${ph}" fill="var(--chip)" opacity=".55"/>
+    <line x1="${f1(X(w0))}" x2="${f1(X(w0))}" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-dasharray="4 3"/>
+    ${S.meta.windows ? "" : `<text x="${f1(X(w0) + 4)}" y="${M.t + 12}">test window</text>`}`;
+  (S.meta.windows || []).forEach((w, i) => {   // the Scalp tab's windows: every other one shaded, each labelled
+    const xa = X(Math.max(w.start_ms, x0)), xb = X(Math.min(w.end_ms, x1));
+    if (xb <= xa) return;
+    if (i % 2 === 0) svg += `<rect x="${f1(xa)}" y="${M.t}" width="${f1(xb - xa)}" height="${ph}" fill="var(--fair)" opacity=".05"/>`;
+    if (i) svg += `<line x1="${f1(xa)}" x2="${f1(xa)}" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-dasharray="4 3"/>`;
+    svg += `<text x="${f1(xa + 4)}" y="${M.t + 12}">${esc(w.label)}</text>`;
+  });
+  svg += `<g clip-path="url(#clip)">`;
+  // fair band and line
+  if (fair.length) {
+    const up = fair.map(p => `${f1(X(p[0]))},${f1(Y(p[3]))}`), dn = fair.map(p => `${f1(X(p[0]))},${f1(Y(p[2]))}`).reverse();
+    svg += `<polygon points="${up.join(" ")} ${dn.join(" ")}" fill="var(--band)"/>
+      <polyline points="${fair.map(p => `${f1(X(p[0]))},${f1(Y(p[1]))}`).join(" ")}" fill="none" stroke="var(--fair)" stroke-width="2"/>`;
+  }
+  // the hovered mark's time window (a first-sight sale back to its sold-after, a fill back to its sale's)
+  svg += `<line id="hl" stroke-width="2" visibility="hidden"/>`;
+  // quotes
+  svg += q.map(p => { const x = X(p[0]), y = Y(p[1]);
+    marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}<br><span class="h">seen ${when(p[0])}</span>${offNote(p[1])}`});
+    return side(p[1]) ? pin(x, p[1], "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.2" fill="var(--quote)" opacity=".6"/>`; }).join("");
+  // sales: filled = seen happening (sold, partial), hollow = sold on first sight
+  svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, x = X(t), y = Y(pe), first = k === "f";
+    marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
+      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}${fl.includes("x") ? ' <span class="flag">fat finger</span>' : ""}<br>
+      ${edgeText(fv, pe, n, mu, mg, t >= w0)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(pe)}`});
+    if (side(pe)) return pin(x, pe, "var(--sale)");
+    return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
+      + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
+      + (fl.includes("x") ? `<path d="M${f1(x - 4)} ${f1(y - 4)} l8 8 m0 -8 l-8 8" stroke="var(--bad)" stroke-width="1.5"/>` : ""); }).join("");
+  // our asks: a step line per lot
+  for (const l of lots) {
+    if (!l.epochs.length) continue;
+    let path = "";
+    l.epochs.forEach((e, i) => { const xa = X(Math.max(e[0], x0)), xb = X(e[1]), y = Y(e[2]);
+      path += `${i ? "L" : "M"}${f1(xa)} ${f1(y)} L${f1(xb)} ${f1(y)} `;
+      marks.push({x: xa, y, r: 3, html: `<b>Our ask</b> ${each(e[2])} · lot ${esc(l.lot)}${e[3] == null ? "" : `<br>${fmt(e[3])} cheaper offers below it${e[4] == null ? "" : ` · p(k) ${pct(e[4])} of each sale at or above it`}`}<br><span class="h">${when(e[0])} – ${when(e[1])}${
+        i === l.epochs.length - 1 ? (l.sold_out ? " (sold out)" : " (window end)") : " (repriced)"}</span>`}); });
+    svg += `<path d="${path}" fill="none" stroke="var(--ask)" stroke-width="2" stroke-linejoin="round"/>`;
+  }
+  // our fills: teal diamonds
+  svg += d.fills.filter(f => inX(f.t)).map(f => { const x = X(f.t), y = Y(f.ask);
+    marks.push({x, y, r: 5, span: f.sale_after ? [X(f.sale_after), x, y, "var(--fill)"] : null,
+      html: `<b>Our fill</b> ${fmt(f.units, 2)} × ${each(f.ask)} · lot ${esc(f.lot)}<br>fair ${each(f.fair_chart)} · our edge ${signed(f.edge)} · P&amp;L ${signed(f.pnl)}${f.k == null ? "" : `<br>k = ${fmt(f.k)} cheaper offers · p(k) ${pct(f.p_fill)} of the sale's units`}<br>
+      <span class="h">credited ${when(f.t)} (${esc(KIND[f.kind] || f.kind || "")})${f.sale_after ? `<br>sale's sold-after ${when(f.sale_after)}` : ""}</span>`});
+    return `<path d="M${f1(x)} ${f1(y - 6)} L${f1(x + 6)} ${f1(y)} L${f1(x)} ${f1(y + 6)} L${f1(x - 6)} ${f1(y)} Z" fill="var(--fill)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
+  // our buys: green triangles
+  const runFair = S.meta.run_fair_model, sameFair = !runFair || runFair === S.meta.fair_model;
+  svg += d.buys.filter(b => inX(b.t)).map(b => { const x = X(b.t), y = Y(b.price);
+    marks.push({x, y, r: 6, html: `<b>Our buy</b> ${fmt(b.units, 1)} × ${each(b.price)} · lot ${esc(b.lot)}<br>
+      fair ${each(b.fair_chart)}${sameFair ? "" : ` (run's ${esc(runFair)}: ${each(b.fair)})`} · threshold ${each(b.threshold)}<br>
+      next best ${each(b.next_best)} · planned ask ${each(b.planned_ask)}<br>our edge ${signed(b.edge)} · lot P&amp;L ${signed(b.lot_pnl)}<br><span class="h">${when(b.t)}</span>`});
+    return `<path d="M${f1(x)} ${f1(y - 7)} L${f1(x + 6.5)} ${f1(y + 5)} L${f1(x - 6.5)} ${f1(y + 5)} Z" fill="var(--buy)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
+  svg += `</g><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>
+    <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/></svg><div id="tip"></div>`;
+  el.innerHTML = svg;
+  // hover / tap: the nearest mark within reach (its window drawn while hovered), and the fair line at the cursor's time
+  const sv = el.querySelector("svg"), tip = $("#tip"), cross = el.querySelector("#cross"), hl = el.querySelector("#hl");
+  const fairAt = t => { if (!fair.length || t < fair[0][0]) return null;
+    let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a]; };
+  const hide = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); hl.setAttribute("visibility", "hidden"); };
+  const move = e => {
+    const rc = sv.getBoundingClientRect(), k = W / rc.width, px = (e.clientX - rc.left) * k, py = (e.clientY - rc.top) * k;
+    if (px < M.l || px > W - M.r || py < M.t || py > M.t + ph) return hide();
+    let best = null, bd = 14 * k;
+    for (const m of marks) { const dd = Math.hypot(m.x - px, m.y - py) - m.r; if (dd < bd) { bd = dd; best = m; } }
+    if (best && best.span) {
+      const [xa, xb, y, c] = best.span;
+      Object.entries({x1: xa, x2: xb, y1: y, y2: y, stroke: c, opacity: .55}).forEach(([a, v]) => hl.setAttribute(a, v));
+      hl.setAttribute("visibility", "visible");
+    } else hl.setAttribute("visibility", "hidden");
+    const t = x0 + (px - M.l) / pw * (x1 - x0), fp = fairAt(t);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = (best ? best.html + "<br>" : "") + `<span class="h">${when(t)} · fair ${fp ? `${each(fp[1])} (±1σ ${each(fp[2])}–${each(fp[3])})` : "–"}</span>`;
+    tip.style.display = "block";
+    const tx = (e.clientX - rc.left), ty = (e.clientY - rc.top), tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.max(0, Math.min(rc.width - tw, tx + 12)) + "px";
+    tip.style.top = (ty - th - 12 >= 0 ? ty - th - 12 : ty + 16) + "px";
+  };
+  sv.addEventListener("pointermove", move);
+  sv.addEventListener("pointerdown", move);
+  sv.addEventListener("pointerleave", hide);
+}
+let rz;
+window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => S.item && $("#chart") && drawChart(S.item), 150); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+  if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+});

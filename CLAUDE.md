@@ -1,6 +1,6 @@
 # Maple Market: notes for Claude
 
-Read **README.md** first: its "Claude: start here" section says what to do on this PC (ask the owner whether
+Read **README.md** first (and **research/HANDOFF.md** for the trading/research work): its "Claude: start here" section says what to do on this PC (ask the owner whether
 it's the scraping PC or the website PC, then follow that section), and it has the server details, the
 secrets' locations and the current status.
 
@@ -9,6 +9,8 @@ Working rules (also in README.md):
 - Data accuracy matters most: never show or store a reading as verified that wasn't.
 - Secrets (SSH key, upload token, review password, AWS keys) never go in git or chat.
 - What becomes public on the website is the owner's decision: ask.
-- Scraping PC: never move the character inside a Free Market room; `regress.py` quick mode only (max
-  5 minutes) unless the owner asks for a full run.
+- Scraping PC: never move the character inside a Free Market room (exception: the trader's shop-hosting account may
+  walk to its store spot); `regress.py` quick mode only (max 5 minutes) unless the owner asks for a full run.
+- Trading strategy and pricing are settled (README "Research"; research/automation/OWNER_DECISIONS.md;
+  constants in research/optimize/strategy.py): don't change them without asking.
 - `git pull` before work; commit and push small changes often (two PCs share this repository).

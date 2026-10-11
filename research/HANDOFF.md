@@ -1,0 +1,52 @@
+# Handoff: where the research / trader work stands (2026-10-10, late evening)
+
+Read this first if you are a Claude session picking up the trading work. Then: `research/automation/OWNER_DECISIONS.md`
+(binding decisions), `research/automation/DESIGN.md` (the trader design), README "Research" section.
+
+## Settled — do not re-open without the owner asking
+- **Server:** the owner runs this game server (a private server they own); this is an automation research project
+  (OWNER_DECISIONS.md #1). Settled; do not stop on it.
+- **Automation:** fully automated buying, store hosting and handovers.
+- **Pricing / strategy** (`research/optimize/strategy.py` is the single source): fair_v3 (clip 1.25 sigma); buy at
+  or below fair x 10^(-1.0 sigma) for every kind; sell at fair (never below cost / 0.97), repriced every 2 h; at most 1
+  of a piece and a stack up to 10% of its 12 h volume held; no mesos cap; 18-slot store; items ranked by realized
+  profit per slot-hour. Chosen with walk-forward tests: `b_grid.py`, `cap_test.py`, clip test in FAIR_V3 harness runs.
+- **Rotation:** two accounts scrape and buy, one hosts the shop; a buyer out of mesos collects all items and becomes
+  the host; the old host goes buying. Mesos are never traded between accounts (3% loss). Cash flow is not modelled.
+- **Machines:** desk1 and desk2 (Windows) plus the owner's Mac, one account each. All game-control code must work on
+  macOS too.
+- **Movement:** only the shop-hosting account may walk inside a Free Market room.
+
+## Done
+- Fair price model, backtest engine (A_rank selling model), Scalp strategy, Backtest and Scalp tabs (local only),
+  hourly refresh pipeline (local; server setup script written, NOT run), code review with 61 fixes re-verified.
+- Key numbers (data to 2026-10-10 22:25 MT): one 18-slot store realizes about 79k per 6 h out of sample (~150k per
+  12 h); recent 12 h unlimited-slot realized 939k on 5.3M spent (17.6%). See `research/optimize/RERUN_RESULTS.md`
+  (written before the last pricing changes) and the scripts' printed outputs.
+
+## Next (website PC first) — the trader
+1. **Pricing feed** on the central server: per item fair, sigma, buy limit, ask, stock limit, Scalp-list membership
+   and data age, computed by the hourly refresh, served at an authenticated endpoint (one token per PC). Reuse
+   `strategy.py` / `engine.buy_threshold` / fair_v3 so the feed and the backtest can never disagree.
+2. **Ledger + coordination service** on the central server (DESIGN.md: trader.db kept apart from central.db; lots
+   with cost basis, holder account, location; reservations against the stock limit; rotations; handover steps;
+   append-only event log; idempotent request ids), with a dry-run mode first.
+3. **Game PCs** (needs the owner and the screenshots below): buying in an open shop (hook after the shop is read in
+   `room_crawler._crawl_room`), reading our inventory and mesos, typing digits, opening and pricing the store, the
+   trade window, walking the host to a spot, recognising our own characters, and the macOS platform layer.
+
+## Still open — ask the owner (do not guess)
+- **Screenshots** of every screen the code has never seen: buy dialog / quantity prompt and its result messages
+  (not enough mesos, inventory full, already sold); inventory tabs and meso display; using a Store Permit, the
+  owner-side store window (title, adding an item with price and bundle, open) and a "can't open here" refusal; the
+  trade window from both sides (invite, add items, confirm, done).
+- Is a trade with items only free of any fee? Minimum level to trade / open a store? Trade window slot count?
+- Rotation settings: mesos threshold that triggers it; minimum time between rotations; meeting point.
+- Should bought items be handed to the host at each 2-hourly reprice, or wait for the next rotation?
+- Spend limits per buy / pass / day for the first live days; stop buying when prices are older than N hours?
+- Which channel/room the host should prefer; store titles; character names per machine (desk1, desk2, Mac).
+- Exclude our own buys and our store's sales from the fair price (recommended; not done yet)?
+
+## Pending owner go-ahead (never do without asking)
+- Deploying the Backtest/Scalp tabs and `review/chart.js` to maplestory-market.com (`deploy/push_server.py`), and the
+  hourly refresh on the server (`deploy/setup_scalp_server.py`: venv, 2 GB swap, systemd timer).

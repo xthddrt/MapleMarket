@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest · MapleStory Market</title>
+<style>
+  /* the look of market.html (its variables and table styles) */
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
+    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+    --quote: #a9a59c; --sale: #7b3fa0; --fair: #2457c5; --band: rgba(36, 87, 197, .13); --buy: #1f7a3d;
+    --ask: #d9822b; --fill: #0f8f86;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .flag { color: var(--bad); font-weight: 600; }
+  .filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .filters input[type=search] { width: 260px; max-width: 100%; }
+  .filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .tbl { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: 46vh; overflow: auto; }
+  .tbl th { position: sticky; top: 0; background: var(--panel); cursor: pointer; white-space: nowrap; user-select: none; z-index: 1; }
+  .tbl td { white-space: nowrap; }
+  .tbl td.wrap { white-space: normal; min-width: 160px; }
+  .tbl tbody tr { cursor: pointer; }
+  .tbl tbody tr:hover td { background: #f3f1ec; }
+  .tbl tbody tr.sel td { background: #e2eafb; }
+  .tbl tfoot td { font-weight: 600; background: var(--chip); position: sticky; bottom: 0; }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  /* this page */
+  .pos { color: var(--ok); } .neg { color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { background: var(--chip); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+  .stats div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+  .stats b { display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .stats span { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .chartwrap { position: relative; touch-action: pan-y; }
+  .chartwrap svg { display: block; width: 100%; }
+  .chartwrap text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  #tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 6px 8px; font-size: 12px; line-height: 1.35; display: none; z-index: 3; max-width: 290px; }
+  #tip .h { color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend svg { width: 22px; height: 12px; }
+  .def { font-size: 13px; margin: 0; }
+  details summary { cursor: pointer; }
+  @media (max-width: 600px) { main { padding: 10px 10px 40px; } .filters input[type=search] { width: 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button class="on">Backtest</button><button onclick="location.href='/scalp'">Scalp</button></div>
+  <div class="spacer"></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<script src="/chart.js"></script>
+<script>
+// The Backtest tab, item by item, to check by eye that its buys and sells make sense: by default the Scalp strategy
+// on the latest 12 h with unlimited slots (the Scalp tab's recent window, the same run). The data is written by
+// research/backtest/export_web.py (served by review_server.py: /api/backtest/items and /api/backtest/item?key=...).
+// The chart, the trade list and the helpers are review/chart.js (shared with scalp.html). Times are unix ms, prices
+// mesos per item.
+const API = "/api/backtest";
+const S = {items: [], meta: null, sort: {k: "mkt_edge", dir: -1}, f: {q: "", cat: "", traded: false}, view: [], sel: null,
+           ctx: false, log: true, robust: true, rings: false, cache: {}, item: null, reloaded: null};
+
+// [key, label, cell, class, first-click direction]
+const COLS = [
+  ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>`, "wrap", 1],
+  ["category", "Category", r => esc(r.category), "", 1],
+  ["kind", "Kind", r => r.kind ? esc(r.kind) + ` <span class="muted">a ${r.a} · b ${r.b}</span>` : "", "", 1],
+  ["mkt_edge", "Market edge", r => signed(r.mkt_edge), "num", -1],
+  ["matched_units", "Matched units", r => fmt(r.matched_units, 1), "num", -1],
+  ["capture", "Capture", r => pct(r.capture), "num", -1],
+  ["vol_units", "Vol. units", r => fmt(r.vol_units), "num", -1],
+  ["vol_mesos", "Vol. mesos", r => fmt(r.vol_mesos), "num", -1],
+  ["fair_end", "Fair at end", r => each(r.fair_end), "num", -1],
+  ["med_price", "Median sale", r => each(r.med_price), "num", -1],
+  ["sales", "Sales", r => fmt(r.sales), "num", -1],
+  ["quotes", "Quotes", r => fmt(r.quotes), "num", -1],
+  ["our_edge", "Our edge", r => r.buys ? signed(r.our_edge) : "–", "num", -1],
+  ["buys", "Buys", r => fmt(r.buys), "num", -1],
+  ["sold", "Sold / bought", r => r.bought ? `${fmt(r.sold, 1)} / ${fmt(r.bought, 1)}` : "–", "num", -1],
+  ["realized", "Realized", r => r.buys ? signed(r.realized) : "–", "num", -1],
+  ["net", "Net", r => r.buys ? signed(r.net) : "–", "num", -1],
+  ["J", "J", r => r.buys && r.J != null ? signed(r.J) : "–", "num", -1],
+];
+const FOOT = {mkt_edge: signed, matched_units: fmt, vol_units: fmt, vol_mesos: fmt, sales: fmt, quotes: fmt, our_edge: signed,
+              buys: fmt, realized: signed, net: signed, J: signed};
+
+async function start() {
+  try {
+    const d = await getJSON(`${API}/items`);
+    S.meta = d.meta; S.items = d.items;
+  } catch (e) {
+    $("#main").innerHTML = e.status === 404
+      ? `<div class="card">No backtest data on this server yet (research/backtest/export_web.py writes it).</div>`
+      : `<div class="card"><p class="flag">Couldn't load the backtest data: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
+    return;
+  }
+  render();
+  const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
+  const first = S.items.find(r => r.key === want) ? want : S.view[0] && S.view[0].key;
+  if (first) select(first);
+}
+// the export was replaced since the page loaded (an item file of another version): load its items.json
+async function reloadItems() {
+  const d = await getJSON(`${API}/items`);
+  S.meta = d.meta; S.items = d.items; S.cache = {}; S.reloaded = Date.now();
+  render();
+}
+function render() {
+  const m = S.meta, p = m.params || {};
+  const cats = [...new Set(S.items.map(r => r.category || "?"))].sort();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const fairNote = m.run_fair_model && m.run_fair_model !== m.fair_model
+    ? ` <span class="flag">The run decided with fair ${esc(m.run_fair_model)}; the chart's fair line and the edge use ${esc(m.fair_model)}.</span> A buy's tooltip shows both.` : "";
+  const ft = m.fill_table;
+  $("#main").innerHTML = `
+    <div class="card">
+      <h3>${esc(m.label || "Market-maker backtest")}</h3>
+      <div class="kv">
+        <b>Snapshot</b><span>${when(m.snapshot_ms)} <span class="muted">(${esc(tz)}; ${new Date(m.snapshot_ms).toISOString().slice(0, 16).replace("T", " ")} UTC)</span></span>
+        <b>Test window</b><span>${when(m.window_ms[0])} – ${when(m.window_ms[1])} (${fmt((m.window_ms[1] - m.window_ms[0]) / 36e5, 1)} h)</span>
+        <b>Run</b><span>${m.run_at ? esc(m.run_at) : "made with the export"}${m.spec ? ` · ${esc(m.spec)}` : ""} · exported ${when(m.generated_ms)} <span class="muted">(${ago(m.generated_ms)})</span>${S.reloaded ? ` <span class="pos">· a newer export was loaded ${when(S.reloaded)}</span>` : ""}</span>
+        <b>Fair line</b><span>${esc(m.fair_model)}, every ${fmt(m.fair_step_min)} min, band ±1σ.${fairNote}</span>
+        ${ft ? `<b>Selling, p(k)</b><span>each sale at or above our ask gives us p(k) of its units, k = cheaper live offers below our ask (fitted on listings that ended before ${when(ft.cutoff_ms)}): ${ft.labels.map((k, i) => `k ${esc(k)}: <b>${pct(ft.p[i])}</b>`).join(" · ")}</span>` : ""}
+        <b>Parameters</b><span class="chips">${Object.entries(p).map(([k, v]) =>
+          `<span>${esc(k)}=${esc(["buy_start", "buy_end"].includes(k) && typeof v === "number" ? when(v) : v)}</span>`).join("")}</span>
+        <b>Market</b><span>edge ${signed(m.totals.mkt_edge)} on ${fmt(m.totals.matched_units)} matched units ·
+          capture ${pct(m.totals.mkt_edge ? m.totals.realized / m.totals.mkt_edge : null)} ·
+          ${fmt(m.totals.vol_units)} units, ${fmt(m.totals.vol_mesos)} mesos sold in the window</span>
+        <b>Our trades</b><span>edge ${signed(m.totals.our_edge)} (buy ${signed(m.totals.our_buy_edge)}, sell ${signed(m.totals.our_sell_edge)}) ·
+          ${fmt(m.totals.buys)} buys · ${fmt(m.totals.sold, 1)} / ${fmt(m.totals.bought, 1)} units sold · cost ${fmt(m.totals.cost)} ·
+          realized ${signed(m.totals.realized)} · net ${signed(m.totals.net)}${m.totals.J != null && m.source === "scalp" ? ` · J ${signed(m.totals.J)}` : ""}</span>
+      </div>
+      ${fairDriftNote(m)}
+      <p class="def" style="margin-top:8px">${esc(m.edge_definition)}${m.mkt_unpriced ? ` ${fmt(m.mkt_unpriced)} sales the fair model can't price are left out.` : ""}</p>
+      <p class="def muted" style="margin-top:4px">${esc(m.edge_caveats || "")}</p>
+      <details style="margin-top:6px"><summary class="muted">Our edge and the other columns</summary>
+        <p class="def">${esc(m.our_edge_definition || "")}${m.our_edge_unpriced ? ` (${m.our_edge_unpriced} buys/fills the fair model can't price are left out.)` : ""}</p>
+        <p class="def muted" style="margin-top:6px">Volume, sales and median sale: every sale seen in the test window (all kinds, all channels).
+          Quotes: offer readings in the window. Fair at end: the fair line at the window end. Sold / bought: units of our lots.
+          ${m.extra_items ? `${m.extra_items} items had sales in the window but no offer the backtest could buy: market numbers only.` : ""}</p></details>
+    </div>
+    <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>
+    <div class="bar filters">
+      <input type="search" id="fq" placeholder="Search item name or id" value="${esc(S.f.q)}">
+      <select id="fcat"><option value="">All categories</option>${cats.map(c => `<option ${c === S.f.cat ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      <label><input type="checkbox" id="ftraded" ${S.f.traded ? "checked" : ""}> Only items we bought</label>
+      <span class="muted" id="count"></span>
+      <span class="muted">Click a column to sort; <kbd>↑</kbd> <kbd>↓</kbd> move between items.</span>
+    </div>
+    <div class="tbl" id="tbl"></div>`;
+  $("#fq").oninput = e => { S.f.q = e.target.value; drawTable(); };
+  $("#fcat").onchange = e => { S.f.cat = e.target.value; drawTable(); };
+  $("#ftraded").onchange = e => { S.f.traded = e.target.checked; drawTable(); };
+  drawTable();
+}
+
+function filtered() {
+  const q = S.f.q.trim().toLowerCase();
+  const out = S.items.filter(r => (!q || `${r.name} ${r.key}`.toLowerCase().includes(q))
+    && (!S.f.cat || (r.category || "?") === S.f.cat) && (!S.f.traded || r.buys > 0));
+  const {k, dir} = S.sort;
+  return out.sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;   // blanks last
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir || String(a.name).localeCompare(String(b.name));
+  });
+}
+function drawTable() {
+  const rows = S.view = filtered();
+  $("#count").textContent = `${rows.length.toLocaleString()} of ${S.items.length.toLocaleString()} items`;
+  const arrow = k => S.sort.k === k ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([k, label, , cls]) =>
+      `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) =>
+      `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody>
+    <tfoot><tr>${COLS.map(([k]) => k === "name" ? `<td>Total (${rows.length})</td>`
+      : k === "sold" ? `<td class="num">${fmt(sum("sold"), 1)} / ${fmt(sum("bought"), 1)}</td>`
+      : k === "capture" ? `<td class="num">${pct(sum("mkt_edge") ? sum("realized") / sum("mkt_edge") : null)}</td>`
+      : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
+  document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
+    const k = h.dataset.k, c = COLS.find(x => x[0] === k);
+    S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};
+    drawTable();
+  });
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(tr.dataset.key));
+}
+function select(key) {
+  S.sel = key;
+  history.replaceState(null, "", "#key=" + encodeURIComponent(key));
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.key === key));
+  const tr = document.querySelector(`#tbl tbody tr[data-key="${CSS.escape(key)}"]`);
+  const box = $("#tbl"), head = box.querySelector("thead").offsetHeight, foot = box.querySelector("tfoot").offsetHeight;
+  if (tr && tr.offsetTop - head < box.scrollTop) box.scrollTop = tr.offsetTop - head;   // in the table only, not the page
+  else if (tr && tr.offsetTop + tr.offsetHeight + foot > box.scrollTop + box.clientHeight) box.scrollTop = tr.offsetTop + tr.offsetHeight + foot - box.clientHeight;
+  showItem(key);
+}
+function step(d) {
+  const keys = S.view.map(r => r.key);
+  if (!keys.length) return;
+  const i = keys.indexOf(S.sel);
+  select(keys[Math.max(0, Math.min(keys.length - 1, i < 0 ? 0 : i + d))]);
+}
+
+let seq = 0;
+async function showItem(key) {
+  const n = ++seq;
+  if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading ${esc(key)} …</span>`; }
+  let d;
+  try { d = S.cache[key] || (S.cache[key] = await fetchItem(API, key)); }
+  catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
+  if (n !== seq) return;
+  const r = S.items.find(x => x.key === key);
+  if (!r) { $("#detail").innerHTML = `<p class="flag">${esc(key)} is not in this export.</p>`; return; }
+  S.item = d;
+  const st = (label, v) => `<div><b>${label}</b><span>${v}</span></div>`;
+  const tog = (id, on, label) => `<button class="btn ${on ? "on" : ""}" id="${id}">${label}</button>`;
+  const fairName = esc(S.meta.fair_model), runFair = esc(S.meta.run_fair_model || S.meta.fair_model);
+  $("#detail").innerHTML = `
+    <div class="bar" style="justify-content:space-between">
+      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)}${r.kind ? ` · ${esc(r.kind)}, a = ${r.a}, b = ${r.b}` : ""}</span>
+        ${d.fair_src ? "" : ' <span class="flag">no fair price: the model can\'t price this item</span>'}
+        ${d.fair_src === "history" ? ' <span class="muted">(fair: the run\'s recorded values)</span>' : ""}</div>
+      <div class="bar" style="margin:0">${tog("tctx", S.ctx, "12 h before")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
+    </div>
+    <div class="stats">
+      ${st("Market edge", signed(r.mkt_edge))}${st("Matched units", fmt(r.matched_units, 1))}${st("Capture", pct(r.capture))}
+      ${r.buys ? st("Our edge", signed(r.our_edge)) + st("Our buy / sell edge", `${signed(r.our_buy_edge)} / ${signed(r.our_sell_edge)}`) : ""}
+      ${st("Buys", `${fmt(r.buys)} · ${fmt(r.bought, 1)} units`)}${st("Sold", `${fmt(r.sold, 1)} (${r.sell_through == null ? "–" : fmt(100 * r.sell_through) + "%"})`)}
+      ${st("Cost", fmt(r.cost))}${st("Realized", signed(r.realized))}${st("Net", signed(r.net))}${r.J != null ? st("J", signed(r.J)) : ""}
+      ${st("Fair at end", each(r.fair_end))}${st("Median sale", each(r.med_price))}
+      ${st("Volume", `${fmt(r.vol_units)} u · ${short(r.vol_mesos || 0)}`)}${st("Sales · quotes", `${fmt(r.sales)} · ${fmt(r.quotes)}`)}
+    </div>
+    <div class="chartwrap" id="chart"></div>
+    <div class="legend">
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.5" fill="var(--quote)"/></svg>quote (offer seen)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
+      <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair ${fairName} ±1σ</span>
+      <span><svg viewBox="0 0 22 12"><path d="M11 1 L16 10 L6 10 Z" fill="var(--buy)"/></svg>our buy</span>
+      <span><svg viewBox="0 0 22 12"><path d="M1 9 H9 V3 H21" fill="none" stroke="var(--ask)" stroke-width="2"/></svg>our ask (per lot)</span>
+      <span><svg viewBox="0 0 22 12"><path d="M11 1 L16 6 L11 11 L6 6 Z" fill="var(--fill)"/></svg>our fill (hover: back to the sale's sold-after)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3" fill="var(--sale)"/><circle cx="11" cy="6" r="5.3" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/></svg>ring (“Matched sales”): sale in a matched round trip</span>
+      <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows them)</span>
+    </div>
+    ${tradesTable(d, fairName, runFair)}`;
+  $("#tctx").onclick = () => { S.ctx = !S.ctx; showItem(key); };
+  $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
+  $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
+  $("#tring").onclick = () => { S.rings = !S.rings; showItem(key); };
+  drawChart(d);
+}
+start();
+</script>
+</body>
+</html>

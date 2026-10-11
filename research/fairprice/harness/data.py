@@ -1,0 +1,362 @@
+"""Event streams per item key for fair-price forecasters (read-only on research.db).
+
+    import sys; sys.path.insert(0, '<repo>/research/fairprice/harness')
+    from data import load_events, T_END, T_START
+    ev = load_events()                 # cached in harness/cache/events.pkl (first build ~15 s)
+    s = ev.sales_of('4000021')         # DataFrame, time-ordered by t_known
+    q = ev.quotes_of('4000021')        # DataFrame, time-ordered by t
+    a = ev.sales_arrays('4000021')     # dict of numpy arrays (fast path)
+
+Everything is in log10(price per item) ("lp") and julian days.
+
+SALES (ev.sales, one row per recorded sale)
+    sale_id, key, item_id, t_known (= julianday(seen_at): the sale is KNOWN from then on, never earlier),
+    t_after (= julianday(sold_after), NaN if unknown; it sold in [t_after, t_known]; do not use it as
+    a knowledge time), lp, price_each, kind (sold / partial / sold_on_first_sight), seen (1 = sold or
+    partial, i.e. the sale was seen happening), quantity, quantity_assumed (1 = one bundle assumed:
+    a lower bound), bundle_size, channel, room, category, is_cash, segment, main_delta (regular
+    equipment only), fat_finger (running and causal: > 10x off the median of the key's sales known
+    strictly earlier, >= 3 of them; flagged sales are not added to that running history).
+    Dropped: the sales counted twice (mm_paths.duplicate_sales: a shop listing compared twice, found by
+    content, not by id: 26087/26088 in the 2026-10-10 research.db, 46676/46677 in research_s1.db), Pet,
+    rechargeable stars/bullets (item_id // 10000 in 207, 233), regular equipment without stats or scrolled,
+    rows without an item_id.
+
+QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable scan)
+    obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
+    reading was superseded: the shop's next look, or the complete room crawl that found the shop
+    gone; NaN = never superseded within the snapshot), lp, price_each, bundle_size, qty (items
+    available), qty_bundles, quote_id (= session_id:position, stable inside one shop listing),
+    lineage_id (carries the quote across relists/reprices), shop_session, channel, room, liftable,
+    segment, main_delta.
+    IMPORTANT: valid_until is itself information that only becomes known AT valid_until. At time t
+    a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
+    "know" a reading will survive. ev.truncate(t) masks it for you (valid_until >= t -> NaN).
+    Dropped: placeholders (price per bundle >= 10,000,000), Pet, rechargeables, regular equipment
+    without stats or scrolled, rows without an item_id. Next-look outcome columns of quote_book are
+    deliberately not exposed (they are future information).
+
+KEYS (ev.keys, one row per key; static attributes only, nothing computed from the future)
+    key, item_id, item_name, category, is_cash, item_type, segment, bucket ('' or '-', '0', '+').
+    Segment: 'Cash/NX' (is_cash = 1: Cash items and NX equipment), 'Equip' (regular equipment),
+    'Etc', 'Use', 'Setup'. Key = item_id, or item_id|sign(main stat delta) for regular equipment
+    (research/deepdive/item_identity/item_key.py). ev.keys_of_item(item_id) lists the buckets of one
+    item_id for pooling (hedonic links).
+
+CACHES (code review 2.3): every cache here is stamped with the snapshot's fingerprint (mm_paths.fingerprint:
+real path, last scan, row counts, content sums, MM_LEAN, keying) plus the cache's own version, in
+<cache>.stamp.json. A cache whose stamp is missing or differs is rebuilt (cached() below; the reason goes
+to stderr), so a cache from another snapshot, a lean/full mix-up or a half-finished refresh never loads.
+"""
+import os
+import pickle
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESEARCH = os.path.dirname(os.path.dirname(HERE))
+if RESEARCH not in sys.path:
+    sys.path.append(RESEARCH)
+import mm_paths  # noqa: E402  (REPO, the snapshot, MM_WORK / MM_DB / MM_TAG)
+
+REPO = mm_paths.REPO
+_TAG = mm_paths.TAG
+CACHE = os.path.join(mm_paths.work_dir(HERE, 'harness'), 'cache' + ('_' + _TAG if _TAG else ''), 'events.pkl')   # MM_TAG
+QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),
+                            'quote_events.pkl' + ('.' + _TAG if _TAG else ''))
+T_END = mm_paths.last_scan_jd()      # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
+T_START = T_END - 0.5                # test window [T_START, T_END]
+T_CUTOFF = T_START                   # hyperparameters may only use what is known before this
+ONE_SECOND = 1.0 / 86400
+N_DOUBLE_COUNT = 2                   # sales counted twice, as far as known (mm_paths.duplicate_sales checks it)
+EVENTS_VERSION = 'events v2'         # bump when _build changes what it writes (v2: duplicates found by content)
+PLACEHOLDER = 10_000_000
+SEGMENTS = ('Etc', 'Use', 'Cash/NX', 'Equip', 'Setup')
+
+sys.path.insert(0, os.path.join(RESEARCH, 'deepdive', 'item_identity'))
+
+
+def _segment(category, is_cash):
+    cat = np.asarray(category, dtype=object)
+    cash = np.asarray(pd.to_numeric(is_cash, errors='coerce'), dtype=float) == 1
+    return np.where(cash, 'Cash/NX', np.where(cat == 'Equip', 'Equip', cat))
+
+
+def _running_fat_finger(keys, t, lp):
+    """Causal fat-finger flag: |lp - median(earlier unflagged sales of the key)| > 1 (10x), with at least
+    3 of them, using only sales known STRICTLY before (sales seen in the same scan don't see each other)."""
+    order = np.lexsort((t, keys))
+    flag = np.zeros(len(t), dtype=bool)
+    k_s, t_s, lp_s = keys[order], t[order], lp[order]
+    start = 0
+    n = len(order)
+    while start < n:
+        end = start
+        while end < n and k_s[end] == k_s[start]:
+            end += 1
+        hist = []
+        i = start
+        while i < end:
+            j = i
+            while j < end and t_s[j] == t_s[i]:
+                j += 1
+            med = np.median(hist) if len(hist) >= 3 else None
+            add = []
+            for m in range(i, j):
+                if med is not None and abs(lp_s[m] - med) > 1:
+                    flag[order[m]] = True
+                else:
+                    add.append(lp_s[m])
+            hist.extend(add)
+            i = j
+        start = end
+    return flag
+
+
+_FP = {}
+
+
+def fingerprint(what):
+    """The snapshot's fingerprint (computed once per process) plus what the cache is (its version), for
+    mm_paths.stamp_pickle / check_stamp."""
+    if 'db' not in _FP:
+        _FP['db'] = mm_paths.fingerprint(mm_paths.DB)
+    return {**_FP['db'], 'cache': what}
+
+
+def cached(path, what, build, rebuild=False, load=pd.read_pickle, dump=None):
+    """A pickle cache stamped with fingerprint(what): loaded when its stamp matches, else build()-t, written
+    atomically (tmp + os.replace) and stamped. dump(obj, path) writes it (default pandas.to_pickle)."""
+    fp = fingerprint(what)
+    if not rebuild and mm_paths.check_stamp(path, fp):
+        return load(path)
+    if os.path.exists(path) and not rebuild:
+        d = mm_paths.stamp_diff(path, fp)
+        why = 'no stamp' if d is None else ', '.join(sorted(d))[:200]
+        print(f'stale cache ({why}): rebuilding {path}', file=sys.stderr)
+    obj = build()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f'{path}.tmp{os.getpid()}'
+    (dump or (lambda o, p: pd.to_pickle(o, p)))(obj, tmp)
+    os.replace(tmp, path)
+    mm_paths.stamp_pickle(path, fp)
+    return obj
+
+
+def _quote_events_id():
+    """Which quote_events.pkl the events are built from (size, mtime_ns; None when missing): part of events.pkl's
+    stamp, so a later quote_book.py rebuild (e.g. after an in-place correction) also makes events.pkl stale."""
+    if not os.path.exists(QUOTE_EVENTS):
+        return None
+    st = os.stat(QUOTE_EVENTS)
+    return [st.st_size, st.st_mtime_ns]
+
+
+def events_what():
+    """What events.pkl's stamp records besides the snapshot: EVENTS_VERSION and the quote_events.pkl it is from."""
+    return {'version': EVENTS_VERSION, 'quote_events': _quote_events_id()}
+
+
+def check_quote_events():
+    """quote_events.pkl must carry this snapshot's stamp (quote_book.py --pkl-only writes it), as the engine checks
+    (engine._check_quote_events_stamp). Raise, not assert: holds under -O."""
+    fp = mm_paths.fingerprint(mm_paths.DB)
+    if not mm_paths.check_stamp(QUOTE_EVENTS, fp):
+        d = mm_paths.stamp_diff(QUOTE_EVENTS, fp)
+        why = ('missing' if not os.path.exists(QUOTE_EVENTS) else 'not stamped' if d is None
+               else 'stamp differs: ' + ', '.join(sorted(d))[:200])
+        raise AssertionError(f'{QUOTE_EVENTS} is not stamped for {mm_paths.DB} ({why}): rebuild it with the same '
+                             'MM_DB / MM_TAG / MM_LEAN: python research/deepdive/quotes/quote_book.py --pkl-only')
+
+
+def _build():
+    import item_key           # research/deepdive/item_identity (read-only on research.db)
+    check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
+    s, q = item_key.keyed(lean=mm_paths.LEAN)
+    qk = q[['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type']]
+    del q                     # (memory: the rest of it isn't used)
+
+    # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
+    dup = mm_paths.duplicate_sales(mm_paths.DB, expect=N_DOUBLE_COUNT)
+    print(f'double-counted sales dropped: {dup}', file=sys.stderr)
+    s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & ~s.equip_nostats & ~s.scrolled
+          & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
+    s['lp'] = np.log10(s.price_each.astype(float))
+    s['segment'] = _segment(s.category, s.is_cash)
+    s['fat_finger'] = _running_fat_finger(s.key.values.astype(str), s.t_seen.values, s.lp.values)
+    sales = pd.DataFrame({
+        'sale_id': s.id.astype(int).values, 'key': s.key.astype(str).values,
+        'item_id': s.item_id.astype(int).values, 't_known': s.t_seen.values, 't_after': s.t_after.values,
+        'lp': s.lp.values, 'price_each': s.price_each.values.astype(float), 'kind': s.kind.values,
+        'seen': s.kind.isin(['sold', 'partial']).astype(int).values,
+        'quantity': s.quantity.values, 'quantity_assumed': s.quantity_assumed.fillna(0).astype(int).values,
+        'bundle_size': s.bundle_size.values, 'channel': s.channel.values, 'room': s.room.values,
+        'category': s.category.values, 'is_cash': s.is_cash.values, 'segment': s.segment.values,
+        'main_delta': s.main_delta.values, 'fat_finger': s.fat_finger.values,
+    }).sort_values(['t_known', 'sale_id']).reset_index(drop=True)
+
+    # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
+    ev = pd.read_pickle(QUOTE_EVENTS)
+    ev = ev[['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items', 'qty_bundles',
+             'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'liftable', 'item_id', 'category',
+             'is_cash']]      # (memory: the columns used below)
+    n_ev = len(ev)
+    ev = ev.merge(qk, on='listing_id', how='inner')
+    if len(ev) != n_ev:       # quote_events.pkl from another snapshot (raise, not assert: holds under -O)
+        raise AssertionError(f'{n_ev - len(ev)} of {n_ev} readings of {QUOTE_EVENTS} are not listings of '
+                             f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
+    if abs(ev.t.max() - T_END) > ONE_SECOND:
+        raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
+    ev = ev[(ev.price_bundle < PLACEHOLDER) & (ev.category != 'Pet') & ~ev.recharge & ~ev.equip_nostats
+            & ~ev.scrolled & ev.item_id.notna() & (ev.price_each > 0)].copy()
+    ev['segment'] = _segment(ev.category, ev.is_cash)
+    quotes = pd.DataFrame({
+        'obs_id': ev.listing_id.astype(int).values, 'key': ev.key.astype(str).values,
+        'item_id': ev.item_id.astype(int).values, 't': ev.t.values, 'valid_until': ev.valid_until.values,
+        'lp': np.log10(ev.price_each.values.astype(float)), 'price_each': ev.price_each.values.astype(float),
+        'bundle_size': ev.bundle_size.values, 'qty': ev.qty_items.values, 'qty_bundles': ev.qty_bundles.values,
+        'quote_id': ev.quote_id.values, 'lineage_id': ev.lineage_id.values,
+        'shop_session': ev.session_id.values, 'channel': ev.channel.values, 'room': ev.room.values,
+        'liftable': ev.liftable.values, 'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
+    }).sort_values(['t', 'obs_id']).reset_index(drop=True)
+
+    # ---------------- keys (static attributes)
+    import sqlite3
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
+    gi = pd.read_sql('SELECT item_id, name, item_type FROM game_items', db)
+    db.close()
+    gi['item_id'] = pd.to_numeric(gi.item_id, errors='coerce')
+    gi = gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
+    k1 = pd.concat([s[['key', 'item_id', 'category', 'is_cash']].assign(key=s.key.astype(str)),
+                    ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))])
+    keys = k1.drop_duplicates('key').copy()
+    keys['item_id'] = keys.item_id.astype(int)
+    keys['item_name'] = keys.item_id.map(gi.name)
+    keys['item_type'] = keys.item_id.map(gi.item_type)
+    keys['segment'] = _segment(keys.category, keys.is_cash)
+    keys['bucket'] = [k.split('|')[1] if '|' in k else '' for k in keys.key]
+    keys = keys[['key', 'item_id', 'item_name', 'category', 'is_cash', 'item_type', 'segment', 'bucket']]
+    if mm_paths.LEAN:         # the server's refresh: only what fair_v3 reads (and the summary below)
+        sales = sales[['key', 'item_id', 't_known', 'lp', 'kind', 'segment', 'fat_finger']]
+        quotes = quotes[['key', 'item_id', 't', 'valid_until', 'lp', 'lineage_id']]
+    return sales, quotes, keys.sort_values('key').reset_index(drop=True)
+
+
+class Events:
+    """Time-ordered event streams per key. Treat as read-only."""
+
+    def __init__(self, sales, quotes, keys, t_known_max=None):
+        self.sales = sales            # sorted by t_known
+        self.quotes = quotes          # sorted by t
+        self.keys = keys
+        self.t_known_max = t_known_max   # None = full snapshot; else everything known < this time only
+        self._index()
+
+    def _index(self):
+        def idx(df, tcol):
+            o = np.lexsort((df[tcol].values, df.key.values))
+            ks = df.key.values[o]
+            cuts = np.flatnonzero(ks[1:] != ks[:-1]) + 1
+            starts = np.r_[0, cuts]
+            ends = np.r_[cuts, len(ks)]
+            return o, {ks[a]: (a, b) for a, b in zip(starts, ends)}
+        self._s_order, self._s_slice = idx(self.sales, 't_known')
+        self._q_order, self._q_slice = idx(self.quotes, 't')
+        self._s_arr = {c: self.sales[c].values[self._s_order] for c in self.sales.columns}
+        self._q_arr = {c: self.quotes[c].values[self._q_order] for c in self.quotes.columns}
+        self._item_keys = self.keys.groupby('item_id').key.apply(list).to_dict()
+        self._key_info = self.keys.set_index('key')
+        # running count of non-fat-finger sales (eligibility)
+        self._elig_t = {}
+        for k, (a, b) in self._s_slice.items():
+            ff = self._s_arr['fat_finger'][a:b]
+            self._elig_t[k] = self._s_arr['t_known'][a:b][~ff]
+
+    # -------- per-key access
+    def sales_of(self, key):
+        a, b = self._s_slice.get(key, (0, 0))
+        return self.sales.iloc[self._s_order[a:b]]
+
+    def quotes_of(self, key):
+        a, b = self._q_slice.get(key, (0, 0))
+        return self.quotes.iloc[self._q_order[a:b]]
+
+    def sales_arrays(self, key):
+        """dict column -> numpy array (time-ordered); views, do not modify."""
+        a, b = self._s_slice.get(key, (0, 0))
+        return {c: v[a:b] for c, v in self._s_arr.items()}
+
+    def quotes_arrays(self, key):
+        a, b = self._q_slice.get(key, (0, 0))
+        return {c: v[a:b] for c, v in self._q_arr.items()}
+
+    def keys_of_item(self, item_id):
+        return list(self._item_keys.get(int(item_id), []))
+
+    def info(self, key):
+        return self._key_info.loc[key]
+
+    def all_keys(self):
+        return list(self.keys.key)
+
+    def n_known_sales(self, key, times):
+        """Number of non-fat-finger sales of the key known STRICTLY before each time."""
+        return np.searchsorted(self._elig_t.get(key, np.array([])), np.asarray(times, float), side='left')
+
+    # -------- what was known before t
+    def truncate(self, t):
+        """Events as known strictly before t: sales with t_known < t, quote observations with t < t, and
+        valid_until values >= t masked to NaN (that supersession is not known yet)."""
+        s = self.sales[self.sales.t_known < t]
+        q = self.quotes[self.quotes.t < t].copy()
+        q.loc[q.valid_until >= t, 'valid_until'] = np.nan
+        return Events(s.reset_index(drop=True), q.reset_index(drop=True), self.keys, t_known_max=t)
+
+
+def _pickle_load(path):
+    with open(path, 'rb') as f:
+        return pickle.load(f)
+
+
+def _pickle_dump(obj, path):
+    with open(path, 'wb') as f:
+        pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _timed_build():
+    t0 = time.time()
+    out = _build()
+    print(f'events built in {time.time() - t0:.0f} s -> {CACHE}', file=sys.stderr)
+    return out
+
+
+def check_window(sales, quotes):
+    """The events end at the snapshot's last scan (T_END) and nothing is later (raise, not assert: -O)."""
+    last = max(sales.t_known.max(), quotes.t.max())
+    if not abs(last - T_END) < ONE_SECOND:
+        raise AssertionError(f'events end at {last:.6f} but the snapshot {mm_paths.DB} at {T_END:.6f}: stale cache?')
+
+
+def load_events(rebuild=False, index=True):
+    """The cached events (rebuilt when asked, missing or stamped for another snapshot). index=False: just
+    .sales / .quotes / .keys, without the per-key index (for fair_v3.item_events, which builds its own: memory)."""
+    sales, quotes, keys = cached(CACHE, events_what(), _timed_build, rebuild=rebuild, load=_pickle_load,
+                                 dump=_pickle_dump)
+    check_window(sales, quotes)
+    if not index:
+        import types
+        return types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
+    return Events(sales, quotes, keys)
+
+
+if __name__ == '__main__':
+    ev = load_events(rebuild='--rebuild' in sys.argv)
+    s, q = ev.sales, ev.quotes
+    print(f'sales {len(s):,} ({(s.t_known < T_START).sum():,} pre-test), quote observations {len(q):,} '
+          f'({(q.t < T_START).sum():,} pre-test), keys {len(ev.keys):,}')
+    print(s.groupby(['segment', 'kind']).size().unstack(fill_value=0))
+    print('fat-finger flagged sales:', int(s.fat_finger.sum()))
+    print('valid_until NaN share:', round(q.valid_until.isna().mean(), 3))

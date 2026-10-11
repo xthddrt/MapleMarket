@@ -86,7 +86,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button id="tabSales" class="on">Sales</button><button id="tabQuotes">Quotes</button></div>
+  <div class="tabs"><button id="tabSales" class="on">Sales</button><button id="tabQuotes">Quotes</button><button onclick="location.href='/backtest'">Backtest</button><button onclick="location.href='/scalp'">Scalp</button></div>
   <div class="spacer"></div>
 </header>
 <main id="main"></main>
@@ -99,7 +99,7 @@ const $ = s => document.querySelector(s);
 const img = p => p ? `/img?p=${encodeURIComponent(p)}` : "";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = n => n == null ? "?" : Number(n).toLocaleString();
-let view = "sales";
+let view = location.hash === "#quotes" ? "quotes" : "sales";   // the Backtest / Scalp pages link to /#quotes
 
 function statsText(st) {
   if (!st) return "";
@@ -380,6 +380,7 @@ async function showDetail(t, r) {
 
 function render() {
   for (const v of ["sales", "quotes"]) $("#tab" + v[0].toUpperCase() + v.slice(1)).classList.toggle("on", view === v);
+  history.replaceState(null, "", view === "quotes" ? "#quotes" : location.pathname + location.search);
   renderList(view);
 }
 $("#tabSales").onclick = () => { view = "sales"; render(); };

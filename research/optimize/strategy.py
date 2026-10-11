@@ -1,0 +1,305 @@
+"""The Scalp strategy in ONE place (code review 4.1): its constants, the item kinds, the windows, the engine config,
+the fill tables, the store candidates and the 18-slot store. Every research/optimize script and both web exporters
+(research/optimize/export_scalp.py, research/backtest/export_web.py) import it, so the Scalp tab, the Backtest tab
+and the research scripts run the same strategy.
+
+Owner's decisions (2026-10-10):
+  pricing   buy any offer priced at or below fair x 10^(-b sigma); list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
+            below cost / 0.97, repriced every 2 h, no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
+            (see B_KIND); no mesos cap since 2026-10-10: at most PIECE_CAP of a piece and STACK_CAP_FRAC x the item's 12 h volume of a stack held.
+  selling   fill "A_rank" (review 1.1): each sale at or above our ask after we list gives us p(k) of its units, k = the
+            other sellers' live offers below our ask at the epoch start; p(k) from research/optimize/fill_check.py,
+            fitted on real listing intervals that END before the window's start (no look-ahead).
+  stackable (review 3.3) an item is stackable if the game data says so (Etc / Use / Setup with max_stack != 1) OR it
+            was ever seen listed with quantity > 1 in the snapshot; Cash and equipment items otherwise never stack.
+            A piece lot (not stackable) can never hold more than 1 unit (asserted in candidates()).
+  store     SLOTS = 18: a stackable item takes 1 slot while any unit is held; each piece its own slot from its buy
+            until it sells (the sale's seen_at) or the run's end.
+  pass      J > 0 in both windows and total J >= PASS_J = 10,000.
+
+Windows (WINDOWS, relative to the snapshot's last scan T): previous 12 h = [T - 1, T - 0.5), recent 12 h = [T - 0.5,
+T]. Each window is its OWN engine run (review 1.3): buys in the window, fills, reprices and the end mark up to the
+window's end (horizon_end), fair_v3 fitted on data strictly before the window's start (fair_t_fit), the fill table
+fitted on listing intervals ending before it (prev: fill_table_T-24h.json, recent: fill_table_T-12h.json), inside
+full-coverage hours only (fill_check.py). A window whose table cannot be fitted that way (no full-coverage data before
+it: the snapshot's pilot period) or whose run reaches a thin bin is NOT MEASURABLE (NotMeasurable): no J, no ranking
+on it.
+Optimistic case: the same table with every p(k) at the upper end of its 90% confidence interval (p + 1.645 se, at
+most 1), OPT_Z.
+
+J (per lot) = its fills' P&L after the 3% fee + min(0, conservative mark - cost) x its units still held at the run's
+end (the engine's net_mark_le_cost; a key with no mark counts its leftovers at 0: a full loss).
+"""
+import math
+import os
+import sqlite3
+import sys
+from collections import namedtuple
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.join(os.path.dirname(HERE), "backtest") not in sys.path:
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "backtest"))
+import engine  # noqa: E402  (puts research/ on sys.path: mm_paths)
+import mm_paths  # noqa: E402
+
+T = engine.T_END
+KINDS = ("stackable", "NX piece", "equip piece")
+B_KIND = {"stackable": 1.0, "NX piece": 1.0, "equip piece": 1.0}   # owner: buy at -b sigma, sell at fair; b chosen 2026-10-10 on all measurable windows (b_grid.py)
+SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair (was b/4, before that b/2); never below cost / 0.97
+B_VALUES = tuple(sorted(set(B_KIND.values())))
+CAP = None                         # owner, 2026-10-10: no mesos cap per item (was 20,000 at cost); a units cap instead:
+PIECE_CAP = 1                      #   at most 1 of the same piece (equipment / NX item) held at once
+STACK_CAP_FRAC = 0.10              #   a stack: at most 10% of the item's average units sold per 12 h (known before
+                                   #   the buy; at least 1). Chosen out of sample: research/optimize/cap_test.py
+PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0)
+
+
+def units_cap(kind):
+    """The engine's cap_units_fn for this {key: kind}: max units held of a key."""
+    def f(key, avg12):
+        return max(1.0, STACK_CAP_FRAC * avg12) if kind.get(key) == "stackable" else float(PIECE_CAP)
+    return f
+FILL = dict(fill="A_rank", fill_scale=1.0, fill_priority="ask")
+SLOTS = 18
+HOUR = 1 / 24
+MIN_SLOT_H = 1 / 12                # J per slot-hour divides by at least 5 minutes
+PASS_J = 10_000
+STORE_TOPS = (18, 25, 40)
+OPT_Z = 1.6449                     # optimistic fill table: p + OPT_Z x se (the upper end of the 90% interval)
+# (name, label, start, end in days before T, the fill table's cutoff in hours before T)
+WINDOWS = (("prev", "previous 12 h", 1.0, 0.5, 24), ("recent", "recent 12 h", 0.5, 0.0, 12))
+FIT_FIELDS_SKIP = ("lean",)        # a fill table fitted on the full cache serves a lean (server) run of the same snapshot
+
+Cand = namedtuple("Cand", "kind key cid J iv seq")   # a store candidate: iv = [(start, end)], seq = causal tie-break
+
+
+def windows(t_end=None):
+    """[(name, label, start, end, table hours)] in julian days for the snapshot ending at t_end (default T)."""
+    t = T if t_end is None else t_end
+    return [(n, lab, t - a, t - b, h) for n, lab, a, b, h in WINDOWS]
+
+
+def window(name, t_end=None):
+    return next(w for w in windows(t_end) if w[0] == name)
+
+
+# ------------------------------------------------------------------ kinds
+def stackable(keys, db=None):
+    """Items that stack (owner, 2026-10-10, review 3.3): Etc, Use and Setup items unless their max_stack is 1, plus
+    any item ever seen listed with quantity > 1 in the snapshot (Item Megaphone, Safety Charm, ... are Cash items the
+    game data calls never-stacking but that were listed 11-12 to a slot)."""
+    con = sqlite3.connect(mm_paths.ro_uri(db) if db else engine.DB_URI, uri=True)
+    try:
+        g = pd.read_sql("SELECT item_id, category, max_stack FROM game_items", con)
+        seen = {str(int(i)) for (i,) in con.execute(
+            "SELECT DISTINCT item_id FROM listings WHERE quantity > 1 AND item_id IS NOT NULL")}
+    finally:
+        con.close()
+    ok = g[g.category.isin(["Etc", "Use", "Setup"]) & ~(pd.to_numeric(g.max_stack, errors="coerce") == 1)]
+    ids = set(ok.item_id.astype(int).astype(str)) | seen
+    return {k for k in keys if str(k).split("|")[0] in ids}
+
+
+def kind_of(groups, stack):
+    """{key: kind} from {key: engine group} and the stackable set."""
+    return {k: "stackable" if k in stack else ("NX piece" if g == "Cash/NX" else "equip piece")
+            for k, g in groups.items()}
+
+
+def kinds(data, stack=None):
+    """{key: kind} for every key of engine.load_data()'s data, and the stackable set."""
+    stack = stackable(data["keys"]) if stack is None else stack
+    return kind_of({k: kd.universe for k, kd in data["keys"].items()}, stack), stack
+
+
+# ------------------------------------------------------------------ fill tables
+def fill_table_path(hours):
+    """Where research/optimize/fill_check.py --cutoff-h-before-end <hours> writes its table (MM_WORK / MM_TAG)."""
+    return os.path.join(mm_paths.work_dir(HERE, "optimize"),
+                        f"fill_table_T-{hours:g}h.json" + (("." + mm_paths.TAG) if mm_paths.TAG else ""))
+
+
+NotMeasurable = engine.FillTableUnusable   # a window whose fill table cannot measure it (see load_table / run_window)
+
+
+def load_table(name, optimistic=False, t_end=None):
+    """The fill table for window `name`, checked: fitted on THIS snapshot (its fingerprint, MM_LEAN aside) with a
+    cutoff at the window's start. optimistic: every p(k) raised to the upper end of its 90% interval. Raises
+    NotMeasurable when fill_check could not fit it (e.g. no full-coverage listing data before the window: the
+    snapshot's pilot period), so the window is reported as not measurable rather than run on a biased table."""
+    _, _, w0, _, hours = window(name, t_end)
+    path = fill_table_path(hours)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"{path}: run research/optimize/fill_check.py --cutoff-h-before-end {hours:g}")
+    t = engine.load_fill_table(path)        # (raises NotMeasurable for a table fill_check marked not valid)
+    now = mm_paths.fingerprint(mm_paths.DB)
+    diff = sorted(k for k in set(now) | set(t["fingerprint"])
+                  if k not in FIT_FIELDS_SKIP and now.get(k) != t["fingerprint"].get(k))
+    if diff:
+        raise RuntimeError(f"{path} was fitted on another snapshot ({', '.join(diff)} differ): run "
+                           f"research/optimize/fill_check.py --cutoff-h-before-end {hours:g}")
+    if abs(t["cutoff"] - w0) > 1e-6:
+        raise RuntimeError(f"{path}: cutoff {t['cutoff']:.6f} is not the {name} window's start {w0:.6f}")
+    if optimistic:
+        t = dict(t, p=[min(1.0, p + OPT_Z * (se or 0.0)) for p, se in zip(t["p"], t["se"])],
+                 variant=f"p + {OPT_Z} se")
+        t.pop("_path", None)
+    return t
+
+
+# ------------------------------------------------------------------ engine runs
+def config(b, w0, w1, table, record=False, kind=None, **kw):
+    """The engine config of one Scalp run: buy at -b sigma, sell at +b x SELL_FRAC sigma, buys in [w0, w1), scored up to w1,
+    fair_v3 and the fill table both fitted before w0."""
+    if kind is not None and "cap_units_fn" not in kw:
+        kw["cap_units_fn"] = units_cap(kind)
+    return dict(PRICING, **FILL, a=b, b=b * SELL_FRAC, buy_start=w0, buy_end=w1, horizon_end=w1, fair_t_fit=w0,
+                fill_table=table, record=record, **kw)
+
+
+def keys_of(kind, b):
+    """The keys whose kind uses this b."""
+    return {k for k, kd in kind.items() if B_KIND[kd] == b}
+
+
+def run_window(data, name, kind, optimistic=False, record=False, t_end=None, keep=None, **kw):
+    """The Scalp strategy over one window: one engine run per b, each key taken from its kind's run. Returns
+    {"items", "buys", "fills", "epochs", "fair"} frames (keys of every kind) and "cfg" {b: config}. keep(frame
+    name, frame) can cut the frames (memory). fair_v3 must be warmed with t_fit = the window's start first.
+    Raises NotMeasurable when the window's fill table is not usable or a run reaches one of its thin bins."""
+    _, _, w0, w1, _ = window(name, t_end)
+    table = load_table(name, optimistic, t_end)
+    out, cfgs = {}, {}
+    for b in B_VALUES:
+        cfgs[b] = config(b, w0, w1, table, record=record, kind=kind, **kw)
+        r = engine.run(data, cfgs[b])
+        mine = keys_of(kind, b)
+        for f in ("items", "buys", "fills", "epochs", "fair"):
+            x = r[f]
+            x = x[x.key.isin(mine)] if len(x) and "key" in x else x
+            if keep:
+                x = keep(f, x)
+            out.setdefault(f, []).append(x)
+        del r
+    res = {f: pd.concat(v, ignore_index=True) for f, v in out.items()}
+    res["cfg"] = cfgs
+    return res
+
+
+# ------------------------------------------------------------------ the store
+def _mark0(m):
+    """A key's end mark; a key with none (NaN: the model can't price it at the end) marks its leftovers at 0
+    (review OPT-9: min(0.0, nan) was 0.0, i.e. leftovers counted as free)."""
+    return float(m) if m is not None and math.isfinite(m) else 0.0
+
+
+def candidates(buys, fills, mark, stack, t_end):
+    """Store candidates of one run (Cand rows): a stackable item's holding interval (1 slot while any unit is held;
+    each interval one candidate) or one piece (1 slot from its buy to its sale's credit time, or t_end, the run's
+    end). J as the module docstring says. buys: key, lot_id, t, units, price_each; fills: lot_id, t_credit, units,
+    pnl. A piece lot with more than 1 unit is an error (the stackable rule says so: review 3.3)."""
+    fl = {k: g for k, g in fills.groupby("lot_id")} if len(fills) else {}
+    out = []
+    for key, b in buys.groupby("key"):
+        mk = _mark0(mark.get(key))
+        lots = []
+        for r in b.sort_values(["t", "lot_id"]).itertuples():
+            f = fl.get(r.lot_id)
+            sold = f.units.sum() if f is not None else 0.0
+            left = r.units - sold
+            J = (f.pnl.sum() if f is not None else 0.0) + left * min(0.0, mk - r.price_each)
+            sells = sorted(zip(f.t_credit, f.units)) if f is not None else []
+            lots.append((r.lot_id, r.t, r.units, left, J, sells))
+        if key in stack:
+            ev = sorted([(t, u) for _, t, u, _, _, _ in lots] + [(t, -u) for *_, s in lots for t, u in s])
+            inv, start, iv = 0.0, None, []
+            for t, d in ev:
+                if inv <= 1e-9 < inv + d:
+                    start = t
+                inv += d
+                if inv <= 1e-9 and start is not None:
+                    iv.append((start, t))
+                    start = None
+            if start is not None:
+                iv.append((start, t_end))
+            for j, (a0, a1) in enumerate(iv):
+                mine = [l for l in lots if a0 <= l[1] < a1 or (j == len(iv) - 1 and l[1] >= a1)]
+                first = min(mine, key=lambda l: (l[1], l[0]))[0] if mine else ""
+                out.append(Cand("stack", key, f"{key}@{j}", sum(l[4] for l in mine), [(a0, a1)], (a0, key, first)))
+        else:
+            for lot, t, u, left, J, sells in lots:
+                if u > 1 + 1e-9:
+                    raise AssertionError(f"piece lot {lot} holds {u} units: a piece never stacks (strategy.stackable)")
+                out.append(Cand("piece", key, lot, J, [(t, sells[-1][0] if left <= 1e-9 and sells else t_end)],
+                                (t, key, lot)))
+    return out
+
+
+def store_fcfs(cands, allowed, slots=SLOTS):
+    """Causal store: candidates of allowed items enter in time order when a slot is free at their start (a stack
+    interval or a piece holds its slot to its end); otherwise that buy is skipped. Ties at the same start go by the
+    causal (time, key, lot) order, never by what happened later (review OPT-7: it was the end time and J).
+    Returns (J, {key: J})."""
+    ev = sorted((c for c in cands if c.key in allowed), key=lambda c: (c.iv[0][0], c.seq))
+    active, J_tot, per = [], 0.0, {}
+    for c in ev:
+        t0, t1 = c.iv[0]
+        active = [e for e in active if e > t0]
+        if len(active) < slots:
+            active.append(t1)
+            J_tot += c.J
+            per[c.key] = per.get(c.key, 0.0) + c.J
+    return J_tot, per
+
+
+def item_stats(cands):
+    """{key: (J, slot-hours, entries)} over candidates."""
+    d = {}
+    for c in cands:
+        x = d.setdefault(c.key, [0.0, 0.0, 0])
+        x[0] += c.J
+        x[1] += sum(b - a for a, b in c.iv) / HOUR
+        x[2] += 1
+    return {k: tuple(v) for k, v in d.items()}
+
+
+def rank_items(cands):
+    """Items with J > 0, best J per slot-hour first: [(J per slot-hour, key, J, slot-hours)]."""
+    return sorted(((J / max(h, MIN_SLOT_H), key, J, h) for key, (J, h, _) in item_stats(cands).items() if J > 0),
+                  reverse=True)
+
+
+def passes(J_by_window, J_total):
+    """The owner's pass rule."""
+    return all(v > 0 for v in J_by_window) and J_total >= PASS_J
+
+
+# ------------------------------------------------------------------ research outputs tied to their snapshot
+def snapshot_db(name):
+    """A named snapshot file in central/ (research_s1.db: the 2026-10-10 12:20 snapshot; research.db: the current)."""
+    return os.path.join(mm_paths.REPO, "central", name)
+
+
+def write_meta(path, **kw):
+    """Record next to a research output (<path>.meta.json) which snapshot it came from (review 2.10)."""
+    import json
+    meta = dict(db=os.path.realpath(mm_paths.DB), t_end=T, **kw)
+    with open(path + ".meta.json", "w") as fh:
+        json.dump(meta, fh, indent=1)
+    return meta
+
+
+def check_meta(path, t_end, db=None):
+    """Refuse an output made on another snapshot than the one expected (t_end, and db when given)."""
+    import json
+    mp = path + ".meta.json"
+    if not os.path.exists(mp):
+        raise RuntimeError(f"{path} records no snapshot ({mp} missing): make it again on that snapshot")
+    meta = json.load(open(mp))
+    if abs(meta["t_end"] - t_end) > 1e-9 or (db and os.path.realpath(db) != meta["db"]):
+        raise RuntimeError(f"{path} was made on {meta['db']} (T_END {meta['t_end']:.6f}), not on "
+                           f"{db or 'the snapshot'} (T_END {t_end:.6f}): make it again")
+    return meta
