@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fair price · MapleStory Market</title>
+<style>
+  /* the look of market.html (its variables and table styles) */
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
+    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+    --quote: #a9a59c; --sale: #7b3fa0; --fair: #2457c5; --band: rgba(36, 87, 197, .13); --buy: #1f7a3d;
+    --ask: #d9822b; --fill: #0f8f86;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .flag { color: var(--bad); font-weight: 600; }
+  .filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  .filters input[type=search] { width: 260px; max-width: 100%; }
+  .filters label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .tbl { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; max-height: 46vh; overflow: auto; }
+  .tbl th { position: sticky; top: 0; background: var(--panel); cursor: pointer; white-space: nowrap; user-select: none; z-index: 1; }
+  .tbl td { white-space: nowrap; }
+  .tbl td.wrap { white-space: normal; min-width: 160px; }
+  .tbl tbody tr { cursor: pointer; }
+  .tbl tbody tr:hover td { background: #f3f1ec; }
+  .tbl tbody tr.sel td { background: #e2eafb; }
+  .tbl tfoot td { font-weight: 600; background: var(--chip); position: sticky; bottom: 0; }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  /* this page */
+  .pos { color: var(--ok); } .neg { color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips span { background: var(--chip); border-radius: 4px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+  .stats div { background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+  .stats b { display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .stats span { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .chartwrap { position: relative; touch-action: pan-y; }
+  .chartwrap svg { display: block; width: 100%; }
+  .chartwrap text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  #tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.12); padding: 6px 8px; font-size: 12px; line-height: 1.35; display: none; z-index: 3; max-width: 290px; }
+  #tip .h { color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend svg { width: 22px; height: 12px; }
+  .def { font-size: 13px; margin: 0; }
+  details summary { cursor: pointer; }
+  @media (max-width: 600px) { main { padding: 10px 10px 40px; } .filters input[type=search] { width: 100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/backtest'">Backtest</button><button onclick="location.href='/scalp'">Scalp</button><button class="on">Fair price</button></div>
+  <div class="spacer"></div>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<script src="/chart.js"></script>
+<script>
+// Every item's fair price (fair_v3) with its ±1σ band over its whole history, and every sale and quote seen. The data is
+// written by research/fairprice/export_fair.py (research/optimize/refresh_scalp.py runs it), served by review_server.py
+// (/api/fair/items, /api/fair/item?key=...). The chart is review/chart.js (shared with the Scalp and Backtest tabs).
+// Times are unix ms, prices mesos per item.
+const API = "/api/fair";
+const RANGES = [["24 h", 1], ["3 days", 3], ["7 days", 7], ["All", null]];
+const S = {items: [], meta: null, sort: {k: "mesos_24h", dir: -1}, f: {q: "", cat: "", kind: "", priced: false}, view: [], sel: null,
+           ctx: false, log: false, robust: true, rings: false, noEdge: true, range: 3, cache: {}, item: null, reloaded: null};
+
+const chg = v => v == null ? "–" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${v.toLocaleString(undefined, {maximumFractionDigits: 1})}%</span>`;
+// [key, label, cell, class, first-click direction]
+const COLS = [
+  ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>`, "wrap", 1],
+  ["category", "Category", r => esc(r.category), "", 1],
+  ["kind", "Kind", r => esc(r.kind), "", 1],
+  ["fair", "Fair", r => each(r.fair), "num", -1],
+  ["lo", "±1σ range", r => r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`, "num", -1],
+  ["sigma_pct", "σ", r => r.sigma_pct == null ? "–" : `±${r.sigma_pct.toLocaleString(undefined, {maximumFractionDigits: 1})}%`, "num", -1],
+  ["chg_24h", "Fair 24 h", r => chg(r.chg_24h), "num", -1],
+  ["sales_24h", "Sales 24 h", r => fmt(r.sales_24h), "num", -1],
+  ["units_24h", "Units 24 h", r => fmt(r.units_24h), "num", -1],
+  ["mesos_24h", "Mesos 24 h", r => fmt(r.mesos_24h), "num", -1],
+  ["med_24h", "Median sale 24 h", r => each(r.med_24h), "num", -1],
+  ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
+  ["offers_now", "Offers now", r => fmt(r.offers_now), "num", -1],
+  ["ask_now", "Cheapest ask", r => each(r.ask_now), "num", 1],
+  ["sales", "Sales (all)", r => fmt(r.sales), "num", -1],
+  ["first_seen", "First seen", r => when(r.first_seen), "num", 1],
+];
+const FOOT = {sales_24h: fmt, units_24h: fmt, mesos_24h: fmt, offers_now: fmt, sales: fmt};
+
+async function start() {
+  try { const d = await getJSON(`${API}/items`); S.meta = d.meta; S.items = d.items; }
+  catch (e) {
+    $("#main").innerHTML = e.status === 404
+      ? `<div class="card">No fair price data on this server yet (research/optimize/refresh_scalp.py --push writes it).</div>`
+      : `<div class="card"><p class="flag">Couldn't load the fair price data: ${esc(e.message)}.</p><button class="btn" onclick="location.reload()">Try again</button></div>`;
+    return;
+  }
+  render();
+  const want = decodeURIComponent(location.hash.replace(/^#key=/, ""));
+  const first = S.items.find(r => r.key === want) ? want : S.view[0] && S.view[0].key;
+  if (first) select(first);
+}
+async function reloadItems() {
+  const d = await getJSON(`${API}/items`);
+  S.meta = d.meta; S.items = d.items; S.cache = {}; S.reloaded = Date.now();
+  render();
+}
+function render() {
+  const m = S.meta, tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const cats = [...new Set(S.items.map(r => r.category || "?"))].sort(), kinds = [...new Set(S.items.map(r => r.kind))].sort();
+  const opt = (vals, cur, label) => `<option value="">${label}</option>` + vals.map(v => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("");
+  $("#main").innerHTML = `
+    <div class="card">
+      <h3>Fair price · every item</h3>
+      <div class="kv">
+        <b>Snapshot</b><span>${when(m.snapshot_ms)} <span class="muted">(${esc(tz)}; ${ago(m.snapshot_ms)})</span></span>
+        <b>Last refreshed</b><span>${when(m.generated_ms)} <span class="muted">(${ago(m.generated_ms)})</span>${S.reloaded ? ` <span class="pos">· a newer export was loaded ${when(S.reloaded)}</span>` : ""}</span>
+        <b>History</b><span>${when(m.first_ms)} – ${when(m.snapshot_ms)}</span>
+        <b>Model</b><span>fair ${esc(m.fair_model)} with its ±1σ band; ${fmt(m.n_priced)} of ${fmt(S.items.length)} items priced (the rest have too few sales so far)</span>
+      </div>
+      <details style="margin-top:8px"><summary class="muted">Definitions</summary>
+        <p class="def" style="margin-top:4px">Fair: the model's price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31).</p>
+        <p class="def" style="margin-top:4px">Fair 24 h: how much the fair price moved over the last 24 hours. Offers now: offers seen on each room's latest visit. Sales: every sale seen, including sold on first sight (already sold when the shop was first seen).</p></details>
+    </div>
+    <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>
+    <div class="bar filters">
+      <input type="search" id="fq" placeholder="Search item name or id" value="${esc(S.f.q)}">
+      <select id="fcat">${opt(cats, S.f.cat, "All categories")}</select>
+      <select id="fkind">${opt(kinds, S.f.kind, "All kinds")}</select>
+      <label><input type="checkbox" id="fpriced" ${S.f.priced ? "checked" : ""}> Only priced items</label>
+      <span class="muted" id="count"></span>
+      <span class="muted">Click a column to sort; <kbd>↑</kbd> <kbd>↓</kbd> move between items.</span>
+    </div>
+    <div class="tbl" id="tbl"></div>`;
+  $("#fq").oninput = e => { S.f.q = e.target.value; drawTable(); };
+  $("#fcat").onchange = e => { S.f.cat = e.target.value; drawTable(); };
+  $("#fkind").onchange = e => { S.f.kind = e.target.value; drawTable(); };
+  $("#fpriced").onchange = e => { S.f.priced = e.target.checked; drawTable(); };
+  drawTable();
+}
+function filtered() {
+  const q = S.f.q.trim().toLowerCase();
+  const out = S.items.filter(r => (!q || `${r.name} ${r.key}`.toLowerCase().includes(q))
+    && (!S.f.cat || (r.category || "?") === S.f.cat) && (!S.f.kind || r.kind === S.f.kind) && (!S.f.priced || r.fair != null));
+  const {k, dir} = S.sort;
+  return out.sort((a, b) => {
+    const x = a[k], y = b[k];
+    const c = x == null || y == null ? (x == null) - (y == null) : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
+    return c || (b.mesos_24h || 0) - (a.mesos_24h || 0) || String(a.name).localeCompare(String(b.name));
+  });
+}
+function drawTable() {
+  const rows = S.view = filtered();
+  $("#count").textContent = `${rows.length.toLocaleString()} of ${S.items.length.toLocaleString()} items`;
+  const arrow = k => S.sort.k === k ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([k, label, , cls]) =>
+      `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) =>
+      `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody>
+    <tfoot><tr>${COLS.map(([k]) => k === "name" ? `<td>Total (${rows.length})</td>` : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
+  document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
+    const k = h.dataset.k, c = COLS.find(x => x[0] === k);
+    S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};
+    drawTable();
+  });
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(tr.dataset.key));
+}
+function select(key) {
+  S.sel = key;
+  history.replaceState(null, "", "#key=" + encodeURIComponent(key));
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.key === key));
+  const tr = document.querySelector(`#tbl tbody tr[data-key="${CSS.escape(key)}"]`);
+  const box = $("#tbl"), head = box.querySelector("thead").offsetHeight, foot = box.querySelector("tfoot").offsetHeight;
+  if (tr && tr.offsetTop - head < box.scrollTop) box.scrollTop = tr.offsetTop - head;
+  else if (tr && tr.offsetTop + tr.offsetHeight + foot > box.scrollTop + box.clientHeight) box.scrollTop = tr.offsetTop + tr.offsetHeight + foot - box.clientHeight;
+  showItem(key);
+}
+function step(d) {
+  const keys = S.view.map(r => r.key);
+  if (!keys.length) return;
+  const i = keys.indexOf(S.sel);
+  select(keys[Math.max(0, Math.min(keys.length - 1, i < 0 ? 0 : i + d))]);
+}
+// the chart's time range: drawChart draws S.meta.window_ms
+function setWindow(d) {
+  const end = S.meta.snapshot_ms, first = Math.min(...[d.fair[0]?.[0], d.q[0]?.[0], d.s[0]?.[0]].filter(v => v != null), end - 36e5);
+  S.meta.window_ms = [S.range == null ? first : Math.max(first, end - S.range * 864e5), end];
+  S.meta.context_ms = S.meta.window_ms[0];
+}
+const vsFair = (pe, fv) => fv ? chg(100 * (pe / fv - 1)) : "–";
+function salesTable(d) {
+  const rows = [...d.sales].reverse();
+  return `<details style="margin-top:10px"><summary class="muted">Every sale (${fmt(rows.length)})</summary>
+    <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>Seen</th><th>Kind</th><th class="num">Price each</th><th class="num">Qty</th>
+    <th class="num">Total</th><th class="num">Fair then</th><th class="num">vs fair</th><th class="num">Ch</th><th class="num">Rm</th><th>Sold after</th></tr></thead>
+    <tbody>${rows.map(([t, sa, k, pe, n, b, ch, rm, fv, fl]) => `<tr><td>${when(t)}</td><td>${esc(KIND[k] || k)}${fl.includes("a") ? ' <span class="muted">qty assumed</span>' : ""}${fl.includes("x") ? ' <span class="flag">fat finger</span>' : ""}</td>
+      <td class="num">${each(pe)}${b > 1 ? ` <span class="muted">(${fmt(b)} per bundle)</span>` : ""}</td><td class="num">${fmt(n)}</td><td class="num">${fmt(pe * n)}</td>
+      <td class="num">${each(fv)}</td><td class="num">${vsFair(pe, fv)}</td><td class="num">${ch}</td><td class="num">${rm}</td><td>${sa ? when(sa) : "–"}</td></tr>`).join("")}</tbody></table></div></details>`;
+}
+function quotesTable(d, fairNow) {
+  const rows = [...d.quotes].reverse();
+  return `<details style="margin-top:6px"><summary class="muted">Every offer seen (${fmt(rows.length)})</summary>
+    <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>First seen</th><th>Last seen</th><th class="num">Price each</th><th class="num">Qty</th>
+    <th class="num">vs fair now</th><th class="num">Ch</th><th class="num">Rm</th></tr></thead>
+    <tbody>${rows.map(([t0, t1, pe, n, b, ch, rm]) => `<tr><td>${when(t0)}</td><td>${t1 ? when(t1) : '<span class="pos">still up</span>'}</td>
+      <td class="num">${each(pe)}${b > 1 ? ` <span class="muted">(${fmt(b)} per bundle)</span>` : ""}</td><td class="num">${fmt(n)}</td>
+      <td class="num">${vsFair(pe, fairNow)}</td><td class="num">${ch}</td><td class="num">${rm}</td></tr>`).join("")}</tbody></table></div></details>`;
+}
+let seq = 0;
+async function showItem(key) {
+  const n = ++seq;
+  if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading ${esc(key)} …</span>`; }
+  let d;
+  try { d = S.cache[key] || (S.cache[key] = await fetchItem(API, key)); }
+  catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
+  if (n !== seq) return;
+  const r = S.items.find(x => x.key === key);
+  if (!r) { $("#detail").innerHTML = `<p class="flag">${esc(key)} is not in this export.</p>`; return; }
+  S.item = d;
+  setWindow(d);
+  const st = (label, v) => `<div><b>${label}</b><span>${v}</span></div>`;
+  const tog = (id, on, label) => `<button class="btn ${on ? "on" : ""}" id="${id}">${label}</button>`;
+  const inR = t => t >= S.meta.window_ms[0];
+  const sr = d.s.filter(p => inR(p[0])), units = sr.reduce((a, p) => a + p[3], 0), mesos = sr.reduce((a, p) => a + p[2] * p[3], 0);
+  const rangeLabel = RANGES.find(x => x[1] === S.range)[0];
+  $("#detail").innerHTML = `
+    <div class="bar" style="justify-content:space-between">
+      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)} · ${esc(r.kind)}</span>
+        ${d.fair_src ? "" : ' <span class="flag">no fair price yet: too few sales</span>'}</div>
+      <div class="bar" style="margin:0">${RANGES.map(([label, v], i) => tog("rg" + i, S.range === v, label)).join("")}
+        ${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}</div>
+    </div>
+    <div class="stats">
+      ${st("Fair now", each(r.fair))}${st(`±1<span style="text-transform:none">σ</span> now`, r.fair == null ? "–" : `${each(r.lo)} – ${each(r.hi)}`)}${st("Fair 24 h", chg(r.chg_24h))}
+      ${st("Cheapest ask now", `${each(r.ask_now)}${r.ask_now && r.fair ? ` <span class="muted">(${vsFair(r.ask_now, r.fair)})</span>` : ""}`)}${st("Offers now", fmt(r.offers_now))}
+      ${st(`Sales (${esc(rangeLabel)})`, `${fmt(sr.length)} · ${fmt(units)} u`)}${st(`Mesos (${esc(rangeLabel)})`, short(mesos || 0))}
+      ${st("Median sale 24 h", each(r.med_24h))}${st("Last sale", r.last_sale ? `${each(r.last_price)} · ${ago(r.last_sale)}` : "–")}${st("First seen", when(r.first_seen))}
+    </div>
+    <div class="chartwrap" id="chart"></div>
+    <div class="legend">
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="2.5" fill="var(--quote)"/></svg>quote (offer seen)</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--sale)"/></svg>sale seen happening</span>
+      <span><svg viewBox="0 0 22 12"><circle cx="11" cy="6" r="3.5" fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"/></svg>sold on first sight (hover: its window back to sold-after)</span>
+      <span><svg viewBox="0 0 22 12"><rect x="1" y="2" width="20" height="8" fill="var(--band)"/><line x1="1" y1="6" x2="21" y2="6" stroke="var(--fair)" stroke-width="2"/></svg>fair ${esc(S.meta.fair_model)} ±1σ</span>
+      <span><svg viewBox="0 0 22 12"><path d="M7 9 L11 3 L15 9 Z" fill="var(--quote)"/></svg>off the scale (pinned to the edge; “All points” shows them)</span>
+    </div>
+    ${salesTable(d)}${quotesTable(d, r.fair)}`;
+  RANGES.forEach(([, v], i) => $("#rg" + i).onclick = () => { S.range = v; showItem(key); });
+  $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
+  $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
+  drawChart(d);
+}
+start();
+</script>
+</body>
+</html>

@@ -243,6 +243,7 @@ before the window being tested. Each 12 h window is its own run, scored only on 
 | `research/CODE_REVIEW.md`, `research/optimize/RERUN_RESULTS.md` | the code review (fixed) and the results after the fixes |
 | `research/automation/DESIGN.md` | the design for the 3-account trader (the next work) |
 | `review/backtest.html`, `review/scalp.html`, `review/chart.js` | the Backtest and Scalp tabs (routes in review_server.py) |
+| `research/fairprice/export_fair.py`, `review/fair.html` | the Fair price tab: every item's fair price and ±1σ band over its whole history, every sale and offer |
 
 **Run it on the website PC** (needs the SSH key, like `deploy/fetch_central.py`):
 ```
@@ -250,9 +251,10 @@ python -m venv .venv && .venv/bin/python -m pip install -r research/requirements
 .venv/bin/python research/optimize/refresh_scalp.py        # latest data -> central/scalp_web, central/backtest_web
 MARKET_ROOT=central .venv/bin/python central_server.py --port 8765   # then http://localhost:8765/backtest and /scalp
 ```
-(Windows: `.venv\Scripts\python`.) Not deployed yet: the Backtest/Scalp tabs on maplestory-market.com and the
-hourly server refresh (`deploy/setup_scalp_server.py`, `research/optimize/SERVER_REFRESH.md`) wait for the
-owner's go-ahead.
+(Windows: `.venv\Scripts\python`.) The Backtest, Scalp and Fair price tabs are on maplestory-market.com (owner,
+2026-10-10: for the owner only for now). They update only when the owner asks (no hourly refresh): on desk1,
+double-click `refresh_tabs.cmd` (it runs `refresh_scalp.py --push` with `.venv-research`, the research packages;
+about 5 minutes). The server refresh (`deploy/setup_scalp_server.py`) isn't used.
 
 **Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
 tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;

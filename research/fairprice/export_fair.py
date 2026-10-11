@@ -1,0 +1,123 @@
+"""Web data for the website's Fair price tab (review/fair.html, served by review_server.py at /fair): every item's fair
+price (fair_v3, the settled model) with its ±1 sigma band over the item's whole history, and every sale and quote seen.
+
+    <repo>/.venv-research/Scripts/python <repo>/research/fairprice/export_fair.py [--out central/fair_web] [--step-min 10]
+(research/optimize/refresh_scalp.py runs it after the caches are rebuilt; deploy/push_backtest.py fair copies it.)
+
+The fair line is causal (each point uses only what was known before its time), with the model's constants fitted on
+all the data up to the snapshot's end (this tab shows history, it doesn't backtest). Prices are mesos per item, not
+logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json in the Backtest/Scalp series format
+(export_web.item_series: q, s, fair; buys / lots / fills empty) plus two tables: every sale ("sales") and every quote
+("quotes", one row per offer: first and last seen), with channel and room. Written to a temporary folder, checked,
+then swapped in (export_web.publish).
+"""
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RESEARCH = os.path.dirname(HERE)
+sys.path[:0] = [HERE, os.path.join(HERE, "harness"), RESEARCH, os.path.join(RESEARCH, "backtest")]
+import mm_paths  # noqa: E402
+import data as H  # noqa: E402  (the harness: every item's sales and quotes)
+import fair_v3  # noqa: E402
+import export_web as W  # noqa: E402
+
+OUT = os.path.join(mm_paths.WORK, "fair_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "fair_web")
+KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
+
+
+def kind_of(info):
+    if info.get("is_cash"):
+        return "NX"
+    return "equipment" if info.get("category") == "Equip" else "stackable"
+
+
+def write(tmp, ev, model, step_min, gen):
+    T = H.T_END
+    rows = []
+    for key in ev.all_keys():
+        info = ev.info(key).to_dict()
+        s = ev.sales_of(key).sort_values(["t_known", "sale_id"])
+        q = ev.quotes_of(key).sort_values("t")
+        t_first = min([v for v in (s.t_known.min() if len(s) else np.nan, q.t.min() if len(q) else np.nan) if np.isfinite(v)], default=T)
+        # fair line and band over the whole history
+        fair = []
+        p = model.path(key, t_first, T + 1e-6, step_min=step_min).astype(float)
+        p = p[np.isfinite(p.fair_log10) & np.isfinite(p.sigma_log10)]
+        fair = [[W.ms(t), W.rnd(10 ** fl), W.rnd(10 ** (fl - sg)), W.rnd(10 ** (fl + sg))]
+                for t, fl, sg in zip(p.t, p.fair_log10, p.sigma_log10)]
+        f_at = lambda ts: (10 ** np.asarray(model.predict(key, np.asarray(ts, float))[0], float)) if len(ts) else np.zeros(0)
+        sf = f_at(s.t_known.values)
+        flags = ["".join(x) for x in zip(np.where(s.quantity_assumed.values == 1, "a", ""), np.where(s.fat_finger.values == 1, "x", ""))]
+        k = [W.KIND.get(v, v) for v in s.kind]
+        series = {
+            "generated_ms": gen, "key": key, "name": info["item_name"], "fair_src": "v3" if fair else None,
+            "q": [[W.ms(t), W.rnd(pe, 6), int(n)] for t, pe, n in zip(q.t, q.price_each, q.qty)],
+            "s": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, W.rnd(pe, 6), int(n), kd, W.rnd(fv, 10), fl, 0, 0]
+                  for t, sa, pe, n, kd, fv, fl in zip(s.t_known, s.t_after, s.price_each, s.quantity, k, sf, flags)],
+            "fair": fair, "buys": [], "lots": [], "fills": [],
+            # every sale: [seen, sold after, kind, price each, quantity, bundle, channel, room, fair then, flags]
+            "sales": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, kd, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm), W.rnd(fv, 6), fl]
+                      for t, sa, kd, pe, n, b, ch, rm, fv, fl in zip(s.t_known, s.t_after, k, s.price_each, s.quantity, s.bundle_size,
+                                                                    s.channel, s.room, sf, flags)],
+        }
+        # every offer once: first seen, last seen (its last reading's validity), price each, quantity then, bundle, ch, rm
+        offers = []
+        if len(q):
+            g = q.groupby("quote_id", sort=False).agg(t0=("t", "min"), t1=("valid_until", "max"), pe=("price_each", "last"),
+                                                       n=("qty", "last"), b=("bundle_size", "last"), ch=("channel", "last"),
+                                                       rm=("room", "last")).sort_values("t0")
+            offers = [[W.ms(a), W.ms(z) if np.isfinite(z) else None, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm)]
+                      for a, z, pe, n, b, ch, rm in zip(g.t0, g.t1, g.pe, g.n, g.b, g.ch, g.rm)]
+        series["quotes"] = offers
+        W.write_json(os.path.join(tmp, "item", W.item_file(key) + ".json"), series)
+        # the item's row in the table
+        f_now = f_at([T])[0] if fair else np.nan
+        sg_now = float(p.sigma_log10.iloc[-1]) if fair else np.nan
+        f_24 = f_at([T - 1])[0] if fair else np.nan
+        d1 = s[s.t_known >= T - 1]
+        live = q[q.valid_until.isna() | (q.valid_until >= T - 1e-9)] if len(q) else q   # (no end yet: still up)
+        rows.append({
+            "key": key, "name": info["item_name"], "category": info.get("category"), "kind": kind_of(info),
+            "fair": W.rnd(f_now, 6), "lo": W.rnd(f_now * 10 ** -sg_now, 6) if fair else None,
+            "hi": W.rnd(f_now * 10 ** sg_now, 6) if fair else None,
+            "sigma_pct": W.rnd(100 * (10 ** sg_now - 1), 3) if fair else None,
+            "chg_24h": W.rnd(100 * (f_now / f_24 - 1), 3) if fair and np.isfinite(f_24) and f_24 > 0 else None,
+            "sales": int(len(s)), "units": int(s.quantity.sum()),
+            "sales_24h": int(len(d1)), "units_24h": int(d1.quantity.sum()),
+            "mesos_24h": int((d1.price_each * d1.quantity).sum()),
+            "med_24h": W.rnd(float(np.median(d1.price_each)), 6) if len(d1) else None,
+            "last_sale": W.ms(s.t_known.iloc[-1]) if len(s) else None,
+            "last_price": W.rnd(s.price_each.iloc[-1], 6) if len(s) else None,
+            "offers_now": int(live.quote_id.nunique()) if len(live) else 0,
+            "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
+            "first_seen": W.ms(t_first),
+        })
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3", "step_min": step_min,
+            "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
+            "n_priced": sum(r["fair"] is not None for r in rows)}
+    W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
+    return len(rows), meta["n_priced"]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--step-min", type=float, default=10.0, help="minutes between points of the fair line")
+    ap.add_argument("--swap", choices=("dir", "link"), default="dir")
+    args = ap.parse_args(argv)
+    t0 = time.time()
+    ev = fair_v3.item_events(H.load_events(index=False))
+    model = fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6)   # constants from all the data (history, not a backtest)
+    gen = int(time.time() * 1000)
+    n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
+    print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

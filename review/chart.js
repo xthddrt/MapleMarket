@@ -114,7 +114,7 @@ function drawChart(d) {
     return `<path d="M${f1(x - 3.5)} ${f1(up ? y + 6 : y - 6)} L${f1(x)} ${f1(y)} L${f1(x + 3.5)} ${f1(up ? y + 6 : y - 6)} Z" fill="${fill}" opacity=".75"/>`; };
   const f1 = n => n.toFixed(1);
   const edgeText = (fv, pe, n, mu, mg, inWin) => (fv == null ? "fair –" : `fair before it ${each(fv)} · ${pe < fv ? "below fair" : pe > fv ? "above fair" : "at fair"}`)
-    + (!inWin ? "" : mu > 0 ? `<br>round trip: ${fmt(mu, 1)} of ${fmt(n)} matched ${pe < fv ? "as a buy" : `as a sell, earning ${signed(mg)}`}`
+    + (!inWin || S.noEdge ? "" : mu > 0 ? `<br>round trip: ${fmt(mu, 1)} of ${fmt(n)} matched ${pe < fv ? "as a buy" : `as a sell, earning ${signed(mg)}`}`
        : fv != null && pe !== fv ? "<br>not matched in a round trip" : "");
   marks = [];
   let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Price over time for ${esc(d.name)}">

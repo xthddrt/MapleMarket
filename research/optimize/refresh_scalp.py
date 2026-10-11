@@ -20,7 +20,8 @@ This PC (the default):
   4. export    research/optimize/export_scalp.py -> central/scalp_web, then research/backtest/export_web.py ->
                central/backtest_web (the same Scalp strategy on the latest 12 h); each written to a temporary
                folder, checked, then swapped in
-  5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp
+     then research/fairprice/export_fair.py -> central/fair_web (the Fair price tab: every item's history)
+  5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp fair
 
     <repo>/.venv/bin/python <repo>/research/optimize/refresh_scalp.py
         [--push] [--no-fetch]   (--no-fetch: freeze the central/central.db already here)
@@ -57,13 +58,17 @@ at a time: an flock on MM_WORK/refresh_scalp.lock (held while running, released 
 ends; the file itself stays). SIGTERM stops the running step and exits 143.
 """
 import argparse
-import fcntl
 import json
 import os
 import signal
 import sqlite3
 import subprocess
 import sys
+try:
+    import fcntl          # macOS / Linux
+except ImportError:       # Windows (the desk PCs): msvcrt's lock on the same file instead
+    fcntl = None
+    import msvcrt
 import time
 from datetime import datetime
 
@@ -131,8 +136,12 @@ def run(name, cmd, env=None):
     p = None
     try:
         p = subprocess.Popen(cmd, cwd=REPO, stdout=out or sys.stdout, stderr=subprocess.STDOUT, env=env)
-        _, status, ru = os.wait4(p.pid, 0)       # (wait4: this child's own resource use)
-        p.returncode = os.waitstatus_to_exitcode(status)
+        if hasattr(os, "wait4"):
+            _, status, ru = os.wait4(p.pid, 0)       # (wait4: this child's own resource use)
+            p.returncode = os.waitstatus_to_exitcode(status)
+        else:                                    # Windows: no per-child resource use
+            p.wait()
+            ru = None
     except BaseException:
         if p is not None and p.returncode is None:   # stopped while the step ran: stop the step too
             p.terminate()
@@ -147,7 +156,7 @@ def run(name, cmd, env=None):
             out.close()
     if p.returncode:
         raise RuntimeError(f"{name} failed (exit {p.returncode}); see {LOG if _to_file else 'the output above'}")
-    log(f"[{name}] done in {time.time() - t:.0f} s; peak memory {_peak_mb(ru):.0f} MB")
+    log(f"[{name}] done in {time.time() - t:.0f} s" + (f"; peak memory {_peak_mb(ru):.0f} MB" if ru else ""))
 
 
 def _connect_source(src):
@@ -275,10 +284,17 @@ def take_lock():
     the process ends; the file is never deleted, so there is no stale lock to take over). Returns the open file."""
     fh = open(LOCK, "a+")
     try:
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        fh.seek(0)
-        pid = fh.read().strip()
+        if fcntl:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)   # (the first byte; released when the process ends)
+    except (BlockingIOError if fcntl else OSError):
+        try:
+            fh.seek(0)
+            pid = fh.read().strip()
+        except OSError:   # (Windows: the locked byte can't be read)
+            pid = ""
         fh.close()
         raise Locked(pid or "?")
     fh.seek(0)
@@ -389,8 +405,10 @@ def main(argv=None):
             + (["--out", out] if out else []) + (["--swap", "link"] if server else []), env)
         run("export backtest", [PY, os.path.join(BACKTEST, "export_web.py")]
             + (["--out", bt_out] if bt_out else []) + (["--swap", "link"] if server else []), env)
+        run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")]   # the Fair price tab
+            + (["--out", os.path.join(os.path.dirname(out), "fair_web")] if out else []) + (["--swap", "link"] if server else []), env)
         if args.push:
-            run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "backtest", "scalp"], env)
+            run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "backtest", "scalp", "fair"], env)
         snap = mm_paths.fingerprint(research_db)
         if server:
             with open(STAMP + ".tmp", "w", encoding="utf-8") as fh:
@@ -399,9 +417,12 @@ def main(argv=None):
                            "out": os.path.realpath(out), "backtest_out": os.path.realpath(bt_out),
                            "finished": datetime.now().isoformat()}, fh)
             os.replace(STAMP + ".tmp", STAMP)
-        import resource
-        log(f"=== refresh_scalp done in {time.time() - t0:.0f} s; snapshot {snap['last_scan']}; this process's peak "
-            f"memory {_peak_mb(resource.getrusage(resource.RUSAGE_SELF)):.0f} MB")
+        try:
+            import resource
+            peak = f"; this process's peak memory {_peak_mb(resource.getrusage(resource.RUSAGE_SELF)):.0f} MB"
+        except ImportError:   # Windows
+            peak = ""
+        log(f"=== refresh_scalp done in {time.time() - t0:.0f} s; snapshot {snap['last_scan']}{peak}")
         return 0
     except SystemExit as e:   # SIGTERM (the running step was stopped too)
         log(f"=== refresh_scalp stopped (exit {e.code}) after {time.time() - t0:.0f} s; the published folders are as "
