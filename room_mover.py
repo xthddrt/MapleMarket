@@ -583,10 +583,28 @@ def where_am_i(hwnd, fresh=False, log=print):
     return where
 
 
+def clear_leftovers(hwnd, log=print):
+    """Close what a stopped run can leave open: while a shop window, a message box or the Change Channel
+    window is open, M and Up go to it (2026-10-10 21:34: a run stopped while opening a shop left its
+    window open; the next run "couldn't see our dot", Up did nothing, and it stopped)."""
+    import channel
+    import room_crawler
+    if room_crawler.dismiss_popup(hwnd):
+        log("  closed a message box left open")
+    if sr.find_anchor(sr.grab(hwnd)) is not None:
+        log("  a shop window was left open: closing it")
+        room_crawler.leave_shop(hwnd)
+    f = sr.grab(hwnd)
+    if channel.find_window(f) or channel.menu_open(f):
+        log("  the channel window or game menu was left open: closing it")
+        channel.close_window(hwnd, log)
+
+
 def to_entrance(hwnd, log=print):
     """Get to the Free Market Entrance. Starting inside a room, we're on its exit portal (where we
     arrived; crawling doesn't move us), so Up leads out. True if in the Entrance. Somewhere unknown,
     nothing is pressed (Up there could lead anywhere)."""
+    clear_leftovers(hwnd, log)
     where = where_am_i(hwnd, log=log)
     if where == "entrance":
         return True
