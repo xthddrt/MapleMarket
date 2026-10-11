@@ -146,7 +146,10 @@ def list_windows(onscreen_only=True):
 def window_info(hwnd):
     """That window's dict (see list_windows), or None if it's gone."""
     got = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionIncludingWindow, hwnd) or []
-    return _simplify(got[0]) if got else None
+    if got:
+        return _simplify(got[0])
+    # (2026-10-11: the game's window minimised after a restart wasn't returned by its ID, only in the full list)
+    return next((w for w in list_windows(False) if w["id"] == hwnd), None)
 
 
 def _info(hwnd):
@@ -259,6 +262,7 @@ def _ax_raise(pid):
     if err != 0 or not wins:
         return False
     for w in wins:
+        H.AXUIElementSetAttributeValue(w, "AXMinimized", False)   # (a minimised window comes back first)
         H.AXUIElementPerformAction(w, "AXRaise")
     return True
 
@@ -513,10 +517,20 @@ def mouse_up():
     _button(Q.kCGEventLeftMouseUp, max(1, _mouse["clicks"]))
 
 
+WHEEL_MIN_GAP_S = 1.2   # between two notches: see wheel_down
+_last_wheel = [0.0]
+
+
 def wheel_down():
-    """One line (notch) of the wheel towards the user: the list scrolls down."""
+    """One line (notch) of the wheel towards the user: the list scrolls down. Not sooner than WHEEL_MIN_GAP_S after
+    the last notch: the game (under Wine) ignored a notch 0.2-0.9 s after the previous one and took every one 1.8 s
+    or more after (live, 2026-10-11; the crawl's 12% page-turn retries, each one a wasted 1.25 s wait)."""
     _require_input_permission()
+    wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
     _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, -1))
+    _last_wheel[0] = time.monotonic()
 
 
 # ---------- keyboard ----------

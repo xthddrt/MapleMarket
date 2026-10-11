@@ -352,7 +352,14 @@ def sync_db(cfg, db, st, accept_deletions=False):
 
 def sync_once(cfg, accept_deletions=False):
     t = time.time()
-    db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30)
+    if sys.platform == "darwin":
+        # On the Mac a mode=ro connection made the crawler's writes fail with "disk I/O error" (2026-10-11: 6 rooms
+        # skipped in 4.5 h; a stress test: a third of the writer's commits with a mode=ro reader, none with this):
+        # a normal connection, refusing writes.
+        db = sqlite3.connect(DB_PATH, timeout=30)
+        db.execute("PRAGMA query_only = ON")
+    else:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=30)
     st = open_state()
     try:
         try:
