@@ -101,7 +101,7 @@ DIGIT_SLIPS = {"E": "6", "G": "6", "b": "6", "O": "0", "o": "0", "D": "0", "I": 
 def read_mesos(frame, anchor):
     """Our mesos, from the shop window's coin box (under the seller's name; it shows the visitor's own mesos: 2,355 ->
     956 after a 1,399 buy, 2026-10-11), by OCR: the box as drawn and cleaned to black on white, each at four sizes,
-    letters OCR reads for digits mapped back; the reading most of the eight agree on (at least 3), else None. (A wrong
+    letters OCR reads for digits mapped back; the first reading 3 of them agree on, else None. (A wrong
     reading only buys less, or gets the game's "not enough mesos"; the purchase box's total is checked anyway.)"""
     box = frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + 77]
     clean = np.where((box.max(axis=2) < 110)[..., None], 0, 255).astype(np.uint8).repeat(3, axis=2)
@@ -113,8 +113,9 @@ def read_mesos(frame, anchor):
             d = "".join(DIGIT_SLIPS.get(c, c) for c in re.sub(r"[,.\s]", "", t))
             if d.isdigit():
                 votes[int(d)] = votes.get(int(d), 0) + 1
-    best = max(votes.items(), key=lambda kv: kv[1], default=(None, 0))
-    return best[0] if best[1] >= 3 else None
+                if votes[int(d)] >= 3:
+                    return int(d)
+    return None
 
 
 def on_page(page, first_slot, hwnd, anchor, seller, room):
@@ -124,7 +125,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     if items is None:
         return 0
     live, keep_trying = settings()
-    mesos = read_mesos(sr.grab(hwnd), anchor) if live else None   # (None: unknown, the game's message decides)
+    mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     n = 0
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
@@ -136,6 +137,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if each > row["buy_limit"]:
             continue
         held = _held.get(it["item_id"], 0)
+        if live and not mesos_read:
+            mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
         available = (it.get("quantity") or 0) or it["bundle_size"]
         if row["kind"] == "stackable":   # the whole offer, or as much of it as our mesos pay for
             bundles = int(available // it["bundle_size"])
@@ -177,7 +180,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if rec["outcome"] == "bought":
             _held[it["item_id"]] = held + units
             n += 1
-            mesos = read_mesos(sr.grab(hwnd), anchor)   # (what's left, for the next offer)
+            mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos
         elif "meso" in rec["outcome"].lower():
             _broke["since"] = _broke["since"] or rec["at"]
@@ -221,16 +224,17 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
             sr.press_key(win32con.VK_BACK)
         _type_number(bundles)
         sr.press_key(win32con.VK_RETURN)
-        end, ok = time.time() + POPUP_WAIT_S, None
+        end, ok, first = time.time() + POPUP_WAIT_S, None, text
         while time.time() < end and ok is None:
             time.sleep(0.15)
             f = sr.grab(hwnd)
             ok = rc.popup_ok_button(f)
-            if ok is not None and _box_text(f, ok) == text:
-                ok = None   # still the quantity box
+            if ok is not None:
+                text = _box_text(f, ok)
+                if text == first:
+                    ok = None   # still the quantity box
         if ok is None:
-            return f"no confirmation after the quantity box ({text})"
-        text = _box_text(sr.grab(hwnd), ok)
+            return f"no confirmation after the quantity box ({first})"
         # "The total price is 25 mesos. Will you make the purchase?": it must be the price expected for that many
         m = re.search(r"total price is ([\d,.\s]+?)\s*m", text, re.I)   # ("mes0s": OCR's 0 for o)
         total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
@@ -241,21 +245,19 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
         rc.dismiss_popup(hwnd)
         return f"unexpected box: {text}"
     sr.press_key(win32con.VK_RETURN)
-    end, ok = time.time() + RESULT_WAIT_S, None
-    while time.time() < end and ok is None:
+    # a message box instead of the item ("You do not have enough Mesos." and the like), or the row grey (sold out) /
+    # showing the quantity left (part of a stack bought): whichever shows first; neither within RESULT_WAIT_S: not bought
+    end = time.time() + RESULT_WAIT_S
+    while time.time() < end:
         time.sleep(0.1)
-        ok = rc.popup_ok_button(sr.grab(hwnd))
-    if ok is not None:   # a message instead of the item: "You do not have enough Mesos." and the like
-        text = _box_text(sr.grab(hwnd), ok)
-        rc.dismiss_popup(hwnd)
-        return f"message: {text}"
-    # no message: the row should now be grey (sold out), or show the quantity left (part of a stack bought)
-    time.sleep(0.3)
-    f = sr.grab(hwnd)
-    a = sr.find_anchor(f) or anchor
-    rows = sr.row_images(f, a)
-    if row >= len(rows):
-        return "not bought"
-    if sr.row_is_sold(rows[row]):
-        return "bought"
-    return "bought" if left and sr.read_quantity(rows[row]) == left else "not bought"
+        f = sr.grab(hwnd)
+        ok = rc.popup_ok_button(f)
+        if ok is not None:
+            text = _box_text(f, ok)
+            rc.dismiss_popup(hwnd)
+            return f"message: {text}"
+        a = sr.find_anchor(f) or anchor
+        rows = sr.row_images(f, a)
+        if row < len(rows) and (sr.row_is_sold(rows[row]) or (left and sr.read_quantity(rows[row]) == left)):
+            return "bought"
+    return "not bought"

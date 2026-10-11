@@ -506,7 +506,7 @@ def _leave_by_middle(hwnd, anchor):
     for attempt in range(3):
         frame = sr.grab(hwnd)
         anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
-        sr.click(hwnd, anchor[0] + LEAVE_STORE[0], anchor[1] + LEAVE_STORE[1], jitter_x=0, jitter_y=0)
+        sr.click(hwnd, anchor[0] + LEAVE_STORE[0], anchor[1] + LEAVE_STORE[1], jitter_x=4, jitter_y=2)   # (near it)
         if wait_for_shop(hwnd, open_=False) is not None:
             if attempt:
                 print(f"      closed by LEAVE STORE's middle (try {attempt + 1})")
