@@ -310,6 +310,30 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
 
 ## Status and next steps
 
+### For the final review before buying live (desk1, 2026-10-11 afternoon)
+
+The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 every 15 min) is, per offer:
+1. fresh feed (<= 45 min) with 24 h item stats (<= 3 h); the item priced by the model; name, price and game item
+   read exactly;
+2. at least 10 sales of the item known (`n_sales` >= meta `min_sales`; the backtest's K);
+3. equipment (game category Equip, not NX): priced by its stats: unscrolled copies with verified stats only; fair,
+   buy limit and sell price x the copy factor (`equip_value`: x1.148 per attack point; x1.389 per STR+DEX+INT+LUK
+   point, x1.038 per W.Def point; fitted on sales and asks); the item's fair from stat-adjusted sales and quotes
+   (`fair_v3.EQUIP_STATS`);
+4. price each <= buy limit = min(fair x 10^-sigma, 75% of fair, and for equipment pieces fair / 1.5 = 50% ROI before
+   fees), all on the copy's fair for equipment;
+5. the item filter: its 24 h backtest NET + this trade's expected gain (sold at fair, after the 3% fee) >= 30,000,
+   and this trade's ROI >= 25%;
+6. the stock limit: held (what this PC bought of it in the last 12 h, `logs/buys.jsonl`; no selling yet) + this lot
+   <= max(1, 25% of the item's 24 h volume); a stack cut to what fits;
+7. our mesos (read from the shop window) pay for it, a stack cut to the bundles they pay for; unreadable: tried,
+   and after the game's "not enough mesos" offers costing at least that are skipped until the next reading;
+8. the row re-read just before the double-click (`row_matches`, sold or changed: not clicked), the quantity box and
+   the total-price check for stacks; every attempt and skip with its reason in `logs/buys.jsonl`.
+The backtest (Scalp / Backtest tabs) applies 2-6 the same way (engine `equip_stats`, `min_roi_keys`, K); tests:
+`tests/test_buyer_rules.py` (17 checks, FAILURES: 0). Not yet run live: a forced test buy with mesos on the
+character (`tests/buy_in_scan_live.py`); then `"buy_live": true` in that PC's `config.local.json`.
+
 ### Handoff to desk1 (2026-10-11, from desk2)
 
 desk2 (with the owner) added equipment pricing by stats and raised the stock limit; the owner wants **desk1's Claude to
