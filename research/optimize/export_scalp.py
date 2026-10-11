@@ -3,7 +3,7 @@ under the store-scalping strategy (research/optimize/strategy.py), on the most r
 windows, each its own engine run.
 
     <repo>/.venv/bin/python <repo>/research/optimize/export_scalp.py
-        [--out central/scalp_web] [--context-h 12] [--step-min 10] [--swap dir|link] [--allow-fair-drift]
+        [--out central/scalp_web] [--context-h 24] [--step-min 10] [--swap dir|link] [--allow-fair-drift]
 (research/optimize/refresh_scalp.py runs it after freezing a new snapshot and rebuilding the caches and the fill
 tables; on the server with --swap link. --out defaults to MM_WORK/scalp_web when MM_WORK is set.)
 
@@ -180,7 +180,7 @@ def by_key(res):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--context-h", type=float, default=12.0)
+    ap.add_argument("--context-h", type=float, default=24.0)   # (owner, 2026-10-11: 24 h before; was 12)
     ap.add_argument("--step-min", type=float, default=10.0)
     ap.add_argument("--swap", choices=("dir", "link"), default="dir",
                     help="dir: rename the folder in (default); link: --out is a symlink switched atomically (server)")

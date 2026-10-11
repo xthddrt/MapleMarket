@@ -83,7 +83,7 @@
 // helpers are review/chart.js (shared with backtest.html). Times are unix ms, prices mesos per item.
 const API = "/api/scalp";
 const S = {items: [], meta: null, sort: {k: "J", dir: -1}, f: {q: "", cat: "", kind: "", passing: false}, view: [], sel: null,
-           ctx: false, log: true, robust: true, rings: false, cache: {}, item: null, reloaded: null};
+           ctx: true, log: false, robust: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
 const ok = r => r.passes ? '<span class="pos" title="passes">✓</span>' : "";
@@ -264,7 +264,7 @@ async function showItem(key) {
         ${r.rank_prev ? ` <span class="muted">· rank ${r.rank_prev} on the previous 12 h</span>` : ""}
         ${d.fair_src ? "" : ' <span class="flag">no fair price: the model can\'t price this item</span>'}
         ${d.fair_src === "history" ? ' <span class="muted">(fair: the run\'s recorded values)</span>' : ""}</div>
-      <div class="bar" style="margin:0">${tog("tctx", S.ctx, "12 h before")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
+      <div class="bar" style="margin:0">${tog("tctx", S.ctx, `${Math.round((S.meta.window_ms[0] - S.meta.context_ms) / 36e5)} h before`)}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
     </div>
     <div class="stats">
       ${st("NET prev 12 h", r.J_prev == null && S.meta.n_measured < 2 ? NM : signed(r.J_prev))}${st("NET recent 12 h", r.J_recent == null && S.meta.n_measured < 2 ? NM : signed(r.J_recent))}${st("NET total", signed(r.J))}${r.J_alt == null ? "" : st("J (optimistic)", signed(r.J_alt))}

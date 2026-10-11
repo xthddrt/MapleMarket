@@ -7,7 +7,7 @@
                                        the latest 12 h with unlimited slots, exactly the Scalp tab's recent
                                        window run, so the two tabs agree; outputs: read a run.py run's files
         [--outputs research/backtest/outputs]   (--source outputs) the backtest run to read
-        [--context-h 12]               hours before the test window kept for context
+        [--context-h 24]               hours before the test window kept for context (owner, 2026-10-11; was 12)
         [--swap dir|link]              how the finished folder replaces --out (see swap_in; link: the server)
         [--allow-fair-drift]           publish even when the chart's fair line differs from the run's (> 1e-6)
 
@@ -516,7 +516,7 @@ def main(argv=None):
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--source", choices=("scalp", "outputs"), default="scalp")
     ap.add_argument("--outputs", default=os.path.join(HERE, "outputs"))
-    ap.add_argument("--context-h", type=float, default=12.0)
+    ap.add_argument("--context-h", type=float, default=24.0)
     ap.add_argument("--step-min", type=float, default=10.0)
     ap.add_argument("--fair", default="v3" if os.path.exists(os.path.join(FAIRPRICE, "fair_v3.py")) else "v2",
                     help="(--source outputs) the fair model drawn on the chart (default fair_v3, the owner's model; "

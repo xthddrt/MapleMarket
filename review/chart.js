@@ -51,7 +51,7 @@ function tradesTable(d, fairName, runFair) {
     <td class="num">${fmt(f.units, 2)}</td><td class="num">${each(f.ask)}</td><td class="num">${each(f.fair_chart)}</td>
     <td></td><td></td><td></td><td class="num">${signed(f.edge)}</td><td class="num">${signed(f.pnl)}</td></tr>`);
   const lots = new Set(d.buys.map(b => b.lot));
-  return `<details open style="margin-top:10px"><summary class="muted">Our trades (${d.buys.length} buys in ${lots.size} lots, ${d.fills.length} fills)</summary>
+  return `<details style="margin-top:10px"><summary class="muted">Our trades (${d.buys.length} buys in ${lots.size} lots, ${d.fills.length} fills)</summary>
     <div style="overflow-x:auto"><table style="margin-top:6px;white-space:nowrap"><thead><tr><th>Time</th><th>Lot</th><th class="num">Units</th><th class="num">Price / ask</th>
     <th class="num">Fair (${fairName})</th><th class="num">Threshold</th><th class="num">Next best</th><th class="num">Planned ask</th>
     <th class="num">Our edge</th><th class="num">P&amp;L (lot / fill)</th></tr></thead>
