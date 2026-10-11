@@ -324,6 +324,9 @@ def main(argv=None):
                                                     "(default 3)")
     ap.add_argument("--force", action="store_true", help="server mode: refresh even if the source is unchanged")
     ap.add_argument("--no-lean", action="store_true", help="server mode: full caches (MM_LEAN unset; more memory)")
+    ap.add_argument("--feed", action="store_true", help="only the pricing feed (fetch, freeze, fair events, "
+                                                         "research/optimize/export_feed.py; with --push: copied to the "
+                                                         "server's /api/feed): run every 15 minutes on desk1")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
     args = ap.parse_args(argv)
     if args.freeze_only:
@@ -335,6 +338,8 @@ def main(argv=None):
         ap.error("--source-db (server mode) takes no --push / --no-fetch")
     if not server and (args.keep_days is not None or args.force or args.no_lean):
         ap.error("--keep-days / --force / --no-lean go with --source-db (server mode)")
+    if args.feed and server:
+        ap.error("--feed runs on a PC (it fetches the server's data): no --source-db")
     if args.push and (args.out or args.backtest_out or mm_paths.WORK):
         # push_backtest.py copies central/scalp_web and central/backtest_web: an export elsewhere would push old data
         ap.error("--push copies central/scalp_web and central/backtest_web: it goes only with the default outputs "
@@ -385,8 +390,14 @@ def main(argv=None):
                 run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")], env)
             freeze(os.path.join(CENTRAL, "central.db"), research_db)
         run("quote_events", [PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
-            + (["--pkl-only"] if server else []), env)
+            + (["--pkl-only"] if server or args.feed else []), env)
         run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
+        if args.feed:   # the pricing feed only (the tabs stay as they were)
+            run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
+            if args.push:
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
+            log(f"=== feed done in {time.time() - t0:.0f} s")
+            return 0
         if not server:
             run("harness queries", [PY, "-c", f"import sys; sys.path.insert(0, {HARNESS!r}); import data, evaluate; "
                                               "evaluate.build_queries(data.load_events(), rebuild=True)"], env)

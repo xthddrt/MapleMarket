@@ -569,6 +569,14 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
+        if url.path == "/api/feed":   # for the PCs: the pricing feed (research/optimize/export_feed.py, every 15 min)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            try:
+                with open(os.path.join(ROOT, "feed_web", "items.json"), "rb") as fh:
+                    return self.send(fh.read())
+            except OSError:
+                return self.send({"error": "no feed yet"}, code=404)
         if url.path == "/api/snapshot":   # for the PCs: a consistent copy of the whole central database
             # (SQLite backup, screenshots not included), with the PCs' token: query everything locally, as on
             # the website PC with deploy/fetch_central.py, without the SSH key (2026-10-10).

@@ -28,7 +28,7 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
-FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web"}
+FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web"}
 
 
 def remote_script(d, tar, force=False):
