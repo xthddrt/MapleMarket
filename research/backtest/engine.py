@@ -99,6 +99,7 @@ K_DEF = "k_cheaper/v1: rows of the as-of book (liftable, no placeholders, valid_
         "scan time < t) priced strictly below the ask, our lifted lineages (or the listing's own lineage) excluded"
 
 DEFAULT = dict(
+    min_edge=0.0,            # the buy threshold is at most fair x (1 - min_edge) (owner, 2026-10-11: 0.25)
     cap_units_fn=None,       # callable(key, avg units sold per 12 h known before t) -> max units held of the key
                              # (a units cap; None = none). Applied after the mesos cap.
     mark_rule="sigma",       # end mark of unsold stock: "sigma" = 0.97 x fair x 10^(-sigma) (conservative quick
@@ -830,8 +831,10 @@ def target_ask(f, cfg, scope_min):
 
 def buy_threshold(f, cfg):
     if cfg["fair"] == "literal":
-        return f["fair"] - cfg["a"] * f["std"]
-    return f["fair"] * 10 ** (-cfg["a"] * f["sigma"])
+        thr = f["fair"] - cfg["a"] * f["std"]
+    else:
+        thr = f["fair"] * 10 ** (-cfg["a"] * f["sigma"])
+    return min(thr, f["fair"] * (1 - cfg["min_edge"]))   # (and at least min_edge below fair)
 
 
 def end_mark(f, cfg):

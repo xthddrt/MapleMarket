@@ -6,7 +6,8 @@ and sigma, the buy limit by the settled rule and the stock limit, from the newes
 events, and pushes it; the central server serves it at GET /api/feed with the PCs' upload token.)
 
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
-  buy any offer at or below  buy_limit = fair x 10^(-b x sigma)  (b per kind: strategy.B_KIND, 1.0 for all);
+  buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
+  strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11);
   sell at fair (strategy.SELL_FRAC = 0), never below cost / 0.97;
   hold at most stock_cap = max(1, strategy.CAP_FRAC x the item's average units sold per 12 h) of any item (owner,
   2026-10-11; strategy.units_cap; the 12 h average as engine.volume_at: the trailing 24 h halved, or the units so far
@@ -69,7 +70,7 @@ def write(tmp, ev, model, gen):
         rows.append({
             "key": key, "item_id": int(info["item_id"]), "name": info["item_name"], "kind": kind,
             "fair": W.rnd(fair, 6), "sigma_log10": W.rnd(sg, 4),
-            "buy_limit": W.rnd(fair * 10 ** (-ST.B_KIND[kind] * sg), 6),
+            "buy_limit": W.rnd(min(fair * 10 ** (-ST.B_KIND[kind] * sg), fair * (1 - ST.MIN_EDGE)), 6),
             "sell_at": W.rnd(fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
             "stock_cap": None if cap_fn is None else W.rnd(cap_fn(key, avg12), 4),
             "avg_units_12h": W.rnd(avg12, 4),
@@ -77,9 +78,10 @@ def write(tmp, ev, model, gen):
             "last_sale_ms": W.ms(float(s.t_known.max())) if len(s) else None,
         })
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3",
-            "rule": "buy at or below buy_limit = fair x 10^(-b x sigma_log10); sell at sell_at (never below cost / 0.97); "
+            "rule": "buy at or below buy_limit = min(fair x 10^(-b x sigma_log10), fair x (1 - min_edge)); sell at sell_at "
+                    "(never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
-            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC,
+            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE,
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)

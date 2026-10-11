@@ -1,7 +1,8 @@
 # Three-account trader: design (draft for the owner, 2026-10-10)
 
 > **Pricing update (2026-10-10, final):** where this design says "sell at fair + b/2 sigma", b 0.5/0.5/0.75 or a
-> 20k mesos cap, the owner has since settled on: buy at fair x 10^(-1.0 sigma) for every kind, **sell at fair**, at
+> 20k mesos cap, the owner has since settled on: buy at fair x 10^(-1.0 sigma) for every kind and at least 25% below
+> fair (2026-10-11), **sell at fair**, at
 > no mesos cap, and of any item at most max(1, 10% of its 12 h volume) held (2026-10-11). See OWNER_DECISIONS.md and
 > research/optimize/strategy.py.
 

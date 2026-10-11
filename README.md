@@ -236,6 +236,7 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 - **Buy** any offer at or below **fair x 10^(-1.0 x sigma)** (about 28% below fair for a typical item), at the moment
   the scraper reads it.
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced every 2 h.
+- **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
 - **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 10% of its usual 12 h volume) held; no mesos cap.
 - **Store:** 18 slots (Pink / Fall permit); items ranked by realized profit per slot-hour.
 - **Rotation:** two accounts scrape and buy, one hosts the shop; when a buyer runs out of mesos it collects all items
