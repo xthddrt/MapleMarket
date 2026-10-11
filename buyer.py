@@ -23,8 +23,8 @@ after the 3% fee) >= 30,000 and this trade's ROI >= 25% (the feed's buy_filter_n
 strategy.BUY_FILTER_*). No item stats in the feed: nothing is bought.
 
 Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
-are the item's typical copy's; this copy's are scaled by equip_value.copy_factor (x1.15 per attack point for weapons,
-x1.44 per main stat point and x1.045 per Weapon Def. point for armor). Scrolled copies, copies without verified stats
+are the item's typical copy's; this copy's are scaled by equip_value.copy_factor (x1.17 per attack point for weapons,
+x1.41 per main stat point and x1.045 per Weapon Def. point for armor). Scrolled copies, copies without verified stats
 and items with too few sold copies to know their typical copy aren't bought.
 
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
@@ -156,6 +156,17 @@ def read_mesos(frame, anchor):
     return None
 
 
+_slots = {}
+
+
+def upgrade_slots(item_id):
+    """The item's enhancement slots from the game data (None: not known)."""
+    if not _slots:
+        import sqlite3
+        _slots.update(equip_value.load_slots(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
+    return _slots.get(item_id)
+
+
 def on_page(page, first_slot, hwnd, anchor, seller, room):
     """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
     made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
@@ -172,12 +183,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if row is None:
             continue   # the model can't price this item
         each = it["price"] / it["bundle_size"]
-        if row["kind"] == "equip piece":
+        if row["kind"] == "equip piece" and sr.ITEM_CATEGORIES.get(it["item_id"]) == "Equip":
             # Priced by its stats (equip_value.py, owner 2026-10-11): the item's fair is its typical copy's; this copy's
-            # fair, buy limit and selling price scale by copy_factor. Not priceable (stats unread or unverified, scrolled,
-            # too few sold copies, or a feed without stat pricing): not bought.
+            # fair, buy limit and selling price scale by copy_factor. Only unscrolled copies (every enhancement slot left).
+            # Not priceable (stats unread or unverified, scrolled or not known to be unscrolled, too few sold copies, or a
+            # feed without stat pricing): not bought. (Other pieces, e.g. chairs, by the item's price as before.)
             f = equip_value.copy_factor(it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
-                                        sr.UPGRADE_SLOTS.get(it["item_name"]))
+                                        upgrade_slots(it["item_id"]))
             if f is None:
                 if each <= row["buy_limit"]:
                     print(f"      buy check: {it['item_name']} slot {first_slot + it['position'] + 1} at {each:,.0f} is under "

@@ -2,31 +2,34 @@
 its copies) is the price of its typical copy; a copy with better or worse stats is worth more or less, by a fixed
 factor per point:
 
-    weapons:                 x 1.15 per attack point (Magic Attack for wands and staves, else Weapon Attack)
-    armor and accessories:   x 1.44 per point of STR + DEX + INT + LUK, x 1.045 per point of Weapon Def.
+    weapons:                 x 1.17 per attack point (Magic Attack for wands and staves, else Weapon Attack)
+    armor and accessories:   x 1.41 per point of STR + DEX + INT + LUK, x 1.045 per point of Weapon Def.
 
     copy fair = item fair x 10^(score(copy) - typical score of the item)
 
 score = the sum of log10(factor) x the stat's value; the typical score = the median score of the item's sold copies
 (verified stats, not scrolled), which is what the item's fair price is the price of.
 
-Fitted on every equipment sale with verified stats on the central server, 2026-10-11 (20,020 sales, 472 items; each
-sale's log price against its item's median, unscrolled copies): weapons +14.7% per attack point, armor +43.8% per main
-stat point and +4.5% per Weapon Def. point. Sellers' asks on 79,151 listed copies value them alike (+13.6%, +41.6%,
-+3.3%). Other stats (HP, MP, Magic Def., accuracy, avoidability, speed, jump) add little and were left out to keep it
+Fitted on every UNSCROLLED equipment sale with verified stats on the central server, 2026-10-11 (19,374 sales in
+items with 8+; scrolled copies left out everywhere, the item's own median price too; each stat as its deviation from
+the item's mean copy): weapons x1.169 per attack point, armor x1.410 per main stat point and x1.047 per Weapon Def.
+point; the same without the mac's data (x1.166, x1.407, x1.046) and on desk1's or desk2's alone (x1.164-1.170,
+x1.412, x1.045-1.049). (A first fit with scrolled copies in the items' median prices: x1.147, x1.438, x1.045.)
+Sellers' asks on 79,151 listed copies value them alike (+13.6%, +41.6%, +3.3%). Other stats (HP, MP, Magic Def., accuracy, avoidability, speed, jump) add little and were left out to keep it
 simple. On the latest 30% of sales, fitted on the earlier 70%: the price error of weapons 14% smaller (median |log10|
 0.079 -> 0.068), armor a little (0.097 -> 0.093). Of 5,806 listed copies at <= 75% of their item's fair, 1,602 (28%)
 were cheap only because they're worse copies: at or above 75% of the fair for their own stats.
 
-Scrolled copies (fewer enhancements left than the item has: 1% of sales) and copies without verified stats aren't
-priced (None): too few to fit, and an unread stat can't be priced.
+Only unscrolled copies are priced (owner, 2026-10-11: every enhancement slot left; 168 of 20,020 sales were scrolled):
+a scrolled copy, one whose enhancements or the item's slots aren't known, and one without verified stats get None (not
+bought). Only real equipment (game category Equip): a chair isn't priced by stats.
 """
 import json
 import math
 import statistics
 
-ATTACK_FACTOR = 1.15      # weapons: per attack point
-MAIN_FACTOR = 1.44        # armor and accessories: per point of STR + DEX + INT + LUK
+ATTACK_FACTOR = 1.17      # weapons: per attack point
+MAIN_FACTOR = 1.41        # armor and accessories: per point of STR + DEX + INT + LUK
 WDEF_FACTOR = 1.045       # armor and accessories: per point of Weapon Def.
 MIN_TYPICAL_SALES = 5     # an item's typical score from at least this many sold copies, else its copies aren't priced
 
@@ -42,11 +45,19 @@ def _value(stats, key):
 
 
 def scrolled(stats, upgrade_slots):
-    """True if the copy has fewer enhancements left than the item has (scrolled, or a scroll failed); None if unknown."""
+    """True if the copy has fewer enhancements left than the item has (scrolled, or a scroll failed); False if it has all
+    of them (or the item has none); None if unknown: the item's slots aren't known (None), or the copy's line wasn't read."""
+    if upgrade_slots is None:
+        return None
+    if upgrade_slots == 0:
+        return False
     left = _value(stats, "Remaining Enhancements")
-    if left is None or not upgrade_slots:
-        return None if upgrade_slots else False
-    return left < upgrade_slots
+    return None if left is None else left != upgrade_slots   # (more left than the item has: a misread, not priced)
+
+
+def load_slots(db):
+    """{item_id: upgrade slots (None: not known)} of the regular equipment in a database's game_items."""
+    return dict(db.execute("SELECT item_id, upgrade_slots FROM game_items WHERE category = 'Equip' AND is_cash = 0"))
 
 
 def score(stats):
@@ -66,7 +77,7 @@ def score(stats):
 def typical_scores(db):
     """{item_id: median score of its sold copies} (verified stats, unscrolled, at least MIN_TYPICAL_SALES) from a
     database with the central server's sales and game_items tables."""
-    slots = dict(db.execute("SELECT item_id, upgrade_slots FROM game_items WHERE category = 'Equip' AND is_cash = 0"))
+    slots = load_slots(db)
     by = {}
     for item_id, stats in db.execute("SELECT item_id, stats FROM sales WHERE category = 'Equip' AND is_cash = 0 "
                                      "AND stats_checked = 1 AND stats IS NOT NULL AND item_id IS NOT NULL"):
