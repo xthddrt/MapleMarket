@@ -55,6 +55,8 @@ PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer 
 MAX_AGE_MIN = 45          # no decisions on a feed older than this (its snapshot), e.g. desk1 off
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
+QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
+BUY_TRIES = 2             # a buy that got no confirmation is tried again (the row re-checked first)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
@@ -334,7 +336,52 @@ def _type_number(n):
         sr.press_key(ch)   # (a digit's key name is the digit)
 
 
+def _shot(hwnd, tag, frames):
+    """Screenshots of a failed buy's steps (captures/<date>/failed/<time>_buy_<tag>_<n>.png), to see what the game
+    showed."""
+    try:
+        import cv2
+        folder = os.path.join(sr.CAPTURE_DIR, datetime.now().strftime("%Y-%m-%d"), "failed")
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.now().strftime("%H%M%S")
+        for n, (label, f) in enumerate(frames + [("after", sr.grab(hwnd))]):
+            cv2.imwrite(os.path.join(folder, f"{stamp}_buy_{tag}_{n}_{label}.png"), f)
+        return folder
+    except Exception:
+        return None
+
+
+def _close_boxes(hwnd):
+    """Close any game message box left open (a failed buy must never leave one: the next buy's Enter would confirm it)."""
+    import room_crawler as rc
+    for _ in range(3):
+        if rc.popup_ok_button(sr.grab(hwnd)) is None:
+            return
+        sr.press_key("esc")
+        time.sleep(0.4)
+    rc.dismiss_popup(hwnd)
+
+
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+    """buy_row_once, tried again when it got no confirmation box (2026-10-11: a 34 Garnet Ore stack's quantity box
+    wasn't followed by the total-price box within 2.5 s and the buy was missed). Any box left open is closed, and the
+    steps' screenshots are saved, after every try that didn't buy."""
+    outcome = None
+    for attempt in range(BUY_TRIES):
+        frames = []
+        outcome = buy_row_once(hwnd, anchor, row, bundles, price, left, expect, frames)
+        if outcome == "bought" or outcome.startswith(("sold before", "row ")):
+            return outcome
+        _close_boxes(hwnd)
+        where = _shot(hwnd, f"slot{row}_try{attempt + 1}", frames)
+        print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
+        if not outcome.startswith("no confirmation"):
+            return outcome
+        time.sleep(0.5)
+    return outcome
+
+
+def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None):
     """The owner's buy steps on a row of the page shown (row 0-5); expect: the offer as read (row_matches is checked
     before the click). Returns "bought", "sold before the click", "row isn't the offer read ...",
     "no confirmation box", "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or
@@ -361,26 +408,40 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     while time.time() < end and ok is None:
         time.sleep(0.1)
         ok = rc.popup_ok_button(sr.grab(hwnd))
+    frames = [] if frames is None else frames
     if ok is None:
         return "no confirmation box"
-    text = _box_text(sr.grab(hwnd), ok)
+    f = sr.grab(hwnd)
+    frames.append(("first_box", f))
+    text = _box_text(f, ok)
     if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
-        # selected "1", 2026-10-11): cleared, then the number of bundles typed
-        for _ in range(6):
-            sr.press_key("backspace")
-        _type_number(bundles)
+        # selected "1", 2026-10-11): cleared, then the number of bundles typed, checked in the box before Enter
+        first = text
+        for typing in range(2):
+            for _ in range(6):
+                sr.press_key("backspace")
+            _type_number(bundles)
+            time.sleep(0.2)
+            f = sr.grab(hwnd)
+            ok2 = rc.popup_ok_button(f)
+            typed = _box_text(f, ok2) if ok2 is not None else ""
+            frames.append((f"typed{typing + 1}", f))
+            if str(bundles) in re.sub(r"[,.\s]", "", typed):
+                break
         sr.press_key("enter")
-        end, ok, first = time.time() + POPUP_WAIT_S, None, text
+        # The total-price box: a box that mentions the total or the purchase, not "how many" (the quantity box)
+        end, ok = time.time() + QTY_CONFIRM_WAIT_S, None
         while time.time() < end and ok is None:
             time.sleep(0.15)
             f = sr.grab(hwnd)
             ok = rc.popup_ok_button(f)
             if ok is not None:
                 text = _box_text(f, ok)
-                if text == first:
-                    ok = None   # still the quantity box
+                if "how many" in text.lower() or not re.search(r"total|purchase|price", text, re.I):
+                    ok = None   # still the quantity box, or not yet the confirmation
+        frames.append(("after_enter", f))
         if ok is None:
-            return f"no confirmation after the quantity box ({first})"
+            return f"no confirmation after the quantity box ({first}; last box read: {text})"
         # "The total price is 25 mesos. Will you make the purchase?": it must be the price expected for that many
         m = re.search(r"total price is ([\d,.\s]+?)\s*m", text, re.I)   # ("mes0s": OCR's 0 for o)
         total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
