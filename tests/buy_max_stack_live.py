@@ -49,6 +49,7 @@ for n, (x, y) in enumerate(rc.in_visit_order(rc.find_shops(room_frame))[:20]):
         bundles = int(it["quantity"] // it["bundle_size"])
         if mesos is not None:
             bundles = min(bundles, mesos // it["price"])
+        bundles = max(bundles, 1)   # can't pay for one: tried anyway, as the buyer does (the game's "not enough mesos")
         cv2.imwrite(os.path.join(out, "before.png"), frame)
         print(f"{ITEM} at {PRICE}: {it['quantity']} for sale; our mesos {mesos}; buying {bundles} "
               f"({bundles * it['price']:,} mesos)", flush=True)

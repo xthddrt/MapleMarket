@@ -6,7 +6,7 @@ PC's upload token). An offer at or below its item's buy limit (fair x 10^(-b x s
 DRY RUN unless config.local.json says "buy_live": true: a would-buy is printed in the crawl log and written to
 logs/would_buy.jsonl, nothing is clicked. Live there's no mesos limit (owner, 2026-10-11): it buys until the game says
 there aren't enough mesos, then stops trying for the rest of the run, unless "buy_keep_trying": true (for watching the
-logic: every buy is attempted).
+logic: every buy is attempted, even one our mesos can't pay for: a stack then tries one bundle).
 
 LIVE (the owner's steps, 2026-10-11): double-click the offer's row -> "Are you sure you want to buy it?" (a game
 message box with O K / CANCEL) -> Enter -> either bought (the row turns grey: sold out) or a message box ("You do not
@@ -141,6 +141,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             bundles = int(available // it["bundle_size"])
             if live and mesos is not None:
                 bundles = min(bundles, int(mesos // it["price"]))
+                if not bundles and keep_trying and available >= it["bundle_size"]:
+                    bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
         else:                            # a piece: at most stock_cap of the same item
             bundles = 1 if held < row["stock_cap"] else 0
         units = bundles * it["bundle_size"]
@@ -176,6 +178,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _held[it["item_id"]] = held + units
             n += 1
             mesos = read_mesos(sr.grab(hwnd), anchor)   # (what's left, for the next offer)
+            rec["mesos_after"] = mesos
         elif "meso" in rec["outcome"].lower():
             _broke["since"] = _broke["since"] or rec["at"]
         _log(BUY_LOG, rec)
@@ -204,6 +207,7 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
     x = anchor[0] + sr.TEXT_X0 + 60
     y = anchor[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2
     sr.click(hwnd, x, y, double=True)
+    rc.AFTER_BUY = True   # (leave_shop: LEAVE STORE's middle first)
     end, ok = time.time() + POPUP_WAIT_S, None
     while time.time() < end and ok is None:
         time.sleep(0.1)
