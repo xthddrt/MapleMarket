@@ -23,6 +23,7 @@
      and without the floor of 1; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the
      last 12 h until the store's stock is tracked;
    - items: the Scalp list (ranked by NET per store slot-hour);
+   - no item is bought before **10 of its sales** are known (2026-10-11; the backtest's K, now in the live buyer too);
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;
      stackables and NX pieces as before (`strategy.MIN_ROI_KIND`);
    - live buy filter (2026-10-11): an offer is bought only if its item's NET over the last 24 h (the backtest, hourly,

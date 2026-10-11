@@ -27,6 +27,9 @@ are the item's typical copy's; this copy's are scaled by equip_value.copy_factor
 x1.41 per main stat point and x1.045 per Weapon Def. point for armor). Scrolled copies, copies without verified stats
 and items with too few sold copies to know their typical copy aren't bought.
 
+An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
+(owner, 2026-10-11).
+
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
 offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the stock limit: of any
 item (stacks and pieces alike) at most the feed's stock_cap = max(1, 25% of its units sold per 24 h) (owner,
@@ -236,7 +239,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                    trade_roi=round(rec["expected_profit"] / rec["cost"], 4) if rec["cost"] else None)
         short = (f"not enough mesos ({mesos:,})" if mesos is not None else
                  f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
-        if not units:
+        min_sales = _feed["meta"].get("min_sales")
+        if min_sales is not None and row.get("n_sales") is not None and row["n_sales"] < min_sales:
+            # (owner, 2026-10-11: as the backtest, an item isn't bought before min_sales of its sales are known)
+            rec["skipped"] = f"fewer than {min_sales} sales of the item known ({row['n_sales']})"
+        elif not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
         elif f_net is not None and item_net is None:

@@ -64,7 +64,7 @@ def avg_units_12h(t_sales, units, t):
     return float(us.sum()) * 0.5 / max(span, VOL_MIN_COVER_H / 24)
 
 
-def write(tmp, ev, model, gen):
+def write(tmp, ev, model, gen, n_sales=None):
     T = H.T_END
     t_now = T + 1.0 / 86400   # just after the last scan: everything seen counts
     keys = ev.all_keys()
@@ -101,6 +101,7 @@ def write(tmp, ev, model, gen):
             "net_24h": (stats[str(key)]["net"] if str(key) in stats else 0.0) if stats_file else None,
             "roi_24h": stats[str(key)]["roi"] if str(key) in stats else None,
             "sales_24h": int((s.t_known >= t_now - 1.0).sum()),
+            "n_sales": int((n_sales or {}).get(int(info["item_id"]), 0)),   # (the buyer needs >= meta min_sales)
             "last_sale_ms": W.ms(float(s.t_known.max())) if len(s) else None,
             # an equipment piece's typical copy's stats score (equip_value.typical_scores; None: too few sold copies
             # with verified stats, so its copies can't be priced and aren't bought)
@@ -111,6 +112,7 @@ def write(tmp, ev, model, gen):
                     "(never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
             "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE, "min_roi_kind": ST.MIN_ROI_KIND,
+            "min_sales": ST.engine.DEFAULT["K"],   # owner, 2026-10-11: as the backtest, no buy of an item with fewer sales known
             "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_roi": ST.BUY_FILTER_ROI,
             "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
             "stats_window": stats_file["window"] if stats_file else None,
@@ -128,10 +130,14 @@ def main(argv=None):
     ap.add_argument("--swap", choices=("dir", "link"), default="dir")
     args = ap.parse_args(argv)
     t0 = time.time()
-    ev = fair_v3.item_events(H.load_events(index=False))
+    raw = H.load_events(index=False)
+    ev = fair_v3.item_events(raw)
+    # each item's sales known so far, fat fingers left out: the backtest's minimum (engine K) before an item is traded
+    s = raw.sales[~raw.sales.fat_finger.astype(bool)]
+    n_sales = s.groupby(s.item_id.astype(int)).size().to_dict()
     model = fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6)   # constants from all the data up to now
     gen = int(time.time() * 1000)
-    n = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, gen))
+    n = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, gen, n_sales))
     print(f"feed: {n} items priced -> {args.out} in {time.time() - t0:.0f} s", flush=True)
 
 

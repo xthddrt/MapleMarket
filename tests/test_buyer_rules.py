@@ -40,14 +40,14 @@ def ore(price, quantity=100):
             "name_checked": True, "price_checked": True, "item_id_checked": True}
 
 
-def decide(items, feed=FEED):
+def decide(items, feed=FEED, meta=META):
     """[(position, units, skipped)] the dry run decided for a page of items."""
     for i, it in enumerate(items):
         it["position"] = i
     log = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
     buyer.DRY_LOG, buyer._held = log, {}
     buyer.feed = lambda: feed
-    buyer._feed["meta"] = META
+    buyer._feed["meta"] = meta
     buyer.settings = lambda: (False, False)
     buyer.on_page(items, 0, None, (0, 0), "Tester", 1)
     out = [json.loads(line) for line in open(log, encoding="utf-8")]
@@ -81,6 +81,13 @@ checks.append((f"copy factor: {ev.ATTACK_FACTOR} per attack point",
 checks.append((f"copy factor: armor {ev.MAIN_FACTOR} per main stat point x {ev.WDEF_FACTOR} per W.Def point",
                round(ev.copy_factor({"Type": "Hat", "DEX": {"value": 1}, "Weapon Def.": {"value": 11}},
                                     10 * math.log10(ev.WDEF_FACTOR), 0), 4), round(ev.MAIN_FACTOR * ev.WDEF_FACTOR, 4)))
+thin = {k: dict(r, n_sales=9 if k == ORE else 50) for k, r in FEED.items()}
+checks.append(("a stack at 600 of an item with 9 sales known (minimum 10): skipped",
+               decide([ore(600)], feed=thin, meta=dict(META, min_sales=10)),
+               [(0, 100, "fewer than 10 sales of the item known (9)")]))
+checks.append(("the same with 10 sales known: bought",
+               decide([ore(600)], feed={k: dict(r, n_sales=10) for k, r in FEED.items()}, meta=dict(META, min_sales=10)),
+               [(0, 100, None)]))
 checks.append(("a weapon without its attack line can't be priced",
                ev.copy_factor({"Type": "Bow", "Accuracy": {"value": 3}}, 0.0, 0), None))
 
