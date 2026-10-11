@@ -187,6 +187,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if row is None:
             continue   # the model can't price this item
         each = it["price"] / it["bundle_size"]
+        if row["kind"] == "equip piece" and sr.ITEM_CATEGORIES.get(it["item_id"]) is None:
+            continue   # (its game category unknown on this PC: can't tell equipment from a chair; not bought, fail closed)
         if row["kind"] == "equip piece" and sr.ITEM_CATEGORIES.get(it["item_id"]) == "Equip":
             # Priced by its stats (equip_value.py, owner 2026-10-11): the item's fair is its typical copy's; this copy's
             # fair, buy limit and selling price scale by copy_factor. Only unscrolled copies (every enhancement slot left).

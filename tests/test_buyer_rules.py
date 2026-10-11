@@ -123,6 +123,11 @@ checks.append(("filter v2: typical Cutlus at 65k (ROI 54% >= equipment's 50%): b
 checks.append(("filter v2: typical Cutlus at 69k (ROI 45% < equipment's 50%): skipped",
                decide([cutlus(69_000, 30)], feed=slotted, meta=F2), [(0, 1, "filter: this trade's ROI 45% < 50%")]))
 
+# An "equip piece" whose game category this PC doesn't know: not bought (never priced as a non-equipment piece)
+saved = sr.ITEM_CATEGORIES.pop(CUTLUS)
+checks.append(("an equip piece with its game category unknown: not bought", decide([cutlus(30_000, 30)]), []))
+sr.ITEM_CATEGORIES[CUTLUS] = saved
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

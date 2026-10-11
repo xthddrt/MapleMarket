@@ -11,7 +11,7 @@ for the owner's own trading decisions.
 You were probably given only this repository's link. Do this, in order:
 
 0. **On desk1 after 2026-10-11 midday?** Do [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2) first:
-   equipment pricing by stats and the new stock limit need desk1's feed and backtest before real buying.
+   equipment pricing by stats needs desk1's feed and backtest before real buying (done by desk1 2026-10-11 morning).
    **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
    settled, what is next (the 3-account trader), and which questions are still open for the owner.
    If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
@@ -243,9 +243,9 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 - **Store slots** (owner, 2026-10-11): each of the 18 slots holds one stack or one piece; a stackable item takes ceil(units / its stack limit) slots (`game_items.stack_limit`), several stacks allowed; the Scalp tab's NET per slot-hour and 18-slot store count it so.
 - **Equipment pieces** (owner, 2026-10-11): also >= 50% ROI before fees (price <= copy fair / 1.5); stackables and NX as before.
 - **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
-- **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 25% of its usual 24 h volume) held (raised from 10% of 12 h, 2026-10-11); no mesos cap.
-- **Equipment priced by its stats** (owner, 2026-10-11; `equip_value.py`): the item's fair is its typical copy's; a copy is worth x1.17 per attack point (weapons) or x1.41 per STR/DEX/INT/LUK point and x1.045 per Weapon Def. point (armor, accessories) above or below the typical copy, and is bought, sold and limited by that copy fair. Only unscrolled copies (every enhancement slot left) are bought; not copies without verified stats.
-- **Store:** 18 slots (Pink / Fall permit); items ranked by realized profit per slot-hour.
+- **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, none (owner, 2026-10-11 noon: "as long as it meets my filters"; strategy.CAP_FRAC None; was max(1, 25% of 24 h volume), before that 10% of 12 h); no mesos cap.
+- **Equipment priced by its stats** (owner, 2026-10-11; `equip_value.py`): the item's fair is its typical copy's; a copy is worth x1.148 per attack point (weapons) or x1.389 per STR/DEX/INT/LUK point and x1.038 per Weapon Def. point (armor, accessories) above or below the typical copy, and is bought, sold and limited by that copy fair. Only unscrolled copies (every enhancement slot left) are bought; not copies without verified stats.
+- **Store:** 18 slots (Pink / Fall permit); items ranked by NET per slot-hour.
 - **Rotation:** two accounts scrape and buy, one hosts the shop; when a buyer runs out of mesos it collects all items
   and becomes the host, and the old host (holding the sale mesos) goes buying. Mesos are never traded.
 
@@ -260,7 +260,7 @@ before the window being tested. Each 12 h window is its own run, scored only on 
 |---|---|
 | `research/fairprice/` | fair_v3 (the model), the scoring harness (`harness/`), earlier candidates and FAIR_V2/FAIR_V3 docs |
 | `research/backtest/engine.py`, `run.py` | the backtest engine (buy/sell/fill rules, P&L) and its checks; `README_backtest.md` |
-| `research/backtest/export_web.py` | the Backtest tab's data (the Scalp strategy, latest 12 h, unlimited slots) |
+| `research/backtest/export_web.py` | the Backtest tab's data (the Scalp strategy, last 24 h, unlimited slots) |
 | `research/optimize/strategy.py` | the Scalp strategy constants, store candidates and the 18-slot store |
 | `research/optimize/export_scalp.py`, `refresh_scalp.py` | the Scalp tab's data; the one-command refresh (fetch, freeze, rebuild caches, export) |
 | `research/optimize/b_grid.py`, `cap_test.py`, `roi_list.py`, `store_roi.py` | how b, the stock limit, the ROI list and the 18-slot ranking were chosen |
@@ -335,13 +335,42 @@ The backtest (Scalp / Backtest tabs) applies 2-6 the same way (engine `equip_sta
 `tests/test_buyer_rules.py` (17 checks, FAILURES: 0). Not yet run live: a forced test buy with mesos on the
 character (`tests/buy_in_scan_live.py`); then `"buy_live": true` in that PC's `config.local.json`.
 
+### Review of all PCs' code, 2026-10-11 ~12:30 (desk2): for desk1 and the owner
+
+Everything since the handoff below was read (scraper and data, pricing and backtest, website and tools). Tests: all
+offline suites 0 failures. No change was found that stores or shows an unverified reading as verified, loses or
+double-counts uploads, breaks Windows scraping, or makes the buyer click a wrong row or price. Fixed by desk2: README
+statements that contradicted the code (stock limit, equipment factors, Backtest window); this PC's game_items rebuilt
+with stack_limit (an old table re-sent to the server would have dropped it); buyer: an "equip piece" whose game
+category the PC doesn't know isn't bought (it was priced as a non-equipment piece). Open, for desk1 / the owner:
+1. **The feed stopped updating about 11:07** (generated over an hour old at 12:30): every buyer skips everything until
+   `MapleMarketFeed` runs again on desk1. Possibly related: `N_DOUBLE_COUNT` / `DUP_EXPECT` are now 0, so any
+   duplicate sale in a snapshot stops the feed (safe, but fragile).
+2. **The live buy filter v2 isn't in the backtest**: `BUY_FILTER_NET` and `BUY_FILTER_SLOT_GAIN` appear only in
+   strategy.py / export_feed.py, so the Scalp / Backtest NET describes the unfiltered strategy; live buys a subset
+   whose result isn't measured (owner: wanted?).
+3. **An item's 24 h NET counts unsold stock at its mark** (lot_score: mark - cost), so one unsold low-sigma buy can
+   already pass `net_24h >= 10,000` (an equipment piece bought at fair / 1.5 marks about +0.2 x fair). Owner: require
+   units sold / realized P&L in the item stats?
+4. **`slot_gain` assumes a full stack** ((fair - price) x stack limit) even for an offer of a few units.
+5. **sales.py (a527e7d)**: the later-misread-visit rule only applies when one of the two names is unverified, while
+   the older 'others' path pairs them whatever their verification: with both names verified (rare) a sale can still
+   be counted twice (desk2's scratch case: Leather 100 / Leathe 50 / Leather 30 -> 50 + 70). It's also skipped when
+   the 'two shops at once' branch returns early. No test covers the rule yet.
+6. **Backtest look-ahead (small)**: `stats_checked` is read as it is in the snapshot (flags set later by reverify /
+   verify_central count), and the equipment factors were fitted on data overlapping the backtest window (stable
+   across subsets; refit on data before w0 once to confirm).
+7. Tabs: an equipment trade's "our edge" is computed against the typical copy's fair, not the copy's (export_web.py
+   ~439); `lot_J` (export_scalp.py:155) has no None guard on copy_factor. Docs: `verify_central.py` now needs
+   `--machines` / `MM_READ_AS` (README's Website PC section shows the plain command).
+
 ### Handoff to desk1 (2026-10-11, from desk2)
 
 desk2 (with the owner) added equipment pricing by stats and raised the stock limit; the owner wants **desk1's Claude to
 finish it**. Owner's decisions, all 2026-10-11:
 - **Equipment copies are priced by their stats** (`equip_value.py`, read its doc first): the item's fair (fair_v3) is the
-  price of its typical copy; a copy's fair = item fair x 1.17 per attack point (weapons; Magic Attack for wands and
-  staves) or x 1.41 per STR+DEX+INT+LUK point and x 1.045 per Weapon Def. point (armor, accessories), above or below the
+  price of its typical copy; a copy's fair = item fair x 1.148 per attack point (weapons; Magic Attack for wands and
+  staves) or x 1.389 per STR+DEX+INT+LUK point and x 1.038 per Weapon Def. point (armor, accessories), above or below the
   item's typical copy (the median of its sold unscrolled copies' scores, at least 5). The buy limit and the selling
   price scale with it (same -sigma rule and 25% minimum edge, on the copy's own fair). Fitted on all 19,374 unscrolled
   equipment sales with verified stats (central data); the same on each machine's data alone.
@@ -364,9 +393,9 @@ finish it**. Owner's decisions, all 2026-10-11:
    -> about 330 items (desk2 got 331 on central.db, 2026-10-11). 0 or an error: the snapshot lacks those columns;
    take them from central.db (deploy/fetch_central.py) rather than changing equip_value.
 3. **Rebuild and push the feed** (`refresh_scalp.py --feed --push`, or let the `MapleMarketFeed` task's next run do
-   it: it runs the repo's code), then check `/api/feed`: `meta.equip_factors` = {attack 1.17, main 1.41, wdef 1.045};
-   equipment rows (`kind` "equip piece", real equipment) carry `stat_typical` (about 330 of them); `stock_cap` = max(1,
-   0.5 x avg_units_12h). Until the feed has `stat_typical`, every buyer skips all equipment (by design).
+   it: it runs the repo's code), then check `/api/feed`: `meta.equip_factors` = {attack 1.148, main 1.389, wdef 1.038} (equip_value.py's);
+   equipment rows (`kind` "equip piece", real equipment) carry `stat_typical` (about 330 of them); `stock_cap` None
+   (no stock limit since 2026-10-11 noon). Until the feed has `stat_typical`, every buyer skips all equipment (by design).
 4. **DONE on desk1, 2026-10-11 09:08** (engine `equip_stats`, on in `strategy.PRICING`; owner: buy and fair by stats, fills = every market sale at or above its own copy's fair; no factor cap). Last 24 h, equipment: 1,760 -> 1,455 buys, NET +2.04M -> +1.40M, ROI 21% both; other items unchanged; export_scalp's lot checks 0 mismatches. Also: a 3rd double-counted sale (78253, seller "Shma" read "Shmat") stopped the feed 08:42-08:56: `engine.DUP_EXPECT` / `harness/data.py N_DOUBLE_COUNT` = 3.
    (Was:) **The backtest prices equipment copies by their stats too** (research/backtest/engine.py, research/fairprice/
    harness/data.py; the Scalp/Backtest tabs and `export_item_stats.py`, whose 24 h NET feeds the live buy filter).
