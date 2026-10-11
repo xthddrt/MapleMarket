@@ -24,6 +24,8 @@ import re
 import time
 from datetime import datetime
 
+import cv2
+import numpy as np
 import win32con
 
 import shop_reader as sr
@@ -92,6 +94,29 @@ def _log(path, rec):
         f.write(json.dumps(rec) + "\n")
 
 
+DIGIT_SLIPS = {"E": "6", "G": "6", "b": "6", "O": "0", "o": "0", "D": "0", "I": "1", "l": "1", "|": "1", "S": "5",
+               "s": "5", "B": "8", "Z": "2", "z": "2", "g": "9"}   # OCR's letters for this box's digits ("90E" = 906)
+
+
+def read_mesos(frame, anchor):
+    """Our mesos, from the shop window's coin box (under the seller's name; it shows the visitor's own mesos: 2,355 ->
+    956 after a 1,399 buy, 2026-10-11), by OCR: the box as drawn and cleaned to black on white, each at four sizes,
+    letters OCR reads for digits mapped back; the reading most of the eight agree on (at least 3), else None. (A wrong
+    reading only buys less, or gets the game's "not enough mesos"; the purchase box's total is checked anyway.)"""
+    box = frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + 77]
+    clean = np.where((box.max(axis=2) < 110)[..., None], 0, 255).astype(np.uint8).repeat(3, axis=2)
+    votes = {}
+    for img in (box, clean):
+        for scale in (3, 4, 5, 6):
+            big = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+            t = sr.ocr_text(cv2.copyMakeBorder(big, 20, 20, 20, 20, cv2.BORDER_REPLICATE))
+            d = "".join(DIGIT_SLIPS.get(c, c) for c in re.sub(r"[,.\s]", "", t))
+            if d.isdigit():
+                votes[int(d)] = votes.get(int(d), 0) + 1
+    best = max(votes.items(), key=lambda kv: kv[1], default=(None, 0))
+    return best[0] if best[1] >= 3 else None
+
+
 def on_page(page, first_slot, hwnd, anchor, seller, room):
     """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buys (live)
     or would-buys (dry)."""
@@ -99,6 +124,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     if items is None:
         return 0
     live, keep_trying = settings()
+    mesos = read_mesos(sr.grab(hwnd), anchor) if live else None   # (None: unknown, the game's message decides)
     n = 0
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
@@ -111,8 +137,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             continue
         held = _held.get(it["item_id"], 0)
         available = (it.get("quantity") or 0) or it["bundle_size"]
-        if row["kind"] == "stackable":   # the whole offer
+        if row["kind"] == "stackable":   # the whole offer, or as much of it as our mesos pay for
             bundles = int(available // it["bundle_size"])
+            if live and mesos is not None:
+                bundles = min(bundles, int(mesos // it["price"]))
         else:                            # a piece: at most stock_cap of the same item
             bundles = 1 if held < row["stock_cap"] else 0
         units = bundles * it["bundle_size"]
@@ -122,11 +150,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "fair": row["fair"], "buy_limit": row["buy_limit"], "sell_at": row["sell_at"], "sigma_log10": row["sigma_log10"],
                "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
-               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "skipped": None}
+               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None}
         if not units:
             rec["skipped"] = "stock limit reached" if row["kind"] != "stackable" else "no whole bundle"
         elif live and _broke["since"] and not keep_trying:
             rec["skipped"] = f"out of mesos since {_broke['since']}"
+        elif live and mesos is not None and it["price"] > mesos and not keep_trying:
+            rec["skipped"] = f"not enough mesos ({mesos:,})"
         if not live:
             if units:
                 _held[it["item_id"]] = held + units
@@ -145,6 +175,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if rec["outcome"] == "bought":
             _held[it["item_id"]] = held + units
             n += 1
+            mesos = read_mesos(sr.grab(hwnd), anchor)   # (what's left, for the next offer)
         elif "meso" in rec["outcome"].lower():
             _broke["since"] = _broke["since"] or rec["at"]
         _log(BUY_LOG, rec)
@@ -197,7 +228,7 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
             return f"no confirmation after the quantity box ({text})"
         text = _box_text(sr.grab(hwnd), ok)
         # "The total price is 25 mesos. Will you make the purchase?": it must be the price expected for that many
-        m = re.search(r"total price is ([\d,.\s]+?)\s*mesos", text, re.I)
+        m = re.search(r"total price is ([\d,.\s]+?)\s*m", text, re.I)   # ("mes0s": OCR's 0 for o)
         total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
         if price is not None and total != bundles * price:
             rc.dismiss_popup(hwnd)   # (Esc: cancelled)
