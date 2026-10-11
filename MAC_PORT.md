@@ -119,6 +119,10 @@ Environment variables `MM_MAC_WINDOW_OWNERS` (comma-separated), `MM_MAC_WINDOW_T
 | portal success counts | `templates/portal_dots_mac.json` (a copy of the shared one at first) | one shared file would get conflicting counts from three PCs |
 | minimap title bar: a narrower part of the template too | `room_mover.py` | narrow-minimap rooms (FM4) |
 | 2 OCR threads (Windows 4) | `shop_reader.OCR_THREADS` | fastest on the M2 |
+| tooltip stats: text is anything at least 160 bright (Windows 190) | `shop_reader.STATS_TEXT_MIN` | the Mac draws tooltip text with twice the soft edge pixels: at 190 digits broke up, 3% of stats unverified and some read wrong yet verified ("Remaining Enhancements 3" for 5: 194 listings and 157 copies corrected 2026-10-11 from their saved tooltips) |
+| the uploader opens market.db normally with `query_only` (Windows: `mode=ro`) | `sync_client.sync_once` | a `mode=ro` reader made the crawler's writes fail with "disk I/O error" (6 rooms skipped in 4.5 h; reproduced: a third of a writer's commits) |
+| wheel notches at least 1.2 s apart | `game_io/mac.py` `wheel_down` | the game ignored a notch 0.2-0.9 s after the last (12% of page turns retried, 1.25 s each) |
+| a minimised game window is found and un-minimised | `game_io/mac.py` `window_info`, `_ax_raise` | after a game restart its window wasn't returned by its ID |
 
 `tools/learn_mac_font.py` labels the Mac's unread name lines by the one game item name that fits them, keeps a new
 shape only if at least 3 lines that read back exactly back it, and refuses to write if any line would read
@@ -138,8 +142,17 @@ expects the Windows PCs' saved room shots; `test_reader_integrity.py` needs the 
 (it stops with an error without them). `regress.py` quick: OK (its baseline screenshots are the Windows PCs' own
 captures, so on the Mac it checks little: the Windows PCs should run it after pulling).
 
-**Not yet run on the Mac:** a whole channel, `--repeat`, changing channel, the buyer (dry run by default), shop
-hosting.
+Official run 2026-10-11 01:34-06:12 (machine "mac", channels 13-18, `--repeat`): 3357 scans, every name, price and
+item verified; passes of 98-118 min; logging back in after a disconnect and changing channel work.
+
+Buyer (2026-10-11, `tests/mac_buy_check_live.py`, nothing bought; five runs): the feed pulled (dry-run would-buys
+logged); our mesos read the same in every shop; a row re-checked (`row_matches`) and double-clicked, the game's
+message box found and read, Esc closes it with the shop still open; a stack's quantity box: Backspace, "1" typed
+through Wine, Enter, the total-price box read and equal to the price, Esc cancels; LEAVE STORE's middle after a buy
+box (the buyer's path) leaves every time. **Not yet run:** a real purchase (Enter on the confirmation), and its
+result detection (the row grey / the quantity left / "not enough mesos").
+
+**Not yet run on the Mac:** shop hosting.
 
 ## Known risks
 

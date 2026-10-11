@@ -1204,6 +1204,14 @@ def read_bullet_line(box, row, x):
     return parsed
 
 
+STATS_TEXT_MIN = 190   # a stats pixel this bright (its brightest channel) is text, dimmer ones are dropped
+if sys.platform == "darwin":
+    # The Mac draws tooltip text with twice the soft edge pixels (2026-10-11: 0.146 vs desk2's 0.073 per bright
+    # pixel): at 190 its digits lost their edges, and 3% of equipment stats were unverified, some read wrong AND
+    # verified ("Weapon Def. +16" for +6). 150-170 read all of 590 Mac tooltips, the same at each; 160 between.
+    STATS_TEXT_MIN = 160
+
+
 def read_tooltip_stats(box, stats_only=None):
     """Equipment stats from a whole tooltip: (is_equipment, {stat: value}, checked).
     Numeric stats are {"value": 54} or, when the tooltip shows how this copy differs from the
@@ -1212,7 +1220,7 @@ def read_tooltip_stats(box, stats_only=None):
     checked is also False when a stat name isn't a known one or the numbers don't add up (e.g.
     "+54 (55 -1)" must satisfy 55 - 1 = 54)."""
     clean = box.copy()
-    clean[box.max(axis=2) < 190] = (90, 50, 45)   # the tooltip is see-through: drop dim text behind it
+    clean[box.max(axis=2) < STATS_TEXT_MIN] = (90, 50, 45)   # the tooltip is see-through: drop dim text behind it
     sep = stats_separator(box) if (STATS_ONLY if stats_only is None else stats_only) else None
     start = sep + 1 if sep is not None else 0   # (OCR only below the job-class bar: the stats)
     big = cv2.resize(clean[start:], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
