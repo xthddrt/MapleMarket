@@ -40,6 +40,7 @@ import sqlite3
 import threading
 import time
 import zipfile
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -569,6 +570,26 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
+        if url.path == "/api/coverage":   # for the PCs: when each channel's rooms were last crawled, by any PC
+            # (room_mover --next oldest picks the channel whose stalest room is oldest; owner, 2026-10-11)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                rows = db.execute(
+                    "SELECT c.channel, c.room, MAX(COALESCE(c.finished_at, c.started_at)), "
+                    "       (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) "
+                    "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL "
+                    "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
+                    "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
+                active = db.execute(
+                    "SELECT c.channel, o.machine, MAX(c.started_at) FROM crawls c "
+                    "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+                    "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
+            finally:
+                db.close()
+            return self.send({"now": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                              "rooms": [list(r) for r in rows], "active": [list(r) for r in active]})
         if url.path == "/api/feed":   # for the PCs: the pricing feed (research/optimize/export_feed.py, every 15 min)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

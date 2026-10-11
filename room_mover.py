@@ -693,6 +693,68 @@ def rotated(channels, k):
     return channels[k:] + channels[:k]
 
 
+BUSY_S = 10 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked
+
+
+def _jd(text):
+    """An ISO timestamp as epoch seconds (crawls are stored with their UTC offset; one without is this PC's local
+    time), or None."""
+    from datetime import datetime
+    try:
+        t = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t.timestamp()
+
+
+def channel_ages(channels, rooms, db=None, log=print):
+    """{channel: (when its stalest room of `rooms` was last crawled by any PC, busy)} for the --next oldest order:
+    the server's /api/coverage (every PC's crawls; a channel another PC started a crawl in within BUSY_S is busy)
+    merged with this PC's own crawls (its last minutes may not be uploaded yet). A room never crawled counts as 0."""
+    import sync_client
+    last, busy, now = {}, set(), time.time()
+    me = None
+    try:
+        if sync_client.configured():
+            cfg = sync_client.load_config()
+            me = cfg.get("machine")
+            cov = sync_client.get(cfg, "/api/coverage", timeout=15)
+            for ch, room, at, _machine in cov.get("rooms", []):
+                t = _jd(at)
+                if t is not None:
+                    last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
+            for ch, machine, at in cov.get("active", []):
+                t = _jd(at)
+                if machine != me and t is not None and now - t <= BUSY_S:
+                    busy.add(int(ch))
+    except Exception as e:   # (an older server without /api/coverage, or no network: this PC's own crawls only)
+        log(f"  channel order: the server's coverage couldn't be read ({type(e).__name__}: {e}); using this PC's crawls")
+    own = (db or sr.open_db()).execute(
+        "SELECT channel, room, MAX(COALESCE(finished_at, started_at)) FROM crawls WHERE channel IS NOT NULL "
+        "AND room IS NOT NULL AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
+    for ch, room, at in own:
+        t = _jd(at)
+        if t is not None:
+            last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
+    return {ch: (min(last.get((ch, r), 0.0) for r in rooms), ch in busy) for ch in channels}
+
+
+def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
+    """The channel to scrape next (--next oldest; owner, 2026-10-11): of `channels` (not in skip), the one whose
+    stalest room was crawled longest ago by any PC, leaving out channels another PC is scraping now unless every
+    channel is; ties: the channel we're on, then the lowest. None if there's nothing left to pick."""
+    ages = channel_ages([c for c in channels if c not in skip], rooms, db, log)
+    if not ages:
+        return None
+    free = {c: a for c, a in ages.items() if not a[1]} or ages
+    pick = min(free, key=lambda c: (free[c][0], c != current, c))
+    now = time.time()
+    shown = ", ".join(f"{c}: {('%.1f h' % ((now - a[0]) / 3600)) if a[0] else 'never'}{' (busy)' if a[1] else ''}"
+                      for c, a in sorted(ages.items(), key=lambda kv: kv[1][0]))
+    log(f"  channel order: oldest first; stalest room per channel: {shown}; next: channel {pick}")
+    return pick
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
@@ -700,6 +762,9 @@ def main(argv=None):
                                       "default: whichever channel the game is on (read from the game)")
     ap.add_argument("--rooms", default=ROUTE, help='e.g. "1,7-11,6-2" (the default route) or "4,5,7"')
     ap.add_argument("--no-crawl", action="store_true", help="only move between rooms (testing the mover)")
+    ap.add_argument("--next", choices=("list", "oldest"), default="list",
+                    help="list: the --channel channels in order (and --rotate); oldest: after each channel, the "
+                         "--channel channel whose stalest room any PC crawled longest ago (as many channels a pass)")
     ap.add_argument("--rotate", type=int, default=0,
                     help="start this many channels into the --channel list (wrapping); task_runner's passes "
                          "each start one channel later")
@@ -743,9 +808,18 @@ def main(argv=None):
     room_crawler.leave_shop(hwnd)
     queue = list(channels or [None])
     retried = set()   # channels refused once this pass and put back at the end of the queue
+    oldest = args.next == "oldest" and bool(channels)
+    refused = set()   # (oldest: channels refused this pass, not picked again in it; retried once at the end)
+    if oldest:
+        queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
     n = 0
     while queue:
         ch = queue.pop(0)
+        if oldest and ch == "pick":
+            ch = pick_oldest(channels, rooms, skip=refused, current=channel.STATE.get("channel"),
+                             db=db if crawl is not None else None)
+            if ch is None:
+                continue   # (every channel refused this pass: only the retries queued at the end are left)
         n += 1
         # Every record is labelled with the channel read from the game, never a number we were told.
         # Channels are only changed in the Entrance (change_channel refuses anywhere else).
@@ -769,6 +843,7 @@ def main(argv=None):
                 # more at the end of this pass, after the other channels (owner, 2026-10-11: every channel in
                 # every pass, none missing).
                 retried.add(ch)
+                refused.add(ch)   # (oldest: not picked again; its retry is this explicit one at the end)
                 queue.append(ch)
                 print(f"Couldn't change to channel {ch} (twice); trying it again at the end of this pass")
                 continue
@@ -776,6 +851,7 @@ def main(argv=None):
                 # Refused again at the end of the pass: skipped this pass; with --repeat the next pass tries it again.
                 print(f"Couldn't change to channel {ch} (twice); skipping it")
                 problems.append(f"channel {ch}: skipped (couldn't change to it)")
+                refused.add(ch)
                 continue
         elif channel.current_channel(hwnd) is None:
             print("Couldn't read the channel from the game; stopping")
