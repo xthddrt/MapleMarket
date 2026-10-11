@@ -82,7 +82,7 @@
 // The chart, the trade list and the helpers are review/chart.js (shared with scalp.html). Times are unix ms, prices
 // mesos per item.
 const API = "/api/backtest";
-const S = {items: [], meta: null, sort: {k: "mkt_edge", dir: -1}, f: {q: "", cat: "", traded: false}, view: [], sel: null,
+const S = {items: [], meta: null, sort: {k: "net", dir: -1}, f: {q: "", cat: "", traded: false}, view: [], sel: null,
            ctx: false, log: true, robust: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
@@ -90,6 +90,7 @@ const COLS = [
   ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>`, "wrap", 1],
   ["category", "Category", r => esc(r.category), "", 1],
   ["kind", "Kind", r => r.kind ? esc(r.kind) + ` <span class="muted">a ${r.a} · b ${r.b}</span>` : "", "", 1],
+  ["net", "Net", r => r.buys ? signed(r.net) : "–", "num", -1],
   ["mkt_edge", "Market edge", r => signed(r.mkt_edge), "num", -1],
   ["matched_units", "Matched units", r => fmt(r.matched_units, 1), "num", -1],
   ["capture", "Capture", r => pct(r.capture), "num", -1],
@@ -103,7 +104,6 @@ const COLS = [
   ["buys", "Buys", r => fmt(r.buys), "num", -1],
   ["sold", "Sold / bought", r => r.bought ? `${fmt(r.sold, 1)} / ${fmt(r.bought, 1)}` : "–", "num", -1],
   ["realized", "Realized", r => r.buys ? signed(r.realized) : "–", "num", -1],
-  ["net", "Net", r => r.buys ? signed(r.net) : "–", "num", -1],
   ["J", "J", r => r.buys && r.J != null ? signed(r.J) : "–", "num", -1],
 ];
 const FOOT = {mkt_edge: signed, matched_units: fmt, vol_units: fmt, vol_mesos: fmt, sales: fmt, quotes: fmt, our_edge: signed,

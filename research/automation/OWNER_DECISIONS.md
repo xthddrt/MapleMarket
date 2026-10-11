@@ -21,7 +21,11 @@
      item's average units sold per 12 h**)** held (`research/optimize/cap_test_volume.py`: no cap / 10% / 20%, with
      and without the floor of 1; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the
      last 12 h until the store's stock is tracked;
-   - items: the Scalp list (ranked by realized profit per store slot-hour).
+   - items: the Scalp list (ranked by NET per store slot-hour);
+   - score (2026-10-11): **NET** = what sold (after the fee) minus its cost + (conservative mark - cost) for units
+     still held, gains included ("net is the most important metric ... it will sell more often than not at fair");
+     the pass rule, the ranking and the store use it, and the Scalp and Backtest tabs sort by it. Was J (unsold
+     stock counted only against an item).
    The constants live in one place: `research/optimize/strategy.py`.
 6. **Missing UI steps**: the owner will provide screenshots of how each missing function works in the game
    (buy dialog, store opening, trade window, ...); build those steps from the screenshots.

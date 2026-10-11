@@ -17,7 +17,7 @@ Owner's decisions (2026-10-10):
             A piece lot (not stackable) can never hold more than 1 unit (asserted in candidates()).
   store     SLOTS = 18: a stackable item takes 1 slot while any unit is held; each piece its own slot from its buy
             until it sells (the sale's seen_at) or the run's end.
-  pass      J > 0 in both windows and total J >= PASS_J = 10,000.
+  pass      NET > 0 in both windows and total NET >= PASS_J = 10,000 (owner, 2026-10-11: scored on NET, was J).
 
 Windows (WINDOWS, relative to the snapshot's last scan T): previous 12 h = [T - 1, T - 0.5), recent 12 h = [T - 0.5,
 T]. Each window is its OWN engine run (review 1.3): buys in the window, fills, reprices and the end mark up to the
@@ -29,8 +29,11 @@ on it.
 Optimistic case: the same table with every p(k) at the upper end of its 90% confidence interval (p + 1.645 se, at
 most 1), OPT_Z.
 
-J (per lot) = its fills' P&L after the 3% fee + min(0, conservative mark - cost) x its units still held at the run's
-end (the engine's net_mark_le_cost; a key with no mark counts its leftovers at 0: a full loss).
+The score, NET (per lot; owner, 2026-10-11: "net is the most important metric ... it will sell more often than not at
+fair") = its fills' P&L after the 3% fee + (conservative mark - cost) x its units still held at the run's end (the
+engine's net; a key with no mark counts its leftovers at 0: a full loss). It is still called J in the code and the
+exports' field names (J, J_prev, J_recent, J_per_slot_hour, ...); the pages label it NET. Until 2026-10-11 J was
+min(0, mark - cost) for the units held (the engine's net_mark_le_cost: unsold stock could only count against an item).
 """
 import math
 import os
@@ -205,6 +208,11 @@ def _mark0(m):
     return float(m) if m is not None and math.isfinite(m) else 0.0
 
 
+def lot_score(pnl, left, mark, cost):
+    """A lot's score (NET): its fills' P&L + (mark - cost) x the units still held at the run's end."""
+    return pnl + left * (mark - cost)
+
+
 def candidates(buys, fills, mark, stack, t_end):
     """Store candidates of one run (Cand rows): a stackable item's holding interval (1 slot while any unit is held;
     each interval one candidate) or one piece (1 slot from its buy to its sale's credit time, or t_end, the run's
@@ -219,7 +227,7 @@ def candidates(buys, fills, mark, stack, t_end):
             f = fl.get(r.lot_id)
             sold = f.units.sum() if f is not None else 0.0
             left = r.units - sold
-            J = (f.pnl.sum() if f is not None else 0.0) + left * min(0.0, mk - r.price_each)
+            J = lot_score(f.pnl.sum() if f is not None else 0.0, left, mk, r.price_each)
             sells = sorted(zip(f.t_credit, f.units)) if f is not None else []
             lots.append((r.lot_id, r.t, r.units, left, J, sells))
         if key in stack:

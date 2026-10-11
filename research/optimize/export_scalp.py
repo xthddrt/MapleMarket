@@ -13,9 +13,9 @@ the end mark up to the window's own end (horizon_end); fair_v3 fitted on data st
 (fair_t_fit, review 1.6); fill A_rank with the capture table fitted on listing intervals that ended before the
 window's start (prev: fill_table_T-24h.json, recent: fill_table_T-12h.json; review 1.1). The optimistic case runs the
 same windows with every p(k) at the upper end of its 90% interval (strategy.OPT_Z).
-J per item and window = the engine's net_mark_le_cost (checked lot by lot here). Store slots and the store:
-strategy.candidates / store_fcfs. Pass rule (owner): J > 0 in BOTH windows and total J >= 10,000; passing items are
-ranked by J per slot-hour over both windows.
+J (the score, labelled NET on the page; owner, 2026-10-11) per item and window = the engine's net (checked lot by lot
+here; was its net_mark_le_cost). Store slots and the store: strategy.candidates / store_fcfs. Pass rule (owner):
+NET > 0 in BOTH windows and total NET >= 10,000; passing items are ranked by NET per slot-hour over both windows.
 Store numbers (review 1.2):
   out of sample (the headline): the item list is chosen on the previous 12 h only (items with J > 0 there, ranked by
       their J per slot-hour there); the 18-slot store then runs, first come first served, on the recent 12 h's
@@ -59,7 +59,7 @@ FILL_COLS = ["key", "lot_id", "t_credit", "units", "pnl", "ask", "sale_id", "sal
 EPOCH_COLS = ["key", "lot_id", "start", "ask", "k_cheaper", "p_fill"]
 FAIR_COLS = ["key", "t", "fair", "sigma_log10", "fair_src"]
 ITEM_COLS = ["key", "name", "group", "buys", "units_bought", "units_sold", "realized", "net_mark_le_cost",
-             "mark_per_unit_end"]
+             "mark_per_unit_end", "net", "leftover_cost"]
 _B = ST.B_KIND
 _KIND_TEXT = {"stackable": "stackable items", "NX piece": "NX pieces", "equip piece": "equipment pieces"}
 _B_TEXT = "; ".join(f"b = {v:g} for " + " and ".join(_KIND_TEXT.get(k, k) for k, x in _B.items() if x == v)
@@ -79,24 +79,25 @@ DEFS = {
                "in hours when the scraper covered the whole market and far enough before the window that their sales "
                "were seen. It is not a share of buyers. Cheaper offers ahead of us make a sale much less likely to be "
                "ours. Optimistic case: p(k) at the upper end of its 90% interval. A window with no such listing data "
-               "before it (the scraper's first, partial hours) is not measurable: no J is shown for it and nothing is "
+               "before it (the scraper's first, partial hours) is not measurable: no NET is shown for it and nothing is "
                "ranked on it. Listings of more than one unit sold less than this rule predicts, so stackable numbers "
                "are still on the optimistic side.",
-    "J": "J = what sold, after the 3% fee, minus its cost, plus min(0, conservative mark - cost) for units still held "
-         "at the window's end: unsold stock can only count against an item, never for it (no mark: a full loss). "
-         "J (optimistic): the same with the optimistic p(k).",
+    "J": "NET = what sold, after the 3% fee, minus its cost, plus (conservative mark - cost) for units still held "
+         "at the window's end (the mark: a quick sale 1 sigma below fair, after the fee; no mark: a full loss). "
+         "NET (optimistic): the same with the optimistic p(k). (Until 2026-10-11 the score was J: unsold stock "
+         "counted only against an item, never for it.)",
     "slots": "Store slots: a stackable item takes 1 slot while any unit is held (each holding interval is one store "
              "entry); each equipment or NX piece takes its own slot from its buy until it sells (or its window's "
-             "end). J per slot-hour = J / slot-hours.",
+             "end). NET per slot-hour = NET / slot-hours.",
     "windows": "Each window is its own backtest run: buys in the window; sales, repricing and the end mark only up "
                "to the window's end; fair_v3 and p(k) fitted only on data from before the window's start. So the "
                "previous window is scored without the recent window's sales, and each window's stock left at its end "
                "is marked there.",
-    "pass": f"Passes: J > 0 in both windows and total J >= {ST.PASS_J:,}. Passing items are ranked by J per slot-hour "
+    "pass": f"Passes: NET > 0 in both windows and total NET >= {ST.PASS_J:,}. Passing items are ranked by NET per slot-hour "
             "over both windows (the Rank column). This list uses the recent window too, so it is hindsight. It needs "
             "both windows measured.",
-    "store": f"{ST.SLOTS}-slot store, out of sample: the item list is chosen on the previous 12 h only (items with J > 0 "
-             "there, ranked by their J per slot-hour there: the Rank prev column); the store then takes the recent "
+    "store": f"{ST.SLOTS}-slot store, out of sample: the item list is chosen on the previous 12 h only (items with NET > 0 "
+             "there, ranked by their NET per slot-hour there: the Rank prev column); the store then takes the recent "
              f"12 h's entries of the top {' / '.join(str(k) for k in ST.STORE_TOPS)} items of that list first come "
              f"first served (an entry is skipped when all {ST.SLOTS} slots are taken at its start). Hindsight (in "
              "sample): the same store over both windows with the passing list, which was chosen on the same data: an "
@@ -143,11 +144,11 @@ class Piecewise:
 
 
 def lot_J(kb, kf, mark):
-    """J over one key's lots of one run: fills' P&L + min(0, mark - cost) x units held at the run's end."""
+    """The score (NET) over one key's lots of one run: fills' P&L + (mark - cost) x units held at the run's end."""
     J = 0.0
     for r in kb.itertuples():
         f = kf[kf.lot_id == r.lot_id]
-        J += f.pnl.sum() + (r.units - f.units.sum()) * min(0.0, mark - r.price_each)
+        J += ST.lot_score(f.pnl.sum(), r.units - f.units.sum(), mark, r.price_each)
     return J
 
 
@@ -206,8 +207,8 @@ def main(argv=None):
             tables[n] = (ST.load_table(n), ST.load_table(n, optimistic=True))
             for opt in (False, True):
                 r = ST.run_window(data, n, kind, optimistic=opt, record=not opt, keep=_keep(LOT_TAG[n], not opt))
-                print(f"run {lab}{' (optimistic)' if opt else ''}: {len(r['buys'])} buys, J "
-                      f"{r['items'].net_mark_le_cost.sum():,.0f}; {time.time() - t0:.0f} s", flush=True)
+                print(f"run {lab}{' (optimistic)' if opt else ''}: {len(r['buys'])} buys, NET "
+                      f"{r['items'].net.sum():,.0f}; {time.time() - t0:.0f} s", flush=True)
                 runs[(n, opt)] = (by_key(r), r["cfg"])
                 del r
         except ST.NotMeasurable as e:            # no usable fill table for the window: no J, nothing ranked on it
@@ -273,7 +274,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
                 kb = R["buys"].get(key, R["empty_buys"])
                 kf = R["fills"].get(key, R["empty_fills"])
                 Jk = lot_J(kb, kf, mark)
-                y = it.net_mark_le_cost
+                y = it.net if pd.notna(it.mark_per_unit_end) else it.realized - it.leftover_cost   # (no mark: at 0)
                 if pd.isna(y):
                     j_nan += int(len(kb) > 0)
                 elif abs(Jk - y) > 0.01:
@@ -331,7 +332,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
             "fair_end": W.rnd(x["fair_end"]), "fair_src": x["fair_src"],
         })
     if j_mis or c_mis:
-        raise SystemExit(f"J check failed: {j_mis} item-windows where J per lot != the engine's net_mark_le_cost, "
+        raise SystemExit(f"J check failed: {j_mis} item-windows where NET per lot != the engine's net, "
                          f"{c_mis} where the store candidates do not add up to J")
 
     # rankings: hindsight (passing, both windows) and out of sample (previous window only)

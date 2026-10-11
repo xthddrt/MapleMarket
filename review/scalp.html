@@ -81,7 +81,7 @@
 // export), served by review_server.py (/api/scalp/items, /api/scalp/item?key=...). The chart, the trade list and the
 // helpers are review/chart.js (shared with backtest.html). Times are unix ms, prices mesos per item.
 const API = "/api/scalp";
-const S = {items: [], meta: null, sort: {k: "rank", dir: 1}, f: {q: "", cat: "", kind: "", passing: false}, view: [], sel: null,
+const S = {items: [], meta: null, sort: {k: "J", dir: -1}, f: {q: "", cat: "", kind: "", passing: false}, view: [], sel: null,
            ctx: false, log: true, robust: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
@@ -92,17 +92,17 @@ const COLS = [
   ["name", "Item", r => esc(r.name) + ` <span class="muted">${esc(r.key)}</span>`, "wrap", 1],
   ["category", "Category", r => esc(r.category), "", 1],
   ["kind", "Kind", r => esc(r.kind) + ` <span class="muted">a ${r.a}${r.b == null ? "" : ` · b ${r.b}`}</span>`, "", 1],
-  ["J_prev", "J prev 12 h", r => r.buys ? signed(r.J_prev) : "–", "num", -1],
-  ["J_recent", "J recent 12 h", r => r.buys ? signed(r.J_recent) : "–", "num", -1],
-  ["J", "J total", r => r.buys ? signed(r.J) : "–", "num", -1],
-  ["J_alt", "J (optimistic)", r => r.buys && r.J_alt != null ? signed(r.J_alt) : "–", "num", -1],
+  ["J_prev", "NET prev 12 h", r => r.buys ? signed(r.J_prev) : "–", "num", -1],
+  ["J_recent", "NET recent 12 h", r => r.buys ? signed(r.J_recent) : "–", "num", -1],
+  ["J", "NET total", r => r.buys ? signed(r.J) : "–", "num", -1],
+  ["J_alt", "NET (optimistic)", r => r.buys && r.J_alt != null ? signed(r.J_alt) : "–", "num", -1],
   ["slot_hours", "Slot-h", r => r.buys ? fmt(r.slot_hours, 1) : "–", "num", -1],
-  ["J_per_slot_hour", "J / slot-h", r => r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour), "num", -1],
+  ["J_per_slot_hour", "NET / slot-h", r => r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour), "num", -1],
   ["entries", "Entries", r => r.buys ? fmt(r.entries) : "–", "num", -1],
   ["windows_pos", "Windows +", r => r.buys ? `${r.windows_pos}/${S.meta.n_measured ?? 2}` : "–", "num", -1],
   ["passes", "Pass", ok, "", -1],
-  ["J_store40", "J in store", r => r.J_store40 == null ? "–" : signed(r.J_store40), "num", -1],
-  ["J_store40_hindsight", "J in store (hindsight)", r => r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight), "num", -1],
+  ["J_store40", "NET in store", r => r.J_store40 == null ? "–" : signed(r.J_store40), "num", -1],
+  ["J_store40_hindsight", "NET in store (hindsight)", r => r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight), "num", -1],
   ["buys", "Buys", r => fmt(r.buys), "num", -1],
   ["sold", "Sold / bought", r => r.bought ? `${fmt(r.sold, 1)} / ${fmt(r.bought, 1)}` : "–", "num", -1],
   ["sell_through", "Sell-through", r => pct(r.sell_through), "num", -1],
@@ -160,13 +160,13 @@ function render() {
         <b>Windows</b><span>${m.windows.map(w => `${esc(w.label)}: ${when(w.start_ms)} – ${when(w.end_ms)}`).join(" · ")} <span class="muted">(each its own run)</span></span>
         <b>Selling, p(k)</b><span>${m.windows.map(tableText).join("<br>")}<br><span class="muted">(optimistic: the upper end of the 90% interval)</span></span>
         <b>Parameters</b><span class="chips">${Object.entries(p).map(([k, v]) => `<span>${esc(k)}=${esc(v)}</span>`).join("")}</span>
-        <b>Unlimited slots</b><span>J ${signed(T.J)} (previous ${T.J_prev == null ? NM : signed(T.J_prev)}, recent ${T.J_recent == null ? NM : signed(T.J_recent)})${T.J_alt == null ? "" : ` · optimistic ${signed(T.J_alt)}`} over every item;
-          ${signed(T.J_positive_items)} from the items with J &gt; 0 · ${fmt(T.buys)} buys · ${fmt(T.sold, 1)} / ${fmt(T.bought, 1)} units sold</span>
+        <b>Unlimited slots</b><span>NET ${signed(T.J)} (previous ${T.J_prev == null ? NM : signed(T.J_prev)}, recent ${T.J_recent == null ? NM : signed(T.J_recent)})${T.J_alt == null ? "" : ` · optimistic ${signed(T.J_alt)}`} over every item;
+          ${signed(T.J_positive_items)} from the items with NET &gt; 0 · ${fmt(T.buys)} buys · ${fmt(T.sold, 1)} / ${fmt(T.bought, 1)} units sold</span>
         <b>${m.slots}-slot store, out of sample</b><span>${m.store == null ? `${NM} <span class="muted">(${esc(m.store_reason || "")})</span>`
-          : `list chosen on the previous 12 h (${fmt(m.n_ranked_prev)} items with J &gt; 0 there), store run on the recent 12 h: ${store(m.store, m.store_alt)}`}</span>
+          : `list chosen on the previous 12 h (${fmt(m.n_ranked_prev)} items with NET &gt; 0 there), store run on the recent 12 h: ${store(m.store, m.store_alt)}`}</span>
         <b class="muted">Hindsight</b><span class="muted">${m.store_hindsight == null ? "not measurable (needs both windows)"
           : `in sample, not a forecast: the passing list (chosen on the same 24 h) and the store over both windows: ${store(m.store_hindsight, m.store_hindsight_alt)}`}</span>
-        <b>Passing</b><span>${m.n_passing == null ? `not evaluated: needs both windows measured` : `${fmt(m.n_passing)} of ${fmt(S.items.length)} items (J &gt; 0 in both windows and total J ≥ ${fmt(m.pass_J)})`}</span>
+        <b>Passing</b><span>${m.n_passing == null ? `not evaluated: needs both windows measured` : `${fmt(m.n_passing)} of ${fmt(S.items.length)} items (NET &gt; 0 in both windows and total NET ≥ ${fmt(m.pass_J)})`}</span>
         <b>Market</b><span>${fmt(T.mkt_units)} units, ${fmt(T.mkt_mesos)} mesos sold in the 24 h · market edge ${signed(T.mkt_edge)}</span>
       </div>
       ${fairDriftNote(m)}
@@ -199,7 +199,7 @@ function filtered() {
     const x = typeof a[k] === "boolean" ? +a[k] : a[k], y = typeof b[k] === "boolean" ? +b[k] : b[k];
     const c = x == null || y == null ? (x == null) - (y == null)                       // blanks last
       : (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
-    return c || (b.J_per_slot_hour ?? -Infinity) - (a.J_per_slot_hour ?? -Infinity) || (b.J || 0) - (a.J || 0)
+    return c || (b.J ?? -Infinity) - (a.J ?? -Infinity) || (b.J_per_slot_hour ?? -Infinity) - (a.J_per_slot_hour ?? -Infinity)
       || String(a.name).localeCompare(String(b.name));
   });
 }
@@ -263,10 +263,10 @@ async function showItem(key) {
       <div class="bar" style="margin:0">${tog("tctx", S.ctx, "12 h before")}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
     </div>
     <div class="stats">
-      ${st("J prev 12 h", r.J_prev == null && S.meta.n_measured < 2 ? NM : signed(r.J_prev))}${st("J recent 12 h", r.J_recent == null && S.meta.n_measured < 2 ? NM : signed(r.J_recent))}${st("J total", signed(r.J))}${r.J_alt == null ? "" : st("J (optimistic)", signed(r.J_alt))}
-      ${st("Slot-hours", fmt(r.slot_hours, 1))}${st("J / slot-hour", r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour))}
-      ${st("Store entries", fmt(r.entries))}${st("J in the store (out of sample, top 40)", r.J_store40 == null ? "–" : signed(r.J_store40))}
-      ${st("J in the store (hindsight, top 40)", r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight))}
+      ${st("NET prev 12 h", r.J_prev == null && S.meta.n_measured < 2 ? NM : signed(r.J_prev))}${st("NET recent 12 h", r.J_recent == null && S.meta.n_measured < 2 ? NM : signed(r.J_recent))}${st("NET total", signed(r.J))}${r.J_alt == null ? "" : st("J (optimistic)", signed(r.J_alt))}
+      ${st("Slot-hours", fmt(r.slot_hours, 1))}${st("NET / slot-hour", r.J_per_slot_hour == null ? "–" : signed(r.J_per_slot_hour))}
+      ${st("Store entries", fmt(r.entries))}${st("NET in the store (out of sample, top 40)", r.J_store40 == null ? "–" : signed(r.J_store40))}
+      ${st("NET in the store (hindsight, top 40)", r.J_store40_hindsight == null ? "–" : signed(r.J_store40_hindsight))}
       ${st("Buys", `${fmt(r.buys)} · ${fmt(r.bought, 1)} units`)}${st("Sold", `${fmt(r.sold, 1)} (${pct(r.sell_through)})`)}
       ${st("Realized", signed(r.realized))}${st("Fair at end", each(r.fair_end))}${st("Median sale", each(r.med_price))}
       ${st("Market 24 h", `${fmt(r.mkt_sales)} sales · ${fmt(r.mkt_units)} u · ${short(r.mkt_mesos || 0)}`)}
