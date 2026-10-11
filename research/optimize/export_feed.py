@@ -8,9 +8,9 @@ events, and pushes it; the central server serves it at GET /api/feed with the PC
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
   buy any offer at or below  buy_limit = fair x 10^(-b x sigma)  (b per kind: strategy.B_KIND, 1.0 for all);
   sell at fair (strategy.SELL_FRAC = 0), never below cost / 0.97;
-  no cap on how many are held (owner, 2026-10-11; stock_cap is None while strategy.units_cap is None; when set, it's
-  the units cap of the item from its average units sold per 12 h, as engine.volume_at: the trailing 24 h halved, or the
-  units so far scaled by the covered span when the item's first sale is under 24 h old, at least 6 h).
+  hold at most stock_cap = max(1, strategy.CAP_FRAC x the item's average units sold per 12 h) of any item (owner,
+  2026-10-11; strategy.units_cap; the 12 h average as engine.volume_at: the trailing 24 h halved, or the units so far
+  scaled by the covered span when the item's first sale is under 24 h old, at least 6 h).
 fair and sigma are the model's values just after the snapshot's last scan (each uses only what was seen before it).
 Writes central/feed_web/items.json: {"meta": {...}, "items": [{key, item_id, name, kind, fair, sigma_log10, buy_limit,
 sell_at, stock_cap, avg_units_12h, sales_24h, last_sale_ms}]} (only items the model can price), plus an empty item/
@@ -79,7 +79,7 @@ def write(tmp, ev, model, gen):
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3",
             "rule": "buy at or below buy_limit = fair x 10^(-b x sigma_log10); sell at sell_at (never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
-            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "piece_cap": ST.PIECE_CAP, "stack_cap_frac": ST.STACK_CAP_FRAC,
+            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC,
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)

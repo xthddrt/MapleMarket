@@ -15,9 +15,10 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
-offer is bought whole, every bundle (owner, 2026-10-11: "buy all you can if they all fall under the trigger price"), and
-every equipment / NX piece at or under its limit: no cap on how many of an item (owner, 2026-10-11: "no cap on how many
-we can buy"; the feed's stock_cap, strategy.PIECE_CAP / STACK_CAP_FRAC, is only logged).
+offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the stock limit: of any
+item (stacks and pieces alike) at most the feed's stock_cap = max(1, 10% of its units sold per 12 h) (owner,
+2026-10-11; strategy.CAP_FRAC). Until our store's stock is tracked, "held" is what this PC bought of it in the last
+12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
 """
 import json
 import os
@@ -41,7 +42,9 @@ FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't 
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
-_held = {}                # item_id -> units bought (or, dry, that would have been) this run
+_held = {}                # item_id -> units that would have been bought this run (dry run)
+HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
+_bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
 _broke = {"since": None}  # set when the game says there aren't enough mesos
 
 
@@ -52,6 +55,26 @@ def settings():
     except (OSError, ValueError):
         return False, False
     return bool(cfg.get("buy_live")), bool(cfg.get("buy_keep_trying"))
+
+
+def held_recent(item_id):
+    """Units of item_id bought live in the last HOLD_WINDOW_S (logs/buys.jsonl's "bought" lines, then this run's)."""
+    global _bought
+    if _bought is None:
+        _bought = []
+        try:
+            with open(BUY_LOG, encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                        if r.get("outcome") == "bought":
+                            _bought.append((datetime.fromisoformat(r["at"]).timestamp(), r["item_id"], r["units"]))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        except OSError:
+            pass
+    cut = time.time() - HOLD_WINDOW_S
+    return sum(u for t, i, u in _bought if i == item_id and t >= cut)
 
 
 def feed():
@@ -138,18 +161,22 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         each = it["price"] / it["bundle_size"]
         if each > row["buy_limit"]:
             continue
-        held = _held.get(it["item_id"], 0)
+        held = held_recent(it["item_id"]) if live else _held.get(it["item_id"], 0)
+        cap = row.get("stock_cap")   # (None: no stock limit)
+        room_units = float("inf") if cap is None else max(0.0, cap - held)
         if live and not mesos_read:
             mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
         available = (it.get("quantity") or 0) or it["bundle_size"]
-        if row["kind"] == "stackable":   # the whole offer, or as much of it as our mesos pay for
-            bundles = int(available // it["bundle_size"])
+        if row["kind"] == "stackable":   # the whole offer, up to the stock limit, or as much as our mesos pay for
+            fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
+                       if room_units != float("inf") else 10 ** 9)
+            bundles = fits
             if live and mesos is not None:
                 bundles = min(bundles, int(mesos // it["price"]))
-                if not bundles and keep_trying and available >= it["bundle_size"]:
+                if not bundles and fits and keep_trying:
                     bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
-        else:                            # a piece: every one (no cap on how many of the same item)
-            bundles = 1
+        else:                            # a piece, if the stock limit has room for it
+            bundles = 1 if room_units >= 1 - 1e-9 else 0
         units = bundles * it["bundle_size"]
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                "seller": seller, "slot": first_slot + it["position"] + 1, "item_id": it["item_id"], "name": it["item_name"],
@@ -159,7 +186,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None}
         if not units:
-            rec["skipped"] = "no whole bundle"
+            rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
+                              else "no whole bundle")
         elif live and _broke["since"] and not keep_trying:
             rec["skipped"] = f"out of mesos since {_broke['since']}"
         elif live and mesos is not None and it["price"] > mesos and not keep_trying:
@@ -186,7 +214,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             rec["outcome"] = f"error: {type(e).__name__}: {e}"
         attempts += 1
         if rec["outcome"] == "bought":
-            _held[it["item_id"]] = held + units
+            _bought.append((time.time(), it["item_id"], units))
             n += 1
             mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos

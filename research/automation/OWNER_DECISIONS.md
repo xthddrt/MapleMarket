@@ -16,9 +16,10 @@
      next-sale accuracy over 0.75 / 1 / 1.25 / 1.5 / 2 / 3 / none);
    - **buy** any offer at or below **fair x 10^(-1.0 x sigma)** (b = 1.0 for stackables, NX pieces and equipment);
    - **sell** at **fair** (never below cost / 0.97), repriced every 2 h as fair moves;
-   - no limits (2026-10-11, owner: "no cap on how many we can buy"): no mesos cap and no units cap; every offer at
-     or below the buy limit is bought whole, stacks and pieces alike (was: at most 1 of the same piece, and a stack up
-     to 10% of the item's average units sold per 12 h);
+   - stock limit (2026-10-11): no mesos cap; of any item, stacks and pieces alike, at most **max(1, 10%** of the
+     item's average units sold per 12 h**)** held (`research/optimize/cap_test_volume.py`: no cap / 10% / 20%, with
+     and without the floor of 1; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the
+     last 12 h until the store's stock is tracked;
    - items: the Scalp list (ranked by realized profit per store slot-hour).
    The constants live in one place: `research/optimize/strategy.py`.
 6. **Missing UI steps**: the owner will provide screenshots of how each missing function works in the game

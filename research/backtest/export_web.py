@@ -476,7 +476,7 @@ def scalp_params(cfgs, table):
     import strategy as ST
     p = {**{k: str(v) for k, v in {**ST.PRICING, **ST.FILL}.items()}, "fee": str(engine.DEFAULT["fee"]),
          "reprice_min": str(engine.DEFAULT["reprice_min"]), "fair": "v3",
-         "piece_cap_units": str(ST.PIECE_CAP), "stack_cap_x12h_volume": str(ST.STACK_CAP_FRAC),
+         "units_cap_x12h_volume_min_1": str(ST.CAP_FRAC),
          **{f"{x}_{kd.replace(' ', '_')}": str(v if x == "a" else v * ST.SELL_FRAC) for kd, v in ST.B_KIND.items()
             for x in ("a", "b")}}
     return p
