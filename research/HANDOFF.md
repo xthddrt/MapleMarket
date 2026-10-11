@@ -8,8 +8,8 @@ Read this first if you are a Claude session picking up the trading work. Then: `
   (OWNER_DECISIONS.md #1). Settled; do not stop on it.
 - **Automation:** fully automated buying, store hosting and handovers.
 - **Pricing / strategy** (`research/optimize/strategy.py` is the single source): fair_v3 (clip 1.25 sigma); buy at
-  or below fair x 10^(-1.0 sigma) for every kind; sell at fair (never below cost / 0.97), repriced every 2 h; at most 1
-  of a piece and a stack up to 10% of its 12 h volume held; no mesos cap; 18-slot store; items ranked by realized
+  or below fair x 10^(-1.0 sigma) for every kind; sell at fair (never below cost / 0.97), repriced every 2 h; no limits
+  (no mesos cap, no units cap since 2026-10-11); 18-slot store; items ranked by realized
   profit per slot-hour. Chosen with walk-forward tests: `b_grid.py`, `cap_test.py`, clip test in FAIR_V3 harness runs.
 - **Rotation:** two accounts scrape and buy, one hosts the shop; a buyer out of mesos collects all items and becomes
   the host; the old host goes buying. Mesos are never traded between accounts (3% loss). Cash flow is not modelled.

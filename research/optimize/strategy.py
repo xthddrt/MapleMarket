@@ -6,7 +6,9 @@ and the research scripts run the same strategy.
 Owner's decisions (2026-10-10):
   pricing   buy any offer priced at or below fair x 10^(-b sigma); list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
             below cost / 0.97, repriced every 2 h, no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
-            (see B_KIND); no mesos cap since 2026-10-10: at most PIECE_CAP of a piece and STACK_CAP_FRAC x the item's 12 h volume of a stack held.
+            (see B_KIND); no mesos cap since 2026-10-10, and no units cap since 2026-10-11 (owner: "no cap on how many we
+            can buy"): every offer at or below the buy limit is bought whole (was: at most PIECE_CAP of a piece and
+            STACK_CAP_FRAC x the item's 12 h volume of a stack held).
   selling   fill "A_rank" (review 1.1): each sale at or above our ask after we list gives us p(k) of its units, k = the
             other sellers' live offers below our ask at the epoch start; p(k) from research/optimize/fill_check.py,
             fitted on real listing intervals that END before the window's start (no look-ahead).
@@ -50,15 +52,18 @@ KINDS = ("stackable", "NX piece", "equip piece")
 B_KIND = {"stackable": 1.0, "NX piece": 1.0, "equip piece": 1.0}   # owner: buy at -b sigma, sell at fair; b chosen 2026-10-10 on all measurable windows (b_grid.py)
 SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair (was b/4, before that b/2); never below cost / 0.97
 B_VALUES = tuple(sorted(set(B_KIND.values())))
-CAP = None                         # owner, 2026-10-10: no mesos cap per item (was 20,000 at cost); a units cap instead:
-PIECE_CAP = 1                      #   at most 1 of the same piece (equipment / NX item) held at once
-STACK_CAP_FRAC = 0.10              #   a stack: at most 10% of the item's average units sold per 12 h (known before
-                                   #   the buy; at least 1). Chosen out of sample: research/optimize/cap_test.py
+CAP = None                         # owner, 2026-10-10: no mesos cap per item (was 20,000 at cost)
+PIECE_CAP = None                   # owner, 2026-10-11: no units cap either ("no cap on how many we can buy"); was 1 of
+STACK_CAP_FRAC = None              #   the same piece held at once, and a stack at most 10% of the item's average units
+                                   #   sold per 12 h (research/optimize/cap_test.py). None: no cap.
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0)
 
 
 def units_cap(kind):
-    """The engine's cap_units_fn for this {key: kind}: max units held of a key."""
+    """The engine's cap_units_fn for this {key: kind}: max units held of a key; None when there's no units cap."""
+    if PIECE_CAP is None and STACK_CAP_FRAC is None:
+        return None
+
     def f(key, avg12):
         return max(1.0, STACK_CAP_FRAC * avg12) if kind.get(key) == "stackable" else float(PIECE_CAP)
     return f
