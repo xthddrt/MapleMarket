@@ -106,7 +106,8 @@ DIGITS = load_digits()
 FONT = font_reader.load_font()
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
-REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
+REUSE_PREVIOUS = True
+BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page   # reuse full names of unchanged listings from the seller's last scan
 GAME_ITEMS, GAME_SORTED = {}, []   # game item names (build_game_items.py), loaded at the end of this file
 
 
@@ -2332,6 +2333,13 @@ def scan_live(hwnd, room=None, db=None):
             # The stats are still being read in the background: finish this item once the whole shop
             # has been read (finish_stats), instead of waiting here before turning the page.
             deferred.append((it, stats))
+        if BUY_HOOK is not None:
+            # The buy check, while this page is still shown (names completed above; buyer.on_page). A buy changes the
+            # page (the row turns grey), so the next page turn compares against the rows read here as before.
+            try:
+                BUY_HOOK(page, first_slot, hwnd, anchor, seller, room)
+            except Exception as e:   # a failed check never stops the reading of the shop
+                print(f"  warning: buy check failed: {type(e).__name__}: {e}", flush=True)
         return page
 
     def finish_stats(it, future):

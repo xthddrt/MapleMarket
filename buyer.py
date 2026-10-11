@@ -1,0 +1,212 @@
+"""The buy check (owner, 2026-10-10/11). While a shop is read, at the end of each page (its rows read, cut-off names
+completed by hovering, the list still on that page), every offer is checked against the pricing feed
+(research/optimize/export_feed.py, refreshed every 15 minutes on desk1, pulled from the server's /api/feed with this
+PC's upload token). An offer at or below its item's buy limit (fair x 10^(-b x sigma), the settled rule) is a buy.
+
+DRY RUN unless config.local.json says "buy_live": true: a would-buy is printed in the crawl log and written to
+logs/would_buy.jsonl, nothing is clicked. Live there's no mesos limit (owner, 2026-10-11): it buys until the game says
+there aren't enough mesos, then stops trying for the rest of the run, unless "buy_keep_trying": true (for watching the
+logic: every buy is attempted).
+
+LIVE (the owner's steps, 2026-10-11): double-click the offer's row -> "Are you sure you want to buy it?" (a game
+message box with O K / CANCEL) -> Enter -> either bought (the row turns grey: sold out) or a message box ("You do not
+have enough Mesos.", or another one when the seller is changing the shop) -> Esc, or its OK if Esc doesn't close it
+(room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
+LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
+
+Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
+offer is bought whole, every bundle (owner, 2026-10-11: "buy all you can if they all fall under the trigger price"); an
+equipment / NX piece at most strategy.PIECE_CAP of the same item per run (stock_cap in the feed).
+"""
+import json
+import os
+import time
+from datetime import datetime
+
+import win32con
+
+import shop_reader as sr
+import sync_client
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
+BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
+PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer one every 5
+MAX_AGE_MIN = 45          # no decisions on a feed older than this (its snapshot), e.g. desk1 off
+POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
+RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
+_feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
+_held = {}                # item_id -> units bought (or, dry, that would have been) this run
+_broke = {"since": None}  # set when the game says there aren't enough mesos
+
+
+def settings():
+    """(live, keep trying after "not enough mesos") from config.local.json."""
+    try:
+        cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, False
+    return bool(cfg.get("buy_live")), bool(cfg.get("buy_keep_trying"))
+
+
+def feed():
+    """{item_id: row} of a fresh enough feed, or None (no feed, or too old: then nothing is decided)."""
+    now = time.time()
+    if now - _feed["pulled"] >= PULL_EVERY_S and sync_client.configured():
+        _feed["pulled"] = now
+        try:
+            d = sync_client.get(sync_client.load_config(), "/api/feed")
+            _feed["items"] = {r["item_id"]: r for r in d["items"]}
+            _feed["meta"] = d["meta"]
+        except Exception as e:   # keep the last one (its age decides)
+            note(f"couldn't pull the pricing feed ({type(e).__name__}: {e})")
+    m = _feed["meta"]
+    if m is None:
+        note("no pricing feed: buy check skipped")
+        return None
+    age = (now * 1000 - m["snapshot_ms"]) / 60000
+    if age > MAX_AGE_MIN:
+        note(f"the pricing feed is {age:.0f} min old (over {MAX_AGE_MIN}): buy check skipped")
+        return None
+    return _feed["items"]
+
+
+def note(msg):
+    """A warning, printed once until it changes."""
+    if _feed["warned"] != msg:
+        _feed["warned"] = msg
+        print(f"      buy check: {msg}", flush=True)
+
+
+def verified(it):
+    """Read exactly enough to act on: name, price and game item verified (the buy rule uses the item's fair price,
+    not a copy's stats)."""
+    return bool(it.get("name_checked") and it.get("price_checked") and it.get("item_id_checked")
+                and it.get("item_id") is not None)
+
+
+def _log(path, rec):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+
+
+def on_page(page, first_slot, hwnd, anchor, seller, room):
+    """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buys (live)
+    or would-buys (dry)."""
+    items = feed()
+    if items is None:
+        return 0
+    live, keep_trying = settings()
+    n = 0
+    for it in page:
+        if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
+            continue
+        row = items.get(it["item_id"])
+        if row is None:
+            continue   # the model can't price this item
+        each = it["price"] / it["bundle_size"]
+        if each > row["buy_limit"]:
+            continue
+        held = _held.get(it["item_id"], 0)
+        available = (it.get("quantity") or 0) or it["bundle_size"]
+        if row["kind"] == "stackable":   # the whole offer
+            bundles = int(available // it["bundle_size"])
+        else:                            # a piece: at most stock_cap of the same item
+            bundles = 1 if held < row["stock_cap"] else 0
+        units = bundles * it["bundle_size"]
+        rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
+               "seller": seller, "slot": first_slot + it["position"] + 1, "item_id": it["item_id"], "name": it["item_name"],
+               "kind": row["kind"], "price_each": round(each, 2), "bundle_size": it["bundle_size"], "available": available,
+               "fair": row["fair"], "buy_limit": row["buy_limit"], "sell_at": row["sell_at"], "sigma_log10": row["sigma_log10"],
+               "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
+               "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
+               "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "skipped": None}
+        if not units:
+            rec["skipped"] = "stock limit reached" if row["kind"] != "stackable" else "no whole bundle"
+        elif live and _broke["since"] and not keep_trying:
+            rec["skipped"] = f"out of mesos since {_broke['since']}"
+        if not live:
+            if units:
+                _held[it["item_id"]] = held + units
+            _log(DRY_LOG, rec)
+            print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
+                  f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f}, {rec['below_fair_pct']}% below fair)"
+                  + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "
+                     f"{rec['expected_profit']:,} after the 3% fee"), flush=True)
+            n += 1
+            continue
+        if rec["skipped"]:
+            _log(BUY_LOG, rec)
+            print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
+            continue
+        rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles)
+        if rec["outcome"] == "bought":
+            _held[it["item_id"]] = held + units
+            n += 1
+        elif "meso" in rec["outcome"].lower():
+            _broke["since"] = _broke["since"] or rec["at"]
+        _log(BUY_LOG, rec)
+        print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
+              f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
+    return n
+
+
+def _box_text(frame, ok):
+    """The text of the message box whose OK button is at ok (the box spans ~260 x 90 px above-left of its OK)."""
+    x, y = ok
+    return sr.ocr_text(frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70]).strip()
+
+
+def _type_number(n):
+    for ch in str(int(n)):
+        sr.press_key(ord(ch))   # (the digit keys' virtual-key codes are their characters)
+
+
+def buy_row(hwnd, anchor, row, bundles=1):
+    """The owner's buy steps on a row of the page shown (row 0-5). Returns "bought", "no confirmation box",
+    "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or "not bought".
+    A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
+    typed and confirmed, then the confirmation box is expected as usual."""
+    import room_crawler as rc   # (the message-box helpers)
+    x = anchor[0] + sr.TEXT_X0 + 60
+    y = anchor[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2
+    sr.click(hwnd, x, y, double=True)
+    end, ok = time.time() + POPUP_WAIT_S, None
+    while time.time() < end and ok is None:
+        time.sleep(0.1)
+        ok = rc.popup_ok_button(sr.grab(hwnd))
+    if ok is None:
+        return "no confirmation box"
+    text = _box_text(sr.grab(hwnd), ok)
+    if any(w in text.lower() for w in ("how many", "quantity", "amount")):   # a stack's quantity box
+        _type_number(bundles)
+        sr.press_key(win32con.VK_RETURN)
+        end, ok = time.time() + POPUP_WAIT_S, None
+        while time.time() < end and ok is None:
+            time.sleep(0.15)
+            f = sr.grab(hwnd)
+            ok = rc.popup_ok_button(f)
+            if ok is not None and _box_text(f, ok) == text:
+                ok = None   # still the quantity box
+        if ok is None:
+            return f"no confirmation after the quantity box ({text})"
+        text = _box_text(sr.grab(hwnd), ok)
+    if "buy" not in text.lower():   # not the confirmation (e.g. the seller is changing the shop): close it
+        rc.dismiss_popup(hwnd)
+        return f"unexpected box: {text}"
+    sr.press_key(win32con.VK_RETURN)
+    end, ok = time.time() + RESULT_WAIT_S, None
+    while time.time() < end and ok is None:
+        time.sleep(0.1)
+        ok = rc.popup_ok_button(sr.grab(hwnd))
+    if ok is not None:   # a message instead of the item: "You do not have enough Mesos." and the like
+        text = _box_text(sr.grab(hwnd), ok)
+        rc.dismiss_popup(hwnd)
+        return f"message: {text}"
+    # no message: the row should now be grey (sold out)
+    time.sleep(0.3)
+    f = sr.grab(hwnd)
+    a = sr.find_anchor(f) or anchor
+    rows = sr.row_images(f, a)
+    return "bought" if row < len(rows) and sr.row_is_sold(rows[row]) else "not bought"

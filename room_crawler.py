@@ -659,6 +659,8 @@ def _crawl_room(hwnd, db, room=None):
     t_look = time.time()
     import channel
     import room_mover
+    import buyer
+    sr.BUY_HOOK = buyer.on_page   # the buy check on each page read (buyer.py; live per config.local.json "buy_live")
     if channel.STATE["channel"] != sr.CHANNEL:
         raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
                            f"({channel.STATE['channel']})")
