@@ -40,10 +40,16 @@ def kind_of(info):
 def write(tmp, ev, model, step_min, gen):
     T = H.T_END
     rows = []
+    W.load_equip_labels()
+    sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
+    import quote_book
+    qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
+    q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))   # (a quote's listing: its copy's stats)
     for key in ev.all_keys():
         info = ev.info(key).to_dict()
         s = ev.sales_of(key).sort_values(["t_known", "sale_id"])
         q = ev.quotes_of(key).sort_values("t")
+        q = q.assign(listing_id=q.quote_id.map(q2l))
         t_first = min([v for v in (s.t_known.min() if len(s) else np.nan, q.t.min() if len(q) else np.nan) if np.isfinite(v)], default=T)
         # fair line and band over the whole history
         fair = []
@@ -75,6 +81,14 @@ def write(tmp, ev, model, step_min, gen):
             offers = [[W.ms(a), W.ms(z) if np.isfinite(z) else None, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm)]
                       for a, z, pe, n, b, ch, rm in zip(g.t0, g.t1, g.pe, g.n, g.b, g.ch, g.rm)]
         series["quotes"] = offers
+        eq = W.equip_details(key, q, s)
+        if eq is not None:   # each copy's stats and factor: the chart's points, the sales table (same order as s) and offers
+            series["eq"] = eq
+            if len(q):
+                first = q.sort_values("t").drop_duplicates("quote_id").set_index("quote_id").listing_id
+                oi = [W.EQUIP[1].get(int(first[x])) if pd.notna(first.get(x)) else None for x in g.index]
+                eq["of"] = [W.rnd(i[0], 4) if i and i[0] is not None else None for i in oi]
+                eq["od"] = [i[1] if i else None for i in oi]
         W.write_json(os.path.join(tmp, "item", W.item_file(key) + ".json"), series)
         # the item's row in the table
         f_now = f_at([T])[0] if fair else np.nan

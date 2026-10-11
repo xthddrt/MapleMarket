@@ -104,3 +104,64 @@ def copy_factor(stats, typical, upgrade_slots):
         return None
     sc = score(s)
     return None if sc is None else 10 ** (sc - typical)
+
+
+def describe(stats):
+    """A copy's pricing stats in a few words ("33 Weapon Attack"; "STR+DEX+INT+LUK 4, W.Def 32"), or None."""
+    if isinstance(stats, str):
+        stats = json.loads(stats)
+    if not stats or not stats.get("Type"):
+        return None
+    if stats["Type"] in WEAPONS:
+        k = "Magic Attack" if stats["Type"] in MAGIC_WEAPONS else "Weapon Attack"
+        v = _value(stats, k)
+        return None if v is None else f"{v:g} {k}"
+    return f"STR+DEX+INT+LUK {sum(_value(stats, k) or 0 for k in MAIN_STATS):g}, W.Def {_value(stats, 'Weapon Def.') or 0:g}"
+
+
+def copy_labels(db):
+    """For the website's equipment details (owner, 2026-10-11): ({sale_id: (factor, label)}, {listing_id: (factor,
+    label)}, {item_id: typical label}) of regular equipment copies with stats, factor against the item's typical copy
+    (the median score of its sold unscrolled copies, all of them: a display, not a decision) or None (scrolled, too
+    few sold copies to know the typical one), label = describe() (+ " (scrolled)")."""
+    slots = load_slots(db)
+    typ = typical_scores(db)
+    rows = {}
+    for table in ("sales", "listings"):
+        out = {}
+        for i, iid, st, ok in db.execute(f"SELECT id, item_id, stats, stats_checked FROM {table} "
+                                         "WHERE stats IS NOT NULL AND item_id IS NOT NULL"):
+            if iid not in slots:
+                continue
+            x = json.loads(st)
+            lab = describe(x)
+            if lab is None:
+                continue
+            sc = scrolled(x, slots[iid])
+            f = None
+            if sc is False and ok == 1 and iid in typ:
+                v = score(x)
+                f = None if v is None else 10 ** (v - typ[iid])
+            out[int(i)] = (f, lab + (" (scrolled)" if sc else "") + ("" if ok == 1 else " (unverified)"))
+        rows[table] = out
+    # the typical copy in words: the median stat values of the item's sold unscrolled verified copies
+    by = {}
+    for iid, st in db.execute("SELECT item_id, stats FROM sales WHERE stats_checked = 1 AND stats IS NOT NULL "
+                              "AND item_id IS NOT NULL"):
+        if iid in typ:
+            x = json.loads(st)
+            if scrolled(x, slots.get(iid)) is False and x.get("Type"):
+                w = x["Type"] in WEAPONS
+                k = "Magic Attack" if x["Type"] in MAGIC_WEAPONS else "Weapon Attack"
+                by.setdefault(iid, []).append((w, k, _value(x, k), sum(_value(x, m) or 0 for m in MAIN_STATS),
+                                               _value(x, "Weapon Def.") or 0))
+    labels = {}
+    for iid, v in by.items():
+        w, k = v[0][0], v[0][1]
+        if w:
+            a = [r[2] for r in v if r[2] is not None]
+            labels[iid] = f"{statistics.median(a):g} {k}" if a else None
+        else:
+            labels[iid] = (f"STR+DEX+INT+LUK {statistics.median([r[3] for r in v]):g}, "
+                           f"W.Def {statistics.median([r[4] for r in v]):g}")
+    return rows["sales"], rows["listings"], labels

@@ -43,17 +43,18 @@ function fairDriftNote(m) {
 function tradesTable(d, fairName, runFair) {
   if (!d.buys.length && !d.fills.length) return `<p class="muted" style="margin:8px 0 0">The backtest didn't buy this item.</p>`;
   const sameFair = fairName === runFair;
-  const buys = d.buys.map(b => `<tr><td>${when(b.t)}</td><td>buy ${esc(b.lot.split("#")[1] ?? "")}</td><td class="num">${fmt(b.units, 1)}</td>
+  const cp = (cf, st) => d.eq ? `<td>${esc(st || "")}${cf ? ` <span class="muted">×${cf.toFixed(2)}</span>` : ""}</td>` : "";
+  const buys = d.buys.map(b => `<tr><td>${when(b.t)}</td><td>buy ${esc(b.lot.split("#")[1] ?? "")}</td>${cp(b.cf, b.stats)}<td class="num">${fmt(b.units, 1)}</td>
     <td class="num">${each(b.price)}</td><td class="num">${each(b.fair_chart)}${sameFair ? "" : ` <span class="muted">(${runFair} ${each(b.fair)})</span>`}</td>
     <td class="num">${each(b.threshold)}</td><td class="num">${each(b.next_best)}</td><td class="num">${each(b.planned_ask)}</td>
     <td class="num">${signed(b.edge)}</td><td class="num">${signed(b.lot_pnl)}</td></tr>`);
-  const fills = d.fills.map(f => `<tr><td>${when(f.t)}</td><td>fill ${esc(f.lot.split("#")[1] ?? "")} <span class="muted">${esc(KIND[f.kind] || f.kind || "")}</span></td>
+  const fills = d.fills.map(f => `<tr><td>${when(f.t)}</td><td>fill ${esc(f.lot.split("#")[1] ?? "")} <span class="muted">${esc(KIND[f.kind] || f.kind || "")}</span></td>${cp(f.cf, "")}
     <td class="num">${fmt(f.units, 2)}</td><td class="num">${each(f.ask)}</td><td class="num">${each(f.fair_chart)}</td>
     <td></td><td></td><td></td><td class="num">${signed(f.edge)}</td><td class="num">${signed(f.pnl)}</td></tr>`);
   const lots = new Set(d.buys.map(b => b.lot));
   return `<details style="margin-top:10px"><summary class="muted">Our trades (${d.buys.length} buys in ${lots.size} lots, ${d.fills.length} fills)</summary>
-    <div style="overflow-x:auto"><table style="margin-top:6px;white-space:nowrap"><thead><tr><th>Time</th><th>Lot</th><th class="num">Units</th><th class="num">Price / ask</th>
-    <th class="num">Fair (${fairName})</th><th class="num">Threshold</th><th class="num">Next best</th><th class="num">Planned ask</th>
+    <div style="overflow-x:auto"><table style="margin-top:6px;white-space:nowrap"><thead><tr><th>Time</th><th>Lot</th>${d.eq ? "<th>Copy (stats, × typical)</th>" : ""}<th class="num">Units</th><th class="num">Price / ask</th>
+    <th class="num">Fair (${fairName})${d.eq ? " of the item's typical copy" : ""}</th><th class="num">Threshold</th><th class="num">Next best</th><th class="num">Planned ask</th>
     <th class="num">Our edge</th><th class="num">P&amp;L (lot / fill)</th></tr></thead>
     <tbody>${[...buys.map((h, i) => [d.buys[i].t, h]), ...fills.map((h, i) => [d.fills[i].t, h])].sort((a, b) => a[0] - b[0]).map(x => x[1]).join("")}</tbody></table></div>
     <p class="muted" style="margin:4px 0 0;font-size:12px">Threshold: the buy limit fair×10^(−aσ) as the run computed it. Next best: the cheapest other offer after the buy.
@@ -97,12 +98,28 @@ function drawChart(d) {
   const M = {l: 50, r: 10, t: 10, b: 26}, pw = W - M.l - M.r, ph = H - M.t - M.b;
   const [w0, w1] = S.meta.window_ms, x0 = S.ctx ? S.meta.context_ms : w0, x1 = w1 + (w1 - x0) * 0.01;
   const inX = t => t >= x0 && t <= x1;
+  // equipment (d.eq, owner 2026-10-11): each point's copy factor and stats (parallel lists to d.q and d.s); with
+  // S.adj (Stat-adjusted) a point is drawn at its typical copy's price (price / factor), comparable with the fair line
+  const E = d.eq, adj = !!(E && S.adj);
+  if (E && !d._eq) {
+    d.q.forEach((p, i) => { p.cf = E.qf[i]; p.cd = E.qd[i]; });
+    d.s.forEach((p, i) => { p.cf = E.sf[i]; p.cd = E.sd[i]; });
+    d._eq = true;
+  }
+  const av = (v, cf) => adj && cf ? v / cf : v;
   const q = d.q.filter(p => inX(p[0])), s = d.s.filter(p => inX(p[0]));
   const fair = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1);
-  const ours = [...d.buys.filter(b => inX(b.t)).map(b => b.price), ...d.fills.filter(f => inX(f.t)).map(f => f.ask)];
-  const minPos = Math.min(...[...q.map(p => p[1]), ...s.map(p => p[2]), ...ours].filter(v => v > 0));
+  const fairOf = t => { if (!fair.length || t < fair[0][0]) return null;   // the fair line's value at t
+    let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a][1]; };
+  const copyNote = (cf, cd, price, t) => { if (!E) return "";
+    const f = fairOf(t), cfair = cf && f ? f * cf : null;
+    return `<br>copy: ${esc(cd || "stats not known")}${cf ? ` · ×${cf.toFixed(2)} the typical copy` : " · not priced by its stats"}`
+      + (cfair ? `<br>copy fair ${each(cfair)} · price ${price < cfair ? `${Math.round(100 * (1 - price / cfair))}% under` : `${Math.round(100 * (price / cfair - 1))}% over`} it` : "")
+      + (adj && cf ? `<br><span class="h">drawn at ${each(price / cf)} (its typical-copy price)</span>` : ""); };
+  const ours = [...d.buys.filter(b => inX(b.t)).map(b => av(b.price, b.cf)), ...d.fills.filter(f => inX(f.t)).map(f => av(f.ask, f.cf))];
+  const minPos = Math.min(...[...q.map(p => av(p[1], p.cf)), ...s.map(p => av(p[2], p.cf)), ...ours].filter(v => v > 0));
   const log = S.log && isFinite(minPos);
-  const [lo, hi] = yRange(q, s, fair, ours, !S.robust, log);
+  const [lo, hi] = yRange(q.map(p => [p[0], av(p[1], p.cf)]), s.map(p => [p[0], p[1], av(p[2], p.cf)]), fair, ours, !S.robust, log);
   const X = t => M.l + (t - x0) / (x1 - x0) * pw;
   const Yr = v => log ? M.t + ph - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * ph : M.t + ph - (v - lo) / (hi - lo) * ph;
   const Y = v => Math.max(M.t, Math.min(M.t + ph, Yr(Math.max(v, log ? lo / 10 : -Infinity))));   // clamped to the plot
@@ -152,32 +169,33 @@ function drawChart(d) {
   // the hovered mark's time window (a first-sight sale back to its sold-after, a fill back to its sale's)
   svg += `<line id="hl" stroke-width="2" visibility="hidden"/>`;
   // quotes
-  svg += q.map(p => { const x = X(p[0]), y = Y(p[1]);
-    marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}<br><span class="h">seen ${when(p[0])}</span>${offNote(p[1])}`});
-    return side(p[1]) ? pin(x, p[1], "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.2" fill="var(--quote)" opacity=".6"/>`; }).join("");
+  svg += q.map(p => { const v = av(p[1], p.cf), x = X(p[0]), y = Y(v);
+    marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}${copyNote(p.cf, p.cd, p[1], p[0])}<br><span class="h">seen ${when(p[0])}</span>${offNote(v)}`});
+    return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.2" fill="var(--quote)" opacity=".6"/>`; }).join("");
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
-  svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, x = X(t), y = Y(pe), first = k === "f";
+  svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
       html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}${fl.includes("x") ? ' <span class="flag">fat finger</span>' : ""}<br>
-      ${edgeText(fv, pe, n, mu, mg, t >= w0)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(pe)}`});
-    if (side(pe)) return pin(x, pe, "var(--sale)");
+      ${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});
+    if (side(v)) return pin(x, v, "var(--sale)");
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="1.5"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
       + (fl.includes("x") ? `<path d="M${f1(x - 4)} ${f1(y - 4)} l8 8 m0 -8 l-8 8" stroke="var(--bad)" stroke-width="1.5"/>` : ""); }).join("");
   // (our asks per lot are not drawn (owner, 2026-10-11: they covered everything; the ask follows fair, the blue
   // line); the trades table below the chart lists them)
   // our fills: teal diamonds
-  svg += d.fills.filter(f => inX(f.t)).map(f => { const x = X(f.t), y = Y(f.ask);
+  svg += d.fills.filter(f => inX(f.t)).map(f => { const x = X(f.t), y = Y(av(f.ask, f.cf));
     marks.push({x, y, r: 5, span: f.sale_after ? [X(f.sale_after), x, y, "var(--fill)"] : null,
       html: `<b>Our fill</b> ${fmt(f.units, 2)} × ${each(f.ask)} · lot ${esc(f.lot)}<br>fair ${each(f.fair_chart)} · our edge ${signed(f.edge)} · P&amp;L ${signed(f.pnl)}${f.k == null ? "" : `<br>k = ${fmt(f.k)} cheaper offers · p(k) ${pct(f.p_fill)} of the sale's units`}<br>
-      <span class="h">credited ${when(f.t)} (${esc(KIND[f.kind] || f.kind || "")})${f.sale_after ? `<br>sale's sold-after ${when(f.sale_after)}` : ""}</span>`});
+      ${E && f.cf ? `<br>our copy ×${f.cf.toFixed(2)} the typical copy${adj ? ` · drawn at ${each(f.ask / f.cf)}` : ""}` : ""}
+      <br><span class="h">credited ${when(f.t)} (${esc(KIND[f.kind] || f.kind || "")})${f.sale_after ? `<br>sale's sold-after ${when(f.sale_after)}` : ""}</span>`});
     return `<path d="M${f1(x)} ${f1(y - 6)} L${f1(x + 6)} ${f1(y)} L${f1(x)} ${f1(y + 6)} L${f1(x - 6)} ${f1(y)} Z" fill="var(--fill)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
   // our buys: green triangles
   const runFair = S.meta.run_fair_model, sameFair = !runFair || runFair === S.meta.fair_model;
-  svg += d.buys.filter(b => inX(b.t)).map(b => { const x = X(b.t), y = Y(b.price);
+  svg += d.buys.filter(b => inX(b.t)).map(b => { const x = X(b.t), y = Y(av(b.price, b.cf));
     marks.push({x, y, r: 6, html: `<b>Our buy</b> ${fmt(b.units, 1)} × ${each(b.price)} · lot ${esc(b.lot)}<br>
       fair ${each(b.fair_chart)}${sameFair ? "" : ` (run's ${esc(runFair)}: ${each(b.fair)})`} · threshold ${each(b.threshold)}<br>
-      next best ${each(b.next_best)} · planned ask ${each(b.planned_ask)}<br>our edge ${signed(b.edge)} · lot P&amp;L ${signed(b.lot_pnl)}<br><span class="h">${when(b.t)}</span>`});
+      next best ${each(b.next_best)} · planned ask ${each(b.planned_ask)}<br>our edge ${signed(b.edge)} · lot P&amp;L ${signed(b.lot_pnl)}${E ? copyNote(b.cf, b.stats, b.price, b.t) : ""}<br><span class="h">${when(b.t)}</span>`});
     return `<path d="M${f1(x)} ${f1(y - 7)} L${f1(x + 6.5)} ${f1(y + 5)} L${f1(x - 6.5)} ${f1(y + 5)} Z" fill="var(--buy)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
   svg += `</g><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>
     <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/></svg><div id="tip"></div>`;

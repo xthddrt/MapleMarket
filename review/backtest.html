@@ -84,7 +84,7 @@
 // mesos per item.
 const API = "/api/backtest";
 const S = {items: [], meta: null, sort: {k: "net", dir: -1}, f: {q: "", cat: "", traded: false}, view: [], sel: null,
-           ctx: true, log: false, robust: true, rings: false, cache: {}, item: null, reloaded: null};
+           ctx: true, log: false, robust: true, adj: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
 const COLS = [
@@ -248,10 +248,10 @@ async function showItem(key) {
   const fairName = esc(S.meta.fair_model), runFair = esc(S.meta.run_fair_model || S.meta.fair_model);
   $("#detail").innerHTML = `
     <div class="bar" style="justify-content:space-between">
-      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)}${r.kind ? ` · ${esc(r.kind)}, a = ${r.a}, b = ${r.b}` : ""}</span>
+      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)}${r.kind ? ` · ${esc(r.kind)}, a = ${r.a}, b = ${r.b}` : ""}</span>${d.eq && d.eq.typical ? ` <span class="muted">· typical copy: ${esc(d.eq.typical)} (the fair line is its price)</span>` : ""}
         ${d.fair_src ? "" : ' <span class="flag">no fair price: the model can\'t price this item</span>'}
         ${d.fair_src === "history" ? ' <span class="muted">(fair: the run\'s recorded values)</span>' : ""}</div>
-      <div class="bar" style="margin:0">${tog("tctx", S.ctx, `${Math.round((S.meta.window_ms[0] - S.meta.context_ms) / 36e5)} h before`)}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
+      <div class="bar" style="margin:0">${tog("tctx", S.ctx, `${Math.round((S.meta.window_ms[0] - S.meta.context_ms) / 36e5)} h before`)}${d.eq ? tog("tadj", S.adj, "Stat-adjusted") : ""}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
     </div>
     <div class="stats">
       ${st("Market edge", signed(r.mkt_edge))}${st("Matched units", fmt(r.matched_units, 1))}${st("Capture", pct(r.capture))}
@@ -275,6 +275,7 @@ async function showItem(key) {
     ${tradesTable(d, fairName, runFair)}`;
   $("#tctx").onclick = () => { S.ctx = !S.ctx; showItem(key); };
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
+  if (d.eq) $("#tadj").onclick = () => { S.adj = !S.adj; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
   $("#tring").onclick = () => { S.rings = !S.rings; showItem(key); };
   drawChart(d);

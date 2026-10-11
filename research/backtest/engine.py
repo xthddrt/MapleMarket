@@ -1338,7 +1338,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 lot.snipe = pe < cfg["snipe_ratio"] * lot.fair_buy
                 lot.quote_id, lot.lineage, lot.listing_id = o["quote_id"], o["lineage_id"], o["listing_id"]
                 lot.starts, lot.epochs, lot.fills = [], [], []
-                lot_buy = dict(key=kd.key, lot_id=lot.lot_id, t=t, scan_id=int(o["scan_id"]), ch=lot.ch,
+                lot_buy = dict(key=kd.key, lot_id=lot.lot_id, t=t, scan_id=int(o["scan_id"]), listing_id=o["listing_id"], ch=lot.ch,
                                room=lot.room, quote_id=o["quote_id"], lineage_id=o["lineage_id"],
                                bundle_size=int(o["bundle_size"]), bundles=bundles, units=units,
                                qty_items_listed=int(o["qty_items"]), price_each=pe,

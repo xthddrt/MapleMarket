@@ -326,6 +326,41 @@ def read_csv(outputs, name, **kw):
     return pd.read_csv(path, dtype={"key": str}, low_memory=False, **kw) if os.path.exists(path) else pd.DataFrame()
 
 
+EQUIP = None   # equip_value.copy_labels of the snapshot, set by load_equip_labels(): equipment details in the item files
+
+
+def load_equip_labels():
+    """Every regular-equipment copy's stats label and factor (equip_value.copy_labels), for item_series (owner,
+    2026-10-11: the tabs show each copy's stats and fair, not one price for all copies)."""
+    global EQUIP
+    import sqlite3
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    import equip_value
+    EQUIP = equip_value.copy_labels(sqlite3.connect(mm_paths.ro_uri(), uri=True))
+
+
+def equip_details(key, q, s):
+    """series["eq"] for a regular-equipment item (None otherwise): the typical copy in words and, parallel to the
+    series' q and s lists (same order), each point's copy factor (None: not known) and stats label. q needs listing_id,
+    s sale_id."""
+    if EQUIP is None:
+        return None
+    by_sale, by_listing, typical = EQUIP
+    try:
+        iid = int(str(key).split("|")[0])
+    except ValueError:
+        return None
+    lid = q["listing_id"] if "listing_id" in q else pd.Series([None] * len(q), index=q.index)
+    qi = [by_listing.get(int(x)) if pd.notna(x) else None for x in lid]
+    si = [by_sale.get(int(x)) for x in (s["sale_id"] if "sale_id" in s else [])]
+    if iid not in typical and not any(qi) and not any(si):
+        return None
+    f = lambda i: rnd(i[0], 4) if i and i[0] is not None else None
+    return {"typical": typical.get(iid), "qf": [f(i) for i in qi], "qd": [i[1] if i else None for i in qi],
+            "sf": [f(i) for i in si], "sd": [i[1] if i else None for i in si]}
+
+
 def item_series(key, name, model, fair_name, run_fair, c0, w0, w1, step_min, q, s, kb, kf, ke, hf=None,
                 generated_ms=None, lot_end=None):
     """One item's chart series (the item/<key>.json dict) and its numbers. q: its quote observations (t,
@@ -395,6 +430,10 @@ def item_series(key, name, model, fair_name, run_fair, c0, w0, w1, step_min, q, 
         "fair": fair,
         "buys": [], "lots": [], "fills": [],
     }
+    eq = equip_details(key, q, s)
+    if eq is not None:
+        series["eq"] = eq
+    by_l = EQUIP[1] if EQUIP is not None and eq is not None else {}
     kb = kb.sort_values("t")
     kf = kf.sort_values("t")
     fb, ff = chart_fair(kb.t.values), chart_fair(kf.t.values)
@@ -406,11 +445,16 @@ def item_series(key, name, model, fair_name, run_fair, c0, w0, w1, step_min, q, 
         series["buys"].append({"fair_chart": rnd(fc, 5), "edge": rnd(e, 6), "t": ms(b.t), "lot": b.lot_id, "price": num(b, "price_each"), "units": num(b, "units"),
                                "fair": num(b, "fair", 5), "sigma": num(b, "sigma", 3), "threshold": num(b, "threshold", 5),
                                "next_best": num(b, "next_best"), "planned_ask": num(b, "planned_ask"),
-                               "floor": num(b, "floor", 5), "ch": num(b, "ch"), "lot_pnl": num(b, "lot_pnl", 7)})
+                               "floor": num(b, "floor", 5), "ch": num(b, "ch"), "lot_pnl": num(b, "lot_pnl", 7),
+                               **({"cf": num(b, "copy_factor", 4),
+                                   "stats": (by_l.get(int(b.listing_id)) or (None, None))[1] if pd.notna(b.get("listing_id")) else None}
+                                  if eq is not None else {})})
+    lot_cf = {x["lot"]: x.get("cf") for x in series["buys"]}
     for (_, x), fc, e in zip(kf.iterrows(), ff, es):
         series["fills"].append({"fair_chart": rnd(fc, 5), "edge": rnd(e, 6), "t": ms(x.t), "lot": x.lot_id, "ask": num(x, "ask"), "units": num(x, "units"),
                                 "pnl": num(x, "pnl", 7), "kind": KIND.get(x.get("sale_kind"), x.get("sale_kind")),
                                 "k": num(x, "k_cheaper"), "p_fill": num(x, "p_fill", 3),
+                                **({"cf": lot_cf.get(x.lot_id)} if eq is not None else {}),
                                 "sale_after": ms(x.sale_sold_after) if "sale_sold_after" in x and pd.notna(x.sale_sold_after) else None})
     # --- our asks: each epoch runs to the next one, or to the lot's sell-out (its last fill), or its run's end
     for lot, g in ke.groupby("lot_id") if len(ke) else []:
@@ -465,7 +509,8 @@ def market_frames(data):
                               quantity=su.quantity, kind=su.kind, quantity_assumed=su.quantity_assumed,
                               fat_finger=su.fat_finger.astype(int), item_name=su.item_name, group=su.universe))
     eu = data["ev"][data["ev"].universe.notna() & ~data["ev"].placeholder]
-    quotes = pd.DataFrame(dict(key=eu.key, t=eu.t, price_each=eu.price_each, quantity=eu.qty_items))
+    quotes = pd.DataFrame(dict(key=eu.key, t=eu.t, price_each=eu.price_each, quantity=eu.qty_items,
+                               listing_id=eu.listing_id))   # (listing_id: equipment details, equip_details)
     return sales, quotes
 
 
@@ -499,6 +544,7 @@ def collect_scalp(args):
     data = engine.load_data(key_start=w0)
     kind, stack = ST.kinds(data)
     sales, quotes = market_frames(data)
+    load_equip_labels()
     data["sales"] = data["ev"] = None          # (memory: the runs read only the per-key structures)
     model = engine.warm_fair_model("v3", data, t_fit=w0)
     res = ST.run_window(data, wname, kind, record=True)

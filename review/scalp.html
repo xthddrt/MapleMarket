@@ -83,7 +83,7 @@
 // helpers are review/chart.js (shared with backtest.html). Times are unix ms, prices mesos per item.
 const API = "/api/scalp";
 const S = {items: [], meta: null, sort: {k: "J", dir: -1}, f: {q: "", cat: "", kind: "", passing: false}, view: [], sel: null,
-           ctx: true, log: false, robust: true, rings: false, cache: {}, item: null, reloaded: null};
+           ctx: true, log: false, robust: true, adj: true, rings: false, cache: {}, item: null, reloaded: null};
 
 // [key, label, cell, class, first-click direction]
 const ok = r => r.passes ? '<span class="pos" title="passes">✓</span>' : "";
@@ -259,12 +259,12 @@ async function showItem(key) {
   const fairName = esc(S.meta.fair_model), runFair = esc(S.meta.run_fair_model || S.meta.fair_model);
   $("#detail").innerHTML = `
     <div class="bar" style="justify-content:space-between">
-      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)} · ${esc(r.kind)}, a = ${r.a}${r.b == null ? "" : `, b = ${r.b}`}</span>
+      <div><b style="font-size:16px">${esc(r.name)}</b> <span class="muted">${esc(r.key)} · ${esc(r.category)} · ${esc(r.kind)}, a = ${r.a}${r.b == null ? "" : `, b = ${r.b}`}</span>${d.eq && d.eq.typical ? ` <span class="muted">· typical copy: ${esc(d.eq.typical)} (the fair line is its price)</span>` : ""}
         ${r.passes ? ` <span class="pos">passes · rank ${r.rank}</span>` : r.passes == null ? ' <span class="muted">pass rule not evaluated (a window is not measurable)</span>' : ' <span class="muted">doesn\'t pass</span>'}
         ${r.rank_prev ? ` <span class="muted">· rank ${r.rank_prev} on the previous 12 h</span>` : ""}
         ${d.fair_src ? "" : ' <span class="flag">no fair price: the model can\'t price this item</span>'}
         ${d.fair_src === "history" ? ' <span class="muted">(fair: the run\'s recorded values)</span>' : ""}</div>
-      <div class="bar" style="margin:0">${tog("tctx", S.ctx, `${Math.round((S.meta.window_ms[0] - S.meta.context_ms) / 36e5)} h before`)}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
+      <div class="bar" style="margin:0">${tog("tctx", S.ctx, `${Math.round((S.meta.window_ms[0] - S.meta.context_ms) / 36e5)} h before`)}${d.eq ? tog("tadj", S.adj, "Stat-adjusted") : ""}${tog("tlog", S.log, "Log scale")}${tog("trob", !S.robust, "All points")}${tog("tring", S.rings, "Matched sales")}</div>
     </div>
     <div class="stats">
       ${st("NET prev 12 h", r.J_prev == null && S.meta.n_measured < 2 ? NM : signed(r.J_prev))}${st("NET recent 12 h", r.J_recent == null && S.meta.n_measured < 2 ? NM : signed(r.J_recent))}${st("NET total", signed(r.J))}${r.J_alt == null ? "" : st("J (optimistic)", signed(r.J_alt))}
@@ -290,6 +290,7 @@ async function showItem(key) {
     ${tradesTable(d, fairName, runFair)}`;
   $("#tctx").onclick = () => { S.ctx = !S.ctx; showItem(key); };
   $("#tlog").onclick = () => { S.log = !S.log; showItem(key); };
+  if (d.eq) $("#tadj").onclick = () => { S.adj = !S.adj; showItem(key); };
   $("#trob").onclick = () => { S.robust = !S.robust; showItem(key); };
   $("#tring").onclick = () => { S.rings = !S.rings; showItem(key); };
   drawChart(d);

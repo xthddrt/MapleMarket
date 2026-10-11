@@ -53,7 +53,7 @@ REPO = mm_paths.REPO
 OUT = os.path.join(mm_paths.WORK, "scalp_web") if mm_paths.WORK else os.path.join(REPO, "central", "scalp_web")
 LOT_TAG = {"prev": "P", "recent": "R"}
 BUY_COLS = ["key", "lot_id", "t", "units", "price_each", "copy_factor", "fair", "sigma", "threshold", "next_best",
-            "planned_ask", "floor", "ch", "lot_pnl"]
+            "planned_ask", "floor", "ch", "lot_pnl", "listing_id"]
 FILL_COLS = ["key", "lot_id", "t_credit", "units", "pnl", "ask", "sale_id", "sale_kind", "sale_sold_after",
              "k_cheaper", "p_fill"]
 EPOCH_COLS = ["key", "lot_id", "start", "ask", "k_cheaper", "p_fill"]
@@ -195,6 +195,7 @@ def main(argv=None):
     data = engine.load_data(key_start=w0)
     kind, stack = ST.kinds(data)
     sales, quotes = W.market_frames(data)
+    W.load_equip_labels()   # each equipment copy's stats and factor in the item files
     data["sales"] = data["ev"] = None          # (memory: the runs read only the per-key structures)
     sales_by = {k: g for k, g in sales[(sales._t >= c0) & (sales._t <= w1)].groupby("key")}
     quotes_by = {k: g for k, g in quotes[(quotes.t >= c0) & (quotes.t <= w1)].groupby("key")}
