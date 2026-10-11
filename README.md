@@ -10,7 +10,9 @@ for the owner's own trading decisions.
 
 You were probably given only this repository's link. Do this, in order:
 
-0. **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
+0. **On desk1 after 2026-10-11 midday?** Do [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2) first:
+   equipment pricing by stats and the new stock limit need desk1's feed and backtest before real buying.
+   **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
    settled, what is next (the 3-account trader), and which questions are still open for the owner.
    If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
 1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
@@ -238,7 +240,8 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced to the current fair every hour (2026-10-11; was 2 h).
 - **Buy filter** (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (backtest, hourly) + this trade's expected gain >= 30,000, and this trade's ROI >= 25%.
 - **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
-- **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 10% of its usual 12 h volume) held; no mesos cap.
+- **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 25% of its usual 24 h volume) held (raised from 10% of 12 h, 2026-10-11); no mesos cap.
+- **Equipment priced by its stats** (owner, 2026-10-11; `equip_value.py`): the item's fair is its typical copy's; a copy is worth x1.17 per attack point (weapons) or x1.41 per STR/DEX/INT/LUK point and x1.045 per Weapon Def. point (armor, accessories) above or below the typical copy, and is bought, sold and limited by that copy fair. Only unscrolled copies (every enhancement slot left) are bought; not copies without verified stats.
 - **Store:** 18 slots (Pink / Fall permit); items ranked by realized profit per slot-hour.
 - **Rotation:** two accounts scrape and buy, one hosts the shop; when a buyer runs out of mesos it collects all items
   and becomes the host, and the old host (holding the sale mesos) goes buying. Mesos are never traded.
@@ -306,6 +309,55 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
 
 ## Status and next steps
 
+### Handoff to desk1 (2026-10-11, from desk2)
+
+desk2 (with the owner) added equipment pricing by stats and raised the stock limit; the owner wants **desk1's Claude to
+finish it**. Owner's decisions, all 2026-10-11:
+- **Equipment copies are priced by their stats** (`equip_value.py`, read its doc first): the item's fair (fair_v3) is the
+  price of its typical copy; a copy's fair = item fair x 1.17 per attack point (weapons; Magic Attack for wands and
+  staves) or x 1.41 per STR+DEX+INT+LUK point and x 1.045 per Weapon Def. point (armor, accessories), above or below the
+  item's typical copy (the median of its sold unscrolled copies' scores, at least 5). The buy limit and the selling
+  price scale with it (same -sigma rule and 25% minimum edge, on the copy's own fair). Fitted on all 19,374 unscrolled
+  equipment sales with verified stats (central data); the same on each machine's data alone.
+- **Only unscrolled equipment is bought**: every enhancement slot left ("Remaining Enhancements" = the item's
+  upgrade_slots). Not bought: scrolled, enhancements line unread, slots unknown, stats unverified, under 5 sold copies.
+- **Stock limit** `strategy.CAP_FRAC` 0.10 -> **0.50** of 12 h volume = 25% of 24 h volume (backtest and feed alike).
+- Low-sale items stay buyable when the trade has enough edge (owner: "more opportunity than bad trades"): no change.
+- Already done and pushed by desk2 (commits f8f1367, a7d7498): `equip_value.py`; `buyer.py` (copy pricing, real
+  equipment only: a chair is still priced by its item); `shop_reader.py` (a page's equipment stats are finished before
+  the buy check); `research/optimize/export_feed.py` (`stat_typical` per equipment item, `equip_factors` in meta);
+  `strategy.CAP_FRAC`; `tests/test_buyer_rules.py` (15 checks).
+
+**To do on desk1, in order** (ask the owner when a choice isn't covered above):
+1. `git pull`, then `.venv/Scripts/python tests/test_buyer_rules.py` -> `FAILURES: 0`.
+2. **The feed's typical copies come from `research.db`** (`mm_paths.DB`; `export_feed` calls
+   `equip_value.typical_scores` on it). Check that the snapshot has what it needs: `game_items` with `category`,
+   `is_cash`, `upgrade_slots`, and `sales` with `stats`, `stats_checked`, `category`, `is_cash`:
+   `python -c "import sqlite3, equip_value as e; print(len(e.typical_scores(sqlite3.connect('central/research.db'))))"`
+   -> about 330 items (desk2 got 331 on central.db, 2026-10-11). 0 or an error: the snapshot lacks those columns;
+   take them from central.db (deploy/fetch_central.py) rather than changing equip_value.
+3. **Rebuild and push the feed** (`refresh_scalp.py --feed --push`, or let the `MapleMarketFeed` task's next run do
+   it: it runs the repo's code), then check `/api/feed`: `meta.equip_factors` = {attack 1.17, main 1.41, wdef 1.045};
+   equipment rows (`kind` "equip piece", real equipment) carry `stat_typical` (about 330 of them); `stock_cap` = max(1,
+   0.5 x avg_units_12h). Until the feed has `stat_typical`, every buyer skips all equipment (by design).
+4. **The backtest prices equipment copies by their stats too** (research/backtest/engine.py, research/fairprice/
+   harness/data.py; the Scalp/Backtest tabs and `export_item_stats.py`, whose 24 h NET feeds the live buy filter).
+   Today it judges an equipment listing against the item's fair and counts ANY later sale of the item at or above our
+   ask as our fill, so cheap worse copies look profitable (desk2's dry runs: 119 of 315 equipment would-buys were
+   cheap only because they're worse copies). Make it match the live buyer, using `equip_value`:
+   - buy: an equipment listing is a candidate only if unscrolled (`equip_value.copy_factor` not None), judged against
+     item fair x copy_factor (the limit and the 25% edge on that);
+   - our ask: item fair x copy_factor (repriced hourly as now);
+   - fills: compare stat-normalized prices: a market sale of the item at price p with factor f_sale reaches our ask A
+     (factor f_ours) when p / f_sale >= A / f_ours (a sale whose copy factor isn't known: compare as if typical, 1.0);
+   - the typical score must use only sales known before the decision time (no look-ahead), like fair_v3.
+   Then rerun `export_item_stats.py` / the tabs, and report the change in equipment NET to the owner.
+5. **One supervised test buy in the game** (owner present, mesos on the buying character): `tests/buy_in_scan_live.py`
+   (edit ITEM / PRICE for a shop in the current room). It checks live the row re-check before the double-click
+   (`buyer.row_matches`, desk2's e9c19ea: offline it matched 2,400 of 2,400 saved rows and refused every other offer).
+6. Then the owner chooses the channels per PC and sets `"buy_live": true` in that PC's `config.local.json` (never print
+   that file: it holds the upload token). Watch `logs/buys.jsonl` on the first run.
+
 As of 2026-10-11 (morning):
 - **Three scraping PCs**: `desk1` channels 1-6, `desk2` 7-12, `mac` 13-18, `--repeat`, uploading to the server
   (3 PCs: each room revisited every ~77 min; ~71% of sales and ~37% of below-limit sales caught live).
@@ -320,7 +372,7 @@ As of 2026-10-11 (morning):
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
   leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below
   min(fair x 10^(-sigma), 75% of fair); the item filter (24 h NET + this trade's gain >= 30k, trade ROI >= 25%);
-  a stock limit of max(1, 10% of 12 h volume) held (counted as what this PC bought in the last 12 h, from
+  a stock limit of max(1, 25% of 24 h volume) held (counted as what this PC bought in the last 12 h, from
   `logs/buys.jsonl`, until selling exists); each offer decided against our mesos read from the shop window.
 - **Switching buying on, per PC**: `config.local.json` (per PC, not in git; it also holds the upload token, never
   print it): `"buy_live": true` buys, `false` (or missing) is a dry run that logs would-buys to
@@ -331,6 +383,7 @@ As of 2026-10-11 (morning):
   (`buyer.row_matches`, from desk2's commit e9c19ea; not yet run on a game PC): `tests/buy_in_scan_live.py` (it
   forces a trigger on an item at a price in the current room: edit ITEM / PRICE for a shop there); (3) choose the
   channels and set `"buy_live": true`. Selling is not automated: bought items stay in the inventory.
+  (4) equipment pricing by stats on desk1: [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2).
 - **Next: the 3-account trader** (`research/automation/DESIGN.md`, decisions in
   `research/automation/OWNER_DECISIONS.md`): the shared ledger and coordination on the central server, then on the
   game PCs: reading our inventory, opening and pricing the store, the trade window between accounts.

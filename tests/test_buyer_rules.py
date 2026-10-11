@@ -1,0 +1,91 @@
+"""The buy decision (buyer.on_page) on made-up pages and a made-up pricing feed, as a dry run (nothing is clicked;
+the would-buy log goes to a temporary file): stackables by the item's limit, equipment by the copy's stats
+(equip_value.py). Prints each case and ends with "FAILURES: n"."""
+import json
+import math
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import buyer
+import equip_value as ev
+import shop_reader as sr
+
+CUTLUS, ORE, CHAIR = 1302010, 4010001, 3010003   # real game item ids (the buyer checks their game category)
+SLOTS = buyer.upgrade_slots(CUTLUS)   # (7: the game data's)
+CUTLUS_TYPICAL = 30 * math.log10(ev.ATTACK_FACTOR)   # its typical copy: 30 attack
+FEED = {
+    ORE: {"item_id": ORE, "kind": "stackable", "fair": 1000.0, "buy_limit": 700.0, "sell_at": 1000.0, "sigma_log10": 0.15,
+        "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3},
+    CUTLUS: {"item_id": CUTLUS, "kind": "equip piece", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
+        "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "stat_typical": CUTLUS_TYPICAL},
+    CHAIR: {"item_id": CHAIR, "kind": "equip piece", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
+            "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "stat_typical": None},
+}
+META = {"snapshot_ms": 0, "buy_filter_net": 30_000, "buy_filter_roi": 0.25}
+
+
+def cutlus(price, attack, verified=True, left=SLOTS):
+    stats = {"Type": "One-handed Sword", "Weapon Attack": {"value": attack}}
+    if left is not None:
+        stats["Remaining Enhancements"] = {"value": left}
+    return {"item_name": "Cutlus", "item_id": CUTLUS, "price": price, "bundle_size": 1, "quantity": 1, "sold": 0,
+            "name_checked": True, "price_checked": True, "item_id_checked": True,
+            "stats": stats, "stats_checked": verified}
+
+
+def ore(price, quantity=100):
+    return {"item_name": "Iron Ore", "item_id": ORE, "price": price, "bundle_size": 1, "quantity": quantity, "sold": 0,
+            "name_checked": True, "price_checked": True, "item_id_checked": True}
+
+
+def decide(items, feed=FEED):
+    """[(position, units, skipped)] the dry run decided for a page of items."""
+    for i, it in enumerate(items):
+        it["position"] = i
+    log = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
+    buyer.DRY_LOG, buyer._held = log, {}
+    buyer.feed = lambda: feed
+    buyer._feed["meta"] = META
+    buyer.settings = lambda: (False, False)
+    buyer.on_page(items, 0, None, (0, 0), "Tester", 1)
+    out = [json.loads(line) for line in open(log, encoding="utf-8")]
+    os.remove(log)
+    return [(r["slot"] - 1, r["units"], r["skipped"]) for r in out]
+
+
+checks = []
+checks.append(("stack at 600 each (limit 700): bought whole", decide([ore(600)]), [(0, 100, None)]))
+checks.append(("stack at 800 (over the limit): not", decide([ore(800)]), []))
+checks.append(("typical Cutlus (30 att) at 65k (limit 70k): bought", decide([cutlus(65_000, 30)]), [(0, 1, None)]))
+checks.append(("Cutlus 2 att under typical at 65k: its limit is 70k x 1.17^-2 = 51.1k: not",
+               decide([cutlus(65_000, 28)]), []))
+checks.append(("Cutlus 2 att over typical at 85k (over the item's 70k): its limit 95.8k: bought",
+               decide([cutlus(85_000, 32)]), [(0, 1, None)]))
+checks.append(("Cutlus with unverified stats at 30k: not", decide([cutlus(30_000, 30, verified=False)]), []))
+checks.append(("scrolled Cutlus (one enhancement used) at 30k: not", decide([cutlus(30_000, 30, left=SLOTS - 1)]), []))
+checks.append(("Cutlus with more enhancements left than it has (a misread) at 30k: not",
+               decide([cutlus(30_000, 30, left=SLOTS + 1)]), []))
+checks.append(("Cutlus without its enhancements line at 30k: not", decide([cutlus(30_000, 30, left=None)]), []))
+chair = {"item_name": "Sky-blue Wooden Chair", "item_id": CHAIR, "price": 60_000, "bundle_size": 1, "quantity": 1, "sold": 0,
+         "name_checked": True, "price_checked": True, "item_id_checked": True}
+checks.append(("a chair (a piece, not equipment) at 60k (limit 70k): bought by the item's price", decide([chair]), [(0, 1, None)]))
+checks.append(("an item whose slots aren't known isn't taken as unscrolled", ev.scrolled({"Type": "Hat"}, None), None))
+old = {k: {c: v for c, v in r.items() if c != "stat_typical"} for k, r in FEED.items()}
+checks.append(("a feed without stat pricing: equipment not bought, stacks still are",
+               decide([cutlus(30_000, 30), ore(600)], feed=old), [(1, 100, None)]))
+checks.append(("copy factor: 1.17 per attack point", round(ev.copy_factor({"Type": "Bow", "Weapon Attack": {"value": 31}},
+                                                                      30 * math.log10(1.17), 0), 4), 1.17))
+checks.append(("copy factor: armor 1.41 per main stat point x 1.045 per W.Def point",
+               round(ev.copy_factor({"Type": "Hat", "DEX": {"value": 1}, "Weapon Def.": {"value": 11}},
+                                    10 * math.log10(1.045), 0), 4), round(1.41 * 1.045, 4)))
+checks.append(("a weapon without its attack line can't be priced",
+               ev.copy_factor({"Type": "Bow", "Accuracy": {"value": 3}}, 0.0, 0), None))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

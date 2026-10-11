@@ -2315,6 +2315,12 @@ def scan_live(hwnd, room=None, db=None):
             # has been read (finish_stats), instead of waiting here before turning the page.
             deferred.append((it, stats))
         if BUY_HOOK is not None:
+            # This page's equipment stats first (read in the background since their hover): the buy check prices an
+            # equipment copy by its stats (equip_value.py, owner 2026-10-11). Finished here instead of at the end.
+            for d_it, future in deferred:
+                if not d_it.get("stats_done") and any(d_it is p for p in page):
+                    finish_stats(d_it, future)
+                    d_it["stats_done"] = True
             # The buy check, while this page is still shown (names completed above; buyer.on_page). A buy changes the
             # page (a row grey, or a quantity lower): then the page as it is now is what the next page turn is
             # judged against (bought_here), not the rows read before it. (What's saved is the page as read.)
@@ -2491,7 +2497,8 @@ def scan_live(hwnd, room=None, db=None):
     for i, it in enumerate(items):
         it["position"] = i
     for it, future in deferred:
-        finish_stats(it, future)
+        if not it.pop("stats_done", False):   # (done already for the buy check)
+            finish_stats(it, future)
 
     # Read to the end of the list? A shop read only partly would look like a relisted shop to the
     # sales history, so it's marked and left out of it.
