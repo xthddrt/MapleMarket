@@ -18,17 +18,24 @@
      **and at least 25% below fair** (2026-10-11; briefly 20%: the buy limit is the lower of the two; `strategy.MIN_EDGE`);
    - **sell** at **fair** (never below cost / 0.97), repriced to the current fair about **every hour** as fair moves
      (2026-10-11: "i would realistically have a 1 hour period or so of adjusting it"; was every 2 h);
-   - stock limit (2026-10-11): no mesos cap; of any item, stacks and pieces alike, at most **max(1, 10%** of the
-     item's average units sold per 12 h**)** held (`research/optimize/cap_test_volume.py`: no cap / 10% / 20%, with
-     and without the floor of 1; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the
-     last 12 h until the store's stock is tracked;
+   - **no stock limit** and no mesos cap (2026-10-11, later: "i don't think there should be a stock limit as long as it
+     meets my filters which means it makes good meso per slot"; `strategy.CAP_FRAC` None; was max(1, 50%, before that
+     10%, of the item's average units sold per 12 h; 1 of a piece): the store's slots and the buy filter limit a
+     position;
+   - **store slots** (2026-10-11): each of the 18 slots holds one stack or one piece; a stackable item takes one slot per
+     full or partial stack it holds, ceil(units / its stack limit) (`game_items.stack_limit`: 100 ores, gems,
+     potions, scrolls; 200 monster drops and Pet Food); several stacks of one item allowed; a buy that needs more
+     slots than are free is skipped (`strategy.store_fcfs`); NET per slot-hour divides by the slot-hours used;
+   - **buy filter** (2026-10-11, second version; gains as sold at fair, before the 3% fee): the item's NET over the
+     last 24 h >= **10,000**; a full slot at this offer's edge, (fair - price) x its stack limit (1 for a piece),
+     makes >= **5,000**; ROI = fair / price - 1 >= **25%** (equipment **50%**) (`strategy.BUY_FILTER_*`);
    - items: the Scalp list (ranked by NET per store slot-hour);
    - no item is bought before **10 of its sales** are known (2026-10-11; the backtest's K, now in the live buyer too);
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;
      stackables and NX pieces as before (`strategy.MIN_ROI_KIND`);
-   - live buy filter (2026-10-11): an offer is bought only if its item's NET over the last 24 h (the backtest, hourly,
-     `research/optimize/export_item_stats.py`, in the feed) + this trade's expected gain >= **30,000** and this trade's
-     ROI >= **25%** (`strategy.BUY_FILTER_NET` / `BUY_FILTER_ROI`);
+   - live buy filter, first version (2026-10-11, replaced by the second above): item NET over the last 24 h (the
+     backtest, hourly, `research/optimize/export_item_stats.py`, in the feed) + this trade's expected gain >= 30,000
+     and this trade's ROI >= 25%;
    - score (2026-10-11): **NET** = what sold (after the fee) minus its cost + (conservative mark - cost) for units
      still held, gains included ("net is the most important metric ... it will sell more often than not at fair");
      the pass rule, the ranking and the store use it, and the Scalp and Backtest tabs sort by it. Was J (unsold

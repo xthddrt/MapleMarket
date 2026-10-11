@@ -9,9 +9,10 @@ The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change t
   buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
   strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11);
   sell at fair (strategy.SELL_FRAC = 0), never below cost / 0.97;
-  hold at most stock_cap = max(1, strategy.CAP_FRAC x the item's average units sold per 12 h) of any item (owner,
-  2026-10-11; strategy.units_cap; the 12 h average as engine.volume_at: the trailing 24 h halved, or the units so far
-  scaled by the covered span when the item's first sale is under 24 h old, at least 6 h).
+  no stock limit (owner, 2026-10-11: stock_cap None; with strategy.CAP_FRAC set it would be max(1, CAP_FRAC x the
+  item's average units sold per 12 h), the 12 h average as engine.volume_at: the trailing 24 h halved, or the units
+  so far scaled by the covered span when the item's first sale is under 24 h old, at least 6 h); slot_units: one
+  store slot's units (the stack limit; 1 for a piece), for the buy filter.
 fair and sigma are the model's values just after the snapshot's last scan (each uses only what was seen before it).
 Writes central/feed_web/items.json: {"meta": {...}, "items": [{key, item_id, name, kind, fair, sigma_log10, buy_limit,
 sell_at, stock_cap, avg_units_12h, sales_24h, last_sale_ms, stat_typical}]} (only items the model can price), plus an empty item/
@@ -69,6 +70,7 @@ def write(tmp, ev, model, gen, n_sales=None):
     t_now = T + 1.0 / 86400   # just after the last scan: everything seen counts
     keys = ev.all_keys()
     stack = ST.stackable(keys, mm_paths.DB)
+    limits = ST.stack_limits(mm_paths.DB)
     stats_file, stats = item_stats(W.ms(T))
     # equipment copies are priced by their stats (equip_value.py, owner 2026-10-11): each item's typical copy's score
     import sqlite3
@@ -96,6 +98,8 @@ def write(tmp, ev, model, gen, n_sales=None):
                                    fair / (1 + ST.MIN_ROI_KIND.get(kind, 0.0))), 6),
             "sell_at": W.rnd(fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
             "stock_cap": None if cap_fn is None else W.rnd(cap_fn(key, avg12), 4),
+            # units in one store slot: the stack limit for a stackable item (game_items.stack_limit), 1 for a piece
+            "slot_units": ST.stack_limit_of(key, limits) if kind == "stackable" else 1,
             "avg_units_12h": W.rnd(avg12, 4),
             # the item's last 24 h in the backtest (None: no stats; 0 / None: not bought there)
             "net_24h": (stats[str(key)]["net"] if str(key) in stats else 0.0) if stats_file else None,
@@ -113,7 +117,10 @@ def write(tmp, ev, model, gen, n_sales=None):
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
             "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE, "min_roi_kind": ST.MIN_ROI_KIND,
             "min_sales": ST.engine.DEFAULT["K"],   # owner, 2026-10-11: as the backtest, no buy of an item with fewer sales known
-            "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_roi": ST.BUY_FILTER_ROI,
+            "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_slot_gain": ST.BUY_FILTER_SLOT_GAIN,
+            "buy_filter_roi": ST.BUY_FILTER_ROI, "buy_filter_roi_kind": ST.BUY_FILTER_ROI_KIND,
+            "buy_filter": "item net_24h >= buy_filter_net; (fair - price) x slot_units >= buy_filter_slot_gain; "
+                          "fair / price - 1 >= buy_filter_roi (buy_filter_roi_kind for its kind); before the 3% fee",
             "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
             "stats_window": stats_file["window"] if stats_file else None,
             "equip_factors": {"attack": EV.ATTACK_FACTOR, "main": EV.MAIN_FACTOR, "wdef": EV.WDEF_FACTOR},

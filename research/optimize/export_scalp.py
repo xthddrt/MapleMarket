@@ -68,9 +68,11 @@ DEFS = {
     "strategy": "Pricing (owner's rule), per kind: buy any offer priced at or below fair x 10^(-b sigma) "
                 f"and at least {ST.MIN_EDGE:.0%} below fair; list it at "
                 f"once at fair, never below cost / 0.97, repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
-                f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. Stock limit (no mesos cap): at most max(1, "
-                f"{ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) held at once, stacks and pieces alike "
-                "(known before the buy); a buy is cut to what fits. Stackable: Etc / Use / Setup items the game data "
+                f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. "
+                + ("No stock limit and no mesos cap: what limits a position is the store's slots. " if ST.CAP_FRAC is None else
+                   f"Stock limit (no mesos cap): at most max(1, {ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) "
+                   "held at once, stacks and pieces alike (known before the buy); a buy is cut to what fits. ")
+                + "Stackable: Etc / Use / Setup items the game data "
                 "lets stack, and any item ever seen listed more than 1 to a slot.",
     "selling": "Selling: each sale at or above our ask after we list gives us p(k) of its units, up to what we hold; "
                "k = how many other sellers' live offers sat below our ask when we listed or last repriced. p(k) is "
@@ -86,9 +88,11 @@ DEFS = {
          "at the window's end (the mark: a quick sale 1 sigma below fair, after the fee; no mark: a full loss). "
          "NET (optimistic): the same with the optimistic p(k). (Until 2026-10-11 the score was J: unsold stock "
          "counted only against an item, never for it.)",
-    "slots": "Store slots: a stackable item takes 1 slot while any unit is held (each holding interval is one store "
-             "entry); each equipment or NX piece takes its own slot from its buy until it sells (or its window's "
-             "end). NET per slot-hour = NET / slot-hours.",
+    "slots": "Store slots: each of the 18 slots holds one stack or one piece. A stackable item takes one slot per full "
+             "or partial stack it holds, ceil(units held / its stack limit): 100 for ores, gems, potions and scrolls, "
+             "200 for monster drops (game_items.stack_limit); its buys merge into its stacks. Each equipment or NX "
+             "piece takes its own slot from its buy until it sells (or its window's end). NET per slot-hour = NET / "
+             "slot-hours.",
     "windows": "Each window is its own backtest run: buys in the window; sales, repricing and the end mark only up "
                "to the window's end; fair_v3 and p(k) fitted only on data from before the window's start. So the "
                "previous window is scored without the recent window's sales, and each window's stock left at its end "
@@ -99,7 +103,7 @@ DEFS = {
     "store": f"{ST.SLOTS}-slot store, out of sample: the item list is chosen on the previous 12 h only (items with NET > 0 "
              "there, ranked by their NET per slot-hour there: the Rank prev column); the store then takes the recent "
              f"12 h's entries of the top {' / '.join(str(k) for k in ST.STORE_TOPS)} items of that list first come "
-             f"first served (an entry is skipped when all {ST.SLOTS} slots are taken at its start). Hindsight (in "
+             f"first served (a buy is skipped when the slots it needs are not free at its time; units sold free theirs). Hindsight (in "
              "sample): the same store over both windows with the passing list, which was chosen on the same data: an "
              "upper bound, not a forecast. Both need the previous window measured.",
     "market": "Market: every sale seen in the 24 h (all kinds, all channels). Market edge: the most a perfect trader "

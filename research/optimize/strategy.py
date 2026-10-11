@@ -7,18 +7,21 @@ Owner's decisions (2026-10-10):
   pricing   buy any offer priced at or below fair x 10^(-b sigma) and at least MIN_EDGE = 25% below fair (equipment
             pieces also at >= 50% ROI before fees, MIN_ROI_KIND, 2026-10-11); list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
             below cost / 0.97, repriced to the current fair every REPRICE_MIN = 60 min (2026-10-11; was 2 h), no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
-            (see B_KIND); no mesos cap since 2026-10-10; units cap (2026-10-11, every kind): at most
-            max(1, CAP_FRAC x the item's units sold per 12 h) held, CAP_FRAC = 50% = 25% of its 24 h volume (owner,
-            2026-10-11: raised from 10% of 12 h; about 1.5 days of our selling at the fill model's ~16% share; was 1 of a
-            piece and 10% of 12 h volume of a stack, then briefly no cap).
+            (see B_KIND); no mesos cap since 2026-10-10; NO units cap (owner, 2026-10-11: "i don't think there should be
+            a stock limit as long as it meets my filters which means it makes good meso per slot"; CAP_FRAC None; was
+            max(1, 50% of the item's units sold per 12 h), before that 10%, 1 of a piece): what limits a position is the
+            store's slots (store_fcfs) and, live, the buy filter (BUY_FILTER_*).
   selling   fill "A_rank" (review 1.1): each sale at or above our ask after we list gives us p(k) of its units, k = the
             other sellers' live offers below our ask at the epoch start; p(k) from research/optimize/fill_check.py,
             fitted on real listing intervals that END before the window's start (no look-ahead).
   stackable (review 3.3) an item is stackable if the game data says so (Etc / Use / Setup with max_stack != 1) OR it
             was ever seen listed with quantity > 1 in the snapshot; Cash and equipment items otherwise never stack.
             A piece lot (not stackable) can never hold more than 1 unit (asserted in candidates()).
-  store     SLOTS = 18: a stackable item takes 1 slot while any unit is held; each piece its own slot from its buy
-            until it sells (the sale's seen_at) or the run's end.
+  store     SLOTS = 18, each holding one stack or one piece (owner, 2026-10-11): a stackable item takes one slot per
+            full or partial stack it holds, ceil(units held / its stack limit) (game_items.stack_limit: 100 ores, gems,
+            potions; 200 monster drops; several stacks of one item allowed), its buys merged into its stacks as the
+            inventory does; each piece its own slot from its buy until it sells (the sale's seen_at) or the run's end.
+            The store takes buys in time order; a buy needing more slots than are free then is skipped (store_fcfs).
   pass      NET > 0 in both windows and total NET >= PASS_J = 10,000 (owner, 2026-10-11: scored on NET, was J).
 
 Windows (WINDOWS, relative to the snapshot's last scan T): previous 12 h = [T - 1, T - 0.5), recent 12 h = [T - 0.5,
@@ -58,16 +61,22 @@ B_KIND = {"stackable": 1.0, "NX piece": 1.0, "equip piece": 1.0}   # owner: buy 
 SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair (was b/4, before that b/2); never below cost / 0.97
 B_VALUES = tuple(sorted(set(B_KIND.values())))
 CAP = None                         # owner, 2026-10-10: no mesos cap per item (was 20,000 at cost)
-CAP_FRAC = 0.50                    # owner, 2026-10-11: every kind (stacks and pieces) at most max(1, 50% of the item's
+CAP_FRAC = None                    # owner, 2026-10-11 (later): no stock limit; was 0.50: every kind at most max(1, 50% of the item's
                                    #   average units sold per 12 h = 25% of its 24 h volume, known before the buy) held at
                                    #   once; None: no cap. Raised from 10% (chosen on research/optimize/cap_test_volume.py).
 MIN_EDGE = 0.25                    # owner, 2026-10-11: every buy at least 25% below fair (25%, then 20%, then 25% again): the buy
                                    #   limit is the lower of fair x 10^(-b sigma) and fair x (1 - MIN_EDGE) (a narrow-sigma
                                    #   item, e.g. the Selective 5-slot Coupon at sigma 0.03 = 6% off, is then bought only
                                    #   at 25% off)
-BUY_FILTER_NET = 30_000            # owner, 2026-10-11: the live buyer buys an offer only if the item's NET over the last
-BUY_FILTER_ROI = 0.25              #   24 h (research/optimize/export_item_stats.py) + this trade's expected gain (sold at
-                                   #   fair, after the fee) >= BUY_FILTER_NET, and this trade's ROI >= BUY_FILTER_ROI
+# The live buyer's filter (owner, 2026-10-11, second version), on top of the buy rule; gains as sold at fair BEFORE the
+# 3% fee: the item's NET over the last 24 h (research/optimize/export_item_stats.py, the backtest) >= BUY_FILTER_NET;
+# what one full store slot of it would make at this offer's edge, (fair - price) x its stack limit (1 for a piece),
+# >= BUY_FILTER_SLOT_GAIN; and this offer's ROI, fair / price - 1, >= BUY_FILTER_ROI (an equipment piece
+# BUY_FILTER_ROI_KIND). (First version: the item's 24 h NET + this trade's gain after the fee >= 30,000, ROI >= 25%.)
+BUY_FILTER_NET = 10_000
+BUY_FILTER_SLOT_GAIN = 5_000
+BUY_FILTER_ROI = 0.25
+BUY_FILTER_ROI_KIND = {"equip piece": 0.50}
 STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
 STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
 MIN_ROI_KIND = {"equip piece": 0.50}   # owner, 2026-10-11: equipment pieces (every piece that isn't NX) are bought only
@@ -78,6 +87,34 @@ PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, m
                equip_stats=True)   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
 
 
+_STACK_LIMITS = {}   # db path -> {item id: stack limit}
+
+
+def _game_items_rules():
+    if mm_paths.REPO not in sys.path:
+        sys.path.insert(0, mm_paths.REPO)
+    import build_game_items
+    return build_game_items
+
+
+def stack_limits(db=None):
+    """{item id (str): how many fit in one slot} from game_items.stack_limit (build_game_items.py); a snapshot made
+    before that column existed gets the same rule (build_game_items.stack_limit) from category and max_stack."""
+    path = db or mm_paths.DB
+    if path not in _STACK_LIMITS:
+        con = sqlite3.connect(mm_paths.ro_uri(path), uri=True)
+        try:
+            if "stack_limit" in {r[1] for r in con.execute("PRAGMA table_info(game_items)")}:
+                rows = con.execute("SELECT item_id, stack_limit FROM game_items").fetchall()
+            else:
+                rule = _game_items_rules().stack_limit
+                rows = [(i, rule(c, m)[0]) for i, c, m in con.execute("SELECT item_id, category, max_stack FROM game_items")]
+        finally:
+            con.close()
+        _STACK_LIMITS[path] = {str(int(i)): int(n) for i, n in rows if n}
+    return _STACK_LIMITS[path]
+
+
 def units_cap(kind):
     """The engine's cap_units_fn for this {key: kind}: max units held of a key; None when there's no units cap."""
     if CAP_FRAC is None:
@@ -86,6 +123,11 @@ def units_cap(kind):
     def f(key, avg12):
         return max(1.0, CAP_FRAC * avg12)   # (every kind alike)
     return f
+
+
+def stack_limit_of(key, limits):
+    """A key's stack limit (units in one slot) from stack_limits()."""
+    return limits.get(str(key).split("|")[0]) or _game_items_rules().DEFAULT_STACK
 FILL = dict(fill="A_rank", fill_scale=1.0, fill_priority="ask")
 SLOTS = 18
 HOUR = 1 / 24
@@ -99,7 +141,10 @@ BACKTEST_WINDOW = ("day", "last 24 h", 1.0, 0.0, 24)   # the Backtest tab's run:
                                                        #   the recent 12 h), its fill table fitted before its start (T-24h)
 FIT_FIELDS_SKIP = ("lean",)        # a fill table fitted on the full cache serves a lean (server) run of the same snapshot
 
-Cand = namedtuple("Cand", "kind key cid J iv seq")   # a store candidate: iv = [(start, end)], seq = causal tie-break
+# A store candidate: one buy (lot). iv: the slot-hours it accounts for, [(start, end)] one per slot (a stack key's
+# slot-hours all on its first lot of each holding); seq: causal tie-break; units, sells [(t, units)], limit: what
+# store_fcfs needs (units in, when they sell, units per slot).
+Cand = namedtuple("Cand", "kind key cid J iv seq units sells limit", defaults=(1.0, (), 1))
 
 
 def windows(t_end=None):
@@ -232,11 +277,15 @@ def lot_score(pnl, left, mark, cost):
     return pnl + left * (mark - cost)
 
 
-def candidates(buys, fills, mark, stack, t_end):
-    """Store candidates of one run (Cand rows): a stackable item's holding interval (1 slot while any unit is held;
-    each interval one candidate) or one piece (1 slot from its buy to its sale's credit time, or t_end, the run's
-    end). J as the module docstring says. buys: key, lot_id, t, units, price_each; fills: lot_id, t_credit, units,
-    pnl. A piece lot with more than 1 unit is an error (the stackable rule says so: review 3.3)."""
+def candidates(buys, fills, mark, stack, t_end, limits=None):
+    """Store candidates of one run (Cand rows), one per buy (lot), each with its J (NET, as the module docstring says)
+    and what the store needs: its units, its sales [(t_credit, units)], and units per slot (a stackable item's stack
+    limit from limits = stack_limits(); a piece 1). Slot-hours (iv, one interval per slot): a piece from its buy to its
+    sale's credit time (or t_end, the run's end); a stackable item ceil(units held / stack limit) slots at each moment,
+    its lots merged into its stacks (as the inventory does), put on the first lot of each holding. buys: key, lot_id,
+    t, units, price_each; fills: lot_id, t_credit, units, pnl. A piece lot of more than 1 unit is an error
+    (review 3.3)."""
+    limits = stack_limits() if limits is None else limits
     fl = {k: g for k, g in fills.groupby("lot_id")} if len(fills) else {}
     out = []
     for key, b in buys.groupby("key"):
@@ -249,47 +298,65 @@ def candidates(buys, fills, mark, stack, t_end):
             cf = getattr(r, "copy_factor", 1.0)
             cf = 1.0 if cf is None or cf != cf else cf             # (equip_stats: our copy's mark)
             J = lot_score(f.pnl.sum() if f is not None else 0.0, left, mk * cf, r.price_each)
-            sells = sorted(zip(f.t_credit, f.units)) if f is not None else []
-            lots.append((r.lot_id, r.t, r.units, left, J, sells))
+            sells = tuple(sorted(zip(f.t_credit, f.units))) if f is not None else ()
+            lots.append((r.lot_id, r.t, float(r.units), left, J, sells))
         if key in stack:
+            lim = stack_limit_of(key, limits)
             ev = sorted([(t, u) for _, t, u, _, _, _ in lots] + [(t, -u) for *_, s in lots for t, u in s])
-            inv, start, iv = 0.0, None, []
-            for t, d in ev:
-                if inv <= 1e-9 < inv + d:
-                    start = t
-                inv += d
-                if inv <= 1e-9 and start is not None:
-                    iv.append((start, t))
-                    start = None
-            if start is not None:
-                iv.append((start, t_end))
-            for j, (a0, a1) in enumerate(iv):
-                mine = [l for l in lots if a0 <= l[1] < a1 or (j == len(iv) - 1 and l[1] >= a1)]
-                first = min(mine, key=lambda l: (l[1], l[0]))[0] if mine else ""
-                out.append(Cand("stack", key, f"{key}@{j}", sum(l[4] for l in mine), [(a0, a1)], (a0, key, first)))
+            iv_of, inv, first, last_t = {}, 0.0, None, None   # slot intervals of each holding, on its first lot
+            open_since = {}                                   # slot j (1-based) -> since when it's taken
+            for t, d in ev + [(t_end, 0.0)]:
+                need_before = math.ceil(inv / lim - 1e-9) if inv > 1e-9 else 0
+                inv = max(0.0, inv + d)
+                need = math.ceil(inv / lim - 1e-9) if inv > 1e-9 else 0
+                if need_before == 0 and need > 0:
+                    first = next(l[0] for l in lots if l[1] >= t - 1e-12)   # the lot that opens the holding
+                for j in range(need_before + 1, need + 1):
+                    open_since[j] = t
+                for j in range(need + 1, need_before + 1):
+                    iv_of.setdefault(first, []).append((open_since.pop(j), t))
+            for j, t0 in open_since.items():
+                iv_of.setdefault(first, []).append((t0, t_end))
+            for lot, t, u, left, J, sells in lots:
+                out.append(Cand("stack", key, lot, J, iv_of.get(lot, []), (t, key, lot), u, sells, lim))
         else:
             for lot, t, u, left, J, sells in lots:
                 if u > 1 + 1e-9:
                     raise AssertionError(f"piece lot {lot} holds {u} units: a piece never stacks (strategy.stackable)")
                 out.append(Cand("piece", key, lot, J, [(t, sells[-1][0] if left <= 1e-9 and sells else t_end)],
-                                (t, key, lot)))
+                                (t, key, lot), u, sells if left <= 1e-9 else (), 1))
     return out
 
 
 def store_fcfs(cands, allowed, slots=SLOTS):
-    """Causal store: candidates of allowed items enter in time order when a slot is free at their start (a stack
-    interval or a piece holds its slot to its end); otherwise that buy is skipped. Ties at the same start go by the
-    causal (time, key, lot) order, never by what happened later (review OPT-7: it was the end time and J).
-    Returns (J, {key: J})."""
-    ev = sorted((c for c in cands if c.key in allowed), key=lambda c: (c.iv[0][0], c.seq))
-    active, J_tot, per = [], 0.0, {}
-    for c in ev:
-        t0, t1 = c.iv[0]
-        active = [e for e in active if e > t0]
-        if len(active) < slots:
-            active.append(t1)
-            J_tot += c.J
-            per[c.key] = per.get(c.key, 0.0) + c.J
+    """Causal store (owner, 2026-10-11): buys of allowed items in time order; an item takes one slot per full or
+    partial stack it holds (ceil(units / units per slot); a piece 1 slot until it sells), its buys merged into its
+    stacks; a buy is taken when the slots it adds fit in what is free at its time (units that sold by then have freed
+    theirs), else it is skipped (its J doesn't count, its units never enter). Ties at the same time: sales first,
+    then buys by the causal (time, key, lot) order, never by what happened later (review OPT-7). Returns
+    (J, {key: J})."""
+    import heapq
+    starts = sorted((c for c in cands if c.key in allowed), key=lambda c: (c.seq[0], c.seq))
+    inv, used, J_tot, per, sells = {}, 0, 0.0, {}, []   # sells: heap of (t, key, units, limit) of taken buys
+    def need(units, lim):
+        return math.ceil(units / lim - 1e-9) if units > 1e-9 else 0
+    for c in starts:
+        t0 = c.seq[0]
+        while sells and sells[0][0] <= t0:
+            t, key, u, lim = heapq.heappop(sells)
+            before = need(inv[key], lim)
+            inv[key] = max(0.0, inv[key] - u)
+            used -= before - need(inv[key], lim)
+        have = inv.get(c.key, 0.0)
+        add = need(have + c.units, c.limit) - need(have, c.limit)
+        if used + add > slots:
+            continue
+        inv[c.key] = have + c.units
+        used += add
+        J_tot += c.J
+        per[c.key] = per.get(c.key, 0.0) + c.J
+        for t, u in c.sells:
+            heapq.heappush(sells, (t, c.key, u, c.limit))
     return J_tot, per
 
 

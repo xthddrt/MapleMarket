@@ -23,18 +23,17 @@ after the 3% fee) >= 30,000 and this trade's ROI >= 25% (the feed's buy_filter_n
 strategy.BUY_FILTER_*). No item stats in the feed: nothing is bought.
 
 Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
-are the item's typical copy's; this copy's are scaled by equip_value.copy_factor (x1.17 per attack point for weapons,
-x1.41 per main stat point and x1.045 per Weapon Def. point for armor). Scrolled copies, copies without verified stats
+are the item's typical copy's; this copy's are scaled by equip_value.copy_factor, scored with the feed's own factors
+(meta equip_factors, the ones its typical scores were made with; none: no equipment bought). Scrolled copies, copies without verified stats
 and items with too few sold copies to know their typical copy aren't bought.
 
 An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
 (owner, 2026-10-11).
 
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
-offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the stock limit: of any
-item (stacks and pieces alike) at most the feed's stock_cap = max(1, 25% of its units sold per 24 h) (owner,
-2026-10-11; strategy.CAP_FRAC). Until our store's stock is tracked, "held" is what this PC bought of it in the last
-12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
+offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the feed's stock_cap
+when it has one (owner, 2026-10-11: no stock limit, stock_cap None; strategy.CAP_FRAC). With one, "held" is what this
+PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-buys of this run.
 """
 import json
 import os
@@ -56,6 +55,8 @@ PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer 
 MAX_AGE_MIN = 45          # no decisions on a feed older than this (its snapshot), e.g. desk1 off
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
+QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
+BUY_TRIES = 2             # a buy that got no confirmation is tried again (the row re-checked first)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
@@ -191,8 +192,12 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # fair, buy limit and selling price scale by copy_factor. Only unscrolled copies (every enhancement slot left).
             # Not priceable (stats unread or unverified, scrolled or not known to be unscrolled, too few sold copies, or a
             # feed without stat pricing): not bought. (Other pieces, e.g. chairs, by the item's price as before.)
-            f = equip_value.copy_factor(it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
-                                        upgrade_slots(it["item_id"]))
+            # Scored with the FEED's factors, the ones its typical scores were made with (never this PC's own: a scraper
+            # on other factors than the feed's mispriced a typical copy by up to x3, 2026-10-11); none: not bought.
+            factors = _feed["meta"].get("equip_factors")
+            f = None if not factors else equip_value.copy_factor(
+                it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
+                upgrade_slots(it["item_id"]), factors)
             if f is None:
                 if each <= row["buy_limit"]:
                     print(f"      buy check: {it['item_name']} slot {first_slot + it['position'] + 1} at {each:,.0f} is under "
@@ -231,12 +236,17 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
-        # The item filter (owner, 2026-10-11): the item's NET over the last 24 h (the backtest, in the feed) + this trade's
-        # expected gain >= buy_filter_net, and this trade's ROI >= buy_filter_roi (thresholds from the feed's meta)
-        f_net, f_roi = _feed["meta"].get("buy_filter_net"), _feed["meta"].get("buy_filter_roi")
+        # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE
+        # the 3% fee): the item's NET over the last 24 h (the backtest) >= buy_filter_net; what one full store slot of it
+        # makes at this offer's edge, (fair - price) x slot_units (its stack limit; 1 for a piece), >= buy_filter_slot_gain;
+        # this offer's ROI, fair / price - 1, >= buy_filter_roi (buy_filter_roi_kind for its kind, e.g. equipment 50%)
+        meta = _feed["meta"]
+        f_net, f_slot, f_roi = meta.get("buy_filter_net"), meta.get("buy_filter_slot_gain"), meta.get("buy_filter_roi")
+        f_roi = (meta.get("buy_filter_roi_kind") or {}).get(row["kind"], f_roi)
         item_net = row.get("net_24h")
-        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"),
-                   trade_roi=round(rec["expected_profit"] / rec["cost"], 4) if rec["cost"] else None)
+        slot_gain = (row["fair"] - each) * (row.get("slot_units") or 1)
+        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"), slot_units=row.get("slot_units"),
+                   slot_gain=round(slot_gain), trade_roi=round(row["fair"] / each - 1, 4) if each else None)
         short = (f"not enough mesos ({mesos:,})" if mesos is not None else
                  f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
         min_sales = _feed["meta"].get("min_sales")
@@ -248,9 +258,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
         elif f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
-        elif f_net is not None and item_net + rec["expected_profit"] < f_net:
-            rec["skipped"] = (f"filter: item NET 24 h {item_net:,.0f} + this trade {rec['expected_profit']:,} "
-                              f"< {f_net:,}")
+        elif f_net is not None and item_net < f_net:
+            rec["skipped"] = f"filter: item NET 24 h {item_net:,.0f} < {f_net:,}"
+        elif f_slot is not None and slot_gain < f_slot:
+            rec["skipped"] = (f"filter: a full slot ({row.get('slot_units') or 1:g}) at this edge makes {slot_gain:,.0f} "
+                              f"< {f_slot:,}")
         elif f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
             rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and not keep_trying and mesos is not None and it["price"] > mesos:
@@ -324,7 +336,52 @@ def _type_number(n):
         sr.press_key(ch)   # (a digit's key name is the digit)
 
 
+def _shot(hwnd, tag, frames):
+    """Screenshots of a failed buy's steps (captures/<date>/failed/<time>_buy_<tag>_<n>.png), to see what the game
+    showed."""
+    try:
+        import cv2
+        folder = os.path.join(sr.CAPTURE_DIR, datetime.now().strftime("%Y-%m-%d"), "failed")
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.now().strftime("%H%M%S")
+        for n, (label, f) in enumerate(frames + [("after", sr.grab(hwnd))]):
+            cv2.imwrite(os.path.join(folder, f"{stamp}_buy_{tag}_{n}_{label}.png"), f)
+        return folder
+    except Exception:
+        return None
+
+
+def _close_boxes(hwnd):
+    """Close any game message box left open (a failed buy must never leave one: the next buy's Enter would confirm it)."""
+    import room_crawler as rc
+    for _ in range(3):
+        if rc.popup_ok_button(sr.grab(hwnd)) is None:
+            return
+        sr.press_key("esc")
+        time.sleep(0.4)
+    rc.dismiss_popup(hwnd)
+
+
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+    """buy_row_once, tried again when it got no confirmation box (2026-10-11: a 34 Garnet Ore stack's quantity box
+    wasn't followed by the total-price box within 2.5 s and the buy was missed). Any box left open is closed, and the
+    steps' screenshots are saved, after every try that didn't buy."""
+    outcome = None
+    for attempt in range(BUY_TRIES):
+        frames = []
+        outcome = buy_row_once(hwnd, anchor, row, bundles, price, left, expect, frames)
+        if outcome == "bought" or outcome.startswith(("sold before", "row ")):
+            return outcome
+        _close_boxes(hwnd)
+        where = _shot(hwnd, f"slot{row}_try{attempt + 1}", frames)
+        print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
+        if not outcome.startswith("no confirmation"):
+            return outcome
+        time.sleep(0.5)
+    return outcome
+
+
+def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None):
     """The owner's buy steps on a row of the page shown (row 0-5); expect: the offer as read (row_matches is checked
     before the click). Returns "bought", "sold before the click", "row isn't the offer read ...",
     "no confirmation box", "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or
@@ -351,26 +408,40 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     while time.time() < end and ok is None:
         time.sleep(0.1)
         ok = rc.popup_ok_button(sr.grab(hwnd))
+    frames = [] if frames is None else frames
     if ok is None:
         return "no confirmation box"
-    text = _box_text(sr.grab(hwnd), ok)
+    f = sr.grab(hwnd)
+    frames.append(("first_box", f))
+    text = _box_text(f, ok)
     if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
-        # selected "1", 2026-10-11): cleared, then the number of bundles typed
-        for _ in range(6):
-            sr.press_key("backspace")
-        _type_number(bundles)
+        # selected "1", 2026-10-11): cleared, then the number of bundles typed, checked in the box before Enter
+        first = text
+        for typing in range(2):
+            for _ in range(6):
+                sr.press_key("backspace")
+            _type_number(bundles)
+            time.sleep(0.2)
+            f = sr.grab(hwnd)
+            ok2 = rc.popup_ok_button(f)
+            typed = _box_text(f, ok2) if ok2 is not None else ""
+            frames.append((f"typed{typing + 1}", f))
+            if str(bundles) in re.sub(r"[,.\s]", "", typed):
+                break
         sr.press_key("enter")
-        end, ok, first = time.time() + POPUP_WAIT_S, None, text
+        # The total-price box: a box that mentions the total or the purchase, not "how many" (the quantity box)
+        end, ok = time.time() + QTY_CONFIRM_WAIT_S, None
         while time.time() < end and ok is None:
             time.sleep(0.15)
             f = sr.grab(hwnd)
             ok = rc.popup_ok_button(f)
             if ok is not None:
                 text = _box_text(f, ok)
-                if text == first:
-                    ok = None   # still the quantity box
+                if "how many" in text.lower() or not re.search(r"total|purchase|price", text, re.I):
+                    ok = None   # still the quantity box, or not yet the confirmation
+        frames.append(("after_enter", f))
         if ok is None:
-            return f"no confirmation after the quantity box ({first})"
+            return f"no confirmation after the quantity box ({first}; last box read: {text})"
         # "The total price is 25 mesos. Will you make the purchase?": it must be the price expected for that many
         m = re.search(r"total price is ([\d,.\s]+?)\s*m", text, re.I)   # ("mes0s": OCR's 0 for o)
         total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None

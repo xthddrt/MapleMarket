@@ -76,7 +76,8 @@ SALES_EVIDENCE = os.path.join(mm_paths.work_dir(os.path.join(DD, "sales_evidence
 
 T_END = mm_paths.last_scan_jd()     # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 T_START = T_END - 0.5               # test window start (last 12 h)
-DUP_EXPECT = 3                      # double-counted sales known (a change fails loudly): 26087, 26088 and, from 2026-10-11 08:35, 78253 (Red Check Rider, seller "Shma" read "Shmat")
+DUP_EXPECT = 0                      # double-counted sales known (a change fails loudly): none since sales.py finds a later visit
+                                    # under a misread seller name (2026-10-11; were 26087, 26088, 78253: "Shma" read "Shmat")
 # double count from a misread seller name, found by content (sale ids are renumbered between snapshots: in
 # research_s1.db these are 46676/46677, in the 2026-10-10 research.db 26087/26088). Kept as a name for the audit scripts.
 DROP_SALES = tuple(mm_paths.duplicate_sales(mm_paths.DB))

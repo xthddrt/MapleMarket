@@ -5,6 +5,9 @@ corrections to the server (POST /api/correct), which keeps them over later uploa
     python deploy/fetch_central.py --images     # the data and the screenshots
     python deploy/verify_central.py             # show what it would correct, and why
     python deploy/verify_central.py --apply     # send them (the token: config.local.json or ~/.maple-market-secrets.json)
+    --machines desk1,desk2                       # only these PCs' rows. On the Mac (the website PC) the desks' Windows
+                                                 # screenshots must be read the Windows way: MM_READ_AS=win (refused
+                                                 # otherwise), and the Mac's own rows in a run of their own
 
 Only proof counts (never a guess):
   - same listing: another visit of the shop within a day read this slot verified, and the shop was exactly
@@ -23,6 +26,8 @@ Only proof counts (never a guess):
   - the game item of a verified name, when the same-named items that fit are classified alike (NX or not,
     category; the non-NX one first, the owner's rule of 2026-10-10).
   - OWNER_CONFIRMED: names the owner confirmed.
+  - a shop title whose saved title screenshot reads exactly (sr.read_title, no guessing) as the title saved: the
+    scraper's own rule for a title (2026-10-11: shapes learned since, e.g. "ATT", "$", "//").
   - a name saved verified that isn't a game item (cut off, before names were checked): un-verified.
 """
 import difflib
@@ -207,8 +212,18 @@ def tooltip_stats(l, name):
 
 def main(argv):
     apply = "--apply" in argv
+    machines = next((a.split("=", 1)[1] if "=" in a else argv[argv.index(a) + 1] for a in argv if a.startswith("--machines")), None)
+    machines = machines.split(",") if machines else None
     db = sqlite3.connect(f"file:{CENTRAL}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
+    every = [m for (m,) in db.execute("SELECT DISTINCT machine FROM scans")]
+    machines = machines or every
+    kinds = {"mac" if m == "mac" else "win" for m in machines}
+    if kinds != {sr.READ_AS}:
+        raise SystemExit(f"these screenshots ({', '.join(machines)}) are read as {'/'.join(sorted(kinds))}, but this run reads "
+                         f"as {sr.READ_AS}: run the Mac's rows and the Windows PCs' rows separately (MM_READ_AS=win for "
+                         "desk1/desk2, --machines mac without it)")
+    only = f" AND s.machine IN ({','.join('?' * len(machines))})"
     cache = {}
 
     def slots_of(scan_id):
@@ -230,9 +245,9 @@ def main(argv):
 
     todo = db.execute("""SELECT l.*, s.machine, s.seller, s.seller_checked, s.channel, s.room, s.scanned_at, s.image_path, s.shop_title, s.title_checked
                          FROM listings l JOIN scans s ON s.id = l.scan_id
-                         WHERE l.name_checked = 0 OR l.stats_checked = 0 OR l.price_checked = 0 OR (l.name_checked = 1 AND l.item_id_checked IS NOT 1)
-                            OR (l.name_checked = 1 AND l.item_name NOT IN (SELECT name FROM game_items))
-                         ORDER BY l.id""").fetchall()
+                         WHERE (l.name_checked = 0 OR l.stats_checked = 0 OR l.price_checked = 0 OR (l.name_checked = 1 AND l.item_id_checked IS NOT 1)
+                                OR (l.name_checked = 1 AND l.item_name NOT IN (SELECT name FROM game_items)))""" + only + """
+                         ORDER BY l.id""", machines).fetchall()
     print(f"{len(todo)} listings with something unverified (or a verified name that isn't a game item)")
     for l in todo:
         name, name_ok = l["item_name"], bool(l["name_checked"]) and l["item_name"] in sr.GAME_ITEMS
@@ -332,7 +347,8 @@ def main(argv):
     # day; the other field alike) read exactly the same text. (Not changed to another reading: a seller's
     # name groups the sales history. Not shown on the public page anyway, owner 2026-10-10.)
     for field, chk in (("seller", "seller_checked"), ("shop_title", "title_checked")):
-        for s in db.execute(f"SELECT id, seller, shop_title, channel, room, scanned_at FROM scans WHERE {chk} IS NOT 1").fetchall():
+        for s in db.execute(f"SELECT id, seller, shop_title, channel, room, scanned_at, machine, title_image FROM scans s "
+                            f"WHERE {chk} IS NOT 1" + only, machines).fetchall():
             others = db.execute(f"SELECT seller, shop_title FROM scans WHERE id != ? AND channel = ? AND room = ? AND {chk} = 1 "
                                 "AND abs(julianday(scanned_at) - julianday(?)) <= 1",
                                 (s["id"], s["channel"], s["room"], s["scanned_at"])).fetchall()
@@ -344,6 +360,14 @@ def main(argv):
             if same and s[field]:
                 scan_fixes.append({"scan": s["id"], "set": {chk: 1}, "note": f"{field}: read exactly the same on another visit of the shop"})
                 why[f"{field} confirmed"] += 1
+            elif field == "shop_title" and s["shop_title"]:
+                path = image(s["machine"], s["title_image"])
+                line = cv2.imread(path) if path else None
+                if line is not None:
+                    text, exact = sr.read_title(line, guess=False)
+                    if exact and text == s["shop_title"]:
+                        scan_fixes.append({"scan": s["id"], "set": {chk: 1}, "note": "shop_title: its saved screenshot reads exactly the same"})
+                        why["shop_title read exactly from its screenshot"] += 1
     print(f"\n{len(corrections)} listings and {len(scan_fixes)} scans to correct:")
     for k, n in why.most_common():
         print(f"  {n:>4}  {k}")
