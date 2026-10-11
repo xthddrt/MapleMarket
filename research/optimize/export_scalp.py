@@ -67,7 +67,7 @@ _B_TEXT = "; ".join(f"b = {v:g} for " + " and ".join(_KIND_TEXT.get(k, k) for k,
 DEFS = {
     "strategy": "Pricing (owner's rule), per kind: buy any offer priced at or below fair x 10^(-b sigma) "
                 f"and at least {ST.MIN_EDGE:.0%} below fair; list it at "
-                "once at fair, never below cost / 0.97, repriced every 2 h as fair moves, with no "
+                f"once at fair, never below cost / 0.97, repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
                 f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. Stock limit (no mesos cap): at most max(1, "
                 f"{ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) held at once, stacks and pieces alike "
                 "(known before the buy); a buy is cut to what fits. Stackable: Etc / Use / Setup items the game data "

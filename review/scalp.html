@@ -75,6 +75,7 @@
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
 <script src="/chart.js"></script>
+<script src="/colfilter.js"></script>
 <script>
 // Store scalping, item by item, on the most recent snapshot in two rolling 12 h windows, each its own backtest run.
 // The data is written by research/optimize/export_scalp.py (research/optimize/refresh_scalp.py: freeze, rebuild,
@@ -180,7 +181,8 @@ function render() {
       <select id="fkind">${opt(kinds, S.f.kind, "All kinds")}</select>
       <label><input type="checkbox" id="fpass" ${S.f.passing ? "checked" : ""}> Only passing items</label>
       <span class="muted" id="count"></span>
-      <span class="muted">Click a column to sort; <kbd>↑</kbd> <kbd>↓</kbd> move between items.</span>
+      <span class="muted" id="cfnote"></span>
+      <span class="muted">Click a column to sort, its ▾ to sort or filter; <kbd>↑</kbd> <kbd>↓</kbd> move between items.</span>
     </div>
     <div class="tbl" id="tbl"></div>`;
   $("#fq").oninput = e => { S.f.q = e.target.value; drawTable(); };
@@ -192,7 +194,7 @@ function render() {
 
 function filtered() {
   const q = S.f.q.trim().toLowerCase();
-  const out = S.items.filter(r => (!q || `${r.name} ${r.key}`.toLowerCase().includes(q))
+  const out = S.items.filter(r => colFilter.pass(r) && (!q || `${r.name} ${r.key}`.toLowerCase().includes(q))
     && (!S.f.cat || (r.category || "?") === S.f.cat) && (!S.f.kind || r.kind === S.f.kind) && (!S.f.passing || r.passes));
   const {k, dir} = S.sort;
   return out.sort((a, b) => {
@@ -209,7 +211,7 @@ function drawTable() {
   const arrow = k => S.sort.k === k ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
   const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
   $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([k, label, , cls]) =>
-      `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}</th>`).join("")}</tr></thead>
+      `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}${colFilter.head(k)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) =>
       `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody>
     <tfoot><tr>${COLS.map(([k], i) => k === "name" ? `<td>Total (${rows.length})</td>`
@@ -220,6 +222,7 @@ function drawTable() {
     S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};
     drawTable();
   });
+  colFilter.wire(COLS, S, drawTable);   // the ▾ on each header: sort and filter like Excel (review/colfilter.js)
   document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(tr.dataset.key));
 }
 function select(key) {

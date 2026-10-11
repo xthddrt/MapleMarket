@@ -41,6 +41,7 @@ BACKTEST_PAGE = os.path.join(CODE, "review", "backtest.html")
 SCALP = os.path.join(ROOT, "scalp_web")
 SCALP_PAGE = os.path.join(CODE, "review", "scalp.html")
 CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared chart code
+COLFILTER_JS = os.path.join(CODE, "review", "colfilter.js")   # the tabs' Excel-style column filters
 FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/fairprice/export_fair.py)
 FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
 
@@ -310,8 +311,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path in ("/backtest", "/scalp", "/fair"):
             page = {"/backtest": BACKTEST_PAGE, "/scalp": SCALP_PAGE, "/fair": FAIR_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
-        elif url.path == "/chart.js":
-            self.send(open(CHART_JS, "rb").read(), "text/javascript; charset=utf-8")
+        elif url.path in ("/chart.js", "/colfilter.js"):
+            self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
         elif url.path in ("/api/backtest/items", "/api/backtest/item", "/api/scalp/items", "/api/scalp/item",
                           "/api/fair/items", "/api/fair/item"):   # as exported (JSON)
             folder = BACKTEST if url.path.startswith("/api/backtest/") else FAIR if url.path.startswith("/api/fair/") else SCALP

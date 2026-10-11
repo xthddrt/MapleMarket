@@ -5,7 +5,7 @@ and the research scripts run the same strategy.
 
 Owner's decisions (2026-10-10):
   pricing   buy any offer priced at or below fair x 10^(-b sigma) and at least MIN_EDGE = 20% below fair; list it at once at fair x 10^(+b x SELL_FRAC sigma) (SELL_FRAC = 1/4 since 2026-10-10; was 1/2), never
-            below cost / 0.97, repriced every 2 h, no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
+            below cost / 0.97, repriced to the current fair every REPRICE_MIN = 60 min (2026-10-11; was 2 h), no 'lowest offer - 1' cap (ask_cap False); b per kind B_KIND
             (see B_KIND); no mesos cap since 2026-10-10; units cap (2026-10-11, every kind): at most
             max(1, CAP_FRAC x the item's units sold per 12 h) held, CAP_FRAC = 10% (research/optimize/cap_test_volume.py;
             was 1 of a piece and 10% of 12 h volume of a stack, then briefly no cap).
@@ -63,7 +63,8 @@ MIN_EDGE = 0.20                    # owner, 2026-10-11: every buy at least 20% b
                                    #   limit is the lower of fair x 10^(-b sigma) and fair x (1 - MIN_EDGE) (a narrow-sigma
                                    #   item, e.g. the Selective 5-slot Coupon at sigma 0.03 = 6% off, is then bought only
                                    #   at 20% off)
-PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE)
+REPRICE_MIN = 60                   # owner, 2026-10-11: the ask follows the current fair, adjusted about every hour (was 120)
+PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN)
 
 
 def units_cap(kind):
