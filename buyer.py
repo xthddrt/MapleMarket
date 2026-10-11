@@ -119,14 +119,14 @@ def read_mesos(frame, anchor):
 
 
 def on_page(page, first_slot, hwnd, anchor, seller, room):
-    """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buys (live)
-    or would-buys (dry)."""
+    """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
+    made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
     items = feed()
     if items is None:
         return 0
     live, keep_trying = settings()
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
-    n = 0
+    n = attempts = 0
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
@@ -177,6 +177,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             continue
         rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units)
+        attempts += 1
         if rec["outcome"] == "bought":
             _held[it["item_id"]] = held + units
             n += 1
@@ -187,7 +188,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
-    return n
+    return attempts if live else 0
 
 
 def _box_text(frame, ok):
@@ -202,11 +203,16 @@ def _type_number(n):
 
 
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
-    """The owner's buy steps on a row of the page shown (row 0-5). Returns "bought", "no confirmation box",
-    "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or "not bought".
+    """The owner's buy steps on a row of the page shown (row 0-5). Returns "bought", "sold before the click",
+    "no confirmation box", "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or
+    "not bought".
     A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
     typed and confirmed, then the confirmation box is expected as usual."""
     import room_crawler as rc   # (the message-box helpers)
+    f = sr.grab(hwnd)   # sold to someone else since the page was read (the row grey now): not clicked
+    rows = sr.row_images(f, sr.find_anchor(f) or anchor)
+    if row < len(rows) and sr.row_is_sold(rows[row]):
+        return "sold before the click"
     x = anchor[0] + sr.TEXT_X0 + 60
     y = anchor[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2
     sr.click(hwnd, x, y, double=True)

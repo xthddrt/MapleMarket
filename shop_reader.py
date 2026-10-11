@@ -2335,12 +2335,25 @@ def scan_live(hwnd, room=None, db=None):
             deferred.append((it, stats))
         if BUY_HOOK is not None:
             # The buy check, while this page is still shown (names completed above; buyer.on_page). A buy changes the
-            # page (the row turns grey), so the next page turn compares against the rows read here as before.
+            # page (a row grey, or a quantity lower): then the page as it is now is what the next page turn is
+            # judged against (bought_here), not the rows read before it. (What's saved is the page as read.)
             try:
-                BUY_HOOK(page, first_slot, hwnd, anchor, seller, room)
+                if BUY_HOOK(page, first_slot, hwnd, anchor, seller, room):
+                    bought_here["page_changed"] = True
             except Exception as e:   # a failed check never stops the reading of the shop
                 print(f"  warning: buy check failed: {type(e).__name__}: {e}", flush=True)
         return page
+
+    bought_here = {"page_changed": False}
+
+    def after_buy(rows, sig, thumb):
+        """(rows, signature, scrollbar) of the page shown, looked at again if a buy was tried on it."""
+        if not bought_here["page_changed"]:
+            return rows, sig, thumb
+        bought_here["page_changed"] = False
+        thumb = clear_view()   # (the cursor back on the scrollbar track, any message box gone)
+        rows = row_images(frame, anchor)
+        return rows, page_signature(rows), thumb
 
     def finish_stats(it, future):
         """An item's equipment stats (they differ between copies, so they matter for price), from its
@@ -2435,6 +2448,7 @@ def scan_live(hwnd, room=None, db=None):
     collected = list(rows)
     items = read_page(rows, 0)
     sig = page_signature(rows)
+    rows, sig, thumb = after_buy(rows, sig, thumb)
     # Turn pages until the end of the list is confirmed: an empty row, the scrollbar's thumb (seen
     # clearly, see thumb_position) at the bottom, or a page turn that verifiably didn't move the list
     # (judge_scroll). Anything else (the thumb says more below but the list won't move, or it can't be
@@ -2491,7 +2505,7 @@ def scan_live(hwnd, room=None, db=None):
         new = settle(new)
         collected.extend(new)
         items += read_page(new, len(items))
-        rows, sig, thumb = new, page_signature(new), new_thumb
+        rows, sig, thumb = after_buy(new, page_signature(new), new_thumb)
         pages += 1
     for i, it in enumerate(items):
         it["position"] = i
