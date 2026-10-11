@@ -742,6 +742,7 @@ def main(argv=None):
     room_crawler.dismiss_popup(hwnd)
     room_crawler.leave_shop(hwnd)
     queue = list(channels or [None])
+    retried = set()   # channels refused once this pass and put back at the end of the queue
     n = 0
     while queue:
         ch = queue.pop(0)
@@ -749,7 +750,8 @@ def main(argv=None):
         # Every record is labelled with the channel read from the game, never a number we were told.
         # Channels are only changed in the Entrance (change_channel refuses anywhere else).
         if ch is not None:
-            print(f"=== {n}/{len(channels)}: channel {ch}, {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+            print(f"=== {n}/{len(channels) + len(retried)}: channel {ch}{' (again)' if ch in retried else ''}, "
+                  f"{time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
             if not to_entrance(hwnd):
                 print("Couldn't get to the Entrance; stopping")
                 problems.append(f"channel {ch}: stopped (couldn't get to the Entrance)")
@@ -762,9 +764,16 @@ def main(argv=None):
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
                 break
+            if not changed and ch not in retried:
+                # Refused twice ("cannot move to the requested channel at this time": full or busy): tried once
+                # more at the end of this pass, after the other channels (owner, 2026-10-11: every channel in
+                # every pass, none missing).
+                retried.add(ch)
+                queue.append(ch)
+                print(f"Couldn't change to channel {ch} (twice); trying it again at the end of this pass")
+                continue
             if not changed:
-                # Refused twice ("cannot move to the requested channel at this time": full or busy):
-                # skip it this pass; with --repeat the next pass tries it again.
+                # Refused again at the end of the pass: skipped this pass; with --repeat the next pass tries it again.
                 print(f"Couldn't change to channel {ch} (twice); skipping it")
                 problems.append(f"channel {ch}: skipped (couldn't change to it)")
                 continue
