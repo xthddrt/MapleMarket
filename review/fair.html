@@ -176,11 +176,11 @@ function drawTable() {
   $("#count").textContent = `${rows.length.toLocaleString()} of ${S.items.length.toLocaleString()} items`;
   const arrow = k => S.sort.k === k ? (S.sort.dir > 0 ? " ▲" : " ▼") : "";
   const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  $("#tbl").innerHTML = `<table><thead><tr>${COLS.map(([k, label, , cls]) =>
+  $("#tbl").innerHTML = `<table><thead><tr><th class="num" title="Row number in this order">#</th>${COLS.map(([k, label, , cls]) =>
       `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}${colFilter.head(k)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map(r => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}">${COLS.map(([, , fn, cls]) =>
+    <tbody>${rows.map((r, n) => `<tr data-key="${esc(r.key)}" class="${r.key === S.sel ? "sel" : ""}"><td class="num muted">${n + 1}</td>${COLS.map(([, , fn, cls]) =>
       `<td class="${cls}">${fn(r)}</td>`).join("")}</tr>`).join("")}</tbody>
-    <tfoot><tr>${COLS.map(([k]) => k === "name" ? `<td>Total (${rows.length})</td>` : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
+    <tfoot><tr><td></td>${COLS.map(([k]) => k === "name" ? `<td>Total (${rows.length})</td>` : `<td class="num">${FOOT[k] ? FOOT[k](sum(k)) : ""}</td>`).join("")}</tr></tfoot></table>`;
   document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
     const k = h.dataset.k, c = COLS.find(x => x[0] === k);
     S.sort = S.sort.k === k ? {k, dir: -S.sort.dir} : {k, dir: c[4]};

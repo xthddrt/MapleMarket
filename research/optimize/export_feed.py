@@ -7,7 +7,7 @@ events, and pushes it; the central server serves it at GET /api/feed with the PC
 
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
   buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
-  strategy.B_KIND, 1.0 for all; MIN_EDGE 0.20: every buy at least 20% below fair, owner 2026-10-11);
+  strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11);
   sell at fair (strategy.SELL_FRAC = 0), never below cost / 0.97;
   hold at most stock_cap = max(1, strategy.CAP_FRAC x the item's average units sold per 12 h) of any item (owner,
   2026-10-11; strategy.units_cap; the 12 h average as engine.volume_at: the trailing 24 h halved, or the units so far
