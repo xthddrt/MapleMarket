@@ -17,7 +17,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2
-import win32con
 import buyer
 import login
 import room_crawler as rc
@@ -104,7 +103,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
         ok, text = wait_box()
         shot(f"{s}_cancel_box", item=it["item_name"], box=text, ok=ok)
         if ok is not None:
-            sr.press_key(win32con.VK_ESCAPE)
+            sr.press_key("esc")
             time.sleep(0.5)
             ok2, text2 = wait_box(0.8)
             shot(f"{s}_cancel_after_esc", box_still_open=ok2 is not None, text=text2, shop_open=sr.find_anchor(sr.grab(hwnd)) is not None)
@@ -120,7 +119,7 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
         ok, text = wait_box()
         shot(f"{s}_buy_box", item=it["item_name"], price=it["price"], box=text)
         if ok is not None and "buy" in (text or "").lower():
-            sr.press_key(win32con.VK_RETURN)
+            sr.press_key("enter")
             ok2, text2 = wait_box(1.5, not_text=text)
             f = shot(f"{s}_buy_result", box=text2)
             if ok2 is not None:
@@ -149,11 +148,11 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
             if any(w in low for w in ("how many", "quantity", "amount", "number")):
                 buyer._type_number(1)
                 shot(f"{s}_stack_typed_1")
-                sr.press_key(win32con.VK_RETURN)
+                sr.press_key("enter")
                 ok2, text2 = wait_box(2.0, not_text=text)
                 shot(f"{s}_stack_second_box", box=text2)
                 if ok2 is not None and "buy" in (text2 or "").lower():
-                    sr.press_key(win32con.VK_RETURN)
+                    sr.press_key("enter")
                     ok3, text3 = wait_box(1.5, not_text=text2)
                     shot(f"{s}_stack_result", box=text3)
                     if ok3 is not None:
@@ -161,14 +160,14 @@ for n, (x, y) in enumerate(signs[:MAX_SHOPS]):
                 elif ok2 is not None:
                     rc.dismiss_popup(hwnd)
             else:
-                sr.press_key(win32con.VK_ESCAPE)   # the confirmation straight away: cancelled
+                sr.press_key("esc")   # the confirmation straight away: cancelled
                 time.sleep(0.5)
                 shot(f"{s}_stack_cancelled", box_still_open=rc.popup_ok_button(sr.grab(hwnd)) is not None)
                 rc.dismiss_popup(hwnd)
             todo.discard("stack")
         acted = True
     # 4. leave: Esc first, then LEAVE STORE
-    sr.press_key(win32con.VK_ESCAPE)
+    sr.press_key("esc")
     closed_by_esc = rc.wait_for_shop(hwnd, open_=False, timeout=1.5) is not None
     if not closed_by_esc:
         rc.leave_shop(hwnd)

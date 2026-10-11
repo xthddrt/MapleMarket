@@ -293,13 +293,15 @@ def learn(samples, join_gap=0, learn_spacing=True, prune_bad=True):
     return prune(font, samples) if prune_bad else font
 
 
-def teach(font, samples, max_letters=8):
+def teach(font, samples, max_letters=8, variants=False):
     """Add the shapes a font is missing from exactly-labelled lines: [(line image, its exact text)].
     Every shape the font already knows (letters and touching pairs) must match its part of the text;
     the unknown shapes take the rest, 1..max_letters letters each. A line counts only if that lines
     up exactly one way, and a shape only if every line it's in gives it the same letters. A line
     where a letter the font already has comes out as a different shape is left out: in a pixel font
     a letter never changes, so that letter is damaged (partly covered, or a speck on it).
+    variants=True keeps such lines: for another machine's rendering of known letters (the Mac's "d"), where the
+    caller requires each new shape in several lines (see tools/learn_mac_font.py).
     Returns (new shapes {key: text}, problems [(text, why)]); the font itself isn't changed."""
     letters_known = {t for k, t in font.items() if not k.startswith("__") and len(t) == 1}
     votes, problems = defaultdict(set), []
@@ -331,7 +333,7 @@ def teach(font, samples, max_letters=8):
             problems.append((text, "doesn't line up" if not ways else "lines up more than one way"))
             continue
         damaged = sorted(t for t in ways[0].values() if t in letters_known)
-        if damaged:
+        if damaged and not variants:
             problems.append((text, f"letters {damaged} look different from the known ones (damaged): not used"))
             continue
         for k, t in ways[0].items():

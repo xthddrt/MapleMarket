@@ -7,7 +7,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2
-import win32con
 import room_crawler as rc
 import shop_reader as sr
 
@@ -42,7 +41,7 @@ for k in range(3):
         rc.dismiss_popup(hwnd)
         a, ok = shot(f"{2 + k}b_after_dismiss")
 if a is not None:
-    sr.press_key(win32con.VK_ESCAPE)
+    sr.press_key("esc")
     time.sleep(1.2)
     shot("9_after_esc")
 print("done", flush=True)

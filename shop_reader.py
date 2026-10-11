@@ -7,7 +7,6 @@ Usage:
 import argparse
 import bisect
 import concurrent.futures
-import ctypes
 import difflib
 from collections import Counter
 import hashlib
@@ -17,22 +16,19 @@ import os
 import pickle
 import random
 import re
+import sys
 import sqlite3
 import time
 import unicodedata
 from datetime import datetime
 
 import cv2
-import mss
 import threading
 import numpy as np
-import win32api
-import win32con
-import win32gui
-import win32process
 from rapidocr_onnxruntime import RapidOCR
 
 import font_reader
+import game_io as gio   # the window, screenshots, mouse and keys (Windows: game_io/win.py; macOS: game_io/mac.py)
 import sales
 import schema
 
@@ -79,7 +75,7 @@ TEXT_STATS = {   # stats whose value is a word, with the values they can have
              "Crossbow", "Claw", "Dagger", "Wand", "Staff", "Knuckle", "Gun", "Pet Equipment"],
     "Attack Speed": ["Faster", "Fast", "Average", "Normal", "Slow", "Slower", "Very Fast", "Very Slow"],
 }
-DOUBLE_CLICK_S = ctypes.windll.user32.GetDoubleClickTime() / 1000   # Windows' double-click window   # a spot on the shop window's chat log, away from the item list and buttons
+DOUBLE_CLICK_S = gio.double_click_seconds()   # the system's (Windows') double-click window   # a spot on the shop window's chat log, away from the item list and buttons
 ICON_INSIDE = (4, 34, 6, 36)   # y0, y1, x0, x1 inside the icon box, within a row image
 OCR_SCALE = 3
 SOLD_TEXT_GRAY = (180, 194)   # a sold-out row's letters are this grey (187); a normal row's are black:
@@ -104,6 +100,15 @@ def load_digits():
 
 DIGITS = load_digits()
 FONT = font_reader.load_font()
+if sys.platform == "darwin":
+    # On the Mac the game draws a few shapes differently: "d" with a rounder bottom, and some letter pairs touch
+    # ("st", "sy", "mw"); 29% of name lines didn't read exactly (2026-10-11). Learned from the Mac's own shop
+    # lists by tools/learn_mac_font.py; only shapes the Windows font doesn't have.
+    FONT.update({k: t for k, t in font_reader.load_font(os.path.join(ROOT, "templates", "shop_font_mac.json")).items()
+                 if k not in FONT})
+    # It also leaves 3 blank columns after a capital M inside a word ("M ithril Pole Arm", "M achete", "M okbi
+    # Throwing Stars" in ch12 rooms 1-2); spaces there are 4-5 wide after every letter.
+    FONT[font_reader.SPACE_AFTER_KEY] = {**FONT.get(font_reader.SPACE_AFTER_KEY, {}), "M": 4}
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
@@ -146,7 +151,20 @@ def use_ocr_cache(path=os.path.join(ROOT, "ocr_cache.db")):
 # spins up a thread on every core and they wait on each other: on a 20-core Core Ultra 7 265 (8 fast,
 # 12 efficiency cores) a tooltip took 2.6 s, against 0.56 s at 4 threads (2026-10-09, 40 tooltips,
 # two at a time like STATS_POOL), and the game lagged meanwhile.
-OCR_THREADS = {"intra_op_num_threads": 4, "inter_op_num_threads": 1}
+# Per machine (tools/ocr_bench.py measures it): 4 threads x 2 readers suited desk2's 20-core Core Ultra 7; on an
+# 8-core Apple M2 (4 fast + 4 efficiency cores) 2 threads x 2 readers read a tooltip in 119 ms against 172 ms at
+# 4 x 2, and more threads were slower still (2026-10-11). Override with "ocr_threads" / "stats_workers" in
+# config.local.json.
+def _local_setting(key, default):
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.local.json"), encoding="utf-8") as f:
+            return json.load(f).get(key, default)
+    except (OSError, ValueError):
+        return default
+
+
+OCR_THREADS = {"intra_op_num_threads": int(_local_setting("ocr_threads", 2 if sys.platform == "darwin" else 4)),
+               "inter_op_num_threads": 1}
 ocr = CachedOCR("ocr", RapidOCR(use_cls=False, **OCR_THREADS))   # shop text is never rotated, so skip the angle classifier
 # For one small strip of text: by default OCR enlarges every image to at least 736px before
 # looking for text, which costs ~0.7s even for a tiny crop. This instance doesn't (~80ms).
@@ -154,7 +172,7 @@ ocr_small = CachedOCR("ocr_small", RapidOCR(use_cls=False, det_limit_type="max",
 # Tooltip stats are read on background threads while the cursor moves on to the next item, each
 # thread with its own engine (same settings and cache name as ocr_small, so results are identical).
 # Two at once: with one, the tooltips hovered on a page queued up, and the end of the page waited.
-STATS_WORKERS = 2
+STATS_WORKERS = int(_local_setting("stats_workers", 2))
 
 
 class PerThreadOCR:
@@ -190,7 +208,7 @@ PAUSES = 0   # how many times a run has paused (someone used the PC): what we kn
 
 def find_game_window():
     global GAME_HWND
-    hwnd = win32gui.FindWindow(None, WINDOW_TITLE)
+    hwnd = gio.find_window(WINDOW_TITLE)
     if not hwnd:
         raise RuntimeError(f"No window titled '{WINDOW_TITLE}' found")
     GAME_HWND = hwnd
@@ -199,25 +217,14 @@ def find_game_window():
 
 def _seconds_since_input():
     """How long since the last keyboard or mouse input on this PC (anyone's)."""
-    class LASTINPUTINFO(ctypes.Structure):
-        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
-    info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
-    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
-    return (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000
+    return gio.seconds_since_input()
 
 
 def _game_is_in_front(hwnd):
     global GAME_HWND
-    fg = win32gui.GetForegroundWindow()
-    if fg == hwnd:
-        return True
-    # While loading a map the game can briefly show another window of its own.
-    if fg and win32process.GetWindowThreadProcessId(fg)[1] == win32process.GetWindowThreadProcessId(hwnd)[1]:
-        new = win32gui.FindWindow(None, WINDOW_TITLE)
-        if new and new != hwnd:
-            GAME_HWND = new
-        return fg == GAME_HWND
-    return False
+    # (While loading a map the game can briefly show another window of its own: GAME_HWND follows it.)
+    front, GAME_HWND = gio.game_is_in_front(hwnd, GAME_HWND, WINDOW_TITLE)
+    return front
 
 
 def require_game_in_front():
@@ -234,8 +241,7 @@ def require_game_in_front():
             return
     global PAUSES
     PAUSES += 1
-    fg = win32gui.GetForegroundWindow()
-    print(f"  paused: {win32gui.GetWindowText(fg)!r} is in front; resuming after "
+    print(f"  paused: {gio.foreground_title()!r} is in front; resuming after "
           f"{RESUME_IDLE_S}s without keyboard or mouse use", flush=True)
     start = time.time()
     while time.time() - start < PAUSE_LIMIT_S:
@@ -256,12 +262,10 @@ def require_game_in_front():
 
 
 def client_rect(hwnd):
-    left, top = win32gui.ClientToScreen(hwnd, (0, 0))
-    _, _, w, h = win32gui.GetClientRect(hwnd)
-    return left, top, w, h
+    """(left, top, width, height) of the game's client area in screen coordinates (macOS: points)."""
+    return gio.client_rect(hwnd)
 
 
-_CAPTURE = threading.local()
 SKIP_BLANK = False   # while True (during a crawl), grab() waits out all-black screenshots
 BLANK_WAIT_S = 4.0
 
@@ -274,14 +278,10 @@ def is_blank(frame):
 
 def grab(hwnd):
     require_game_in_front()   # a screenshot of another window would be read as the game
-    left, top, w, h = client_rect(hwnd)
+    rect = client_rect(hwnd)
     end = time.time() + BLANK_WAIT_S
     while True:
-        sct = getattr(_CAPTURE, "sct", None)
-        if sct is None:
-            sct = _CAPTURE.sct = mss.mss()   # (opening one per screenshot cost ~10 ms each time)
-        shot = sct.grab({"left": left, "top": top, "width": w, "height": h})
-        frame = cv2.cvtColor(np.array(shot), cv2.COLOR_BGRA2BGR)
+        frame = gio.capture(hwnd, rect)
         # (Map changes fade to black on purpose, and the mover watches for that: only crawls skip it.)
         if not SKIP_BLANK or not is_blank(frame) or time.time() > end:
             return frame
@@ -289,37 +289,18 @@ def grab(hwnd):
 
 
 def bring_to_front(hwnd):
-    """Windows often ignores SetForegroundWindow from a background process; attaching to the
-    current foreground window's input thread first makes it stick."""
-    for _ in range(5):
-        if win32gui.GetForegroundWindow() == hwnd:
-            return
-        ctypes.windll.user32.SwitchToThisWindow(hwnd, True)   # usually enough on its own
-        time.sleep(0.3)
-        if win32gui.GetForegroundWindow() == hwnd:
-            return
-        fg_thread = ctypes.windll.user32.GetWindowThreadProcessId(win32gui.GetForegroundWindow(), None)
-        me = win32api.GetCurrentThreadId()
-        ctypes.windll.user32.AttachThreadInput(me, fg_thread, True)
-        try:
-            win32gui.BringWindowToTop(hwnd)
-            win32gui.SetForegroundWindow(hwnd)
-        except win32gui.error:
-            pass
-        finally:
-            ctypes.windll.user32.AttachThreadInput(me, fg_thread, False)
-        time.sleep(0.2)
-    if win32gui.GetForegroundWindow() != hwnd:
+    """Bring the game window to the front (Windows: see game_io.win.activate)."""
+    if gio.activate(hwnd):
+        return
+    if not gio.is_foreground(hwnd):
         # Fallback: clicking a window's title bar always activates it, and is outside the game.
-        wl, wt, _, _ = win32gui.GetWindowRect(hwnd)
-        _, ct = win32gui.ClientToScreen(hwnd, (0, 0))
-        move_mouse(wl + 300, (wt + ct) // 2, keep_inside=False)   # the window's own title bar
+        move_mouse(*gio.title_bar_point(hwnd), keep_inside=False)   # the window's own title bar
         time.sleep(0.1)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+        gio.mouse_down()
         time.sleep(0.05)
-        win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+        gio.mouse_up()
         time.sleep(0.3)
-    if win32gui.GetForegroundWindow() != hwnd:
+    if not gio.is_foreground(hwnd):
         raise RuntimeError("Couldn't bring the game window to the front")
 
 
@@ -334,7 +315,7 @@ def move_mouse(x, y, keep_inside=True):
         left, top, w, h = client_rect(GAME_HWND)
         x = min(max(x, left + MOUSE_MARGIN), left + w - 1 - MOUSE_MARGIN)
         y = min(max(y, top + MOUSE_MARGIN), top + h - 1 - MOUSE_MARGIN)
-    sx, sy = win32api.GetCursorPos()
+    sx, sy = gio.cursor_pos()
     dx, dy = x - sx, y - sy
     dist = math.hypot(dx, dy)
     if dist < 1:
@@ -350,49 +331,43 @@ def move_mouse(x, y, keep_inside=True):
         t = t * t * (3 - 2 * t)   # ease in and out
         px = (1 - t) ** 2 * sx + 2 * (1 - t) * t * cx + t * t * x
         py = (1 - t) ** 2 * sy + 2 * (1 - t) * t * cy + t * t * y
-        win32api.SetCursorPos((round(px), round(py)))
+        gio.set_cursor_pos(round(px), round(py))
         time.sleep(duration / steps)
-    win32api.SetCursorPos((x, y))
+    gio.set_cursor_pos(x, y)
 
 
-def press_key(vk):
-    """Press and release a key, held a human-ish random time (sent with its scan code too, which
-    games reading the keyboard directly need)."""
-    key_down(vk)
+def press_key(key):
+    """Press and release a key, held a human-ish random time. key: a name from game_io.KEY_NAMES
+    ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", or a letter/digit like "m")."""
+    key_down(key)
     time.sleep(random.uniform(0.04, 0.08))
-    key_up(vk)
+    key_up(key)
 
 
-ARROW_KEYS = {win32con.VK_LEFT, win32con.VK_RIGHT, win32con.VK_UP, win32con.VK_DOWN}
-
-
-def key_down(vk):
+def key_down(key):
     require_game_in_front()
-    # Arrow keys are "extended" keys: without the flag the game reads them as number-pad keys.
-    flags = win32con.KEYEVENTF_EXTENDEDKEY if vk in ARROW_KEYS else 0
-    win32api.keybd_event(vk, win32api.MapVirtualKey(vk, 0), flags, 0)
+    gio.key_down(key)
 
 
-def key_up(vk):
-    flags = win32con.KEYEVENTF_EXTENDEDKEY if vk in ARROW_KEYS else 0
-    win32api.keybd_event(vk, win32api.MapVirtualKey(vk, 0), flags | win32con.KEYEVENTF_KEYUP, 0)
+def key_up(key):
+    gio.key_up(key)
 
 
-def hold_key(vk, seconds):
+def hold_key(key, seconds):
     """Hold a key down for a while (walking: hold an arrow key)."""
-    key_down(vk)
+    key_down(key)
     try:
         time.sleep(seconds)
     finally:
-        key_up(vk)
+        key_up(key)
 
 
 def press():
     """One left press and release, held for a human-ish random time."""
     require_game_in_front()
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+    gio.mouse_down()
     time.sleep(random.uniform(0.04, 0.09))
-    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+    gio.mouse_up()
 
 
 _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
@@ -406,7 +381,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
     left, top, _, _ = client_rect(hwnd)
     tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
     move_mouse(tx, ty)
-    tx, ty = win32api.GetCursorPos()   # where it actually went (kept inside the game window)
+    tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
     time.sleep(random.uniform(0.1, 0.14))
@@ -1098,6 +1073,12 @@ def flag_missing_stats(it, why):
 
 
 RE_LABEL = (cv2.imread(os.path.join(ROOT, "templates", "remaining_enhancements.png"), cv2.IMREAD_GRAYSCALE) > 0).astype(np.float32)
+# The Mac client draws this text with slightly different letter pixels (the same words; the Windows template
+# scores 0.685 on Mac tooltips, so every equipment tooltip was hovered again as "stats cut off", 2026-10-11). Mac
+# variant cut from a Mac tooltip: 1.000 on 12 Mac equipment tooltips, 0.32 on the 3 without the line.
+RE_LABELS = [RE_LABEL] + ([(cv2.imread(os.path.join(ROOT, "templates", "remaining_enhancements_mac.png"),
+                                       cv2.IMREAD_GRAYSCALE) > 0).astype(np.float32)]
+                          if sys.platform == "darwin" else [])
 RE_LABEL_MIN_MATCH = 0.8   # tooltips whose stats OCR read the line score 1.0 (a few over pale backgrounds ~0.35); without it, at most 0.36
 
 
@@ -1108,9 +1089,9 @@ def shows_last_stat_line(name, box):
     if not UPGRADE_SLOTS.get(name):
         return True
     white = (box.min(axis=2) >= 200).astype(np.float32)
-    if white.shape[0] < RE_LABEL.shape[0] or white.shape[1] < RE_LABEL.shape[1]:
-        return False
-    return float(cv2.matchTemplate(white, RE_LABEL, cv2.TM_CCOEFF_NORMED).max()) >= RE_LABEL_MIN_MATCH
+    return any(white.shape[0] >= t.shape[0] and white.shape[1] >= t.shape[1]
+               and float(cv2.matchTemplate(white, t, cv2.TM_CCOEFF_NORMED).max()) >= RE_LABEL_MIN_MATCH
+               for t in RE_LABELS)
 
 
 def stats_complete(name, stats):
@@ -1809,7 +1790,7 @@ CURSOR_WAIT_S = 1.5   # how long to wait for the game to draw the cursor where i
 def cursor_point(hwnd):
     """Where the mouse is, in the game's client coordinates."""
     left, top, _, _ = client_rect(hwnd)
-    x, y = win32api.GetCursorPos()
+    x, y = gio.cursor_pos()
     return x - left, y - top
 
 
@@ -2037,12 +2018,12 @@ def scroll_list_down(hwnd, anchor):
     moved two, so it's never clicked). The cursor stays parked on the scrollbar track, where the
     wheel works."""
     left, top, _, _ = client_rect(hwnd)
-    cx, cy = win32api.GetCursorPos()
+    cx, cy = gio.cursor_pos()
     px, py = park_spot(anchor)
     if abs(cx - (left + px)) > 4 or abs(cy - (top + py)) > 4:
         park_cursor(hwnd, anchor)   # (it's normally already there: parked when the shop opened)
     require_game_in_front()
-    win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, -win32con.WHEEL_DELTA, 0)
+    gio.wheel_down()
 
 
 def scan_live(hwnd, room=None, db=None):
@@ -2072,7 +2053,7 @@ def scan_live(hwnd, room=None, db=None):
     def cursor_point():
         """The cursor's point in client coordinates (its drawn hand is left out of the scrollbar check)."""
         left, top, _, _ = client_rect(hwnd)
-        x, y = win32api.GetCursorPos()
+        x, y = gio.cursor_pos()
         return x - left, y - top
 
     def clear_view():
@@ -2813,5 +2794,5 @@ ITEM_TYPES = load_item_types()
 BASE_STATS = load_base_stats()
 
 if __name__ == "__main__":
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)   # so window coordinates are real pixels
+    gio.set_dpi_aware()   # (Windows: so window coordinates are real pixels)
     main()

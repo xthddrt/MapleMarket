@@ -12,11 +12,11 @@ Up again leads back to the Entrance.
 import json
 import os
 import re
+import sys
 import time
 
 import cv2
 import numpy as np
-import win32con
 
 import shop_reader as sr
 
@@ -35,6 +35,11 @@ MINIMAP_SIZE = (133, 68)      # the entrance's miniMap width / height (2126 x 10
 COLLAPSED_BUTTONS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_collapsed_buttons.png"))
 COLLAPSED_BUTTONS_MIN_X = 150   # after a map's name ("Hidden Street : Free Market <1>" is ~200 px)
 MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titlebar.png"), cv2.IMREAD_GRAYSCALE)
+# The title bar's left part only, before the panel's -/+ buttons: on a room with a narrow minimap (FM4, seen on the
+# Mac 2026-10-10) the buttons sit inside the whole template's width and it scored 0.66; this part 0.999 (on a
+# bright or a dim title bar alike: the match ignores brightness). macOS only, so the Windows PCs' matching stays
+# as it was (they may well need it too, in rooms with a narrow minimap: not checked there yet).
+MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR] + ([np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])] if sys.platform == "darwin" else [])
 MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon.png"), cv2.IMREAD_GRAYSCALE)
 MINIMAP_BOTTOM_EDGE = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_bottom_edge.png"), cv2.IMREAD_GRAYSCALE)
 BOTTOM_EDGE_BELOW = {"compact": 93, "full": 137}   # bottom edge template's y minus the title bar's y
@@ -43,6 +48,8 @@ PICTURE_OFFSET = (17, 25)     # the map picture's top-left, from the title bar t
 WALK_SPEED = 160     # map pixels per second while an arrow key is held (measured)
 TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
 PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
+if sys.platform == "darwin":   # each PC learns its own (one shared file would get conflicting counts from three PCs)
+    PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots_mac.json")   # (started as a copy of the shared one)
 JUMP_ROOMS = range(7, 12)   # upstairs rooms: jump (Shift) on arrival to see the top row of shops
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
 
@@ -54,7 +61,7 @@ def minimap_panel(frame):
     height, and its left edge is where the title bar was last seen (the panel doesn't move by itself)."""
     global LAST_PANEL_X
     area = cv2.cvtColor(frame[0:300, 0:400], cv2.COLOR_BGR2GRAY)
-    _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(area, MINIMAP_TITLEBAR, cv2.TM_CCOEFF_NORMED))
+    score, (x, y) = max(cv2.minMaxLoc(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED))[1::2] for tpl in MINIMAP_TITLEBARS)
     if score >= 0.9:
         LAST_PANEL_X = x
         return x, y
@@ -112,7 +119,7 @@ def set_minimap(hwnd, want):
         before = minimap_state(sr.grab(hwnd))
         if before == want:
             return True
-        sr.press_key(ord("M"))
+        sr.press_key("m")
         # Until the minimap has settled in a new state: the same state seen twice in a row (during
         # its animation a frame can look like another state). Instead of a fixed 0.5 s.
         end, last = time.time() + 1.0, None
@@ -202,7 +209,7 @@ def walk_to_dot(hwnd, target, log=print):
                 tap *= 0.7    # overshot: shorter taps
             elif diff == last:
                 tap *= 1.4    # didn't move: longer taps
-        key = win32con.VK_RIGHT if diff > 0 else win32con.VK_LEFT
+        key = "right" if diff > 0 else "left"
         cells = abs(diff)
         sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
         last = diff
@@ -317,7 +324,7 @@ def up_into_new_map(hwnd, wait=3.0, log=print):
     walking or other players never do, so watch for that (no need to touch the minimap). True if
     the map changed."""
     set_location(None)   # wherever this leads, it's to be confirmed
-    sr.press_key(win32con.VK_UP)
+    sr.press_key("up")
     deadline, darkest = time.time() + wait, 255.0
     while time.time() < deadline:
         f = sr.grab(hwnd)
@@ -337,7 +344,7 @@ def change_floor(hwnd, to_floor, log=print):
     log(f"  to the {'upper' if to_floor == UPPER_Y else 'ground'} floor")
 
     def went_through():
-        sr.press_key(win32con.VK_UP)
+        sr.press_key("up")
         time.sleep(0.6)
         pos = find_dot(hwnd)
         return pos is not None and pos[1] == to_floor
@@ -370,7 +377,7 @@ def enter_room(hwnd, room, log=print):
     if room in JUMP_ROOMS:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
         # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
-        sr.press_key(win32con.VK_SHIFT)
+        sr.press_key("shift")
     if not set_minimap(hwnd, "collapsed"):
         log("  couldn't collapse the minimap")
         return False
@@ -412,6 +419,10 @@ def leave_room(hwnd, log=print):
 # Positions are the character's dot on the room's minimap (minimap pixels): the entrance is recorded
 # each time we arrive in a room (templates/room_dots.json); rooms 7-11 share one layout, ladder included.
 ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots.json")
+if sys.platform == "darwin":
+    # The Mac sees rooms' entrances elsewhere on the minimap (rooms 1 and 2: 111.5, 83.5 instead of 102.5, 74.5,
+    # 2026-10-11; leaving by them worked), so it keeps its own file: one shared file would flip between the PCs.
+    ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots_mac.json")
 LAYOUT_ENTRANCE = {"downstairs": (102.5, 74.5), "upstairs": (70.5, 72.5)}   # rooms 1-6 / 7-11 (recorded
                                                                            # on arrival in every room, 2026-10-09)
 UPSTAIRS_LADDER = (64.5, 78.5)   # the ladder's foot on rooms 7-11's minimap (shown by the owner, 2026-10-09)
@@ -459,7 +470,7 @@ def show_room_minimap(hwnd):
         pos = find_room_dot(hwnd, tries=3)
         if pos is not None:
             return pos
-        sr.press_key(ord("M"))
+        sr.press_key("m")
         time.sleep(0.5)
     return find_room_dot(hwnd)
 
@@ -498,7 +509,7 @@ def walk_to_x(hwnd, target, log=print):
             return pos
         if last is not None and abs(last) <= 2:
             tap = tap * 0.7 if diff * last < 0 else tap * 1.4 if abs(diff - last) < 0.25 else tap
-        key = win32con.VK_RIGHT if diff > 0 else win32con.VK_LEFT
+        key = "right" if diff > 0 else "left"
         cells = abs(diff)
         sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
         last = diff
@@ -512,11 +523,11 @@ def to_bottom_level(hwnd, log=print):
     for _ in range(10):
         if pos is None:
             return None
-        sr.key_down(win32con.VK_DOWN)
+        sr.key_down("down")
         time.sleep(0.08)
-        sr.press_key(win32con.VK_SHIFT)
+        sr.press_key("shift")
         time.sleep(0.08)
-        sr.key_up(win32con.VK_DOWN)
+        sr.key_up("down")
         time.sleep(1.0)   # falling
         new = find_room_dot(hwnd)
         if new is not None and new[1] <= pos[1] + 0.5:
@@ -551,7 +562,7 @@ def back_to_room_entrance(hwnd, room, log=print):
         pos = walk_to_x(hwnd, UPSTAIRS_LADDER[0], log)
         if pos is None:
             return False
-        sr.hold_key(win32con.VK_UP, 2.0)   # climb the ladder onto the central rock
+        sr.hold_key("up", 2.0)   # climb the ladder onto the central rock
         time.sleep(0.3)
     pos = walk_to_x(hwnd, entrance[0], log)
     ok = at_entrance(pos, entrance)

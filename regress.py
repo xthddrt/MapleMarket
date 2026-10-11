@@ -118,18 +118,18 @@ def check_title(path):
 # name: (screenshots, check, code it runs (module.function), data files it reads (globs under templates/))
 PARTS = {
     "rows": (lambda: [rel(p) for p in db_images("image_path")], check_rows,
-             ["shop_reader.parse_rows"], ["shop_font.json", "digits/*"]),
+             ["shop_reader.parse_rows"], ["shop_font*.json", "digits/*"]),
     "sellers": (lambda: [rel(p) for p in full_frames() if sr.find_anchor(cv2.imread(p)) is not None]
                 + [rel(p) for p in db_images("seller_image")], check_seller,
-                ["shop_reader.read_header", "shop_reader.find_anchor", "font_reader.read_line"], ["shop_font.json", "shop_buttons.png"]),
+                ["shop_reader.read_header", "shop_reader.find_anchor", "font_reader.read_line"], ["shop_font*.json", "shop_buttons.png"]),
     "titles": (lambda: [rel(p) for p in db_images("title_image")], check_title,
-               ["font_reader.read_line"], ["shop_font.json"]),
+               ["font_reader.read_line"], ["shop_font*.json"]),
     "shops": (lambda: [rel(p) for p in full_frames()], check_shop, ["room_crawler.find_shops"], ["*.png"]),
     "tooltips": (lambda: [rel(p) for p in sorted(glob.glob(os.path.join(ROOT, "captures", "**", "tooltips", "*.png"), recursive=True))],
-                 check_tooltip, ["shop_reader.read_tooltip_stats"], ["tooltip*", "shop_font.json"]),
+                 check_tooltip, ["shop_reader.read_tooltip_stats"], ["tooltip*", "shop_font*.json"]),
     "tooltip_frames": (lambda: [p for p in TOOLTIP_FRAMES if os.path.exists(os.path.join(ROOT, p))], check_tooltip_frame,
                        ["shop_reader.read_tooltip", "shop_reader.read_tooltip_stats", "shop_reader.cursor_drawn_at"],
-                       ["tooltip*", "shop_font.json", "cursor_hand.png"]),
+                       ["tooltip*", "shop_font*.json", "cursor_hand.png"]),
 }
 SALES_FILES = ["sales.py", os.path.join("tests", "test_sales_rules.py")]
 

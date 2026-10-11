@@ -5,7 +5,7 @@ the Change Channel window: a grid of CH.1 ... CH.18 buttons, 8 per row, with the
 button blue and the rest grey. Double-clicking a channel's button goes there (a single click only
 selects it). Esc closes the window.
 
-    python channel.py                 read the channel (needs admin, like everything that presses keys)
+    python channel.py                 read the channel (Windows: needs admin, like everything that presses keys)
     python channel.py 3               change to channel 3
 """
 import os
@@ -16,7 +16,6 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-import win32con
 
 import shop_reader as sr
 
@@ -127,18 +126,18 @@ def open_window(hwnd, log=print):
         return anchor
     for attempt in range(3):
         if not menu_open(f):
-            _key(win32con.VK_ESCAPE)
+            _key("esc")
             ok, f = _wait_for(hwnd, menu_open, 1.5)
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue
-        _key(win32con.VK_RETURN)
+        _key("enter")
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:
             return anchor
         log(f"  Enter didn't open the Change Channel window (try {attempt + 1})")
         if menu_open(f):   # still on the menu, or something else opened: close it and start over
-            _key(win32con.VK_ESCAPE)
+            _key("esc")
             time.sleep(0.5)
             f = sr.grab(hwnd)
     return None
@@ -149,7 +148,7 @@ def close_window(hwnd, log=print):
         f = sr.grab(hwnd)
         if not find_window(f) and not menu_open(f):
             return True
-        _key(win32con.VK_ESCAPE)
+        _key("esc")
         time.sleep(0.5)
     f = sr.grab(hwnd)
     if find_window(f) or menu_open(f):

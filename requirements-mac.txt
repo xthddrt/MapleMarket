@@ -1,0 +1,13 @@
+# Tested versions (Python 3.9.6, macOS 13.4, Apple Silicon arm64; 2026-10-10). Install:
+#   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-mac.txt
+# (requirements.txt is the Windows list: pywin32 doesn't exist on macOS.)
+numpy==2.0.2
+opencv-python==5.0.0.93
+mss==10.2.0
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.19.2           # the last onnxruntime with Python 3.9 arm64 wheels
+pyobjc-core==11.1
+pyobjc-framework-Quartz==11.1
+pyobjc-framework-Cocoa==11.1
+pyobjc-framework-ApplicationServices==11.1   # AXIsProcessTrusted (Accessibility check); pynput needs it too
+pynput==1.8.2                 # the F8/F10 hotkeys
