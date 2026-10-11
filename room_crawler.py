@@ -518,6 +518,15 @@ def leave_shop(hwnd):
         if wait_for_shop(hwnd, open_=False) is not None:
             return True
         print(f"      the shop is still open after Esc and LEAVE STORE (try {attempt + 1})")
+    # After a stack bought through its quantity box (2026-10-11) both tries above failed twice in a row, and a single
+    # click on the button's middle, without Esc first, then closed the shop: that, up to three times.
+    for attempt in range(3):
+        frame = sr.grab(hwnd)
+        anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
+        sr.click(hwnd, anchor[0] + LEAVE_STORE[0], anchor[1] + LEAVE_STORE[1], jitter_x=0, jitter_y=0)
+        if wait_for_shop(hwnd, open_=False) is not None:
+            print(f"      closed by LEAVE STORE's middle (try {attempt + 1})")
+            return True
     return False
 
 

@@ -20,6 +20,7 @@ equipment / NX piece at most strategy.PIECE_CAP of the same item per run (stock_
 """
 import json
 import os
+import re
 import time
 from datetime import datetime
 
@@ -140,7 +141,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             continue
-        rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles)
+        rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units)
         if rec["outcome"] == "bought":
             _held[it["item_id"]] = held + units
             n += 1
@@ -163,7 +164,7 @@ def _type_number(n):
         sr.press_key(ord(ch))   # (the digit keys' virtual-key codes are their characters)
 
 
-def buy_row(hwnd, anchor, row, bundles=1):
+def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
     """The owner's buy steps on a row of the page shown (row 0-5). Returns "bought", "no confirmation box",
     "unexpected box: <text>", "message: <text>" (e.g. not enough mesos; the box closed) or "not bought".
     A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
@@ -179,7 +180,10 @@ def buy_row(hwnd, anchor, row, bundles=1):
     if ok is None:
         return "no confirmation box"
     text = _box_text(sr.grab(hwnd), ok)
-    if any(w in text.lower() for w in ("how many", "quantity", "amount")):   # a stack's quantity box
+    if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
+        # selected "1", 2026-10-11): cleared, then the number of bundles typed
+        for _ in range(6):
+            sr.press_key(win32con.VK_BACK)
         _type_number(bundles)
         sr.press_key(win32con.VK_RETURN)
         end, ok = time.time() + POPUP_WAIT_S, None
@@ -192,7 +196,13 @@ def buy_row(hwnd, anchor, row, bundles=1):
         if ok is None:
             return f"no confirmation after the quantity box ({text})"
         text = _box_text(sr.grab(hwnd), ok)
-    if "buy" not in text.lower():   # not the confirmation (e.g. the seller is changing the shop): close it
+        # "The total price is 25 mesos. Will you make the purchase?": it must be the price expected for that many
+        m = re.search(r"total price is ([\d,.\s]+?)\s*mesos", text, re.I)
+        total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
+        if price is not None and total != bundles * price:
+            rc.dismiss_popup(hwnd)   # (Esc: cancelled)
+            return f"cancelled: the total read ({total}) isn't {bundles} x {price} ({text})"
+    if not any(w in text.lower() for w in ("buy", "purchase")):   # not a confirmation (the seller changing the shop): close it
         rc.dismiss_popup(hwnd)
         return f"unexpected box: {text}"
     sr.press_key(win32con.VK_RETURN)
@@ -204,9 +214,13 @@ def buy_row(hwnd, anchor, row, bundles=1):
         text = _box_text(sr.grab(hwnd), ok)
         rc.dismiss_popup(hwnd)
         return f"message: {text}"
-    # no message: the row should now be grey (sold out)
+    # no message: the row should now be grey (sold out), or show the quantity left (part of a stack bought)
     time.sleep(0.3)
     f = sr.grab(hwnd)
     a = sr.find_anchor(f) or anchor
     rows = sr.row_images(f, a)
-    return "bought" if row < len(rows) and sr.row_is_sold(rows[row]) else "not bought"
+    if row >= len(rows):
+        return "not bought"
+    if sr.row_is_sold(rows[row]):
+        return "bought"
+    return "bought" if left and sr.read_quantity(rows[row]) == left else "not bought"
