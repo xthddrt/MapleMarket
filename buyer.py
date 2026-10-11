@@ -4,9 +4,12 @@ completed by hovering, the list still on that page), every offer is checked agai
 PC's upload token). An offer at or below its item's buy limit (fair x 10^(-b x sigma), the settled rule) is a buy.
 
 DRY RUN unless config.local.json says "buy_live": true: a would-buy is printed in the crawl log and written to
-logs/would_buy.jsonl, nothing is clicked. Live there's no mesos limit (owner, 2026-10-11): it buys until the game says
-there aren't enough mesos, then stops trying for the rest of the run, unless "buy_keep_trying": true (for watching the
-logic: every buy is attempted, even one our mesos can't pay for: a stack then tries one bundle).
+logs/would_buy.jsonl, nothing is clicked. Live there's no mesos limit (owner, 2026-10-11), and each offer is decided
+on its own (owner, 2026-10-11: after a "not enough mesos", a cheaper buy we can pay for is still bought): with our mesos
+read from the shop window, an offer we can't pay for is skipped and a stack is cut to the bundles we can pay for; with
+them unreadable, the buy is tried, and after the game's "not enough mesos" only offers costing at least what it refused
+are skipped (until the next reading). A refusal of a buy we thought we could pay for makes the reading unknown.
+"buy_keep_trying": true (for watching the logic) tries every buy anyway, a stack we can't pay for with one bundle.
 
 LIVE (the owner's steps, 2026-10-11): double-click the offer's row -> "Are you sure you want to buy it?" (a game
 message box with O K / CANCEL) -> Enter -> either bought (the row turns grey: sold out) or a message box ("You do not
@@ -49,7 +52,7 @@ _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
-_broke = {"since": None}  # set when the game says there aren't enough mesos
+_refused = {"cost": None}  # the least the game refused for "not enough mesos" while our mesos couldn't be read
 
 
 def settings():
@@ -170,6 +173,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         room_units = float("inf") if cap is None else max(0.0, cap - held)
         if live and not mesos_read:
             mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
+            if mesos is not None:
+                _refused["cost"] = None   # (a reading: it decides now)
         available = (it.get("quantity") or 0) or it["bundle_size"]
         if row["kind"] == "stackable":   # the whole offer, up to the stock limit, or as much as our mesos pay for
             fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
@@ -177,8 +182,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             bundles = fits
             if live and mesos is not None:
                 bundles = min(bundles, int(mesos // it["price"]))
-                if not bundles and fits and keep_trying:
-                    bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
+            elif live and _refused["cost"] is not None:   # unreadable mesos, but less than the least the game refused
+                bundles = min(bundles, int((_refused["cost"] - 1) // it["price"]))
+            if live and not bundles and fits and keep_trying:
+                bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
         else:                            # a piece, if the stock limit has room for it
             bundles = 1 if room_units >= 1 - 1e-9 else 0
         units = bundles * it["bundle_size"]
@@ -195,9 +202,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         item_net = row.get("net_24h")
         rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"),
                    trade_roi=round(rec["expected_profit"] / rec["cost"], 4) if rec["cost"] else None)
+        short = (f"not enough mesos ({mesos:,})" if mesos is not None else
+                 f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
         if not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
-                              else "no whole bundle")
+                              else short if live and short and row["kind"] == "stackable" else "no whole bundle")
         elif f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
         elif f_net is not None and item_net + rec["expected_profit"] < f_net:
@@ -205,10 +214,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                               f"< {f_net:,}")
         elif f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
             rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
-        elif live and _broke["since"] and not keep_trying:
-            rec["skipped"] = f"out of mesos since {_broke['since']}"
-        elif live and mesos is not None and it["price"] > mesos and not keep_trying:
-            rec["skipped"] = f"not enough mesos ({mesos:,})"
+        elif live and not keep_trying and mesos is not None and it["price"] > mesos:
+            rec["skipped"] = short
+        elif live and not keep_trying and mesos is None and _refused["cost"] is not None and rec["cost"] >= _refused["cost"]:
+            rec["skipped"] = short
         if not live:
             if units:
                 _held[it["item_id"]] = held + units
@@ -236,7 +245,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos
         elif out_of_mesos(rec["outcome"]):
-            _broke["since"] = _broke["since"] or rec["at"]
+            # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
+            # until the next page's reading)
+            mesos = None
+            _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
