@@ -65,18 +65,21 @@ def load_slots(db):
     return dict(db.execute("SELECT item_id, upgrade_slots FROM game_items WHERE category = 'Equip' AND is_cash = 0"))
 
 
-def score(stats):
+def score(stats, factors=None):
     """The copy's score in log10 price units (see the module's doc), or None if it can't be priced (no type, or a
-    weapon without its attack line)."""
+    weapon without its attack line). factors: {"attack", "main", "wdef"} (default: this module's): a score is only
+    comparable with a typical score made with the same factors (it's absolute: attack x log10(factor))."""
+    atk_f, main_f, wdef_f = ((factors["attack"], factors["main"], factors["wdef"]) if factors
+                             else (ATTACK_FACTOR, MAIN_FACTOR, WDEF_FACTOR))
     if isinstance(stats, str):
         stats = json.loads(stats)
     if not stats or not stats.get("Type"):
         return None
     if stats["Type"] in WEAPONS:
         atk = _value(stats, "Magic Attack" if stats["Type"] in MAGIC_WEAPONS else "Weapon Attack")
-        return None if atk is None else atk * math.log10(ATTACK_FACTOR)
+        return None if atk is None else atk * math.log10(atk_f)
     main = sum(_value(stats, k) or 0 for k in MAIN_STATS)
-    return main * math.log10(MAIN_FACTOR) + (_value(stats, "Weapon Def.") or 0) * math.log10(WDEF_FACTOR)
+    return main * math.log10(main_f) + (_value(stats, "Weapon Def.") or 0) * math.log10(wdef_f)
 
 
 def typical_scores(db):
@@ -95,14 +98,16 @@ def typical_scores(db):
     return {i: statistics.median(v) for i, v in by.items() if len(v) >= MIN_TYPICAL_SALES}
 
 
-def copy_factor(stats, typical, upgrade_slots):
-    """copy fair / item fair for this copy, or None if it can't be priced (unread stats, scrolled, no typical score)."""
+def copy_factor(stats, typical, upgrade_slots, factors=None):
+    """copy fair / item fair for this copy, or None if it can't be priced (unread stats, scrolled, no typical score).
+    factors: the ones the typical score was made with (the live buyer: the feed's meta equip_factors; 2026-10-11 a
+    scraper on x1.17 against a feed on x1.148 priced a typical 62-attack Wizard Wand at x3.24)."""
     if typical is None or not stats:
         return None
     s = json.loads(stats) if isinstance(stats, str) else stats
     if scrolled(s, upgrade_slots) is not False:
         return None
-    sc = score(s)
+    sc = score(s, factors)
     return None if sc is None else 10 ** (sc - typical)
 
 

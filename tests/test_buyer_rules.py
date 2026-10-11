@@ -23,7 +23,8 @@ FEED = {
     CHAIR: {"item_id": CHAIR, "kind": "equip piece", "fair": 100_000.0, "buy_limit": 70_000.0, "sell_at": 100_000.0,
             "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "stat_typical": None},
 }
-META = {"snapshot_ms": 0, "buy_filter_net": 30_000, "buy_filter_roi": 0.25}
+FACTORS = {"attack": ev.ATTACK_FACTOR, "main": ev.MAIN_FACTOR, "wdef": ev.WDEF_FACTOR}   # (the feed's meta equip_factors)
+META = {"snapshot_ms": 0, "buy_filter_net": 30_000, "buy_filter_roi": 0.25, "equip_factors": FACTORS}
 
 
 def cutlus(price, attack, verified=True, left=SLOTS):
@@ -90,6 +91,19 @@ checks.append(("the same with 10 sales known: bought",
                [(0, 100, None)]))
 checks.append(("a weapon without its attack line can't be priced",
                ev.copy_factor({"Type": "Bow", "Accuracy": {"value": 3}}, 0.0, 0), None))
+
+# The feed's factors decide, not this PC's (2026-10-11: a scraper on x1.17 against a feed on x1.148 priced a typical
+# 62-attack Wizard Wand at x3.24). A feed on x1.10 per attack point, its Cutlus typical (30 att) scored with it:
+other = {"attack": 1.10, "main": 1.30, "wdef": 1.03}
+feed_other = {**FEED, CUTLUS: dict(FEED[CUTLUS], stat_typical=30 * math.log10(1.10))}
+META["equip_factors"] = other
+checks.append(("a typical Cutlus scored with the feed's factors (not this PC's): bought at 65k (limit 70k)",
+               decide([cutlus(65_000, 30)], feed=feed_other), [(0, 1, None)]))
+checks.append(("...and 2 att over typical at 80k: its limit 70k x 1.10^2 = 84.7k (the feed's factor): bought",
+               decide([cutlus(80_000, 32)], feed=feed_other), [(0, 1, None)]))
+del META["equip_factors"]
+checks.append(("a feed without equip_factors: no equipment bought", decide([cutlus(30_000, 30)]), []))
+META["equip_factors"] = FACTORS
 
 bad = 0
 for name, got, want in checks:

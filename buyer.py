@@ -23,8 +23,8 @@ after the 3% fee) >= 30,000 and this trade's ROI >= 25% (the feed's buy_filter_n
 strategy.BUY_FILTER_*). No item stats in the feed: nothing is bought.
 
 Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
-are the item's typical copy's; this copy's are scaled by equip_value.copy_factor (x1.17 per attack point for weapons,
-x1.41 per main stat point and x1.045 per Weapon Def. point for armor). Scrolled copies, copies without verified stats
+are the item's typical copy's; this copy's are scaled by equip_value.copy_factor, scored with the feed's own factors
+(meta equip_factors, the ones its typical scores were made with; none: no equipment bought). Scrolled copies, copies without verified stats
 and items with too few sold copies to know their typical copy aren't bought.
 
 An item is bought only once at least the feed's min_sales (the backtest's K = 10) of its sales are known
@@ -191,8 +191,12 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # fair, buy limit and selling price scale by copy_factor. Only unscrolled copies (every enhancement slot left).
             # Not priceable (stats unread or unverified, scrolled or not known to be unscrolled, too few sold copies, or a
             # feed without stat pricing): not bought. (Other pieces, e.g. chairs, by the item's price as before.)
-            f = equip_value.copy_factor(it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
-                                        upgrade_slots(it["item_id"]))
+            # Scored with the FEED's factors, the ones its typical scores were made with (never this PC's own: a scraper
+            # on other factors than the feed's mispriced a typical copy by up to x3, 2026-10-11); none: not bought.
+            factors = _feed["meta"].get("equip_factors")
+            f = None if not factors else equip_value.copy_factor(
+                it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
+                upgrade_slots(it["item_id"]), factors)
             if f is None:
                 if each <= row["buy_limit"]:
                     print(f"      buy check: {it['item_name']} slot {first_slot + it['position'] + 1} at {each:,.0f} is under "
