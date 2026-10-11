@@ -264,7 +264,13 @@ except sync_client.Refused:
     res = "refused"
 sync_client.MAX_DELETIONS = old
 checks.append(("more rows gone than MAX_DELETIONS: refused", res, "refused"))
-checks.append(("...a few deleted (the newest kept): sent", pc.sync()[2], 2))
+try:
+    pc.sync()
+    res = "sent"
+except sync_client.Refused:
+    res = "refused"
+checks.append(("...the refusal sticks (the limit back as it was, nothing changed here): still refused", res, "refused"))
+checks.append(("...a few deleted (the newest kept), with --accept-deletions: sent", pc.sync(accept=True)[2], 2))
 pc.db.execute("DELETE FROM scans")
 pc.db.commit()
 try:
@@ -276,6 +282,26 @@ checks.append(("an empty (new) market.db with the old sync state: refused", res,
 pc.db.close()
 shutil.copy(pc.path + ".now", pc.path)
 pc.db = sqlite3.connect(pc.path)
+
+# A restored backup refused, then its new scans reuse the lost ids (code review 2026-10-11, sync_client.py:175): both
+# checks would pass again, and the new rows would overwrite the server's; the refusal sticks until --accept-deletions.
+pc = PC("pc_restore")
+server()
+first = [pc.scan(f"2026-10-09T1{i}:00:00-06:00", [("Arrows", 10, 100, 0)], seller=f"R{i}") for i in range(4)]
+pc.sync()
+shutil.copy(pc.path, pc.path + ".full")
+pc.db.executemany("DELETE FROM scans WHERE id = ?", [(i,) for i in first[2:]])   # the backup from before the last 2
+pc.db.commit()
+res = []
+for step in ("restored", "new scans reuse the lost ids"):
+    if step != "restored":
+        [pc.scan(f"2026-10-09T2{i}:00:00-06:00", [("Arrows", 3, 100, 0)], seller=f"N{i}") for i in range(2)]
+    try:
+        pc.sync()
+        res.append("sent")
+    except sync_client.Refused:
+        res.append("refused")
+checks.append(("a restored backup: refused, and still refused once its new scans reuse the lost ids", res, ["refused", "refused"]))
 
 # an older server (no /api/delete): the deletions wait, the rest still goes up
 pc = PC("pc_old_server")

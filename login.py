@@ -66,6 +66,13 @@ def ensure_in_game(hwnd, log=print):
             if in_game(frame):
                 if last is not None:
                     log("  login: back in the game")
+                    # The login put us on another channel (LOGIN_CHANNEL or the first one lit) and map: forget the
+                    # channel and place known before it, so the next read of the channel is a fresh read, not a
+                    # "mismatch" that stops every later pass (code review 2026-10-11, login.py:58).
+                    import channel
+                    import room_mover
+                    channel.STATE.update(channel=None, since=None)
+                    room_mover.set_location(None)
                 return True
             time.sleep(1.0)   # loading
             continue

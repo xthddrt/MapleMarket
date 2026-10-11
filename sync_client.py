@@ -132,6 +132,7 @@ def open_state():
     st.executescript("""
         CREATE TABLE IF NOT EXISTS sent (tbl TEXT, key TEXT, hash TEXT, PRIMARY KEY (tbl, key));
         CREATE TABLE IF NOT EXISTS sent_files (path TEXT PRIMARY KEY, size INTEGER, mtime REAL);
+        CREATE TABLE IF NOT EXISTS refused (id INTEGER PRIMARY KEY CHECK (id = 1), msg TEXT, at TEXT);  -- (check_ids)
     """)
     return st
 
@@ -153,6 +154,13 @@ class Refused(Exception):
     """market.db doesn't look like the database the rows already sent came from: nothing is sent."""
 
 
+def _refuse(st, msg):
+    """Refused(msg), recorded so that it sticks (check_ids)."""
+    st.execute("INSERT OR REPLACE INTO refused (id, msg, at) VALUES (1, ?, datetime('now'))", (msg,))
+    st.commit()
+    return Refused(msg)
+
+
 def check_ids(db, st, accept_deletions=False):
     """The rows sent before that market.db no longer has: {table: [keys]}, to delete on the server too.
 
@@ -160,7 +168,17 @@ def check_ids(db, st, accept_deletions=False):
     sent, or when more than MAX_DELETIONS of a table's rows are gone: market.db restored from a backup
     (market_backup_*.db) or started over. Its new rows would reuse ids the server already holds for other
     rows and overwrite them, and the rows only the server still has would be deleted (audit 2026-10-09).
-    accept_deletions (--accept-deletions): rows deleted here on purpose (e.g. the newest scan, by hand)."""
+    accept_deletions (--accept-deletions): rows deleted here on purpose (e.g. the newest scan, by hand).
+    A refusal sticks (sync_state.db) until --accept-deletions: the scraper hands the lost ids out again, and once it
+    has reused the last of them both checks pass and its new rows would overwrite the server's (code review
+    2026-10-11: restoring the day's newest backup would have cleared the refusal within about an hour)."""
+    held = st.execute("SELECT msg FROM refused").fetchone()
+    if held and not accept_deletions:
+        raise Refused(f"{held[0]} (Refused since then, whatever market.db holds now: the refusal stays until "
+                      "--accept-deletions.)")
+    if held:
+        st.execute("DELETE FROM refused")
+        st.commit()
     gone = {}
     for tbl, key in ID_TABLES.items():
         sent = [k for (k,) in st.execute("SELECT key FROM sent WHERE tbl = ?", (tbl,))]
@@ -173,12 +191,12 @@ def check_ids(db, st, accept_deletions=False):
         if accept_deletions:
             continue
         if top_here < top_sent:
-            raise Refused(f"market.db's highest {tbl} id is {top_here}, but {tbl} up to {top_sent} were already sent: "
-                          "restored from a backup, or a new database? Nothing sent: its rows would overwrite "
-                          "other rows on the server under the same ids.")
+            raise _refuse(st, f"market.db's highest {tbl} id is {top_here}, but {tbl} up to {top_sent} were already "
+                              "sent: restored from a backup, or a new database? Nothing sent: its rows would "
+                              "overwrite other rows on the server under the same ids.")
         if len(gone[tbl]) > MAX_DELETIONS:
-            raise Refused(f"{len(gone[tbl])} {tbl} rows sent before are no longer in market.db (more than "
-                          f"{MAX_DELETIONS}): restored from a backup? Nothing sent.")
+            raise _refuse(st, f"{len(gone[tbl])} {tbl} rows sent before are no longer in market.db (more than "
+                              f"{MAX_DELETIONS}): restored from a backup? Nothing sent.")
     return gone
 
 

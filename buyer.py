@@ -178,6 +178,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     if items is None:
         return 0
     live, keep_trying = settings()
+    if live and _stop["why"]:
+        note(f"buying stopped for this run: {_stop['why']}")
+        return 0
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     n = attempts = 0
     for it in page:
@@ -288,8 +291,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         try:
             rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units, expect=it)
         except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
-            import room_crawler as rc
-            rc.dismiss_popup(hwnd)
+            _cancel(hwnd)
             rec["outcome"] = f"error: {type(e).__name__}: {e}"
         attempts += 1
         if rec["outcome"] == "bought":
@@ -353,6 +355,19 @@ def _shot(hwnd, tag, frames):
         return None
 
 
+_stop = {"why": None}   # set when a purchase box couldn't be closed: no more buys this run
+
+
+def _cancel(hwnd):
+    """Close the box open now without buying (room_crawler.dismiss_popup never clicks a purchase box's OK). A
+    purchase box still open after that stops all buying for this run: the next buy's Enter would confirm it."""
+    import room_crawler as rc
+    rc.dismiss_popup(hwnd)
+    if rc.purchase_box_open(hwnd):
+        _stop["why"] = "a purchase box didn't close with Esc"
+        print(f"      !!! BUYING STOPPED for this run: {_stop['why']} (close it by hand)", flush=True)
+
+
 def _close_boxes(hwnd):
     """Close any game message box left open (a failed buy must never leave one: the next buy's Enter would confirm it)."""
     import room_crawler as rc
@@ -361,7 +376,7 @@ def _close_boxes(hwnd):
             return
         sr.press_key("esc")
         time.sleep(0.4)
-    rc.dismiss_popup(hwnd)
+    _cancel(hwnd)
 
 
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
@@ -448,10 +463,10 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         m = re.search(r"total price is ([\d,.\s]+?)\s*m", text, re.I)   # ("mes0s": OCR's 0 for o)
         total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
         if price is not None and total != bundles * price:
-            rc.dismiss_popup(hwnd)   # (Esc: cancelled)
+            _cancel(hwnd)   # (Esc: cancelled)
             return f"cancelled: the total read ({total}) isn't {bundles} x {price} ({text})"
     if not any(w in text.lower() for w in ("buy", "purchase")):   # not a confirmation (the seller changing the shop): close it
-        rc.dismiss_popup(hwnd)
+        _cancel(hwnd)
         return f"unexpected box: {text}"
     sr.press_key("enter")
     # a message box instead of the item ("You do not have enough Mesos." and the like), or the row grey (sold out) /
@@ -465,7 +480,7 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             text = _box_text(f, ok)
             if text == confirm:
                 continue   # the confirmation box still closing
-            rc.dismiss_popup(hwnd)
+            _cancel(hwnd)
             return f"message: {text}"
         a = sr.find_anchor(f) or anchor
         rows = sr.row_images(f, a)

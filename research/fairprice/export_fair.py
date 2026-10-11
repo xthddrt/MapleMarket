@@ -43,8 +43,9 @@ def write(tmp, ev, model, step_min, gen):
     W.load_equip_labels()
     sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
     import quote_book
-    qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
+    qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id", "t", "outcome"]]
     q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))   # (a quote's listing: its copy's stats)
+    unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
     for key in ev.all_keys():
         info = ev.info(key).to_dict()
         s = ev.sales_of(key).sort_values(["t_known", "sale_id"])
@@ -72,6 +73,12 @@ def write(tmp, ev, model, step_min, gen):
                       for t, sa, kd, pe, n, b, ch, rm, fv, fl in zip(s.t_known, s.t_after, k, s.price_each, s.quantity, s.bundle_size,
                                                                     s.channel, s.room, sf, flags)],
         }
+        # An offer is still up when its room hasn't been visited since its last reading (valid_until NaN, outcome
+        # 'censored'); one whose shop was seen again but couldn't be read ('unreadable_next') is last seen at that
+        # reading, not up forever (code review 2026-10-11: 23 items' "ask now" from readings 17-89 h old).
+        if len(q) and unreadable:
+            gone = np.array([(a, round(float(b), 7)) in unreadable for a, b in zip(q.quote_id.values, q.t.values)])
+            q = q.assign(valid_until=q.valid_until.where(~(q.valid_until.isna().values & gone), q.t))
         # every offer once: first seen, last seen (its last reading's validity), price each, quantity then, bundle, ch, rm
         offers = []
         if len(q):
@@ -95,7 +102,7 @@ def write(tmp, ev, model, step_min, gen):
         sg_now = float(p.sigma_log10.iloc[-1]) if fair else np.nan
         f_24 = f_at([T - 1])[0] if fair else np.nan
         d1 = s[s.t_known >= T - 1]
-        live = q[q.valid_until.isna() | (q.valid_until >= T - 1e-9)] if len(q) else q   # (no end yet: still up)
+        live = q[q.valid_until.isna() | (q.valid_until >= T - 1e-9)] if len(q) else q   # (no later visit yet: still up)
         rows.append({
             "key": key, "name": info["item_name"], "category": info.get("category"), "kind": kind_of(info),
             "fair": W.rnd(f_now, 6), "lo": W.rnd(f_now * 10 ** -sg_now, 6) if fair else None,

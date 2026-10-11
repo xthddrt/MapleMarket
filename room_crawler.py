@@ -238,21 +238,46 @@ def popup_ok_button(frame):
     return (x + OK_BUTTON.shape[1] // 2, y + OK_BUTTON.shape[0] // 2) if best >= OK_MIN_MATCH else None
 
 
+PURCHASE_BOX = re.compile(r"buy|purchase|total\s*price|how\s*many", re.I)   # a box whose OK buys (or goes on to)
+
+
+def popup_text(frame, ok):
+    """The text of the message box whose OK button is at ok (the box spans ~260 x 90 px above-left of its OK)."""
+    x, y = ok
+    return sr.ocr_text(frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70]).strip()
+
+
 def dismiss_popup(hwnd):
     """Close a game message box (while one is open it blocks every other click): Esc, and only if
-    that doesn't close it, its OK button. Returns True if there was one."""
+    that doesn't close it, its OK button, unless the box is a purchase box (its OK buys: "Are you sure you
+    want to buy it?", "The total price is ...", "How many ...": code review 2026-10-11, a lost Esc would have
+    bought). Returns True if there was one; a purchase box that Esc didn't close is left open (see
+    purchase_box_open)."""
     if popup_ok_button(sr.grab(hwnd)) is None:
         return False
-    sr.press_key("esc")
-    for _ in range(6):
-        time.sleep(0.1)
-        if popup_ok_button(sr.grab(hwnd)) is None:
+    for _ in range(3):
+        sr.press_key("esc")
+        for _ in range(6):
+            time.sleep(0.1)
+            if popup_ok_button(sr.grab(hwnd)) is None:
+                return True
+        frame = sr.grab(hwnd)
+        ok = popup_ok_button(frame)
+        if ok is None:
             return True
-    ok = popup_ok_button(sr.grab(hwnd))
-    if ok is not None:
-        sr.click(hwnd, *ok)
-        time.sleep(0.3)
+        if not PURCHASE_BOX.search(popup_text(frame, ok)):
+            sr.click(hwnd, *ok)   # (an information box: its OK only closes it)
+            time.sleep(0.3)
+            return True
+    print("      !!! a purchase box didn't close with Esc (3 tries); its OK is never clicked: left open", flush=True)
     return True
+
+
+def purchase_box_open(hwnd):
+    """True if a purchase box (see dismiss_popup) is open now."""
+    frame = sr.grab(hwnd)
+    ok = popup_ok_button(frame)
+    return ok is not None and bool(PURCHASE_BOX.search(popup_text(frame, ok)))
 
 
 def on_minimap_bar(x, y):
