@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A launchd job for the scraper on the Mac: a TEMPLATE, not installed. The simple way is to run it from Terminal
+     (MAC_PORT.md). To use this instead:
+       1. Replace /Users/sallyliu/MapleMarket below if the repository is elsewhere; set the arguments.
+       2. cp tools/com.maplemarket.crawler.plist.template ~/Library/LaunchAgents/com.maplemarket.crawler.plist
+       3. Start:  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.maplemarket.crawler.plist
+          Stop:   launchctl bootout gui/$(id -u)/com.maplemarket.crawler   (or create stop_after_pass.txt)
+     Started by launchd, the Screen Recording and Accessibility permissions belong to the Python program itself
+     (/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app),
+     not Terminal: add it in System Settings > Privacy & Security, or macOS drops its clicks silently.
+     No RunAtLoad / KeepAlive: it runs only when started, like the Windows scheduled task. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.maplemarket.crawler</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/sallyliu/MapleMarket/.venv/bin/python</string>
+        <string>/Users/sallyliu/MapleMarket/task_runner.py</string>
+        <string>--mover</string>
+        <string>--channel</string>
+        <string>1-18</string>
+        <string>--repeat</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/sallyliu/MapleMarket</string>
+    <key>RunAtLoad</key>
+    <false/>
+    <!-- not throttled as a background job (task_runner also asks macOS for no App Nap / no idle sleep) -->
+    <key>ProcessType</key>
+    <string>Interactive</string>
+    <key>StandardOutPath</key>
+    <string>/Users/sallyliu/MapleMarket/logs/launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/sallyliu/MapleMarket/logs/launchd.err</string>
+</dict>
+</plist>

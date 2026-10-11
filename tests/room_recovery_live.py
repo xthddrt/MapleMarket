@@ -10,7 +10,6 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import win32con
 import room_mover as rm
 import shop_reader as sr
 
@@ -42,7 +41,7 @@ for room in ROOMS:
         check(f"room {room}: go in", False)
         continue
     print(f"room {room}: entrance recorded at {rm.room_dots().get(str(room), {}).get('entrance')}", flush=True)
-    for key, name in ((win32con.VK_LEFT, "left"), (win32con.VK_RIGHT, "right")):
+    for key, name in (("left", "left"), ("right", "right")):
         sr.hold_key(key, WALK_S)
         time.sleep(1.0)
         pos = rm.show_room_minimap(hwnd)

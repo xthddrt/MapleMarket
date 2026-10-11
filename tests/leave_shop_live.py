@@ -6,7 +6,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2
-import win32con
 import room_crawler as rc
 import shop_reader as sr
 
@@ -25,7 +24,7 @@ def shot(name):
 
 
 shot("0_before")
-sr.press_key(win32con.VK_ESCAPE)
+sr.press_key("esc")
 time.sleep(1.2)
 f = shot("1_after_esc")
 a = sr.find_anchor(f)

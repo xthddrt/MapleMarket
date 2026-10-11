@@ -1,9 +1,9 @@
 """Entry point for the MapleMarketCrawler scheduled task (runs as administrator, no console window).
+On macOS it is started by hand (see MAC_PORT.md): python task_runner.py --mover --channel 1-9 --repeat
 
 Runs the room crawler and writes everything it prints to logs/crawler.log, ending with a
 FINISHED line so whoever started the task knows it's done.
 """
-import ctypes
 import faulthandler
 import os
 import sys
@@ -35,36 +35,27 @@ class HangWatchLog:
 sys.stdout = sys.stderr = HangWatchLog()
 print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}")
 try:
-    # Scheduled tasks start at below-normal priority, and while the game is in front Windows also
-    # puts them in power-saving "efficiency mode", which made OCR about 8x slower. Undo both.
-    import ctypes.wintypes as wt
-    import win32api
-    import win32process
-    win32process.SetPriorityClass(win32api.GetCurrentProcess(), win32process.NORMAL_PRIORITY_CLASS)
-
-    class PowerThrottling(ctypes.Structure):
-        _fields_ = [("Version", wt.DWORD), ("ControlMask", wt.DWORD), ("StateMask", wt.DWORD)]
-    k32 = ctypes.windll.kernel32
-    k32.GetCurrentProcess.restype = wt.HANDLE
-    k32.SetProcessInformation.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD]
-    # ProcessPowerThrottling (4): take control of EXECUTION_SPEED (1) and turn it off (state 0).
-    opt_out = PowerThrottling(1, 1, 0)
-    if not k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(opt_out), ctypes.sizeof(opt_out)):
-        print("warning: couldn't turn off power throttling; OCR may be slow")
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    # The process's settings for a long scrape. Windows: scheduled tasks start at below-normal priority, and
+    # while the game is in front Windows also puts them in power-saving "efficiency mode", which made OCR about
+    # 8x slower; both undone (game_io/win.py). macOS: no App Nap or idle sleep while it runs (game_io/mac.py).
+    import game_io
+    game_io.prepare_process()
     import room_crawler
     # A run ended by `schtasks /End` (or a crash) in the middle of holding a key never let it go: the game
     # kept it held (2026-10-10 00:42: the character walked to the Entrance's left wall and wouldn't walk
     # right; the next run sat there for minutes). Let go of every key the scraper holds, first.
     # (Only this task can: the game runs as administrator, so a normal process's keys don't reach it.)
     import shop_reader as _sr
-    import win32con as _wc
-    for _vk in (_wc.VK_LEFT, _wc.VK_RIGHT, _wc.VK_UP, _wc.VK_DOWN, _wc.VK_SHIFT, _wc.VK_MENU, _wc.VK_CONTROL):
-        _sr.key_up(_vk)
+    for _key in ("left", "right", "up", "down", "shift", "alt", "ctrl"):
+        _sr.key_up(_key)
     # One-time arguments for this run (e.g. --learn-tooltips), since the task's command is fixed.
+    # (Started by hand instead, e.g. on the Mac: `python task_runner.py --mover --channel 1-9 --repeat` takes
+    # the arguments from its command line.)
     args_file = os.path.join(ROOT, "task_args.txt")
-    args = []
-    if os.path.exists(args_file):
+    args = sys.argv[1:]
+    if args:
+        print("Arguments:", " ".join(args))
+    elif os.path.exists(args_file):
         with open(args_file, encoding="utf-8") as f:
             args = f.read().split()
         os.remove(args_file)

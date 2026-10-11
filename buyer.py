@@ -28,7 +28,6 @@ from datetime import datetime
 
 import cv2
 import numpy as np
-import win32con
 
 import shop_reader as sr
 import sync_client
@@ -234,7 +233,7 @@ def _box_text(frame, ok):
 
 def _type_number(n):
     for ch in str(int(n)):
-        sr.press_key(ord(ch))   # (the digit keys' virtual-key codes are their characters)
+        sr.press_key(ch)   # (a digit's key name is the digit)
 
 
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
@@ -262,9 +261,9 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
     if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
         # selected "1", 2026-10-11): cleared, then the number of bundles typed
         for _ in range(6):
-            sr.press_key(win32con.VK_BACK)
+            sr.press_key("backspace")
         _type_number(bundles)
-        sr.press_key(win32con.VK_RETURN)
+        sr.press_key("enter")
         end, ok, first = time.time() + POPUP_WAIT_S, None, text
         while time.time() < end and ok is None:
             time.sleep(0.15)
@@ -285,7 +284,7 @@ def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None):
     if not any(w in text.lower() for w in ("buy", "purchase")):   # not a confirmation (the seller changing the shop): close it
         rc.dismiss_popup(hwnd)
         return f"unexpected box: {text}"
-    sr.press_key(win32con.VK_RETURN)
+    sr.press_key("enter")
     # a message box instead of the item ("You do not have enough Mesos." and the like), or the row grey (sold out) /
     # showing the quantity left (part of a stack bought): whichever shows first; neither within RESULT_WAIT_S: not bought
     end, confirm = time.time() + RESULT_WAIT_S, text

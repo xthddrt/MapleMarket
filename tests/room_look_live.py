@@ -7,7 +7,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2
-import win32api
 import room_crawler as rc
 import room_mover as rm
 import shop_reader as sr
@@ -23,7 +22,7 @@ for room in (7, 11):
     time.sleep(1.0)
     rc.park_for_room_shot(hwnd)
     left, top, _, _ = sr.client_rect(hwnd)
-    cx, cy = win32api.GetCursorPos()
+    cx, cy = sr.gio.cursor_pos()
     found = set()
     for k in range(3):
         f = sr.grab(hwnd)

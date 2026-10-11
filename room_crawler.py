@@ -3,7 +3,6 @@
 Usage (stand in a Free Market room with no shop open; run as administrator):
     python room_crawler.py
 """
-import ctypes
 import difflib
 import os
 import random
@@ -13,7 +12,6 @@ import time
 
 import cv2
 import numpy as np
-import win32con
 
 import shop_reader as sr
 
@@ -245,7 +243,7 @@ def dismiss_popup(hwnd):
     that doesn't close it, its OK button. Returns True if there was one."""
     if popup_ok_button(sr.grab(hwnd)) is None:
         return False
-    sr.press_key(win32con.VK_ESCAPE)
+    sr.press_key("esc")
     for _ in range(6):
         time.sleep(0.1)
         if popup_ok_button(sr.grab(hwnd)) is None:
@@ -533,7 +531,7 @@ def leave_shop(hwnd):
             return True
         print("      the shop is still open after LEAVE STORE's middle (3 tries, after a buy)")
     for attempt in range(2):
-        sr.press_key(win32con.VK_ESCAPE)
+        sr.press_key("esc")
         if wait_for_shop(hwnd, open_=False, timeout=1.2) is not None:
             return True
         frame = sr.grab(hwnd)
@@ -722,7 +720,7 @@ def _crawl_room(hwnd, db, room=None):
             # The jump on arrival is pressed while the room fades in, unseen: if the game missed it, the
             # camera is still low and the top row of shops out of view. The same jump in place again.
             print("  note: jumping in place again (the jump on arrival may not have been seen)")
-            sr.press_key(win32con.VK_SHIFT)
+            sr.press_key("shift")
         time.sleep(RELOOK_WAIT_S)
         again = look_round(hwnd)
         if again is not None:
@@ -1046,13 +1044,13 @@ def main(argv=None):
         print("Fresh mode: not reusing anything from previous scans")
     if args.learn_tooltips:
         print("Learning mode: hovering every item to collect tooltip samples")
-    if not ctypes.windll.shell32.IsUserAnAdmin():
-        print("Warning: not running as administrator. If the game runs as administrator, "
-              "Windows will block the mouse clicks.")
+    warning = sr.gio.input_permission_warning()   # (Windows: not running as administrator)
+    if warning:
+        print(warning)
     crawl_room(hwnd, sr.open_db())
     channel.current_channel(hwnd)   # a last read of the game's window confirms the crawl's channel
 
 
 if __name__ == "__main__":
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    sr.gio.set_dpi_aware()
     main()

@@ -23,7 +23,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import cv2
 import numpy as np
-import win32con
 
 import channel
 import room_crawler as rc
@@ -312,7 +311,7 @@ def look_of(points):
 w = World(shops3, looks=[look_of([]), look_of([A, B, C])])
 crawl, spots, scans, err = run_crawl(w, room=8)
 check("upstairs room: no shops in the first look -> jump again, look again, crawl what that found",
-      (crawl, w.keys), ((3, 3, 1), [win32con.VK_SHIFT]))
+      (crawl, w.keys), ((3, 3, 1), ["shift"]))
 w = World(shops3, looks=[look_of([A, B]), look_of([A])])
 crawl, spots, scans, err = run_crawl(w, room=3, previous=20)
 check("under half of last time: look again (no jump downstairs), keep the look with more shops", (crawl, w.keys), ((2, 2, 1), []))

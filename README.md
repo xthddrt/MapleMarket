@@ -43,6 +43,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `room_crawler.py` | Finds and opens every shop in a Free Market room |
 | `room_mover.py`, `channel.py` | Walks between the Entrance and the 11 rooms; changes channel (only in the Entrance) and confirms it |
 | `task_runner.py` | Entry point of the scraper's scheduled task (runs as administrator); starts the uploads |
+| `game_io/` | The game's window, screenshots, mouse and keys: `win.py` (Windows), `mac.py` (macOS); see [MAC_PORT.md](MAC_PORT.md) |
 | `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
 | `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers, previous_offers...); shared by scraper and server |
 | `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
@@ -129,6 +130,22 @@ schtasks /Run /TN MapleMarketCrawler
 - One-off runs: `task_args.txt` with e.g. `--mover --channel 6 --rooms 9-11` (rooms route default:
   `1,7-11,6-2`), or `--script tests/<name>.py` for a live test script.
 - Scraper fixes are made and tested on this PC (they need the game running). Check: `regress.py` (quick mode).
+
+### macOS (a Mac as scraping PC)
+The same scraper runs on a Mac with the game's Mac client (CrossOver inside); everything is in
+[MAC_PORT.md](MAC_PORT.md). In short:
+- Game: the Mac client, 1366 x 768 windowed, this Mac's own character with the same key settings.
+- **Owner**: System Settings > Displays > Color profile > **sRGB IEC61966-2.1** (exact pixels, and ~5 ms less per
+  screenshot; with another profile the screenshots are converted to sRGB, within +-1).
+- `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-mac.txt` (not requirements.txt).
+- **Owner**: System Settings > Privacy & Security: **Screen Recording** and **Accessibility** (and Input Monitoring
+  for the F8/F10 hotkeys) for the app Python runs from (Terminal, or Claude), then reopen that app.
+- Check: `.venv/bin/python tools/mac_probe.py` (read-only), then `tools/mac_input_test.py --yes` (moves the mouse only).
+- Run from Terminal (no scheduled task, no admin): `.venv/bin/python task_runner.py --mover --channel 1-9 --repeat`,
+  watch `logs/crawler.log`; `stop_after_pass.txt` works the same.
+- Status (2026-10-11): tested live on ch12 rooms 1-2: enter, crawl (22/22 shops, every name and price read
+  exactly), leave; a room's crawl ~80 s (desk2: 65-90 s). The Mac's own font shapes, minimap entrances and portal
+  counts are in `templates/*_mac.*` (Mac only). Not yet run: a whole channel, `--repeat`, channel changes.
 
 ---
 

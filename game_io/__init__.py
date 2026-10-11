@@ -1,0 +1,47 @@
+"""The game's window, screen and input, one interface per platform.
+
+    import game_io as gio
+    hwnd = gio.find_window("MapleStory")
+
+Windows (desk1, desk2): game_io/win.py, the code that was in shop_reader.py / task_runner.py / room_crawler.py,
+moved unchanged (pywin32 + ctypes). macOS: game_io/mac.py (pyobjc: Quartz + AppKit). Chosen by sys.platform.
+
+Every backend provides:
+    find_window(title)                 the game window's handle (Windows: hwnd; macOS: CGWindowID), or None
+    game_is_in_front(hwnd, game_hwnd, title)
+                                       (in front?, game_hwnd): game_hwnd is replaced when the game shows a new
+                                       window of its own (e.g. while loading a map)
+    is_foreground(hwnd)                that exact window is the one in front
+    foreground_title()                 what is in front (for the "paused" message)
+    seconds_since_input()              seconds since the last keyboard or mouse input (anyone's)
+    client_rect(hwnd)                  (left, top, width, height) of the game's client area, in the screen
+                                       coordinates the mouse uses (Windows: pixels; macOS: points)
+    capture(hwnd, rect)                the client area as a BGR uint8 image at the game's own resolution
+                                       (1366x768), rect = client_rect(hwnd)
+    activate(hwnd)                     try to bring the window to the front; True once it is
+    title_bar_point(hwnd)              a screen point on the window's own title bar (clicking it activates it)
+    cursor_pos() / set_cursor_pos(x, y)
+    mouse_down() / mouse_up()          left button, where the cursor is
+    wheel_down()                       one notch of the mouse wheel towards the user (a list scrolls down)
+    key_down(key) / key_up(key)        key: a name from KEY_NAMES (Windows also still takes a VK code)
+    double_click_seconds()             the game's double-click time
+    set_dpi_aware()                    before anything reads coordinates (Windows: per-monitor DPI aware)
+    prepare_process()                  the scraper task's process settings (Windows: normal priority, no power
+                                       throttling, DPI aware)
+    input_permission_warning()         a warning to print if input won't reach the game, else None
+    PLATFORM                           "win" or "mac"
+"""
+import sys
+
+# Platform-neutral key names the scraper uses (each backend maps them to its own key codes). Single letters
+# "a"-"z" and digits "0"-"9" work too.
+KEY_NAMES = ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", "space", "tab", "f8", "f10", "backspace")
+
+if sys.platform == "win32":
+    from game_io.win import *   # noqa: F401,F403
+    from game_io.win import PLATFORM   # noqa: F401
+elif sys.platform == "darwin":
+    from game_io.mac import *   # noqa: F401,F403
+    from game_io.mac import PLATFORM   # noqa: F401
+else:
+    raise ImportError(f"game_io: no screen/input backend for {sys.platform!r} (Windows and macOS only)")
