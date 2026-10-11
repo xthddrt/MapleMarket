@@ -497,7 +497,7 @@ def collect_scalp(args):
     res = ST.run_window(data, "recent", kind, record=True)
     items = res["items"].assign(kind=lambda x: x.key.map(kind), J=lambda x: x.net_mark_le_cost)
     items["a"] = items.kind.map(ST.B_KIND)
-    items["b"] = items.a / 2
+    items["b"] = items.a * ST.SELL_FRAC   # (the label only: the run sells at fair x 10^(b sigma), SELL_FRAC 0 = at fair)
     table = ST.load_table("recent")
     print(f"scalp run, {label}: {len(res['buys'])} buys, J {items.J.sum():,.0f}, realized {items.realized.sum():,.0f}",
           flush=True)
