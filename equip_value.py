@@ -2,8 +2,9 @@
 its copies) is the price of its typical copy; a copy with better or worse stats is worth more or less, by a fixed
 factor per point:
 
-    weapons:                 x 1.17 per attack point (Magic Attack for wands and staves, else Weapon Attack)
-    armor and accessories:   x 1.41 per point of STR + DEX + INT + LUK, x 1.045 per point of Weapon Def.
+    weapons:                 x 1.148 per attack point (Magic Attack for wands and staves, else Weapon Attack)
+    armor and accessories:   x 1.389 per point of STR + DEX + INT + LUK, x 1.038 per point of Weapon Def.
+    (fitted on sales and asks, 2026-10-11; see the constants below)
 
     copy fair = item fair x 10^(score(copy) - typical score of the item)
 
@@ -28,9 +29,13 @@ import json
 import math
 import statistics
 
-ATTACK_FACTOR = 1.17      # weapons: per attack point
-MAIN_FACTOR = 1.41        # armor and accessories: per point of STR + DEX + INT + LUK
-WDEF_FACTOR = 1.045       # armor and accessories: per point of Weapon Def.
+# Fitted on SALES AND ASKS together (owner, 2026-10-11: "fit on both"; research/fairprice/equip_factor_fit.py: 20,083
+# unscrolled verified sales + 63,168 asks, one per physical listing, each against its own item's mean sale or ask):
+# sales only x1.169 / x1.410 / x1.047, asks only x1.143 / x1.384 / x1.036; out of sample the same accuracy (median
+# |error| of later sales 20.7% either way, 22.4% without stats). Was x1.17 / x1.41 / x1.045 (sales only).
+ATTACK_FACTOR = 1.148     # weapons: per attack point
+MAIN_FACTOR = 1.389       # armor and accessories: per point of STR + DEX + INT + LUK
+WDEF_FACTOR = 1.038       # armor and accessories: per point of Weapon Def.
 MIN_TYPICAL_SALES = 5     # an item's typical score from at least this many sold copies, else its copies aren't priced
 
 WEAPONS = {"Wand", "Bow", "Spear", "Claw", "Dagger", "Polearm", "One-handed Blunt Weapon", "Staff", "Two-handed Sword",

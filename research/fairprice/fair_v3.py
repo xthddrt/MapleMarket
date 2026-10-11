@@ -89,10 +89,82 @@ def _bucketed(events):
     return bool(events.keys.key.astype(str).str.contains('|', regex=False).any())
 
 
-def item_events(ev):
-    """The harness events re-keyed by item_id (stat buckets merged; fat-finger flag recomputed per item)."""
+EQUIP_STATS = True   # owner, 2026-10-11: regular equipment's sales and asks enter as their typical copy's price
+
+
+def _equip_adjust(s, q):
+    """Regular equipment (owner, 2026-10-11; equip_value.py): every sale and ask of an unscrolled copy with verified
+    stats enters at its TYPICAL copy's price, log10 price - (copy score - the item's typical score), so the item's
+    fair is its typical copy's from sales AND quotes; scrolled copies and copies whose stats aren't known are left
+    out (owner). The typical score is causal: the median score of the item's such copies SOLD strictly before the
+    row's time (at least equip_value.MIN_TYPICAL_SALES); until then the row enters at its own price. Other items:
+    unchanged. Keeps the raw price as lp_raw / price_raw. Returns (sales, quotes)."""
+    import json
+    import sqlite3
+    import mm_paths
+    if mm_paths.REPO not in sys.path:
+        sys.path.insert(0, mm_paths.REPO)
+    import equip_value as EV
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
+    slots = EV.load_slots(db)
+
+    def scores(sql):
+        out = {}
+        for i, iid, st in db.execute(sql):
+            if iid in slots:
+                x = json.loads(st)
+                if EV.scrolled(x, slots[iid]) is False:
+                    sc = EV.score(x)
+                    if sc is not None:
+                        out[int(i)] = sc
+        return out
+    s_sc = scores("SELECT id, item_id, stats FROM sales WHERE stats_checked = 1 AND stats IS NOT NULL AND item_id IS NOT NULL")
+    l_sc = scores("SELECT id, item_id, stats FROM listings WHERE stats_checked = 1 AND stats IS NOT NULL AND item_id IS NOT NULL")
+    db.close()
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'deepdive', 'quotes'))
+    import quote_book
+    qe = pd.read_pickle(quote_book.quote_events_path())[['quote_id', 'listing_id']]
+    q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))
+    s = s.copy()
+    q = q.copy()
+    s['lp_raw'], s['price_raw'] = s.lp, s.price_each
+    q['lp_raw'], q['price_raw'] = q.lp, q.price_each
+    eq_s = s.item_id.isin(slots).values
+    eq_q = q.item_id.isin(slots).values
+    ssc = np.array([s_sc.get(int(i), np.nan) for i in s.sale_id.values])
+    qsc = np.array([l_sc.get(int(q2l[x]), np.nan) if x in q2l else np.nan for x in q.quote_id.values])
+    # each item's typical score at a time: the median of its scored sales' scores seen strictly before it
+    typ_s, typ_q = np.full(len(s), np.nan), np.full(len(q), np.nan)
+    known = eq_s & ~np.isnan(ssc)
+    for iid in np.unique(s.item_id.values[known]):
+        m = known & (s.item_id.values == iid)
+        o = np.argsort(s.t_known.values[m], kind='mergesort')
+        tt, vv = s.t_known.values[m][o], ssc[m][o]
+        med = np.full(len(tt) + 1, np.nan)               # median of the first n scores, n = 0..len
+        for n in range(EV.MIN_TYPICAL_SALES, len(tt) + 1):
+            med[n] = np.median(vv[:n])
+        for typ, t, sel in ((typ_s, s.t_known.values, s.item_id.values == iid), (typ_q, q.t.values, q.item_id.values == iid)):
+            idx = np.flatnonzero(sel)
+            typ[idx] = med[np.searchsorted(tt, t[idx], side='left')]
+    for d, eq, sc, typ in ((s, eq_s, ssc, typ_s), (q, eq_q, qsc, typ_q)):
+        adj = eq & ~np.isnan(sc) & ~np.isnan(typ)
+        lp = d.lp.values.astype(float).copy()
+        lp[adj] -= sc[adj] - typ[adj]
+        d['lp'] = lp
+        d['price_each'] = np.where(adj, 10 ** lp, d.price_each.values)
+        d['eq_adj'] = adj                                 # (entered as its typical copy's price)
+    s = s[~(eq_s & np.isnan(ssc))]                       # scrolled / stats unknown: left out (owner)
+    q = q[~(eq_q & np.isnan(qsc))]
+    return s, q
+
+
+def item_events(ev, equip_stats=None):
+    """The harness events re-keyed by item_id (stat buckets merged; fat-finger flag recomputed per item).
+    equip_stats (default EQUIP_STATS): regular equipment's sales and asks as their typical copy's (_equip_adjust)."""
     s = ev.sales.copy()
     q = ev.quotes.copy()
+    if EQUIP_STATS if equip_stats is None else equip_stats:
+        s, q = _equip_adjust(s, q)
     s['key'] = s.item_id.map({i: str(i) for i in s.item_id.unique()})   # = astype(str), one string per item
     q['key'] = q.item_id.map({i: str(i) for i in q.item_id.unique()})
     s['fat_finger'] = _running_fat_finger(s.key.values.astype(str), s.t_known.values, s.lp.values)
@@ -144,11 +216,11 @@ class FairModel(Forecaster):
         return v.get(g, v.get('default')) if isinstance(v, dict) else v
 
     @classmethod
-    def from_db(cls, t_fit=T_CUTOFF, **kw):
+    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, **kw):
         """Item-keyed events (read-only, via the harness cache of research.db); every constant fitted on data
         known strictly before t_fit (default: the harness's T_CUTOFF = T_END - 0.5). A backtest that decides
         from t0 passes t_fit <= t0 (fit_info['t_cutoff'] records it)."""
-        ev = item_events(load_events(index=False))
+        ev = item_events(load_events(index=False), equip_stats=equip_stats)
         m = cls(**kw)
         m.fit(ev.truncate(t_fit), t_fit)
         m.prepare(ev)

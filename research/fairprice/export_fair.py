@@ -112,7 +112,9 @@ def main(argv=None):
     ap.add_argument("--swap", choices=("dir", "link"), default="dir")
     args = ap.parse_args(argv)
     t0 = time.time()
-    ev = fair_v3.item_events(H.load_events(index=False))
+    # the chart's sales and quotes as they were (equip_stats=False: real prices, every copy); the fair line from the
+    # model, whose equipment fair is its typical copy's (fair_v3.EQUIP_STATS: stat-adjusted sales and asks)
+    ev = fair_v3.item_events(H.load_events(index=False), equip_stats=False)
     model = fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6)   # constants from all the data (history, not a backtest)
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))

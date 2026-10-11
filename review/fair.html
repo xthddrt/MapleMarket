@@ -140,7 +140,7 @@ function render() {
         <b>Model</b><span>fair ${esc(m.fair_model)} with its ±1σ band; ${fmt(m.n_priced)} of ${fmt(S.items.length)} items priced (the rest have too few sales so far)</span>
       </div>
       <details style="margin-top:8px"><summary class="muted">Definitions</summary>
-        <p class="def" style="margin-top:4px">Fair: the model's price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31).</p>
+        <p class="def" style="margin-top:4px">Fair: the model's price for the item at each moment, using only what was seen before it (each sale moves it; the line steps at the sale). Equipment: the fair of its typical copy (stats as most sold copies); a copy with better or worse stats is worth more or less (equip_value.py), so its points sit above or below the line. ±1σ: the band one standard deviation either side (σ is a ratio: ±31% means fair ÷1.31 to fair ×1.31).</p>
         <p class="def" style="margin-top:4px">Fair 24 h: how much the fair price moved over the last 24 hours. Offers now: offers seen on each room's latest visit. Sales: every sale seen, including sold on first sight (already sold when the shop was first seen).</p></details>
     </div>
     <div class="card" id="detail"><span class="muted">Click an item below to see its chart.</span></div>

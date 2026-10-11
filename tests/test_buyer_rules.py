@@ -59,9 +59,9 @@ checks = []
 checks.append(("stack at 600 each (limit 700): bought whole", decide([ore(600)]), [(0, 100, None)]))
 checks.append(("stack at 800 (over the limit): not", decide([ore(800)]), []))
 checks.append(("typical Cutlus (30 att) at 65k (limit 70k): bought", decide([cutlus(65_000, 30)]), [(0, 1, None)]))
-checks.append(("Cutlus 2 att under typical at 65k: its limit is 70k x 1.17^-2 = 51.1k: not",
+checks.append(("Cutlus 2 att under typical at 65k: its limit is 70k x factor^-2 (~53k): not",
                decide([cutlus(65_000, 28)]), []))
-checks.append(("Cutlus 2 att over typical at 85k (over the item's 70k): its limit 95.8k: bought",
+checks.append(("Cutlus 2 att over typical at 85k (over the item's 70k): its limit 70k x factor^2 (~92k): bought",
                decide([cutlus(85_000, 32)]), [(0, 1, None)]))
 checks.append(("Cutlus with unverified stats at 30k: not", decide([cutlus(30_000, 30, verified=False)]), []))
 checks.append(("scrolled Cutlus (one enhancement used) at 30k: not", decide([cutlus(30_000, 30, left=SLOTS - 1)]), []))
@@ -75,11 +75,12 @@ checks.append(("an item whose slots aren't known isn't taken as unscrolled", ev.
 old = {k: {c: v for c, v in r.items() if c != "stat_typical"} for k, r in FEED.items()}
 checks.append(("a feed without stat pricing: equipment not bought, stacks still are",
                decide([cutlus(30_000, 30), ore(600)], feed=old), [(1, 100, None)]))
-checks.append(("copy factor: 1.17 per attack point", round(ev.copy_factor({"Type": "Bow", "Weapon Attack": {"value": 31}},
-                                                                      30 * math.log10(1.17), 0), 4), 1.17))
-checks.append(("copy factor: armor 1.41 per main stat point x 1.045 per W.Def point",
+checks.append((f"copy factor: {ev.ATTACK_FACTOR} per attack point",
+               round(ev.copy_factor({"Type": "Bow", "Weapon Attack": {"value": 31}}, 30 * math.log10(ev.ATTACK_FACTOR), 0), 4),
+               round(ev.ATTACK_FACTOR, 4)))
+checks.append((f"copy factor: armor {ev.MAIN_FACTOR} per main stat point x {ev.WDEF_FACTOR} per W.Def point",
                round(ev.copy_factor({"Type": "Hat", "DEX": {"value": 1}, "Weapon Def.": {"value": 11}},
-                                    10 * math.log10(1.045), 0), 4), round(1.41 * 1.045, 4)))
+                                    10 * math.log10(ev.WDEF_FACTOR), 0), 4), round(ev.MAIN_FACTOR * ev.WDEF_FACTOR, 4)))
 checks.append(("a weapon without its attack line can't be priced",
                ev.copy_factor({"Type": "Bow", "Accuracy": {"value": 3}}, 0.0, 0), None))
 
