@@ -22,6 +22,8 @@ This PC (the default):
                folder, checked, then swapped in
      then research/fairprice/export_fair.py -> central/fair_web (the Fair price tab: every item's history)
   5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp fair
+  --fair: only the Fair price tab (fetch, freeze, fair events, export fair, push fair: ~2-3 minutes); what
+  refresh_tabs.cmd runs (owner, 2026-10-11: the Scalp and Backtest tabs take too long; the Fair tab is what matters)
 
     <repo>/.venv/bin/python <repo>/research/optimize/refresh_scalp.py
         [--push] [--no-fetch]   (--no-fetch: freeze the central/central.db already here)
@@ -327,6 +329,9 @@ def main(argv=None):
     ap.add_argument("--feed", action="store_true", help="only the pricing feed (fetch, freeze, fair events, "
                                                          "research/optimize/export_feed.py; with --push: copied to the "
                                                          "server's /api/feed): run every 15 minutes on desk1")
+    ap.add_argument("--fair", action="store_true", help="only the Fair price tab (fetch, freeze, fair events, "
+                                                         "research/fairprice/export_fair.py; with --push: copied to the "
+                                                         "server): what refresh_tabs.cmd runs")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
     args = ap.parse_args(argv)
     if args.freeze_only:
@@ -340,6 +345,8 @@ def main(argv=None):
         ap.error("--keep-days / --force / --no-lean go with --source-db (server mode)")
     if args.feed and server:
         ap.error("--feed runs on a PC (it fetches the server's data): no --source-db")
+    if args.fair and (server or args.feed):
+        ap.error("--fair runs on a PC, on its own (no --source-db, no --feed)")
     if args.push and (args.out or args.backtest_out or mm_paths.WORK):
         # push_backtest.py copies central/scalp_web and central/backtest_web: an export elsewhere would push old data
         ap.error("--push copies central/scalp_web and central/backtest_web: it goes only with the default outputs "
@@ -390,13 +397,19 @@ def main(argv=None):
                 run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")], env)
             freeze(os.path.join(CENTRAL, "central.db"), research_db)
         run("quote_events", [PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
-            + (["--pkl-only"] if server or args.feed else []), env)
+            + (["--pkl-only"] if server or args.feed or args.fair else []), env)
         run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
             log(f"=== feed done in {time.time() - t0:.0f} s")
+            return 0
+        if args.fair:   # the Fair price tab only (the Scalp and Backtest tabs stay as they were)
+            run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
+            if args.push:
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"], env)
+            log(f"=== fair done in {time.time() - t0:.0f} s")
             return 0
         if not server:
             run("harness queries", [PY, "-c", f"import sys; sys.path.insert(0, {HARNESS!r}); import data, evaluate; "

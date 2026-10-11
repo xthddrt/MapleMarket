@@ -271,8 +271,9 @@ MARKET_ROOT=central .venv/bin/python central_server.py --port 8765   # then http
 ```
 (Windows: `.venv\Scripts\python`.) The Backtest, Scalp and Fair price tabs are on maplestory-market.com (owner,
 2026-10-10: for the owner only for now). They update only when the owner asks (no hourly refresh): on desk1,
-double-click `refresh_tabs.cmd` (it runs `refresh_scalp.py --push` with `.venv-research`, the research packages;
-about 5 minutes). The server refresh (`deploy/setup_scalp_server.py`) isn't used.
+double-click `refresh_tabs.cmd`: it refreshes **only the Fair price tab** (`refresh_scalp.py --fair --push` with
+`.venv-research`, the research packages; about 2-3 minutes). The Scalp and Backtest tabs are refreshed only when the
+owner asks for them (owner, 2026-10-11: they take too long): `refresh_scalp.py --push` (about 6 minutes). The server refresh (`deploy/setup_scalp_server.py`) isn't used.
 
 **Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
 tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;
