@@ -14,7 +14,7 @@ The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change t
   scaled by the covered span when the item's first sale is under 24 h old, at least 6 h).
 fair and sigma are the model's values just after the snapshot's last scan (each uses only what was seen before it).
 Writes central/feed_web/items.json: {"meta": {...}, "items": [{key, item_id, name, kind, fair, sigma_log10, buy_limit,
-sell_at, stock_cap, avg_units_12h, sales_24h, last_sale_ms}]} (only items the model can price), plus an empty item/
+sell_at, stock_cap, avg_units_12h, sales_24h, last_sale_ms, stat_typical}]} (only items the model can price), plus an empty item/
 folder (the publishing check's layout). Written to a temporary folder, checked, then swapped in.
 """
 import argparse
@@ -70,6 +70,11 @@ def write(tmp, ev, model, gen):
     keys = ev.all_keys()
     stack = ST.stackable(keys, mm_paths.DB)
     stats_file, stats = item_stats(W.ms(T))
+    # equipment copies are priced by their stats (equip_value.py, owner 2026-10-11): each item's typical copy's score
+    import sqlite3
+    sys.path.insert(0, mm_paths.REPO)
+    import equip_value as EV
+    typical = EV.typical_scores(sqlite3.connect(f"file:{mm_paths.DB}?mode=ro", uri=True))
     rows = []
     for key in keys:
         fl, sg = model.predict(key, np.array([t_now]))
@@ -94,6 +99,9 @@ def write(tmp, ev, model, gen):
             "roi_24h": stats[str(key)]["roi"] if str(key) in stats else None,
             "sales_24h": int((s.t_known >= t_now - 1.0).sum()),
             "last_sale_ms": W.ms(float(s.t_known.max())) if len(s) else None,
+            # an equipment piece's typical copy's stats score (equip_value.typical_scores; None: too few sold copies
+            # with verified stats, so its copies can't be priced and aren't bought)
+            "stat_typical": W.rnd(typical[int(info["item_id"])], 6) if kind == "equip piece" and int(info["item_id"]) in typical else None,
         })
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3",
             "rule": "buy at or below buy_limit = min(fair x 10^(-b x sigma_log10), fair x (1 - min_edge)); sell at sell_at "
@@ -103,6 +111,7 @@ def write(tmp, ev, model, gen):
             "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_roi": ST.BUY_FILTER_ROI,
             "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
             "stats_window": stats_file["window"] if stats_file else None,
+            "equip_factors": {"attack": EV.ATTACK_FACTOR, "main": EV.MAIN_FACTOR, "wdef": EV.WDEF_FACTOR},
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)
