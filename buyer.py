@@ -262,6 +262,19 @@ def row_matches(row, it):
     return name is None or name == it["item_name"] or (shown != name and it["item_name"].startswith(shown))
 
 
+def worth_hovering(it):
+    """shop_reader.HOVER_FILTER (owner, 2026-10-11): could this offer be a buy, so its equipment stats are worth a hover?
+    True when unsure (no fresh feed, no price read); False when the model can't price the item (never bought) or its
+    price each is above the buy limit (or it's sold)."""
+    items = feed()
+    if items is None or not it.get("price") or not it.get("bundle_size"):
+        return True
+    row = items.get(it.get("item_id"))
+    if row is None or it.get("sold"):
+        return False
+    return it["price"] / it["bundle_size"] <= row["buy_limit"]
+
+
 def _box_text(frame, ok):
     """The text of the message box whose OK button is at ok (the box spans ~260 x 90 px above-left of its OK)."""
     x, y = ok

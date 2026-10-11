@@ -113,6 +113,7 @@ LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every ite
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
 BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page
+HOVER_FILTER = None   # buyer.worth_hovering, set by room_crawler: False = not a buy candidate (its stats aren't hovered)
 GAME_ITEMS, GAME_SORTED = {}, []   # game item names (build_game_items.py), loaded at the end of this file
 
 
@@ -2158,6 +2159,15 @@ def scan_live(hwnd, room=None, db=None):
             # Learning mode hovers everything, to collect whole tooltips.
             if not (cut or LEARN_TOOLTIPS or kind is None or kind == 1):
                 continue
+            # Only its stats left to read (the name is whole), the game item settled, and no buy candidate (owner,
+            # 2026-10-11: no hovering for items we have no intention of buying; ~0.44 s each, ~18% of a crawl): not
+            # hovered, saved with its stats marked not read (unverified, as a failed tooltip), never as "no stats".
+            if not cut and not LEARN_TOOLTIPS and HOVER_FILTER is not None and per_copy_stats(it["item_name"]):
+                set_game_item(it)
+                if it.get("item_id_checked") and not HOVER_FILTER(it):
+                    it["has_stats"], it["stats"], it["stats_checked"] = True, {}, False
+                    it["stats_skipped"] = True
+                    continue
             it["start_exact"] = bool(cut) and bool(it["name_checked"])   # (its start read exactly: finish_stats)
             to_hover.append((it, cut))
 
