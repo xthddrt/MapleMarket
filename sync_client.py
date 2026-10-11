@@ -15,7 +15,8 @@ Settings in config.local.json (not in git):
     python sync_client.py            keep uploading (Ctrl+C to stop)
     python sync_client.py --once     one round, then exit (e.g. after a correction)
     python sync_client.py --once --accept-deletions   rows deleted here on purpose, refused otherwise
-                                                      (the newest ones, or many)
+                                                      (the newest ones, or many); also lifts a held refusal
+                                                      (a restored backup: put the right database back first)
     python sync_client.py --bootstrap   a new scraping PC: create market.db from the server (with a NEW
                                         machine name in config.local.json)
 """
@@ -172,13 +173,10 @@ def check_ids(db, st, accept_deletions=False):
     A refusal sticks (sync_state.db) until --accept-deletions: the scraper hands the lost ids out again, and once it
     has reused the last of them both checks pass and its new rows would overwrite the server's (code review
     2026-10-11: restoring the day's newest backup would have cleared the refusal within about an hour)."""
-    held = st.execute("SELECT msg FROM refused").fetchone()
+    held = st.execute("SELECT msg, at FROM refused").fetchone()
     if held and not accept_deletions:
-        raise Refused(f"{held[0]} (Refused since then, whatever market.db holds now: the refusal stays until "
-                      "--accept-deletions.)")
-    if held:
-        st.execute("DELETE FROM refused")
-        st.commit()
+        raise Refused(f"{held[0]} (Refused since {held[1]} UTC, whatever market.db holds now: the refusal stays "
+                      "until a round with --accept-deletions succeeds.)")
     gone = {}
     for tbl, key in ID_TABLES.items():
         sent = [k for (k,) in st.execute("SELECT key FROM sent WHERE tbl = ?", (tbl,))]
@@ -400,7 +398,11 @@ def sync_db(cfg, db, st, accept_deletions=False):
     gone = check_ids(db, st, accept_deletions)
     refs = send_reference(cfg, db, st)
     rows = send_rows(cfg, db, st)
-    return refs, rows, send_deletions(cfg, db, st, gone)
+    deleted = send_deletions(cfg, db, st, gone)
+    if accept_deletions:   # (a held refusal is lifted only once this round has gone through: check_ids)
+        st.execute("DELETE FROM refused")
+        st.commit()
+    return refs, rows, deleted
 
 
 def sync_once(cfg, accept_deletions=False):
@@ -434,9 +436,9 @@ def run(once=False, accept_deletions=False):
         try:
             sync_once(cfg, accept_deletions)
         except Refused as e:
-            say(f"SYNC REFUSED: {e} If rows were deleted here on purpose: python sync_client.py --once "
-                "--accept-deletions (they're deleted on the server too). Otherwise put back the database "
-                "the server's data came from, or ask.")
+            say(f"SYNC REFUSED: {e} Put back the database the server's data came from (or ask), check it, then run "
+                "python sync_client.py --once --accept-deletions once (also if rows were deleted here on purpose: "
+                "they're deleted on the server too): that round runs without the id checks and lifts the refusal.")
             if once:
                 return 2
         except (urllib.error.URLError, OSError, sqlite3.Error, ValueError) as e:

@@ -302,6 +302,16 @@ for step in ("restored", "new scans reuse the lost ids"):
     except sync_client.Refused:
         res.append("refused")
 checks.append(("a restored backup: refused, and still refused once its new scans reuse the lost ids", res, ["refused", "refused"]))
+pc.db.close()
+shutil.copy(pc.path + ".full", pc.path)   # the right database put back, then one round with --accept-deletions
+pc.db = sqlite3.connect(pc.path)
+pc.sync(accept=True)
+try:
+    pc.sync()
+    res = "sent"
+except sync_client.Refused:
+    res = "refused"
+checks.append(("...the right database back and one --accept-deletions round: the refusal lifted, normal rounds go", res, "sent"))
 
 # an older server (no /api/delete): the deletions wait, the rest still goes up
 pc = PC("pc_old_server")
@@ -433,6 +443,12 @@ try:
     get = lambda path, auth=False: json.loads(urllib.request.urlopen(urllib.request.Request(
         url + path, headers={"Authorization": "Bearer t"} if auth else {}), timeout=30).read())
     sl, qu, scan1, status = get("/api/sales"), get("/api/quotes"), get("/api/scan?id=1"), get("/api/status", auth=True)
+    coverage = get("/api/coverage", auth=True)
+    try:
+        get("/api/coverage")
+        coverage_open = True
+    except urllib.error.HTTPError as e:
+        coverage_open = e.code != 401
     public = urllib.request.urlopen(url + "/", timeout=30).read().decode()   # the server's page: market.html
 finally:
     sqlite3.connect = real_connect
@@ -463,6 +479,9 @@ checks.append(("review page: NULL counts as not verified; 'Not verified' looks a
                 "r.name_checked === 0" not in page and "r.price_checked === 0" not in page), (True, True, True)))
 checks.append(("every database connection the requests opened is closed (L8)", (len(opened) >= 4, all(closed(c) for c in opened)), (True, True)))
 checks.append(("/api/status: scans waiting and failed", (status["scans_waiting"], status["scans_failed"]), (0, 0)))
+checks.append(("/api/coverage: every room's last crawl and the busy channels, as lists; not without the token",
+               (isinstance(coverage.get("rooms"), list), isinstance(coverage.get("active"), list), "now" in coverage,
+                all(len(r) == 4 for r in coverage["rooms"]), coverage_open), (True, True, True, True, False)))
 
 # a PC whose sales table is still the older layout: the review page shows the flags as not known
 legacy = sqlite3.connect(":memory:")

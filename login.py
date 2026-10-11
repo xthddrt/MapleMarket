@@ -66,18 +66,21 @@ def ensure_in_game(hwnd, log=print):
             if in_game(frame):
                 if last is not None:
                     log("  login: back in the game")
-                    # The login put us on another channel (LOGIN_CHANNEL or the first one lit) and map: forget the
-                    # channel and place known before it, so the next read of the channel is a fresh read, not a
-                    # "mismatch" that stops every later pass (code review 2026-10-11, login.py:58).
-                    import channel
-                    import room_mover
-                    channel.STATE.update(channel=None, since=None)
-                    room_mover.set_location(None)
                 return True
             time.sleep(1.0)   # loading
             continue
         if now != last:
             log(f"  login: on the {now} screen")
+        if last is None:
+            # On the login screens the channel and place known before are gone (the login puts us on LOGIN_CHANNEL
+            # or the first one lit, on another map): forget them now, whether or not this call gets back into the
+            # game, so the next channel read is a fresh read, not a "mismatch" that stops every later pass (code
+            # review 2026-10-11, login.py:58; reset as soon as a login screen is seen: the 120 s can run out
+            # while the character loads).
+            import channel
+            import room_mover
+            channel.STATE.update(channel=None, since=None)
+            room_mover.set_location(None)
         last = now
         if now == "login":
             w = find(ws, lambda t: t == "login", right_of=800)

@@ -247,14 +247,23 @@ def popup_text(frame, ok):
     return sr.ocr_text(frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70]).strip()
 
 
-def dismiss_popup(hwnd):
-    """Close a game message box (while one is open it blocks every other click): Esc, and only if
-    that doesn't close it, its OK button, unless the box is a purchase box (its OK buys: "Are you sure you
-    want to buy it?", "The total price is ...", "How many ...": code review 2026-10-11, a lost Esc would have
-    bought). Returns True if there was one; a purchase box that Esc didn't close is left open (see
-    purchase_box_open)."""
+NEVER_OK = [False]   # set by the buyer when it left a box open: from then on no box's OK is clicked by anyone
+
+
+class BoxLeftOpen(RuntimeError):
+    """A message box that Esc didn't close and whose OK must not be clicked: it blocks every click, so whatever was
+    being done stops (a shop "full" because a box covered it would be wrong data)."""
+
+
+def dismiss_popup(hwnd, allow_ok=True):
+    """Close a game message box (while one is open it blocks every other click): Esc (up to 3 times), and only if
+    that doesn't close it, its OK button, unless the box is a purchase box (its OK buys: "Are you sure you want to
+    buy it?", "The total price is ...", "How many ...": code review 2026-10-11, a lost Esc would have bought) or
+    allow_ok is False (the buyer: inside a buy every box is treated as a purchase box, whatever OCR reads). Returns
+    True if there was one, False if not; raises BoxLeftOpen if one is still open."""
     if popup_ok_button(sr.grab(hwnd)) is None:
         return False
+    text = ""
     for _ in range(3):
         sr.press_key("esc")
         for _ in range(6):
@@ -265,12 +274,16 @@ def dismiss_popup(hwnd):
         ok = popup_ok_button(frame)
         if ok is None:
             return True
-        if not PURCHASE_BOX.search(popup_text(frame, ok)):
+        text = popup_text(frame, ok)
+        # (text that can't be read counts as a purchase box: fail closed)
+        if allow_ok and not NEVER_OK[0] and len(re.sub(r"\W", "", text)) >= 6 and not PURCHASE_BOX.search(text):
             sr.click(hwnd, *ok)   # (an information box: its OK only closes it)
             time.sleep(0.3)
-            return True
-    print("      !!! a purchase box didn't close with Esc (3 tries); its OK is never clicked: left open", flush=True)
-    return True
+            if popup_ok_button(sr.grab(hwnd)) is None:
+                return True
+    print(f"      !!! a message box didn't close with Esc (3 tries) and its OK isn't clicked: left open ({text!r})",
+          flush=True)
+    raise BoxLeftOpen(f"a message box couldn't be closed ({text!r})")
 
 
 def purchase_box_open(hwnd):

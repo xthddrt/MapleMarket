@@ -75,14 +75,17 @@ def write(tmp, ev, model, step_min, gen):
         }
         # An offer is still up when its room hasn't been visited since its last reading (valid_until NaN, outcome
         # 'censored'); one whose shop was seen again but couldn't be read ('unreadable_next') is last seen at that
-        # reading, not up forever (code review 2026-10-11: 23 items' "ask now" from readings 17-89 h old).
+        # reading, not up forever (code review 2026-10-11: readings 17-89 h old counted as live; 48 items' "offers now" or
+        # "ask now" changed).
         if len(q) and unreadable:
             gone = np.array([(a, round(float(b), 7)) in unreadable for a, b in zip(q.quote_id.values, q.t.values)])
             q = q.assign(valid_until=q.valid_until.where(~(q.valid_until.isna().values & gone), q.t))
         # every offer once: first seen, last seen (its last reading's validity), price each, quantity then, bundle, ch, rm
         offers = []
         if len(q):
-            g = q.groupby("quote_id", sort=False).agg(t0=("t", "min"), t1=("valid_until", "max"), pe=("price_each", "last"),
+            # (last seen: the offer's LATEST reading's validity, NaN = still up; max skipped NaN and showed a censored
+            # offer read more than once as gone)
+            g = q.groupby("quote_id", sort=False).agg(t0=("t", "min"), t1=("valid_until", lambda v: v.iloc[-1]), pe=("price_each", "last"),
                                                        n=("qty", "last"), b=("bundle_size", "last"), ch=("channel", "last"),
                                                        rm=("room", "last")).sort_values("t0")
             offers = [[W.ms(a), W.ms(z) if np.isfinite(z) else None, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm)]
