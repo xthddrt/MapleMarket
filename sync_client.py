@@ -225,6 +225,34 @@ def mark_sent(st, tbl, items):
     st.commit()
 
 
+def _sent_ids(st, tbl):
+    return {int(k) for (k,) in st.execute("SELECT key FROM sent WHERE tbl = ?", (tbl,))}
+
+
+def _arrived(row, refs, st):
+    """False if a row this one points at (refs: {column: table}) is here but not sent yet. The tables are read one after
+    another while the crawler goes on writing, so a row can point at a scan or crawl saved after that table was read
+    (2026-10-11: the server refused 1 round in 10, 3 in a row on the Mac: "crawl_shops.scan_id = 3604: mac's scans
+    row 3604 hasn't arrived yet"); such a row waits for the next round. (A row pointing at one deleted here goes:
+    the server takes it as pointing at nothing.)"""
+    for col, tbl in refs.items():
+        k = row.get(col)
+        if k is None or int(k) in st.sent_cache.setdefault(tbl, _sent_ids(st, tbl)):
+            continue
+        if st.db.execute(f"SELECT 1 FROM {tbl} WHERE id = ?", (int(k),)).fetchone():
+            return False
+    return True
+
+
+class _State:
+    """sync_state.db with a cache of the ids sent per table (for _arrived)."""
+    def __init__(self, st, db):
+        self.st, self.db, self.sent_cache = st, db, {}
+
+    def execute(self, *a):
+        return self.st.execute(*a)
+
+
 def send_rows(cfg, db, st):
     db.row_factory = sqlite3.Row
     total = 0
@@ -241,11 +269,15 @@ def send_rows(cfg, db, st):
                 for c in IMAGE_COLUMNS:
                     s[c] = relative(s.get(c))
                 s.pop("session_id", None), s.pop("session_note", None)   # worked out on the server
-            bundles = [{"id": sid, "scan": s, "listings": listings.get(sid, [])} for sid, s in scans.items()]
+            state = _State(st, db)
+            bundles = [{"id": sid, "scan": s, "listings": listings.get(sid, [])} for sid, s in scans.items()
+                       if _arrived(s, {"crawl_id": "crawls"}, state)]
             items = changed_rows(db, st, "scans", bundles, lambda b: b["id"])
             payload = lambda chunk: [{"scan": b["scan"], "listings": b["listings"]} for _, _, b in chunk]
         elif tbl == "crawl_shops":
+            state = _State(st, db)
             rows = [dict(r) for r in db.execute("SELECT rowid AS rowid, * FROM crawl_shops ORDER BY rowid")]
+            rows = [r for r in rows if _arrived(r, {"scan_id": "scans", "crawl_id": "crawls"}, state)]
             items = changed_rows(db, st, tbl, rows, lambda r: r["rowid"])
             payload = lambda chunk: [r for _, _, r in chunk]
         elif tbl == "item_kinds":
