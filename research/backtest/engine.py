@@ -76,7 +76,7 @@ SALES_EVIDENCE = os.path.join(mm_paths.work_dir(os.path.join(DD, "sales_evidence
 
 T_END = mm_paths.last_scan_jd()     # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 T_START = T_END - 0.5               # test window start (last 12 h)
-DUP_EXPECT = 2                      # double-counted sales known in every snapshot so far (a change fails loudly)
+DUP_EXPECT = 3                      # double-counted sales known (a change fails loudly): 26087, 26088 and, from 2026-10-11 08:35, 78253 (Red Check Rider, seller "Shma" read "Shmat")
 # double count from a misread seller name, found by content (sale ids are renumbered between snapshots: in
 # research_s1.db these are 46676/46677, in the 2026-10-10 research.db 26087/26088). Kept as a name for the audit scripts.
 DROP_SALES = tuple(mm_paths.duplicate_sales(mm_paths.DB))
@@ -99,6 +99,10 @@ K_DEF = "k_cheaper/v1: rows of the as-of book (liftable, no placeholders, valid_
         "scan time < t) priced strictly below the ask, our lifted lineages (or the listing's own lineage) excluded"
 
 DEFAULT = dict(
+    equip_stats=False,       # True (owner, 2026-10-11): regular equipment priced by each copy's stats (equip_value.py):
+                             # a listing is bought against item fair x its copy factor (unscrolled, verified stats only),
+                             # our ask is our copy's fair, and a market sale counts toward our fills when it sold at or
+                             # above ITS copy's fair (stats unknown: as a typical copy). threshold_only only.
     min_edge=0.0,            # the buy threshold is at most fair x (1 - min_edge) (owner, 2026-10-11: 0.25)
     cap_units_fn=None,       # callable(key, avg units sold per 12 h known before t) -> max units held of the key
                              # (a units cap; None = none). Applied after the mesos cap.
@@ -612,6 +616,42 @@ _BU_COLS = ("key", "universe", "category", "item_id", "recharge", "item_name", "
 _BU_COLS = tuple(dict.fromkeys(_BU_COLS + _Cand.COLS))      # the reading columns it reads
 
 
+EQUIP_MIN_TYPICAL = 5   # equip_value.MIN_TYPICAL_SALES: an item's typical copy from at least this many sold copies
+
+
+def _equip_scores():
+    """({listing_id: score}, {sale_id: score}) of regular equipment copies with verified stats and every enhancement
+    slot left (equip_value.scrolled False), score = equip_value.score (log10 price units). Others: not in the maps."""
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    import equip_value as EV
+    db = connect()
+    slots = EV.load_slots(db)
+    out = []
+    for table in ("listings", "sales"):
+        d = {}
+        for i, iid, st in db.execute(f"SELECT id, item_id, stats FROM {table} WHERE stats_checked = 1 AND stats IS NOT NULL "
+                                     "AND item_id IS NOT NULL"):
+            if iid not in slots:
+                continue
+            s = json.loads(st)
+            if EV.scrolled(s, slots[iid]) is not False:
+                continue
+            sc = EV.score(s)
+            if sc is not None:
+                d[int(i)] = sc
+        out.append(d)
+    db.close()
+    return out
+
+
+def typical_at(kd, t):
+    """The item's typical copy's score at t: the median score of its sold copies seen before t (at least
+    EQUIP_MIN_TYPICAL), or None (its copies can't be priced then)."""
+    i = bisect.bisect_left(kd.typ_t, t)
+    return float(np.median(kd.typ_sc[:i])) if i >= EQUIP_MIN_TYPICAL else None
+
+
 def build_keys(prep, key_start=None):
     """key_start: the first time a buy can happen (default T_START): the keys are those with a liftable quote in
     [key_start, T_END], with their lift candidates from then on (research/optimize/export_scalp.py buys from
@@ -626,6 +666,7 @@ def build_keys(prep, key_start=None):
     bu = ev.loc[ev.universe.notna() & (ev.liftable == 1) & ~ev.placeholder,
                 [c for c in _BU_COLS if c in ev.columns]].sort_values(["t", "listing_id"], kind="mergesort")
     keys = {}
+    lsc, ssc = _equip_scores()                            # regular equipment copies' scores (equip_stats)
     win_keys = set(bu.loc[(bu.t >= ks) & (bu.t <= T_END), "key"])
     sal_at = su.groupby("key", sort=False).indices          # key -> its rows' positions (as groupby's groups)
     book_at_ = bu.groupby("key", sort=False).indices
@@ -692,6 +733,15 @@ def build_keys(prep, key_start=None):
                        qty=tape.quantity.values.astype(float), sa=tape.sa_eff.values.astype(float),
                        se=tape.t_seen.values.astype(float), sofs=tape.is_sofs.values.astype(bool))
         kd.tape["mid"] = (kd.tape["sa"] + kd.tape["se"]) / 2
+        # ---- equipment copies (equip_stats): each book reading's, tape sale's and lift candidate's score (NaN /
+        # missing: not known), and the item's sold copies' scores in time order for its typical copy (no look-ahead)
+        if kd.universe == "Equip":
+            kd.lsc = lsc
+            kd.bsc = np.array([lsc.get(int(x), np.nan) for x in b.listing_id], dtype=float)
+            kd.tape["sc"] = np.array([ssc.get(int(x), np.nan) for x in kd.tape["id"]], dtype=float)
+            tsc = [(float(t_), ssc[int(i_)]) for t_, i_ in zip(g.t_seen.values, g.id.values) if int(i_) in ssc]
+            kd.typ_t = np.array([x[0] for x in tsc], dtype=float)
+            kd.typ_sc = np.array([x[1] for x in tsc], dtype=float)
         # observed market volume in the test window (sold + partial, every channel, every seller): liquidity cap
         kd.tape_vol_12h = float(tp.loc[(tp.t_seen >= T_START) & (tp.t_seen <= T_END), "quantity"].sum())
         keys[key] = kd
@@ -909,7 +959,7 @@ def p_of_k(table, k):
 class Lot:
     __slots__ = ("lot_id", "key", "t_buy", "t_list", "ch", "room", "units", "remaining", "cost", "floor",
                  "fair_buy", "sigma_buy", "snipe", "quote_id", "lineage", "listing_id", "starts", "epochs",
-                 "fills")
+                 "fills", "fac")
 
 
 def _scope_idx(kd, bidx, scope, ch):
@@ -941,6 +991,16 @@ def sim_key(kd, cfg, lin_sales, table=None):
     scope = ask_scope(cfg)                       # where the ask's cap is taken: market-wide (v2) or the buy channel
     fill_scope = "chan" if chan_fill else "any"  # where the tape and the queue ahead come from
     lag = cfg["data_lag_min"] / 1440
+    eq = bool(cfg["equip_stats"]) and kd.universe == "Equip"   # this key's copies priced by their stats
+    assert not cfg["equip_stats"] or cfg["buy_rule"] == "threshold_only", "equip_stats: threshold_only only"
+
+    def scaled(f, x):
+        """f for a copy worth x times the item's typical copy (fair and std scaled; sigma, a ratio, unchanged)."""
+        return f if x == 1.0 else dict(f, fair=f["fair"] * x, std=f["std"] * x)
+
+    def fac(score, typ):
+        """A copy's factor from its score and the typical score; None when either isn't known."""
+        return None if typ is None or score is None or score != score else 10 ** (score - typ)
     bvu = {"hard": kd.bvu_hard, "quote_book": kd.bvu_qb}[cfg["valid_until"]]
     qkeep = cfg["q_keep_lifted"]
     lifted = np.zeros(len(kd.lin_names), dtype=bool)
@@ -1016,7 +1076,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
             capref = (qstar if math.isfinite(qstar) else None) if depth_rule else smin
             if not cfg["ask_cap"]:
                 capref = None
-            tgt = target_ask(f, cfg, capref)
+            tgt = target_ask(scaled(f, lot.fac), cfg, capref)   # (equip_stats: our copy's fair)
             ask = float(math.ceil(max(lot.floor, tgt) - 1e-9))
             assert ask >= lot.floor - EPS
             # the ask never sits above its cap (the depth quote Q* - 1, or the lowest other offer in scope - 1)
@@ -1032,9 +1092,14 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 qs = _scope_idx(kd, bidx, fill_scope, lot.ch)
                 qa = float(kd.bitems[qs][kd.bpe[qs] <= ask + EPS].sum())
             # k: other sellers' live offers below our ask, market-wide (lifted lineages out; the book of market_min)
-            kc = int((kd.bpe[bidx] < ask - EPS).sum())
+            if eq:   # stat-normalized: an offer of a worse copy at a lower price isn't cheaper (stats unknown: typical)
+                typ = typical_at(kd, t - lag)
+                fb = np.array([fac(x, typ) or 1.0 for x in kd.bsc[bidx]], dtype=float)
+                kc = int((kd.bpe[bidx] / fb < ask / lot.fac - EPS).sum())
+            else:
+                kc = int((kd.bpe[bidx] < ask - EPS).sum())
             p_fill = p_of_k(table, kc) * cfg["fill_scale"] if rank else np.nan
-            ep = dict(lot_id=lot.lot_id, key=kd.key, epoch=len(lot.starts), start=t, fair=f["fair"],
+            ep = dict(lot_id=lot.lot_id, key=kd.key, epoch=len(lot.starts), start=t, fair=f["fair"] * lot.fac,
                       sigma=f["sigma"], std=f["std"], fair_src=f.get("src", cfg["fair"]), scope=scope, scope_min=smin, V=V, qstar=qstar,
                       target=tgt, floor=lot.floor, ask=ask,
                       q_ahead=qa, q_ahead_left=qa, remaining_at_start=lot.remaining, k_cheaper=kc, p_fill=p_fill)
@@ -1052,6 +1117,9 @@ def sim_key(kd, cfg, lin_sales, table=None):
             if r <= EPS:
                 continue
             tau, pe = assign[i], T["pe"][i]
+            # equip_stats: the sale's price as its copy's (sale price / its copy factor; stats unknown: typical), so a
+            # sale counts toward a lot when it sold at or above its own fair, as our ask is our copy's fair (owner)
+            pe_n = pe / (fac(T["sc"][i], typical_at(kd, tau)) or 1.0) if eq else pe
             qual = []
             for lot in lots:                                  # lots are in FIFO (buy) order
                 if lot.remaining <= EPS or lot.t_list > tau + EPS or not lot.starts:
@@ -1062,13 +1130,13 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 if e < 0:
                     continue
                 ep = lot.epochs[e]
-                if pe + EPS < ep["ask"]:
+                if pe_n * lot.fac + EPS < ep["ask"]:
                     continue
                 qual.append((lot, ep))
             if not qual:
                 continue
             if by_ask:          # a buyer takes the cheapest offer: our cheapest ask first (stable: FIFO among equal asks)
-                qual.sort(key=lambda z: z[1]["ask"])
+                qual.sort(key=lambda z: z[1]["ask"] / z[0].fac)   # (equip_stats: the cheapest copy-normalized ask)
             given = 0.0
             open_ask = math.inf  # lowest ask of a qualifying lot left with units AND sale units it could have taken
             for lot, ep in qual:
@@ -1078,7 +1146,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 if give > EPS:
                     # price priority (review 1.5): no fill at an ask above a cheaper qualifying lot that still had
                     # units and could have taken more of this sale
-                    assert not by_ask or ep["ask"] <= open_ask + EPS, "a fill above a cheaper open lot"
+                    assert not by_ask or ep["ask"] / lot.fac <= open_ask + EPS, "a fill above a cheaper open lot"
                     u = give * sc
                     u = min(u, lot.remaining)
                     lot.remaining -= u
@@ -1093,7 +1161,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
                     fills.append(x)
                     lot.fills.append(x)
                 if sc > 0 and lot.remaining > EPS and passing - given > EPS:
-                    open_ask = min(open_ask, ep["ask"])
+                    open_ask = min(open_ask, ep["ask"] / lot.fac)
             # the queue is other sellers' stock, shared by our lots: it is consumed only by the part of the sale
             # that our lots did not take (an item a buyer bought from us did not also leave someone else's shop)
             q_used = 0.0
@@ -1126,11 +1194,15 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 checks["unpriced_checks"] += 1
                 continue
             thr = buy_threshold(f, cfg)
+            # equip_stats: each listing's copy factor (None: scrolled, stats unverified / unread, or no typical copy
+            # yet: not bought); the threshold scales with it (buy_threshold is linear in fair)
+            typ = typical_at(kd, t - lag) if eq else None
+            cf = {o["listing_id"]: (fac(kd.lsc.get(int(o["listing_id"])), typ) if eq else 1.0) for o in obs}
             # ---- the sweep (obs are this scan instant's liftable rows of the key, cheapest first)
             avail = [o for o in obs if not lifted[kd.lin_code[o["lineage_id"]]]]
             sweep, seen_lin = [], set()
             for o in avail:
-                if not (o["price_each"] <= thr):            # (1) the price threshold
+                if cf[o["listing_id"]] is None or not (o["price_each"] <= thr * cf[o["listing_id"]]):   # (1) the threshold
                     continue
                 if o["lineage_id"] in seen_lin:             # one lineage is bought at most once
                     continue
@@ -1203,7 +1275,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
             for o in ([] if depth_rule else sweep):
                 sc = _scope_idx(kd, bidx, scope, o["channel"])
                 smin = float(kd.bpe[sc].min()) if len(sc) else None
-                planned = math.ceil(target_ask(f, cfg, smin) - 1e-9)
+                planned = math.ceil(target_ask(scaled(f, cf[o["listing_id"]]), cfg, smin) - 1e-9)
                 if (1 - fee) * planned > o["price_each"]:
                     take.append((o, smin, planned))
                 else:
@@ -1257,16 +1329,18 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 lot.units = lot.remaining = float(units)
                 lot.cost = pe
                 lot.floor = pe / (1 - fee) + 1
-                lot.fair_buy, lot.sigma_buy = f["fair"], f["sigma"]
-                lot.snipe = pe < cfg["snipe_ratio"] * f["fair"]
+                lot.fac = cf[o["listing_id"]]                     # 1.0 unless equip_stats
+                lot.fair_buy, lot.sigma_buy = f["fair"] * lot.fac, f["sigma"]
+                lot.snipe = pe < cfg["snipe_ratio"] * lot.fair_buy
                 lot.quote_id, lot.lineage, lot.listing_id = o["quote_id"], o["lineage_id"], o["listing_id"]
                 lot.starts, lot.epochs, lot.fills = [], [], []
                 lot_buy = dict(key=kd.key, lot_id=lot.lot_id, t=t, scan_id=int(o["scan_id"]), ch=lot.ch,
                                room=lot.room, quote_id=o["quote_id"], lineage_id=o["lineage_id"],
                                bundle_size=int(o["bundle_size"]), bundles=bundles, units=units,
                                qty_items_listed=int(o["qty_items"]), price_each=pe,
-                               price_bundle=o["price_bundle"], cost=units * pe, fair=f["fair"], sigma=f["sigma"],
-                               std=f["std"], n_sales=f["n"], n_book=f["nb"], threshold=thr, scope_min=smin,
+                               price_bundle=o["price_bundle"], cost=units * pe, fair=lot.fair_buy, sigma=f["sigma"],
+                               item_fair=f["fair"], copy_factor=lot.fac,
+                               std=f["std"], n_sales=f["n"], n_book=f["nb"], threshold=thr * lot.fac, scope_min=smin,
                                planned_ask=planned, floor=lot.floor, snipe=bool(lot.snipe),
                                fair_src=f.get("src", cfg["fair"]), ask_scope=scope, next_best=next_best, V=V,
                                vol12h_avg=avg12, qstar=qstar,
@@ -1313,20 +1387,21 @@ def summarize_key(kd, out, cfg):
     lot_pnl = {}
     for lot in lots:
         real = sum(x["pnl"] for x in lot.fills)
-        lot_pnl[lot.lot_id] = real + lot.remaining * (mark - lot.cost)
+        lot_pnl[lot.lot_id] = real + lot.remaining * (mark * lot.fac - lot.cost)   # (equip_stats: our copy's mark)
     units_b = sum(l.units for l in lots)
     units_s = sum(x["units"] for x in fills)
     realized = sum(x["pnl"] for x in fills)
     left_u = sum(l.remaining for l in lots)
     left_c = sum(l.remaining * l.cost for l in lots)
-    left_m = left_u * mark
+    left_fu = sum(l.remaining * l.fac for l in lots)   # leftover units in typical-copy units (= left_u without equip_stats)
+    left_m = left_fu * mark
     net = realized + left_m - left_c
     # alternative marks (see sim_key) and two caps on the spec mark
-    alt = {f"net_mark_{k}": realized + left_u * out["marks"][k] - left_c for k in ("qall", "S", "blend")}
-    alt["net_mark_le_cost"] = realized + sum(l.remaining * min(mark - l.cost, 0.0) for l in lots)
+    alt = {f"net_mark_{k}": realized + left_fu * out["marks"][k] - left_c for k in ("qall", "S", "blend")}
+    alt["net_mark_le_cost"] = realized + sum(l.remaining * min(mark * l.fac - l.cost, 0.0) for l in lots)
     phi = min(1.0, cfg["liq_k"] * tape_vol / left_u) if left_u > EPS else 1.0
-    alt["net_liq_capped"] = realized + sum(l.remaining * (phi * (mark - l.cost) + (1 - phi) * min(mark - l.cost, 0.0))
-                                           for l in lots)
+    alt["net_liq_capped"] = realized + sum(l.remaining * (phi * (mark * l.fac - l.cost)
+                                                          + (1 - phi) * min(mark * l.fac - l.cost, 0.0)) for l in lots)
     snipe_ids = {l.lot_id for l in lots if l.snipe}
     # most capital at once (cost of units held; a unit leaves inventory when its fill is credited at seen_at)
     tl = [(l.t_buy, 1, l.units * l.cost) for l in lots] + [(x["t_credit"], 0, -x["units"] * x["cost"]) for x in fills]

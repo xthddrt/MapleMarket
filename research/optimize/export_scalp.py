@@ -52,8 +52,8 @@ import strategy as ST  # noqa: E402
 REPO = mm_paths.REPO
 OUT = os.path.join(mm_paths.WORK, "scalp_web") if mm_paths.WORK else os.path.join(REPO, "central", "scalp_web")
 LOT_TAG = {"prev": "P", "recent": "R"}
-BUY_COLS = ["key", "lot_id", "t", "units", "price_each", "fair", "sigma", "threshold", "next_best", "planned_ask",
-            "floor", "ch", "lot_pnl"]
+BUY_COLS = ["key", "lot_id", "t", "units", "price_each", "copy_factor", "fair", "sigma", "threshold", "next_best",
+            "planned_ask", "floor", "ch", "lot_pnl"]
 FILL_COLS = ["key", "lot_id", "t_credit", "units", "pnl", "ask", "sale_id", "sale_kind", "sale_sold_after",
              "k_cheaper", "p_fill"]
 EPOCH_COLS = ["key", "lot_id", "start", "ask", "k_cheaper", "p_fill"]
@@ -148,13 +148,13 @@ def lot_J(kb, kf, mark):
     J = 0.0
     for r in kb.itertuples():
         f = kf[kf.lot_id == r.lot_id]
-        J += ST.lot_score(f.pnl.sum(), r.units - f.units.sum(), mark, r.price_each)
+        J += ST.lot_score(f.pnl.sum(), r.units - f.units.sum(), mark * r.copy_factor, r.price_each)
     return J
 
 
 def _keep(tag, record):
     """Cut a run's frames to what the export reads; lot ids tagged with the window (P / R)."""
-    cols = {"items": ITEM_COLS, "buys": BUY_COLS if record else BUY_COLS[:5], "fills": FILL_COLS if record else
+    cols = {"items": ITEM_COLS, "buys": BUY_COLS if record else BUY_COLS[:6], "fills": FILL_COLS if record else
             ["key", "lot_id", "t_credit", "units", "pnl"], "epochs": EPOCH_COLS, "fair": FAIR_COLS}
 
     def keep(name, x):
@@ -279,7 +279,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
                     j_nan += int(len(kb) > 0)
                 elif abs(Jk - y) > 0.01:
                     j_mis += 1
-                cs = ST.candidates(kb[["key", "lot_id", "t", "units", "price_each"]],
+                cs = ST.candidates(kb[["key", "lot_id", "t", "units", "price_each", "copy_factor"]],
                                    kf[["lot_id", "t_credit", "units", "pnl"]], {key: mark}, stack, e) if len(kb) else []
                 if abs(sum(c.J for c in cs) - Jk) > 0.01:
                     c_mis += 1

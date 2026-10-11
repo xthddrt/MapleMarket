@@ -340,7 +340,8 @@ finish it**. Owner's decisions, all 2026-10-11:
    it: it runs the repo's code), then check `/api/feed`: `meta.equip_factors` = {attack 1.17, main 1.41, wdef 1.045};
    equipment rows (`kind` "equip piece", real equipment) carry `stat_typical` (about 330 of them); `stock_cap` = max(1,
    0.5 x avg_units_12h). Until the feed has `stat_typical`, every buyer skips all equipment (by design).
-4. **The backtest prices equipment copies by their stats too** (research/backtest/engine.py, research/fairprice/
+4. **DONE on desk1, 2026-10-11 09:08** (engine `equip_stats`, on in `strategy.PRICING`; owner: buy and fair by stats, fills = every market sale at or above its own copy's fair; no factor cap). Last 24 h, equipment: 1,760 -> 1,455 buys, NET +2.04M -> +1.40M, ROI 21% both; other items unchanged; export_scalp's lot checks 0 mismatches. Also: a 3rd double-counted sale (78253, seller "Shma" read "Shmat") stopped the feed 08:42-08:56: `engine.DUP_EXPECT` / `harness/data.py N_DOUBLE_COUNT` = 3.
+   (Was:) **The backtest prices equipment copies by their stats too** (research/backtest/engine.py, research/fairprice/
    harness/data.py; the Scalp/Backtest tabs and `export_item_stats.py`, whose 24 h NET feeds the live buy filter).
    Today it judges an equipment listing against the item's fair and counts ANY later sale of the item at or above our
    ask as our fill, so cheap worse copies look profitable (desk2's dry runs: 119 of 315 equipment would-buys were

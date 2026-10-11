@@ -70,7 +70,8 @@ BUY_FILTER_ROI = 0.25              #   24 h (research/optimize/export_item_stats
 STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
 STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
 REPRICE_MIN = 60                   # owner, 2026-10-11: the ask follows the current fair, adjusted about every hour (was 120)
-PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN)
+PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
+               equip_stats=True)   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
 
 
 def units_cap(kind):
@@ -238,7 +239,9 @@ def candidates(buys, fills, mark, stack, t_end):
             f = fl.get(r.lot_id)
             sold = f.units.sum() if f is not None else 0.0
             left = r.units - sold
-            J = lot_score(f.pnl.sum() if f is not None else 0.0, left, mk, r.price_each)
+            cf = getattr(r, "copy_factor", 1.0)
+            cf = 1.0 if cf is None or cf != cf else cf             # (equip_stats: our copy's mark)
+            J = lot_score(f.pnl.sum() if f is not None else 0.0, left, mk * cf, r.price_each)
             sells = sorted(zip(f.t_credit, f.units)) if f is not None else []
             lots.append((r.lot_id, r.t, r.units, left, J, sells))
         if key in stack:
