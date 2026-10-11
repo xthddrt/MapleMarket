@@ -14,6 +14,11 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
+The item filter (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (the backtest's,
+research/optimize/export_item_stats.py, hourly, in the feed as net_24h) + this trade's expected gain (sold at fair,
+after the 3% fee) >= 30,000 and this trade's ROI >= 25% (the feed's buy_filter_net / buy_filter_roi;
+strategy.BUY_FILTER_*). No item stats in the feed: nothing is bought.
+
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
 offer is bought whole, every bundle, or as much as our mesos pay for (owner, 2026-10-11), up to the stock limit: of any
 item (stacks and pieces alike) at most the feed's stock_cap = max(1, 10% of its units sold per 12 h) (owner,
@@ -184,9 +189,22 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None}
+        # The item filter (owner, 2026-10-11): the item's NET over the last 24 h (the backtest, in the feed) + this trade's
+        # expected gain >= buy_filter_net, and this trade's ROI >= buy_filter_roi (thresholds from the feed's meta)
+        f_net, f_roi = _feed["meta"].get("buy_filter_net"), _feed["meta"].get("buy_filter_roi")
+        item_net = row.get("net_24h")
+        rec.update(item_net_24h=item_net, item_roi_24h=row.get("roi_24h"),
+                   trade_roi=round(rec["expected_profit"] / rec["cost"], 4) if rec["cost"] else None)
         if not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else "no whole bundle")
+        elif f_net is not None and item_net is None:
+            rec["skipped"] = "filter: no 24 h item stats in the feed"
+        elif f_net is not None and item_net + rec["expected_profit"] < f_net:
+            rec["skipped"] = (f"filter: item NET 24 h {item_net:,.0f} + this trade {rec['expected_profit']:,} "
+                              f"< {f_net:,}")
+        elif f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
+            rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and _broke["since"] and not keep_trying:
             rec["skipped"] = f"out of mesos since {_broke['since']}"
         elif live and mesos is not None and it["price"] > mesos and not keep_trying:

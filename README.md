@@ -236,6 +236,7 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 - **Buy** any offer at or below **fair x 10^(-1.0 x sigma)** (about 28% below fair for a typical item), at the moment
   the scraper reads it.
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced to the current fair every hour (2026-10-11; was 2 h).
+- **Buy filter** (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (backtest, hourly) + this trade's expected gain >= 30,000, and this trade's ROI >= 25%.
 - **Minimum edge** (owner, 2026-10-11): every buy at least 25% below fair (the buy limit is the lower of fair x 10^(-sigma) and 75% of fair).
 - **Stock limit** (owner, 2026-10-11): of any item, stacks and pieces alike, at most max(1, 10% of its usual 12 h volume) held; no mesos cap.
 - **Store:** 18 slots (Pink / Fall permit); items ranked by realized profit per slot-hour.

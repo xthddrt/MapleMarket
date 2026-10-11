@@ -23,6 +23,9 @@
      and without the floor of 1; was 1 of a piece and 10% for a stack). The live buyer counts what it bought in the
      last 12 h until the store's stock is tracked;
    - items: the Scalp list (ranked by NET per store slot-hour);
+   - live buy filter (2026-10-11): an offer is bought only if its item's NET over the last 24 h (the backtest, hourly,
+     `research/optimize/export_item_stats.py`, in the feed) + this trade's expected gain >= **30,000** and this trade's
+     ROI >= **25%** (`strategy.BUY_FILTER_NET` / `BUY_FILTER_ROI`);
    - score (2026-10-11): **NET** = what sold (after the fee) minus its cost + (conservative mark - cost) for units
      still held, gains included ("net is the most important metric ... it will sell more often than not at fair");
      the pass rule, the ranking and the store use it, and the Scalp and Backtest tabs sort by it. Was J (unsold

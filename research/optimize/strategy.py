@@ -63,6 +63,11 @@ MIN_EDGE = 0.25                    # owner, 2026-10-11: every buy at least 25% b
                                    #   limit is the lower of fair x 10^(-b sigma) and fair x (1 - MIN_EDGE) (a narrow-sigma
                                    #   item, e.g. the Selective 5-slot Coupon at sigma 0.03 = 6% off, is then bought only
                                    #   at 25% off)
+BUY_FILTER_NET = 30_000            # owner, 2026-10-11: the live buyer buys an offer only if the item's NET over the last
+BUY_FILTER_ROI = 0.25              #   24 h (research/optimize/export_item_stats.py) + this trade's expected gain (sold at
+                                   #   fair, after the fee) >= BUY_FILTER_NET, and this trade's ROI >= BUY_FILTER_ROI
+STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
+STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
 REPRICE_MIN = 60                   # owner, 2026-10-11: the ask follows the current fair, adjusted about every hour (was 120)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN)
 

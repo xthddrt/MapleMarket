@@ -91,6 +91,7 @@ HARNESS = os.path.join(RESEARCH, "fairprice", "harness")
 BACKTEST = os.path.join(RESEARCH, "backtest")
 REQUIREMENTS = os.path.join(RESEARCH, "requirements.txt")
 TABLE_HOURS = (12, 24)                        # the fill tables the two windows use (strategy.WINDOWS)
+STATS_EVERY_MIN = 60   # --feed: the item stats (export_item_stats.py) about every hour (strategy.STATS_EVERY_MIN)
 SAME_DATA_SKIP = ("realpath", "lean")         # fingerprint fields that say where a copy is, not what is in it
 _to_file = True                               # this PC: the log file; server mode: stdout only (journald)
 
@@ -400,6 +401,15 @@ def main(argv=None):
             + (["--pkl-only"] if server or args.feed or args.fair else []), env)
         run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)
+            stats = os.path.join(CENTRAL, "item_stats.json")
+            if not os.path.exists(stats) or time.time() - os.path.getmtime(stats) > (STATS_EVERY_MIN - 5) * 60:
+                # about every hour: each item's NET / ROI over the last 24 h, for the buyer's filter (owner, 2026-10-11)
+                run("engine cache", [PY, "-c", f"import sys; sys.path.insert(0, {BACKTEST!r}); import engine; "
+                                               "d = engine.load_data(use_cache=False); print(len(d['keys']), 'keys')"], env)
+                path = run_table_path(env, 24)
+                run("fill table T-24h", [PY, os.path.join(HERE, "fill_check.py"), "--cutoff-h-before-end", "24",
+                                         "--no-pickle", "--out", path], env)
+                run("item stats", [PY, os.path.join(HERE, "export_item_stats.py")], env)
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)

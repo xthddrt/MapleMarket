@@ -36,6 +36,20 @@ import strategy as ST  # noqa: E402
 
 OUT = os.path.join(mm_paths.WORK, "feed_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "feed_web")
 VOL_MIN_COVER_H = 6.0   # engine.volume_at's default (cfg vol_min_cover_h)
+STATS = os.path.join(mm_paths.REPO, "central", "item_stats.json")   # research/optimize/export_item_stats.py
+
+
+def item_stats(snapshot_ms):
+    """(the item stats file, {key: {net, cost, roi, buys}}) if it's fresh enough (its snapshot at most
+    strategy.STATS_MAX_AGE_MIN before this feed's), else (None, {})."""
+    import json
+    try:
+        d = json.load(open(STATS, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, {}
+    if snapshot_ms - d["snapshot_ms"] > ST.STATS_MAX_AGE_MIN * 60000:
+        return None, {}
+    return d, d["items"]
 
 
 def avg_units_12h(t_sales, units, t):
@@ -55,6 +69,7 @@ def write(tmp, ev, model, gen):
     t_now = T + 1.0 / 86400   # just after the last scan: everything seen counts
     keys = ev.all_keys()
     stack = ST.stackable(keys, mm_paths.DB)
+    stats_file, stats = item_stats(W.ms(T))
     rows = []
     for key in keys:
         fl, sg = model.predict(key, np.array([t_now]))
@@ -74,6 +89,9 @@ def write(tmp, ev, model, gen):
             "sell_at": W.rnd(fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
             "stock_cap": None if cap_fn is None else W.rnd(cap_fn(key, avg12), 4),
             "avg_units_12h": W.rnd(avg12, 4),
+            # the item's last 24 h in the backtest (None: no stats; 0 / None: not bought there)
+            "net_24h": (stats[str(key)]["net"] if str(key) in stats else 0.0) if stats_file else None,
+            "roi_24h": stats[str(key)]["roi"] if str(key) in stats else None,
             "sales_24h": int((s.t_known >= t_now - 1.0).sum()),
             "last_sale_ms": W.ms(float(s.t_known.max())) if len(s) else None,
         })
@@ -82,6 +100,9 @@ def write(tmp, ev, model, gen):
                     "(never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
             "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE,
+            "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_roi": ST.BUY_FILTER_ROI,
+            "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
+            "stats_window": stats_file["window"] if stats_file else None,
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)
