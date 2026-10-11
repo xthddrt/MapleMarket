@@ -306,19 +306,31 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
 
 ## Status and next steps
 
-As of 2026-10-10 (late evening):
-- **Two scraping PCs**: `desk1` channels 1-9, `desk2` channels 10-18, `--repeat`, uploading to the server.
-- **Server**: https://maplestory-market.com (Sales / Quotes). The Backtest and Scalp tabs run locally on the website
-  PC (above) and are not deployed yet.
-- **Research**: pricing model, buy/sell rules and the store strategy are settled (section above). Code-reviewed: 61
-  findings fixed and re-verified (`research/CODE_REVIEW.md`, `research/optimize/RERUN_RESULTS.md`).
+As of 2026-10-11 (morning):
+- **Three scraping PCs**: `desk1` channels 1-6, `desk2` 7-12, `mac` 13-18, `--repeat`, uploading to the server
+  (3 PCs: each room revisited every ~77 min; ~71% of sales and ~37% of below-limit sales caught live).
+- **Server**: https://maplestory-market.com: Sales / Quotes, and (owner only) Backtest, Scalp, Fair price tabs with
+  Excel-style column filters (review/colfilter.js). The tabs refresh only when the owner asks (`refresh_tabs.cmd`
+  = the Fair tab only; `refresh_scalp.py --push` for Scalp + Backtest, ~6 min).
+- **Pricing feed** (`/api/feed`): built on **desk1** every 15 min (scheduled task `MapleMarketFeed`,
+  `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
+  (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
+  45 min old (then nothing is bought) and item stats over 3 h old.
+- **Buying in the scraper** (`buyer.py`, hooked into every shop page read): tested live in the game (single buys,
+  stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
+  leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below
+  min(fair x 10^(-sigma), 75% of fair); the item filter (24 h NET + this trade's gain >= 30k, trade ROI >= 25%);
+  a stock limit of max(1, 10% of 12 h volume) held (counted as what this PC bought in the last 12 h, from
+  `logs/buys.jsonl`, until selling exists); each offer decided against our mesos read from the shop window.
+- **Switching buying on, per PC**: `config.local.json` (per PC, not in git; it also holds the upload token, never
+  print it): `"buy_live": true` buys, `false` (or missing) is a dry run that logs would-buys to
+  `logs/would_buy.jsonl`; `"buy_keep_trying": false` (true only for watching the logic: every buy attempted). Read
+  on every shop page: no restart needed. Every attempt and skip, with its reason, goes to `logs/buys.jsonl`.
+- **Before the first real-buying run** (open as of 2026-10-11 08:10): (1) put mesos on the buying character (desk1's
+  had ~6 after the tests); (2) one forced buy test in the game for the row re-check before the double-click
+  (`buyer.row_matches`, from desk2's commit e9c19ea; not yet run on a game PC): `tests/buy_in_scan_live.py` (it
+  forces a trigger on an item at a price in the current room: edit ITEM / PRICE for a shop there); (3) choose the
+  channels and set `"buy_live": true`. Selling is not automated: bought items stay in the inventory.
 - **Next: the 3-account trader** (`research/automation/DESIGN.md`, decisions in
-  `research/automation/OWNER_DECISIONS.md`). Website PC first:
-  1. the pricing feed: per-item fair, sigma, buy limit, ask, stock limit and Scalp-list membership published by
-     the server (e.g. `GET /api/trader/prices`, token per PC), computed by the hourly refresh;
-  2. the shared ledger and coordination service on the central server (who holds which item at what cost, the
-     rotation trigger and the handover steps, an audit log), with dry-run mode;
-  3. then, on the game PCs with the owner's screenshots of each new screen: buying in an open shop, reading our
-     inventory and mesos, opening and pricing the store, the trade window between accounts, and the macOS
-     platform layer for the Mac account.
-- **Pending owner go-ahead**: deploying the Backtest/Scalp tabs and the hourly refresh on the server.
+  `research/automation/OWNER_DECISIONS.md`): the shared ledger and coordination on the central server, then on the
+  game PCs: reading our inventory, opening and pricing the store, the trade window between accounts.
