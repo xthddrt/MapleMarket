@@ -100,6 +100,9 @@ K_DEF = "k_cheaper/v1: rows of the as-of book (liftable, no placeholders, valid_
         "scan time < t) priced strictly below the ask, our lifted lineages (or the listing's own lineage) excluded"
 
 DEFAULT = dict(
+    min_slot_gain=None,      # owner, 2026-10-11: an offer is bought only if a full store slot of it at its edge makes at
+    slot_units=None,         #   least this, (fair - price) x slot_units[key] (units in one slot: the stack limit, 1 for a
+                             #   piece), before the fee and on the copy's fair (strategy.BUY_FILTER_SLOT_GAIN); None: off
     min_roi_keys=None,       # keys (a set) whose buys also need price <= fair / (1 + min_roi): owner, 2026-10-11, the
     min_roi=0.0,             #   equipment pieces at 50% ROI before fees (strategy.MIN_ROI_KIND); applied on the copy's fair
     equip_stats=False,       # True (owner, 2026-10-11): regular equipment priced by each copy's stats (equip_value.py):
@@ -1208,6 +1211,11 @@ def sim_key(kd, cfg, lin_sales, table=None):
             sweep, seen_lin = [], set()
             for o in avail:
                 if cf[o["listing_id"]] is None or not (o["price_each"] <= thr * cf[o["listing_id"]]):   # (1) the threshold
+                    continue
+                if cfg["min_slot_gain"] is not None and ((f["fair"] * cf[o["listing_id"]] - o["price_each"])
+                                                         * (cfg["slot_units"] or {}).get(kd.key, 1)
+                                                         < cfg["min_slot_gain"]):   # (1b) the slot filter
+                    checks["slot_filtered"] = checks.get("slot_filtered", 0) + 1
                     continue
                 if o["lineage_id"] in seen_lin:             # one lineage is bought at most once
                     continue

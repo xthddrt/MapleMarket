@@ -229,6 +229,10 @@ def config(b, w0, w1, table, record=False, kind=None, **kw):
     fair_v3 and the fill table both fitted before w0."""
     if kind is not None and "cap_units_fn" not in kw:
         kw["cap_units_fn"] = units_cap(kind)
+    if kind is not None and "min_slot_gain" not in kw and BUY_FILTER_SLOT_GAIN:   # (the owner's slot filter)
+        limits = stack_limits()
+        kw.update(min_slot_gain=BUY_FILTER_SLOT_GAIN,
+                  slot_units={k: (stack_limit_of(k, limits) if v == "stackable" else 1) for k, v in kind.items()})
     if kind is not None and "min_roi_keys" not in kw and MIN_ROI_KIND:   # (one kind's ROI floor: equipment pieces)
         (kd_, roi_), = MIN_ROI_KIND.items()
         kw.update(min_roi_keys={k for k, v in kind.items() if v == kd_}, min_roi=roi_)
