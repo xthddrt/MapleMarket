@@ -15,8 +15,9 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
 Only offers read exactly count (name, price and game item verified): a misread price could look like a bargain. A stack
-offer is bought whole, every bundle (owner, 2026-10-11: "buy all you can if they all fall under the trigger price"); an
-equipment / NX piece at most strategy.PIECE_CAP of the same item per run (stock_cap in the feed).
+offer is bought whole, every bundle (owner, 2026-10-11: "buy all you can if they all fall under the trigger price"), and
+every equipment / NX piece at or under its limit: no cap on how many of an item (owner, 2026-10-11: "no cap on how many
+we can buy"; the feed's stock_cap, strategy.PIECE_CAP / STACK_CAP_FRAC, is only logged).
 """
 import json
 import os
@@ -147,8 +148,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 bundles = min(bundles, int(mesos // it["price"]))
                 if not bundles and keep_trying and available >= it["bundle_size"]:
                     bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
-        else:                            # a piece: at most stock_cap of the same item
-            bundles = 1 if held < row["stock_cap"] else 0
+        else:                            # a piece: every one (no cap on how many of the same item)
+            bundles = 1
         units = bundles * it["bundle_size"]
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                "seller": seller, "slot": first_slot + it["position"] + 1, "item_id": it["item_id"], "name": it["item_name"],
@@ -158,7 +159,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None}
         if not units:
-            rec["skipped"] = "stock limit reached" if row["kind"] != "stackable" else "no whole bundle"
+            rec["skipped"] = "no whole bundle"
         elif live and _broke["since"] and not keep_trying:
             rec["skipped"] = f"out of mesos since {_broke['since']}"
         elif live and mesos is not None and it["price"] > mesos and not keep_trying:
