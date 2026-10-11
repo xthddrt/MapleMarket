@@ -40,6 +40,16 @@ VOL_MIN_COVER_H = 6.0   # engine.volume_at's default (cfg vol_min_cover_h)
 STATS = os.path.join(mm_paths.REPO, "central", "item_stats.json")   # research/optimize/export_item_stats.py
 
 
+def location_factors():
+    """research/location/location_factors.json (the channel x room multiplier grid), or None."""
+    import json
+    try:
+        with open(os.path.join(mm_paths.REPO, "research", "location", "location_factors.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
 def item_stats(snapshot_ms):
     """(the item stats file, {key: {net, cost, roi, buys}}) if it's fresh enough (its snapshot at most
     strategy.STATS_MAX_AGE_MIN before this feed's), else (None, {})."""
@@ -124,6 +134,9 @@ def write(tmp, ev, model, gen, n_sales=None):
             "stats_snapshot_ms": stats_file["snapshot_ms"] if stats_file else None,
             "stats_window": stats_file["window"] if stats_file else None,
             "equip_factors": {"attack": EV.ATTACK_FACTOR, "main": EV.MAIN_FACTOR, "wdef": EV.WDEF_FACTOR},
+            # where an item sells for more (owner, 2026-10-11; research/location/location_premium.py): a store opened in
+            # channel c, room r prices at fair x location.multiplier[c][r] (None: no factors saved yet)
+            "location": location_factors(),
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)

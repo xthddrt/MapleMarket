@@ -18,7 +18,14 @@ pulled toward 0 by K_SHRINK pseudo-observations: a channel or room with little d
   - foot traffic: sales per listing and the median time to sell, by channel and room.
 
     MM_WORK=<frozen snapshot folder> .venv-research/Scripts/python.exe research/location/location_premium.py
+        [--from-saved]   (reuse results/observations.pkl instead of rebuilding the observations)
+
+Writes research/location/location_factors.json (committed; owner, 2026-10-11: kept for the shop-building logic, the
+store's prices x the multiplier of where it opens): the channel and room effects (log10) fitted on all sales, the
+18 x 11 multiplier grid 10^(channel + room), the smooth channel curve, and how and when it was made.
+research/optimize/export_feed.py puts it in the pricing feed's meta (location) on the server.
 """
+import json
 import os
 import sys
 
@@ -36,6 +43,32 @@ CLIP = 0.5
 K_SHRINK = 200        # pseudo-observations at 0 for each channel / room effect
 GROUND = set(range(1, 7))   # rooms 1-6 on the ground floor, 7-11 upstairs (room_mover.ENTRANCE_PORTALS)
 OUT = os.path.join(HERE, "results")
+FACTORS = os.path.join(HERE, "location_factors.json")
+
+
+def save_factors(d, ch, rm, p):
+    """location_factors.json: what the shop logic multiplies its prices by (see the module doc)."""
+    ms = lambda jd: int(round((jd - 2440587.5) * 86400000))
+    sales = d[d.src != "ask"]
+    out = {
+        "generated_ms": int(pd.Timestamp.now(tz="UTC").timestamp() * 1000),
+        "data": {"first_ms": ms(sales.t.min()), "last_ms": ms(sales.t.max()), "sales": int(len(sales)),
+                 "asks": int((d.src == "ask").sum()), "items": int(sales.key.nunique())},
+        "method": "sale price vs the market-wide fair (fair_v3; equipment as its typical copy), within item, residuals "
+                  f"clipped at +-{CLIP} log10; channel + room effects by alternating shrunk means ({K_SHRINK} "
+                  "pseudo-observations at 0), centred on the average sale; multiplier = 10^(channel + room)",
+        "use": "a store's price for an item opened in channel c, room r = its fair x multiplier[c][r]",
+        "channel_log10": {str(int(c)): round(float(v), 5) for c, v in ch.items()},
+        "room_log10": {str(int(r)): round(float(v), 5) for r, v in rm.items()},
+        "multiplier": {str(int(c)): {str(int(r)): round(float(10 ** (cv + rv)), 4) for r, rv in rm.items()}
+                       for c, cv in ch.items()},
+        "smooth_channel_log10": {"a": round(float(p[0]), 5), "tau": round(float(p[1]), 3), "c": round(float(p[2]), 5),
+                                 "formula": "a x exp(-(channel - 1) / tau) + c"},
+        "rooms": "1-6 ground floor (room 1 by the Entrance's stairs), 7-11 upstairs (route order)",
+    }
+    with open(FACTORS, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, indent=1)
+    print(f"saved {FACTORS}")
 
 
 def observations():
@@ -115,8 +148,11 @@ def report(d, label):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    d = observations()
-    d.to_pickle(os.path.join(OUT, "observations.pkl"))
+    if "--from-saved" in sys.argv:
+        d = pd.read_pickle(os.path.join(OUT, "observations.pkl"))
+    else:
+        d = observations()
+        d.to_pickle(os.path.join(OUT, "observations.pkl"))
     print(f"observations: {len(d):,} ({d.src.value_counts().to_dict()}); channels {sorted(d.channel.unique())}; "
           f"rooms {sorted(d.room.unique())}; {pd.to_datetime((d.t.min() - 2440587.5) * 864e5, unit='ms')} - "
           f"{pd.to_datetime((d.t.max() - 2440587.5) * 864e5, unit='ms')} UTC")
@@ -125,6 +161,7 @@ if __name__ == "__main__":
         res[src] = report(d[d.src == src], src)
     sales = d[d.src != "ask"]
     res["all sales"] = report(sales, "all sales (seen + first sight)")
+    save_factors(d, *res["all sales"])
     for seg in ("Etc", "Use", "Equip", "Cash/NX"):
         x = sales[sales.segment == seg]
         if len(x) > 2000:
