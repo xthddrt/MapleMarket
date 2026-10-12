@@ -9,6 +9,11 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer
+import orders
+# Never send real buy orders from these made-up pages (2026-10-11 night: run on desk1, whose config sends orders, they
+# reached the live server as 4 orders for a shop "Tester" in channel 1 room 1)
+orders.send = lambda order: None
+orders.sends_orders = lambda: False
 import equip_value as ev
 import shop_reader as sr
 

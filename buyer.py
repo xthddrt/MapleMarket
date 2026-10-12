@@ -350,7 +350,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(DRY_LOG, rec)
             if not rec["skipped"] and units:
                 import orders
-                if orders.sends_orders():
+                if orders.sends_orders() and sr.CURRENT_SIGN is not None:
+                    # (only from a shop the crawler opened: its sign point says where it is; never from a test page)
                     # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
                     sign = sr.CURRENT_SIGN or (None, None)
                     orders.send({"machine": sync_client.load_config().get("machine"), "seen_at": rec["at"],
