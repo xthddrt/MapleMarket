@@ -45,6 +45,13 @@
    - no item is bought before **10 of its sales** are known (2026-10-11; the backtest's K, now in the live buyer too;
      2026-10-11 night: **every sale counts, fat fingers included**: "we should never disregard or remove trades");
    - 2026-10-11 night: the item NET (24 h) filter and the ROI filter are **removed**; the slot filter (5,000) stays;
+   - **2026-10-12: the buy rule by trading mesos replaces the buy limit and the filters** for the traded items
+     (`buy_rule.py`; derivation and evidence `research/optimize/mesos_filter.py`; `strategy.BUY_RULE = "mesos"`): margin
+     m = 0.97 x 0.9 x fair - price (our store sells at 0.9 x fair); a piece is bought iff m >= (MU + NU x price) x (D +
+     h_piece); a stat scroll stack held at s0 buys the u units maximizing u m - MU (extra slot hours) - NU u price (hours
+     held), at most 9 held; never above 0.75 x fair; MU(M) = 2118 M / (M + 970,592), NU(M) = 0.01578 (1e6 / M)^0.88,
+     M = trading mesos (`strategy.TRADING_MESOS`, or a PC's config `trading_mesos`), capped at 3M; sale speeds measured
+     hourly (1.2x slower than measured). The 10-sale minimum stays;
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;
      stackables and NX pieces as before (`strategy.MIN_ROI_KIND`);
    - live buy filter, first version (2026-10-11, replaced by the second above): item NET over the last 24 h (the

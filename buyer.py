@@ -17,8 +17,16 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-The filters (the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h >=
-buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
+THE RULE BY TRADING MESOS (owner, 2026-10-12; buy_rule.py, research/optimize/mesos_filter.py): when the feed's meta
+mesos_filter says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: whether
+to buy and how many units, from the margin at our store's price (0.9 x fair after the fee), the store's slot time and the
+mesos tied up, priced by MU(M) and NU(M) for the trading mesos M (config.local.json "trading_mesos", else the feed's).
+A stat scroll's stack s0 = the units of it this PC bought in the last 12 h (held_recent; the store's sales aren't
+logged yet). A PC that sends buy orders (it holds no stock) orders the most units the rule would buy at any stack size;
+the money account decides again with its own stack.
+
+The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
+>= buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
 Owner, 2026-10-11 night: only the slot filter is on (5,000); the NET and ROI filters are off.
 
 Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
@@ -44,6 +52,7 @@ import cv2
 import numpy as np
 
 import shop_reader as sr
+import buy_rule
 import equip_value
 import sync_client
 
@@ -71,6 +80,23 @@ _held = {}                # item_id -> units that would have been bought this ru
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
 _refused = {"cost": None}  # the least the game refused for "not enough mesos" while our mesos couldn't be read
+
+
+def rule_params():
+    """The feed's parameters for the rule by trading mesos when it's the live rule, else None (buy_limit + filters)."""
+    mf = (_feed["meta"] or {}).get("mesos_filter")
+    return mf if mf and mf.get("rule") == "mesos" else None
+
+
+def trading_mesos(mf):
+    """M: this PC's config.local.json "trading_mesos", else the feed's (strategy.TRADING_MESOS)."""
+    try:
+        v = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("trading_mesos")
+        if v:
+            return float(v)
+    except (OSError, ValueError):
+        pass
+    return float(mf["trading_mesos"])
 
 
 def settings():
@@ -291,18 +317,34 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue
             row = dict(row, item_fair=row["fair"], copy_factor=round(f, 4), fair=row["fair"] * f,
                        buy_limit=row["buy_limit"] * f, sell_at=row["sell_at"] * f)
-        if each > row["buy_limit"]:
-            continue
         held = held_recent(it["item_id"]) if live else _held.get(it["item_id"], 0)
+        available = (it.get("quantity") or 0) or it["bundle_size"]
+        mf = rule_params() if row["kind"] != "equip piece" else None
+        want = None
+        if mf is not None:
+            # The rule by trading mesos (buy_rule.py): how many units; 0 = not a buy. A PC that sends orders holds no
+            # stock: the most the rule would buy at any stack the money account might hold.
+            import orders
+            M = trading_mesos(mf)
+            stackable = row["kind"] == "stackable"
+            if not live and orders.sends_orders():
+                want = buy_rule.units_any_stack(mf, stackable, int(available), row["fair"], each, M)
+            else:
+                want = buy_rule.units(mf, stackable, int(available), row["fair"], each, int(held), M)
+            if want <= 0 or (stackable and want < it["bundle_size"]):
+                continue
+        elif each > row["buy_limit"]:
+            continue
         cap = row.get("stock_cap")   # (None: no stock limit)
         room_units = float("inf") if cap is None else max(0.0, cap - held)
+        if want is not None:
+            room_units = min(room_units, want)
         if live and not mesos_read:
             mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
             if mesos is not None:
                 _refused["cost"] = None   # (a reading: it decides now)
                 LAST_MESOS[0] = mesos
-        available = (it.get("quantity") or 0) or it["bundle_size"]
-        if row["kind"] == "stackable":   # the whole offer, up to the stock limit, or as much as our mesos pay for
+        if row["kind"] == "stackable":   # the whole offer (or the rule's units), up to the stock limit, as our mesos pay for
             fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
                        if room_units != float("inf") else 10 ** 9)
             bundles = fits
@@ -323,6 +365,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
+        if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
+            mu_, nu_ = buy_rule.mu_nu(M, mf)
+            rec.update(rule="mesos", rule_M=M, rule_mu=round(mu_, 1), rule_nu=round(nu_, 5), rule_s0=held,
+                       rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
+                       expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
         # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE
         # the 3% fee): the item's NET over the last 24 h (the backtest) >= buy_filter_net; what one full store slot of it
         # makes at this offer's edge, (fair - price) x slot_units (its stack limit; 1 for a piece), >= buy_filter_slot_gain;
@@ -343,6 +390,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
+        elif mf is not None:
+            pass   # (the rule by trading mesos replaces the filters below)
         elif f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
         elif f_net is not None and item_net < f_net:

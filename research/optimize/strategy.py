@@ -89,6 +89,13 @@ FAIR = "simple"                    # owner, 2026-10-11 evening: the fair price a
                                    #   research/fairprice/fair_simple.py (sqrt(median of the last 20 sales x 25th-percentile
                                    #   live ask); sigma mixed item / group); other items by fair_v3 (was "v3" for all)
 TRADED_ONLY = True                 # owner, 2026-10-11 evening: the backtest buys only the traded items (trade_items.py)
+# The live buy rule (owner, 2026-10-12): "mesos" = buy_rule.py, the rule by trading mesos and store slots
+# (research/optimize/mesos_filter.py: two shadow prices MU(M), NU(M); stat-scroll stacks vs NX pieces; our store at
+# 0.9 x fair); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule before
+# (buy_limit + the BUY_FILTER_* filters). The feed carries the rule's parameters (meta mesos_filter).
+BUY_RULE = "mesos"
+TRADING_MESOS = 400_000            # M: the mesos we trade with (cash + stock at cost); the owner sets it (a PC's
+                                   #   config.local.json "trading_mesos" overrides it on that PC)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
                equip_stats=True,   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
                fair=FAIR)

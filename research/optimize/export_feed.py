@@ -39,6 +39,29 @@ import strategy as ST  # noqa: E402
 OUT = os.path.join(mm_paths.WORK, "feed_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "feed_web")
 VOL_MIN_COVER_H = 6.0   # engine.volume_at's default (cfg vol_min_cover_h)
 STATS = os.path.join(mm_paths.REPO, "central", "item_stats.json")   # research/optimize/export_item_stats.py
+MF_PARAMS = os.path.join(mm_paths.REPO, "central", "mesos_filter_params.json")        # refresh_scalp.py --feed, ~hourly
+MF_DEFAULT = os.path.join(mm_paths.REPO, "research", "optimize", "mesos_filter_params.json")   # committed fallback
+MF_MAX_AGE_H = 24        # older than this: the committed parameters instead
+
+
+def mesos_filter_params():
+    """The buy rule's parameters (buy_rule.py; research/optimize/mesos_filter.py): the hourly measured ones when fresh,
+    else the committed ones; with the trading mesos M (strategy.TRADING_MESOS) and which rule is live."""
+    import json
+    p = None
+    for path in (MF_PARAMS, MF_DEFAULT):
+        try:
+            if path == MF_PARAMS and time.time() - os.path.getmtime(path) > MF_MAX_AGE_H * 3600:
+                continue
+            p = dict(json.load(open(path, encoding="utf-8")), source=os.path.basename(os.path.dirname(path)))
+            break
+        except (OSError, ValueError):
+            continue
+    if p is None:
+        return None
+    p["trading_mesos"] = ST.TRADING_MESOS
+    p["rule"] = ST.BUY_RULE
+    return p
 
 
 def location_factors():
@@ -139,6 +162,9 @@ def write(tmp, ev, model, gen, n_sales=None):
             # where an item sells for more (owner, 2026-10-11; research/location/location_premium.py): a store opened in
             # channel c, room r prices at fair x location.multiplier[c][r] (None: no factors saved yet)
             "location": location_factors(),
+            # the live buy rule by trading mesos (owner, 2026-10-12; buy_rule.py): its parameters, M, and which rule
+            # is live (strategy.BUY_RULE: "mesos", or "limit" for the buy_limit + filters above)
+            "mesos_filter": mesos_filter_params(),
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)

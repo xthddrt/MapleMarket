@@ -231,6 +231,14 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
 **The strategy the owner settled on (2026-10-10):**
+- **The buy rule by trading mesos** (owner, 2026-10-12; `buy_rule.py`, evidence in `research/optimize/mesos_filter.py`):
+  for the mesos we trade with (`strategy.TRADING_MESOS`, or a PC's config `"trading_mesos"`) and one store's 18 slots,
+  two shadow prices MU (a slot-hour) and NU (a mesos-hour) decide each offer; a stat scroll's extra units onto a held
+  stack are cheap in slot time, an NX piece takes its own slot; our store sells at 0.9 x fair. The feed carries the
+  parameters (meta `mesos_filter`; sale speeds re-measured hourly by `refresh_scalp.py --feed`, committed fallback
+  `research/optimize/mesos_filter_params.json`). Order-sending PCs order what the rule buys at any stack size; the money
+  account decides with its stack (units it bought in the last 12 h). `strategy.BUY_RULE = "limit"` goes back to the
+  buy limit + filters. Tests: `tests/test_buy_rule.py`. **Every scraping PC needs `git pull` and a restart** for it.
 - **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
   `research/fairprice/fair_simple.py`: raw = (median of the last 20 sales, units-weighted)^0.4 x (20th-percentile live
   ask)^0.6, smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,

@@ -410,6 +410,11 @@ def main(argv=None):
                 run("fill table T-24h", [PY, os.path.join(HERE, "fill_check.py"), "--cutoff-h-before-end", "24",
                                          "--no-pickle", "--out", path], env)
                 run("item stats", [PY, os.path.join(HERE, "export_item_stats.py")], env)
+                try:   # the buy rule's sale speeds, measured again (never stops the feed: the last good file stays)
+                    run("mesos filter params", [PY, os.path.join(HERE, "mesos_filter.py"), "params",
+                                                os.path.join(CENTRAL, "mesos_filter_params.json")], env)
+                except Exception as e:
+                    log(f"  (mesos filter params not refreshed: {e}; the feed uses the last good ones)")
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
