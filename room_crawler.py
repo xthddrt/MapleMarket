@@ -524,10 +524,14 @@ CHARACTER_INFO_X = (300, 8)   # its blue X button, from the title bar's top-left
 # The title bar in two pieces a player's round medal / pet icon doesn't cover (it covers "INFO" on some players: the
 # whole bar scored 0.72 and the window stayed open, blocking room 11's shops, Mac 2026-10-12 06:14): the blue X at
 # the right end, and the word "CHARACTER" at the left, Windows' or the Mac's (the Mac draws its letters a little
-# differently: 0.86 with Windows' word, 1.00 with its own).
+# differently: 0.86 with Windows' word, 1.00 with its own). Only the word's first 45 px ("CHARACT"): a medal can
+# also cover its "R" (desk1 2026-10-12 08:52: 0.86 / 0.87 on 70 px and the window stayed open; 1.00 on 45 px, and
+# nothing else on screen above 0.63).
 CHARACTER_INFO_XBOX = CHARACTER_INFO[:, 290:]
-CHARACTER_INFO_WORDS = [CHARACTER_INFO[:, :70]] + [
-    t for t in [cv2.imread(os.path.join(sr.ROOT, "templates", "character_info_left_mac.png"))] if t is not None]
+CHARACTER_INFO_WORD_W = 45
+CHARACTER_INFO_WORDS = [CHARACTER_INFO[:, :CHARACTER_INFO_WORD_W]] + [
+    t[:, :CHARACTER_INFO_WORD_W]
+    for t in [cv2.imread(os.path.join(sr.ROOT, "templates", "character_info_left_mac.png"))] if t is not None]
 
 
 def character_info_at(frame):
@@ -539,7 +543,7 @@ def character_info_at(frame):
     x, y = bx - 290, by
     if score < 0.9 or x < 0:
         return None
-    strip = frame[y:y + CHARACTER_INFO.shape[0], x:x + 70]   # (the word must be on that same bar, at its left end)
+    strip = frame[y:y + CHARACTER_INFO.shape[0], x:x + CHARACTER_INFO_WORD_W]   # (the word: on that bar, at its left end)
     if strip.shape[:2] != CHARACTER_INFO_WORDS[0].shape[:2]:
         return None
     best = max(float(cv2.matchTemplate(strip, w, cv2.TM_CCOEFF_NORMED).max()) for w in CHARACTER_INFO_WORDS)
