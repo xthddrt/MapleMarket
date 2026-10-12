@@ -521,6 +521,29 @@ def wait_for_shop(hwnd, open_, timeout=3.0):
 
 CHARACTER_INFO = cv2.imread(os.path.join(sr.ROOT, "templates", "character_info_title.png"))
 CHARACTER_INFO_X = (300, 8)   # its blue X button, from the title bar's top-left
+# The title bar in two pieces a player's round medal / pet icon doesn't cover (it covers "INFO" on some players: the
+# whole bar scored 0.72 and the window stayed open, blocking room 11's shops, Mac 2026-10-12 06:14): the blue X at
+# the right end, and the word "CHARACTER" at the left, Windows' or the Mac's (the Mac draws its letters a little
+# differently: 0.86 with Windows' word, 1.00 with its own).
+CHARACTER_INFO_XBOX = CHARACTER_INFO[:, 290:]
+CHARACTER_INFO_WORDS = [CHARACTER_INFO[:, :70]] + [
+    t for t in [cv2.imread(os.path.join(sr.ROOT, "templates", "character_info_left_mac.png"))] if t is not None]
+
+
+def character_info_at(frame):
+    """The CHARACTER INFO window's title bar top-left (x, y) if one is open, else None."""
+    _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO, cv2.TM_CCOEFF_NORMED))
+    if score >= 0.9:
+        return loc
+    _, score, _, (bx, by) = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO_XBOX, cv2.TM_CCOEFF_NORMED))
+    x, y = bx - 290, by
+    if score < 0.9 or x < 0:
+        return None
+    strip = frame[y:y + CHARACTER_INFO.shape[0], x:x + 70]   # (the word must be on that same bar, at its left end)
+    if strip.shape[:2] != CHARACTER_INFO_WORDS[0].shape[:2]:
+        return None
+    best = max(float(cv2.matchTemplate(strip, w, cv2.TM_CCOEFF_NORMED).max()) for w in CHARACTER_INFO_WORDS)
+    return (x, y) if best >= 0.9 else None
 
 
 def close_character_info(hwnd):
@@ -530,9 +553,10 @@ def close_character_info(hwnd):
     closed = False
     for _ in range(3):
         frame = sr.grab(hwnd)
-        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(frame, CHARACTER_INFO, cv2.TM_CCOEFF_NORMED))
-        if score < 0.9:
+        at = character_info_at(frame)
+        if at is None:
             return closed
+        x, y = at
         print("      a CHARACTER INFO window is open: closing it (its X)")
         sr.click(hwnd, x + CHARACTER_INFO_X[0], y + CHARACTER_INFO_X[1], jitter_x=1)
         closed = True
