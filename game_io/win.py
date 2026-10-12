@@ -139,6 +139,10 @@ def wheel_down():
     win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, -win32con.WHEEL_DELTA, 0)
 
 
+def wheel_up():
+    win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, win32con.WHEEL_DELTA, 0)
+
+
 def key_down(key):
     """Sent with its scan code too, which games reading the keyboard directly need."""
     vk = _vk(key)

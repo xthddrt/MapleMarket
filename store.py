@@ -170,33 +170,31 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
     x, y = slot_xy(anchor, i)
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     left, top, _, _ = sr.client_rect(hwnd)
-    found = None
+    name, title, why = None, "", "no tooltip"
     for attempt in range(HOVER_TRIES):
         if attempt:
             # (No tooltip where this slot's opens: 2026-10-11 23:56, Use slots 8 and 9, read fine before. The previous
-            # slot's, still fading, can run into this one's; off the inventory both go, then this slot again.)
-            if save_dir or attempt == 1:
-                miss = os.path.join(sr.CAPTURE_DIR, "inventory_misses")
-                os.makedirs(miss, exist_ok=True)
-                cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_slot{i:02d}_try{attempt}.png"), sr.grab(hwnd))
+            # slot's, still fading, can run into this one's; off the inventory both go, then this slot again. A title
+            # misread, e.g. 'ne-HandeAxeAackScrll' (2026-10-12 00:12): hovered again too.)
+            miss = os.path.join(sr.CAPTURE_DIR, "inventory_misses")
+            os.makedirs(miss, exist_ok=True)
+            cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_slot{i:02d}_try{attempt}.png"), sr.grab(hwnd))
             park(hwnd)
             time.sleep(0.4)
         sr.move_mouse(left + cx + (attempt * 3), top + cy)
         found = tooltip_at(hwnd, cx + (attempt * 3), cy, ref)
-        if found is not None:
+        if found is None:
+            continue
+        line, box = found
+        title = sr.tooltip_title_text(line) if line is not None else ""
+        if save_dir:
+            cv2.imwrite(os.path.join(save_dir, f"slot{i:02d}_tooltip.png"), box)
+        name, why = match_name(title)
+        if name is None and "equally" in why:
+            res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+            name, why = match_name(title, " ".join(r[1] for r in (res or [])))
+        if name is not None:
             break
-    if found is None:
-        return None, "", "no tooltip"
-    line, box = found
-    title = sr.tooltip_title_text(line) if line is not None else ""
-    text = ""
-    if save_dir:
-        cv2.imwrite(os.path.join(save_dir, f"slot{i:02d}_tooltip.png"), box)
-    name, why = match_name(title)
-    if name is None and "equally" in why:
-        res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
-        text = " ".join(r[1] for r in (res or []))
-        name, why = match_name(title, text)
     return name, title, why
 
 
@@ -223,13 +221,14 @@ SLOTS = 18
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 
 
-def plan(inventory, feed, buys):
+def plan(inventory, feed, buys, listed=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,
     at their average cost); the price is sell_price(the feed's fair); a listing that would sell below cost after the
     fee is left out (owner's rule: never below cost / 0.97). The SLOTS with the most profit if all sell, then NX items
     first, scrolls second (owner, 2026-10-11 night). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
-    buyer.py's logs/buys.jsonl records. Returns (listings, notes)."""
+    buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
+    again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
     names = traded_names()
     bought = {}
     for r in buys:
@@ -237,15 +236,26 @@ def plan(inventory, feed, buys):
             b = bought.setdefault(r["item_id"], [0, 0.0])
             b[0] += r["units"]
             b[1] += r["cost"]
-    out, notes = [], []
+    notes = []
+    for r in listed:
+        shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
+        ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
+        if len(ids) != 1:
+            raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
+        b = bought[ids.pop()]
+        units = r["quantity"] or 1
+        b[1] -= b[1] / b[0] * units   # (the average cost stays)
+        b[0] -= units
+    out = []
     for tab, slots in inventory.items():
         for s in slots:
             iid = names.get(s["name"]) if s["name"] else None
             if iid is None:
                 notes.append(f"{tab} slot {s['slot']}: {s['name'] or 'unknown'} ({s['why']}): not listed")
                 continue
-            if iid not in bought:
-                notes.append(f"{s['name']}: not bought by the buyer: not listed")
+            if iid not in bought or bought[iid][0] <= 0:
+                notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")
+                             + ": not listed")
                 continue
             row = feed.get(iid)
             if row is None:
@@ -263,9 +273,10 @@ def plan(inventory, feed, buys):
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "kind": "NX" if tab == "deco" else "scroll"})
     out.sort(key=lambda e: -e["profit"])
-    for e in out[SLOTS:]:
+    slots = SLOTS - len(listed)
+    for e in out[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} most profitable slots")
-    chosen = out[:SLOTS]
+    chosen = out[:slots]
     chosen.sort(key=lambda e: (e["kind"] != "NX", -e["profit"]))
     return chosen, notes
 
@@ -347,6 +358,44 @@ def store_rows(hwnd):
     return (sr.parse_rows(sr.row_images(f, a)), a) if a is not None else ([], None)
 
 
+PAGE_WAIT_S = 0.35
+
+
+def store_all_rows(hwnd):
+    """(every listing in the store window, top to bottom; its anchor) or ([], None). The list shows 6 rows (the 7th
+    listing "wasn't there", 2026-10-12 00:13): wheel up to the top, then down a page at a time until shop_reader's
+    scrollbar thumb is at the bottom; a row seen on two pages counts once (each item is listed once)."""
+    f = sr.grab(hwnd)
+    a = sr.find_anchor(f)
+    if a is None:
+        return [], None
+    sr.park_cursor(hwnd, a)
+    left, top, _, _ = sr.client_rect(hwnd)
+
+    def cursor():
+        x, y = sr.gio.cursor_pos()
+        return x - left, y - top
+    for _ in range(30):
+        time.sleep(PAGE_WAIT_S)
+        state, offset = sr.thumb_position(sr.grab(hwnd), a, cursor())
+        if state == "none" or offset == 0:
+            break
+        sr.gio.wheel_up()
+    rows, seen = [], set()
+    for _ in range(30):
+        time.sleep(PAGE_WAIT_S)
+        f = sr.grab(hwnd)
+        for r in sr.parse_rows(sr.row_images(f, a)):
+            key = (r["item_name"], r["price"], r["quantity"])
+            if key not in seen:
+                seen.add(key)
+                rows.append(r)
+        if sr.scroll_thumb(f, a, cursor()) != "above":
+            break
+        sr.scroll_list_down(hwnd, a)
+    return rows, a
+
+
 def add_listing(hwnd, e, n_before):
     """Put one planned listing in the store and check it: (ok, why)."""
     inv = ensure_open(hwnd)
@@ -375,7 +424,7 @@ def add_listing(hwnd, e, n_before):
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
     sr.click(hwnd, at[0] + TO_SELL_OK[0], at[1] + TO_SELL_OK[1], jitter_x=3, jitter_y=2)
     time.sleep(0.6)
-    rows, _ = store_rows(hwnd)
+    rows, _ = store_all_rows(hwnd)
     if len(rows) != n_before + 1:
         return False, f"the store shows {len(rows)} listings after adding, not {n_before + 1}"
     r = rows[-1]

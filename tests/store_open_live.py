@@ -25,10 +25,15 @@ store.SPACE_ONLY = os.path.exists(os.path.join(ROOT, "store_space_only.txt"))   
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
 time.sleep(0.5)
+listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
+if store_window is not None:
+    print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
+    for r in listed:
+        print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at {r['price']:,}", flush=True)
 inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
 feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
 buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
-listings, notes = store.plan(inventory, feed, buys)
+listings, notes = store.plan(inventory, feed, buys, listed)
 store.close_inventory(hwnd)
 print(f"PLAN: {len(listings)} listings", flush=True)
 for e in listings:
@@ -36,13 +41,13 @@ for e in listings:
           f"profit {e['profit']:,})", flush=True)
 for n in notes:
     print("   note:", n, flush=True)
-if plan_only or not listings:
+if plan_only or not (listings or listed):
     print("plan only: nothing else done", flush=True)
     raise SystemExit(0)
 store.park(hwnd)
-if not store.open_somewhere(hwnd):
+if store_window is None and not store.open_somewhere(hwnd):
     raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
-added = 0
+added = len(listed)
 for e in listings:
     ok, why = store.add_listing(hwnd, e, added)
     print(f"   {'ADDED ' if ok else 'FAILED'} {e['name']} x{e['count']} at {e['price']:,}: {why}", flush=True)
