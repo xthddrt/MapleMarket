@@ -40,6 +40,10 @@ if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 if store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
+    store.store_box(hwnd)                                # (a box or an item on the cursor left from a stopped fill)
+    inv_now = store.ensure_open(hwnd)
+    if inv_now is not None:
+        store.clear_cursor(hwnd, inv_now)
     for r in listed:
         print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at {r['price']:,}", flush=True)
 elif not plan_only:
@@ -72,11 +76,27 @@ if not (listings or listed):
     raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
 store.LAST_TAB[0] = None
 added = []
-for e in listings:
+todo = list(listings)
+while todo:
+    e = todo.pop(0)
     ok, why = store.add_listing(hwnd, e)
     lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
     if ok:
         added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)
+    elif todo:
+        # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
+        # again and find the rest by name
+        now = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+        store.LAST_TAB[0] = None
+        moved = []
+        for r in todo:
+            hit = next((s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]), None)
+            if hit is None:
+                print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
+                continue
+            moved.append(dict(r, slot=hit["slot"]))
+        todo = moved
+        lap(f"inventory read again after the failure: {len(todo)} still to list")
 if not (added or listed):
     raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
 ok, problems = store.verify_listings(hwnd, added, listed)

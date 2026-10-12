@@ -514,6 +514,52 @@ def store_all_rows(hwnd):
 
 LAST_TAB = [None]   # the inventory tab chosen last while filling (not clicked again for the next item on it)
 
+def _shot(label):
+    """A screenshot of a listing that went wrong, to look at (captures/store_misses/)."""
+    try:
+        miss = os.path.join(sr.CAPTURE_DIR, "store_misses")
+        os.makedirs(miss, exist_ok=True)
+        cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_{label}.png"), sr.grab(sr.GAME_HWND))
+    except Exception:
+        pass
+
+
+def store_box(hwnd, log=print):
+    """A game message box over the store, closed safely (never Esc: in an unopened store it asks to close it): "Are you
+    sure you want to close your store?" by CANCEL, any other by its OK. Returns its text, or None if there was none."""
+    import room_crawler
+    f = sr.grab(hwnd)
+    at = find(f, CLOSE_CONFIRM)
+    if at is not None:
+        _shot("close_store_box")
+        sr.click(hwnd, at[0] + CLOSE_OK[0] + 49, at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)   # (CANCEL, right of OK)
+        time.sleep(0.4)
+        return "Are you sure you want to close your store? (CANCEL)"
+    ok = room_crawler.popup_ok_button(f)
+    if ok is None:
+        return None
+    text = room_crawler.popup_text(f, ok)
+    _shot("box")
+    sr.click(hwnd, *ok)
+    time.sleep(0.4)
+    log(f"  a game box over the store said {text!r}: closed by its OK")
+    return text
+
+
+def clear_cursor(hwnd, inv):
+    """Drop whatever the cursor may hold into an empty slot of the tab shown (a click on an empty slot does nothing
+    if it holds nothing): never into the item's own slot (2026-10-12 09:58: that swapped items around)."""
+    f = sr.grab(hwnd)
+    for i in range(COLS * ROWS - 1, -1, -1):
+        if not occupied(f, inv, i):
+            x, y = slot_xy(inv, i)
+            sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, jitter_x=2, jitter_y=2)
+            time.sleep(0.3)
+            park(hwnd)
+            return True
+    return False
+
+
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
     checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
@@ -538,9 +584,11 @@ def add_listing(hwnd, e):
             return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
     x, y = slot_xy(inv, e["slot"])
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
-    store_anchor = sr.find_anchor(sr.grab(hwnd))
+    f0 = sr.grab(hwnd)
+    store_anchor = sr.find_anchor(f0)
     if store_anchor is None:
         return False, "the store window isn't open"
+    units_before = slot_count(f0, inv, e["slot"]) or 1   # (after OK the slot must lose them: the real check)
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
@@ -549,12 +597,12 @@ def add_listing(hwnd, e):
     sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=6, jitter_y=6)
     k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
-        # Never Esc here: in a store not yet opened it asks "Are you sure you want to close your store?" (09:23). If the
-        # item is on the cursor (its slot looks empty), it goes back into its slot.
-        if not occupied(sr.grab(hwnd), inv, e["slot"]):
-            sr.click(hwnd, cx, cy, jitter_x=2, jitter_y=2)
-            time.sleep(0.3)
-        return False, "the TO SELL box didn't open"
+        # Never Esc (in an unopened store it asks to close it, 09:23); a game box closed safely; whatever the cursor
+        # may hold dropped into an EMPTY slot, never the item's own (09:58: that swapped items around)
+        _shot("no_to_sell_box")
+        said = store_box(hwnd)
+        clear_cursor(hwnd, inv)
+        return False, "the TO SELL box didn't open" + (f" (the game: {said!r})" if said else "")
     # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
     if e["kind"] != "NX" or e["count"] != 1:
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
@@ -581,10 +629,25 @@ def add_listing(hwnd, e):
         time.sleep(0.3)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
     sr.click(hwnd, at[0] + TO_SELL_OK[0], at[1] + TO_SELL_OK[1], jitter_x=3, jitter_y=2)
-    for _ in range(15):
+    # Listed only if the units left the inventory slot (09:58: "OK'd" but Bunny Earmuffs never reached the store); a
+    # box the game shows instead is read, photographed and closed safely
+    for _ in range(20):
         time.sleep(0.1)
-        if find(sr.grab(hwnd), TO_SELL) is None:
-            return True, "box read back and OK'd"
+        f = sr.grab(hwnd)
+        if find(f, TO_SELL) is not None:
+            continue
+        park(hwnd)
+        time.sleep(0.15)
+        f = sr.grab(hwnd)
+        left = slot_count(f, inv, e["slot"]) if occupied(f, inv, e["slot"]) else 0
+        if left <= units_before - e["count"]:
+            return True, "box read back, OK'd, and the units left the inventory"
+        said = store_box(hwnd)
+        _shot("not_listed")
+        clear_cursor(hwnd, inv)
+        return False, ("not listed: " + (f"the game said {said!r}" if said else
+                                          f"the slot still holds {left} (had {units_before})"))
+    _shot("to_sell_stuck")
     return False, "the TO SELL box didn't close after OK"
 
 
