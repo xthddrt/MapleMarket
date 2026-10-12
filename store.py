@@ -1014,7 +1014,23 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
                        # by "to the upper floor", 2026-10-12 00:38; measured again after each change)
 
 
+SWEEP_ROOMS = (7, 8, 9, 10, 11)   # left to right along the Entrance's upper floor
+
+
 def next_place(at, channel, places, chances):
+    """The next (channel, room) (owner, 2026-10-12): in a channel, rooms 7, 8, 9, 10, 11 left to right (a channel
+    change lands on the ground floor, the up portal leads to the upper floor's left end, and room 11 is at its right
+    end: "you always have to walk to teleport up and you're going that way anyways"), then the next channel's; rooms
+    1-6 (almost never any space) after every channel's 7-11, by chance of space per second (best_place)."""
+    for k in range(18):
+        c = (channel - 1 + k) % 18 + 1
+        rooms = sorted(r for cc, r in places if cc == c and r in SWEEP_ROOMS)
+        if rooms:
+            return c, rooms[0]
+    return best_place(at, channel, places, chances)
+
+
+def best_place(at, channel, places, chances):
     """Of places (channel, room), the one with the most chance of space per second (owner, 2026-10-11 night: "walk
     less", "factor channel in as well"): the lowest (a channel change if another + walking to the room's portal from
     where we are, or from where a channel change lands us + a room visit) / its chance of a free spot."""
