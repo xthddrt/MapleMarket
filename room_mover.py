@@ -96,9 +96,10 @@ def minimap_picture(frame):
     return x0, y0, x0 + w - 1, y0 + h - 1
 
 
-def minimap_state(frame):
+def minimap_state(frame, ocr=True):
     """"compact" (map only), "full" (map under a header with the map's name), "collapsed"
-    (title bar with the map's name only) or None."""
+    (title bar with the map's name only) or None. ocr=False: the picture checks only (milliseconds), without
+    the OCR of the title strip (0.5-1.3 s) that settles a collapsed bar the button picture didn't match."""
     if minimap_panel(frame) is not None:
         return "compact" if minimap_picture(frame) is not None else "full"
     # Collapsed: the title bar's buttons (" -  +  WORLD") show with no panel under them (a picture
@@ -108,13 +109,37 @@ def minimap_state(frame):
     _, score, _, (bx, _) = cv2.minMaxLoc(cv2.matchTemplate(frame[0:24, 0:340], COLLAPSED_BUTTONS, cv2.TM_CCOEFF_NORMED))
     if score >= 0.95 and bx >= COLLAPSED_BUTTONS_MIN_X:
         return "collapsed"
+    if not ocr:
+        return None
     # (The map's own title words: a shop sign behind the strip can say "Market" too, e.g. "Pastel Meta
     # Market :)" in room 1 made an open minimap count as collapsed, 2026-10-09.)
     return "collapsed" if re.search(r"Hidden\s*Street|Free\s*Market", sr.ocr_text(frame[0:28, 0:330])) else None
 
 
+QUICK_PRESS_WAIT_S = 0.35   # after an M press, how long the quick way looks for the wanted state (it shows in 0.03 s)
+
+
 def set_minimap(hwnd, want):
-    """Press M until the minimap is in the wanted state."""
+    """Press M until the minimap is in the wanted state. M cycles compact -> full -> collapsed -> compact, each
+    press showing within 0.03 s (2026-10-11 probe). The quick way first: after each press only the picture checks
+    (no OCR: in a room, whose own minimap panel the pictures don't know, every look fell back to OCR, 0.5-1.3 s,
+    and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful)."""
+    for _ in range(4):
+        if minimap_state(sr.grab(hwnd), ocr=False) == want:
+            time.sleep(0.04)
+            if minimap_state(sr.grab(hwnd), ocr=False) == want:   # (twice: not a frame mid-animation)
+                return True
+        sr.press_key(ord("M"))
+        end = time.time() + QUICK_PRESS_WAIT_S
+        while time.time() < end:
+            time.sleep(0.04)
+            if minimap_state(sr.grab(hwnd), ocr=False) == want:
+                break
+    return _set_minimap_careful(hwnd, want)
+
+
+def _set_minimap_careful(hwnd, want):
+    """Press M until the minimap is in the wanted state, judging every frame with OCR as needed."""
     for _ in range(4):
         before = minimap_state(sr.grab(hwnd))
         if before == want:
@@ -239,7 +264,7 @@ def go_through_portal(hwnd, key, went_through, log=print):
 ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*(\d{1,2})\s*[>≥»›)\]}=]")
 ENTRANCE_TITLE = re.compile(r"Free\s*Market\s*Entrance")
 ROOMS = range(1, 12)
-MAP_READ_GAP_S = 0.5   # two readings of the map's name must agree this far apart (not one frame read twice)
+MAP_READ_GAP_S = 0.2   # two readings of the map's name must agree this far apart (not one frame read twice; was 0.5)
 MAP_READ_TRIES = 10
 
 

@@ -605,7 +605,9 @@ BLANK_LOOK_TRIES = 3      # black looks (after grab's own wait for a picture) be
 RELOOK_WAIT_S = 2.5       # before looking at the room again when a round found too few shops
 RELOOK_FRACTION = 0.5     # too few: none, or under this share of the room's last complete crawl's count
 STILL_THERE_MIN_SHARE = 0.75   # signs (still to visit) found again where they were, for the view to be the same
-LATE_SHOP_WAIT_S = 1.5    # after wait_for_shop gave up: a shop window that opens later still belongs to this click
+LATE_SHOP_WAIT_S = 0.7    # after wait_for_shop gave up: a shop window that opens later still belongs to this click
+SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
+                          # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
 
 def look_round(hwnd):
@@ -927,7 +929,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 sr.click(hwnd, 2, edge_y + random.randint(-2, 2), double=True, jitter_x=0)
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
-            opened = wait_for_shop(hwnd, open_=True)
+            t_click = time.time()
+            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
+            t_waited = time.time() - t_click
             if opened is None:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
                 # more and close any that appears (unread: it's tried again at the end like any other).
@@ -975,7 +979,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     continue
                 failed.append((x, y))
                 continue
-            print(f"      {time.strftime('%H:%M:%S')} opened, scanning")
+            print(f"      {time.strftime('%H:%M:%S')} opened ({t_waited:.2f}s), scanning")
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 scan = sr.scan_live(hwnd, room, db)
