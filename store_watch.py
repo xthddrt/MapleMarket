@@ -35,6 +35,20 @@ def opened_since():
     return time.time()
 
 
+def still_own_store(hwnd, a, looks=4):
+    """Our store's window still up: one look that says so, of up to `looks` ~0.5 s apart (2026-10-12 16:02: a single look
+    after reading the list missed the CLOSE button, the cursor or a tooltip over it, and the watch stopped with the store
+    open)."""
+    for k in range(looks):
+        if k:
+            time.sleep(0.5)
+        f = sr.grab(hwnd)
+        a = sr.find_anchor(f) or a
+        if a is not None and store.is_own_store(f, a):
+            return True
+    return False
+
+
 OWN_BOX_RIGHT = 80   # our store window's mesos box runs a few pixels further right than a visitor's (191,865 read 19186)
 
 
@@ -78,7 +92,7 @@ def watch_until_buying(log=print):
         except RuntimeError as e:
             log(f"store watch: can't read the store's list ({e})")
             return False
-        if a is None or not store.is_own_store(sr.grab(hwnd), a):
+        if not still_own_store(hwnd, a):
             log("store watch: our store's window is gone")
             return False
         cash = read_cash(hwnd, a, cash_ok, log)
