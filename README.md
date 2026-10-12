@@ -531,7 +531,7 @@ As of 2026-10-11 (morning):
   margin), the buy rule's sale speeds, k_S learned from each store session (`logs/store_sessions.jsonl`, with a prior).
   Buy: r x min(1, cash / c), r and c the margin bought and mesos spent per hour of buying over the last 24 h (the other
   PCs' orders included). Switch when the other mode x (1 - switch hours) beats this one (open 0.3 h, close 0.05 h).
-  Between rooms while buying; every 10 min while the store is open (its unsold rows and the mesos in its window); each
+  Between rooms while buying; every 60 min while the store is open (owner, 2026-10-12: AFK) (its unsold rows and the mesos in its window); each
   decision in `logs/store_policy.jsonl`. Closing the store counts the stock (`/api/inventory`). The runner
   (`--mover ... --repeat`) cycles on its own; with a store open at its start it watches the store first. The
   10,000-mesos floor stays.
