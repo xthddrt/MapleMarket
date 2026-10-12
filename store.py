@@ -41,13 +41,9 @@ def sell_price(fair):
     """Our store's price (owner, 2026-10-12): fair less 10%, rounded DOWN to a price ending in as many 9s as it has
     digits less 2 ("this way we don't over round"): fair 47,682 -> 42,913 -> 41,999; 86,863 -> 78,176 -> 77,999;
     6,377 -> 5,739 -> 5,699; 150,000 -> 135,000 -> 129,999; 800 -> 720 -> 719; under 100, the whole mesos.
-    (Was fair less 3% to ...999, 2026-10-11.)"""
-    p = int(fair * (1 - SELL_DISCOUNT))
-    nines = len(str(p)) - 2
-    if nines < 1:
-        return max(1, p)
-    step = 10 ** nines
-    return (p + 1) // step * step - 1
+    (Was fair less 3% to ...999, 2026-10-11.) The one definition is buy_rule.store_price (the buy rule's margin)."""
+    import buy_rule
+    return buy_rule.store_price(fair, 1 - SELL_DISCOUNT)
 
 
 def find_inventory(frame):

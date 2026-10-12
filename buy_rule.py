@@ -2,7 +2,8 @@
 many units, for the mesos we trade with and one store's slots. The derivation, the measurements and the evidence are in
 research/optimize/mesos_filter.py; the feed carries the parameters (meta "mesos_filter", research/optimize/export_feed.py).
 
-    margin m = (1 - fee) x loc x fair - price     (what a unit really nets when our store sells it; loc 0.9: our spot)
+    margin m = (1 - fee) x store_price(fair) - price     (what a unit really nets when our store sells it: loc x fair,
+                                                         loc 0.9, rounded down to the store's ...99 / ...999 price)
     a piece (doesn't stack):  buy 1 iff  m >= (MU + NU x price) x (D + h_piece)
     a stackable item, s0 units of it held:  the u units (u <= the offer, s0 + u <= s_max) that maximize
         u x m - MU x (H[s0 + u] - H[s0] + (D if s0 == 0)) - NU x u x price x (D + H[s0 + u]),   bought when > 0
@@ -20,8 +21,22 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
+def store_price(fair, loc):
+    """Our store's price for an item at fair (owner, 2026-10-12): loc x fair (fair less 10%), rounded DOWN to a price
+    ending in as many 9s as it has digits less 2 (fair 47,682 -> 42,913 -> 41,999; 6,377 -> 5,739 -> 5,699; 800 -> 719);
+    under 100, the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
+    p = int(fair * loc)
+    nines = len(str(p)) - 2
+    if nines < 1:
+        return max(1, p)
+    step = 10 ** nines
+    return (p + 1) // step * step - 1
+
+
 def margin(mf, fair, price):
-    return (1 - mf["fee"]) * mf["loc"] * fair - price
+    """What a unit nets when our store sells it, after the fee: at the store's real price (rounded down; 0.9 x fair
+    exactly overstated it by up to ~2% of fair, e.g. 41,999 for a fair of 47,682 is 0.881 x fair; 2026-10-12)."""
+    return (1 - mf["fee"]) * store_price(fair, mf["loc"]) - price
 
 
 def units(mf, stackable, qty, fair, price, s0, M):
