@@ -513,6 +513,36 @@ def permit_slot(hwnd):
     return None
 
 
+_PERMIT = []
+
+
+def permit(hwnd):
+    """The permit's Cash tab slot, looked up once a run (the inventory isn't opened in every room: owner, 2026-10-12)."""
+    if not _PERMIT:
+        slot = permit_slot(hwnd)
+        close_inventory(hwnd)
+        if slot is None:
+            return None
+        _PERMIT.append(slot)
+    return _PERMIT[0]
+
+
+def reopen_here(hwnd, log=print):
+    """Reprice: close our store and open it again at once on the same spot (the permit found first, while the store is
+    still up; owner, 2026-10-12: "open the shop asap first right after closing or you will lose a spot": 13 s of
+    reading the inventory first, and it was gone). True with the (empty) store window up and named."""
+    slot = permit(hwnd)
+    if slot is None:
+        log("  no store permit found on the Cash tab")
+        return False
+    if not close_store(hwnd):
+        log("  the store didn't close")
+        return False
+    got, box = try_open_here(hwnd, slot)
+    log(f"  reopening on the same spot: {got}")
+    return got == "named" and name_store(hwnd, box, log)
+
+
 def try_open_here(hwnd, slot):
     """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
     "You can't open a store here", or ("nothing", None)."""
@@ -659,24 +689,25 @@ def _cell(v, n):
 
 def blocks_now(occ, xs, sign_y, store):
     """Which candidate spots (sign x positions xs on the floor at sign_y) a store standing now (its sign point) blocks:
-    on our floor, within MIN_GAP; else, within MIN_GAP sideways, if the crawls where a store stood at its place had one
-    at the spot together under a tenth as often as chance would give (with at least 5 such crawls and 2 by chance);
-    with too little seen, within VERT_GAP in height."""
+    within MIN_GAP sideways and VERT_GAP up or down; farther up or down (to 2 x VERT_GAP), within MIN_GAP sideways if
+    the crawls where a store stood at its place had one at the spot together under a tenth as often as chance would
+    give (with at least 5 such crawls and 2 by chance). (The crawls let stores closer in height through until the
+    permit said otherwise, 2026-10-12 00:40: a booth 3 px aside and 26 px higher, its sign above a balloon's, and a
+    store 95 px aside on the step 107 px up; the spots taken had none within these.)"""
     sx, sy = store
     near = np.abs(xs - sx) < MIN_GAP
     dy = abs(sign_y - sy)
     if not near.any() or dy >= 2 * VERT_GAP:
         return np.zeros(len(xs), bool)
-    if dy <= BAND_TOL:
+    if dy < VERT_GAP:
         return near
     if occ is None or len(occ) == 0:
-        return near & (dy < VERT_GAP)
+        return np.zeros(len(xs), bool)
     at = occ[:, _cell(sign_y, occ.shape[1]), [_cell(x, occ.shape[2]) for x in xs]].astype(int)   # crawls x spots
     there = occ[:, _cell(sy, occ.shape[1]), _cell(sx, occ.shape[2])].astype(int)
     n, both = there.sum(), there @ at
     chance = n * at.mean(axis=0)
-    seen_enough = (n >= 5) & (chance >= 2)
-    return near & np.where(seen_enough, both <= 0.1 * chance, dy < VERT_GAP)
+    return near & (n >= 5) & (chance >= 2) & (both <= 0.1 * chance)
 
 
 def spot_tries(room=None):
@@ -831,14 +862,13 @@ def open_at_free_spot(hwnd, room, db, log=print):
     the camera has moved, so the entrance view's screen positions no longer apply). The bottom floor of rooms 7-11:
     walking toward the spot drops us off the central rock; if we're still up, Down + jump."""
     import room_mover
-    slot = permit_slot(hwnd)
-    close_inventory(hwnd)
-    if slot is None:
-        log("  no store permit found on the Cash tab")
-        return "error"
     free, tag, signs = look_for_space(hwnd, room, db, log)
     if not free:
         return "full"
+    slot = permit(hwnd)
+    if slot is None:
+        log("  no store permit found on the Cash tab")
+        return "error"
     dot = room_mover.show_room_minimap(hwnd)
     if dot is None:
         log("  can't see our dot on the room's minimap")
@@ -890,11 +920,9 @@ def space_chances(db, prior_weight=2.0):
         hits = sum(h[0] for (c, r), h in seen.items() if r == room)
         n = sum(h[1] for (c, r), h in seen.items() if r == room)
         rate[room] = hits / n if n else 0.5
-    chances = {}
-    for ch in range(1, 19):
-        for room in range(1, 12):
-            hits, n = seen.get((ch, room), (0, 0))
-            chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
+    # By room only: a channel's own few visits a day made 59% / 44% / 37% of a room's ~15%, and the search hopped
+    # channels after that noise instead of going through a channel's rooms one by one (owner, 2026-10-12).
+    chances = {(ch, room): rate[room] for ch in range(1, 19) for room in range(1, 12)}
     return chances, rate
 
 
@@ -929,12 +957,20 @@ def travel_s(a, b):
 CHANNEL_S = 5.0      # changing channel, from the Entrance (2026-10-11 logs: 4.6-5.0 s)
 
 
+LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its ground floor: every change was followed
+                       # by "to the upper floor", 2026-10-12 00:38; measured again after each change)
+
+
 def next_place(at, channel, places, chances):
     """Of places (channel, room), the one with the most chance of space per second (owner, 2026-10-11 night: "walk
-    less", "factor channel in as well"): the lowest (a channel change if another + walking to the room's portal + a
-    room visit) / its chance of a free spot. at: our Entrance position (a channel change keeps it)."""
+    less", "factor channel in as well"): the lowest (a channel change if another + walking to the room's portal from
+    where we are, or from where a channel change lands us + a room visit) / its chance of a free spot."""
     import room_mover as rm
-    cost = lambda p: ((CHANNEL_S if p[0] != channel else 0.0) + travel_s(at, rm.ENTRANCE_PORTALS[p[1]]) + ROOM_VISIT_S)
+
+    def cost(p):
+        if p[0] == channel:
+            return travel_s(at, rm.ENTRANCE_PORTALS[p[1]]) + ROOM_VISIT_S
+        return CHANNEL_S + travel_s(LANDING[0], rm.ENTRANCE_PORTALS[p[1]]) + ROOM_VISIT_S
     return min(places, key=lambda p: cost(p) / max(chances[p], 0.01))
 
 
@@ -964,12 +1000,11 @@ def open_somewhere(hwnd, log=print):
     sr.CHANNEL = ch
     left = set(chances)
     here = rm.where_am_i(hwnd, fresh=True, log=log)
-    at = None
+    at, landed = None, False
     if isinstance(here, int) and not SPACE_ONLY:
         # Right where we stand first: after closing our store (to reprice) we're on a spot the game took; no walking,
         # no looking (owner, 2026-10-12: make opening faster).
-        slot = permit_slot(hwnd)
-        close_inventory(hwnd)
+        slot = permit(hwnd)
         if slot is not None:
             got, box = try_open_here(hwnd, slot)
             log(f"Ch {ch} room {here}, right where we stand: {got}")
@@ -992,7 +1027,12 @@ def open_somewhere(hwnd, log=print):
             if here != "entrance" and not rm.back_to_entrance(hwnd, log):
                 log("  couldn't get to the Entrance")
                 return False
-            at = at or entrance_position(hwnd)
+            if at is None:
+                at = entrance_position(hwnd)
+                if at is not None and landed:
+                    LANDING[0] = at
+                    log(f"  landed at Entrance {at[0]:.0f}, {at[1]:.0f}")
+                landed = False
             if at is None:
                 log("  can't see our dot on the Entrance's minimap")
                 return False
@@ -1006,7 +1046,7 @@ def open_somewhere(hwnd, log=print):
                     here = rm.where_am_i(hwnd, fresh=True, log=log)
                     continue
                 ch = sr.CHANNEL = chan.STATE.get("channel") or nch
-                at = None   # (the minimap again: a channel change may land us elsewhere)
+                at, landed = None, True   # (the minimap again: a channel change lands us on the ground floor)
                 here = "entrance"
                 continue
             if not rm.enter_room(hwnd, room, log, keep_minimap=True):
