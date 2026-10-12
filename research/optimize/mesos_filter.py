@@ -20,8 +20,8 @@ MEASURED (build): every reading of every listing of the traded items (stat scrol
 look, counting only looks in the SAME shop session (a reopened shop shows a sold row as gone, recorded 'withdrawn': it
 hides ~half the sales; review 2026-10-12), gaps under 12 h: sold (exposure half the gap), partial (units = qty - next
 qty), still listed. Rates at ask = fair from a Poisson fit of purchases (and units) on log(ask / fair), asks 0.85-1.15.
-Our store sells at LOC x fair (owner: a bad channel / room, ~10% under) and is assumed to sell as fast there as a
-listing at fair does in an average spot.
+Our store sells at LOC x fair (owner, 2026-10-12: fair - 6%, from the traded items' location premium; was 10%) and is
+assumed to sell as fast there as a listing at fair does in an average spot.
 
 FITTED (fit): an event simulation of our store over the real deal flow (each listing's first reading at <= 0.80 x fair,
 in time order, still there with P_AVAIL): it buys by a rule within its slots (stacks up to S_MAX) and mesos, sells at
@@ -60,7 +60,7 @@ MAX_GAP_H = 12.0
 
 P = dict(
     slots=18,          # one store
-    loc=0.90,          # our store sells at LOC x fair (owner, 2026-10-12)
+    loc=0.94,          # our store sells at LOC x fair (owner, 2026-10-12: fair - 6%; was 0.90)
     fee=0.03,
     D=1.0,             # hours from the buy to the unit being listed
     s_max=9,           # units of one stackable item held (one slot); sale speed measured up to 9
@@ -475,11 +475,13 @@ def make_rule_lagrange(mu, nu):
 
 M_CAP = 3e6     # above ~2-3M one store's slots are the only limit (profit flat): M is capped there (tested range)
 SLOW_CENTRAL = 1.2   # sale speeds assumed 1.2x slower than measured (the same-session rates are an upper end)
-# The fitted constants (2026-10-12, snapshot to 10-12 00:11; central case SLOW_CENTRAL; family3.py): 98.4% of the per-M
-# best fixed (MU, NU) on the profit surface. Fitted on one time segment and scored on the other they tie the owner's tier
-# table within its range (260k-700k, a few % either way) and beat the production rule by +15% to +125%; outside the
-# table's range (under 260k, over 700k) they beat the tiers by up to ~20%.
-THETA = dict(mu_hi=2118.0, M_half=970592.0, nu_ref=0.01578, alpha=0.880)
+# The fitted constants (2026-10-12, refitted for our store at fair - 6%, LOC 0.94; snapshot to 10-12 00:11; central case
+# SLOW_CENTRAL; family3.py): 98.1% of the per-M best fixed (MU, NU) on the profit surface. Against the constants fitted
+# for LOC 0.90 (2118 / 970,592 / 0.01578 / 0.880), both selling at 0.94 x fair, fresh seeds: +3% to +6% profit per day at
+# M 200k-500k, -3% to +3% at 1M and above (same days as the fit), +1% to +14% with sales 2x slower. Fitted on one time
+# segment and scored on the other, they trail the owner's tier table by up to ~10% on the later segment (the LOC 0.90
+# fit: up to ~4%) and beat the production rule by +11% to +130%.
+THETA = dict(mu_hi=2114.0, M_half=964622.0, nu_ref=0.02950, alpha=0.609)
 
 
 def mu_of(M, th):

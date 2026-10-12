@@ -26,7 +26,8 @@
      next-sale accuracy over 0.75 / 1 / 1.25 / 1.5 / 2 / 3 / none);
    - **buy** any offer at or below **fair x 10^(-1.0 x sigma)** (b = 1.0 for stackables, NX pieces and equipment)
      **and at least 25% below fair** (2026-10-11; briefly 20%: the buy limit is the lower of the two; `strategy.MIN_EDGE`);
-   - **sell** at **fair - 10%**, rounded down to as many trailing 9s as the price has digits less 2, even below cost
+   - **sell** at **fair - 6%** (2026-10-12, later: from the traded items' location premium; was fair - 10% earlier that
+     day), rounded down to as many trailing 9s as the price has digits less 2, even below cost
      (2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going";
      `store.sell_price`; was: at fair, never below cost / 0.97), repriced to the current fair about **every hour** as fair moves
      (2026-10-11: "i would realistically have a 1 hour period or so of adjusting it"; was every 2 h);
@@ -47,9 +48,10 @@
    - 2026-10-11 night: the item NET (24 h) filter and the ROI filter are **removed**; the slot filter (5,000) stays;
    - **2026-10-12: the buy rule by trading mesos replaces the buy limit and the filters** for the traded items
      (`buy_rule.py`; derivation and evidence `research/optimize/mesos_filter.py`; `strategy.BUY_RULE = "mesos"`): margin
-     m = 0.97 x 0.9 x fair - price (our store sells at 0.9 x fair); a piece is bought iff m >= (MU + NU x price) x (D +
-     h_piece); a stat scroll stack held at s0 buys the u units maximizing u m - MU (extra slot hours) - NU u price (hours
-     held), at most 9 held; never above 0.75 x fair; MU(M) = 2118 M / (M + 970,592), NU(M) = 0.01578 (1e6 / M)^0.88,
+     m = 0.97 x 0.94 x fair - price (our store sells at 0.94 x fair; 0.9 until the later 2026-10-12 change); a piece is
+     bought iff m >= (MU + NU x price) x (D + h_piece); a stat scroll stack held at s0 buys the u units maximizing u m - MU (extra slot hours) - NU u price (hours
+     held), at most 9 held; never above 0.75 x fair; MU(M) = 2114 M / (M + 964,622), NU(M) = 0.0295 (1e6 / M)^0.609
+     (refitted for fair - 6%, 2026-10-12; for fair - 10% they were 2118 / 970,592 / 0.01578 / 0.88),
      M = trading mesos (`strategy.TRADING_MESOS`, or a PC's config `trading_mesos`), capped at 3M; sale speeds measured
      hourly (1.2x slower than measured). The 10-sale minimum stays;
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;

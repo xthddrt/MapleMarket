@@ -35,14 +35,17 @@ TOOLTIP_WAIT_S = 1.5
 
 
 FEE = 0.03            # the market's fee on a sale (profit only)
-SELL_DISCOUNT = 0.10  # our price: fair less this (owner, 2026-10-12; was 3%)
+SELL_DISCOUNT = 0.06  # our price: fair less this (owner, 2026-10-12, later: 6%, the traded items' location premium;
+                      # was 10%, before that 3%). The buy rule counts the same price: the feed's mesos_filter loc
+                      # (research/optimize/mesos_filter.py P["loc"] = 1 - this)
 
 
 def sell_price(fair):
-    """Our store's price (owner, 2026-10-12): fair less 10%, rounded DOWN to a price ending in as many 9s as it has
-    digits less 2 ("this way we don't over round"): fair 47,682 -> 42,913 -> 41,999; 86,863 -> 78,176 -> 77,999;
-    6,377 -> 5,739 -> 5,699; 150,000 -> 135,000 -> 129,999; 800 -> 720 -> 719; under 100, the whole mesos.
-    (Was fair less 3% to ...999, 2026-10-11.) The one definition is buy_rule.store_price (the buy rule's margin)."""
+    """Our store's price (owner, 2026-10-12): fair less 6%, rounded DOWN to a price ending in as many 9s as it has
+    digits less 2 ("this way we don't over round"): fair 47,682 -> 44,821 -> 43,999; 86,863 -> 81,651 -> 80,999;
+    6,377 -> 5,994 -> 5,899; 150,000 -> 141,000 -> 139,999; 800 -> 752 -> 749; under 100, the whole mesos.
+    (Was fair less 10%, earlier 2026-10-12; fair less 3% to ...999, 2026-10-11.) The one definition is
+    buy_rule.store_price (the buy rule's margin)."""
     import buy_rule
     return buy_rule.store_price(fair, 1 - SELL_DISCOUNT)
 

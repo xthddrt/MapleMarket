@@ -91,8 +91,8 @@ FAIR = "simple"                    # owner, 2026-10-11 evening: the fair price a
 TRADED_ONLY = True                 # owner, 2026-10-11 evening: the backtest buys only the traded items (trade_items.py)
 # The live buy rule (owner, 2026-10-12): "mesos" = buy_rule.py, the rule by trading mesos and store slots
 # (research/optimize/mesos_filter.py: two shadow prices MU(M), NU(M); stat-scroll stacks vs NX pieces; our store at
-# 0.9 x fair); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule before
-# (buy_limit + the BUY_FILTER_* filters). The feed carries the rule's parameters (meta mesos_filter).
+# 0.94 x fair, fair - 6%); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule
+# before (buy_limit + the BUY_FILTER_* filters). The feed carries the rule's parameters (meta mesos_filter).
 BUY_RULE = "mesos"
 TRADING_MESOS = 400_000            # M: the mesos we trade with (cash + stock at cost); the owner sets it (a PC's
                                    #   config.local.json "trading_mesos" overrides it on that PC)

@@ -31,14 +31,15 @@ check("MU, NU at 400k from the constants",
       (round(mu, 3), round(nu, 6)),
       (round(th["mu_hi"] * 4e5 / (4e5 + th["M_half"]), 3), round(th["nu_ref"] * (1e6 / 4e5) ** th["alpha"], 6)))
 check("M is capped at m_cap", BR.mu_nu(1e9, MF), BR.mu_nu(MF["m_cap"], MF))
-net = (1 - MF["fee"]) * MF["loc"]
 
 
 def piece_limit(F, M):
-    """The highest price the rule pays for a piece: net F - p = (MU + NU p)(D + h)."""
+    """The highest price the rule pays for a piece: net - p = (MU + NU p)(D + h), net = what the store's real price
+    (buy_rule.store_price, rounded down) nets after the fee."""
     mu_, nu_ = BR.mu_nu(M, MF)
     T = MF["D"] + MF["h_piece"]
-    return min(MF["cap"] * F, (net * F - mu_ * T) / (1 + nu_ * T))
+    net = (1 - MF["fee"]) * BR.store_price(F, MF["loc"])
+    return min(MF["cap"] * F, (net - mu_ * T) / (1 + nu_ * T))
 
 
 for F, M in ((30_000, 400_000), (100_000, 1_000_000), (10_000, 2_000_000)):
@@ -51,13 +52,13 @@ check("a cheap piece isn't worth a slot with plenty of mesos (fair 10k at 0.40 x
 check("...but is with little mesos? no: with little mesos the bar is a deep discount (fair 10k at 0.40, M 100k)",
       BR.units(MF, False, 1, 10_000, 4_000, 0, 1e5), 1)
 # stacks: the first unit pays for the slot, more units ride it
-F, p = 20_000, 0.70 * 20_000
+F, p = 20_000, 0.65 * 20_000
 first, extra = BR.units(MF, True, 1, F, p, 0, 1e6), BR.units(MF, True, 1, F, p, 3, 1e6)
-check("scroll at 0.70 x fair (20k), M 1M: no first unit, but an extra unit onto a held stack of 3", (first, extra), (0, 1))
+check("scroll at 0.65 x fair (20k), M 1M: no first unit, but an extra unit onto a held stack of 3", (first, extra), (0, 1))
 check("a stack offer: units up to s_max - s0", BR.units(MF, True, 50, 20_000, 9_000, 0, 1e6) <= MF["s_max"], True)
 check("nothing beyond s_max", BR.units(MF, True, 5, 20_000, 9_000, MF["s_max"], 1e6), 0)
-anys = BR.units_any_stack(MF, True, 5, 20_000, 14_000, 1e6)
-check("any-stack (order PCs) covers every stack size", all(anys >= BR.units(MF, True, 5, 20_000, 14_000, s, 1e6)
+anys = BR.units_any_stack(MF, True, 5, 20_000, 13_000, 1e6)
+check("any-stack (order PCs) covers every stack size", all(anys >= BR.units(MF, True, 5, 20_000, 13_000, s, 1e6)
                                                           for s in range(MF["s_max"])), True)
 
 # ---- buyer.on_page with the rule live
@@ -99,7 +100,7 @@ check("buyer, rule live: NX piece under the rule's limit is a would-buy, over it
 out = dry([item(SCROLL, 9_000, qty=20)])
 check("buyer: a scroll stack offer, the rule's units (<= s_max), not the whole 20",
       [(r["units"] <= MF["s_max"], r["units"] > 0, r["skipped"]) for r in out], [(True, True, None)])
-out = dry([item(SCROLL, 14_000, qty=3)], sends=True)
+out = dry([item(SCROLL, 13_000, qty=3)], sends=True)
 check("order PC: a scroll the rule buys only onto a held stack is ordered (any stack size)",
       ([(r["skipped"]) for r in out], len(sent) == 1 and sent[0]["units"] >= 1), ([None], True))
 lowFEED = dict(FEED)
@@ -123,11 +124,11 @@ buyer._stopped = lambda: None
 buyer.BUY_LOG = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
 buyer.settings = lambda: (True, False)
 buyer._bought = []
-buyer.on_page([item(SCROLL, 14_000, qty=3)], 0, None, (0, 0), "Tester", 1)
-check("live, no stack held: the 0.70 x fair scroll isn't bought (first unit pays for the slot)", list(tries), [])
+buyer.on_page([item(SCROLL, 13_000, qty=3)], 0, None, (0, 0), "Tester", 1)
+check("live, no stack held: the 0.65 x fair scroll isn't bought (first unit pays for the slot)", list(tries), [])
 import time
 buyer._bought = [(time.time(), SCROLL, 3)]
-buyer.on_page([item(SCROLL, 14_000, qty=3)], 0, None, (0, 0), "Tester", 1)
+buyer.on_page([item(SCROLL, 13_000, qty=3)], 0, None, (0, 0), "Tester", 1)
 check("live, 3 held: the same offer is bought onto the stack", len(tries) == 1 and tries[0][1] >= 1, True)
 rec = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")][-1]
 check("live log has the rule's numbers", (rec["rule"], rec["rule_s0"], rec["rule_M"]), ("mesos", 3, 1_000_000.0))

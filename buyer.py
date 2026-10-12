@@ -19,7 +19,7 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 
 THE RULE BY TRADING MESOS (owner, 2026-10-12; buy_rule.py, research/optimize/mesos_filter.py): when the feed's meta
 mesos_filter says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: whether
-to buy and how many units, from the margin at our store's price (0.9 x fair after the fee), the store's slot time and the
+to buy and how many units, from the margin at our store's price (0.94 x fair after the fee), the store's slot time and the
 mesos tied up, priced by MU(M) and NU(M) for the trading mesos M (config.local.json "trading_mesos", else the feed's).
 A stat scroll's stack s0 = the units of it this PC bought in the last 12 h (held_recent; the store's sales aren't
 logged yet). A PC that sends buy orders (it holds no stock) orders the most units the rule would buy at any stack size;
