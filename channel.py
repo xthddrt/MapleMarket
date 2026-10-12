@@ -118,6 +118,20 @@ def _wait_for(hwnd, test, timeout):
         time.sleep(0.1)
 
 
+def cursor_off_window(hwnd, anchor):
+    """Move the cursor off the window's buttons if it's over them (2026-10-12: left there from the last double-click,
+    it covered a button: 'couldn't read the current channel' five times over, the run stuck). Just below the buttons,
+    straight down; nothing when it isn't over them."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    cx, cy = sr.gio.cursor_pos()
+    x0, y0 = left + anchor[0] - 10, top + anchor[1] - 10
+    x1 = left + anchor[0] + GRID[0] + PER_ROW * PITCH[0] + 10
+    y1 = top + anchor[1] + GRID[1] + -(-CHANNELS // PER_ROW) * PITCH[1] + 10
+    if x0 <= cx <= x1 and y0 <= cy <= y1:
+        sr.move_mouse(cx, y1 + 40)
+        time.sleep(0.15)   # (the button's hover look goes)
+
+
 def open_window(hwnd, log=print):
     """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None."""
     f = sr.grab(hwnd)
@@ -229,6 +243,7 @@ def read_window(hwnd, log=print):
     anchor = open_window(hwnd, log)
     if anchor is None:
         return None
+    cursor_off_window(hwnd, anchor)
     readings = [on_channel(sr.grab(hwnd), anchor) for _ in range(2)]
     close_window(hwnd, log)
     if readings[0] is None or readings[0] != readings[1]:
@@ -263,6 +278,7 @@ def change_channel(hwnd, ch, log=print):
     anchor = open_window(hwnd, log)
     if anchor is None:
         return False
+    cursor_off_window(hwnd, anchor)
     f = sr.grab(hwnd)
     now = on_channel(f, anchor)
     if now is None or now != on_channel(sr.grab(hwnd), anchor):
