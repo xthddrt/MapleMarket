@@ -515,6 +515,7 @@ As of 2026-10-11 (morning):
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
   45 min old (then nothing is bought) and item stats over 3 h old.
+- **Feed backup on desk2** (owner, 2026-10-12): scheduled task `MapleMarketFeedBackup` (`deploy\setup_feed_backup_task.cmd`) runs `deploy/feed_backup.py` every 15 min, hidden: when the server's feed is over 30 min old, it runs desk1's `refresh_scalp.py --feed --push` on desk2 (`.venv-research` set up on desk2). It needs the server's SSH key at `~\.ssh\maple-lightsail.pem` on desk2, copied by the owner (never through git or chat); without it, it only logs "no SSH key". Log: `research/optimize/feed_backup.log`.
 - **Buying in the scraper** (`buyer.py`, hooked into every shop page read): tested live in the game (single buys,
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
   leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below
