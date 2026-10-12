@@ -26,7 +26,9 @@
      next-sale accuracy over 0.75 / 1 / 1.25 / 1.5 / 2 / 3 / none);
    - **buy** any offer at or below **fair x 10^(-1.0 x sigma)** (b = 1.0 for stackables, NX pieces and equipment)
      **and at least 25% below fair** (2026-10-11; briefly 20%: the buy limit is the lower of the two; `strategy.MIN_EDGE`);
-   - **sell** at **fair** (never below cost / 0.97), repriced to the current fair about **every hour** as fair moves
+   - **sell** at **fair - 10%**, rounded down to as many trailing 9s as the price has digits less 2, even below cost
+     (2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going";
+     `store.sell_price`; was: at fair, never below cost / 0.97), repriced to the current fair about **every hour** as fair moves
      (2026-10-11: "i would realistically have a 1 hour period or so of adjusting it"; was every 2 h);
    - **no stock limit** and no mesos cap (2026-10-11, later: "i don't think there should be a stock limit as long as it
      meets my filters which means it makes good meso per slot"; `strategy.CAP_FRAC` None; was max(1, 50%, before that

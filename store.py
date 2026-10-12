@@ -33,18 +33,21 @@ NAME_MARGIN = 0.06         # ...when no other traded name comes within this
 TOOLTIP_WAIT_S = 1.5
 
 
-FEE = 0.03
+FEE = 0.03            # the market's fee on a sale (profit only)
+SELL_DISCOUNT = 0.10  # our price: fair less this (owner, 2026-10-12; was 3%)
 
 
 def sell_price(fair):
-    """Our store's price (owner, 2026-10-11 night): fair less 3%, rounded DOWN to a price ending in 999 (fair 44,876 ->
-    43,530 -> 42,999); under 999, to one ending in 99 (816 -> 791 -> 699); under 99, the whole mesos."""
-    p = int(fair * (1 - FEE))
-    if p >= 999:
-        return (p + 1) // 1000 * 1000 - 1
-    if p >= 99:
-        return (p + 1) // 100 * 100 - 1
-    return max(1, p)
+    """Our store's price (owner, 2026-10-12): fair less 10%, rounded DOWN to a price ending in as many 9s as it has
+    digits less 2 ("this way we don't over round"): fair 47,682 -> 42,913 -> 41,999; 86,863 -> 78,176 -> 77,999;
+    6,377 -> 5,739 -> 5,699; 150,000 -> 135,000 -> 129,999; 800 -> 720 -> 719; under 100, the whole mesos.
+    (Was fair less 3% to ...999, 2026-10-11.)"""
+    p = int(fair * (1 - SELL_DISCOUNT))
+    nines = len(str(p)) - 2
+    if nines < 1:
+        return max(1, p)
+    step = 10 ** nines
+    return (p + 1) // step * step - 1
 
 
 def find_inventory(frame):
@@ -234,8 +237,8 @@ STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 def plan(inventory, feed, buys, listed=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,
-    at their average cost); the price is sell_price(the feed's fair); a listing that would sell below cost after the
-    fee is left out (owner's rule: never below cost / 0.97). The SLOTS with the most profit if all sell, then NX items
+    at their average cost); the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
+    what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS with the most profit if all sell, then NX items
     first, scrolls second (owner, 2026-10-11 night). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
@@ -277,9 +280,6 @@ def plan(inventory, feed, buys, listed=()):
             count = min(s["count"], units_bought)
             cost_each = cost / units_bought
             price = sell_price(row["fair"])
-            if price * (1 - FEE) < cost_each:
-                notes.append(f"{s['name']}: {price:,} would sell below cost ({cost_each:,.0f}): not listed")
-                continue
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
