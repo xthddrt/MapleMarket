@@ -15,8 +15,9 @@ AMWF is in one of two modes; each is worth its expected profit per hour of AMWF'
               c: the mesos spent per hour of buying (same window): with less cash than an hour of deals costs, only
                  part of them can be bought
 
-    Switch to the other mode when  V_other x (1 - t_switch) > V_current   (t_switch in hours: the time the switch
-    takes, the spot search and listing to open, ~0.3 h; the close and the stock count to close, ~0.05 h).
+    Switch when the other mode earns back the round trip (open ~0.3 h + close ~0.05 h) over its stay:
+        to buy:    V_buy x T_buy > V_store x (T_buy + trip),  T_buy = cash / c (until the mesos run out)
+        to store:  V_store x T_store > V_buy x (T_store + trip),  T_store = 1 h
 
 Buying -> store: V_store is what the store would make if opened now (the best SLOTS listings from the stock: the last
 stock record + what was bought since). Store -> buying: checked every CHECK_MIN minutes on the store's unsold rows and
@@ -191,7 +192,7 @@ def check_buying(cash, stock, feed, feed_meta):
     k = k_store()
     listings = best_listings(stock, feed, mf)
     vs, vb = store_value(listings, mf, k), buy_value(cash, r, c)
-    d = decide("buy", vs, vb)
+    d = decide("buy", vs, vb, cash, c)
     return d, {"mode": "buy", "decision": d, "v_store_if_opened": round(vs), "v_buy": round(vb), "cash": cash,
                "r": round(r), "c": round(c), "buy_hours": round(hours, 2), "k_store": round(k, 3),
                "listings": len(listings)}
@@ -256,7 +257,7 @@ def check_store(cash, rows, feed_meta, feed, opened_ts, opened=None):
     k = k_store(real, pred)
     unsold = store_listings(rows, feed)
     vs, vb = store_value(unsold, mf, k), buy_value(cash, r, c)
-    d = decide("store", vs, vb)
+    d = decide("store", vs, vb, cash, c)
     return d, {"mode": "store", "decision": d, "v_store": round(vs), "v_buy": round(vb), "cash": cash, "r": round(r),
                "c": round(c), "buy_hours": round(hours, 2), "k_store": round(k, 3), "unsold": len(unsold),
                "sold": sum(1 for x in rows if x.get("sold")), "session_real": round(real), "session_pred": round(pred)}
@@ -292,11 +293,20 @@ def record_session(rows, feed_meta, feed, opened_ts, opened=None):
     return rec
 
 
-def decide(mode, v_store, v_buy):
-    """The mode to be in: "store" or "buy" (switching only when it pays for the switch's time)."""
+T_STORE_STAY_H = 1.0   # a store stay, to spread the round trip over when deciding to open one
+
+
+def decide(mode, v_store, v_buy, cash=None, c=None):
+    """The mode to be in: "store" or "buy". A switch is a round trip (we'll come back: the store reopened after buying,
+    T_OPEN_H + T_CLOSE_H of nothing earned), so the other mode must earn it back over its stay: buying lasts cash / c
+    hours (the mesos run out), a store stay T_STORE_STAY_H. (2026-10-12 09:44: counting only the close, it closed an
+    18-listing store after 10 minutes for 46k/h of buying vs 39k/h of store with 80k mesos, under an hour of buying.)"""
+    trip = T_OPEN_H + T_CLOSE_H
     if mode == "buy":
-        return "store" if v_store * (1 - T_OPEN_H) > v_buy else "buy"
-    return "buy" if v_buy * (1 - T_CLOSE_H) > v_store else "store"
+        t = T_STORE_STAY_H
+        return "store" if v_store * t > v_buy * (t + trip) else "buy"
+    t = max(0.25, (cash or 0) / c) if c else 1.0
+    return "buy" if v_buy * t > v_store * (t + trip) else "store"
 
 
 def log(rec):
