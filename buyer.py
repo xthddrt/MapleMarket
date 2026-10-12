@@ -526,8 +526,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
     available = quantity or bundle
     test = is_test_order(order)
     bundles = min(int(order.get("units") or bundle), int(available)) // bundle
-    if test:
-        bundles = min(bundles, 1)   # (a test order: one bundle)
+    if test:   # (a test order: as many bundles as it asks for while they cost under TEST_MAX_MESOS together)
+        bundles = min(bundles, max(1, (TEST_MAX_MESOS - 1) // max(1, order["price"])))
     units = bundles * bundle
     each = order["price"] / bundle
     row_feed = (feed() or {}).get(order["item_id"]) or {}
@@ -544,8 +544,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         rec.update(kind="test order", test_order=order["id"])
     if test and not accepts_test_orders():
         rec["skipped"] = "test order: this PC doesn't accept them (accept_test_orders)"
-    elif test and order["price"] >= TEST_MAX_MESOS:
-        rec["skipped"] = f"test order: the bundle costs {order['price']:,}, not under {TEST_MAX_MESOS}"
+    elif test and bundles * order["price"] >= TEST_MAX_MESOS:
+        rec["skipped"] = f"test order: it costs {bundles * order['price']:,}, not under {TEST_MAX_MESOS}"
     elif not live:
         rec["skipped"] = "buying is off on this PC (buy_live)"
     elif _stopped():
@@ -557,16 +557,23 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         return f"not bought: {rec['skipped']}"
     expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle}
     try:
-        rec["outcome"] = buy_row(hwnd, anchor, row, bundles, order["price"], available - units, expect=expect)
+        rec["outcome"] = (buy_row_rush if sr.FAST else buy_row)(hwnd, anchor, row, bundles, order["price"],
+                                                                available - units, expect=expect)
     except Exception as e:   # a box may be left open: closed
         _cancel(hwnd)
         rec["outcome"] = f"error: {type(e).__name__}: {e}"
     if rec["outcome"] == "bought":
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
-        mesos = checked_mesos(hwnd, anchor)   # (after the buy: what's left, for the store's 10k trigger)
-        if mesos is not None:
-            LAST_MESOS[0] = rec["mesos_after"] = mesos
+        frame = sr.grab(hwnd)
+
+        def read_left():   # (after the buy, in the background: what's left, for the store's 10k trigger; the trip
+            one = read_mesos(frame, anchor)   # doesn't wait for the reading, ~2 s)
+            known = LAST_MESOS[0]
+            if one is not None and not (known and abs(one * 10 - known) <= max(5_000, 0.03 * known)):
+                LAST_MESOS[0] = one
+        import threading
+        threading.Thread(target=read_left, daemon=True).start()
     elif out_of_mesos(rec["outcome"]):
         _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
         if rec["cost"] <= STORE_AT_MESOS:
@@ -813,6 +820,128 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         if row < len(rows) and (sr.row_is_sold(rows[row]) or (left and sr.read_quantity(rows[row]) == left)):
             STEPS.append(("bought seen", time.time()))
             return "bought"
+    return "not bought"
+
+
+RUSH_KEY_S = 0.04   # a key held / the gap after it, in the rush (0.015 was a little too fast for the game, owner
+                    # 2026-10-12)
+
+
+def _rush_key(key):
+    sr.key_down(key)
+    time.sleep(RUSH_KEY_S)
+    sr.key_up(key)
+    time.sleep(RUSH_KEY_S)
+
+
+def _box_crop(frame, ok):
+    x, y = ok
+    return frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70].astype(int)
+
+
+def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+    """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
+    sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*)."""
+    outcome = None
+    for attempt in range(2):
+        frames = []
+        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames)
+        if outcome == "bought" or outcome.startswith(("sold before", "row ", "buying stopped", "a message box")):
+            return outcome
+        _close_boxes(hwnd)
+        where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
+        print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
+        if outcome != "no confirmation box":
+            return outcome
+    return outcome
+
+
+def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None):
+    """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
+    quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
+    row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
+    only if more than 1 (the quantity box holds a selected 1), Enter; on the next box (the total price), Enter; then the
+    row sold or showing what's left. Nothing read from the boxes (each Enter waits only for a box to show, by its OK
+    button's picture: an Enter with no box open would open the chat); a message box instead of the result is read
+    (that's the "not enough mesos" kind) and closed. Returns as buy_row_once."""
+    import room_crawler as rc
+    STEPS[:] = [("start", time.time())]
+    if _stopped():
+        return f"buying stopped: {_stopped()}"
+    f = sr.grab(hwnd)
+    if rc.popup_ok_button(f) is not None:
+        return "a message box is already open: not clicked"
+    a = sr.find_anchor(f) or anchor
+    rows = sr.row_images(f, a)
+    if row >= len(rows):
+        return "row not shown"
+    if sr.row_is_sold(rows[row]):
+        return "sold before the click"
+    if expect is not None and not row_matches(rows[row], expect):
+        return "row isn't the offer read (changed, or not readable now): not clicked"
+    frames = [] if frames is None else frames
+    frames.append(("before", f))
+    STEPS.append(("checked", time.time()))
+    sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
+    rc.AFTER_BUY = True
+    STEPS.append(("clicked", time.time()))
+
+    def wait_box(timeout, unlike=None):
+        """The OK button of a box showing (unlike: not the box whose picture that is), or None."""
+        end = time.time() + timeout
+        while time.time() < end:
+            f = sr.grab(hwnd)
+            ok = rc.popup_ok_button(f)
+            if ok is not None:
+                crop = _box_crop(f, ok)
+                if unlike is None or crop.shape != unlike.shape or float(abs(crop - unlike).mean()) > 6:
+                    return ok, f, crop
+            time.sleep(0.02)
+        return None, None, None
+
+    def bought_now():
+        f = sr.grab(hwnd)
+        rs = sr.row_images(f, sr.find_anchor(f) or a)
+        return row < len(rs) and (sr.row_is_sold(rs[row]) or (left and sr.read_quantity(rs[row]) == left))
+
+    ok, f, first = wait_box(POPUP_WAIT_S)
+    if ok is None:
+        frames.append(("no_box", sr.grab(hwnd)))
+        return "no confirmation box"
+    frames.append(("first_box", f))
+    STEPS.append(("first box", time.time()))
+    if bundles > 1:
+        for _ in range(3):
+            _rush_key("backspace")
+        for ch in str(int(bundles)):
+            _rush_key(ch)
+        STEPS.append(("typed", time.time()))
+    _rush_key("enter")
+    # The next box (the total price after a quantity box), or the result already (a piece's box was the confirmation)
+    end, ok = time.time() + QTY_CONFIRM_WAIT_S, None
+    while time.time() < end:
+        if bought_now():
+            STEPS.append(("bought seen", time.time()))
+            return "bought"
+        ok, f, _ = wait_box(0.05, unlike=first)
+        if ok is not None:
+            break
+    if ok is None:
+        return "no confirmation after the first box"
+    frames.append(("second_box", f))
+    STEPS.append(("second box", time.time()))
+    second = _box_crop(f, ok)
+    _rush_key("enter")
+    end = time.time() + RESULT_WAIT_S
+    while time.time() < end:
+        if bought_now():
+            STEPS.append(("bought seen", time.time()))
+            return "bought"
+        ok, f, _ = wait_box(0.03, unlike=second)
+        if ok is not None:   # a message instead of the item: read now (the only reading), closed
+            text = _box_text(f, ok)
+            _cancel(hwnd)
+            return f"message: {text}"
     return "not bought"
 
 

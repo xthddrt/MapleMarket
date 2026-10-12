@@ -101,8 +101,8 @@ buyer.BUY_LOG = os.path.join(TMP, "buys.jsonl")
 tries = []
 buyer.buy_row = lambda hwnd, anchor, pos, bundles=1, price=None, left=None, expect=None: tries.append((pos, bundles, price)) or "bought"
 buyer._stopped = lambda: None
-cheap = dict(item, item_id=4000000, item_name="Snail Shell", price=60, bundle_size=1, quantity=40, position=3)
-torder = order(machine="desk1-test", item_id=4000000, item_name="Snail Shell", price=60, bundle_size=1, units=1,
+cheap = dict(item, item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, quantity=40, position=3)
+torder = order(machine="desk1-test", item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, units=1,
                slot=4, seller="Bob", buy_limit=None, fair=None, expected_profit=None)
 torder["id"] = 99
 checks.append(("a test order is a test order; a normal one isn't",
@@ -111,15 +111,15 @@ buyer.settings = lambda: (True, False)
 buyer.TEST_ORDERS[:] = [torder]
 n = buyer.on_page([dict(cheap, price=61), cheap], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order, live: exactly that offer, one bundle, bought once (not the 61-meso one)",
-               (n, list(tries), list(buyer.TEST_ORDERS)), (1, [(3, 1, 60)], [])))
+               (n, list(tries), list(buyer.TEST_ORDERS)), (1, [(3, 1, 40)], [])))
 recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")
-checks.append(("test order outcome reported from its own record", orders_out, {99: "bought 1 at 60"}))
+checks.append(("test order outcome reported from its own record", orders_out, {99: "bought 1 at 40"}))
 tries.clear()
-buyer.TEST_ORDERS[:] = [dict(torder, price=150)]
-buyer.on_page([dict(cheap, price=150)], 0, None, (0, 0), "Bob", 3)
-checks.append(("test order at 150 mesos (not under 100): not bought", list(tries), []))
+buyer.TEST_ORDERS[:] = [dict(torder, price=60)]
+buyer.on_page([dict(cheap, price=60)], 0, None, (0, 0), "Bob", 3)
+checks.append(("test order at 60 mesos (not under 51): not bought", list(tries), []))
 buyer.settings = lambda: (False, False)
 buyer.TEST_ORDERS[:] = [torder]
 sent.clear()

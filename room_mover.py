@@ -215,11 +215,21 @@ def record_portal(key, dot, entered):
     json.dump(data, open(PORTAL_DOTS, "w", encoding="utf-8"), indent=1)
 
 
+class WalkInterrupted(Exception):
+    """A walk in the Entrance given up: WALK_INTERRUPT said a buy order waits."""
+
+
+WALK_INTERRUPT = None   # the money account's sweep: orders.pending (owner, 2026-10-12: the order trip as soon as it comes,
+                        # not after the walk to the next room; never during the trip itself)
+
+
 def walk_to_dot(hwnd, target, log=print):
     """Walk along the floor until the dot is exactly on `target`: the long way in one hold (stopping
     a minimap pixel short), the rest in taps that adjust if they overshoot or don't move."""
     tap, last = TAP_S, None
     for _ in range(30):
+        if WALK_INTERRUPT is not None and WALK_INTERRUPT():
+            raise WalkInterrupted()
         pos = find_dot(hwnd)
         if pos is None:
             path = sr.capture_path("failed", what="mover_no_dot")
@@ -420,6 +430,129 @@ def enter_room(hwnd, room, log=print, keep_minimap=False):
     set_location(room)
     log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, collapsing the minimap "
         f"{t_collapsed - t_in:.1f}s, checking the room's name {time.time() - t_collapsed:.1f}s")
+    return True
+
+
+# ---- the rush to a buy order (owner, 2026-10-12: "walk to rooms is slow ... it should be direct no shuffling ... if you
+# keep pressing up leading up to the portal theres a chance you will get in sooner"; only for the buy order trip) ----
+RUSH_UP_WITHIN = 1.5    # minimap pixels before the portal's spot: from here Up is pressed on every look while walking on
+RUSH_PASS = 1.5         # this far past the spot without getting through: stop (then the careful way)
+ROOM_MINIMAP_COVER = (165, 125)   # a room's compact minimap panel covers x < 165, y < 125: a sign there needs it collapsed
+SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around the order's sign to stop moving
+SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
+
+
+def rush_through_portal(hwnd, target, arrived, log=print):
+    """Walk straight at a portal's spot holding the arrow key (no stop, no taps) and press Up on every look from
+    RUSH_UP_WITHIN before it: the moment we're on it, Up takes us through. arrived(frame) says we went through.
+    True if it did; False with every key let go (the caller then goes the careful way: walk_to_dot, then Up)."""
+    pos = find_dot(hwnd, tries=4)
+    if pos is None:
+        return False
+    if abs(target - pos[0]) < 0.25:   # (on it already)
+        sr.press_key("up")
+        end = time.time() + 1.0
+        while time.time() < end:
+            if arrived(sr.grab(hwnd)):
+                return True
+            time.sleep(0.03)
+        return False
+    direction = "right" if target > pos[0] else "left"
+    sign = 1 if direction == "right" else -1
+    end = time.time() + abs(target - pos[0]) * MINIMAP_SCALE / WALK_SPEED + 2.0
+    sr.key_down(direction)
+    try:
+        while time.time() < end:
+            f = sr.grab(hwnd)
+            if arrived(f):
+                return True
+            d = my_dot(f)
+            if d is None:
+                continue
+            to_go = (target - d[0]) * sign
+            if to_go < -RUSH_PASS:
+                break
+            if to_go <= RUSH_UP_WITHIN:
+                sr.key_down("up")
+                time.sleep(0.03)
+                sr.key_up("up")
+    finally:
+        sr.key_up(direction)
+        sr.key_up("up")
+    end = time.time() + 0.6   # (Up just pressed: the fade may be starting)
+    while time.time() < end:
+        if arrived(sr.grab(hwnd)):
+            return True
+        time.sleep(0.03)
+    return False
+
+
+def _went_dark(frame):
+    return float(frame[30:690:4, ::4].mean()) < FADE_DARK
+
+
+def _on_floor(floor):
+    def check(frame):
+        d = my_dot(frame)
+        return d is not None and d[1] == floor
+    return check
+
+
+def enter_room_rush(hwnd, room, sign=None, log=print):
+    """enter_room for a buy order trip: the floor portal and the room's portal rushed (rush_through_portal, the careful
+    way if that misses), and in the room no name check and no minimap toggle unless it covers the order's sign (sign:
+    its (x, y)); then the moment the view around that sign is still (an upstairs room's jump moves the camera), it's
+    ready for the click. The location isn't set (the room isn't read): a caller that needs it confirmed reads the map
+    name. Returns True if a new map came up."""
+    t0 = time.time()
+    if not set_minimap(hwnd, "compact"):
+        log("  couldn't open the minimap")
+        return False
+    floor = GROUND_Y if ENTRANCE_PORTALS[room][1] > -100 else UPPER_Y
+    pos = find_dot(hwnd, tries=4)
+    if pos is None:
+        log("  can't see our dot on the minimap")
+        return False
+    if pos[1] != floor:
+        key = "up" if floor == UPPER_Y else "down"
+        if not rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(floor), log):
+            log("  rush to the floor portal missed; the careful way")
+            if not change_floor(hwnd, floor, log):
+                log("  couldn't change floor")
+                return False
+    t_floor = time.time()
+    set_location(None)
+    if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log):
+        log("  rush to the room's portal missed; the careful way")
+        if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+            log("  Up at the portal didn't take us anywhere")
+            return False
+    else:
+        end = time.time() + 3.0   # the new map showing (no extra wait for the fade's end: the view is checked below)
+        while time.time() < end and _went_dark(sr.grab(hwnd)):
+            time.sleep(0.02)
+    t_in = time.time()
+    if room in JUMP_ROOMS:
+        sr.press_key("shift")   # (as enter_room: the shops' points were seen with the camera raised)
+    if sign is not None and sign[0] < ROOM_MINIMAP_COVER[0] and sign[1] < ROOM_MINIMAP_COVER[1]:
+        if not set_minimap(hwnd, "collapsed"):
+            log("  couldn't collapse the minimap")
+            return False
+    if sign is not None:   # still: two looks in a row alike around the sign
+        x, y = sign
+
+        def box(f):
+            return cv2.cvtColor(f[max(0, y - 50):y + 30, max(0, x - 70):x + 70], cv2.COLOR_BGR2GRAY).astype(np.int16)
+
+        prev, end = box(sr.grab(hwnd)), time.time() + SETTLE_MAX_S
+        while time.time() < end:
+            time.sleep(0.05)
+            cur = box(sr.grab(hwnd))
+            if cur.shape == prev.shape and float(np.abs(cur - prev).mean()) < SETTLE_DIFF:
+                break
+            prev = cur
+    log(f"  rushed in: floor {t_floor - t0:.1f}s, the room's portal {t_in - t_floor:.1f}s, view still "
+        f"{time.time() - t_in:.1f}s")
     return True
 
 
@@ -750,17 +883,22 @@ def _serve_orders(hwnd, log=print):
             results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
         else:
             sr.CHANNEL = channel.STATE["channel"]
-            if not enter_room(hwnd, room, log):
+            first = batch[0]
+            sign = (first["sign_x"], first["sign_y"]) if first.get("sign_x") is not None else None
+            if not enter_room_rush(hwnd, room, sign, log):
                 results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
-            elif minimap_state(sr.grab(hwnd)) != "collapsed":
-                results = {o["id"]: "failed: the minimap isn't collapsed" for o in batch}
             else:
                 import buyer
                 # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
                 buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
                 try:
                     left = room_crawler.fast_order_visit(hwnd, room, batch)
-                    if left:
+                    if left:   # the old way for these: the room confirmed (minimap collapsed, its name read), looked at
+                        if not set_minimap(hwnd, "collapsed"):
+                            raise RuntimeError("couldn't collapse the minimap")
+                        if map_name_now(hwnd, expect=room, log=log) != room:
+                            raise RuntimeError(f"not in room {room}")
+                        set_location(room)
                         room_crawler.crawl_room(hwnd, db, room, targets=left)
                 except Exception as e:
                     log(f"  buy order visit failed: {e}")
@@ -769,7 +907,8 @@ def _serve_orders(hwnd, log=print):
                 finally:
                     buyer.TEST_ORDERS.clear()
                 results = orders.outcomes(batch, since)
-            if not leave_room(hwnd, log):
+            # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
+            if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
                 room_crawler.dismiss_popup(hwnd)
                 room_crawler.leave_shop(hwnd)
         orders.report(batch, results)
@@ -833,7 +972,16 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         log(f"Room {room}: {time.strftime('%H:%M:%S')}")
         problem = None
         t_start = time.time()
-        entered = enter_room(hwnd, room, log)
+        global WALK_INTERRUPT
+        WALK_INTERRUPT = orders.pending if money else None
+        try:
+            entered = enter_room(hwnd, room, log)
+        except WalkInterrupted:
+            log("  a buy order is waiting: going for it now (this room after)")
+            queue.insert(0, room)
+            continue
+        finally:
+            WALK_INTERRUPT = None
         t_entered = time.time()
         if not entered:
             problem = f"couldn't get into room {room}"

@@ -318,7 +318,9 @@ def bring_to_front(hwnd):
 GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.1, 0.35, 4000   # a glide's duration: min + distance / speed, capped
 FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
-FAST_HOVER_S = 0.05   # (FAST) the pause on the point before pressing: the game must see the cursor there first
+FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
+                      # a double-click on a shop's row opened no box, 2026-10-12 test order 218)
+FAST_PRESS_S, FAST_GAP_S = 0.06, 0.09   # (FAST) a press held, and the gap between a double-click's two presses
 
 
 def move_mouse(x, y, keep_inside=True):
@@ -383,7 +385,7 @@ def press():
     """One left press and release, held for a human-ish random time."""
     require_game_in_front()
     gio.mouse_down()
-    time.sleep(random.uniform(0.04, 0.09))
+    time.sleep(FAST_PRESS_S if FAST else random.uniform(0.04, 0.09))
     gio.mouse_up()
 
 
@@ -413,7 +415,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(0.06 if FAST else random.uniform(0.06, 0.1))
+        time.sleep(FAST_GAP_S if FAST else random.uniform(0.06, 0.1))
         if not FAST and random.random() < 0.4:
             drift = random.choice((-1, 1)) if jitter_x else 0
             move_mouse(tx + drift, ty + random.choice((-1, 0, 1)))   # (stays inside the window)

@@ -95,16 +95,21 @@ def start_polling():
     if _state["polling"] or not is_money() or not sync_client.configured():
         return
     _state["polling"] = True
+    cfg = sync_client.load_config()
+
+    def ask():
+        try:
+            _state["open"] = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}",
+                                                 timeout=10).get("open") or 0)   # (fresh ones only)
+        except Exception as e:
+            _warn(f"couldn't ask the server for orders ({type(e).__name__}: {e})")
+
+    ask()   # (the first answer now: the 2026-10-12 test order waited a whole walk to room 1, 59 s, for the thread's)
 
     def loop():
-        cfg = sync_client.load_config()
         while True:
-            try:
-                _state["open"] = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}",
-                                                     timeout=10).get("open") or 0)   # (fresh ones only)
-            except Exception as e:
-                _warn(f"couldn't ask the server for orders ({type(e).__name__}: {e})")
             time.sleep(POLL_S)
+            ask()
     threading.Thread(target=loop, daemon=True).start()
 
 
