@@ -250,12 +250,19 @@ def read_tab(hwnd, tab, save_dir=None):
 INVENTORY_FILE = os.path.join(sr.ROOT, "logs", "inventory.json")   # the latest record; every record also on the server
 
 
-def item_id_of_row(name, price=None, feed=None):
-    """A store row's item id: its (maybe cut short) name among the traded names, the price telling twins apart."""
+def item_id_of_row(name, price=None, feed=None, held=None):
+    """A store row's item id: its (maybe cut short) name among the traded names (among the items we hold or bought,
+    held, when that leaves any), the price telling twins apart."""
     shown = re.sub(r"(\.+|…)$", "", name).rstrip()
     ids = {iid for n, iid in traded_names().items() if n == name or n.startswith(shown)}
+    if held and len(ids) > 1 and ids & set(held):
+        ids &= set(held)
     if len(ids) > 1 and feed and price is not None:
-        ids = {i for i in ids if i in feed and sell_price(feed[i]["fair"]) == price}
+        # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
+        near = sorted((abs(sell_price(feed[i]["fair"]) - price) / price, i) for i in ids if i in feed)
+        if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
+            return near[0][1]
+        return None
     return ids.pop() if len(ids) == 1 else None
 
 
@@ -748,12 +755,25 @@ CLOSE_STORE_BTN = (41, 59)                               # from the store window
 CLOSE_OK = (160, 76)                                     # the close box's OK, from its text's top-left
 
 
+CLOSE_BUTTON = _template("store_close_button.png")    # our own store's CLOSE STORE (a visitor's window has none)
+
+
+def is_own_store(frame, anchor):
+    """True if the shop window at anchor is our own store (its CLOSE STORE button: ours 0.88-1.0, 66 other shops'
+    windows 0.70 at most, 2026-10-12)."""
+    area = frame[anchor[1] + 45:anchor[1] + 75, anchor[0] - 5:anchor[0] + 90]
+    return area.shape[0] >= CLOSE_BUTTON.shape[0] and area.shape[1] >= CLOSE_BUTTON.shape[1] and         float(cv2.matchTemplate(area, CLOSE_BUTTON, cv2.TM_CCOEFF_NORMED).max()) >= 0.8
+
+
 def close_store(hwnd):
     """CLOSE STORE and its confirmation (the unsold items go back to the inventory): True once the store window is
     gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once."""
-    _, a = store_rows(hwnd)
+    f = sr.grab(hwnd)
+    a = sr.find_anchor(f)
     if a is None:
         return True
+    if not is_own_store(f, a):
+        return False   # (another player's shop window: nothing of ours to close)
     sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=4, jitter_y=2)
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:

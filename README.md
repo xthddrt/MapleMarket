@@ -523,6 +523,15 @@ As of 2026-10-11 (morning):
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
   45 min old (then nothing is bought) and item stats over 3 h old.
+- **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is
+  in the mode worth more profit per hour of its time. Store: k_S x sum over unsold listings of (units sold per hour x
+  margin), the buy rule's sale speeds, k_S learned from each store session (`logs/store_sessions.jsonl`, with a prior).
+  Buy: r x min(1, cash / c), r and c the margin bought and mesos spent per hour of buying over the last 24 h (the other
+  PCs' orders included). Switch when the other mode x (1 - switch hours) beats this one (open 0.3 h, close 0.05 h).
+  Between rooms while buying; every 10 min while the store is open (its unsold rows and the mesos in its window); each
+  decision in `logs/store_policy.jsonl`. Closing the store counts the stock (`/api/inventory`). The runner
+  (`--mover ... --repeat`) cycles on its own; with a store open at its start it watches the store first. The
+  10,000-mesos floor stays.
 - **Feed backup on desk2** (owner, 2026-10-12): scheduled task `MapleMarketFeedBackup` (`deploy\setup_feed_backup_task.cmd`) runs `deploy/feed_backup.py` every 15 min, hidden: when the server's feed is over 30 min old, it runs desk1's `refresh_scalp.py --feed --push` on desk2 (`.venv-research` set up on desk2). It needs the server's SSH key at `~\.ssh\maple-lightsail.pem` on desk2, copied by the owner (never through git or chat); without it, it only logs "no SSH key". Log: `research/optimize/feed_backup.log`.
 - **Buying in the scraper** (`buyer.py`, hooked into every shop page read): tested live in the game (single buys,
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",

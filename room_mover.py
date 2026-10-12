@@ -784,6 +784,15 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if money and buyer.mesos_low():
             log(f"  mesos {buyer.LAST_MESOS[0]:,} (under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open the store")
             raise buyer.StoreTime()
+        if money and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
+            # (store_policy.py: the store if what it would make now beats buying with the cash left, net of opening it)
+            import store_policy
+            d, rec = store_policy.check_buying(buyer.LAST_MESOS[0], buyer.stock_now(), buyer.feed(), buyer._feed["meta"])
+            if d == "store":
+                store_policy.log(rec)
+                log(f"  store policy: the store would make {rec['v_store_if_opened']:,}/h vs buying {rec['v_buy']:,}/h "
+                    f"with {rec['cash']:,} mesos: stopping the scrape to open the store")
+                raise buyer.StoreTime()
         if crawl is not None and sr.PAUSES != channel.STATE["pauses"]:
             # Someone had the PC since the channel was last read from the game: read it again before
             # crawling more under its label (this also confirms or flags what was crawled so far).

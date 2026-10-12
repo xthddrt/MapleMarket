@@ -148,6 +148,18 @@ def stock_held(item_id):
     return sum(i["units"] for i in rec["items"] if i.get("item_id") == item_id) +         sum(u for t, i, u in _bought if i == item_id and t > t0)
 
 
+def stock_now():
+    """[{item_id, units}]: the last stock record plus what was bought since (stock_held, item by item)."""
+    ids = set()
+    if _stock["rec"] is None:
+        stock_held(0)   # (loads the record)
+    if _stock["rec"]:
+        ids |= {i["item_id"] for i in _stock["rec"]["items"] if i.get("item_id")}
+    held_recent(0)      # (loads the buy log)
+    ids |= {i for _, i, _ in _bought}
+    return [{"item_id": i, "units": stock_held(i)} for i in ids if stock_held(i) > 0]
+
+
 def feed():
     """{item_id: row} of a fresh enough feed, or None (no feed, or too old: then nothing is decided)."""
     now = time.time()

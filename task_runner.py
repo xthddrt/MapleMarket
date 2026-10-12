@@ -75,8 +75,18 @@ try:
         # --repeat: pass after pass (the scraping PC's normal mode), until stop_after_pass.txt appears
         # (removed when seen) or passes keep failing straight away.
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
-        quick_failures, n = 0, 0
-        while True:
+        quick_failures, n, stop_file_seen = 0, 0, False
+        import orders
+        if orders.is_money():
+            # The store may be open already (the money account can't walk then): watch it until buying is worth more
+            # (store_policy.py), close it and count the stock; no store window: straight to scraping and buying.
+            import store_watch
+            if store_watch.own_store_open():
+                print("=== a store window is open: watching it before scraping (store_watch.py)", flush=True)
+                if not store_watch.watch_until_buying():
+                    print("store watch ended without closing the store: stopping", flush=True)
+                    stop_file_seen = True
+        while not stop_file_seen:
             n += 1
             started = time.time()
             if "--repeat" not in args:
@@ -92,12 +102,16 @@ try:
                 # The money account under 10,000 mesos (owner, 2026-10-12): open the store with what was bought, and
                 # stop (with the store open the character can't move)
                 import runpy
-                print("=== mesos low: opening the store (tests/store_open_live.py)", flush=True)
+                print("=== opening the store (tests/store_open_live.py)", flush=True)
                 try:
                     runpy.run_path(os.path.join(ROOT, "tests", "store_open_live.py"), run_name="__main__")
                 except SystemExit as e:
                     print(f"store: {e}", flush=True)
-                break
+                import store_watch
+                if not store_watch.watch_until_buying():
+                    break   # (no store window, or it didn't close: stop here, as before)
+                print("=== store closed and stock counted: back to scraping and buying", flush=True)
+                continue
             except Exception:
                 # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
                 traceback.print_exc()
