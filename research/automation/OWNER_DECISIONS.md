@@ -13,7 +13,7 @@
    Mesos are never traded between accounts (each meso trade loses 3%). Only ROI matters.
 5. **Pricing (the owner is happy with it; do not change without asking)**:
    - fair price and sigma of the traded items, **stat scrolls and NX** (2026-10-11 evening, owner's review):
-     `research/fairprice/fair_simple.py`: **raw = S^0.4 x A^0.6**, S = the median of the item's last 20 sales, each
+     `research/fairprice/fair_simple.py`: **raw = S^0.6 x A^0.4** (2026-10-12: 60% on sales, was S^0.4 x A^0.6; fit on stat scrolls and NX, the bias against every sale scrolls -7.4% -> -4.0%, NX -3.0% -> -0.8%), S = the median of the item's last 20 sales, each
      weighted by its units (fat fingers included), A = the **20th** percentile of the live asks (each listing's latest
      reading, under 6 h old, not seen gone); fewer than 3 asks live: raw = S x 1.05; no sales: no fair; **fair** = raw
      smoothed with a trend on 15-minute ticks (level 0.10, trend 0.05; sigma smoothed 0.10 too). **sigma =

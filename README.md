@@ -244,7 +244,7 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   to 100; only our mesos limit it). **git pull and restart** for it.
 - **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
   `research/fairprice/fair_simple.py`: raw = (median of the last 20 sales, units-weighted)^0.4 x (20th-percentile live
-  ask)^0.6, smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,
+  ask)^0.4 (60% on sales since 2026-10-12, was 40%; research/scrolls/wf_askweight.py), smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,
   smoothed too (OWNER_DECISIONS.md 5). The rest below is fair_v3,
   which still prices every other item.
 - **Fair price and sigma** per item: `research/fairprice/fair_v3.py` (explained in `research/fairprice/FAIR_V3.md`).
