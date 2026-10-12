@@ -540,7 +540,11 @@ def reopen_here(hwnd, log=print):
         return False
     got, box = try_open_here(hwnd, slot)
     log(f"  reopening on the same spot: {got}")
-    return got == "named" and name_store(hwnd, box, log)
+    if got != "named":
+        return False
+    got = name_store(hwnd, box, log)
+    log(f"  named: {got}")
+    return got == "open"
 
 
 def try_open_here(hwnd, slot):
@@ -586,16 +590,25 @@ def close_store(hwnd):
 
 
 def name_store(hwnd, at, log=print):
-    """The name box is up (at: its prompt): type STORE_NAME, Enter; True once the store window shows."""
+    """The name box is up (at: its prompt): type STORE_NAME, Enter. "open" once the store window shows; "refused" when
+    the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
+    refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
     sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
     type_text(STORE_NAME)
     sr.press_key("enter")
-    for _ in range(30):
+    for _ in range(40):
         time.sleep(0.1)
-        if store_rows(hwnd)[1] is not None:
-            return True
-    log("  named, but the store window didn't open")
-    return False
+        f = sr.grab(hwnd)
+        if sr.find_anchor(f) is not None:
+            return "open"
+        box = find(f, CANT_OPEN)
+        if box is not None:
+            sr.click(hwnd, box[0] + CANT_OPEN_OK[0], box[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
+            time.sleep(0.3)
+            close_inventory(hwnd)
+            return "refused"
+    log("  named, but neither the store window nor a refusal showed")
+    return "error"
 
 
 def open_store(hwnd):
@@ -724,7 +737,8 @@ def bad_places(room, sign_y):
     something there (a portal, a ladder) or a rule of the game's we don't know yet; skipped (within SPOT_BIN)."""
     tries = [r for r in spot_tries(room) if r.get("sign_x") is not None and abs(r["sign_y"] - sign_y) <= BAND_TOL]
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
-    return [r["sign_x"] for r in tries if r["result"] == "refused" and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
+    return [r["sign_x"] for r in tries if r["result"].startswith("refused")
+            and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
 def save_try(room, sign_x, sign_y, signs, result, players_dx=(), log=print):
@@ -888,16 +902,21 @@ def open_at_free_spot(hwnd, room, db, log=print):
         me = name_tag(frame)
         players_dx = [px - me[0] for px, _ in players_on_row(name_tags(frame), [], me[1], me[0])] if me else []
         got, at = try_open_here(hwnd, slot)
-        save_try(room, stood, fy, signs, {"named": "taken"}.get(got, got), players_dx, log)
-        log(f"  {where}: {got}" + (f" (players' tags at dx {sorted(players_dx, key=abs)})" if players_dx else ""))
         if got == "named" and SPACE_ONLY:
             sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)
             time.sleep(0.4)
             close_inventory(hwnd)
-            log("  the game takes this spot (space test: name box cancelled)")
+            save_try(room, stood, fy, signs, "name box (not confirmed)", players_dx, log)
+            log(f"  {where}: the name box came (space test: cancelled; the game can still refuse after naming)")
             return "space test"
         if got == "named":
-            return "named" if name_store(hwnd, at, log) else "error"
+            got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+        save_try(room, stood, fy, signs, got, players_dx, log)
+        log(f"  {where}: {got}" + (f" (players' tags at dx {sorted(players_dx, key=abs)})" if players_dx else ""))
+        if got == "taken":
+            return "named"
+        if got == "error":
+            return "error"
     return "full"
 
 
@@ -1010,10 +1029,13 @@ def open_somewhere(hwnd, log=print):
             got, box = try_open_here(hwnd, slot)
             log(f"Ch {ch} room {here}, right where we stand: {got}")
             if got == "named":
-                if not name_store(hwnd, box, log):
+                got = name_store(hwnd, box, log)
+                log(f"  named: {got}")
+                if got == "open":
+                    log(f"  store up in channel {ch} room {here}")
+                    return True
+                if got == "error":
                     return False
-                log(f"  store up in channel {ch} room {here}")
-                return True
     while left:
         if isinstance(here, int) and (ch, here) in left:
             room = here
