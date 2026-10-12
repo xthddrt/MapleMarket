@@ -133,20 +133,34 @@ def park(hwnd):
     sr.move_mouse(left + 340, top + 748)
 
 
-def hover_name(hwnd, anchor, i, save_dir=None):
-    """(name, title OCR, why) of slot i's item, from its tooltip."""
-    park(hwnd)
-    time.sleep(0.25)
-    ref = sr.grab(hwnd)
+TOOLTIP_OFFSET = (3, 23)   # an inventory tooltip's top-left from the cursor's point (owner's recording, 2026-10-11)
+TOOLTIP_TOL = 12
+
+
+def tooltip_at(hwnd, cx, cy, ref):
+    """(title line, box) of the tooltip of the slot under the cursor at (cx, cy): only a box where this slot's opens
+    (the previous slot's, still fading when the cursor moved on, sits a slot's width away), or None."""
+    end = time.time() + TOOLTIP_WAIT_S
+    while time.time() < end:
+        time.sleep(0.1)
+        f = sr.grab(hwnd)
+        got = sr.find_tooltip(f, cx, cy, ref)
+        if got is not None:
+            box, bx, by = got
+            if abs(bx - (cx + TOOLTIP_OFFSET[0])) <= TOOLTIP_TOL and abs(by - (cy + TOOLTIP_OFFSET[1])) <= TOOLTIP_TOL:
+                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box
+    return None
+
+
+def hover_name(hwnd, anchor, i, ref, save_dir=None):
+    """(name, title OCR, why) of slot i's item, from its tooltip. ref: the tab as seen without a tooltip (one
+    screenshot for the whole tab: owner, 2026-10-11 night, "snip an inventory tab once ... then hover one after the
+    other", not parking the cursor between hovers)."""
     x, y = slot_xy(anchor, i)
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     left, top, _, _ = sr.client_rect(hwnd)
     sr.move_mouse(left + cx, top + cy)
-    end, found = time.time() + TOOLTIP_WAIT_S, None
-    while time.time() < end and found is None:
-        time.sleep(0.12)
-        f = sr.grab(hwnd)
-        found = sr.read_tooltip(f, cx, cy, ref)
+    found = tooltip_at(hwnd, cx, cy, ref)
     if found is None:
         return None, "", "no tooltip"
     line, box = found
@@ -170,14 +184,12 @@ def read_tab(hwnd, tab, save_dir=None):
     click_tab(hwnd, anchor, tab)
     park(hwnd)
     time.sleep(0.3)
-    frame = sr.grab(hwnd)
+    frame = sr.grab(hwnd)   # (the tab once: which slots hold something, their counts, the tooltips' background)
     if save_dir:
         cv2.imwrite(os.path.join(save_dir, f"{tab}.png"), frame)
     out = []
-    for i in range(COLS * ROWS):
-        if not occupied(frame, anchor, i):
-            continue
-        name, title, why = hover_name(hwnd, anchor, i, save_dir)
+    for i in [i for i in range(COLS * ROWS) if occupied(frame, anchor, i)]:
+        name, title, why = hover_name(hwnd, anchor, i, frame, save_dir)
         out.append({"slot": i, "count": slot_count(frame, anchor, i), "name": name, "title_ocr": title, "why": why})
     return out
 
@@ -352,29 +364,20 @@ def add_listing(hwnd, e, n_before):
 
 
 # ---------- stage 4: a spot, the permit, the name, open ----------
-STEP_S = 0.35            # one step along the floor between tries
-TRIES_RIGHT, TRIES_LEFT = 4, 8
-
-
 def permit_slot(hwnd):
     """The Cash tab slot holding the store permit (its tooltip's title says permit), or None."""
     inv = ensure_open(hwnd)
     click_tab(hwnd, inv, "cash")
     park(hwnd)
     time.sleep(0.3)
-    frame = sr.grab(hwnd)
-    for i in range(COLS * ROWS):
-        if not occupied(frame, inv, i):
-            continue
-        park(hwnd)
-        time.sleep(0.2)
-        ref = sr.grab(hwnd)
+    frame = sr.grab(hwnd)   # (once: the occupied slots and the tooltips' background)
+    for i in [i for i in range(COLS * ROWS) if occupied(frame, inv, i)]:
+        ref = frame
         x, y = slot_xy(inv, i)
         cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
         left, top, _, _ = sr.client_rect(hwnd)
         sr.move_mouse(left + cx, top + cy)
-        time.sleep(0.5)
-        found = sr.read_tooltip(sr.grab(hwnd), cx, cy, ref)
+        found = tooltip_at(hwnd, cx, cy, ref)
         title = sr.tooltip_title_text(found[0]) if found and found[0] is not None else ""
         if "permit" in title.lower():
             return i
@@ -398,34 +401,6 @@ def try_open_here(hwnd, slot):
     return "nothing", None
 
 
-def find_spot_and_name(hwnd, log=print):
-    """Step along the floor until the game takes the permit (up to TRIES_RIGHT steps right, then back past the start
-    up to TRIES_LEFT steps left), then name the store. True when the store window is up."""
-    slot = permit_slot(hwnd)
-    if slot is None:
-        log("  no store permit found on the Cash tab")
-        return False
-    moves = [None] + ["right"] * TRIES_RIGHT + ["left"] * (TRIES_RIGHT + TRIES_LEFT)
-    for k, move in enumerate(moves):
-        if move:
-            sr.hold_key(move, STEP_S)
-            time.sleep(0.3)
-        got, at = try_open_here(hwnd, slot)
-        log(f"  spot try {k + 1}: {got}")
-        if got == "named":
-            sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
-            type_text(STORE_NAME)
-            sr.press_key("enter")
-            for _ in range(30):
-                time.sleep(0.1)
-                if store_rows(hwnd)[1] is not None:
-                    return True
-            log("  named, but the store window didn't open")
-            return False
-    log("  no spot here took the permit")
-    return False
-
-
 def open_store(hwnd):
     """OPEN STORE and its confirmation: True once the confirmation was answered."""
     _, a = store_rows(hwnd)
@@ -438,3 +413,170 @@ def open_store(hwnd):
     sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
     time.sleep(0.6)
     return find(sr.grab(hwnd), OPEN_CONFIRM) is None
+
+
+# ---------- stage 4b: a free spot, from what the crawls saw (owner, 2026-10-11 night: "you have a crap ton of saved
+# screenshots of rooms ... that should tell you if a room has space ... and then try that space") ----------
+# From the room's entrance (the view every crawl's look had: room_crawler.look_round after room_mover.enter_room), the
+# stores' sign points line up by floor. A spot where a store stood in earlier crawls is one the game allows (not on a
+# portal or ladder); it's free when no store stands within MIN_GAP of it now. Our own sign lands SIGN_FROM_TAG from our
+# name tag (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
+NAME_TAG = cv2.imread(os.path.join(sr.ROOT, "templates", "name_tag_AMWF.png"), cv2.IMREAD_GRAYSCALE)
+SIGN_FROM_TAG = (-42, -88)
+MIN_GAP = 130        # neighbouring stores on one floor are 125-130 px apart at least (5th percentile, 1,787 crawls)
+BAND_TOL = 25        # sign points this close in height are on the same floor
+SPOT_MERGE = 24      # earlier sign points this close sideways are the same spot
+SPOT_MIN_SEEN = 3    # a spot seen this often (a store stood there): the game allows a store there
+SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
+
+
+def name_tag(frame):
+    """Centre (x, y) of our character's name tag (white letters, the status bar left out), or None."""
+    g = ((frame[:700].min(axis=2) > 190).astype(np.uint8) * 255)
+    r = cv2.matchTemplate(g, NAME_TAG, cv2.TM_CCOEFF_NORMED)
+    _, best, _, at = cv2.minMaxLoc(r)
+    return (at[0] + NAME_TAG.shape[1] // 2, at[1] + NAME_TAG.shape[0] // 2) if best >= 0.9 else None
+
+
+def known_spots(db, room, sign_y):
+    """[(x, times seen)] of the spots on the floor at sign height sign_y where stores stood in the room's complete
+    crawls (any channel: every channel's room N is the same map), most seen first."""
+    xs = sorted(x for (x,) in db.execute(
+        "SELECT cs.x FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id "
+        "WHERE c.room = ? AND c.finished_all = 1 AND abs(cs.y - ?) <= ?", (room, sign_y, BAND_TOL)))
+    spots, group = [], []
+    for x in xs + [None]:
+        if group and (x is None or x - group[-1] > SPOT_MERGE):
+            if len(group) >= SPOT_MIN_SEEN:
+                spots.append((int(np.median(group)), len(group)))
+            group = []
+        if x is not None:
+            group.append(x)
+    return sorted(spots, key=lambda s: -s[1])
+
+
+def free_spots(signs, spots, sign_y, here_x):
+    """The known spots no store stands within MIN_GAP of now (signs: the sign points seen now), nearest to here_x
+    (where our sign would be if we opened where we stand) first."""
+    floor = [x for x, y in signs if abs(y - sign_y) <= BAND_TOL]
+    free = [x for x, _ in spots if all(abs(x - s) >= MIN_GAP for s in floor)]
+    return sorted(free, key=lambda x: abs(x - here_x))
+
+
+def look_for_space(hwnd, room, db, log=print):
+    """At the room's entrance: (free sign x positions, our tag, the sign height) or ([], tag, None)."""
+    import room_crawler
+    room_crawler.park_for_room_shot(hwnd)
+    look = room_crawler.look_round(hwnd)
+    if look is None:
+        return [], None, None
+    tag = name_tag(look["frame"])
+    if tag is None:
+        log("  space: our name tag isn't in view")
+        return [], None, None
+    sign_y = tag[1] + SIGN_FROM_TAG[1]
+    signs = [look["location"].get(p, p) for p in look["shops"]]
+    spots = known_spots(db, room, sign_y)
+    free = free_spots(signs, spots, sign_y, tag[0] + SIGN_FROM_TAG[0])
+    log(f"  space in room {room}: {len(spots)} known spots on our floor, {len(free)} free now "
+        f"({len([s for s in signs if abs(s[1] - sign_y) <= BAND_TOL])} stores on it)")
+    return free, tag, sign_y
+
+
+SPACE_ONLY = False   # a test: walk to the first free spot and stop there (no permit; tests/store_open_live.py)
+
+
+def open_at_free_spot(hwnd, room, db, log=print):
+    """From the room's entrance: try the free spots (nearest first, up to SPOTS_TRIED); name the store at the first
+    the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
+    turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
+    the camera has moved, so the entrance view's screen positions no longer apply)."""
+    import room_mover
+    slot = permit_slot(hwnd)
+    if slot is None:
+        log("  no store permit found on the Cash tab")
+        return "error"
+    free, tag, _ = look_for_space(hwnd, room, db, log)
+    if not free:
+        return "full"
+    dot = room_mover.show_room_minimap(hwnd)
+    if dot is None:
+        log("  can't see our dot on the room's minimap")
+        return "error"
+    targets = [(x, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x in free[:SPOTS_TRIED]]
+    for k, (x, target) in enumerate(targets):
+        room_mover.show_room_minimap(hwnd)
+        got = room_mover.walk_to_x(hwnd, target, log)
+        room_mover.set_minimap(hwnd, "collapsed")
+        if got is None or abs(got[0] - target) > 1.0:
+            log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): couldn't walk there ({got})")
+            continue
+        if SPACE_ONLY:
+            log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): standing there (space test: no permit)")
+            return "space test"
+        got, at = try_open_here(hwnd, slot)
+        log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): {got}")
+        if got == "named":
+            sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
+            type_text(STORE_NAME)
+            sr.press_key("enter")
+            for _ in range(30):
+                time.sleep(0.1)
+                if store_rows(hwnd)[1] is not None:
+                    return "named"
+            log("  named, but the store window didn't open")
+            return "error"
+    return "full"
+
+
+def rooms_by_space(db):
+    """The rooms, the most often with a free spot on their arrival floor first (the last day's complete crawls, every
+    channel: 2026-10-11, rooms 8-10 had one 82-93% of the time, room 3 25%; all rooms 65%)."""
+    share = {}
+    for room in range(1, 12):
+        visits = db.execute("SELECT id FROM crawls WHERE room = ? AND finished_all = 1 "
+                            "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall()
+        sign_y = ARRIVAL_SIGN_Y[room]
+        spots = known_spots(db, room, sign_y)
+        hits = 0
+        for (cid,) in visits:
+            signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
+            hits += bool(free_spots(signs, spots, sign_y, 600))
+        share[room] = hits / len(visits) if visits else 0.0
+    return sorted(share, key=lambda r: -share[r]), share
+
+
+ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 545 for r in range(7, 12)}}   # the arrival floor's signs
+
+
+def open_somewhere(hwnd, log=print):
+    """From anywhere in the Free Market: the rooms of this channel, the most often with space first; in each, from its
+    entrance, the free spots on the arrival floor (open_at_free_spot); the store named at the first spot the game takes.
+    True when the store window is up."""
+    import room_mover
+    db = sr.open_db()
+    order, share = rooms_by_space(db)
+    log("  rooms by space: " + ", ".join(f"{r} ({share[r]:.0%})" for r in order))
+    if not room_mover.back_to_entrance(hwnd, log):
+        log("  couldn't get to the Entrance")
+        return False
+    for room in order:
+        log(f"Room {room}: looking for space")
+        if not room_mover.enter_room(hwnd, room, log):
+            log(f"  couldn't get into room {room}")
+            if not room_mover.back_to_entrance(hwnd, log):
+                return False
+            continue
+        got = open_at_free_spot(hwnd, room, db, log)
+        if got == "space test":
+            return False
+        if got == "named":
+            log(f"  store up in room {room}")
+            return True
+        if got == "error":
+            return False
+        if not room_mover.back_to_room_entrance(hwnd, room, log) or not room_mover.leave_room(hwnd, log):
+            log("  couldn't leave the room")
+            return False
+    log("  no room had space")
+    return False

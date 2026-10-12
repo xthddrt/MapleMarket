@@ -20,6 +20,7 @@ import sync_client
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 plan_only = os.path.exists(os.path.join(ROOT, "store_plan_only.txt"))
+store.SPACE_ONLY = os.path.exists(os.path.join(ROOT, "store_space_only.txt"))   # (walk to a free spot, then stop)
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
 time.sleep(0.5)
@@ -37,8 +38,8 @@ if plan_only or not listings:
     print("plan only: nothing else done", flush=True)
     raise SystemExit(0)
 store.park(hwnd)
-if not store.find_spot_and_name(hwnd):
-    raise SystemExit("STOPPED: no store window (see above)")
+if not store.open_somewhere(hwnd):
+    raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
 added = 0
 for e in listings:
     ok, why = store.add_listing(hwnd, e, added)
