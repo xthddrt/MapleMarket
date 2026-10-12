@@ -318,6 +318,8 @@ def check_market_book(res, data):
             tgt = r.fair * 10 ** (cfg["b"] * r.sigma)
             if cap is not None:
                 tgt = min(tgt, cap - 1)
+            if cfg.get("sell_loc") is not None:          # (the live store's price, no market cap, floor 0)
+                tgt = engine.target_ask({"fair": r.fair}, cfg, None)
             assert r.ask == float(math.ceil(max(r.floor, tgt) - 1e-9)), (key, r.start)
             n_ep += 1
         for _, r in eb.iterrows():

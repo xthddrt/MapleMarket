@@ -8,7 +8,7 @@ events, and pushes it; the central server serves it at GET /api/feed with the PC
 The rules are research/optimize/strategy.py's (owner, 2026-10-10; don't change them without asking):
   buy any offer at or below  buy_limit = min(fair x 10^(-b x sigma), fair x (1 - strategy.MIN_EDGE))  (b per kind:
   strategy.B_KIND, 1.0 for all; MIN_EDGE 0.25: every buy at least 25% below fair, owner 2026-10-11);
-  sell at fair (strategy.SELL_FRAC = 0), never below cost / 0.97;
+  sell at fair - 6% (strategy.SELL_LOC 0.94; the store rounds it down to ...99), even below cost;
   no stock limit (owner, 2026-10-11: stock_cap None; with strategy.CAP_FRAC set it would be max(1, CAP_FRAC x the
   item's average units sold per 12 h), the 12 h average as engine.volume_at: the trailing 24 h halved, or the units
   so far scaled by the covered span when the item's first sale is under 24 h old, at least 6 h); slot_units: one
@@ -130,7 +130,7 @@ def write(tmp, ev, model, gen, n_sales=None):
             # limit by the copy factor, so it holds on the copy's fair)
             "buy_limit": W.rnd(min(fair * 10 ** (-ST.B_KIND[kind] * sg), fair * (1 - ST.MIN_EDGE),
                                    fair / (1 + ST.MIN_ROI_KIND.get(kind, 0.0))), 6),
-            "sell_at": W.rnd(fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
+            "sell_at": W.rnd(fair * ST.SELL_LOC if ST.SELL_LOC else fair * 10 ** (ST.B_KIND[kind] * ST.SELL_FRAC * sg), 6),
             "stock_cap": None if cap_fn is None else W.rnd(cap_fn(key, avg12), 4),
             # units in one store slot: the stack limit for a stackable item (game_items.stack_limit), 1 for a piece
             "slot_units": ST.stack_limit_of(key, limits) if kind == "stackable" else 1,
@@ -148,9 +148,10 @@ def write(tmp, ev, model, gen, n_sales=None):
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": ST.FAIR,
             "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "rule": "buy at or below buy_limit = min(fair x 10^(-b x sigma_log10), fair x (1 - min_edge)); sell at sell_at "
-                    "(never below cost / 0.97); "
+                    + ("(fair x sell_loc, rounded down to ...99 by the store; even below cost); " if ST.SELL_LOC
+                       else "(never below cost / 0.97); ")
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
-            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE, "min_roi_kind": ST.MIN_ROI_KIND,
+            "b": ST.B_KIND, "sell_frac": ST.SELL_FRAC, "sell_loc": ST.SELL_LOC, "cap_frac": ST.CAP_FRAC, "min_edge": ST.MIN_EDGE, "min_roi_kind": ST.MIN_ROI_KIND,
             "min_sales": ST.engine.DEFAULT["K"],   # owner, 2026-10-11: as the backtest, no buy of an item with fewer sales known
             "buy_filter_net": ST.BUY_FILTER_NET, "buy_filter_slot_gain": ST.BUY_FILTER_SLOT_GAIN,
             "buy_filter_roi": ST.BUY_FILTER_ROI, "buy_filter_roi_kind": ST.BUY_FILTER_ROI_KIND,

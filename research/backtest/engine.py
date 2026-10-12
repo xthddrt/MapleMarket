@@ -166,6 +166,9 @@ DEFAULT = dict(
                              # channel minimum and queue ahead still exclude them
     ask_cap=True,            # False: the ask is fair*10^(b*sigma) (never below the floor), without the market cap
                              # (lowest offer - 1 / depth quote Q* - 1) (owner, 2026-10-10: sell at fair + b/2 sigma)
+    sell_loc=None,           # set (owner, 2026-10-12: 0.94, fair - 6%): our ask is the live store's price,
+                             # buy_rule.store_price(our copy's fair, sell_loc) (rounded down to ...99 / ...999), even
+                             # below cost (no floor), without the market cap; None: fair*10^(b*sigma) as above
     liq_k=1.0,               # liquidity-capped mark: leftover units beyond liq_k x the key's observed 12 h tape
                              # volume are marked at min(mark, cost)
     record=False,            # keep every fair computation / epoch (history_fair, epochs output)
@@ -874,7 +877,13 @@ def depth_quote(pes, items, V):
 
 def target_ask(f, cfg, scope_min):
     """The market-based ask before the floor (not rounded): min(fair*10^(b*sigma), scope_min - 1), scope_min =
-    market_min (v2 default) or channel_min (v1); literal: min(fair + b*std, market-wide lowest offer)."""
+    market_min (v2 default) or channel_min (v1); literal: min(fair + b*std, market-wide lowest offer). With sell_loc:
+    the live store's price (buy_rule.store_price), whatever the market."""
+    if cfg["sell_loc"] is not None:
+        if REPO not in sys.path:
+            sys.path.append(REPO)
+        import buy_rule       # (the repository's: the one definition of our store's price)
+        return float(buy_rule.store_price(f["fair"], cfg["sell_loc"]))
     if cfg["fair"] == "literal":
         tgt = f["fair"] + cfg["b"] * f["std"]
         if scope_min is not None and cfg["ask_cap"]:      # (review ENG-9: ask_cap=False was ignored here)
@@ -1081,7 +1090,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
             V, _ = volume_at(kd, t - lag, cfg)
             qstar = depth_quote(kd.bpe[sc], kd.bitems[sc], V)        # our own units are not in the book
             capref = (qstar if math.isfinite(qstar) else None) if depth_rule else smin
-            if not cfg["ask_cap"]:
+            if not cfg["ask_cap"] or cfg["sell_loc"] is not None:
                 capref = None
             tgt = target_ask(scaled(f, lot.fac), cfg, capref)   # (equip_stats: our copy's fair)
             ask = float(math.ceil(max(lot.floor, tgt) - 1e-9))
@@ -1342,7 +1351,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
                 lot.ch, lot.room = int(o["channel"]), int(o["room"])
                 lot.units = lot.remaining = float(units)
                 lot.cost = pe
-                lot.floor = pe / (1 - fee) + 1
+                lot.floor = pe / (1 - fee) + 1 if cfg["sell_loc"] is None else 0.0   # (sell_loc: even below cost)
                 lot.fac = cf[o["listing_id"]]                     # 1.0 unless equip_stats
                 lot.fair_buy, lot.sigma_buy = f["fair"] * lot.fac, f["sigma"]
                 lot.snipe = pe < cfg["snipe_ratio"] * lot.fair_buy

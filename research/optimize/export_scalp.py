@@ -67,7 +67,9 @@ _B_TEXT = "; ".join(f"b = {v:g} for " + " and ".join(_KIND_TEXT.get(k, k) for k,
 DEFS = {
     "strategy": "Pricing (owner's rule), per kind: buy any offer priced at or below fair x 10^(-b sigma) "
                 f"and at least {ST.MIN_EDGE:.0%} below fair; list it at "
-                f"once at fair, never below cost / 0.97, repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
+                + (f"once at fair - {1 - ST.SELL_LOC:.0%} (our store's price, rounded down to ...99), even below cost, "
+                   if ST.SELL_LOC else "once at fair, never below cost / 0.97, ")
+                + f"repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
                 f"'lowest offer - 1' cap. {_B_TEXT}; fair = {'fair_simple (stat scrolls, NX)' if ST.FAIR == 'simple' else 'fair_' + ST.FAIR}. "
                 + ("Only the traded items (stat scrolls, NX) are bought. " if ST.TRADED_ONLY else "")
                 + ("No stock limit and no mesos cap: what limits a position is the store's slots. " if ST.CAP_FRAC is None else
