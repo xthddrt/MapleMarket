@@ -712,19 +712,29 @@ def listen_for_f10():
     _F10.clear()
 
 
-def crawl_room(hwnd, db, room=None):
+INTERRUPT = None          # the money account (room_mover): a function, True when a buy order waits: leave the room now
+LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
+TARGET_NEAR_PX = 40       # a buy order's shop: the sign found within this of the sign point the order was seen at
+
+
+def crawl_room(hwnd, db, room=None, targets=None):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
-    screenshots are waited out rather than read."""
+    screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops."""
     sr.SKIP_BLANK = True
     try:
-        return _crawl_room(hwnd, db, room)
+        return _crawl_room(hwnd, db, room, targets)
     finally:
         sr.SKIP_BLANK = False
+        sr.CURRENT_SIGN = None
 
 
-def _crawl_room(hwnd, db, room=None):
+def _crawl_room(hwnd, db, room=None, targets=None):
     """room: the room we're in, if the caller already confirmed it (the mover reads it on entering);
-    else it's read from the minimap."""
+    else it's read from the minimap. targets (the money account serving buy orders): only the shops at the orders'
+    sign points or with their titles are opened (the crawl is saved as not complete); without, the crawl stops between
+    two shops when INTERRUPT says an order waits."""
+    global LAST_INTERRUPTED
+    LAST_INTERRUPTED = False
     t_look = time.time()
     import channel
     import room_mover
@@ -837,8 +847,21 @@ def _crawl_room(hwnd, db, room=None):
 
     finished_all = False
     scanned = []   # the shops read in this crawl (their scans)
+    wanted = None
+    if targets:
+        # The orders' shops: the sign found nearest the point each order's shop was seen at (the room is entered at the
+        # same spot, so the view is the same), or one whose board reads the order's title.
+        wanted = set()
+        for o in targets:
+            near = [p for p in shops if o.get("sign_x") is not None and
+                    abs(location.get(p, p)[0] - o["sign_x"]) <= TARGET_NEAR_PX and abs(location.get(p, p)[1] - o["sign_y"]) <= TARGET_NEAR_PX]
+            near.sort(key=lambda p: abs(location.get(p, p)[0] - o["sign_x"]) + abs(location.get(p, p)[1] - o["sign_y"]))
+            titled = [p for p in shops if o.get("title") and (title_score(board(p), o["title"]) or 0.0) >= TITLE_CLEAR_MATCH]
+            wanted.update(near[:1] + titled)
+        print(f"  buy orders: {len(targets)} for {len({o['seller'] for o in targets})} shop(s); "
+              f"{len(wanted)} sign(s) here match them")
     try:
-        queue = [(i, p, False) for i, p in enumerate(shops, 1)]   # (number, click point, is a retry)
+        queue = [(i, p, False) for i, p in enumerate(shops, 1) if wanted is None or p in wanted]   # (number, click point, is a retry)
         missed = 0   # signs whose double-click opened nothing (first tries and retries)
         misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
@@ -847,6 +870,10 @@ def _crawl_room(hwnd, db, room=None):
             i, (x, y), retry = queue.pop(0)
             if _F10:
                 print("Stopped by F10")
+                break
+            if targets is None and INTERRUPT is not None and INTERRUPT():
+                print("  a buy order is waiting: leaving this room now (this crawl isn't complete; the room is done again after)")
+                LAST_INTERRUPTED = True
                 break
             if outcome[(x, y)][0] == "logged":
                 print(f"  [{i}/{len(shops)}] shop at ({x}, {y}): already read (another sign's click opened it)")
@@ -949,6 +976,7 @@ def _crawl_room(hwnd, db, room=None):
                 failed.append((x, y))
                 continue
             print(f"      {time.strftime('%H:%M:%S')} opened, scanning")
+            sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 scan = sr.scan_live(hwnd, room, db)
             except RuntimeError as e:   # e.g. the shop window vanished
@@ -1052,7 +1080,9 @@ def _crawl_room(hwnd, db, room=None):
                     failed.append((x, y))
                     set_outcome((x, y), "opens_another_shop")
         else:
-            finished_all = True   # every shop found was tried (none skipped by stopping early)
+            # every shop found was tried (none skipped by stopping early); a buy-order visit opens only its shops: never
+            # complete (a complete crawl says who has closed their shop)
+            finished_all = targets is None
         # A shop opened in doubt (its title matched no board) and not read since: keep it, without a spot.
         for scan in doubted.values():
             if not any(same_shop(scan, s) for s in scanned):

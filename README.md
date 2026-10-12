@@ -336,6 +336,27 @@ The backtest (Scalp / Backtest tabs) applies 2-6 the same way (engine `equip_sta
 `tests/test_buyer_rules.py` (17 checks, FAILURES: 0). Not yet run live: a forced test buy with mesos on the
 character (`tests/buy_in_scan_live.py`); then `"buy_live": true` in that PC's `config.local.json`.
 
+### The money account and buy orders (owner, 2026-10-11 evening; desk2: `orders.py`)
+
+Three accounts scrape; one of them holds all the mesos (the **money account**). A scraping PC without the mesos that
+sees a buy (the same rules everywhere: `buyer.py`, the traded list `trade_items.py`) sends a **buy order** to the
+central server; the money account **drops what it's doing at once** (between two shops: the room's crawl is saved as
+not complete), goes to the order's channel (**trying again until it gets in**, up to `money_channel_retry_min`,
+default 30) and room, opens the shop at the order's sign point (or with its title), buys by **its own** reading and
+rules (row re-checked, total checked: nothing is bought on another PC's reading), reports the result, goes back to
+the channel it was scraping and does the interrupted room again. Orders don't expire (owner: "immediate"); the same
+offer isn't ordered twice (open, claimed, or done in the last 30 min). All the orders in one room are one trip.
+- Per PC, in `config.local.json` (never print it): the money account `"money_account": true` and `"buy_live": true`;
+  each other scraping PC `"send_buy_orders": true` and `"buy_live": false`. No restart needed for buy_live; the
+  money account's order watching starts with its next room sweep.
+- Server: `POST /api/orders`, `POST /api/orders/claim`, `POST /api/orders/result`, `GET /api/orders/pending`
+  (`central_server.py`, table `buy_orders`, the PCs' token). Logs: `logs/orders.jsonl` (sent, claimed, results),
+  `logs/buys.jsonl` (the money account's buys). Tests: `tests/test_orders.py` (13 checks).
+- **Before it works**: (1) deploy the server (website PC / desk1: `git pull`, `python deploy/push_server.py --host
+  99.79.85.228`); (2) the owner picks the money account's PC and sets the config keys above on each PC; (3) a first
+  supervised test with the owner watching: one scraping PC sends an order for a cheap stat scroll or NX item, the
+  money account goes and buys it (watch both logs). Not yet run in the game.
+
 ### Review of all PCs' code, 2026-10-11 ~12:30 (desk2): for desk1 and the owner
 
 Everything since the handoff below was read (scraper and data, pricing and backtest, website and tools). Tests: all

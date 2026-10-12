@@ -1,0 +1,150 @@
+"""Buy orders between the accounts (owner, 2026-10-11): three accounts scrape, one of them holds the mesos (the money
+account). A scraping PC without the mesos that sees a buy (buyer.py's rules, the same on every PC) sends a buy order to
+the central server; the money account drops what it's doing at once (between two shops), goes to that channel (trying
+again until it gets in) and room, opens the shop, buys it by its own reading and rules, reports, and goes back to what
+it was scraping (room_mover.serve_orders).
+
+config.local.json, per PC (never print it: it holds the upload token):
+    "money_account": true       this PC holds the mesos: it buys what it sees itself ("buy_live": true) and serves
+                                orders from the other PCs
+    "send_buy_orders": true     a scraping PC without the mesos ("buy_live" false): its buys become orders
+    "money_channel_retry_min"   how long the money account keeps trying a full or busy channel for an order
+                                (default 30): then that order is reported failed, so one dead channel can't hold it
+
+Server endpoints (central_server.py): POST /api/orders, POST /api/orders/claim, POST /api/orders/result,
+GET /api/orders/pending.
+"""
+import json
+import os
+import threading
+import time
+from datetime import datetime
+
+import sync_client
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+POLL_S = 2.0               # the money account asks the server for waiting orders this often (in the background)
+ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
+_state = {"open": 0, "polling": False, "warned": None}
+
+
+def _cfg():
+    try:
+        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def is_money():
+    return bool(_cfg().get("money_account"))
+
+
+def sends_orders():
+    c = _cfg()
+    return bool(c.get("send_buy_orders")) and not c.get("money_account")
+
+
+def channel_retry_s():
+    return 60.0 * float(_cfg().get("money_channel_retry_min") or 30)
+
+
+def _log(rec):
+    os.makedirs(os.path.dirname(ORDER_LOG), exist_ok=True)
+    with open(ORDER_LOG, "a", encoding="utf-8") as f:
+        f.write(json.dumps(dict(rec, logged_at=datetime.now().astimezone().isoformat(timespec="seconds"))) + "\n")
+
+
+def _warn(msg):
+    if _state["warned"] != msg:
+        _state["warned"] = msg
+        print(f"      orders: {msg}", flush=True)
+
+
+# ---------- a scraping PC: send ----------
+def send(order):
+    """Send one buy order (in the background: the scraper doesn't wait for the server)."""
+    def go():
+        try:
+            r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [order]})
+            _log({"sent": order, "ids": r.get("ids")})
+        except Exception as e:   # (logged; the next visit of the shop sends it again if it's still there)
+            _log({"send_failed": order, "error": f"{type(e).__name__}: {e}"})
+            _warn(f"couldn't send a buy order ({type(e).__name__}: {e})")
+    threading.Thread(target=go, daemon=True).start()
+
+
+# ---------- the money account: watch, claim, report ----------
+def start_polling():
+    """Ask the server every POLL_S whether orders wait (a background thread; pending() reads the answer)."""
+    if _state["polling"] or not is_money() or not sync_client.configured():
+        return
+    _state["polling"] = True
+
+    def loop():
+        cfg = sync_client.load_config()
+        while True:
+            try:
+                _state["open"] = int(sync_client.get(cfg, "/api/orders/pending", timeout=10).get("open") or 0)
+            except Exception as e:
+                _warn(f"couldn't ask the server for orders ({type(e).__name__}: {e})")
+            time.sleep(POLL_S)
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def pending():
+    """True if orders are waiting (the money account only)."""
+    return _state["open"] > 0 and is_money()
+
+
+def claim():
+    """The next trip's orders: the oldest open one and the others in its channel and room ([] if none)."""
+    try:
+        r = sync_client.post(sync_client.load_config(), "/api/orders/claim", {"machine": _cfg().get("machine")})
+    except Exception as e:
+        _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
+        return []
+    got = r.get("orders") or []
+    if got:
+        _state["open"] = max(0, _state["open"] - len(got))
+        _log({"claimed": got})
+    return got
+
+
+def report(batch, results):
+    """results: {order id: text}."""
+    body = {"results": [{"id": o["id"], "result": results.get(o["id"], "no result")} for o in batch]}
+    _log({"results": body["results"]})
+    for _ in range(3):
+        try:
+            sync_client.post(sync_client.load_config(), "/api/orders/result", body)
+            return
+        except Exception as e:
+            _warn(f"couldn't report order results ({type(e).__name__}: {e})")
+            time.sleep(2)
+
+
+def outcomes(batch, since):
+    """{order id: what the money account's buyer did with it}, from logs/buys.jsonl since the trip started: "bought ..."
+    when it bought that seller's item at that price, else its last skip or outcome for it, else "not seen"."""
+    import buyer
+    recs = []
+    try:
+        with open(buyer.BUY_LOG, encoding="utf-8") as f:
+            for line in f:
+                r = json.loads(line)
+                if r.get("at", "") >= since:
+                    recs.append(r)
+    except (OSError, ValueError):
+        pass
+    out = {}
+    for o in batch:
+        mine = [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]]
+        bought = [r for r in mine if r.get("outcome") == "bought"]
+        if bought:
+            out[o["id"]] = f"bought {sum(r['units'] for r in bought)} at {bought[-1]['price_each']:g}"
+        elif mine:
+            last = mine[-1]
+            out[o["id"]] = f"not bought: {last.get('skipped') or last.get('outcome')}"
+        else:
+            out[o["id"]] = "not seen: the shop or the offer wasn't there when the money account looked"
+    return out

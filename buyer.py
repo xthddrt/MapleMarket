@@ -292,6 +292,18 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if units:
                 _held[it["item_id"]] = held + units
             _log(DRY_LOG, rec)
+            if not rec["skipped"] and units:
+                import orders
+                if orders.sends_orders():
+                    # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
+                    sign = sr.CURRENT_SIGN or (None, None)
+                    orders.send({"machine": sync_client.load_config().get("machine"), "seen_at": rec["at"],
+                                 "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
+                                 "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
+                                 "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
+                                 "units": units, "buy_limit": row["buy_limit"], "fair": row["fair"],
+                                 "expected_profit": rec["expected_profit"]})
+                    print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
                   f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f}, {rec['below_fair_pct']}% below fair)"
                   + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "

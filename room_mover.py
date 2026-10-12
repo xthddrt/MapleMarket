@@ -627,6 +627,83 @@ def back_to_entrance(hwnd, log=print):
     return to_entrance(hwnd, log)
 
 
+def change_channel_persistently(hwnd, ch, log=print):
+    """The money account going to a buy order (owner, 2026-10-11: "keeps trying that channel"): change to channel ch,
+    trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(). True if there."""
+    import channel
+    import orders
+    end, tries = time.time() + orders.channel_retry_s(), 0
+    while True:
+        if not to_entrance(hwnd, log):
+            return False
+        if channel.change_channel(hwnd, ch):
+            return True
+        if channel.MISMATCHES:
+            return False
+        tries += 1
+        if time.time() > end:
+            log(f"  channel {ch} still refused after {tries} tries; giving up on it")
+            return False
+        log(f"  channel {ch} refused (try {tries}); trying again")
+        time.sleep(3)
+
+
+def serve_orders(hwnd, log=print):
+    """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
+    and room, open its shop(s) and read them (buyer.py buys what its own reading and rules say), report, and back to the
+    channel it was scraping, in the Entrance. False if it couldn't get back there."""
+    import channel
+    import orders
+    import room_crawler
+    from datetime import datetime
+    home = channel.STATE["channel"]
+    db = sr.open_db()
+    served = 0
+    while True:
+        batch = orders.claim()
+        if not batch:
+            break
+        ch, room = batch[0]["channel"], batch[0]["room"]
+        since = datetime.now().astimezone().isoformat(timespec="seconds")
+        log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
+            + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']})"
+                        for o in batch))
+        results = None
+        if not back_to_entrance(hwnd, log):
+            results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
+        elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log):
+            results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
+        else:
+            sr.CHANNEL = channel.STATE["channel"]
+            if not enter_room(hwnd, room, log):
+                results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
+            elif minimap_state(sr.grab(hwnd)) != "collapsed":
+                results = {o["id"]: "failed: the minimap isn't collapsed" for o in batch}
+            else:
+                try:
+                    room_crawler.crawl_room(hwnd, db, room, targets=batch)
+                except Exception as e:
+                    log(f"  buy order visit failed: {e}")
+                    room_crawler.dismiss_popup(hwnd)
+                    room_crawler.leave_shop(hwnd)
+                results = orders.outcomes(batch, since)
+            if not leave_room(hwnd, log):
+                room_crawler.dismiss_popup(hwnd)
+                room_crawler.leave_shop(hwnd)
+        orders.report(batch, results)
+        for o in batch:
+            log(f"  order {o['id']}: {results.get(o['id'])}")
+        served += len(batch)
+    if not back_to_entrance(hwnd, log):
+        return False
+    if served and home is not None and channel.STATE["channel"] != home:
+        log(f"  back to channel {home}")
+        if not change_channel_persistently(hwnd, home, log):
+            return False
+    sr.CHANNEL = channel.STATE["channel"]
+    return True
+
+
 def sweep(hwnd, rooms, crawl=None, log=print):
     """Visit the rooms in order: enter, crawl (if given a function), leave. A room that goes wrong is
     skipped: back to the Entrance and on to the next room. Returns the rooms skipped, or None if we
@@ -635,8 +712,22 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         log("  stopping")
         return None
     import channel
+    import orders
+    import room_crawler
+    # The money account (orders.py) serves buy orders the moment they come: between two shops it leaves the room
+    # (room_crawler.INTERRUPT), goes and buys, comes back here and does that room again.
+    money = crawl is not None and orders.is_money()
+    if money:
+        orders.start_polling()
+        room_crawler.INTERRUPT = orders.pending
     skipped = []
-    for room in rooms:
+    queue = list(rooms)
+    while queue:
+        room = queue.pop(0)
+        if money and orders.pending():
+            if not serve_orders(hwnd, log):
+                log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
+                return None
         if crawl is not None and sr.PAUSES != channel.STATE["pauses"]:
             # Someone had the PC since the channel was last read from the game: read it again before
             # crawling more under its label (this also confirms or flags what was crawled so far).
@@ -664,6 +755,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         else:
             log(f"  in room {room}")
         t_crawled = time.time()
+        if problem is None and money and room_crawler.LAST_INTERRUPTED:
+            queue.insert(0, room)   # left for a buy order: this room again once it's served
         if problem is None:
             if leave_room(hwnd, log):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "

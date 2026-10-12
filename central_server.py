@@ -98,6 +98,14 @@ def open_db():
         CREATE TABLE IF NOT EXISTS corrections (  -- fixes made here (deploy/verify_central.py) to a machine's rows
             machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL, col TEXT NOT NULL,
             value, was, note TEXT, at TEXT, PRIMARY KEY (machine, tbl, local_id, col));
+        CREATE TABLE IF NOT EXISTS buy_orders (   -- a scraping PC saw a buy; the money account goes and buys it (orders.py)
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT,
+            channel INTEGER NOT NULL, room INTEGER NOT NULL, seller TEXT, title TEXT, sign_x INTEGER, sign_y INTEGER,
+            slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER, bundle_size INTEGER, units INTEGER,
+            buy_limit REAL, fair REAL, expected_profit REAL,
+            status TEXT NOT NULL DEFAULT 'open',      -- open, claimed, done
+            claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -510,10 +518,73 @@ def cleanup_images():
                 shutil.rmtree(path, ignore_errors=True)
 
 
+ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit")
+ORDER_SAME_MIN = 30   # the same offer (shop, slot, item, price) ordered again within this after its order was done: dropped
+
+
+def post_orders(body):
+    """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed, or done in
+    the last ORDER_SAME_MIN minutes, isn't ordered twice. Returns {"ids": [the order id of each, new or existing]}."""
+    ids = []
+    with write_lock:
+        db = DB
+        for o in body["orders"]:
+            row = {c: o.get(c) for c in ORDER_COLS}
+            if row["channel"] is None or row["room"] is None:
+                raise ValueError("an order needs its channel and room")
+            same = db.execute(
+                "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
+                "AND price IS ? AND (status != 'done' OR julianday(done_at) >= julianday('now') - ? / 1440.0) "
+                "ORDER BY id DESC LIMIT 1",
+                (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"],
+                 ORDER_SAME_MIN)).fetchone()
+            if same:
+                ids.append(same[0])
+                continue
+            cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}) VALUES "
+                             f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {', '.join('?' * len(ORDER_COLS))})",
+                             [row[c] for c in ORDER_COLS])
+            ids.append(cur.lastrowid)
+        db.commit()
+    return {"ids": ids}
+
+
+def claim_orders(body):
+    """The money account takes the oldest open order and every other open one in the same channel and room (one trip):
+    {"machine": name} -> {"orders": [...]} (none: [])."""
+    machine = str(body.get("machine") or "")
+    with write_lock:
+        db = DB
+        db.row_factory = sqlite3.Row
+        try:
+            first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' ORDER BY id LIMIT 1").fetchone()
+            if first is None:
+                return {"orders": []}
+            rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND room = ? "
+                                                "ORDER BY id", (first["channel"], first["room"]))]
+        finally:
+            db.row_factory = None
+        db.executemany("UPDATE buy_orders SET status = 'claimed', claimed_by = ?, claimed_at = "
+                       "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", [(machine, r["id"]) for r in rows])
+        db.commit()
+    return {"orders": rows}
+
+
+def order_results(body):
+    """{"results": [{"id": order id, "result": text}]}: the orders are done."""
+    with write_lock:
+        DB.executemany("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
+                       "WHERE id = ?", [(str(r["result"])[:500], int(r["id"])) for r in body["results"]])
+        DB.commit()
+    return {"done": len(body["results"])}
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct"):
+        if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
+                        "/api/orders/claim", "/api/orders/result"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -533,6 +604,12 @@ class Handler(review_server.Handler):
                 self.send(delete_rows(json.loads(data)))
             elif path == "/api/correct":
                 self.send(correct(json.loads(data)))
+            elif path == "/api/orders":
+                self.send(post_orders(json.loads(data)))
+            elif path == "/api/orders/claim":
+                self.send(claim_orders(json.loads(data)))
+            elif path == "/api/orders/result":
+                self.send(order_results(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -591,6 +668,17 @@ class Handler(review_server.Handler):
                 db.close()
             return self.send({"now": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                               "rooms": [list(r) for r in rows], "active": [list(r) for r in active]})
+        if url.path == "/api/orders/pending":   # for the money account (orders.py): how many orders wait, the oldest's age
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                n, oldest = db.execute("SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open'").fetchone()
+            except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
+                n, oldest = 0, None
+            finally:
+                db.close()
+            return self.send({"open": n, "oldest": oldest})
         if url.path == "/api/feed":   # for the PCs: the pricing feed (research/optimize/export_feed.py, every 15 min)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
