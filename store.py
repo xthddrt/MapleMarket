@@ -112,6 +112,9 @@ def traded_names():
     return _traded_names
 
 
+CASE_MARGIN = 0.03
+
+
 def match_name(title, tooltip_text=""):
     """(name, why): the traded item a tooltip shows, or (None, why not). By its title (OCR); when two names are about
     as close (one word apart: DEF / DEX, Lesser / Greater), the tooltip's other text must contain the word that tells
@@ -132,6 +135,13 @@ def match_name(title, tooltip_text=""):
     fits = [n for n in close if all(norm(w) in text for w in set(n.split()) - set.intersection(*(set(m.split()) for m in close)))]
     if len(fits) == 1:
         return fits[0], f"title {best:.2f}, told apart from {len(close) - 1} other(s) by the tooltip's text"
+    # Capitals, which the OCR keeps: 'ne-Handed Axe Atack Scroll:Intermediate' (One-Handed, not Two-handed; 2026-10-12)
+    cased = lambda s: re.sub(r"[^A-Za-z0-9]", "", s)
+    by_case = sorted(((difflib.SequenceMatcher(None, cased(title), cased(n)).ratio(), n) for n in close), reverse=True)
+    # (Only for a title read to its end, every candidate's last word in it: "Two-handed SwordAtack Scroll:C", cut
+    # short, is Greater (C a misread G), not Chaos, whose capital C the capitals would have picked.)
+    if all(norm(n.split()[-1]) in t for n in close) and by_case[0][0] - by_case[1][0] >= CASE_MARGIN:
+        return by_case[0][1], f"title {best:.2f}, told apart from {len(close) - 1} other(s) by its capitals"
     return None, f"title {title!r} fits {close[:4]} about equally"
 
 
@@ -240,6 +250,8 @@ def plan(inventory, feed, buys, listed=()):
     for r in listed:
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
+        if len(ids) > 1:   # a name cut short ("Overall Armor DEF Scroll:..."): the price we'd have listed it at
+            ids = {iid for iid in ids if iid in feed and sell_price(feed[iid]["fair"]) == r["price"]}
         if len(ids) != 1:
             raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
         b = bought[ids.pop()]
@@ -341,14 +353,29 @@ def set_field(hwnd, x, y, value, width=12):
     type_text(str(value))
 
 
-def field_digits(frame, at, dy):
-    """The digits typed in a TO SELL box field (OCR), or ''."""
+def field_digits(frame, at, dy, expected=None):
+    """The digits typed in a TO SELL box field (OCR), or ''. With expected: expected itself if the first group of
+    digits or all of them joined read so (the text cursor after the digits reads as more, "199999999 19", 2026-10-11;
+    the OCR splits a number, "11999" read "119 99", 2026-10-12)."""
     x, y, w, h = TO_SELL_FIELD
     crop = frame[at[1] + y + dy:at[1] + y + dy + h, at[0] + x:at[0] + x + w]
-    big = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-    # the first group of digits: the text cursor after them reads as more ("199999999 19", 2026-10-11)
-    groups = re.findall(r"[0-9Oo]+", sr.ocr_text(big))
-    return groups[0].replace("O", "0").replace("o", "0") if groups else ""
+    # Other scales when one reads nothing: a lone "5" read as nothing at 3x (2026-10-12 00:20).
+    first = ""
+    looks = []
+    for scale in (3, 2, 4):   # ("11999": "119 999" at 3x, right at 2x, 2026-10-12 00:23)
+        big = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        bw = cv2.threshold(cv2.cvtColor(big, cv2.COLOR_BGR2GRAY), 150, 255, cv2.THRESH_BINARY)[1]
+        looks += [big, cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)]   # (black and white: a lone "5" read as nothing)
+    for img in looks:
+        groups = [g.replace("O", "0").replace("o", "0").replace("S", "5").replace("s", "5")
+                  for g in re.findall(r"[0-9OoSs]+", sr.ocr_text(img))]
+        if groups:
+            if expected is None:
+                return groups[0]
+            if str(expected) in (groups[0], "".join(groups)):
+                return str(expected)
+            first = first or groups[0]
+    return first
 
 
 def store_rows(hwnd):
@@ -369,30 +396,45 @@ def store_all_rows(hwnd):
     a = sr.find_anchor(f)
     if a is None:
         return [], None
-    sr.park_cursor(hwnd, a)
-    left, top, _, _ = sr.client_rect(hwnd)
+    sr.park_cursor_away(hwnd, a)   # (parked on the scrollbar, the cursor is drawn with red arrows over the thumb:
+    left, top, _, _ = sr.client_rect(hwnd)  # "unknown" for 3 s, 00:19; it goes there only to turn the wheel)
+
+    def wheel(turn):
+        sr.park_cursor(hwnd, a)
+        turn()
+        sr.park_cursor_away(hwnd, a)
 
     def cursor():
         x, y = sr.gio.cursor_pos()
         return x - left, y - top
+    def thumb():
+        """(frame, state, offset) once the scrollbar is clear: right after a listing is added something covers it a
+        moment ("unknown"; 00:17 the check then read the first page only), up to 3 s."""
+        for _ in range(15):
+            f = sr.grab(hwnd)
+            state, offset = sr.thumb_position(f, a, cursor())
+            if state != "unknown":
+                return f, state, offset
+            time.sleep(0.2)
+        raise RuntimeError("the store list's scrollbar can't be seen")
     for _ in range(30):
         time.sleep(PAGE_WAIT_S)
-        state, offset = sr.thumb_position(sr.grab(hwnd), a, cursor())
+        _, state, offset = thumb()
         if state == "none" or offset == 0:
             break
-        sr.gio.wheel_up()
+        wheel(sr.gio.wheel_up)
     rows, seen = [], set()
     for _ in range(30):
         time.sleep(PAGE_WAIT_S)
-        f = sr.grab(hwnd)
+        f, state, _ = thumb()
         for r in sr.parse_rows(sr.row_images(f, a)):
             key = (r["item_name"], r["price"], r["quantity"])
             if key not in seen:
                 seen.add(key)
                 rows.append(r)
-        if sr.scroll_thumb(f, a, cursor()) != "above":
+        if state != "above":
             break
-        sr.scroll_list_down(hwnd, a)
+        wheel(sr.gio.wheel_down)
     return rows, a
 
 
@@ -416,9 +458,23 @@ def add_listing(hwnd, e, n_before):
     if e["kind"] != "NX" or e["count"] != 1:
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=6)
     set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
+    park(hwnd)   # (the hand left on the price field covers its last digits: "11999" read "119", 00:21)
     time.sleep(0.2)
     f = sr.grab(hwnd)
-    got_count, got_price = field_digits(f, at, 0), field_digits(f, at, 20)
+    got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
+    if got_count != str(e["count"]) or got_price != str(e["price"]):
+        # once more, typed again (a key can be missed), before cancelling; the box saved to look at
+        miss = os.path.join(sr.CAPTURE_DIR, "store_misses")
+        os.makedirs(miss, exist_ok=True)
+        cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_to_sell.png"), f[at[1]:at[1] + 140, at[0]:at[0] + 240])
+        if got_count != str(e["count"]):
+            set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=6)
+        if got_price != str(e["price"]):
+            set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
+        park(hwnd)
+        time.sleep(0.2)
+        f = sr.grab(hwnd)
+        got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
     if got_count != str(e["count"]) or got_price != str(e["price"]):
         sr.press_key("esc")   # (CANCEL: nothing listed)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
