@@ -774,12 +774,16 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         room_crawler.INTERRUPT = orders.pending
     skipped = []
     queue = list(rooms)
+    import buyer
     while queue:
         room = queue.pop(0)
         if money and orders.pending():
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
+        if money and buyer.mesos_low():
+            log(f"  mesos {buyer.LAST_MESOS[0]:,} (under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open the store")
+            raise buyer.StoreTime()
         if crawl is not None and sr.PAUSES != channel.STATE["pauses"]:
             # Someone had the PC since the channel was last read from the game: read it again before
             # crawling more under its label (this also confirms or flags what was crawled so far).

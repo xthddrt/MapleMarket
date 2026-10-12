@@ -44,6 +44,22 @@ def sends_orders():
     return bool(c.get("send_buy_orders")) and not c.get("money_account")
 
 
+def max_age_s():
+    """Orders seen longer ago than this aren't served (owner, 2026-10-12: "ignore all the old ones ... more than 3 min
+    old": the offer has likely gone): config order_max_age_min, 3 by default."""
+    return 60.0 * float(_cfg().get("order_max_age_min") or 3)
+
+
+def age_s(order):
+    """Seconds since the scraping PC saw the order (seen_at, else the server's created_at); 0 if unreadable."""
+    t = order.get("seen_at") or order.get("created_at")
+    try:
+        when = datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+        return max(0.0, (datetime.now(when.tzinfo) - when).total_seconds())
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def channel_retry_s():
     return 60.0 * float(_cfg().get("money_channel_retry_min") or 30)
 
@@ -97,17 +113,27 @@ def pending():
 
 
 def claim():
-    """The next trip's orders: the oldest open one and the others in its channel and room ([] if none)."""
-    try:
-        r = sync_client.post(sync_client.load_config(), "/api/orders/claim", {"machine": _cfg().get("machine")})
-    except Exception as e:
-        _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
-        return []
-    got = r.get("orders") or []
-    if got:
+    """The next trip's orders: the oldest open one and the others in its channel and room ([] if none). Orders older
+    than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed."""
+    while True:
+        try:
+            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", {"machine": _cfg().get("machine")})
+        except Exception as e:
+            _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
+            return []
+        got = r.get("orders") or []
+        if not got:
+            return []
         _state["open"] = max(0, _state["open"] - len(got))
         _log({"claimed": got})
-    return got
+        limit = max_age_s()
+        stale = [o for o in got if age_s(o) > limit]
+        if stale:
+            report(stale, {o["id"]: f"skipped: seen {age_s(o) / 60:.0f} min before the money account got to it "
+                                    f"(over {limit / 60:.0f} min old)" for o in stale})
+        fresh = [o for o in got if age_s(o) <= limit]
+        if fresh:
+            return fresh
 
 
 def report(batch, results):

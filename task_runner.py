@@ -82,11 +82,22 @@ try:
             if "--repeat" not in args:
                 room_mover.main(args[1:])
                 break
+            import buyer
             try:
                 # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
                 # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
                 # never reached channels 14-18).
                 room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
+            except buyer.StoreTime:
+                # The money account under 10,000 mesos (owner, 2026-10-12): open the store with what was bought, and
+                # stop (with the store open the character can't move)
+                import runpy
+                print("=== mesos low: opening the store (tests/store_open_live.py)", flush=True)
+                try:
+                    runpy.run_path(os.path.join(ROOT, "tests", "store_open_live.py"), run_name="__main__")
+                except SystemExit as e:
+                    print(f"store: {e}", flush=True)
+                break
             except Exception:
                 # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
                 traceback.print_exc()

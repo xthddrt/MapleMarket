@@ -300,6 +300,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
             if mesos is not None:
                 _refused["cost"] = None   # (a reading: it decides now)
+                LAST_MESOS[0] = mesos
         available = (it.get("quantity") or 0) or it["bundle_size"]
         if row["kind"] == "stackable":   # the whole offer, up to the stock limit, or as much as our mesos pay for
             fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
@@ -397,15 +398,31 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             n += 1
             mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos
+            if mesos is not None:
+                LAST_MESOS[0] = mesos
         elif out_of_mesos(rec["outcome"]):
             # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
             # until the next page's reading)
             mesos = None
             _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
+            if rec["cost"] <= STORE_AT_MESOS:   # (we have less than that: low)
+                LAST_MESOS[0] = rec["cost"] - 1
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
     return attempts if live else 0
+
+
+STORE_AT_MESOS = 10_000   # under this, the scrape stops and the store opens (owner, 2026-10-12)
+LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
+
+
+def mesos_low():
+    return LAST_MESOS[0] is not None and LAST_MESOS[0] < STORE_AT_MESOS
+
+
+class StoreTime(Exception):
+    """Raised between rooms when mesos_low(): the run stops scraping and opens the store (task_runner)."""
 
 
 def out_of_mesos(outcome):
