@@ -90,10 +90,11 @@ def tab_to_top(hwnd, anchor):
     left, top, _, _ = sr.client_rect(hwnd)
     x, y = slot_xy(anchor, COLS * ROWS // 2)
     sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
+    time.sleep(0.25)   # (the game sees the cursor over the tab before the wheel turns)
     for _ in range(TAB_TOP_NOTCHES):
         sr.gio.wheel_up()
-        time.sleep(0.03)
-    time.sleep(0.2)
+        time.sleep(0.04)
+    time.sleep(0.25)
 
 
 def slot_xy(anchor, i):
@@ -449,6 +450,7 @@ def store_rows(hwnd):
 
 
 PAGE_WAIT_S = 0.35
+WHEEL_SETTLE_S = 0.3   # the cursor rests on the scrollbar this long before and after a wheel notch
 
 
 def store_all_rows(hwnd):
@@ -462,10 +464,19 @@ def store_all_rows(hwnd):
     sr.park_cursor_away(hwnd, a)   # (parked on the scrollbar, the cursor is drawn with red arrows over the thumb:
     left, top, _, _ = sr.client_rect(hwnd)  # "unknown" for 3 s, 00:19; it goes there only to turn the wheel)
 
-    def wheel(turn):
-        sr.park_cursor(hwnd, a)
-        turn()
-        sr.park_cursor_away(hwnd, a)
+    def wheel(turn, before):
+        """One notch over the store's scrollbar: the cursor rests there before and after it (moved away at once, the
+        turn could reach what was under the cursor before: the inventory's Use tab one row down, 09:23); again (up to
+        3 tries) if the thumb didn't move."""
+        for _ in range(3):
+            sr.park_cursor(hwnd, a)
+            time.sleep(WHEEL_SETTLE_S)
+            turn()
+            time.sleep(WHEEL_SETTLE_S)
+            sr.park_cursor_away(hwnd, a)
+            _, state, offset = thumb()
+            if (state, offset) != before:
+                return
 
     def cursor():
         x, y = sr.gio.cursor_pos()
@@ -485,11 +496,11 @@ def store_all_rows(hwnd):
         _, state, offset = thumb()
         if state == "none" or offset == 0:
             break
-        wheel(sr.gio.wheel_up)
+        wheel(sr.gio.wheel_up, (state, offset))
     rows, seen = [], set()
     for _ in range(30):
         time.sleep(PAGE_WAIT_S)
-        f, state, _ = thumb()
+        f, state, offset = thumb()
         for r in sr.parse_rows(sr.row_images(f, a)):
             key = (r["item_name"], r["price"], r["quantity"])
             if key not in seen:
@@ -497,76 +508,11 @@ def store_all_rows(hwnd):
                 rows.append(r)
         if state != "above":
             break
-        wheel(sr.gio.wheel_down)
+        wheel(sr.gio.wheel_down, (state, offset))
     return rows, a
 
 
 LAST_TAB = [None]   # the inventory tab chosen last while filling (not clicked again for the next item on it)
-
-# Double-click to put an item in the store (owner, 2026-10-12: "you can double click instead of drag"; the first try,
-# shop_reader.click's double-click, only showed the item's tooltip; owner: "the location isn't done right or speed ...
-# diagnose that"). Variants (gap between the two presses s, each press held s, offset from the slot's centre), tried
-# on the first item of a filling until one brings the TO SELL box; the one that works is kept in DOUBLE_FILE and used
-# from then on; each try's screenshots go to captures/double_click/. None works: click the item, click the list.
-DOUBLE_FILE = os.path.join(sr.ROOT, "logs", "store_double_click.json")
-DIAGNOSED = [False]
-DOUBLE_VARIANTS = [
-    {"name": "as shop_reader.click", "gap": None, "hold": None, "dx": 0, "dy": 0},
-    {"name": "fast, steady", "gap": 0.05, "hold": 0.03, "dx": 0, "dy": 0},
-    {"name": "slow", "gap": 0.2, "hold": 0.06, "dx": 0, "dy": 0},
-    {"name": "lower on the icon", "gap": 0.08, "hold": 0.04, "dx": 0, "dy": 8},
-    {"name": "upper on the icon", "gap": 0.08, "hold": 0.04, "dx": 0, "dy": -8},
-]
-
-
-def _double_click(hwnd, x, y, v, shots=None):
-    """One double-click by variant v at client (x, y) (shots: a list to add (label, frame) to)."""
-    if v["gap"] is None:
-        sr.click(hwnd, x + v["dx"], y + v["dy"], double=True, jitter_x=0, jitter_y=0)
-        return
-    left, top, _, _ = sr.client_rect(hwnd)
-    sr.move_mouse(left + x + v["dx"], top + y + v["dy"])
-    time.sleep(0.15)
-    for k in range(2):
-        sr.require_game_in_front()
-        sr.gio.mouse_down()
-        time.sleep(v["hold"])
-        sr.gio.mouse_up()
-        if shots is not None:
-            shots.append((f"after press {k + 1}", sr.grab(hwnd)))
-        if k == 0:
-            time.sleep(v["gap"])
-
-
-def double_click_variant():
-    try:
-        return json.load(open(DOUBLE_FILE, encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
-def diagnose_double_click(hwnd, x, y, log=print):
-    """Try the variants on the item at client (x, y) until the TO SELL box comes: (variant, box top-left) or
-    (None, None); the screenshots of each try saved."""
-    out = os.path.join(sr.CAPTURE_DIR, "double_click", time.strftime("%m%d_%H%M%S"))
-    os.makedirs(out, exist_ok=True)
-    for v in DOUBLE_VARIANTS:
-        shots = []
-        _double_click(hwnd, x, y, v, shots)
-        k, at = wait_for(hwnd, [TO_SELL], timeout=1.0)
-        shots.append(("1 s after", sr.grab(hwnd)))
-        for label, f in shots:
-            cv2.imwrite(os.path.join(out, f"{v['name'].replace(' ', '_').replace(',', '')}_{label.replace(' ', '_')}.png"), f)
-        log(f"  double-click {v['name']}: " + ("the TO SELL box came" if at is not None else "no box"))
-        if at is not None:
-            with open(DOUBLE_FILE, "w", encoding="utf-8") as fh:
-                json.dump(dict(v, found=time.strftime("%Y-%m-%dT%H:%M:%S")), fh, indent=1)
-            return v, at
-        park(hwnd)
-        time.sleep(0.4)
-    log(f"  no double-click variant brought the TO SELL box (screenshots: {out}); clicking the item and the list")
-    return None, None
-
 
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
@@ -575,35 +521,33 @@ def add_listing(hwnd, e):
     inv = ensure_open(hwnd)
     if inv is None:
         return False, "the inventory didn't open"
+    # The tab at its top, as when it was read, and the slot holding something (a Use tab found one row down while
+    # filling, 2026-10-12 09:23: the 18th item's click hit an empty slot): to the top on a tab change, and again if
+    # the slot looks empty
     if LAST_TAB[0] != e["tab"]:
         click_tab(hwnd, inv, e["tab"])
         LAST_TAB[0] = e["tab"]
-    # The tab at its top, as when it was read, and the slot holding something: a Use tab found one row down while
-    # filling (2026-10-12 09:23: the 18th item's click hit an empty slot, no TO SELL box)
-    tab_to_top(hwnd, inv)
-    park(hwnd)
-    time.sleep(0.2)
+        tab_to_top(hwnd, inv)
+        park(hwnd)
+        time.sleep(0.2)
     if not occupied(sr.grab(hwnd), inv, e["slot"]):
-        return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
+        tab_to_top(hwnd, inv)
+        park(hwnd)
+        time.sleep(0.2)
+        if not occupied(sr.grab(hwnd), inv, e["slot"]):
+            return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
     x, y = slot_xy(inv, e["slot"])
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     store_anchor = sr.find_anchor(sr.grab(hwnd))
     if store_anchor is None:
         return False, "the store window isn't open"
-    at, known = None, double_click_variant()
-    if known is not None:
-        _double_click(hwnd, cx, cy, known)
-        k, at = wait_for(hwnd, [TO_SELL], timeout=1.5)
-    elif not DIAGNOSED[0]:
-        DIAGNOSED[0] = True   # (once a run: the first item)
-        known, at = diagnose_double_click(hwnd, cx, cy)
-    if at is None:   # click the item (it follows the cursor), click the store's list
-        if find(sr.grab(hwnd), TO_SELL) is None:
-            sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)
-            time.sleep(0.25)
-            sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1],
-                     jitter_x=6, jitter_y=6)
-        k, at = wait_for(hwnd, [TO_SELL])
+    # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
+    # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
+    # drag now and remove the double clicking logic".)
+    sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)
+    time.sleep(0.25)
+    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=6, jitter_y=6)
+    k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
         # Never Esc here: in a store not yet opened it asks "Are you sure you want to close your store?" (09:23). If the
         # item is on the cursor (its slot looks empty), it goes back into its slot.
@@ -611,9 +555,10 @@ def add_listing(hwnd, e):
             sr.click(hwnd, cx, cy, jitter_x=2, jitter_y=2)
             time.sleep(0.3)
         return False, "the TO SELL box didn't open"
+    # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
     if e["kind"] != "NX" or e["count"] != 1:
-        set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=6)
-    set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
+        set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
+    set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"], width=2)
     park(hwnd)   # (the hand left on the price field covers its last digits: "11999" read "119", 00:21)
     time.sleep(0.2)
     f = sr.grab(hwnd)
@@ -1210,6 +1155,22 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         here, frame = measure_here(hwnd, fy)
+        # The rule from where we stand (the entrance view said free; walking lands +-16 px off: 2026-10-12 09:20, two
+        # refusals with a shop 123 and 117 px aside): a shop just inside it, a step away; still blocked, not tried.
+        near = [(dx, dy) for dx, dy in (here or {}).get("stores_near_dx_dy", []) if abs(dx) < MIN_GAP and abs(dy) < VERT_GAP]
+        if near and len(near) == 1 and abs(near[0][0]) >= MIN_GAP - 40:
+            dx = near[0][0]
+            step = (MIN_GAP - abs(dx) + 12) / room_mover.MINIMAP_SCALE * (-1 if dx > 0 else 1)
+            got2 = room_mover.walk_to_x(hwnd, got[0] + step, log)
+            if got2 is not None:
+                stood += round((got2[0] - got[0]) * room_mover.MINIMAP_SCALE)
+                here, frame = measure_here(hwnd, fy)
+                near = [(dx, dy) for dx, dy in (here or {}).get("stores_near_dx_dy", [])
+                        if abs(dx) < MIN_GAP and abs(dy) < VERT_GAP]
+                log(f"  {where}: a shop {abs(dx)} px aside: stepped {abs(step) * room_mover.MINIMAP_SCALE:.0f} px away")
+        if near:
+            log(f"  {where}: a shop within the rule from here {near}: not tried")
+            continue
         got, at = try_open_here(hwnd, slot)
         if got == "named" and SPACE_ONLY:
             sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)

@@ -225,7 +225,7 @@ DIGIT_SLIPS = {"E": "6", "G": "6", "b": "6", "O": "0", "o": "0", "D": "0", "I": 
                "s": "5", "B": "8", "Z": "2", "z": "2", "g": "9"}   # OCR's letters for this box's digits ("90E" = 906)
 
 
-def read_mesos(frame, anchor, right=77):
+def read_mesos(frame, anchor, right=80):
     """Our mesos, from the shop window's coin box (under the seller's name; it shows the visitor's own mesos: 2,355 ->
     956 after a 1,399 buy, 2026-10-11), by OCR: the box as drawn and cleaned to black on white, each at four sizes,
     letters OCR reads for digits mapped back; the first reading 3 of them agree on, else None. (A wrong
@@ -389,7 +389,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if want is not None:
             room_units = min(room_units, want)
         if live and not mesos_read:
-            mesos, mesos_read = read_mesos(sr.grab(hwnd), anchor), True
+            mesos, mesos_read = checked_mesos(hwnd, anchor), True
             if mesos is not None:
                 _refused["cost"] = None   # (a reading: it decides now)
                 LAST_MESOS[0] = mesos
@@ -522,6 +522,18 @@ def mesos_low():
 
 class StoreTime(Exception):
     """Raised between rooms when mesos_low(): the run stops scraping and opens the store (task_runner)."""
+
+
+def checked_mesos(hwnd, anchor):
+    """Our mesos from the shop window, checked: a reading about a tenth of the one tracked (LAST_MESOS, after the buys
+    since) is a dropped last digit (2026-10-12 09:18: 85,640 read 8,564 and the scrape stopped "under 10,000" with
+    79,640 left; 21,539 for ~215,000), so the tracked one is used. (read_mesos's box now 3 px wider: the cut digit.)"""
+    one = read_mesos(sr.grab(hwnd), anchor)
+    known = LAST_MESOS[0]
+    if one is not None and known and abs(one * 10 - known) <= max(5_000, 0.03 * known):
+        note(f"mesos read {one:,}: a dropped digit of the {known:,} tracked; using {known:,}")
+        return known
+    return one
 
 
 def out_of_mesos(outcome):
