@@ -106,6 +106,8 @@ def open_db():
             status TEXT NOT NULL DEFAULT 'open',      -- open, claimed, done
             claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
+        CREATE TABLE IF NOT EXISTS channel_claims (   -- the channel each PC is scraping now (claim_channel): never two at once
+            machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -580,11 +582,42 @@ def order_results(body):
     return {"done": len(body["results"])}
 
 
+CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~11 min, longer with buy trips), or until
+                         # it claims its next channel: a PC that stopped can't hold a channel for longer
+ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
+
+
+def claim_channel(body):
+    """--next oldest (room_mover.pick_oldest; owner, 2026-10-11: two PCs must never scrape one channel at once):
+    {"machine": name, "candidates": [channels, stalest first]} -> {"channel": the first candidate no other PC holds
+    (claimed within CLAIM_S, or a room crawl started there within ACTIVE_S), now this PC's claim; None if all are
+    taken, "taken": [...]}. One request at a time (write_lock): two PCs asking at the same moment get different
+    channels."""
+    machine = str(body.get("machine") or "")
+    cands = [int(c) for c in body.get("candidates") or []]
+    if not machine or not cands:
+        raise ValueError("a claim needs the machine and its candidate channels")
+    with write_lock:
+        db = DB
+        db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
+        taken = {r[0] for r in db.execute("SELECT channel FROM channel_claims WHERE machine != ?", (machine,))}
+        taken |= {r[0] for r in db.execute(
+            "SELECT DISTINCT c.channel FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+            "WHERE o.machine != ? AND c.channel IS NOT NULL AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
+            (machine, ACTIVE_S))}
+        pick = next((c for c in cands if c not in taken), None)
+        if pick is not None:
+            db.execute("INSERT OR REPLACE INTO channel_claims (machine, channel, claimed_at) VALUES "
+                       "(?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))", (machine, pick))
+        db.commit()
+    return {"channel": pick, "taken": sorted(taken)}
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
-                        "/api/orders/claim", "/api/orders/result"):
+                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -610,6 +643,8 @@ class Handler(review_server.Handler):
                 self.send(claim_orders(json.loads(data)))
             elif path == "/api/orders/result":
                 self.send(order_results(json.loads(data)))
+            elif path == "/api/channels/claim":
+                self.send(claim_channel(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -664,6 +699,11 @@ class Handler(review_server.Handler):
                     "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                     "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
+                try:   # each PC's claimed channel (claim_channel) counts as active too
+                    active += db.execute("SELECT channel, machine, claimed_at FROM channel_claims "
+                                         "WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0", (CLAIM_S,)).fetchall()
+                except sqlite3.OperationalError:
+                    pass
             finally:
                 db.close()
             return self.send({"now": datetime.now(timezone.utc).isoformat(timespec="seconds"),

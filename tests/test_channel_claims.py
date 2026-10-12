@@ -1,0 +1,93 @@
+"""Channel claims (room_mover --next oldest; owner, 2026-10-11: two PCs must never scrape one channel at once): the
+central server hands each PC the stalest channel no other PC holds (claim_channel, one request at a time), and the
+mover uses the server's answer, falling back to its own pick when the server can't answer. Temp folder, no game, no
+network beyond 127.0.0.1. Prints each case and ends with "FAILURES: n"."""
+import json, os, sys, tempfile, threading, urllib.request
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+TMP = tempfile.mkdtemp(prefix="mm_claims_")
+os.environ["MARKET_ROOT"] = TMP
+os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
+os.environ.pop("REVIEW_PASSWORD", None)
+import central_server as cs   # noqa: E402
+
+checks = []
+cs.DB = cs.open_db()
+claim = lambda m, cands: cs.claim_channel({"machine": m, "candidates": cands})["channel"]
+
+order = [7, 3, 12, 1]   # stalest first, the same for every PC (they see the same coverage)
+a = claim("desk1", order)
+b = claim("desk2", order)
+c = claim("mac", order)
+checks.append(("three PCs asking with the same stalest-first list: three different channels, the stalest first",
+               (a, b, c), (7, 3, 12)))
+checks.append(("desk1 done with 7 asks for its next (7 not listed: swept this pass): 1 (3 and 12 are held)",
+               claim("desk1", [3, 12, 1, 5]), 1))
+checks.append(("...so its old channel is free again for another PC", claim("mac", [7, 5]), 7))
+# many PCs at the same moment, in threads: never the same channel twice
+results = []
+lock = threading.Lock()
+def ask(m):
+    ch = claim(m, list(range(1, 19)))
+    with lock:
+        results.append(ch)
+cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+ts = [threading.Thread(target=ask, args=(f"pc{i}",)) for i in range(12)]
+for t in ts: t.start()
+for t in ts: t.join()
+checks.append(("12 PCs asking at the same moment: 12 different channels", (len(results), len(set(results))), (12, 12)))
+# a claim older than CLAIM_S no longer holds
+cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+claim("desk1", [4])
+cs.DB.execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')"); cs.DB.commit()
+checks.append(("a claim older than 30 min (a PC that stopped) no longer holds its channel", claim("desk2", [4, 5]), 4))
+# a room crawl started in a channel by another PC (a PC on older code, or desk2's buy trip) makes it taken
+cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10)")
+cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('mac', 'crawls', 1, ?)", (cur.lastrowid,)); cs.DB.commit()
+checks.append(("a channel another PC started a room crawl in 1 min ago: taken", claim("desk1", [9, 10]), 10))
+checks.append(("...but not for that PC itself", claim("mac", [9, 10]), 9))
+checks.append(("every candidate taken: None", claim("desk2", [9, 10]), None))
+try:
+    claim("", [1]); refused = False
+except ValueError:
+    refused = True
+checks.append(("a claim without its machine is refused", refused, True))
+
+# /api/coverage shows each PC's claim as active (PCs on older code skip it too); /api/channels/claim over HTTP
+from http.server import ThreadingHTTPServer
+cs.TOKEN = "t0ken"
+srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+hdr = {"Authorization": "Bearer t0ken", "Content-Type": "application/json"}
+r = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/channels/claim", data=json.dumps(
+    {"machine": "desk1", "candidates": [9, 10, 11]}).encode(), headers=hdr, method="POST")).read())
+checks.append(("over HTTP with the token: desk1 gets 11 (9 crawled by mac, 10 claimed by desk1 before... now its own)",
+               r["channel"] in (10, 11), True))
+cov = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/coverage", headers=hdr)).read())
+checks.append(("coverage lists the claims as active", {(a_[0], a_[1]) for a_ in cov["active"]} >= {(r["channel"], "desk1"), (9, "mac")}, True))
+try:
+    urllib.request.urlopen(urllib.request.Request(base + "/api/channels/claim", data=b"{}", method="POST")); code = 200
+except urllib.error.HTTPError as e:
+    code = e.code
+checks.append(("a claim without the token: refused", code, 401))
+srv.shutdown()
+
+# the mover: uses the server's channel; falls back to its own pick (logged) when the server can't answer
+import room_mover as rm   # noqa: E402
+rm.channel_ages = lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
+logs = []
+rm.claim_channel = lambda order: (2, None) if order[:1] == [3] else (None, "?")
+checks.append(("the mover takes the server's channel (2, though 3 is stalest: 3 is another PC's)",
+               rm.pick_oldest([1, 2, 3], [1], log=logs.append), 2))
+rm.claim_channel = lambda order: (None, "URLError: down")
+checks.append(("the server can't answer: the mover's own pick (the stalest, 3), with a warning",
+               (rm.pick_oldest([1, 2, 3], [1], log=logs.append), "NOT claimed" in logs[-1]), (3, True)))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

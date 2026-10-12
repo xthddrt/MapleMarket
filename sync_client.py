@@ -76,11 +76,11 @@ def load_config():
     return cfg
 
 
-def post(cfg, path, data, ctype="application/json", extra=None):
+def post(cfg, path, data, ctype="application/json", extra=None, timeout=120):
     body = data if isinstance(data, bytes) else json.dumps(data).encode()
     headers = {"Authorization": f"Bearer {cfg['token']}", "Content-Type": ctype, **(extra or {})}
     req = urllib.request.Request(cfg["server"].rstrip("/") + path, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=120) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 

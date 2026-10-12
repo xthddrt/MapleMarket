@@ -880,11 +880,36 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
         return None
     free = {c: a for c, a in ages.items() if not a[1]} or ages
     pick = min(free, key=lambda c: (free[c][0], c != current, c))
+    # The server hands the channel out (claim_channel; owner, 2026-10-11: two PCs must never scrape one channel at once):
+    # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
+    # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
+    claimed, why = claim_channel(sorted(ages, key=lambda c: (ages[c][0], c != current, c)))
+    if claimed is not None:
+        pick = claimed
     now = time.time()
     shown = ", ".join(f"{c}: {('%.1f h' % ((now - a[0]) / 3600)) if a[0] else 'never'}{' (busy)' if a[1] else ''}"
                       for c, a in sorted(ages.items(), key=lambda kv: kv[1][0]))
-    log(f"  channel order: oldest first; stalest room per channel: {shown}; next: channel {pick}")
+    log(f"  channel order: oldest first; stalest room per channel: {shown}; next: channel {pick}"
+        + (" (claimed on the server)" if claimed is not None else f" (NOT claimed on the server: {why}; another PC may take it too)"))
     return pick
+
+
+def claim_channel(order):
+    """(channel, None) claimed on the server for this PC from `order` (stalest first), or (None, why not)."""
+    import sync_client
+    try:
+        if not sync_client.configured():
+            return None, "this PC doesn't upload"
+        cfg = sync_client.load_config()
+        r = sync_client.post(cfg, "/api/channels/claim", {"machine": cfg.get("machine"), "candidates": list(order)},
+                             timeout=15)
+    except SystemExit as e:
+        return None, f"config.local.json: {e}"
+    except Exception as e:   # (an older server without the endpoint, or no network)
+        return None, f"{type(e).__name__}: {e}"
+    if r.get("channel") is None:
+        return None, f"every channel is taken by another PC ({r.get('taken')})"
+    return int(r["channel"]), None
 
 
 def main(argv=None):
