@@ -358,7 +358,9 @@ portal_dots note; the Mac's own counts are in `templates/portal_dots_mac.json`).
 `.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel <the owner's
 channels> --repeat` (ask which). 5. Check as desk1's step 6.
 
-**Test order (owner, 2026-10-11 night):** desk2 `git pull`, config `money_account` + `buy_live` true, its scraper running;
+**Test order (owner, 2026-10-11 night):** off by default (owner: only the logic we set up buys): the money account takes
+a test order as one only with `"accept_test_orders": true` in its config (else it's an ordinary order, under every pricing
+rule). desk2 `git pull`, config `money_account` + `buy_live` true (+ `accept_test_orders` for the test), its scraper running;
 on desk1, in a Free Market room: `.venv\Scripts\python tests/order_test_send.py`: desk1 finds an offer whose bundle
 costs under 100 mesos and sends a TEST order (machine `desk1-test`); desk2 buys exactly that one bundle (no pricing
 rules; row re-read and total checked; `buyer.TEST_ORDERS`). Logs: desk2's crawl log `TEST ORDER <id> ...`, both PCs'

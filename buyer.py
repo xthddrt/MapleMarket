@@ -60,6 +60,8 @@ BUY_TRIES = 2             # a buy that got no confirmation is tried again (the r
 # tests/order_test_send.py): an order from a machine named "<pc>-test" is bought as it is, one bundle of exactly that
 # offer (item, price, bundle; that seller or that slot), only when the bundle costs under TEST_MAX_MESOS, with the
 # usual live checks (the row re-read, the total price checked) but not the pricing rules. Never on a dry run.
+# OFF unless this PC's config.local.json says "accept_test_orders": true (owner, 2026-10-11 night: only the logic we
+# set up buys); otherwise a test order is an ordinary order, bought only if it passes every pricing rule.
 TEST_TAG = "-test"
 TEST_MAX_MESOS = 100
 TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
@@ -191,6 +193,15 @@ def traded(item_id):
 
 def is_test_order(order):
     return str(order.get("machine") or "").endswith(TEST_TAG)
+
+
+def accepts_test_orders():
+    """True only if config.local.json says "accept_test_orders": true (default off)."""
+    try:
+        cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return cfg.get("accept_test_orders") is True
 
 
 def _test_orders(page, first_slot, hwnd, anchor, seller, room):

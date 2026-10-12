@@ -706,7 +706,8 @@ def serve_orders(hwnd, log=print):
                 results = {o["id"]: "failed: the minimap isn't collapsed" for o in batch}
             else:
                 import buyer
-                buyer.TEST_ORDERS[:] = [o for o in batch if buyer.is_test_order(o)]   # (bought as they are: buyer.py)
+                # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
+                buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
                 try:
                     room_crawler.crawl_room(hwnd, db, room, targets=batch)
                 except Exception as e:

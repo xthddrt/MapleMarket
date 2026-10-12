@@ -130,6 +130,13 @@ buyer.settings = lambda: (True, False)
 buyer.on_page([dict(cheap, position=7)], 0, None, (0, 0), "Ann", 3)
 checks.append(("test order: another seller and another slot is not that offer", (tries, len(buyer.TEST_ORDERS)), ([], 1)))
 buyer.TEST_ORDERS.clear()
+root = buyer.ROOT
+buyer.ROOT = TMP
+off = buyer.accepts_test_orders()
+json.dump({"accept_test_orders": True}, open(os.path.join(TMP, "config.local.json"), "w"))
+on = buyer.accepts_test_orders()
+buyer.ROOT = root
+checks.append(("test orders: off without the config key, on only with \"accept_test_orders\": true", (off, on), (False, True)))
 
 bad = 0
 for name, got_, want_ in checks:
