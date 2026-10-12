@@ -154,8 +154,9 @@ def main(argv=None):
     t0 = time.time()
     raw = H.load_events(index=False)
     ev = fair_v3.item_events(raw)
-    # each item's sales known so far, fat fingers left out: the backtest's minimum (engine K) before an item is traded
-    s = raw.sales[~raw.sales.fat_finger.astype(bool)]
+    # each item's sales known so far, every sale counted, fat fingers included (owner, 2026-10-11 night: "we should never
+    # disregard or remove trades"): the backtest's minimum (engine K) before an item is traded
+    s = raw.sales
     n_sales = s.groupby(s.item_id.astype(int)).size().to_dict()
     # stat scrolls and NX by fair_simple (owner, 2026-10-11 evening), other items by fair_v3; constants (fair_v3's,
     # fair_simple's group sigmas) from all the data up to now

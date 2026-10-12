@@ -17,10 +17,9 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-The item filter (owner, 2026-10-11): an offer is bought only if its item's NET over the last 24 h (the backtest's,
-research/optimize/export_item_stats.py, hourly, in the feed as net_24h) + this trade's expected gain (sold at fair,
-after the 3% fee) >= 30,000 and this trade's ROI >= 25% (the feed's buy_filter_net / buy_filter_roi;
-strategy.BUY_FILTER_*). No item stats in the feed: nothing is bought.
+The filters (the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h >=
+buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
+Owner, 2026-10-11 night: only the slot filter is on (5,000); the NET and ROI filters are off.
 
 Equipment is priced by its stats (owner, 2026-10-11; equip_value.py): the feed's fair, buy limit and selling price
 are the item's typical copy's; this copy's are scaled by equip_value.copy_factor, scored with the feed's own factors

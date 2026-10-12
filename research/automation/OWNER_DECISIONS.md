@@ -40,7 +40,9 @@
      last 24 h >= **10,000**; a full slot at this offer's edge, (fair - price) x its stack limit (1 for a piece),
      makes >= **5,000**; ROI = fair / price - 1 >= **25%** (equipment **50%**) (`strategy.BUY_FILTER_*`);
    - items: the Scalp list (ranked by NET per store slot-hour);
-   - no item is bought before **10 of its sales** are known (2026-10-11; the backtest's K, now in the live buyer too);
+   - no item is bought before **10 of its sales** are known (2026-10-11; the backtest's K, now in the live buyer too;
+     2026-10-11 night: **every sale counts, fat fingers included**: "we should never disregard or remove trades");
+   - 2026-10-11 night: the item NET (24 h) filter and the ROI filter are **removed**; the slot filter (5,000) stays;
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;
      stackables and NX pieces as before (`strategy.MIN_ROI_KIND`);
    - live buy filter, first version (2026-10-11, replaced by the second above): item NET over the last 24 h (the

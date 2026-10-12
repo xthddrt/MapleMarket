@@ -1183,7 +1183,7 @@ def sim_key(kd, cfg, lin_sales, table=None):
             _, t, obs = item
             checks["cand_obs"] += len(obs)
             checks["buy_checks"] += 1
-            n = bisect.bisect_left(kd.ts, t - lag)
+            n = bisect.bisect_left(kd.ts_all, t - lag)    # every sale known, fat fingers included (owner, 2026-10-11 night)
             if n < cfg["K"]:
                 if cfg["record"] and n > 0:                   # f history at ineligible instants too (not used)
                     record_fair(t, inputs_at(t)[1], "buy_check", eligible=0)

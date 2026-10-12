@@ -73,10 +73,12 @@ MIN_EDGE = 0.25                    # owner, 2026-10-11: every buy at least 25% b
 # what one full store slot of it would make at this offer's edge, (fair - price) x its stack limit (1 for a piece),
 # >= BUY_FILTER_SLOT_GAIN; and this offer's ROI, fair / price - 1, >= BUY_FILTER_ROI (an equipment piece
 # BUY_FILTER_ROI_KIND). (First version: the item's 24 h NET + this trade's gain after the fee >= 30,000, ROI >= 25%.)
-BUY_FILTER_NET = 10_000
+# Owner, 2026-10-11 night: the item NET filter and the ROI filter removed (None: off); the slot filter stays. (The ROI
+# filter decided nothing any more: MIN_EDGE 25% off fair is already >= 33% ROI; equipment isn't traded.)
+BUY_FILTER_NET = None              # was 10_000
 BUY_FILTER_SLOT_GAIN = 5_000
-BUY_FILTER_ROI = 0.25
-BUY_FILTER_ROI_KIND = {"equip piece": 0.50}
+BUY_FILTER_ROI = None              # was 0.25
+BUY_FILTER_ROI_KIND = {}           # was {"equip piece": 0.50}
 STATS_EVERY_MIN = 60               # the item stats are recomputed about every hour (refresh_scalp.py --feed)
 STATS_MAX_AGE_MIN = 180            # the feed carries them only while their snapshot is at most this old
 MIN_ROI_KIND = {"equip piece": 0.50}   # owner, 2026-10-11: equipment pieces (every piece that isn't NX) are bought only
