@@ -160,6 +160,9 @@ def tooltip_at(hwnd, cx, cy, ref):
     return None
 
 
+HOVER_TRIES = 3
+
+
 def hover_name(hwnd, anchor, i, ref, save_dir=None):
     """(name, title OCR, why) of slot i's item, from its tooltip. ref: the tab as seen without a tooltip (one
     screenshot for the whole tab: owner, 2026-10-11 night, "snip an inventory tab once ... then hover one after the
@@ -167,8 +170,21 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
     x, y = slot_xy(anchor, i)
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     left, top, _, _ = sr.client_rect(hwnd)
-    sr.move_mouse(left + cx, top + cy)
-    found = tooltip_at(hwnd, cx, cy, ref)
+    found = None
+    for attempt in range(HOVER_TRIES):
+        if attempt:
+            # (No tooltip where this slot's opens: 2026-10-11 23:56, Use slots 8 and 9, read fine before. The previous
+            # slot's, still fading, can run into this one's; off the inventory both go, then this slot again.)
+            if save_dir or attempt == 1:
+                miss = os.path.join(sr.CAPTURE_DIR, "inventory_misses")
+                os.makedirs(miss, exist_ok=True)
+                cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_slot{i:02d}_try{attempt}.png"), sr.grab(hwnd))
+            park(hwnd)
+            time.sleep(0.4)
+        sr.move_mouse(left + cx + (attempt * 3), top + cy)
+        found = tooltip_at(hwnd, cx + (attempt * 3), cy, ref)
+        if found is not None:
+            break
     if found is None:
         return None, "", "no tooltip"
     line, box = found
@@ -628,15 +644,18 @@ def look_for_space(hwnd, room, db, log=print):
         log(f"  space: our floor's signs would be at y {sign_y}, not {ARRIVAL_SIGN_Y[room]} as on arrival: "
             f"not the crawls' view, skipped")
         return [], tag, []
-    signs = [look["location"].get(p, p) for p in look["shops"]]
-    signs = [(x, y) for x, y in signs if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
+    seen = [look["location"].get(p, p) for p in look["shops"]]
+    seen = [(x, y) for x, y in seen if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
+    # (The crawls' heights: the camera can sit a little higher or lower than on arrival, e.g. in the room we started
+    # in, 2026-10-12 00:04: 17 px, and the bottom floor's signs fell out of its band; shifted by our tag's offset.)
+    shift = sign_y - ARRIVAL_SIGN_Y[room]
+    signs = [(x, y - shift) for x, y in seen]
     tags = name_tags(look["frame"])
     occ, out, notes = occupancy(db, room), [], []
     for k, fy in enumerate(floors(room)):
-        fy = sign_y if k == 0 else fy
         bad = bad_places(room, fy)
         free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ)
-        people = players_on_row(tags, signs, fy - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
+        people = players_on_row(tags, seen, fy + shift - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
         crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < PLAYER_GAP for px, _ in people)
         free.sort(key=crowded)   # (stable: nearest first within each)
         out += [(x, fy) for x in free]
@@ -648,10 +667,10 @@ def look_for_space(hwnd, room, db, log=print):
         dump = os.path.join(sr.CAPTURE_DIR, "store_space")
         os.makedirs(dump, exist_ok=True)
         f = look["frame"].copy()
-        for x, y in signs:
+        for x, y in seen:
             cv2.circle(f, (x, y), 14, (0, 0, 255), 2)
         for x, y in out:
-            cv2.circle(f, (x, y), 14, (0, 200, 0), 3)
+            cv2.circle(f, (x, y + shift), 14, (0, 200, 0), 3)
         for x, y in tags:
             cv2.rectangle(f, (x - 25, y - 9), (x + 25, y + 9), (255, 0, 255), 1)
         cv2.imwrite(os.path.join(dump, f"{time.strftime('%H%M%S')}_ch{sr.CHANNEL}_fm{room}.png"), f)
