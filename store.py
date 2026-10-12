@@ -528,8 +528,16 @@ _PERMIT = []
 def permit(hwnd):
     """The permit's Cash tab slot, looked up once a run (the inventory isn't opened in every room: owner, 2026-10-12)."""
     if not _PERMIT:
-        slot = permit_slot(hwnd)
-        close_inventory(hwnd)
+        for attempt in range(2):   # (once more: not found in a run while found at once on its own, 2026-10-12 01:06)
+            slot = permit_slot(hwnd)
+            if slot is None:
+                miss = os.path.join(sr.CAPTURE_DIR, "inventory_misses")
+                os.makedirs(miss, exist_ok=True)
+                cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_no_permit_{attempt}.png"), sr.grab(hwnd))
+            close_inventory(hwnd)
+            if slot is not None:
+                break
+            time.sleep(0.5)
         if slot is None:
             return None
         _PERMIT.append(slot)
