@@ -589,6 +589,12 @@ def order_results(body):
 CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~11 min, longer with buy trips), or until
                          # it claims its next channel: a PC that stopped can't hold a channel for longer
 ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
+CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
+                         # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
+# (a claim still in force: young, or its PC crawling there since; SQL on channel_claims k)
+LIVE_CLAIM = ("(julianday(k.claimed_at) >= julianday('now') - {idle} / 86400.0 OR EXISTS (SELECT 1 FROM crawls c "
+              "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id WHERE o.machine = k.machine AND c.channel = "
+              "k.channel AND julianday(c.started_at) >= julianday(k.claimed_at) - 60 / 86400.0))")
 
 
 def post_inventory(body):
@@ -619,7 +625,8 @@ def claim_channel(body):
     with write_lock:
         db = DB
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
-        taken = {r[0] for r in db.execute("SELECT channel FROM channel_claims WHERE machine != ?", (machine,))}
+        taken = {r[0] for r in db.execute("SELECT k.channel FROM channel_claims k WHERE k.machine != ? AND "
+                                          + LIVE_CLAIM.format(idle=CLAIM_IDLE_S), (machine,))}
         taken |= {r[0] for r in db.execute(
             "SELECT DISTINCT c.channel FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
             "WHERE o.machine != ? AND c.channel IS NOT NULL AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
@@ -721,8 +728,9 @@ class Handler(review_server.Handler):
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                     "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
                 try:   # each PC's claimed channel (claim_channel) counts as active too
-                    active += db.execute("SELECT channel, machine, claimed_at FROM channel_claims "
-                                         "WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0", (CLAIM_S,)).fetchall()
+                    active += db.execute("SELECT k.channel, k.machine, k.claimed_at FROM channel_claims k "
+                                         "WHERE julianday(k.claimed_at) >= julianday('now') - ? / 86400.0 AND "
+                                         + LIVE_CLAIM.format(idle=CLAIM_IDLE_S), (CLAIM_S,)).fetchall()
                 except sqlite3.OperationalError:
                     pass
             finally:
