@@ -10,7 +10,9 @@ for the owner's own trading decisions.
 
 You were probably given only this repository's link. Do this, in order:
 
-0. **On desk1 after 2026-10-11 midday?** Do [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2) first:
+0. **Every PC, from 2026-10-11 evening: do [NOW: set up the buy-order system](#now-set-up-the-buy-order-system-every-pc-2026-10-11-evening)
+   first** (what each PC does, step by step, with the commands). Then what follows.
+   **On desk1 after 2026-10-11 midday?** Do [Handoff to desk1](#handoff-to-desk1-2026-10-11-from-desk2) first:
    equipment pricing by stats needs desk1's feed and backtest before real buying (done by desk1 2026-10-11 morning).
    **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
    settled, what is next (the 3-account trader), and which questions are still open for the owner.
@@ -312,6 +314,48 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
 ---
 
 ## Status and next steps
+
+### NOW: set up the buy-order system (every PC, 2026-10-11 evening)
+
+**Owner's decisions (2026-10-11 evening)**, already in the code:
+- Only **stat-boosting scrolls** (208) and **NX items** (3,011) are traded: `trade_items.py`, the list in
+  `trade_items_2026-10-11.csv`. Equipment isn't traded and **isn't hovered** any more (faster scraping); every item
+  is still scraped and stored.
+- **desk2 holds all the mesos (the money account).** desk1 and the Mac scrape and **send buy orders** instead of
+  buying: when one of them sees a buy (the same rules as always), desk2 drops what it's doing, goes to that channel
+  (retrying until it gets in) and room, buys it by its own reading, and goes back to its scraping. Details: [The money
+  account and buy orders](#the-money-account-and-buy-orders-owner-2026-10-11-evening-desk2-orderspy).
+
+**desk2** (the money account): done by desk2's Claude (config set: `money_account` true, `buy_live` true). Nothing to do
+there; it starts serving orders once the server below is deployed and its scraper is running.
+
+**desk1** (scraping PC, the pricing feed, the server key). In order; ask the owner before anything not listed:
+1. Stop the scraper (`schtasks /End /TN MapleMarketCrawler`), then `git pull`. If `templates/portal_dots.json`
+   conflicts: it's learned counts, merge by adding both sides' increases (never commit conflict markers; check with
+   `python -c "import json; json.load(open('templates/portal_dots.json'))"`).
+2. Tests, all `FAILURES: 0`: `.venv\Scripts\python tests/test_orders.py` and `.venv\Scripts\python tests/test_buyer_rules.py`.
+3. **Deploy the server** (it has the buy-order queue now): `python deploy/push_server.py --host 99.79.85.228`. Check
+   from any PC: `.venv\Scripts\python -c "import sync_client as s; print(s.get(s.load_config(), '/api/orders/pending'))"`
+   -> `{'open': 0, 'oldest': None}` (before the deploy it answers HTTP 401).
+4. **This PC sends orders, doesn't buy**: in `config.local.json` (never print it: it holds the upload token) set
+   `"send_buy_orders": true` and `"buy_live": false`, e.g.
+   `.venv\Scripts\python -c "import json; p='config.local.json'; c=json.load(open(p)); c.update(send_buy_orders=True, buy_live=False); json.dump(c, open(p, 'w'), indent=2)"`.
+5. Start the scraper again with the channels the owner wants (ask; e.g. all 18, stalest first:
+   `Set-Content task_args.txt "--mover --channel 1-18 --next oldest --repeat"`, then `schtasks /Run /TN MapleMarketCrawler`).
+6. Check: when an offer qualifies, the crawl log shows `BUY ORDER sent: <item> ...` and `logs/orders.jsonl` a
+   `sent` line with the order's id (a `send_failed` line: the server isn't deployed or not reachable).
+7. Research (desk1's): the feed, the backtest / Scalp tabs and the 24 h item stats on the traded list only
+   (`trade_items.tradeable_ids`); equipment no longer has stats read (`stats` NULL).
+
+**Mac** (scraping PC): 1. stop the scraper (Ctrl+C in its Terminal, or `stop_after_pass.txt`), `git pull` (same
+portal_dots note; the Mac's own counts are in `templates/portal_dots_mac.json`). 2. Tests as desk1's step 2, with
+`.venv/bin/python`. 3. `config.local.json`: `"send_buy_orders": true`, `"buy_live": false` (as desk1's step 4, with
+`.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel <the owner's
+channels> --repeat` (ask which). 5. Check as desk1's step 6.
+
+**First test (owner watching):** once desk1 or the Mac sends an order, watch desk2's crawl log: `=== buy order trip ...`,
+then the shop opened, `BUY bought ...` (or why not) and `order <id>: <result>`; desk2 then goes back to its channel. The
+sending PC's `logs/orders.jsonl` and desk2's `logs/orders.jsonl` / `logs/buys.jsonl` show both ends.
 
 ### For the final review before buying live (desk1, 2026-10-11 afternoon)
 
