@@ -531,24 +531,60 @@ def spot_tries(room=None):
     return [r for r in rows if room is None or r["room"] == room]
 
 
-def bad_places(room):
-    """Sign x positions in the room the game refused (with no store near by our rules) and never took: something
-    there (a portal, a ladder) or a rule of the game's we don't know yet; skipped (within SPOT_BIN)."""
-    tries = [r for r in spot_tries(room) if r.get("sign_x") is not None]
+def bad_places(room, sign_y):
+    """Sign x positions on the floor at sign_y the game refused (with no store near by our rules) and never took:
+    something there (a portal, a ladder) or a rule of the game's we don't know yet; skipped (within SPOT_BIN)."""
+    tries = [r for r in spot_tries(room) if r.get("sign_x") is not None and abs(r["sign_y"] - sign_y) <= BAND_TOL]
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
     return [r["sign_x"] for r in tries if r["result"] == "refused" and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
-def save_try(room, sign_x, sign_y, signs, result, log=print):
-    """One permit try to SPOT_LOG: where (entrance-view sign point), the stores within 300 px then, the answer."""
+def save_try(room, sign_x, sign_y, signs, result, players_dx=(), log=print):
+    """One permit try to SPOT_LOG: where (entrance-view sign point), the stores within 300 px then, the players' name
+    tags on our row then (dx from ours, after walking there), the answer."""
     near = sorted(([x - sign_x, y - sign_y] for x, y in signs if abs(x - sign_x) < 300 and abs(y - sign_y) < 300),
                   key=lambda d: abs(d[0]) + abs(d[1]))
     try:
         with open(SPOT_LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": sr.CHANNEL, "room": room,
-                                "sign_x": sign_x, "sign_y": sign_y, "result": result, "stores_near_dx_dy": near}) + "\n")
+                                "sign_x": sign_x, "sign_y": sign_y, "result": result, "stores_near_dx_dy": near,
+                                "players_near_dx": sorted(players_dx, key=abs)}) + "\n")
     except OSError as e:
         log(f"  (couldn't save the try: {e})")
+
+
+# Players: the owner (2026-10-11 night): "a lot of time when you are rejected ... is if there is a player near you or
+# another shop or it's too close to ... a portal or ladder". The crawls only saw shops, so players are told by their
+# name tags (white letters on a see-through dark box; a pet's too) on our row that aren't ours or a shop owner's. A
+# spot with one within PLAYER_GAP is tried last; every try saves the players near it, to learn the game's distance.
+PLAYER_GAP = 80
+
+
+def name_tags(frame):
+    """Centres (x, y) of the name tags in view (white letters, a dark box just above and below them); a face with
+    sunglasses can pass too, but not on a name row."""
+    f = frame[:700]
+    white = (f.min(axis=2) > 200).astype(np.uint8)
+    dark, dim = f.max(axis=2) < 80, f.max(axis=2) < 120
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(white, np.ones((1, 9), np.uint8)))
+    out = []
+    for k in range(1, n):
+        x, y, w, h, _ = st[k]
+        if not (7 <= h <= 14 and 14 <= w <= 240):
+            continue
+        above, below = dim[max(0, y - 3):y - 1, x + 4:x + w - 4], dark[y + h + 1:y + h + 3, x + 4:x + w - 4]
+        if above.size and below.size and above.mean() > 0.5 and below.mean() > 0.6:
+            out.append((int(x + w // 2), int(y + h // 2)))
+    return out
+
+
+def players_on_row(tags, signs, row_y, ours=None):
+    """The name tags on the row at row_y (a floor's name tags) that aren't ours (x ours) or a shop owner's (under a
+    sign seen now)."""
+    def owner(tx, ty):
+        return any(abs(tx - (sx - SIGN_FROM_TAG[0])) < 50 and 40 < ty - sy < 150 for sx, sy in signs)
+    return [(tx, ty) for tx, ty in tags if abs(ty - row_y) <= 10 and not (ours is not None and abs(tx - ours) < 15)
+            and not owner(tx, ty)]
 
 
 def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None):
@@ -575,41 +611,53 @@ def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None):
 
 
 def look_for_space(hwnd, room, db, log=print):
-    """At the room's entrance: (free sign x positions, our tag, the sign height) or ([], tag, None)."""
+    """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
+    on, then in rooms 7-11 the bottom floor, each nearest first with players near last; our tag; the signs seen) or
+    ([], tag, signs)."""
     import room_crawler
     room_crawler.park_for_room_shot(hwnd)
     look = room_crawler.look_round(hwnd)
     if look is None:
-        return [], None, None
+        return [], None, []
     tag = name_tag(look["frame"])
     if tag is None:
         log("  space: our name tag isn't in view")
-        return [], None, None
+        return [], None, []
     sign_y = tag[1] + SIGN_FROM_TAG[1]
     if abs(sign_y - ARRIVAL_SIGN_Y[room]) > BAND_TOL:
         log(f"  space: our floor's signs would be at y {sign_y}, not {ARRIVAL_SIGN_Y[room]} as on arrival: "
             f"not the crawls' view, skipped")
-        return [], tag, None
+        return [], tag, []
     signs = [look["location"].get(p, p) for p in look["shops"]]
     signs = [(x, y) for x, y in signs if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
-    spots = known_spots(db, room, sign_y)
-    bad = bad_places(room)
-    free = free_spots(signs, spots, sign_y, tag[0] + SIGN_FROM_TAG[0], bad, occupancy(db, room))
-    near = sorted((x, y) for x, y in signs if abs(y - sign_y) < 2 * VERT_GAP)
-    log(f"  space in room {room}: {len(near)} stores near our floor (sign x {[x for x, _ in near]}), "
-        f"{len(bad)} refused places skipped, free at sign x {free}")
-    try:   # (the look, marked, to check by eye: red = stores near our floor, green = free)
-        out = os.path.join(sr.CAPTURE_DIR, "store_space")
-        os.makedirs(out, exist_ok=True)
+    tags = name_tags(look["frame"])
+    occ, out, notes = occupancy(db, room), [], []
+    for k, fy in enumerate(floors(room)):
+        fy = sign_y if k == 0 else fy
+        bad = bad_places(room, fy)
+        free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ)
+        people = players_on_row(tags, signs, fy - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
+        crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < PLAYER_GAP for px, _ in people)
+        free.sort(key=crowded)   # (stable: nearest first within each)
+        out += [(x, fy) for x in free]
+        notes.append(f"{'our floor' if k == 0 else 'bottom floor'}: free at sign x {free}"
+                     + (f" ({sum(map(crowded, free))} with a player near)" if any(map(crowded, free)) else "")
+                     + (f", {len(bad)} refused places skipped" if bad else ""))
+    log(f"  space in room {room}: {len(signs)} stores in view; " + "; ".join(notes))
+    try:   # (the look, marked, to check by eye: red = stores, green = free, magenta = players)
+        dump = os.path.join(sr.CAPTURE_DIR, "store_space")
+        os.makedirs(dump, exist_ok=True)
         f = look["frame"].copy()
-        for x, y in near:
+        for x, y in signs:
             cv2.circle(f, (x, y), 14, (0, 0, 255), 2)
-        for x in free:
-            cv2.circle(f, (x, sign_y), 14, (0, 200, 0), 3)
-        cv2.imwrite(os.path.join(out, f"{time.strftime('%H%M%S')}_ch{sr.CHANNEL}_fm{room}.png"), f)
+        for x, y in out:
+            cv2.circle(f, (x, y), 14, (0, 200, 0), 3)
+        for x, y in tags:
+            cv2.rectangle(f, (x - 25, y - 9), (x + 25, y + 9), (255, 0, 255), 1)
+        cv2.imwrite(os.path.join(dump, f"{time.strftime('%H%M%S')}_ch{sr.CHANNEL}_fm{room}.png"), f)
     except Exception as e:
         log(f"  (couldn't save the look: {e})")
-    return free, tag, sign_y, signs
+    return out, tag, signs
 
 
 SPACE_ONLY = False   # a test: try the permit at the free spots, and CANCEL the name box at the first the game takes
@@ -617,36 +665,45 @@ NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's reco
 
 
 def open_at_free_spot(hwnd, room, db, log=print):
-    """From the room's entrance: try the free spots (nearest first, up to SPOTS_TRIED); name the store at the first
-    the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
+    """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
+    first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
     turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
-    the camera has moved, so the entrance view's screen positions no longer apply)."""
+    the camera has moved, so the entrance view's screen positions no longer apply). The bottom floor of rooms 7-11:
+    walking toward the spot drops us off the central rock; if we're still up, Down + jump."""
     import room_mover
     slot = permit_slot(hwnd)
     close_inventory(hwnd)
     if slot is None:
         log("  no store permit found on the Cash tab")
         return "error"
-    free, tag, sign_y, signs = look_for_space(hwnd, room, db, log)
+    free, tag, signs = look_for_space(hwnd, room, db, log)
     if not free:
         return "full"
     dot = room_mover.show_room_minimap(hwnd)
     if dot is None:
         log("  can't see our dot on the room's minimap")
         return "error"
-    targets = [(x, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x in free[:SPOTS_TRIED]]
-    for k, (x, target) in enumerate(targets):
+    targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free[:SPOTS_TRIED]]
+    for k, (x, fy, target) in enumerate(targets):
+        where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
         got = room_mover.walk_to_x(hwnd, target, log)
-        if got is None or abs(got[0] - target) > 1.0:
-            log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): couldn't walk there ({got})")
+        if fy == GROUND_SIGN_Y and got is not None and abs(got[1] - GROUND_DOT_Y) > 2:
+            room_mover.to_bottom_level(hwnd, log)
+            got = room_mover.walk_to_x(hwnd, target, log)
+        if got is None or abs(got[0] - target) > 1.0 or (fy == GROUND_SIGN_Y and abs(got[1] - GROUND_DOT_Y) > 2):
+            log(f"  {where}: couldn't walk there ({got})")
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
+        frame = sr.grab(hwnd)
+        me = name_tag(frame)
+        players_dx = [px - me[0] for px, _ in players_on_row(name_tags(frame), [], me[1], me[0])] if me else []
         got, at = try_open_here(hwnd, slot)
-        save_try(room, stood, sign_y, signs, {"named": "taken"}.get(got, got), log)
-        log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): {got}")
+        save_try(room, stood, fy, signs, {"named": "taken"}.get(got, got), players_dx, log)
+        log(f"  {where}: {got}" + (f" (players' tags at dx {sorted(players_dx, key=abs)})" if players_dx else ""))
         if got == "named" and SPACE_ONLY:
             sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)
             time.sleep(0.4)
+            close_inventory(hwnd)
             log("  the game takes this spot (space test: name box cancelled)")
             return "space test"
         if got == "named":
@@ -663,18 +720,18 @@ def open_at_free_spot(hwnd, room, db, log=print):
 
 
 def space_chances(db, prior_weight=2.0):
-    """{(channel, room): chance its arrival floor has a free spot}: that channel-room's complete crawls of the last day
+    """{(channel, room): chance one of its floors we try (floors()) has a free spot}: that channel-room's complete crawls of the last day
     (hits / visits), pulled toward the room's own rate over every channel with prior_weight visits' worth (a channel-room
     has a handful of visits a day). Returns (chances, the rooms' rates)."""
     seen = {}
     for room in range(1, 12):
-        sign_y = ARRIVAL_SIGN_Y[room]
-        spots, bad, occ = known_spots(db, room, sign_y), bad_places(room), occupancy(db, room)
+        occ = occupancy(db, room)
+        tried = [(fy, known_spots(db, room, fy), bad_places(room, fy)) for fy in floors(room)]
         for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL "
                                   "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall():
             signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
             h = seen.setdefault((ch, room), [0, 0])
-            h[0] += bool(free_spots(signs, spots, sign_y, 600, bad, occ))
+            h[0] += any(free_spots(signs, spots, fy, 600, bad, occ) for fy, spots, bad in tried)
             h[1] += 1
     rate = {}
     for room in range(1, 12):
@@ -689,7 +746,16 @@ def space_chances(db, prior_weight=2.0):
     return chances, rate
 
 
-ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 545 for r in range(7, 12)}}   # the arrival floor's signs
+ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 455 for r in range(7, 12)}}   # the floor we arrive on's
+# signs (rooms 7-11: the top of the central rock, 2026-10-11 crawl pictures; it was 545, the bottom floor, by mistake)
+GROUND_SIGN_Y = 548   # rooms 7-11: the bottom floor below the rock (a drop, no ladder)
+GROUND_DOT_Y = 78.5   # its height on the room's minimap (room_mover.UPSTAIRS_LADDER: the ladder's foot)
+
+
+def floors(room):
+    """The floors (sign heights) we try in a room, in order: the one we arrive on, then in rooms 7-11 the bottom floor
+    (owner, 2026-10-11 night, plan A; the upper floors need ladders)."""
+    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y] if room >= 7 else [])
 
 
 ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
