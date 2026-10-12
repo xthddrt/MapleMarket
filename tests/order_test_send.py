@@ -69,13 +69,21 @@ sr.bring_to_front(hwnd)
 time.sleep(0.5)
 if not login.ensure_in_game(hwnd):
     raise SystemExit("not in the game")
-room = rm.where_am_i(hwnd, fresh=True)
-if not isinstance(room, int):
-    raise SystemExit(f"not in a Free Market room (the map reads {room!r}): enter one the usual way first")
+want = int(sys.argv[sys.argv.index("--room") + 1]) if "--room" in sys.argv else 1   # (default room 1; task_runner --script passes no arguments)
+where = rm.where_am_i(hwnd, fresh=True)
 ch = channel.current_channel(hwnd)
 if ch is None:
     raise SystemExit("couldn't read the channel")
 sr.CHANNEL = ch
+entered = False
+if where == "entrance" and want is not None:   # (--room N: in the Entrance, go into room N the mover's way)
+    if not rm.enter_room(hwnd, want):
+        raise SystemExit(f"couldn't get into room {want}")
+    where, entered = want, True
+if not isinstance(where, int):
+    raise SystemExit(f"not in a Free Market room (the map reads {where!r}): enter one first, or --room N from the "
+                     "Entrance")
+room = where
 rm.set_location(room)
 print(f"channel {ch}, room {room}: looking for an offer under {buyer.TEST_MAX_MESOS} mesos", flush=True)
 
@@ -88,6 +96,8 @@ finally:
     rc.INTERRUPT = None
     rc.leave_shop(hwnd)
     rc.park_for_room_shot(hwnd)
+    if entered:
+        rm.leave_room(hwnd)   # (back to the Entrance, as it started)
 if not found:
     raise SystemExit(f"no offer under {buyer.TEST_MAX_MESOS} mesos read exactly in this room: try another room")
 
