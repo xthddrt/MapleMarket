@@ -9,6 +9,7 @@ matched to the items we trade (trade_items.py); a name that isn't clearly one it
 a wrong name would be priced as another item).
 """
 import difflib
+import json
 import os
 import re
 import time
@@ -430,12 +431,25 @@ def open_store(hwnd):
 # stores' sign points line up by floor. A place (SPOT_BIN wide) where stores stood SPOT_MIN_SEEN times in earlier crawls
 # is one the game allows (not on a portal or ladder); it's free when no store stands within MIN_GAP of it now, and we
 # try the middle of each free stretch. (First version merged sign points 24 px apart into one spot: a whole stretch of
-# floor became one spot at its middle, and two stores standing now covered every "spot": 0 free in 8 rooms, 23:28.) Our own sign lands SIGN_FROM_TAG from our
-# name tag (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
+# floor became one spot at its middle, and two stores standing now covered every "spot": 0 free in 8 rooms, 23:28.)
+# A store blocks across heights too (room 3: a store on the step above the bottom floor at x 940-1040 and one on the
+# floor below it were never there together in 153 crawls; the owner: "that is actually not a real spot"). Which ones,
+# the crawls tell (blocks_now): a store standing now blocks a spot if, in the crawls where a store stood at its place,
+# one at the spot almost never stood too, though it would have often by chance. (A fixed rule, any store within
+# MIN_GAP sideways and VERT_GAP up or down, left 0-18% chance of space in every room: booths' sign points sit higher
+# than balloons' on one floor, and rooms 7-11 have a level ~90 px up whose stores stand over the ones below; it's only
+# the fallback where the crawls saw too little.) Only the permit tells for sure: every try is saved (SPOT_LOG, with the stores around
+# it), and a place the game refused that it never took is skipped after (owner: "each time you try a spot and it
+# doesn't work you should save it and improve spot finding logic"). Our own sign lands SIGN_FROM_TAG from our name tag
+# (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
 NAME_TAG = cv2.imread(os.path.join(sr.ROOT, "templates", "name_tag_AMWF.png"), cv2.IMREAD_GRAYSCALE)
 SIGN_FROM_TAG = (-42, -88)
 MIN_GAP = 130        # neighbouring stores on one floor are 125-130 px apart at least (5th percentile, 1,787 crawls)
 BAND_TOL = 25        # sign points this close in height are on the same floor
+VERT_GAP = 150       # a store this close in height (and within MIN_GAP sideways) blocks a spot: under 150 px apart,
+                     # stores within MIN_GAP sideways almost never stood together (all crawls: ~160 such pairs in rooms
+                     # 1-6 against thousands 160-240 px apart, one floor up)
+SPOT_LOG = os.path.join(sr.ROOT, "logs", "store_spots.jsonl")   # every permit try: where, what stood around, the answer
 SPOT_BIN = 10        # the floor in stretches this wide
 SPOT_MIN_SEEN = 3    # a stretch where stores stood this often: the game allows a store there
 SCREEN_W = 1366
@@ -463,12 +477,94 @@ def known_spots(db, room, sign_y):
     return [(b * SPOT_BIN + SPOT_BIN // 2, n) for b, n in sorted(seen.items()) if n >= SPOT_MIN_SEEN]
 
 
-def free_spots(signs, spots, sign_y, here_x):
-    """The middles of the free stretches of known spots: no store within MIN_GAP now (signs: the sign points seen
-    now), and on screen with MIN_GAP to spare (a store just past the edge can't be seen), nearest to here_x (where
-    our sign would be if we opened where we stand) first."""
-    floor = [x for x, y in signs if abs(y - sign_y) <= BAND_TOL]
-    ok = [x for x, _ in spots if MIN_GAP <= x <= SCREEN_W - MIN_GAP and all(abs(x - s) >= MIN_GAP for s in floor)]
+CELL = 10             # the occupancy grid's cell (px)
+_OCC = {}
+
+
+def occupancy(db, room):
+    """[crawl, y cell, x cell] -> a store's sign point within a cell of there, in the room's complete crawls."""
+    if room not in _OCC:
+        ids, pts = {}, []
+        for cid, x, y in db.execute("SELECT cs.crawl_id, cs.x, cs.y FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id "
+                                    "WHERE c.room = ? AND c.finished_all = 1", (room,)):
+            pts.append((ids.setdefault(cid, len(ids)), x, y))
+        occ = np.zeros((len(ids), 768 // CELL + 1, SCREEN_W // CELL + 1), bool)
+        for k, x, y in pts:
+            yb, xb = _cell(y, occ.shape[1]), _cell(x, occ.shape[2])
+            occ[k, max(0, yb - 1):yb + 2, max(0, xb - 1):xb + 2] = True
+        _OCC[room] = occ
+    return _OCC[room]
+
+
+def _cell(v, n):
+    return int(min(max(v // CELL, 0), n - 1))
+
+
+def blocks_now(occ, xs, sign_y, store):
+    """Which candidate spots (sign x positions xs on the floor at sign_y) a store standing now (its sign point) blocks:
+    on our floor, within MIN_GAP; else, within MIN_GAP sideways, if the crawls where a store stood at its place had one
+    at the spot together under a tenth as often as chance would give (with at least 5 such crawls and 2 by chance);
+    with too little seen, within VERT_GAP in height."""
+    sx, sy = store
+    near = np.abs(xs - sx) < MIN_GAP
+    dy = abs(sign_y - sy)
+    if not near.any() or dy >= 2 * VERT_GAP:
+        return np.zeros(len(xs), bool)
+    if dy <= BAND_TOL:
+        return near
+    if occ is None or len(occ) == 0:
+        return near & (dy < VERT_GAP)
+    at = occ[:, _cell(sign_y, occ.shape[1]), [_cell(x, occ.shape[2]) for x in xs]].astype(int)   # crawls x spots
+    there = occ[:, _cell(sy, occ.shape[1]), _cell(sx, occ.shape[2])].astype(int)
+    n, both = there.sum(), there @ at
+    chance = n * at.mean(axis=0)
+    seen_enough = (n >= 5) & (chance >= 2)
+    return near & np.where(seen_enough, both <= 0.1 * chance, dy < VERT_GAP)
+
+
+def spot_tries(room=None):
+    """The saved permit tries (SPOT_LOG), of one room or all."""
+    try:
+        rows = [json.loads(l) for l in open(SPOT_LOG, encoding="utf-8") if l.strip()]
+    except OSError:
+        return []
+    return [r for r in rows if room is None or r["room"] == room]
+
+
+def bad_places(room):
+    """Sign x positions in the room the game refused (with no store near by our rules) and never took: something
+    there (a portal, a ladder) or a rule of the game's we don't know yet; skipped (within SPOT_BIN)."""
+    tries = [r for r in spot_tries(room) if r.get("sign_x") is not None]
+    taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
+    return [r["sign_x"] for r in tries if r["result"] == "refused" and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
+
+
+def save_try(room, sign_x, sign_y, signs, result, log=print):
+    """One permit try to SPOT_LOG: where (entrance-view sign point), the stores within 300 px then, the answer."""
+    near = sorted(([x - sign_x, y - sign_y] for x, y in signs if abs(x - sign_x) < 300 and abs(y - sign_y) < 300),
+                  key=lambda d: abs(d[0]) + abs(d[1]))
+    try:
+        with open(SPOT_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": sr.CHANNEL, "room": room,
+                                "sign_x": sign_x, "sign_y": sign_y, "result": result, "stores_near_dx_dy": near}) + "\n")
+    except OSError as e:
+        log(f"  (couldn't save the try: {e})")
+
+
+def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None):
+    """The middles of the free stretches of known spots: no store standing now blocks it (blocks_now; signs: the sign
+    points seen now), not a place the game refused before (bad), and on screen with MIN_GAP to spare (a store just
+    past the edge can't be seen), nearest to here_x (where our sign would be if we opened where we stand) first."""
+    if not spots:
+        return []
+    xs = np.array([x for x, _ in spots])
+    free = (xs >= MIN_GAP) & (xs <= SCREEN_W - MIN_GAP)
+    for b in bad:
+        free &= np.abs(xs - b) > SPOT_BIN
+    for st in signs:
+        if free.any():
+            free &= ~blocks_now(occ, xs, sign_y, st)
+    ok = [int(x) for x in xs[free]]
     runs = []
     for x in ok:
         if runs and x - runs[-1][-1] <= SPOT_BIN:
@@ -497,24 +593,27 @@ def look_for_space(hwnd, room, db, log=print):
     signs = [look["location"].get(p, p) for p in look["shops"]]
     signs = [(x, y) for x, y in signs if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
     spots = known_spots(db, room, sign_y)
-    free = free_spots(signs, spots, sign_y, tag[0] + SIGN_FROM_TAG[0])
-    floor = sorted(x for x, y in signs if abs(y - sign_y) <= BAND_TOL)
-    log(f"  space in room {room}: {len(floor)} stores on our floor (sign x {floor}), free at sign x {free}")
-    try:   # (the look, marked, to check by eye: red = stores on our floor, green = free)
+    bad = bad_places(room)
+    free = free_spots(signs, spots, sign_y, tag[0] + SIGN_FROM_TAG[0], bad, occupancy(db, room))
+    near = sorted((x, y) for x, y in signs if abs(y - sign_y) < 2 * VERT_GAP)
+    log(f"  space in room {room}: {len(near)} stores near our floor (sign x {[x for x, _ in near]}), "
+        f"{len(bad)} refused places skipped, free at sign x {free}")
+    try:   # (the look, marked, to check by eye: red = stores near our floor, green = free)
         out = os.path.join(sr.CAPTURE_DIR, "store_space")
         os.makedirs(out, exist_ok=True)
         f = look["frame"].copy()
-        for x in floor:
-            cv2.circle(f, (x, sign_y), 14, (0, 0, 255), 2)
+        for x, y in near:
+            cv2.circle(f, (x, y), 14, (0, 0, 255), 2)
         for x in free:
             cv2.circle(f, (x, sign_y), 14, (0, 200, 0), 3)
         cv2.imwrite(os.path.join(out, f"{time.strftime('%H%M%S')}_ch{sr.CHANNEL}_fm{room}.png"), f)
     except Exception as e:
         log(f"  (couldn't save the look: {e})")
-    return free, tag, sign_y
+    return free, tag, sign_y, signs
 
 
-SPACE_ONLY = False   # a test: walk to the first free spot and stop there (no permit; tests/store_open_live.py)
+SPACE_ONLY = False   # a test: try the permit at the free spots, and CANCEL the name box at the first the game takes
+NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's recording, 2026-10-11)
 
 
 def open_at_free_spot(hwnd, room, db, log=print):
@@ -528,7 +627,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
     if slot is None:
         log("  no store permit found on the Cash tab")
         return "error"
-    free, tag, _ = look_for_space(hwnd, room, db, log)
+    free, tag, sign_y, signs = look_for_space(hwnd, room, db, log)
     if not free:
         return "full"
     dot = room_mover.show_room_minimap(hwnd)
@@ -541,11 +640,15 @@ def open_at_free_spot(hwnd, room, db, log=print):
         if got is None or abs(got[0] - target) > 1.0:
             log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): couldn't walk there ({got})")
             continue
-        if SPACE_ONLY:
-            log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): standing there (space test: no permit)")
-            return "space test"
+        stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         got, at = try_open_here(hwnd, slot)
+        save_try(room, stood, sign_y, signs, {"named": "taken"}.get(got, got), log)
         log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): {got}")
+        if got == "named" and SPACE_ONLY:
+            sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)
+            time.sleep(0.4)
+            log("  the game takes this spot (space test: name box cancelled)")
+            return "space test"
         if got == "named":
             sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
             type_text(STORE_NAME)
@@ -566,12 +669,12 @@ def space_chances(db, prior_weight=2.0):
     seen = {}
     for room in range(1, 12):
         sign_y = ARRIVAL_SIGN_Y[room]
-        spots = known_spots(db, room, sign_y)
+        spots, bad, occ = known_spots(db, room, sign_y), bad_places(room), occupancy(db, room)
         for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL "
                                   "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall():
             signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
             h = seen.setdefault((ch, room), [0, 0])
-            h[0] += bool(free_spots(signs, spots, sign_y, 600))
+            h[0] += bool(free_spots(signs, spots, sign_y, 600, bad, occ))
             h[1] += 1
     rate = {}
     for room in range(1, 12):
