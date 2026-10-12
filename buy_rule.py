@@ -71,10 +71,13 @@ STACK_HELD = 3   # owner, 2026-10-12: every stat scroll is decided as if 3 of it
 
 
 def units_trigger(mf, stackable, qty, fair, price, M):
-    """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy,
-    a stat scroll decided as if STACK_HELD of it were held (so at most s_max - STACK_HELD units of one offer), an NX
-    piece as before."""
-    return units(mf, stackable, qty, fair, price, STACK_HELD if stackable else 0, M)
+    """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
+    A stat scroll: one unit decided as if STACK_HELD of it were held; when it's a buy, the WHOLE offer (owner,
+    2026-10-12: "there should be no limit": scrolls stack to 100; only our mesos limit it, buyer.on_page). An NX piece
+    as before."""
+    if not stackable:
+        return units(mf, False, qty, fair, price, 0, M)
+    return int(qty) if units(mf, True, 1, fair, price, STACK_HELD, M) >= 1 else 0
 
 
 def units_any_stack(mf, stackable, qty, fair, price, M):

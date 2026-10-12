@@ -240,7 +240,8 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   account decides with its stack (units it bought in the last 12 h). `strategy.BUY_RULE = "limit"` goes back to the
   buy limit + filters. Tests: `tests/test_buy_rule.py`. **Every scraping PC needs `git pull` and a restart** for it.
   **2026-10-12, later: every stat scroll is decided as if 3 of it were held** (`buy_rule.STACK_HELD`, `units_trigger`),
-  on every PC, no stock count (owner); at most 6 units of one offer (`s_max` 9 - 3). **git pull and restart** for it.
+  on every PC, no stock count (owner); when one unit qualifies, the whole offer is bought (no unit limit: scrolls stack
+  to 100; only our mesos limit it). **git pull and restart** for it.
 - **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
   `research/fairprice/fair_simple.py`: raw = (median of the last 20 sales, units-weighted)^0.4 x (20th-percentile live
   ask)^0.6, smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,

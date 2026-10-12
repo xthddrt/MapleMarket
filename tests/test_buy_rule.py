@@ -98,14 +98,15 @@ out = dry([item(NXP, int(lim) - 50), item(NXP, int(lim) + 500, pos=1)])
 check("buyer, rule live: NX piece under the rule's limit is a would-buy, over it isn't even logged",
       [(r["slot"], r["units"], r["skipped"], r["rule"]) for r in out], [(1, 1, None, "mesos")])
 out = dry([item(SCROLL, 9_000, qty=20)])
-check("buyer: a scroll stack offer, the rule's units (<= s_max), not the whole 20",
-      [(r["units"] <= MF["s_max"], r["units"] > 0, r["skipped"]) for r in out], [(True, True, None)])
+check("buyer: a scroll stack offer the rule takes: the whole 20 (no unit limit)",
+      [(r["units"], r["skipped"]) for r in out], [(20, None)])
 out = dry([item(SCROLL, 13_000, qty=3)], sends=True)
 check("order PC: a scroll good as if 3 were held is ordered",
       ([(r["skipped"]) for r in out], len(sent) == 1 and sent[0]["units"] >= 1), ([None], True))
-check("units_trigger = units at STACK_HELD for scrolls, at 0 for pieces",
-      (BR.units_trigger(MF, True, 5, 20_000, 13_000, 1e6), BR.units_trigger(MF, False, 1, 30_000, 15_000, 1e6)),
-      (BR.units(MF, True, 5, 20_000, 13_000, BR.STACK_HELD, 1e6), BR.units(MF, False, 1, 30_000, 15_000, 0, 1e6)))
+check("units_trigger: a scroll good as if 3 were held -> the whole offer (no limit); not good -> 0; a piece as before",
+      (BR.units_trigger(MF, True, 100, 20_000, 13_000, 1e6), BR.units_trigger(MF, True, 100, 20_000, 19_000, 1e6),
+       BR.units_trigger(MF, False, 1, 30_000, 15_000, 1e6)),
+      (100, 0, BR.units(MF, False, 1, 30_000, 15_000, 0, 1e6)))
 lowFEED = dict(FEED)
 lowFEED[NXP] = dict(FEED[NXP], n_sales=5)
 buyer.feed = lambda: lowFEED

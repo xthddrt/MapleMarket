@@ -57,7 +57,8 @@
    - **2026-10-12, later: every stat scroll is decided as if 3 of it were held** (`buy_rule.STACK_HELD`,
      `buy_rule.units_trigger`), on every PC: no stock count in the decision ("use the scroll 3 held as initial trigger
      ... just a simple scroll 3 held"; at 0 held a lone scroll paid for a whole store slot, ~3,900 mesos, and good single
-     scrolls were left; the PCs sending orders and the money account now give the same answer);
+     scrolls were left; the PCs sending orders and the money account now give the same answer); and **no unit limit**:
+     when one unit qualifies, the whole offer is bought (scrolls stack to 100; only our mesos limit it);
    - equipment pieces (2026-10-11): also **>= 50% ROI before fees** (price <= copy fair / 1.5), on top of the rest;
      stackables and NX pieces as before (`strategy.MIN_ROI_KIND`);
    - live buy filter, first version (2026-10-11, replaced by the second above): item NET over the last 24 h (the
