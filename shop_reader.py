@@ -2620,6 +2620,9 @@ def scan_image(path):
 def open_db():
     require_game_data()   # (before a crawl moves anything)
     db = sqlite3.connect(DB_PATH)
+    # WAL (kept in the file): the uploader's reads (sync_client, every minute, ~10 s) no longer hold up the crawler's
+    # writes; with the default journal a shop stayed open up to ~6 s while its scan waited to be saved (2026-10-11).
+    db.execute("PRAGMA journal_mode=WAL")
     schema.ensure(db)
     ensure_reuse_columns(db)
     ITEM_KINDS.update(db.execute("SELECT item_name, has_stats FROM item_kinds"))
@@ -2772,7 +2775,13 @@ def save_scan(db, scan):
     # earlier scans are looked at again too: recording this scan can leave one of them no longer
     # continuing its source (e.g. its source scan excluded as misread).
     note = db.execute("SELECT session_note FROM scans WHERE id = ?", (scan_id,)).fetchone()[0]
-    stale = unverify_stale_reuse(db)
+    # Only the scans recording this one can affect: this seller's (any spelling), and this room's of the last day (a
+    # misread seller name's scan excluded as misread). The whole database took ~0.7 s per shop and growing
+    # (2026-10-11); reverify.py --apply still looks at every scan.
+    related = [r[0] for r in db.execute(
+        "SELECT id FROM scans WHERE seller = ? COLLATE NOCASE OR (channel IS ? AND room IS ? "
+        "AND julianday(scanned_at) >= julianday('now') - 1)", (seller, CHANNEL, room))]
+    stale = unverify_stale_reuse(db, related)
     if scan_id in stale["scans"]:
         print(f"  note: the shop was relisted ({note}); names/stats copied from the last scan are marked unverified")
         events = sales.record_for_scan(db, scan_id)
