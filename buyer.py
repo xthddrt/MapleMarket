@@ -128,6 +128,26 @@ def held_recent(item_id):
     return sum(u for t, i, u in _bought if i == item_id and t >= cut)
 
 
+_stock = {"mtime": None, "rec": None}
+
+
+def stock_held(item_id):
+    """Units of item_id the money account holds: the last stock record (store.record_inventory, logs/inventory.json:
+    read item by item when the store closes or opens; owner, 2026-10-12) plus the units bought since. No record yet:
+    the units bought in the last 12 h (held_recent), as before."""
+    path = os.path.join(ROOT, "logs", "inventory.json")
+    try:
+        mtime = os.path.getmtime(path)
+        if mtime != _stock["mtime"]:
+            _stock["rec"], _stock["mtime"] = json.load(open(path, encoding="utf-8")), mtime
+    except (OSError, ValueError):
+        return held_recent(item_id)
+    rec = _stock["rec"]
+    t0 = datetime.fromisoformat(rec["taken_at"]).timestamp()
+    held_recent(item_id)   # (loads the buy log)
+    return sum(i["units"] for i in rec["items"] if i.get("item_id") == item_id) +         sum(u for t, i, u in _bought if i == item_id and t > t0)
+
+
 def feed():
     """{item_id: row} of a fresh enough feed, or None (no feed, or too old: then nothing is decided)."""
     now = time.time()
@@ -317,7 +337,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue
             row = dict(row, item_fair=row["fair"], copy_factor=round(f, 4), fair=row["fair"] * f,
                        buy_limit=row["buy_limit"] * f, sell_at=row["sell_at"] * f)
-        held = held_recent(it["item_id"]) if live else _held.get(it["item_id"], 0)
+        held = stock_held(it["item_id"]) if live else _held.get(it["item_id"], 0)
         available = (it.get("quantity") or 0) or it["bundle_size"]
         mf = rule_params() if row["kind"] != "equip piece" else None
         want = None

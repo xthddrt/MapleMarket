@@ -10,6 +10,7 @@ a wrong name would be priced as another item).
 """
 import difflib
 import json
+from datetime import datetime
 import os
 import re
 import time
@@ -241,6 +242,45 @@ def read_tab(hwnd, tab, save_dir=None):
     return out
 
 
+# ---------- the stock record (owner, 2026-10-12: "keep a tally of all scrolls we have ... store into the server our
+# current inventory ... record a hover of all items right after we close store", so the buy rule's stacks are right) ----
+INVENTORY_FILE = os.path.join(sr.ROOT, "logs", "inventory.json")   # the latest record; every record also on the server
+
+
+def item_id_of_row(name, price=None, feed=None):
+    """A store row's item id: its (maybe cut short) name among the traded names, the price telling twins apart."""
+    shown = re.sub(r"(\.+|…)$", "", name).rstrip()
+    ids = {iid for n, iid in traded_names().items() if n == name or n.startswith(shown)}
+    if len(ids) > 1 and feed and price is not None:
+        ids = {i for i in ids if i in feed and sell_price(feed[i]["fair"]) == price}
+    return ids.pop() if len(ids) == 1 else None
+
+
+def record_inventory(inventory, reason, listed=(), feed=None, log=print):
+    """The stock, read item by item (inventory: {tab: read_tab()}; listed: the store's rows, when it holds some), to
+    INVENTORY_FILE and the server (POST /api/inventory). Returns the record."""
+    import sync_client
+    names = traded_names()
+    items = [{"where": tab, "slot": s["slot"], "name": s["name"], "item_id": names.get(s["name"]) if s["name"] else None,
+              "units": s["count"], "read": s["why"]} for tab, slots in inventory.items() for s in slots]
+    items += [{"where": "store", "name": r["item_name"], "item_id": item_id_of_row(r["item_name"], r["price"], feed),
+               "units": r["quantity"] or 1, "price": r["price"]} for r in listed]
+    cfg = sync_client.load_config()
+    rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+           "reason": reason, "mesos": None, "items": items}
+    with open(INVENTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+    unknown = [i["name"] or f"{i['where']} slot {i.get('slot')}" for i in items if i["item_id"] is None]
+    try:
+        sync_client.post(cfg, "/api/inventory", rec, timeout=30)
+        sent = "sent to the server"
+    except Exception as e:
+        sent = f"NOT sent to the server ({type(e).__name__}: {e}); kept in {INVENTORY_FILE}"
+    log(f"  stock recorded ({reason}): {sum(i['units'] for i in items)} units of {len(items)} items, {sent}"
+        + (f"; not identified: {unknown}" if unknown else ""))
+    return rec
+
+
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
@@ -452,12 +492,75 @@ def store_all_rows(hwnd):
 
 LAST_TAB = [None]   # the inventory tab chosen last while filling (not clicked again for the next item on it)
 
+# Double-click to put an item in the store (owner, 2026-10-12: "you can double click instead of drag"; the first try,
+# shop_reader.click's double-click, only showed the item's tooltip; owner: "the location isn't done right or speed ...
+# diagnose that"). Variants (gap between the two presses s, each press held s, offset from the slot's centre), tried
+# on the first item of a filling until one brings the TO SELL box; the one that works is kept in DOUBLE_FILE and used
+# from then on; each try's screenshots go to captures/double_click/. None works: click the item, click the list.
+DOUBLE_FILE = os.path.join(sr.ROOT, "logs", "store_double_click.json")
+DIAGNOSED = [False]
+DOUBLE_VARIANTS = [
+    {"name": "as shop_reader.click", "gap": None, "hold": None, "dx": 0, "dy": 0},
+    {"name": "fast, steady", "gap": 0.05, "hold": 0.03, "dx": 0, "dy": 0},
+    {"name": "slow", "gap": 0.2, "hold": 0.06, "dx": 0, "dy": 0},
+    {"name": "lower on the icon", "gap": 0.08, "hold": 0.04, "dx": 0, "dy": 8},
+    {"name": "upper on the icon", "gap": 0.08, "hold": 0.04, "dx": 0, "dy": -8},
+]
+
+
+def _double_click(hwnd, x, y, v, shots=None):
+    """One double-click by variant v at client (x, y) (shots: a list to add (label, frame) to)."""
+    if v["gap"] is None:
+        sr.click(hwnd, x + v["dx"], y + v["dy"], double=True, jitter_x=0, jitter_y=0)
+        return
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + x + v["dx"], top + y + v["dy"])
+    time.sleep(0.15)
+    for k in range(2):
+        sr.require_game_in_front()
+        sr.gio.mouse_down()
+        time.sleep(v["hold"])
+        sr.gio.mouse_up()
+        if shots is not None:
+            shots.append((f"after press {k + 1}", sr.grab(hwnd)))
+        if k == 0:
+            time.sleep(v["gap"])
+
+
+def double_click_variant():
+    try:
+        return json.load(open(DOUBLE_FILE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def diagnose_double_click(hwnd, x, y, log=print):
+    """Try the variants on the item at client (x, y) until the TO SELL box comes: (variant, box top-left) or
+    (None, None); the screenshots of each try saved."""
+    out = os.path.join(sr.CAPTURE_DIR, "double_click", time.strftime("%m%d_%H%M%S"))
+    os.makedirs(out, exist_ok=True)
+    for v in DOUBLE_VARIANTS:
+        shots = []
+        _double_click(hwnd, x, y, v, shots)
+        k, at = wait_for(hwnd, [TO_SELL], timeout=1.0)
+        shots.append(("1 s after", sr.grab(hwnd)))
+        for label, f in shots:
+            cv2.imwrite(os.path.join(out, f"{v['name'].replace(' ', '_').replace(',', '')}_{label.replace(' ', '_')}.png"), f)
+        log(f"  double-click {v['name']}: " + ("the TO SELL box came" if at is not None else "no box"))
+        if at is not None:
+            with open(DOUBLE_FILE, "w", encoding="utf-8") as fh:
+                json.dump(dict(v, found=time.strftime("%Y-%m-%dT%H:%M:%S")), fh, indent=1)
+            return v, at
+        park(hwnd)
+        time.sleep(0.4)
+    log(f"  no double-click variant brought the TO SELL box (screenshots: {out}); clicking the item and the list")
+    return None, None
+
 
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
     checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
-    item. just one check at end"). The item goes in by a double-click (owner: "you can double click instead of drag");
-    if no box comes, the old way (click it, click the store's list)."""
+    item. just one check at end")."""
     inv = ensure_open(hwnd)
     if inv is None:
         return False, "the inventory didn't open"
@@ -466,14 +569,19 @@ def add_listing(hwnd, e):
         LAST_TAB[0] = e["tab"]
     x, y = slot_xy(inv, e["slot"])
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
-    sr.click(hwnd, cx, cy, double=True, jitter_x=3, jitter_y=3)
-    k, at = wait_for(hwnd, [TO_SELL], timeout=1.5)
-    if at is None:
-        _, store_anchor = store_rows(hwnd)
-        if store_anchor is None:
-            return False, "the store window isn't open"
+    store_anchor = sr.find_anchor(sr.grab(hwnd))
+    if store_anchor is None:
+        return False, "the store window isn't open"
+    at, known = None, double_click_variant()
+    if known is not None:
+        _double_click(hwnd, cx, cy, known)
+        k, at = wait_for(hwnd, [TO_SELL], timeout=1.5)
+    elif not DIAGNOSED[0]:
+        DIAGNOSED[0] = True   # (once a run: the first item)
+        known, at = diagnose_double_click(hwnd, cx, cy)
+    if at is None:   # click the item (it follows the cursor), click the store's list
         if find(sr.grab(hwnd), TO_SELL) is None:
-            sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)   # (the item follows the cursor)
+            sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)
             time.sleep(0.25)
             sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1],
                      jitter_x=6, jitter_y=6)

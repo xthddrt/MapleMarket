@@ -55,6 +55,7 @@ for tab in ("deco", "use"):
     lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
 feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
 buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
+store.record_inventory(inventory, "store opening (before listing)", listed, feed)
 listings, notes = store.plan(inventory, feed, buys, listed)
 lap("feed fetched, plan made")
 store.close_inventory(hwnd)

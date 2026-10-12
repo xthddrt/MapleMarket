@@ -108,6 +108,10 @@ def open_db():
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (   -- the channel each PC is scraping now (claim_channel): never two at once
             machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inventory (        -- the money account's stock, read item by item (store.record_inventory;
+            id INTEGER PRIMARY KEY, machine TEXT NOT NULL, -- owner, 2026-10-12: when the store closes, for the buy rule's
+            taken_at TEXT NOT NULL, reason TEXT,           -- stacks): items = [{item_id, name, units, tab, slot}]
+            mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -587,6 +591,21 @@ CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~
 ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
 
 
+def post_inventory(body):
+    """A PC's stock, read item by item: {"machine", "taken_at", "reason", "mesos", "items": [{item_id, name, units, ...}]}
+    -> {"id"}. Every record is kept (the latest per machine is the stock now: GET /api/inventory)."""
+    machine = str(body.get("machine") or "")
+    items = body.get("items")
+    if not machine or not isinstance(items, list) or not body.get("taken_at"):
+        raise ValueError("an inventory needs the machine, taken_at and its items")
+    with write_lock:
+        cur = DB.execute("INSERT INTO inventory (machine, taken_at, reason, mesos, items, received_at) VALUES "
+                         "(?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                         (machine, body["taken_at"], body.get("reason"), body.get("mesos"), json.dumps(items)))
+        DB.commit()
+    return {"id": cur.lastrowid}
+
+
 def claim_channel(body):
     """--next oldest (room_mover.pick_oldest; owner, 2026-10-11: two PCs must never scrape one channel at once):
     {"machine": name, "candidates": [channels, stalest first]} -> {"channel": the first candidate no other PC holds
@@ -617,7 +636,7 @@ class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
-                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim"):
+                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -645,6 +664,8 @@ class Handler(review_server.Handler):
                 self.send(order_results(json.loads(data)))
             elif path == "/api/channels/claim":
                 self.send(claim_channel(json.loads(data)))
+            elif path == "/api/inventory":
+                self.send(post_inventory(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -719,6 +740,19 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send({"open": n, "oldest": oldest})
+        if url.path == "/api/inventory":   # for the PCs: each machine's latest stock record (post_inventory)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                rows = db.execute("SELECT machine, taken_at, reason, mesos, items, received_at FROM inventory i WHERE id = "
+                                  "(SELECT MAX(id) FROM inventory j WHERE j.machine = i.machine)").fetchall()
+            except sqlite3.OperationalError:   # (no table yet)
+                rows = []
+            finally:
+                db.close()
+            return self.send({"inventories": [{"machine": m, "taken_at": t, "reason": r, "mesos": me, "items": json.loads(it),
+                                               "received_at": rc} for m, t, r, me, it, rc in rows]})
         if url.path == "/api/feed":   # for the PCs: the pricing feed (research/optimize/export_feed.py, every 15 min)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
