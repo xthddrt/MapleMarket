@@ -1,0 +1,50 @@
+r"""Live (owner watching): set up and open our store on this PC's account (store.py; owner, 2026-10-11 night).
+
+    task_args.txt: --script tests\store_open_live.py            (the whole thing)
+    plan only: create store_plan_only.txt first (then only the inventory is read and the plan printed)
+
+1. reads the inventory (Use, Deco) and plans the listings: only what the buyer bought, at fair - 3% rounded down to
+   ...999, the 18 most profitable, NX first; 2. from where the character stands, steps along the floor until the game
+   takes the store permit, names it "NX and Scrolls"; 3. adds each listing, reading the TO SELL box back before OK and
+   the store's row after it; 4. any mismatch: stops WITHOUT opening (the store stays unopened, to check by hand);
+   else OPEN STORE and its confirmation."""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import shop_reader as sr
+import store
+import sync_client
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+plan_only = os.path.exists(os.path.join(ROOT, "store_plan_only.txt"))
+hwnd = sr.find_game_window()
+sr.bring_to_front(hwnd)
+time.sleep(0.5)
+inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
+listings, notes = store.plan(inventory, feed, buys)
+print(f"PLAN: {len(listings)} listings", flush=True)
+for e in listings:
+    print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
+          f"profit {e['profit']:,})", flush=True)
+for n in notes:
+    print("   note:", n, flush=True)
+if plan_only or not listings:
+    print("plan only: nothing else done", flush=True)
+    raise SystemExit(0)
+store.park(hwnd)
+if not store.find_spot_and_name(hwnd):
+    raise SystemExit("STOPPED: no store window (see above)")
+added = 0
+for e in listings:
+    ok, why = store.add_listing(hwnd, e, added)
+    print(f"   {'ADDED ' if ok else 'FAILED'} {e['name']} x{e['count']} at {e['price']:,}: {why}", flush=True)
+    if not ok:
+        raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
+    added += 1
+print("all listed and checked: opening", flush=True)
+print("OPENED" if store.open_store(hwnd) else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
