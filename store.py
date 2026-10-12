@@ -757,6 +757,91 @@ def blocks_now(occ, xs, sign_y, store):
     return near & (n >= 5) & (chance >= 2) & (both <= 0.1 * chance)
 
 
+# Learning where a store may open (owner, 2026-10-12: "testing and trying spots and see what is not allowed and what is
+# allowed ... storing that into your shop opening algorithm ... iteratively improving and a logged thing"):
+#  - shops: the crawls are 31,000+ placements the game allowed: within 150 px up or down, shops stand 123-146 px apart
+#    sideways at the least (5th percentile per height band; 2026-10-12), farther up or down they stack freely; hence
+#    MIN_GAP / VERT_GAP;
+#  - players: learned from our tries (learn_rule): the gap that best tells our opened tries from refusals no shop
+#    explains;
+#  - places: a refusal neither shops nor players explain marks the place bad (bad_places).
+# Every try is measured from where we stand (measure_here) and saved with its screenshot; the rule is rewritten to
+# RULE_FILE after each try and read at the start of each search.
+RULE_FILE = os.path.join(sr.ROOT, "logs", "store_rule.json")
+TRY_SHOTS = os.path.join(sr.CAPTURE_DIR, "store_tries")
+PLAYER_ROW = 30      # a player this close in height is on our floor
+_RULE = {"player_gap": None}
+
+
+def _shop_explains(t):
+    """True if a shop stood within the shop rule of this try (the refusal needs nothing else)."""
+    return any(abs(dx) < MIN_GAP and abs(dy) < VERT_GAP for dx, dy in t.get("stores_near_dx_dy") or [])
+
+
+def _nearest_player(t):
+    """|dx| of the nearest player on our floor at the try (None: none seen)."""
+    ps = t.get("players_near") or [[dx, 0] for dx in t.get("players_near_dx") or []]
+    d = [abs(dx) for dx, dy in ps if abs(dy) <= PLAYER_ROW]
+    return min(d) if d else None
+
+
+def learn_rule(log=print):
+    """The player gap from the tries so far: of 0, 10, ... 400 px, the one that explains most refusals no shop explains
+    (a player nearer than it) while blocking fewest opened tries (a player nearer than it), the smallest on a tie;
+    written to RULE_FILE with what it rests on. Returns the gap."""
+    tries = [t for t in spot_tries() if t["result"] == "taken" or t["result"].startswith("refused")]
+    taken = [t for t in tries if t["result"] == "taken"]
+    unexplained = [t for t in tries if t["result"] != "taken" and not _shop_explains(t)]
+
+    def errors(g):
+        missed = sum(1 for t in unexplained if (_nearest_player(t) or 10 ** 6) >= g)
+        wrong = sum(1 for t in taken if (_nearest_player(t) or 10 ** 6) < g)
+        return missed + 2 * wrong, missed, wrong
+    best = min(range(0, 401, 10), key=lambda g: (errors(g)[0], g))
+    _, missed, wrong = errors(best)
+    _RULE["player_gap"] = best
+    rule = {"updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "shop_gap_px": MIN_GAP, "shop_vertical_px": VERT_GAP,
+            "shop_rule_from": "crawls: shops within 150 px up/down stand 123-146 px apart sideways at the least",
+            "player_gap_px": best,
+            "tries": len(tries), "opened": len(taken),
+            "refused_explained_by_shops": sum(1 for t in tries if t["result"] != "taken" and _shop_explains(t)),
+            "refused_explained_by_players": len(unexplained) - missed,
+            "refused_unexplained_bad_places": missed,
+            "opened_with_a_player_nearer_than_the_gap": wrong}
+    try:
+        with open(RULE_FILE, "w", encoding="utf-8") as f:
+            json.dump(rule, f, indent=1)
+    except OSError as e:
+        log(f"  (couldn't save the rule: {e})")
+    return best
+
+
+def player_gap():
+    return _RULE["player_gap"] if _RULE["player_gap"] is not None else learn_rule(lambda *_: None)
+
+
+def measure_here(hwnd, fy):
+    """Where we stand, measured now (a look round: shops' sign points and name tags): ({stores_near_dx_dy, players_near
+    as [dx, dy] from our sign / our tag}, the frame) or (None, frame) if our tag isn't seen."""
+    import room_crawler
+    room_crawler.park_for_room_shot(hwnd)
+    look = room_crawler.look_round(hwnd)
+    f = look["frame"] if look else sr.grab(hwnd)
+    me = name_tag(f)
+    if me is None or look is None:
+        return None, f
+    ox, oy = me[0] + SIGN_FROM_TAG[0], me[1] + SIGN_FROM_TAG[1]
+    signs = [look["location"].get(p, p) for p in look["shops"]]
+    signs = [(x, y) for x, y in signs if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
+    owners = lambda tx, ty: any(abs(tx - (sx - SIGN_FROM_TAG[0])) < 50 and 40 < ty - sy < 150 for sx, sy in signs)
+    players = [[tx - me[0], ty - me[1]] for tx, ty in name_tags(f)
+               if not (abs(tx - me[0]) < 15 and abs(ty - me[1]) < 8) and not owners(tx, ty)]
+    stores = [[x - ox, y - oy] for x, y in signs if abs(x - ox) < 400 and abs(y - oy) < 400]
+    return {"stores_near_dx_dy": sorted(stores, key=lambda d: abs(d[0]) + abs(d[1])),
+            "players_near": sorted(players, key=lambda d: abs(d[0]) + abs(d[1]))}, f
+
+
 def spot_tries(room=None):
     """The saved permit tries (SPOT_LOG), of one room or all."""
     try:
@@ -771,22 +856,38 @@ def bad_places(room, sign_y):
     something there (a portal, a ladder) or a rule of the game's we don't know yet; skipped (within SPOT_BIN)."""
     tries = [r for r in spot_tries(room) if r.get("sign_x") is not None and abs(r["sign_y"] - sign_y) <= BAND_TOL]
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
-    return [r["sign_x"] for r in tries if r["result"].startswith("refused")
+    gap = player_gap()
+    explained = lambda r: _shop_explains(r) or (_nearest_player(r) or 10 ** 6) < gap
+    return [r["sign_x"] for r in tries if r["result"].startswith("refused") and not explained(r)
             and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
-def save_try(room, sign_x, sign_y, signs, result, players_dx=(), log=print):
-    """One permit try to SPOT_LOG: where (entrance-view sign point), the stores within 300 px then, the players' name
-    tags on our row then (dx from ours, after walking there), the answer."""
+def save_try(room, sign_x, sign_y, signs, result, here=None, frame=None, log=print):
+    """One permit try to SPOT_LOG: where (entrance-view sign point: the place, for bad_places), what stood around it
+    (here: measure_here's, from where we stood; else from the entrance's look), the answer, and its screenshot; then
+    the rule learned again."""
     near = sorted(([x - sign_x, y - sign_y] for x, y in signs if abs(x - sign_x) < 300 and abs(y - sign_y) < 300),
                   key=lambda d: abs(d[0]) + abs(d[1]))
+    rec = {"v": 2, "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": sr.CHANNEL, "room": room, "sign_x": sign_x,
+           "sign_y": sign_y, "result": result, "measured": "where we stood" if here else "from the entrance",
+           "stores_near_dx_dy": (here or {}).get("stores_near_dx_dy", near), "players_near": (here or {}).get("players_near", []),
+           "stores_from_entrance_dx_dy": near}
+    if frame is not None:
+        try:
+            os.makedirs(TRY_SHOTS, exist_ok=True)
+            rec["shot"] = os.path.join(TRY_SHOTS, f"{time.strftime('%m%d_%H%M%S')}_ch{sr.CHANNEL}_fm{room}_"
+                                                  f"{result.replace(' ', '_')}.png")
+            cv2.imwrite(rec["shot"], frame)
+        except Exception as e:
+            log(f"  (couldn't save the try's screenshot: {e})")
     try:
         with open(SPOT_LOG, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "channel": sr.CHANNEL, "room": room,
-                                "sign_x": sign_x, "sign_y": sign_y, "result": result, "stores_near_dx_dy": near,
-                                "players_near_dx": sorted(players_dx, key=abs)}) + "\n")
+            f.write(json.dumps(rec) + "\n")
     except OSError as e:
         log(f"  (couldn't save the try: {e})")
+    gap = learn_rule(log)
+    log(f"  rule now: shops {MIN_GAP} px aside / {VERT_GAP} px up-down (crawls); players {gap} px "
+        f"(from {len(spot_tries())} tries; {RULE_FILE})")
 
 
 # Players: the owner (2026-10-11 night): "a lot of time when you are rejected ... is if there is a player near you or
@@ -876,7 +977,7 @@ def look_for_space(hwnd, room, db, log=print):
         bad = bad_places(room, fy)
         free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ)
         people = players_on_row(tags, seen, fy + shift - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
-        crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < PLAYER_GAP for px, _ in people)
+        crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < player_gap() for px, _ in people)
         free.sort(key=crowded)   # (stable: nearest first within each)
         out += [(x, fy) for x in free]
         notes.append(f"{'our floor' if k == 0 else 'bottom floor'}: free at sign x {free}"
@@ -932,21 +1033,20 @@ def open_at_free_spot(hwnd, room, db, log=print):
             log(f"  {where}: couldn't walk there ({got})")
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
-        frame = sr.grab(hwnd)
-        me = name_tag(frame)
-        players_dx = [px - me[0] for px, _ in players_on_row(name_tags(frame), [], me[1], me[0])] if me else []
+        here, frame = measure_here(hwnd, fy)
         got, at = try_open_here(hwnd, slot)
         if got == "named" and SPACE_ONLY:
             sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)
             time.sleep(0.4)
             close_inventory(hwnd)
-            save_try(room, stood, fy, signs, "name box (not confirmed)", players_dx, log)
+            save_try(room, stood, fy, signs, "name box (not confirmed)", here, frame, log)
             log(f"  {where}: the name box came (space test: cancelled; the game can still refuse after naming)")
             return "space test"
         if got == "named":
             got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
-        save_try(room, stood, fy, signs, got, players_dx, log)
-        log(f"  {where}: {got}" + (f" (players' tags at dx {sorted(players_dx, key=abs)})" if players_dx else ""))
+        log(f"  {where}: {got}; around us: shops (dx, dy) {(here or {}).get('stores_near_dx_dy', [])[:4]}, "
+            f"players {(here or {}).get('players_near', [])[:4]}")
+        save_try(room, stood, fy, signs, got, here, frame, log)
         if got == "taken":
             return "named"
         if got == "error":
@@ -1046,8 +1146,12 @@ def best_place(at, channel, places, chances):
 def entrance_position(hwnd):
     """Our map position in the Entrance (from its minimap), or None."""
     import room_mover as rm
-    rm.set_minimap(hwnd, "compact")
-    dot = rm.find_dot(hwnd)
+    for _ in range(3):   # (after a channel change the minimap wasn't up once: "can't see our dot", 2026-10-12 02:02)
+        rm.set_minimap(hwnd, "compact")
+        dot = rm.find_dot(hwnd)
+        if dot is not None:
+            break
+        time.sleep(0.5)
     if dot is None:
         return None
     return dot[0] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[0], dot[1]   # (find_dot's y is the floor already: GROUND_Y /
@@ -1061,6 +1165,9 @@ def open_somewhere(hwnd, log=print):
     import channel as chan
     import room_mover as rm
     db = sr.open_db()
+    gap = learn_rule(log)
+    log(f"  spot rule: shops {MIN_GAP} px aside / {VERT_GAP} px up-down (crawls), players {gap} px (from "
+        f"{len(spot_tries())} tries), places refused for no seen reason skipped ({RULE_FILE})")
     chances, rate = space_chances(db)
     log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
     ch = chan.STATE.get("channel") or chan.current_channel(hwnd, log)
