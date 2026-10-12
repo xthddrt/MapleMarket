@@ -4,8 +4,9 @@ r"""Live (owner watching): set up and open our store on this PC's account (store
     plan only: create store_plan_only.txt first (then only the inventory is read and the plan printed)
 
 1. reads the inventory (Use, Deco) and plans the listings: only what the buyer bought, at fair - 3% rounded down to
-   ...999, the 18 most profitable, NX first; 2. from where the character stands, steps along the floor until the game
-   takes the store permit, names it "NX and Scrolls"; 3. adds each listing, reading the TO SELL box back before OK and
+   ...999, the 18 most profitable, NX first; 2. finds a free spot from the crawls' room data (store.open_somewhere; the minimap
+   kept open), walks there, the store permit, names it "NX and Scrolls"
+   (space test: create store_space_only.txt: walk to the first free spot and stop); 3. adds each listing, reading the TO SELL box back before OK and
    the store's row after it; 4. any mismatch: stops WITHOUT opening (the store stays unopened, to check by hand);
    else OPEN STORE and its confirmation."""
 import json
@@ -28,6 +29,7 @@ inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
 feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
 buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
 listings, notes = store.plan(inventory, feed, buys)
+store.close_inventory(hwnd)
 print(f"PLAN: {len(listings)} listings", flush=True)
 for e in listings:
     print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "

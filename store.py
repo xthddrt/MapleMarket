@@ -64,6 +64,13 @@ def ensure_open(hwnd):
     return find_inventory(sr.grab(hwnd))
 
 
+def close_inventory(hwnd):
+    """Close the inventory if it's open (I; owner, 2026-10-11 night: don't leave it open)."""
+    if find_inventory(sr.grab(hwnd)) is not None:
+        sr.press_key("i")
+        time.sleep(0.3)
+
+
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
     sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=3, jitter_y=1)
@@ -397,7 +404,9 @@ def try_open_here(hwnd, slot):
     if k == 1:
         sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
         time.sleep(0.3)
+        close_inventory(hwnd)
         return "refused", None
+    close_inventory(hwnd)
     return "nothing", None
 
 
@@ -418,15 +427,20 @@ def open_store(hwnd):
 # ---------- stage 4b: a free spot, from what the crawls saw (owner, 2026-10-11 night: "you have a crap ton of saved
 # screenshots of rooms ... that should tell you if a room has space ... and then try that space") ----------
 # From the room's entrance (the view every crawl's look had: room_crawler.look_round after room_mover.enter_room), the
-# stores' sign points line up by floor. A spot where a store stood in earlier crawls is one the game allows (not on a
-# portal or ladder); it's free when no store stands within MIN_GAP of it now. Our own sign lands SIGN_FROM_TAG from our
+# stores' sign points line up by floor. A place (SPOT_BIN wide) where stores stood SPOT_MIN_SEEN times in earlier crawls
+# is one the game allows (not on a portal or ladder); it's free when no store stands within MIN_GAP of it now, and we
+# try the middle of each free stretch. (First version merged sign points 24 px apart into one spot: a whole stretch of
+# floor became one spot at its middle, and two stores standing now covered every "spot": 0 free in 8 rooms, 23:28.) Our own sign lands SIGN_FROM_TAG from our
 # name tag (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
 NAME_TAG = cv2.imread(os.path.join(sr.ROOT, "templates", "name_tag_AMWF.png"), cv2.IMREAD_GRAYSCALE)
 SIGN_FROM_TAG = (-42, -88)
 MIN_GAP = 130        # neighbouring stores on one floor are 125-130 px apart at least (5th percentile, 1,787 crawls)
 BAND_TOL = 25        # sign points this close in height are on the same floor
-SPOT_MERGE = 24      # earlier sign points this close sideways are the same spot
-SPOT_MIN_SEEN = 3    # a spot seen this often (a store stood there): the game allows a store there
+SPOT_BIN = 10        # the floor in stretches this wide
+SPOT_MIN_SEEN = 3    # a stretch where stores stood this often: the game allows a store there
+SCREEN_W = 1366
+UNDER_MINIMAP = (160, 130)   # the room's minimap stays open (owner: "never toggle it"): what's left of x and above y
+                             # of this corner is ignored (upper floors only; our floor is the bottom one)
 SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
 
 
@@ -439,28 +453,29 @@ def name_tag(frame):
 
 
 def known_spots(db, room, sign_y):
-    """[(x, times seen)] of the spots on the floor at sign height sign_y where stores stood in the room's complete
-    crawls (any channel: every channel's room N is the same map), most seen first."""
-    xs = sorted(x for (x,) in db.execute(
-        "SELECT cs.x FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id "
-        "WHERE c.room = ? AND c.finished_all = 1 AND abs(cs.y - ?) <= ?", (room, sign_y, BAND_TOL)))
-    spots, group = [], []
-    for x in xs + [None]:
-        if group and (x is None or x - group[-1] > SPOT_MERGE):
-            if len(group) >= SPOT_MIN_SEEN:
-                spots.append((int(np.median(group)), len(group)))
-            group = []
-        if x is not None:
-            group.append(x)
-    return sorted(spots, key=lambda s: -s[1])
+    """[(x, times seen)] of the SPOT_BIN-wide stretches (x: the middle) of the floor at sign height sign_y where stores
+    stood at least SPOT_MIN_SEEN times in the room's complete crawls (any channel: every channel's room N is the same
+    map), left to right."""
+    seen = {}
+    for (x,) in db.execute("SELECT cs.x FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id "
+                           "WHERE c.room = ? AND c.finished_all = 1 AND abs(cs.y - ?) <= ?", (room, sign_y, BAND_TOL)):
+        seen[x // SPOT_BIN] = seen.get(x // SPOT_BIN, 0) + 1
+    return [(b * SPOT_BIN + SPOT_BIN // 2, n) for b, n in sorted(seen.items()) if n >= SPOT_MIN_SEEN]
 
 
 def free_spots(signs, spots, sign_y, here_x):
-    """The known spots no store stands within MIN_GAP of now (signs: the sign points seen now), nearest to here_x
-    (where our sign would be if we opened where we stand) first."""
+    """The middles of the free stretches of known spots: no store within MIN_GAP now (signs: the sign points seen
+    now), and on screen with MIN_GAP to spare (a store just past the edge can't be seen), nearest to here_x (where
+    our sign would be if we opened where we stand) first."""
     floor = [x for x, y in signs if abs(y - sign_y) <= BAND_TOL]
-    free = [x for x, _ in spots if all(abs(x - s) >= MIN_GAP for s in floor)]
-    return sorted(free, key=lambda x: abs(x - here_x))
+    ok = [x for x, _ in spots if MIN_GAP <= x <= SCREEN_W - MIN_GAP and all(abs(x - s) >= MIN_GAP for s in floor)]
+    runs = []
+    for x in ok:
+        if runs and x - runs[-1][-1] <= SPOT_BIN:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    return sorted((r[len(r) // 2] for r in runs), key=lambda x: abs(x - here_x))
 
 
 def look_for_space(hwnd, room, db, log=print):
@@ -475,11 +490,27 @@ def look_for_space(hwnd, room, db, log=print):
         log("  space: our name tag isn't in view")
         return [], None, None
     sign_y = tag[1] + SIGN_FROM_TAG[1]
+    if abs(sign_y - ARRIVAL_SIGN_Y[room]) > BAND_TOL:
+        log(f"  space: our floor's signs would be at y {sign_y}, not {ARRIVAL_SIGN_Y[room]} as on arrival: "
+            f"not the crawls' view, skipped")
+        return [], tag, None
     signs = [look["location"].get(p, p) for p in look["shops"]]
+    signs = [(x, y) for x, y in signs if not (x < UNDER_MINIMAP[0] and y < UNDER_MINIMAP[1])]
     spots = known_spots(db, room, sign_y)
     free = free_spots(signs, spots, sign_y, tag[0] + SIGN_FROM_TAG[0])
-    log(f"  space in room {room}: {len(spots)} known spots on our floor, {len(free)} free now "
-        f"({len([s for s in signs if abs(s[1] - sign_y) <= BAND_TOL])} stores on it)")
+    floor = sorted(x for x, y in signs if abs(y - sign_y) <= BAND_TOL)
+    log(f"  space in room {room}: {len(floor)} stores on our floor (sign x {floor}), free at sign x {free}")
+    try:   # (the look, marked, to check by eye: red = stores on our floor, green = free)
+        out = os.path.join(sr.CAPTURE_DIR, "store_space")
+        os.makedirs(out, exist_ok=True)
+        f = look["frame"].copy()
+        for x in floor:
+            cv2.circle(f, (x, sign_y), 14, (0, 0, 255), 2)
+        for x in free:
+            cv2.circle(f, (x, sign_y), 14, (0, 200, 0), 3)
+        cv2.imwrite(os.path.join(out, f"{time.strftime('%H%M%S')}_ch{sr.CHANNEL}_fm{room}.png"), f)
+    except Exception as e:
+        log(f"  (couldn't save the look: {e})")
     return free, tag, sign_y
 
 
@@ -493,6 +524,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
     the camera has moved, so the entrance view's screen positions no longer apply)."""
     import room_mover
     slot = permit_slot(hwnd)
+    close_inventory(hwnd)
     if slot is None:
         log("  no store permit found on the Cash tab")
         return "error"
@@ -505,9 +537,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
         return "error"
     targets = [(x, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x in free[:SPOTS_TRIED]]
     for k, (x, target) in enumerate(targets):
-        room_mover.show_room_minimap(hwnd)
         got = room_mover.walk_to_x(hwnd, target, log)
-        room_mover.set_minimap(hwnd, "collapsed")
         if got is None or abs(got[0] - target) > 1.0:
             log(f"  spot {k + 1} (sign x {x}, minimap {target:.1f}): couldn't walk there ({got})")
             continue
@@ -618,9 +648,12 @@ def open_somewhere(hwnd, log=print):
         if isinstance(here, int) and (ch, here) in left:
             room = here
             log(f"Ch {ch} room {room} (we're in it): looking for space")
-            if not rm.back_to_room_entrance(hwnd, room, log):
+            if not rm.back_to_room_entrance(hwnd, room, log, keep_minimap=True):
                 log("  couldn't get to the room's entrance")
                 return False
+            if room in rm.JUMP_ROOMS:
+                sr.press_key("shift")   # (the arrival jump: the camera rises to the crawls' view)
+                time.sleep(1.0)
         else:
             if here != "entrance" and not rm.back_to_entrance(hwnd, log):
                 log("  couldn't get to the Entrance")
@@ -642,7 +675,7 @@ def open_somewhere(hwnd, log=print):
                 at = None   # (the minimap again: a channel change may land us elsewhere)
                 here = "entrance"
                 continue
-            if not rm.enter_room(hwnd, room, log):
+            if not rm.enter_room(hwnd, room, log, keep_minimap=True):
                 log(f"  couldn't get into room {room}")
                 left.discard((ch, room))
                 at, here = None, rm.where_am_i(hwnd, fresh=True, log=log)
@@ -656,7 +689,8 @@ def open_somewhere(hwnd, log=print):
             return True
         if got == "error":
             return False
-        if not rm.back_to_room_entrance(hwnd, room, log) or not rm.leave_room(hwnd, log):
+        if not rm.back_to_room_entrance(hwnd, room, log, keep_minimap=True) \
+                or not rm.leave_room(hwnd, log, keep_minimap=True):
             log("  couldn't leave the room")
             return False
         here, at = "entrance", rm.ENTRANCE_PORTALS[room]   # (out of a room: on its portal)

@@ -377,11 +377,13 @@ def change_floor(hwnd, to_floor, log=print):
     return go_through_portal(hwnd, key, went_through, log)
 
 
-def enter_room(hwnd, room, log=print):
+def enter_room(hwnd, room, log=print, keep_minimap=False):
     """From the Entrance (compact minimap open), walk to the room's portal and go in. Upstairs rooms
     get their jump the moment they appear (the camera settles while the room is confirmed). Inside,
     the minimap is collapsed (so it can't cover a shop sign), which also shows the room's name to
-    confirm it's the right one. True if inside the room."""
+    confirm it's the right one. True if inside the room. keep_minimap (the store host, owner 2026-10-11:
+    "never toggle it"): the minimap stays open; the map change (its fade) through this room's portal is
+    the confirmation."""
     t0 = time.time()
     if not set_minimap(hwnd, "compact"):
         log("  couldn't open the minimap")
@@ -403,6 +405,10 @@ def enter_room(hwnd, room, log=print):
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
         # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
         sr.press_key("shift")
+    if keep_minimap:
+        set_location(room)
+        log(f"  entering: walking to the portal and through {t_in - t0:.1f}s (minimap kept open)")
+        return True
     if not set_minimap(hwnd, "collapsed"):
         log("  couldn't collapse the minimap")
         return False
@@ -417,16 +423,25 @@ def enter_room(hwnd, room, log=print):
     return True
 
 
-def leave_room(hwnd, log=print):
+def leave_room(hwnd, log=print, keep_minimap=False):
     """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
-    the Entrance, read its name while the minimap is still collapsed, then open it for walking."""
+    the Entrance, read its name while the minimap is still collapsed, then open it for walking.
+    keep_minimap (the minimap open throughout): the Entrance is told by its own compact minimap's picture."""
     if not up_into_new_map(hwnd, log=log):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
-        if not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log) or not up_into_new_map(hwnd, log=log):
+        if not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log, keep_minimap)                 or not up_into_new_map(hwnd, log=log):
             log("  Up in the room didn't take us anywhere")
             return False
+    if keep_minimap:
+        end = time.time() + 1.5
+        while time.time() < end:
+            if minimap_state(sr.grab(hwnd), ocr=False) == "compact":
+                set_location("entrance")
+                return True
+            time.sleep(0.1)
+        log("  the Entrance's minimap isn't showing: reading the map's name")
     where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
         log(f"  expected the Entrance, but the map reads {where!r}")
@@ -464,7 +479,11 @@ DOT_TOLERANCE = 6
 def room_dot(frame):
     """(x, y) of our character's marker on a room's open minimap (any room size), or None. Told by its exact
     opaque yellows: the minimap is see-through, so yellow things behind it (a shop sign's coins, room 1)
-    show tinted; other players' markers are red, the portal blue, the map's arrows tiny specks."""
+    show tinted; other players' markers are red, the portal blue, the map's arrows tiny specks. None while the
+    minimap is collapsed: a shopkeeper's yellow hat under the corner read as our dot (room 2, 2026-10-11 23:30:
+    show_room_minimap never pressed M, and walking back "didn't move")."""
+    if minimap_state(frame, ocr=False) == "collapsed":
+        return None
     y0, y1, x0, x1 = ROOM_DOT_AREA
     a = frame[y0:y1, x0:x1].astype(np.int16)
     ours = np.zeros(a.shape[:2], np.uint8)
@@ -569,9 +588,10 @@ def at_entrance(pos, entrance):
     return pos is not None and abs(pos[0] - entrance[0]) <= AT_ENTRANCE_X and abs(pos[1] - entrance[1]) <= AT_ENTRANCE_Y
 
 
-def back_to_room_entrance(hwnd, room, log=print):
+def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
     """From anywhere in the room, back onto its entrance (the exit portal), by the owner's method above.
-    True if standing there. Leaves the minimap collapsed (so the next map's name can be read)."""
+    True if standing there. Leaves the minimap collapsed (so the next map's name can be read), or open with
+    keep_minimap."""
     entrance = room_dots().get(str(room), {}).get("entrance") or \
         LAYOUT_ENTRANCE["upstairs" if room in JUMP_ROOMS else "downstairs"]
     pos = show_room_minimap(hwnd)
@@ -579,7 +599,8 @@ def back_to_room_entrance(hwnd, room, log=print):
         log("  can't see our dot on the room's minimap")
         return False
     if at_entrance(pos, entrance):
-        set_minimap(hwnd, "collapsed")
+        if not keep_minimap:
+            set_minimap(hwnd, "collapsed")
         return True
     log(f"  room {room}: at minimap {tuple(round(v, 1) for v in pos)}, entrance {tuple(entrance)}: walking back")
     pos = to_bottom_level(hwnd, log)
@@ -592,7 +613,8 @@ def back_to_room_entrance(hwnd, room, log=print):
     pos = walk_to_x(hwnd, entrance[0], log)
     ok = at_entrance(pos, entrance)
     log(f"  room {room}: " + ("back on the entrance" if ok else f"not back: at {pos}, entrance {tuple(entrance)}"))
-    set_minimap(hwnd, "collapsed")   # (the room's name shows again, and Up reads the next map's)
+    if not keep_minimap:
+        set_minimap(hwnd, "collapsed")   # (the room's name shows again, and Up reads the next map's)
     return ok
 
 
