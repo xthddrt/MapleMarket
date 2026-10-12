@@ -1206,6 +1206,8 @@ def open_at_free_spot(hwnd, room, db, log=print):
     if dot is None:
         log("  can't see our dot on the room's minimap")
         return "error"
+    if not free:
+        return "full"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free[:SPOTS_TRIED]]
     for k, (x, fy, target) in enumerate(targets):
         where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
@@ -1217,6 +1219,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
             log(f"  {where}: couldn't walk there ({got})")
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
+        stood_dot = got
         here, frame = measure_here(hwnd, fy)
         # The rule from where we stand (the entrance view said free; walking lands +-16 px off: 2026-10-12 09:20, two
         # refusals with a shop 123 and 117 px aside): a shop just inside it, a step away; still blocked, not tried.
@@ -1248,22 +1251,38 @@ def open_at_free_spot(hwnd, room, db, log=print):
             f"players {(here or {}).get('players_near', [])[:4]}")
         save_try(room, stood, fy, signs, got, here, frame, log)
         if got == "taken":
+            save_last_spot(room, fy, stood_dot)
             return "named"
         if got == "error":
             return "error"
     return "full"
 
 
-def space_chances(db, prior_weight=2.0):
-    """{(channel, room): chance one of its floors we try (floors()) has a free spot}: that channel-room's complete crawls of the last day
-    (hits / visits), pulled toward the room's own rate over every channel with prior_weight visits' worth (a channel-room
-    has a handful of visits a day). Returns (chances, the rooms' rates)."""
+def crawl_db():
+    """Where the crawls come from: the central snapshot (every PC's crawls; refresh_scalp.py) when under a day old, else
+    this PC's own database."""
+    p = os.path.join(sr.ROOT, "central", "research.db")
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 24 * 3600:
+        import sqlite3
+        return sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+    return sr.open_db()
+
+
+CHANNEL_RATE = {}   # the channels' chance of a free spot in rooms 7-11 (space_chances fills it)
+
+
+def space_chances(db, prior_weight=5.0):
+    """{(channel, room): chance one of its floors we try (floors()) has a free spot}: that channel-room's complete crawls,
+    ALL of them (owner, 2026-10-12: "choose channels that have a real chance": over 1,810 crawls of rooms 7-11, channels
+    1-4 had a free spot 0-3% of the time, 9-16 24-44%; one day's few visits per channel had looked like noise), pulled
+    toward the room's rate over every channel with prior_weight visits' worth. Also fills CHANNEL_RATE. Returns
+    (chances, the rooms' rates)."""
     seen = {}
     for room in range(1, 12):
         occ = occupancy(db, room)
         tried = [(fy, known_spots(db, room, fy), bad_places(room, fy)) for fy in floors(room)]
-        for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL "
-                                  "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall():
+        for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL",
+                                  (room,)).fetchall():
             signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
             h = seen.setdefault((ch, room), [0, 0])
             h[0] += any(free_spots(signs, spots, fy, 600, bad, occ) for fy, spots, bad in tried)
@@ -1273,9 +1292,15 @@ def space_chances(db, prior_weight=2.0):
         hits = sum(h[0] for (c, r), h in seen.items() if r == room)
         n = sum(h[1] for (c, r), h in seen.items() if r == room)
         rate[room] = hits / n if n else 0.5
-    # By room only: a channel's own few visits a day made 59% / 44% / 37% of a room's ~15%, and the search hopped
-    # channels after that noise instead of going through a channel's rooms one by one (owner, 2026-10-12).
-    chances = {(ch, room): rate[room] for ch in range(1, 19) for room in range(1, 12)}
+    chances = {}
+    for ch in range(1, 19):
+        for room in range(1, 12):
+            hits, n = seen.get((ch, room), (0, 0))
+            chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
+        h = sum(seen.get((ch, r), (0, 0))[0] for r in SWEEP_ROOMS)
+        n = sum(seen.get((ch, r), (0, 0))[1] for r in SWEEP_ROOMS)
+        base = sum(rate[r] for r in SWEEP_ROOMS) / len(SWEEP_ROOMS)
+        CHANNEL_RATE[ch] = (h + prior_weight * base) / (n + prior_weight)
     return chances, rate
 
 
@@ -1315,6 +1340,7 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
 
 
 SWEEP_ROOMS = (7, 8, 9, 10, 11)   # left to right along the Entrance's upper floor
+STAY_SHARE = 0.75                 # stay in this channel while its chance is at least this share of the best one's
 
 
 def next_place(at, channel, places, chances):
@@ -1322,11 +1348,16 @@ def next_place(at, channel, places, chances):
     change lands on the ground floor, the up portal leads to the upper floor's left end, and room 11 is at its right
     end: "you always have to walk to teleport up and you're going that way anyways"), then the next channel's; rooms
     1-6 (almost never any space) after every channel's 7-11, by chance of space per second (best_place)."""
-    for k in range(18):
-        c = (channel - 1 + k) % 18 + 1
-        rooms = sorted(r for cc, r in places if cc == c and r in SWEEP_ROOMS)
-        if rooms:
-            return c, rooms[0]
+    rooms_of = lambda c: sorted(r for cc, r in places if cc == c and r in SWEEP_ROOMS)
+    open_ch = [c for c in range(1, 19) if rooms_of(c)]
+    if open_ch:
+        rate = lambda c: CHANNEL_RATE.get(c, 0.0)
+        best = max(open_ch, key=rate)
+        # (Stay in this channel while it's nearly as good as the best other one: a hop costs a channel change and
+        # the walk back up; else straight to the channel with the best chance, owner 2026-10-12.)
+        if channel in open_ch and rate(channel) >= STAY_SHARE * rate(best):
+            return channel, rooms_of(channel)[0]
+        return best, rooms_of(best)[0]
     return best_place(at, channel, places, chances)
 
 
@@ -1358,6 +1389,70 @@ def entrance_position(hwnd):
                                                                       # UPPER_Y; it was scaled again, "618, -818")
 
 
+LAST_SPOT = os.path.join(sr.ROOT, "logs", "store_last_spot.json")
+LAST_SPOT_MAX_H = 12   # a spot older than this isn't gone back to first
+
+
+def save_last_spot(room, fy, dot):
+    """Where our store opened (owner, 2026-10-12: reopening, the spot just left is the best bet): channel, room, the
+    floor's sign height, our dot on the room's minimap."""
+    try:
+        with open(LAST_SPOT, "w", encoding="utf-8") as f:
+            json.dump({"channel": sr.CHANNEL, "room": room, "sign_y": fy, "dot": [dot[0], dot[1]], "at": time.time()}, f)
+    except Exception:
+        pass
+
+
+def try_last_spot(hwnd, ch, log=print):
+    """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_H old) and open there:
+    ("named" | "refused" | "skip", channel now, room or None)."""
+    import room_mover as rm
+    try:
+        last = json.load(open(LAST_SPOT, encoding="utf-8"))
+    except (OSError, ValueError):
+        return "skip", ch, None
+    if time.time() - last["at"] > LAST_SPOT_MAX_H * 3600:
+        return "skip", ch, None
+    lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
+    log(f"Ch {lc} room {room}: the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): trying it first")
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    if not (here == room and ch == lc):
+        if here != "entrance" and not rm.back_to_entrance(hwnd, log):
+            return "skip", ch, None
+        if ch != lc:
+            if not rm.change_channel_persistently(hwnd, lc, log):
+                return "skip", ch, None
+            import channel as chan
+            ch = sr.CHANNEL = chan.STATE.get("channel") or lc
+        if not rm.enter_room(hwnd, room, log, keep_minimap=True):
+            return "skip", ch, None
+    rm.show_room_minimap(hwnd)
+    got = rm.walk_to_x(hwnd, dot[0], log)
+    if fy == GROUND_SIGN_Y and got is not None and abs(got[1] - GROUND_DOT_Y) > 2:
+        rm.to_bottom_level(hwnd, log)
+        got = rm.walk_to_x(hwnd, dot[0], log)
+    if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
+        log(f"  couldn't get back onto it ({got} for {dot})")
+        return "refused", ch, room
+    here_m, frame = measure_here(hwnd, fy)
+    near = [d for d in (here_m or {}).get("stores_near_dx_dy", []) if abs(d[0]) < MIN_GAP and abs(d[1]) < VERT_GAP]
+    if near:
+        log(f"  a shop stands near it now {near}: not tried")
+        return "refused", ch, room
+    slot = permit(hwnd)
+    if slot is None:
+        return "skip", ch, room
+    got, at = try_open_here(hwnd, slot)
+    if got == "named":
+        got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+    save_try(room, None, fy, [], got, here_m, frame, log)
+    log(f"  the last spot: {got}")
+    if got == "taken":
+        save_last_spot(room, fy, dot)
+        return "named", ch, room
+    return "refused", ch, room
+
+
 def open_somewhere(hwnd, log=print):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival
@@ -1368,15 +1463,22 @@ def open_somewhere(hwnd, log=print):
     gap = learn_rule(log)
     log(f"  spot rule: shops {MIN_GAP} px aside / {VERT_GAP} px up-down (crawls), players {gap} px (from "
         f"{len(spot_tries())} tries), places refused for no seen reason skipped ({RULE_FILE})")
-    chances, rate = space_chances(db)
+    chances, rate = space_chances(crawl_db())
     log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
+    log("  by channel (rooms 7-11): " + ", ".join(f"{c} {CHANNEL_RATE[c]:.0%}" for c in
+                                                  sorted(CHANNEL_RATE, key=lambda c: -CHANNEL_RATE[c])))
     ch = chan.STATE.get("channel") or chan.current_channel(hwnd, log)
     if ch is None:
         log("  couldn't read the channel")
         return False
     sr.CHANNEL = ch
     left = set(chances)
-    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    got, ch, last_room = try_last_spot(hwnd, ch, log)
+    if got == "named":
+        log(f"  store up in channel {ch} room {last_room}")
+        return True
+    sr.CHANNEL = ch
+    here = rm.where_am_i(hwnd, fresh=True, log=log)   # (in the last spot's room: its other spots next)
     at, landed = None, False
     while left:
         if isinstance(here, int) and (ch, here) in left:
