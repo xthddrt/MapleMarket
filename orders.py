@@ -99,8 +99,11 @@ def start_polling():
 
     def ask():
         try:
-            _state["open"] = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}",
-                                                 timeout=10).get("open") or 0)   # (fresh ones only)
+            n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}",
+                                    timeout=10).get("open") or 0)   # (fresh ones only)
+            if n and not _state["open"]:
+                _state["since"] = time.time()   # (when the poll first saw an order: the reaction is measured from it)
+            _state["open"] = n
         except Exception as e:
             _warn(f"couldn't ask the server for orders ({type(e).__name__}: {e})")
 
@@ -116,6 +119,12 @@ def start_polling():
 def pending():
     """True if orders are waiting (the money account only)."""
     return _state["open"] > 0 and is_money()
+
+
+def noticed_note():
+    """For the log where the scraper stops for an order: how long since the poll saw it."""
+    since = _state.get("since")
+    return f" (the poll saw it {time.time() - since:.2f}s ago)" if since else ""
 
 
 def claim():

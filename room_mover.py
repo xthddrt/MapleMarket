@@ -912,8 +912,8 @@ def _serve_orders(hwnd, log=print):
         ch, room = batch[0]["channel"], batch[0]["room"]
         since = datetime.now().astimezone().isoformat(timespec="seconds")
         log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
-            + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']})"
-                        for o in batch))
+            + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']}, "
+                        f"seen {orders.age_s(o):.1f}s ago)" for o in batch))
         results = None
         if not back_to_entrance(hwnd, log):
             results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
@@ -1015,7 +1015,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         try:
             entered = enter_room(hwnd, room, log)
         except WalkInterrupted:
-            log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: going for it now (this room after)")
+            log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: going for it now (this room after)"
+                + orders.noticed_note())
             queue.insert(0, room)
             continue
         finally:

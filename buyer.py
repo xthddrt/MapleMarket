@@ -467,7 +467,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                     # (only from a shop the crawler opened: its sign point says where it is; never from a test page)
                     # A PC without the mesos: the money account buys it (orders.py, owner 2026-10-11)
                     sign = sr.CURRENT_SIGN or (None, None)
-                    orders.send({"machine": sync_client.load_config().get("machine"), "seen_at": rec["at"],
+                    orders.send({"machine": sync_client.load_config().get("machine"),
+                                 "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),   # (to the ms:
+                                 # how fast the money account reacts is measured from it, owner 2026-10-12)
                                  "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
                                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
@@ -765,16 +767,17 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     if "how many" in text.lower():   # a stack's quantity box: "How many are you willing to buy?" (its field holds a
         # selected "1", 2026-10-11): cleared, then the number of bundles typed, checked in the box before Enter
         first = text
-        for typing in range(2):
+        qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)   # (items, not
+        for typing in range(2):                                                    # lots: owner 2026-10-12)
             for _ in range(6):
                 sr.press_key("backspace")
-            _type_number(bundles)
+            _type_number(qty)
             time.sleep(0.2)
             f = sr.grab(hwnd)
             ok2 = rc.popup_ok_button(f)
             typed = _box_text(f, ok2) if ok2 is not None else ""
             frames.append((f"typed{typing + 1}", f))
-            if str(bundles) in re.sub(r"[,.\s]", "", typed):
+            if str(qty) in re.sub(r"[,.\s]", "", typed):
                 break
         STEPS.append(("typed", time.time()))
         sr.press_key("enter")
@@ -823,6 +826,9 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     return "not bought"
 
 
+RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
+RUSH_SETTLE_S = 0.08   # after a box is fully drawn, before its Enter
+RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
 RUSH_KEY_S = 0.04   # a key held / the gap after it, in the rush (0.015 was a little too fast for the game, owner
                     # 2026-10-12)
 
@@ -843,16 +849,16 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
     sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*)."""
     outcome = None
-    for attempt in range(2):
+    for attempt in range(RUSH_TRIES):
         frames = []
         outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames)
-        if outcome == "bought" or outcome.startswith(("sold before", "row ", "buying stopped", "a message box")):
+        if outcome == "bought" or outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
             return outcome
         _close_boxes(hwnd)
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
         print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
-        if outcome != "no confirmation box":
-            return outcome
+        # (not confirmed: before walking off, the row is looked at again by the next try: still the offer, not sold:
+        # bought again; owner 2026-10-12: "check that we actually got the order before just walking off")
     return outcome
 
 
@@ -904,42 +910,94 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         rs = sr.row_images(f, sr.find_anchor(f) or a)
         return row < len(rs) and (sr.row_is_sold(rs[row]) or (left and sr.read_quantity(rs[row]) == left))
 
+    def settled(ok, crop):
+        """The box drawn completely (two looks alike) and a moment more: an Enter while it's still opening is lost
+        (2026-10-12 order 227: Enter 0.04 s after the quantity box showed did nothing, and that box redrawn was taken for
+        the next one). Returns its picture as it stands."""
+        end = time.time() + 0.5
+        while time.time() < end:
+            time.sleep(0.04)
+            f = sr.grab(hwnd)
+            ok2 = rc.popup_ok_button(f)
+            if ok2 is None:
+                break
+            now = _box_crop(f, ok2)
+            if now.shape == crop.shape and float(abs(now - crop).mean()) < 2:
+                crop = now
+                break
+            crop = now
+        time.sleep(RUSH_SETTLE_S)
+        return crop
+
+    def enter_until_gone(crop, then_unlike_is_result=False):
+        """Enter on the box showing (crop), again if it's still there RUSH_REPRESS_S later (the press was lost), up to 3
+        times: (outcome or None, the next box's (ok, frame) or None)."""
+        for _ in range(3):
+            _rush_key("enter")
+            end = time.time() + RUSH_REPRESS_S
+            while time.time() < end:
+                if bought_now():
+                    STEPS.append(("bought seen", time.time()))
+                    return "bought", None
+                f = sr.grab(hwnd)
+                ok = rc.popup_ok_button(f)
+                if ok is not None:
+                    c = _box_crop(f, ok)
+                    if c.shape != crop.shape or float(abs(c - crop).mean()) > 6:
+                        return None, (ok, f)   # another box
+                time.sleep(0.03)
+            if rc.popup_ok_button(sr.grab(hwnd)) is None:   # (gone, nothing new yet: wait for what comes)
+                return None, None
+        return None, None
+
     ok, f, first = wait_box(POPUP_WAIT_S)
     if ok is None:
         frames.append(("no_box", sr.grab(hwnd)))
         return "no confirmation box"
     frames.append(("first_box", f))
     STEPS.append(("first box", time.time()))
-    if bundles > 1:
-        for _ in range(3):
+    first = settled(ok, first)
+    qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
+    if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12; it holds a selected 1)
+        for _ in range(4):
             _rush_key("backspace")
-        for ch in str(int(bundles)):
+        for ch in str(qty):
             _rush_key(ch)
         STEPS.append(("typed", time.time()))
-    _rush_key("enter")
-    # The next box (the total price after a quantity box), or the result already (a piece's box was the confirmation)
-    end, ok = time.time() + QTY_CONFIRM_WAIT_S, None
-    while time.time() < end:
-        if bought_now():
-            STEPS.append(("bought seen", time.time()))
-            return "bought"
-        ok, f, _ = wait_box(0.05, unlike=first)
-        if ok is not None:
-            break
-    if ok is None:
+        f = sr.grab(hwnd)
+        ok2 = rc.popup_ok_button(f)
+        first = _box_crop(f, ok2) if ok2 is not None else first
+    outcome, nxt = enter_until_gone(first)
+    if outcome:
+        return outcome
+    if nxt is None:   # the first box gone: the next one (the total price), or the result (a piece's box was the confirmation)
+        end = time.time() + QTY_CONFIRM_WAIT_S
+        while time.time() < end and nxt is None:
+            if bought_now():
+                STEPS.append(("bought seen", time.time()))
+                return "bought"
+            ok, f, _ = wait_box(0.05)
+            if ok is not None:
+                nxt = (ok, f)
+    if nxt is None:
         return "no confirmation after the first box"
+    ok, f = nxt
     frames.append(("second_box", f))
     STEPS.append(("second box", time.time()))
-    second = _box_crop(f, ok)
-    _rush_key("enter")
+    second = settled(ok, _box_crop(f, ok))
+    outcome, after = enter_until_gone(second)
+    if outcome:
+        return outcome
     end = time.time() + RESULT_WAIT_S
     while time.time() < end:
         if bought_now():
             STEPS.append(("bought seen", time.time()))
             return "bought"
-        ok, f, _ = wait_box(0.03, unlike=second)
-        if ok is not None:   # a message instead of the item: read now (the only reading), closed
-            text = _box_text(f, ok)
+        if after is None:
+            ok, f, _ = wait_box(0.03, unlike=second)
+            after = (ok, f) if ok is not None else None
+        if after is not None:   # a message instead of the item: read now (the only reading), closed
+            text = _box_text(after[1], after[0])
             _cancel(hwnd)
             return f"message: {text}"
     return "not bought"

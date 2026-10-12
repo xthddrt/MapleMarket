@@ -747,6 +747,11 @@ LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
 TARGET_NEAR_PX = 40       # a buy order's shop: the sign found within this of the sign point the order was seen at
 
 
+def _noticed():
+    import orders
+    return orders.noticed_note()
+
+
 def crawl_room(hwnd, db, room=None, targets=None):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
     screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops."""
@@ -863,7 +868,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             raise RuntimeError(f"Not crawling: expected room {room}, but the map reads {where!r}")
     room_mover.set_location(room)
     if targets is None and INTERRUPT is not None and INTERRUPT():
-        print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this room before looking at it")
+        print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this room before looking at it"
+              + _noticed())
         LAST_INTERRUPTED = True
         return
     pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
@@ -978,7 +984,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 break
             if targets is None and INTERRUPT is not None and INTERRUPT():
                 print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this room now (this crawl isn't "
-                      "complete; the room is done again after)")
+                      "complete; the room is done again after)" + _noticed())
                 LAST_INTERRUPTED = True
                 break
             if outcome[(x, y)][0] == "logged":
@@ -1088,7 +1094,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             try:
                 scan = sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
-                print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this shop mid-list and the room now (not saved; the room is "
+                print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting{_noticed()}: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")
                 leave_shop(hwnd)
                 LAST_INTERRUPTED = True
