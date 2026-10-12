@@ -42,6 +42,13 @@ if store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
     for r in listed:
         print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at {r['price']:,}", flush=True)
+elif not plan_only:
+    # The spot first, the items after (owner, 2026-10-12: "you shouldn't even really assess the selling items ... if you
+    # already decided to open shop": the inventory read once, with the store window up)
+    store.park(hwnd)
+    if not store.open_somewhere(hwnd):
+        raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
+    lap("store window up (spot, permit, name)")
 inventory = {}
 for tab in ("deco", "use"):
     inventory[tab] = store.read_tab(hwnd, tab)
@@ -57,13 +64,11 @@ for e in listings:
           f"profit {e['profit']:,})", flush=True)
 for n in notes:
     print("   note:", n, flush=True)
-if plan_only or not (listings or listed):
+if plan_only:
     print("plan only: nothing else done", flush=True)
     raise SystemExit(0)
-store.park(hwnd)
-if store_window is None and not store.open_somewhere(hwnd):
-    raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
-lap("store window up (spot, permit, name)")
+if not (listings or listed):
+    raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
 added = len(listed)
 for e in listings:
     ok, why = store.add_listing(hwnd, e, added)
