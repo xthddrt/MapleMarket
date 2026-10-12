@@ -148,6 +148,28 @@ def stock_held(item_id):
     return sum(i["units"] for i in rec["items"] if i.get("item_id") == item_id) +         sum(u for t, i, u in _bought if i == item_id and t > t0)
 
 
+def order_units(order):
+    """(units the buy rule takes of a buy order's offer with this PC's own stack, why) before going for it: the
+    sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
+    travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
+    None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
+    items = feed()
+    mf = rule_params() if items is not None else None
+    row = items.get(order.get("item_id")) if items else None
+    if mf is None or row is None or row["kind"] == "equip piece" or not order.get("price") or not order.get("bundle_size"):
+        return None, "the rule can't be applied here"
+    each = order["price"] / order["bundle_size"]
+    s0 = stock_held(order["item_id"])
+    stackable = row["kind"] == "stackable"
+    want = buy_rule.units(mf, stackable, int(order.get("units") or order["bundle_size"]), row["fair"], each, int(s0),
+                          trading_mesos(mf))
+    if want <= 0 or (stackable and want < order["bundle_size"]):
+        return 0, (f"declined by the buy rule with our stack ({s0:g} held): margin "
+                   f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}) doesn't pay for "
+                   f"{'a new stack' if stackable and s0 == 0 else 'its slot and mesos time'}")
+    return want, "the rule buys it"
+
+
 def stock_now():
     """[{item_id, units}]: the last stock record plus what was bought since (stock_held, item by item)."""
     ids = set()

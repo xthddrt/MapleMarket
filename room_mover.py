@@ -706,10 +706,25 @@ def serve_orders(hwnd, log=print):
     home = channel.STATE["channel"]
     db = sr.open_db()
     served = 0
+    import buyer
     while True:
         batch = orders.claim()
         if not batch:
             break
+        # The buy rule with our own stack first: an order it leaves isn't worth the trip (reported why)
+        declined = {}
+        for o in batch:
+            want, why = buyer.order_units(o)
+            if want == 0:
+                declined[o["id"]] = why
+        if declined:
+            orders.report([o for o in batch if o["id"] in declined], declined)
+            for o in batch:
+                if o["id"] in declined:
+                    log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}, from {o['machine']}): {declined[o['id']]}")
+            batch = [o for o in batch if o["id"] not in declined]
+            if not batch:
+                continue
         ch, room = batch[0]["channel"], batch[0]["room"]
         since = datetime.now().astimezone().isoformat(timespec="seconds")
         log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
