@@ -493,13 +493,22 @@ def add_listing(hwnd, e, n_before):
 
 
 # ---------- stage 4: a spot, the permit, the name, open ----------
+PERMIT_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "store_permit_icon.png"))[:22]   # (above the count digit)
+
+
 def permit_slot(hwnd):
-    """The Cash tab slot holding the store permit (its tooltip's title says permit), or None."""
+    """The Cash tab slot holding the store permit: by its icon (the tooltip's OCR missed "permit" once, 2026-10-12
+    01:05: "no store permit found"), else the slot whose tooltip's title says permit; or None."""
     inv = ensure_open(hwnd)
     click_tab(hwnd, inv, "cash")
     park(hwnd)
     time.sleep(0.3)
     frame = sr.grab(hwnd)   # (once: the occupied slots and the tooltips' background)
+    for i in range(COLS * ROWS):
+        x, y = slot_xy(inv, i)
+        cell = frame[y:y + 22, x:x + SLOT_SIZE]
+        if cell.shape[:2] == PERMIT_ICON.shape[:2] and                 cv2.matchTemplate(cell, PERMIT_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.85:
+            return i
     for i in [i for i in range(COLS * ROWS) if occupied(frame, inv, i)]:
         ref = frame
         x, y = slot_xy(inv, i)
