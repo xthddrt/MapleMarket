@@ -81,6 +81,21 @@ def click_tab(hwnd, anchor, tab):
     time.sleep(0.3)
 
 
+TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the first page
+
+
+def tab_to_top(hwnd, anchor):
+    """Scroll the open tab to its first rows (the wheel over its slots): a tab left scrolled down hid the permit's row
+    (owner, 2026-10-12 01:08: "the tab was scrolled to the bottom so you had to scroll up to find it")."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    x, y = slot_xy(anchor, COLS * ROWS // 2)
+    sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
+    for _ in range(TAB_TOP_NOTCHES):
+        sr.gio.wheel_up()
+        time.sleep(0.03)
+    time.sleep(0.2)
+
+
 def slot_xy(anchor, i):
     """Top-left of slot i (0 = top-left, left to right then down) of the shown page."""
     r, c = divmod(i, COLS)
@@ -217,6 +232,7 @@ def read_tab(hwnd, tab, save_dir=None):
     if anchor is None:
         raise RuntimeError("the ITEM INVENTORY didn't open")
     click_tab(hwnd, anchor, tab)
+    tab_to_top(hwnd, anchor)
     park(hwnd)
     time.sleep(0.3)
     frame = sr.grab(hwnd)   # (the tab once: which slots hold something, their counts, the tooltips' background)
@@ -501,6 +517,7 @@ def permit_slot(hwnd):
     01:05: "no store permit found"), else the slot whose tooltip's title says permit; or None."""
     inv = ensure_open(hwnd)
     click_tab(hwnd, inv, "cash")
+    tab_to_top(hwnd, inv)
     park(hwnd)
     time.sleep(0.3)
     frame = sr.grab(hwnd)   # (once: the occupied slots and the tooltips' background)
