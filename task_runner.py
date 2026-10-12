@@ -103,10 +103,15 @@ try:
                 # stop (with the store open the character can't move)
                 import runpy
                 print("=== opening the store (tests/store_open_live.py)", flush=True)
+                opened = False
                 try:
-                    runpy.run_path(os.path.join(ROOT, "tests", "store_open_live.py"), run_name="__main__")
+                    opened = bool(runpy.run_path(os.path.join(ROOT, "tests", "store_open_live.py"),
+                                                 run_name="__main__").get("opened"))
                 except SystemExit as e:
                     print(f"store: {e}", flush=True)
+                if not opened:   # (an unopened store can't be watched or left: check it by hand)
+                    print("=== the store didn't open: stopping here (see above)", flush=True)
+                    break
                 import store_watch
                 if not store_watch.watch_until_buying():
                     break   # (no store window, or it didn't close: stop here, as before)

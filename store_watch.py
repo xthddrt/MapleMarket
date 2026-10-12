@@ -59,7 +59,11 @@ def watch_until_buying(log=print):
     if not own_store_open():
         log("store watch: our store's window isn't open")
         return False
-    first, _ = store.store_all_rows(hwnd)
+    try:
+        first, _ = store.store_all_rows(hwnd)
+    except RuntimeError as e:   # (e.g. a box over the list: 09:23, "Are you sure you want to close your store?")
+        log(f"store watch: can't read the store's list ({e})")
+        return False
     known = store_policy.open_rows(first)
     if known is None:   # (watching a store whose opening rows weren't saved: its sales count from now)
         opened_ts = opened_since()
@@ -69,7 +73,11 @@ def watch_until_buying(log=print):
     opened, opened_ts = known
     cash_ok = None   # (the last good reading: while the store is open its mesos only go up)
     while True:
-        rows, a = store.store_all_rows(hwnd)
+        try:
+            rows, a = store.store_all_rows(hwnd)
+        except RuntimeError as e:
+            log(f"store watch: can't read the store's list ({e})")
+            return False
         if a is None or not store.is_own_store(sr.grab(hwnd), a):
             log("store watch: our store's window is gone")
             return False

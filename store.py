@@ -365,6 +365,7 @@ CANT_OPEN = _template("store_cant_open_here.png")       # "You can't open a stor
 NAME_PROMPT = _template("store_name_prompt.png")        # "Please enter the name of your store."
 OPEN_CONFIRM = _template("store_open_confirm.png")      # "Are you sure you want to open your store?"
 TO_SELL_COUNT, TO_SELL_PRICE, TO_SELL_OK = (165, 34), (165, 54), (153, 123)
+TO_SELL_CANCEL = (205, 123)   # (the box's CANCEL, right of OK: Esc could reach the store and ask to close it)
 TO_SELL_FIELD = (112, 26, 108, 15)                       # the count field's box from the title (x, y, w, h); price +20
 CANT_OPEN_OK = (180, 52)
 NAME_FIELD = (114, 31)
@@ -577,6 +578,13 @@ def add_listing(hwnd, e):
     if LAST_TAB[0] != e["tab"]:
         click_tab(hwnd, inv, e["tab"])
         LAST_TAB[0] = e["tab"]
+    # The tab at its top, as when it was read, and the slot holding something: a Use tab found one row down while
+    # filling (2026-10-12 09:23: the 18th item's click hit an empty slot, no TO SELL box)
+    tab_to_top(hwnd, inv)
+    park(hwnd)
+    time.sleep(0.2)
+    if not occupied(sr.grab(hwnd), inv, e["slot"]):
+        return False, f"{e['tab']} slot {e['slot']} is empty (the inventory moved?): skipped"
     x, y = slot_xy(inv, e["slot"])
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     store_anchor = sr.find_anchor(sr.grab(hwnd))
@@ -597,7 +605,11 @@ def add_listing(hwnd, e):
                      jitter_x=6, jitter_y=6)
         k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
-        sr.press_key("esc")
+        # Never Esc here: in a store not yet opened it asks "Are you sure you want to close your store?" (09:23). If the
+        # item is on the cursor (its slot looks empty), it goes back into its slot.
+        if not occupied(sr.grab(hwnd), inv, e["slot"]):
+            sr.click(hwnd, cx, cy, jitter_x=2, jitter_y=2)
+            time.sleep(0.3)
         return False, "the TO SELL box didn't open"
     if e["kind"] != "NX" or e["count"] != 1:
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=6)
@@ -620,7 +632,8 @@ def add_listing(hwnd, e):
         f = sr.grab(hwnd)
         got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
     if got_count != str(e["count"]) or got_price != str(e["price"]):
-        sr.press_key("esc")   # (CANCEL: nothing listed)
+        sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=3, jitter_y=2)   # (nothing listed)
+        time.sleep(0.3)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
     sr.click(hwnd, at[0] + TO_SELL_OK[0], at[1] + TO_SELL_OK[1], jitter_x=3, jitter_y=2)
     for _ in range(15):
