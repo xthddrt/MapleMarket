@@ -56,6 +56,13 @@ FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't 
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
 BUY_TRIES = 2             # a buy that got no confirmation is tried again (the row re-checked first)
+# Test orders (owner, 2026-10-11 night: check that a buy signal from one PC makes the money account buy for real;
+# tests/order_test_send.py): an order from a machine named "<pc>-test" is bought as it is, one bundle of exactly that
+# offer (item, price, bundle; that seller or that slot), only when the bundle costs under TEST_MAX_MESOS, with the
+# usual live checks (the row re-read, the total price checked) but not the pricing rules. Never on a dry run.
+TEST_TAG = "-test"
+TEST_MAX_MESOS = 100
+TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
@@ -182,9 +189,59 @@ def traded(item_id):
     return item_id in _trade
 
 
+def is_test_order(order):
+    return str(order.get("machine") or "").endswith(TEST_TAG)
+
+
+def _test_orders(page, first_slot, hwnd, anchor, seller, room):
+    """Buy this page's offer of each waiting test order (TEST_ORDERS), one bundle; each order is done after one
+    look at its offer (bought or not). Returns the buy attempts made."""
+    live, _ = settings()
+    attempts = 0
+    for o in list(TEST_ORDERS):
+        for it in page:
+            if it.get("sold") or not verified(it) or not it.get("bundle_size"):
+                continue
+            if (it["item_id"], it.get("price"), it["bundle_size"]) != (o["item_id"], o["price"], o["bundle_size"]):
+                continue
+            slot = first_slot + it["position"] + 1
+            if seller != o["seller"] and slot != o["slot"]:
+                continue
+            rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
+                   "seller": seller, "slot": slot, "item_id": it["item_id"], "name": it["item_name"], "kind": "test order",
+                   "price_each": round(it["price"] / it["bundle_size"], 2), "bundle_size": it["bundle_size"],
+                   "units": it["bundle_size"], "cost": it["price"], "test_order": o["id"], "order_machine": o["machine"],
+                   "skipped": None}
+            if it["price"] >= TEST_MAX_MESOS:
+                rec["skipped"] = f"test order: the bundle costs {it['price']:,}, not under {TEST_MAX_MESOS}"
+            elif not live:
+                rec["skipped"] = "test order: buying is off on this PC (buy_live)"
+            elif _stopped():
+                rec["skipped"] = f"test order: buying stopped: {_stopped()}"
+            else:
+                available = (it.get("quantity") or 0) or it["bundle_size"]
+                try:
+                    rec["outcome"] = buy_row(hwnd, anchor, it["position"], 1, it["price"], available - it["bundle_size"],
+                                             expect=it)
+                except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
+                    _cancel(hwnd)
+                    rec["outcome"] = f"error: {type(e).__name__}: {e}"
+                attempts += 1
+            _log(BUY_LOG, rec)
+            print(f"      TEST ORDER {o['id']} (from {o['machine']}): {it['item_name']} slot {slot} at {it['price']:,}: "
+                  f"{rec['skipped'] or rec.get('outcome')}", flush=True)
+            TEST_ORDERS.remove(o)
+            break
+    return attempts
+
+
 def on_page(page, first_slot, hwnd, anchor, seller, room):
     """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
     made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
+    if TEST_ORDERS:
+        tried = _test_orders(page, first_slot, hwnd, anchor, seller, room)
+        if tried:
+            return tried   # (the page changed: shop_reader looks again and calls this with the new page)
     items = feed()
     if items is None:
         return 0

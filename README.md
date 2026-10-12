@@ -358,6 +358,12 @@ portal_dots note; the Mac's own counts are in `templates/portal_dots_mac.json`).
 `.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel <the owner's
 channels> --repeat` (ask which). 5. Check as desk1's step 6.
 
+**Test order (owner, 2026-10-11 night):** desk2 `git pull`, config `money_account` + `buy_live` true, its scraper running;
+on desk1, in a Free Market room: `.venv\Scripts\python tests/order_test_send.py`: desk1 finds an offer whose bundle
+costs under 100 mesos and sends a TEST order (machine `desk1-test`); desk2 buys exactly that one bundle (no pricing
+rules; row re-read and total checked; `buyer.TEST_ORDERS`). Logs: desk2's crawl log `TEST ORDER <id> ...`, both PCs'
+`logs/orders.jsonl`, desk2's `logs/buys.jsonl` (`"test_order": <id>`).
+
 **First test (owner watching):** once desk1 or the Mac sends an order, watch desk2's crawl log: `=== buy order trip ...`,
 then the shop opened, `BUY bought ...` (or why not) and `order <id>: <result>`; desk2 then goes back to its channel. The
 sending PC's `logs/orders.jsonl` and desk2's `logs/orders.jsonl` / `logs/buys.jsonl` show both ends.

@@ -705,12 +705,16 @@ def serve_orders(hwnd, log=print):
             elif minimap_state(sr.grab(hwnd)) != "collapsed":
                 results = {o["id"]: "failed: the minimap isn't collapsed" for o in batch}
             else:
+                import buyer
+                buyer.TEST_ORDERS[:] = [o for o in batch if buyer.is_test_order(o)]   # (bought as they are: buyer.py)
                 try:
                     room_crawler.crawl_room(hwnd, db, room, targets=batch)
                 except Exception as e:
                     log(f"  buy order visit failed: {e}")
                     room_crawler.dismiss_popup(hwnd)
                     room_crawler.leave_shop(hwnd)
+                finally:
+                    buyer.TEST_ORDERS.clear()
                 results = orders.outcomes(batch, since)
             if not leave_room(hwnd, log):
                 room_crawler.dismiss_popup(hwnd)

@@ -138,7 +138,8 @@ def outcomes(batch, since):
         pass
     out = {}
     for o in batch:
-        mine = [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]]
+        mine = ([r for r in recs if r.get("test_order") == o["id"]]       # (a test order: its own record)
+                or [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]])
         bought = [r for r in mine if r.get("outcome") == "bought"]
         if bought:
             out[o["id"]] = f"bought {sum(r['units'] for r in bought)} at {bought[-1]['price_each']:g}"
