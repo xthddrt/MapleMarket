@@ -129,7 +129,7 @@ def set_minimap(hwnd, want):
             time.sleep(0.04)
             if minimap_state(sr.grab(hwnd), ocr=False) == want:   # (twice: not a frame mid-animation)
                 return True
-        sr.press_key(ord("M"))
+        sr.press_key("m")   # (a name, not a VK code: the Mac takes names only)
         end = time.time() + QUICK_PRESS_WAIT_S
         while time.time() < end:
             time.sleep(0.04)
