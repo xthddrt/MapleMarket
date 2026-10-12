@@ -15,7 +15,7 @@ import win32process
 PLATFORM = "win"
 __all__ = ["PLATFORM", "KEYS", "find_window", "game_is_in_front", "is_foreground", "foreground_title",
            "seconds_since_input", "client_rect", "capture", "activate", "title_bar_point", "cursor_pos",
-           "set_cursor_pos", "mouse_down", "mouse_up", "wheel_down", "key_down", "key_up", "double_click_seconds",
+           "set_cursor_pos", "mouse_down", "mouse_up", "wheel_down", "wheel_up", "key_down", "key_up", "double_click_seconds",
            "set_dpi_aware", "prepare_process", "input_permission_warning"]
 
 # Platform-neutral key names -> Windows virtual-key codes (letters and digits: their ASCII capital).
