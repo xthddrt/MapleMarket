@@ -529,54 +529,136 @@ def open_at_free_spot(hwnd, room, db, log=print):
     return "full"
 
 
-def rooms_by_space(db):
-    """The rooms, the most often with a free spot on their arrival floor first (the last day's complete crawls, every
-    channel: 2026-10-11, rooms 8-10 had one 82-93% of the time, room 3 25%; all rooms 65%)."""
-    share = {}
+def space_chances(db, prior_weight=2.0):
+    """{(channel, room): chance its arrival floor has a free spot}: that channel-room's complete crawls of the last day
+    (hits / visits), pulled toward the room's own rate over every channel with prior_weight visits' worth (a channel-room
+    has a handful of visits a day). Returns (chances, the rooms' rates)."""
+    seen = {}
     for room in range(1, 12):
-        visits = db.execute("SELECT id FROM crawls WHERE room = ? AND finished_all = 1 "
-                            "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall()
         sign_y = ARRIVAL_SIGN_Y[room]
         spots = known_spots(db, room, sign_y)
-        hits = 0
-        for (cid,) in visits:
+        for cid, ch in db.execute("SELECT id, channel FROM crawls WHERE room = ? AND finished_all = 1 AND channel IS NOT NULL "
+                                  "AND julianday(started_at) >= julianday('now') - 1", (room,)).fetchall():
             signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
-            hits += bool(free_spots(signs, spots, sign_y, 600))
-        share[room] = hits / len(visits) if visits else 0.0
-    return sorted(share, key=lambda r: -share[r]), share
+            h = seen.setdefault((ch, room), [0, 0])
+            h[0] += bool(free_spots(signs, spots, sign_y, 600))
+            h[1] += 1
+    rate = {}
+    for room in range(1, 12):
+        hits = sum(h[0] for (c, r), h in seen.items() if r == room)
+        n = sum(h[1] for (c, r), h in seen.items() if r == room)
+        rate[room] = hits / n if n else 0.5
+    chances = {}
+    for ch in range(1, 19):
+        for room in range(1, 12):
+            hits, n = seen.get((ch, room), (0, 0))
+            chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
+    return chances, rate
 
 
 ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 545 for r in range(7, 12)}}   # the arrival floor's signs
 
 
+ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
+
+
+def travel_s(a, b):
+    """Walking seconds between two Entrance positions (map x, floor y): along a floor, or through the up portal
+    (ground floor's left end) / the down portal (upper floor's right end) to the other floor."""
+    import room_mover as rm
+    w = rm.WALK_SPEED
+    upper = lambda p: abs(p[1] - rm.UPPER_Y) < 60
+    if upper(a) == upper(b):
+        return abs(a[0] - b[0]) / w + 1.0
+    if not upper(a):   # ground -> upper: the up portal (415) leads to x 462
+        return abs(a[0] - rm.UP_PORTAL) / w + 2.0 + abs(462 - b[0]) / w + 1.0
+    return abs(a[0] - rm.DOWN_PORTAL) / w + 2.0 + abs(1455 - b[0]) / w + 1.0   # upper -> ground: the down portal
+
+
+CHANNEL_S = 5.0      # changing channel, from the Entrance (2026-10-11 logs: 4.6-5.0 s)
+
+
+def next_place(at, channel, places, chances):
+    """Of places (channel, room), the one with the most chance of space per second (owner, 2026-10-11 night: "walk
+    less", "factor channel in as well"): the lowest (a channel change if another + walking to the room's portal + a
+    room visit) / its chance of a free spot. at: our Entrance position (a channel change keeps it)."""
+    import room_mover as rm
+    cost = lambda p: ((CHANNEL_S if p[0] != channel else 0.0) + travel_s(at, rm.ENTRANCE_PORTALS[p[1]]) + ROOM_VISIT_S)
+    return min(places, key=lambda p: cost(p) / max(chances[p], 0.01))
+
+
+def entrance_position(hwnd):
+    """Our map position in the Entrance (from its minimap), or None."""
+    import room_mover as rm
+    rm.set_minimap(hwnd, "compact")
+    dot = rm.find_dot(hwnd)
+    if dot is None:
+        return None
+    return dot[0] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[0], dot[1] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[1]
+
+
 def open_somewhere(hwnd, log=print):
-    """From anywhere in the Free Market: the rooms of this channel, the most often with space first; in each, from its
-    entrance, the free spots on the arrival floor (open_at_free_spot); the store named at the first spot the game takes.
-    True when the store window is up."""
-    import room_mover
+    """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
+    chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival
+    floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
+    import channel as chan
+    import room_mover as rm
     db = sr.open_db()
-    order, share = rooms_by_space(db)
-    log("  rooms by space: " + ", ".join(f"{r} ({share[r]:.0%})" for r in order))
-    if not room_mover.back_to_entrance(hwnd, log):
-        log("  couldn't get to the Entrance")
+    chances, rate = space_chances(db)
+    log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
+    ch = chan.STATE.get("channel") or chan.current_channel(hwnd, log)
+    if ch is None:
+        log("  couldn't read the channel")
         return False
-    for room in order:
-        log(f"Room {room}: looking for space")
-        if not room_mover.enter_room(hwnd, room, log):
-            log(f"  couldn't get into room {room}")
-            if not room_mover.back_to_entrance(hwnd, log):
+    sr.CHANNEL = ch
+    left = set(chances)
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    at = None
+    while left:
+        if isinstance(here, int) and (ch, here) in left:
+            room = here
+            log(f"Ch {ch} room {room} (we're in it): looking for space")
+            if not rm.back_to_room_entrance(hwnd, room, log):
+                log("  couldn't get to the room's entrance")
                 return False
-            continue
+        else:
+            if here != "entrance" and not rm.back_to_entrance(hwnd, log):
+                log("  couldn't get to the Entrance")
+                return False
+            at = at or entrance_position(hwnd)
+            if at is None:
+                log("  can't see our dot on the Entrance's minimap")
+                return False
+            nch, room = next_place(at, ch, left, chances)
+            log(f"Ch {nch} room {room}: {chances[(nch, room)]:.0%} chance of space"
+                + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
+            if nch != ch:
+                if not rm.change_channel_persistently(hwnd, nch, log):
+                    log(f"  couldn't change to channel {nch}")
+                    left = {p for p in left if p[0] != nch}
+                    here = rm.where_am_i(hwnd, fresh=True, log=log)
+                    continue
+                ch = sr.CHANNEL = chan.STATE.get("channel") or nch
+                at = None   # (the minimap again: a channel change may land us elsewhere)
+                here = "entrance"
+                continue
+            if not rm.enter_room(hwnd, room, log):
+                log(f"  couldn't get into room {room}")
+                left.discard((ch, room))
+                at, here = None, rm.where_am_i(hwnd, fresh=True, log=log)
+                continue
+        left.discard((ch, room))
         got = open_at_free_spot(hwnd, room, db, log)
         if got == "space test":
             return False
         if got == "named":
-            log(f"  store up in room {room}")
+            log(f"  store up in channel {ch} room {room}")
             return True
         if got == "error":
             return False
-        if not room_mover.back_to_room_entrance(hwnd, room, log) or not room_mover.leave_room(hwnd, log):
+        if not rm.back_to_room_entrance(hwnd, room, log) or not rm.leave_room(hwnd, log):
             log("  couldn't leave the room")
             return False
-    log("  no room had space")
+        here, at = "entrance", rm.ENTRANCE_PORTALS[room]   # (out of a room: on its portal)
+    log("  no channel or room had space")
     return False
