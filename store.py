@@ -454,20 +454,34 @@ def store_all_rows(hwnd):
     return rows, a
 
 
-def add_listing(hwnd, e, n_before):
-    """Put one planned listing in the store and check it: (ok, why)."""
+LAST_TAB = [None]   # the inventory tab chosen last while filling (not clicked again for the next item on it)
+
+
+def add_listing(hwnd, e):
+    """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
+    checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
+    item. just one check at end"). The item goes in by a double-click (owner: "you can double click instead of drag");
+    if no box comes, the old way (click it, click the store's list)."""
     inv = ensure_open(hwnd)
     if inv is None:
         return False, "the inventory didn't open"
-    click_tab(hwnd, inv, e["tab"])
+    if LAST_TAB[0] != e["tab"]:
+        click_tab(hwnd, inv, e["tab"])
+        LAST_TAB[0] = e["tab"]
     x, y = slot_xy(inv, e["slot"])
-    sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, jitter_x=3, jitter_y=3)   # (the item follows the cursor)
-    time.sleep(0.25)
-    _, store_anchor = store_rows(hwnd)
-    if store_anchor is None:
-        return False, "the store window isn't open"
-    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=6, jitter_y=6)
-    k, at = wait_for(hwnd, [TO_SELL])
+    cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
+    sr.click(hwnd, cx, cy, double=True, jitter_x=3, jitter_y=3)
+    k, at = wait_for(hwnd, [TO_SELL], timeout=1.5)
+    if at is None:
+        _, store_anchor = store_rows(hwnd)
+        if store_anchor is None:
+            return False, "the store window isn't open"
+        if find(sr.grab(hwnd), TO_SELL) is None:
+            sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)   # (the item follows the cursor)
+            time.sleep(0.25)
+            sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1],
+                     jitter_x=6, jitter_y=6)
+        k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
         sr.press_key("esc")
         return False, "the TO SELL box didn't open"
@@ -495,17 +509,39 @@ def add_listing(hwnd, e, n_before):
         sr.press_key("esc")   # (CANCEL: nothing listed)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
     sr.click(hwnd, at[0] + TO_SELL_OK[0], at[1] + TO_SELL_OK[1], jitter_x=3, jitter_y=2)
-    time.sleep(0.6)
-    rows, _ = store_all_rows(hwnd)
-    if len(rows) != n_before + 1:
-        return False, f"the store shows {len(rows)} listings after adding, not {n_before + 1}"
-    r = rows[-1]
+    for _ in range(15):
+        time.sleep(0.1)
+        if find(sr.grab(hwnd), TO_SELL) is None:
+            return True, "box read back and OK'd"
+    return False, "the TO SELL box didn't close after OK"
+
+
+def _row_is(r, name, price, count):
     shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
-    if not (r["item_name"] == e["name"] or e["name"].startswith(shown)) or r["price"] != e["price"] \
-            or (r["quantity"] or 1) != e["count"]:
-        return False, (f"the store shows {r['item_name']!r} x{r['quantity']} at {r['price']} for {e['name']!r} "
-                       f"x{e['count']} at {e['price']}: check it by hand")
-    return True, "listed"
+    return (r["item_name"] == name or name.startswith(shown)) and r["price"] == price and (r["quantity"] or 1) == count
+
+
+def verify_listings(hwnd, listings, listed=()):
+    """The store's whole list, read once after the last listing: exactly what was there before (listed) and the
+    planned listings, each at its price and count. (ok, problems)."""
+    rows, a = store_all_rows(hwnd)
+    if a is None:
+        return False, ["the store window isn't open"]
+    want = [(r["item_name"], r["price"], r["quantity"] or 1) for r in listed] + \
+           [(e["name"], e["price"], e["count"]) for e in listings]
+    problems = []
+    if len(rows) != len(want):
+        problems.append(f"the store shows {len(rows)} listings, not {len(want)}")
+    left = list(rows)
+    for name, price, count in want:
+        hit = next((r for r in left if _row_is(r, name, price, count)), None)
+        if hit is None:
+            problems.append(f"{name} x{count} at {price:,} isn't in the store's list")
+        else:
+            left.remove(hit)
+    for r in left:
+        problems.append(f"the store shows {r['item_name']!r} x{r['quantity'] or 1} at {r['price']:,}, not planned")
+    return not problems, problems
 
 
 # ---------- stage 4: a spot, the permit, the name, open ----------

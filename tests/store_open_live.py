@@ -69,13 +69,16 @@ if plan_only:
     raise SystemExit(0)
 if not (listings or listed):
     raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
-added = len(listed)
+store.LAST_TAB[0] = None
 for e in listings:
-    ok, why = store.add_listing(hwnd, e, added)
+    ok, why = store.add_listing(hwnd, e)
     lap(f"{'ADDED ' if ok else 'FAILED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
     if not ok:
         raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
-    added += 1
+ok, problems = store.verify_listings(hwnd, listings, listed)
+lap("the store's list checked once: " + ("all right" if ok else "; ".join(problems)))
+if not ok:
+    raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
 print("all listed and checked: opening", flush=True)
 print("OPENED" if store.open_store(hwnd) else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
 lap("open")
