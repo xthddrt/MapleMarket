@@ -60,7 +60,10 @@ def log(ev):
 def on_click(x, y, button, pressed):
     if not pressed:
         return
-    rect = gio.client_rect(hwnd)   # (x, y, width, height) of the game's client area, in screen points
+    try:
+        rect = gio.client_rect(hwnd)   # (x, y, width, height) of the game's client area, in screen points
+    except RuntimeError:   # (the game window is gone, e.g. force-quit: the click is logged without a game position)
+        rect = (0, 0, 0, 0)
     gx, gy = round(x - rect[0]), round(y - rect[1])
     inside = 0 <= gx < rect[2] and 0 <= gy < rect[3]
     log({"click": str(button).split(".")[-1], "game_xy": [gx, gy] if inside else None, "screen_xy": [round(x), round(y)]})
