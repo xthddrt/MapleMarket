@@ -23,3 +23,39 @@ def tradeable_ids(db):
         elif is_cash and (sub or "") not in NOT_ITEMS and not untradeable:
             out[item_id] = "NX"
     return out
+
+
+# Which stat scrolls we BUY (owner, 2026-10-12, after research/scrolls/SYNTHESIS_2026-10-12.md: the offensive and
+# main stats are what sells): attack and magic attack, the main stats (STR / DEX / INT / LUK) and pet equipment
+# scrolls; accuracy, speed and jump only for an equipment slot that has none of those (Hat and Shield Accuracy, Shoes
+# Speed and Jump); never DEF, HP / MP, evasion, crit or magic / weapon DEF. What we already hold is still sold
+# (tradeable_ids: the store, the profit ledger and the fair's fit go by that).
+SCROLL_STATS = ("Magic Attack", "Attack", "STR", "DEX", "INT", "LUK", "Accuracy", "Speed", "Jump", "Evasion",
+                "Crit. Rate", "Crit. Damage", "Magic Def.", "Weapon Def.", "DEF", "HP", "MP")   # (longest match first)
+BUY_STATS = ("Magic Attack", "Attack", "STR", "DEX", "INT", "LUK")
+BUY_IF_SLOT_HAS_NONE = ("Accuracy", "Speed", "Jump")
+
+
+def scroll_slot_stat(name):
+    """(equipment slot, stat) of a stat scroll's name ("Hat Accuracy Scroll: Lesser" -> ("Hat", "Accuracy")), or None."""
+    head = name.split(" Scroll")[0]
+    for stat in SCROLL_STATS:
+        if head.endswith(" " + stat):
+            return head[:-len(stat) - 1], stat
+    return None
+
+
+def buy_ids(db):
+    """{item_id: "stat scroll" | "NX"} of the items we BUY: tradeable_ids less the stat scrolls the rule above leaves."""
+    ids = tradeable_ids(db)
+    names = {i: n for i, n in db.execute("SELECT item_id, name FROM game_items WHERE item_id BETWEEN ? AND ?",
+                                         STAT_SCROLL_IDS) if i in ids}
+    parsed = {i: scroll_slot_stat(n) for i, n in names.items()}
+    top_slots = {ss[0] for ss in parsed.values() if ss and ss[1] in BUY_STATS}
+    for i, n in names.items():
+        ss = parsed[i]
+        buy = (n.startswith("Pet Equip") or (ss is not None and (ss[1] in BUY_STATS or
+                                                                  (ss[1] in BUY_IF_SLOT_HAS_NONE and ss[0] not in top_slots))))
+        if not buy:
+            del ids[i]
+    return ids

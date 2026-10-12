@@ -262,13 +262,13 @@ def config(b, w0, w1, table, record=False, kind=None, **kw):
 
 
 def traded_keys(keys):
-    """The keys of the traded items (trade_items.tradeable_ids: stat scrolls and NX) among keys."""
+    """The keys of the items we buy (trade_items.buy_ids: NX and the stat scrolls we buy) among keys."""
     if mm_paths.REPO not in sys.path:
         sys.path.insert(0, mm_paths.REPO)
     import trade_items
     con = sqlite3.connect(engine.DB_URI, uri=True)
     try:
-        ids = {str(i) for i in trade_items.tradeable_ids(con)}
+        ids = {str(i) for i in trade_items.buy_ids(con)}
     finally:
         con.close()
     return {k for k in keys if str(k).split("|")[0] in ids}

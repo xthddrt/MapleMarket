@@ -152,6 +152,8 @@ def order_units(order):
     sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
+    if order.get("item_id") is not None and not traded(order["item_id"]):
+        return 0, "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)"
     items = feed()
     mf = rule_params() if items is not None else None
     row = items.get(order.get("item_id")) if items else None
@@ -261,11 +263,11 @@ _trade = {}
 
 
 def traded(item_id):
-    """True if we trade this item (trade_items.py: stat scrolls and NX items, owner 2026-10-11)."""
+    """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12)."""
     if not _trade:
         import sqlite3
         import trade_items
-        _trade.update(trade_items.tradeable_ids(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
+        _trade.update(trade_items.buy_ids(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
     return item_id in _trade
 
 
@@ -344,7 +346,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
         if not traded(it["item_id"]):
-            continue   # only stat scrolls and NX items are traded (trade_items.py, owner 2026-10-11)
+            continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
         row = items.get(it["item_id"])
         if row is None:
             continue   # the model can't price this item

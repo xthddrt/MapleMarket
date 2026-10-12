@@ -152,6 +152,11 @@ checks.append(("traded list: a stat scroll under its limit: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
 checks.append(("traded list: an NX item under its limit: bought",
                decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
+# The stat scrolls we buy (trade_items.buy_ids, owner 2026-10-12): not DEF; accuracy only where the slot has no
+# attack / main stat scroll (gloves have attack)
+for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Gloves Accuracy Scroll: Intermediate")):
+    TF[iid] = dict(TF[SCROLL], item_id=iid)
+    checks.append((f"buy list: {name} under its limit: not bought", decide([offer(iid, name, 13_000)], feed=TF), []))
 
 bad = 0
 for name, got, want in checks:
