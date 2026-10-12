@@ -732,14 +732,20 @@ class Handler(review_server.Handler):
         if url.path == "/api/orders/pending":   # for the money account (orders.py): how many orders wait, the oldest's age
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
+            # ?max_age_s=N: only the orders made in the last N seconds count (owner, 2026-10-12: the money account
+            # doesn't chase stale orders; they're closed as skipped when claimed)
+            max_age = (parse_qs(url.query).get("max_age_s") or [None])[0]
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
-                n, oldest = db.execute("SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open'").fetchone()
+                n_all, oldest = db.execute("SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open'").fetchone()
+                n = n_all if max_age is None else db.execute(
+                    "SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND julianday(created_at) >= "
+                    "julianday('now') - ? / 86400.0", (float(max_age),)).fetchone()[0]
             except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
-                n, oldest = 0, None
+                n, n_all, oldest = 0, 0, None
             finally:
                 db.close()
-            return self.send({"open": n, "oldest": oldest})
+            return self.send({"open": n, "open_all": n_all, "oldest": oldest})
         if url.path == "/api/inventory":   # for the PCs: each machine's latest stock record (post_inventory)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

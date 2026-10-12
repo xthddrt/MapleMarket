@@ -74,7 +74,7 @@ def buy_rates(active_hours):
     """(r, c): margin bought (at our store's price) and mesos spent per hour of buying, over the buys of the last
     WINDOW_H hours of buying (active_hours: hours AMWF spent scraping and buying in that window; the defaults
     until there is at least one hour of it)."""
-    import buy_rule
+    import store
     if not active_hours or active_hours < 1.0:
         return DEFAULT_R, DEFAULT_C
     cut = time.time() - WINDOW_H * 3600
@@ -84,7 +84,7 @@ def buy_rates(active_hours):
             continue
         if datetime.fromisoformat(b["at"]).timestamp() < cut:
             continue
-        margin += b["units"] * (0.97 * buy_rule.store_price(b["fair"], 0.9) - b["price_each"])
+        margin += b["units"] * (0.97 * store.sell_price(b["fair"]) - b["price_each"])
         spent += b["cost"]
     return margin / active_hours, spent / active_hours
 
@@ -113,14 +113,14 @@ def k_store(real_now=0.0, pred_now=0.0):
 def best_listings(stock, feed, mf):
     """What the store would hold if opened now: stock [{item_id, units}] as listings at our price, the SLOTS best
     by profit per hour (a piece per slot; a stat scroll's units on one stack, up to its stack limit)."""
-    import buy_rule
+    import store
     cost = costs()
     out = []
     for s in stock:
         row = feed.get(s["item_id"])
         if row is None or s["units"] <= 0:
             continue
-        price = buy_rule.store_price(row["fair"], 0.9)
+        price = store.sell_price(row["fair"])   # (our price: store.SELL_DISCOUNT, the buy rule's loc)
         c = cost.get(s["item_id"], price * 0.6)
         if 2040000 <= s["item_id"] < 2050000:
             out.append({"item_id": s["item_id"], "units": min(s["units"], len(mf["H"]) - 1), "price": price, "cost_each": c})

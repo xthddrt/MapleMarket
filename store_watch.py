@@ -35,6 +35,20 @@ def opened_since():
     return time.time()
 
 
+def read_cash(hwnd, a, last_ok, log=print):
+    """The mesos in our store window: two looks that agree, and not below the last good reading (a store only adds
+    mesos; 07:42 read 19,186 for 187,403); else the last good reading (None if there's none yet)."""
+    for _ in range(3):
+        one = buyer.read_mesos(sr.grab(hwnd), a)
+        time.sleep(0.3)
+        two = buyer.read_mesos(sr.grab(hwnd), a)
+        if one is not None and one == two and (last_ok is None or one >= last_ok):
+            return one
+        time.sleep(0.5)
+    log(f"  (mesos unreadable or below the last good reading {last_ok}: using {last_ok})")
+    return last_ok
+
+
 def watch_until_buying(log=print):
     """True once the store is closed and the stock recorded (time to buy); False if there's no store window or it
     won't close."""
@@ -43,12 +57,15 @@ def watch_until_buying(log=print):
         log("store watch: our store's window isn't open")
         return False
     opened_ts = opened_since()
+    cash_ok = None   # (the last good reading: while the store is open its mesos only go up)
     while True:
         rows, a = store.store_all_rows(hwnd)
         if a is None or not store.is_own_store(sr.grab(hwnd), a):
             log("store watch: our store's window is gone")
             return False
-        cash = buyer.read_mesos(sr.grab(hwnd), a)
+        cash = read_cash(hwnd, a, cash_ok, log)
+        if cash is not None:
+            cash_ok = cash
         feed = buyer.feed()
         meta = buyer._feed["meta"] if feed is not None else None
         d, rec = store_policy.check_store(cash, rows, meta, feed, opened_ts)
