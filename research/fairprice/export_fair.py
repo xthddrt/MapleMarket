@@ -25,6 +25,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, "harness"), RESEARCH, os.path.join(RESE
 import mm_paths  # noqa: E402
 import data as H  # noqa: E402  (the harness: every item's sales and quotes)
 import fair_v3  # noqa: E402
+import fair_simple  # noqa: E402
 import export_web as W  # noqa: E402
 
 OUT = os.path.join(mm_paths.WORK, "fair_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "fair_web")
@@ -62,8 +63,9 @@ def write(tmp, ev, model, step_min, gen):
         sf = f_at(s.t_known.values)
         flags = ["".join(x) for x in zip(np.where(s.quantity_assumed.values == 1, "a", ""), np.where(s.fat_finger.values == 1, "x", ""))]
         k = [W.KIND.get(v, v) for v in s.kind]
+        src = ("simple" if key in getattr(model, "groups", {}) else "v3") if fair else None
         series = {
-            "generated_ms": gen, "key": key, "name": info["item_name"], "fair_src": "v3" if fair else None,
+            "generated_ms": gen, "key": key, "name": info["item_name"], "fair_src": src,
             "q": [[W.ms(t), W.rnd(pe, 6), int(n)] for t, pe, n in zip(q.t, q.price_each, q.qty)],
             "s": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, W.rnd(pe, 6), int(n), kd, W.rnd(fv, 10), fl, 0, 0]
                   for t, sa, pe, n, kd, fv, fl in zip(s.t_known, s.t_after, s.price_each, s.quantity, k, sf, flags)],
@@ -122,7 +124,8 @@ def write(tmp, ev, model, step_min, gen):
             "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
             "first_seen": W.ms(t_first),
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3", "step_min": step_min,
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple (stat scrolls, NX) / v3 (others)",
+            "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
@@ -139,7 +142,9 @@ def main(argv=None):
     # the chart's sales and quotes as they were (equip_stats=False: real prices, every copy); the fair line from the
     # model, whose equipment fair is its typical copy's (fair_v3.EQUIP_STATS: stat-adjusted sales and asks)
     ev = fair_v3.item_events(H.load_events(index=False), equip_stats=False)
-    model = fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6)   # constants from all the data (history, not a backtest)
+    # stat scrolls and NX by fair_simple (owner, 2026-10-11 evening; its sales and asks are never stat-adjusted), the
+    # rest by fair_v3; constants from all the data (history, not a backtest)
+    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6)
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)

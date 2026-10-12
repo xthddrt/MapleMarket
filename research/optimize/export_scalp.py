@@ -68,7 +68,8 @@ DEFS = {
     "strategy": "Pricing (owner's rule), per kind: buy any offer priced at or below fair x 10^(-b sigma) "
                 f"and at least {ST.MIN_EDGE:.0%} below fair; list it at "
                 f"once at fair, never below cost / 0.97, repriced to the current fair every {ST.REPRICE_MIN} min as fair moves, with no "
-                f"'lowest offer - 1' cap. {_B_TEXT}; fair = fair_v3. "
+                f"'lowest offer - 1' cap. {_B_TEXT}; fair = {'fair_simple (stat scrolls, NX)' if ST.FAIR == 'simple' else 'fair_' + ST.FAIR}. "
+                + ("Only the traded items (stat scrolls, NX) are bought. " if ST.TRADED_ONLY else "")
                 + ("No stock limit and no mesos cap: what limits a position is the store's slots. " if ST.CAP_FRAC is None else
                    f"Stock limit (no mesos cap): at most max(1, {ST.CAP_FRAC:.0%} of the item's average units sold per 12 h) "
                    "held at once, stacks and pieces alike (known before the buy); a buy is cut to what fits. ")
@@ -203,7 +204,7 @@ def main(argv=None):
     data["sales"] = data["ev"] = None          # (memory: the runs read only the per-key structures)
     sales_by = {k: g for k, g in sales[(sales._t >= c0) & (sales._t <= w1)].groupby("key")}
     quotes_by = {k: g for k, g in quotes[(quotes.t >= c0) & (quotes.t <= w1)].groupby("key")}
-    models = {n: engine.warm_fair_model("v3", data, t_fit=a) for n, _, a, _, _ in wins}
+    models = {n: engine.warm_fair_model(ST.FAIR, data, t_fit=a) for n, _, a, _, _ in wins}
     print(f"data and fair_v3 x{len(models)}: {time.time() - t0:.0f} s; {len(data['keys'])} keys "
           f"({sum(v == 'stackable' for v in kind.values())} stackable); T = {ST.T:.6f}", flush=True)
     runs, tables, unmeasured = {}, {}, {}
@@ -252,7 +253,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
     fair_pts, fair_worst = 0, 0.0
     for n in names:
         for key, h in runs[(n, False)][0]["fair"].items():
-            h = h[h.fair_src == "v3"]
+            h = h[h.fair_src == ST.FAIR]
             if not len(h):
                 continue
             fl, _ = models[n].predict(key, h.t.values.astype(float))
@@ -302,7 +303,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
         kf = kf.assign(t=kf.t_credit) if len(kf) else kf.assign(t=[])
         hf = pd.concat([h for h in hf_all if len(h)], ignore_index=True) if any(len(h) for h in hf_all) else None
         it = it_w[names[-1]]
-        series, x = W.item_series(key, it["name"], chart, "v3", None, c0, w0, w1, args.step_min,
+        series, x = W.item_series(key, it["name"], chart, ST.FAIR, None, c0, w0, w1, args.step_min,
                                   quotes_by.get(key, quotes.iloc[0:0]), sales_by.get(key, sales.iloc[0:0]),
                                   kb, kf, ke, hf, generated_ms=gen, lot_end=lot_end)
         series["kind"], series["a"], series["b"] = kd, b, b * ST.SELL_FRAC
@@ -379,7 +380,7 @@ def _write(args, tmp, wins, models, kind, stack, sales, quotes, sales_by, quotes
                          n_intervals=t[0]["n_intervals"], thin_bins=t[0]["thin_bins"])
     meta = {
         "generated_ms": gen, "snapshot_ms": W.ms(ST.T), "window_ms": [W.ms(w0), W.ms(w1)],
-        "context_ms": W.ms(c0), "fair_model": "v3", "run_fair_model": "v3", "fair_step_min": args.step_min,
+        "context_ms": W.ms(c0), "fair_model": ST.FAIR, "run_fair_model": ST.FAIR, "fair_step_min": args.step_min,
         "fair_check": {"points": fair_pts, "max_rel_diff": fair_worst, "tolerance": W.FAIR_TOL, "drift": drift},
         "windows": [dict(name=n, label=l, start_ms=W.ms(a), end_ms=W.ms(b), fair_t_fit_ms=W.ms(a),
                          measured=n not in unmeasured, not_measurable=unmeasured.get(n),

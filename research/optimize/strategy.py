@@ -83,8 +83,13 @@ MIN_ROI_KIND = {"equip piece": 0.50}   # owner, 2026-10-11: equipment pieces (ev
                                    #   at >= 50% ROI before fees: price <= (copy) fair / 1.5, on top of the other rules;
                                    #   stackables and NX pieces as before
 REPRICE_MIN = 60                   # owner, 2026-10-11: the ask follows the current fair, adjusted about every hour (was 120)
+FAIR = "simple"                    # owner, 2026-10-11 evening: the fair price and sigma of the traded items (stat scrolls, NX) by
+                                   #   research/fairprice/fair_simple.py (sqrt(median of the last 20 sales x 25th-percentile
+                                   #   live ask); sigma mixed item / group); other items by fair_v3 (was "v3" for all)
+TRADED_ONLY = True                 # owner, 2026-10-11 evening: the backtest buys only the traded items (trade_items.py)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
-               equip_stats=True)   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
+               equip_stats=True,   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)
+               fair=FAIR)
 
 
 _STACK_LIMITS = {}   # db path -> {item id: stack limit}
@@ -185,7 +190,11 @@ def kind_of(groups, stack):
 def kinds(data, stack=None):
     """{key: kind} for every key of engine.load_data()'s data, and the stackable set."""
     stack = stackable(data["keys"]) if stack is None else stack
-    return kind_of({k: kd.universe for k, kd in data["keys"].items()}, stack), stack
+    kind = kind_of({k: kd.universe for k, kd in data["keys"].items()}, stack)
+    if TRADED_ONLY:                      # (the backtest and the tabs: the traded items only)
+        traded = traded_keys(kind)
+        kind = {k: v for k, v in kind.items() if k in traded}
+    return kind, stack
 
 
 # ------------------------------------------------------------------ fill tables
@@ -240,6 +249,19 @@ def config(b, w0, w1, table, record=False, kind=None, **kw):
                 fill_table=table, record=record, **kw)
 
 
+def traded_keys(keys):
+    """The keys of the traded items (trade_items.tradeable_ids: stat scrolls and NX) among keys."""
+    if mm_paths.REPO not in sys.path:
+        sys.path.insert(0, mm_paths.REPO)
+    import trade_items
+    con = sqlite3.connect(engine.DB_URI, uri=True)
+    try:
+        ids = {str(i) for i in trade_items.tradeable_ids(con)}
+    finally:
+        con.close()
+    return {k for k in keys if str(k).split("|")[0] in ids}
+
+
 def keys_of(kind, b):
     """The keys whose kind uses this b."""
     return {k for k, kd in kind.items() if B_KIND[kd] == b}
@@ -253,10 +275,11 @@ def run_window(data, name, kind, optimistic=False, record=False, t_end=None, kee
     _, _, w0, w1, _ = window(name, t_end)
     table = load_table(name, optimistic, t_end)
     out, cfgs = {}, {}
+    run_keys = sorted(traded_keys(data["keys"])) if TRADED_ONLY else None
     for b in B_VALUES:
         cfgs[b] = config(b, w0, w1, table, record=record, kind=kind, **kw)
-        r = engine.run(data, cfgs[b])
         mine = keys_of(kind, b)
+        r = engine.run(data, cfgs[b], keys=sorted(set(run_keys) & mine) if run_keys is not None else None)
         for f in ("items", "buys", "fills", "epochs", "fair"):
             x = r[f]
             x = x[x.key.isin(mine)] if len(x) and "key" in x else x

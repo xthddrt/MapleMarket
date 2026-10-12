@@ -1,0 +1,212 @@
+"""fair_simple: the fair price and sigma of the traded items, stat scrolls and NX (owner, 2026-10-11 evening: "the
+most first principle and simple" formulation); every other item is priced by fair_v3 as before.
+
+    import sys; sys.path.insert(0, '<repo>/research/fairprice')
+    from fair_simple import FairModel
+    m = FairModel.from_db(t_fit=t0)             # group sigmas from the sales of the GROUP_DAYS before t_fit
+    fair, sigma = m.predict('2040001', times)    # log10 mesos per item, causal (only what was known before each time)
+
+For a stat scroll or NX item at time t (log10 prices; only sales known and asks read strictly before t):
+
+  S     = median of the item's last 20 sales, each weighted by its units (fat fingers included)
+  A     = 25th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
+          by t; each listing once
+  fair  = (S + A) / 2  (the geometric mean of the two prices)  when >= 3 asks are live,  else  S + log10(1.05);
+          no sales yet: no fair (NaN)
+  sigma = (n x sigma_item + 100 x sigma_group) / (n + 100)
+          sigma_item  = 84th percentile of the item's misses (fair just before a sale - the sale) over its last 50
+                        sales, n of them (sigma_item unused when n < 3)
+          sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before t_fit,
+                        weighted by mesos (price x units)
+So about 1 sale in 6 trades below fair x 10^-sigma. Why (evidence: the owner's review, 2026-10-11): sales happen
+when buyers take the cheaper asks, so the low end of the book says where the next sale can be; the median of the
+last sales says what buyers actually pay and can't be moved by one dump or overpay; asks run ~11% above sales and
+the sales median lags ~5-10%, and half of each cancels (a free fit chose ~50/50 with no correction). On the last
+40% of the 3.8-day snapshot (mesos-weighted) it cut the error vs fair_v3 from 22.4% to 20.5% on stat scrolls (bias
+-10.1% -> -0.9%) and from 16.4% to 15.9% on NX (bias +0.9% -> -0.4%); sigma per group alone or mixed with the
+item's own (n0 = 100) scored the same, and better than the item's own alone.
+"""
+import os
+import sqlite3
+import sys
+
+import numpy as np
+import pandas as pd
+from scipy.stats import norm
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for p in (os.path.join(HERE, 'harness'), HERE):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+import fair_v3  # noqa: E402
+from data import load_events, T_END, T_CUTOFF, ONE_SECOND  # noqa: E402
+
+N_SALES = 20          # sales in S
+ASK_Q = 0.25          # the ask quantile in A
+MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
+THIN_BOOK = np.log10(1.05)
+AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
+N_MISS = 50           # sales in sigma_item
+N0 = 100              # sigma_group's weight, in sales
+MISS_Q = 84.0         # sigma = the 84th percentile miss (1 sale in 6 below fair x 10^-sigma)
+GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
+SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
+SCROLLS, NX = 'stat scroll', 'NX'
+
+
+def traded_groups(db_path=None):
+    """{item_id key: 'stat scroll' | 'NX'}: the traded items (trade_items.py) of the research database."""
+    import mm_paths
+    if mm_paths.REPO not in sys.path:
+        sys.path.insert(0, mm_paths.REPO)
+    import trade_items
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True) if db_path is None else sqlite3.connect(db_path)
+    try:
+        return {str(i): g for i, g in trade_items.tradeable_ids(db).items()}
+    finally:
+        db.close()
+
+
+def _wmed(x, w):
+    o = np.argsort(x, kind='stable')
+    c = np.cumsum(w[o])
+    return float(x[o][np.searchsorted(c, 0.5 * c[-1])])
+
+
+class FairModel:
+    """Stat scrolls and NX by the formulation above; every other key by fair_v3 (self.base)."""
+    name = 'fair_simple'
+
+    def __init__(self, groups, base):
+        self.groups = groups          # key -> 'stat scroll' | 'NX'
+        self.base = base              # fair_v3.FairModel for the other items
+        self.sigma_group = {}
+        self.fit_info = {}
+        self.events = None
+        self._cache = {}
+
+    @classmethod
+    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, groups=None):
+        ev = fair_v3.item_events(load_events(index=False), equip_stats=equip_stats)
+        base = fair_v3.FairModel()
+        base.fit(ev.truncate(t_fit), t_fit)
+        base.prepare(ev)
+        m = cls(traded_groups() if groups is None else groups, base)
+        return m.fit(ev, t_fit)
+
+    def fit(self, events, t_cutoff):
+        """sigma_group: mesos-weighted 84th percentile miss of each group's sales in [t_cutoff - GROUP_DAYS, t_cutoff),
+        from the events as known before t_cutoff."""
+        known = events if events.t_known_max is not None and events.t_known_max <= t_cutoff else events.truncate(t_cutoff)
+        tmp = FairModel(self.groups, None).prepare(known)
+        rows = []
+        for key, g in self.groups.items():
+            st = tmp._state(key)
+            if st is None:
+                continue
+            m = (st['ts'] >= t_cutoff - GROUP_DAYS) & np.isfinite(st['miss'])
+            rows += [(g, x, w) for x, w in zip(st['miss'][m], st['mesos'][m])]
+        r = pd.DataFrame(rows, columns=['g', 'miss', 'w'])
+        for g in (SCROLLS, NX):
+            x = r[r.g == g]
+            if len(x):
+                o = np.argsort(x.miss.values)
+                c = np.cumsum(x.w.values[o])
+                self.sigma_group[g] = float(x.miss.values[o][np.searchsorted(c, MISS_Q / 100 * c[-1])])
+            else:
+                self.sigma_group[g] = SIGMA_DEFAULT
+        self.fit_info = {'t_cutoff': float(t_cutoff), 'sigma_group': dict(self.sigma_group),
+                         'n_group_sales': r.g.value_counts().to_dict()}
+        self.prepare(events)
+        return self
+
+    def prepare(self, events):
+        self.events = events
+        self._cache = {}
+        return self
+
+    # ------------------------------------------------------------------ per item
+    def _state(self, key):
+        key = str(key).split('|')[0]
+        if key in self._cache:
+            return self._cache[key]
+        a, q = self.events.sales_arrays(key), self.events.quotes_arrays(key)
+        st = None
+        if len(a.get('t_known', ())):
+            vu = q['valid_until'].astype(float)
+            st = {'ts': a['t_known'].astype(float), 'lp': a['lp'].astype(float), 'u': a['quantity'].astype(float),
+                  'mesos': (a['price_each'] * a['quantity']).astype(float),
+                  'qt': q['t'].astype(float), 'qlp': q['lp'].astype(float),
+                  'qvu': np.where(np.isnan(vu), np.inf, vu), 'qlin': pd.factorize(q['lineage_id'])[0]}
+            st['miss'] = self._fair(st, st['ts']) - st['lp']          # fair just before each sale - the sale
+        self._cache[key] = st
+        return st
+
+    def _fair(self, st, times):
+        ts, lp, u = st['ts'], st['lp'], st['u']
+        qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
+        out = np.full(len(times), np.nan)
+        for i, t in enumerate(times):
+            k = np.searchsorted(ts, t, side='left')                    # sales known strictly before t
+            if k == 0:
+                continue
+            S = _wmed(lp[max(0, k - N_SALES):k], u[max(0, k - N_SALES):k])
+            lo, hi = np.searchsorted(qt, t - AGE_CAP, side='right'), np.searchsorted(qt, t, side='left')
+            A = None
+            if hi - lo >= MIN_ASKS:
+                lin = qlin[lo:hi][::-1]
+                _, first = np.unique(lin, return_index=True)          # each listing's latest reading
+                idx = lo + (hi - lo - 1 - first)
+                x = np.sort(qlp[idx[qvu[idx] > t]])
+                if len(x) >= MIN_ASKS:
+                    A = x[min(int(ASK_Q * len(x)), len(x) - 1)]
+            out[i] = 0.5 * (S + A) if A is not None else S + THIN_BOOK
+        return out
+
+    def _sigma(self, st, g, times):
+        sg = self.sigma_group.get(g, SIGMA_DEFAULT)
+        out = np.full(len(times), sg)
+        k = np.searchsorted(st['ts'], times, side='left')
+        for i, kk in enumerate(k):
+            x = st['miss'][max(0, kk - N_MISS):kk]
+            x = x[np.isfinite(x)]
+            if len(x) >= 3:
+                out[i] = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0)
+        return out
+
+    # ------------------------------------------------------------------ the forecaster interface
+    def predict(self, key, times):
+        times = np.atleast_1d(np.asarray(times, float))
+        g = self.groups.get(str(key).split('|')[0])
+        if g is None:
+            return self.base.predict(key, times)
+        st = self._state(key)
+        if st is None:
+            return np.full(len(times), np.nan), np.full(len(times), np.nan)
+        f = self._fair(st, times)
+        return f, np.where(np.isfinite(f), self._sigma(st, g, times), np.nan)
+
+    def slope(self, key, times):
+        if self.groups.get(str(key).split('|')[0]) is None:
+            return self.base.slope(key, times)
+        return np.full(len(np.atleast_1d(times)), np.nan)        # (no trend in this formulation)
+
+    def band(self, key, times, p):
+        if self.groups.get(str(key).split('|')[0]) is None:
+            return self.base.band(key, times, p)
+        f, s = self.predict(key, times)
+        return f + norm.ppf(p) * s
+
+    def path(self, key, t0=None, t1=None, step_min=5.0):
+        if self.groups.get(str(key).split('|')[0]) is None:
+            return self.base.path(key, t0, t1, step_min)
+        cols = ['t', 'fair_log10', 'sigma_log10', 'slope_d']
+        st = self._state(key)
+        if st is None:
+            return pd.DataFrame(columns=cols)
+        t1 = t1 if t1 is not None else (self.events.t_known_max or T_END)
+        t0 = t0 if t0 is not None else st['ts'][0]
+        te = st['ts'][(st['ts'] >= t0) & (st['ts'] < t1)]
+        tt = np.unique(np.r_[np.arange(t0, t1, step_min / 1440.0), te, te + ONE_SECOND])
+        f, s = self.predict(key, tt)
+        return pd.DataFrame(dict(zip(cols, (tt, f, s, np.full(len(tt), np.nan)))))

@@ -312,7 +312,7 @@ def fair_model_name(trades, epochs, params):
 
 
 def load_model(name):
-    mod = {"v2": "fair_v2", "v3": "fair_v3"}.get(name)
+    mod = {"v2": "fair_v2", "v3": "fair_v3", "simple": "fair_simple"}.get(name)
     if mod is None or not os.path.exists(os.path.join(FAIRPRICE, mod + ".py")):
         return None
     if FAIRPRICE not in sys.path:
@@ -520,7 +520,7 @@ def scalp_params(cfgs, table):
     import engine
     import strategy as ST
     p = {**{k: str(v) for k, v in {**ST.PRICING, **ST.FILL}.items()}, "fee": str(engine.DEFAULT["fee"]),
-         "reprice_min": str(ST.PRICING.get("reprice_min", engine.DEFAULT["reprice_min"])), "fair": "v3",
+         "reprice_min": str(ST.PRICING.get("reprice_min", engine.DEFAULT["reprice_min"])), "fair": ST.FAIR,
          "units_cap_x12h_volume_min_1": str(ST.CAP_FRAC),
          **{f"{x}_{kd.replace(' ', '_')}": str(v if x == "a" else v * ST.SELL_FRAC) for kd, v in ST.B_KIND.items()
             for x in ("a", "b")}}
@@ -546,7 +546,7 @@ def collect_scalp(args):
     sales, quotes = market_frames(data)
     load_equip_labels()
     data["sales"] = data["ev"] = None          # (memory: the runs read only the per-key structures)
-    model = engine.warm_fair_model("v3", data, t_fit=w0)
+    model = engine.warm_fair_model(ST.FAIR, data, t_fit=w0)
     res = ST.run_window(data, wname, kind, record=True)
     items = res["items"].assign(kind=lambda x: x.key.map(kind), J=lambda x: x.net_mark_le_cost)
     items["a"] = items.kind.map(ST.B_KIND)
@@ -556,7 +556,7 @@ def collect_scalp(args):
           flush=True)
     return dict(items=items, buys=res["buys"], fills=res["fills"].assign(t=res["fills"].t_credit)
                 if len(res["fills"]) else res["fills"].assign(t=[]), epochs=res["epochs"], sales=sales, quotes=quotes,
-                hfair=res["fair"], window=(w0, w1), model=model, fair_name="v3", run_fair="v3", run_at=None, spec=None,
+                hfair=res["fair"], window=(w0, w1), model=model, fair_name=ST.FAIR, run_fair=ST.FAIR, run_at=None, spec=None,
                 params=scalp_params(res["cfg"], table),
                 label=f"Scalp strategy on the {label} (unlimited slots, one run)" + (
                     f": the same run as the Scalp tab's {label} window" if wname in [w[0] for w in ST.WINDOWS] else ""),

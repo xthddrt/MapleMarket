@@ -32,6 +32,7 @@ sys.path[:0] = [HERE, os.path.join(RESEARCH, "fairprice"), os.path.join(RESEARCH
 import mm_paths  # noqa: E402
 import data as H  # noqa: E402
 import fair_v3  # noqa: E402
+import fair_simple  # noqa: E402
 import export_web as W  # noqa: E402
 import strategy as ST  # noqa: E402
 
@@ -121,7 +122,8 @@ def write(tmp, ev, model, gen, n_sales=None):
             # with verified stats, so its copies can't be priced and aren't bought)
             "stat_typical": W.rnd(typical[int(info["item_id"])], 6) if kind == "equip piece" and int(info["item_id"]) in typical else None,
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "v3",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": ST.FAIR,
+            "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "rule": "buy at or below buy_limit = min(fair x 10^(-b x sigma_log10), fair x (1 - min_edge)); sell at sell_at "
                     "(never below cost / 0.97); "
                     + ("no cap on units held" if ST.units_cap({}) is None else "hold at most stock_cap units"),
@@ -155,7 +157,9 @@ def main(argv=None):
     # each item's sales known so far, fat fingers left out: the backtest's minimum (engine K) before an item is traded
     s = raw.sales[~raw.sales.fat_finger.astype(bool)]
     n_sales = s.groupby(s.item_id.astype(int)).size().to_dict()
-    model = fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6)   # constants from all the data up to now
+    # stat scrolls and NX by fair_simple (owner, 2026-10-11 evening), other items by fair_v3; constants (fair_v3's,
+    # fair_simple's group sigmas) from all the data up to now
+    model = (fair_simple if ST.FAIR == "simple" else fair_v3).FairModel.from_db(t_fit=H.T_END + 1e-6)
     gen = int(time.time() * 1000)
     n = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, gen, n_sales))
     print(f"feed: {n} items priced -> {args.out} in {time.time() - t0:.0f} s", flush=True)

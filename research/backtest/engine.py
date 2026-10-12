@@ -86,7 +86,8 @@ GROUPS = ("Etc", "Use", "Setup", "Cash/NX", "Equip")    # report groups; 'all' =
 FUNGIBLE_CATS = ("Etc", "Use", "Setup", "Cash")          # SPEC v1 "fungible" universe (_universe; kept for key_v1)
 FAIRPRICE = os.path.join(RESEARCH, "fairprice")
 FAIR_BUILTIN = ("blend", "literal")  # SPEC v1 blend, owner's literal mean/std (computed inside the engine)
-FAIR_LOADERS = {"v2": ("fair_v2", "FairModel"), "v3": ("fair_v3", "FairModel")}   # research/fairprice modules
+FAIR_LOADERS = {"v2": ("fair_v2", "FairModel"), "v3": ("fair_v3", "FairModel"),
+                "simple": ("fair_simple", "FairModel")}   # (simple: stat scrolls / NX, the rest as v3; owner 2026-10-11)   # research/fairprice modules
 FILL_SRC = {"prev_scan", "prev_scan_same_room", "room_absent", "prev_scan_other_room"}   # sales_evidence t_lo sources
 TRIM = math.log10(3)
 PROC_LAG = 2 / 1440                 # see module docstring

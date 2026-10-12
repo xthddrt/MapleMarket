@@ -30,7 +30,7 @@ def main():
     _, label, w0, w1, _ = ST.window(wname)
     data = engine.load_data(key_start=w0)
     kind, _ = ST.kinds(data)
-    engine.warm_fair_model("v3", data, t_fit=w0)
+    engine.warm_fair_model(ST.FAIR, data, t_fit=w0)
     res = ST.run_window(data, wname, kind)
     items = {}
     for r in res["items"].itertuples():
