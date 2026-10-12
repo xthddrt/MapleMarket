@@ -65,6 +65,18 @@ def units(mf, stackable, qty, fair, price, s0, M):
     return best_u
 
 
+STACK_HELD = 3   # owner, 2026-10-12: every stat scroll is decided as if 3 of it were held ("use the scroll 3 held as
+                 # initial trigger ... no more dynamic how many scroll you have with a count"): the same answer on every
+                 # PC, no stock count; at 0 held the first unit paid for a whole slot and good single scrolls were left
+
+
+def units_trigger(mf, stackable, qty, fair, price, M):
+    """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy,
+    a stat scroll decided as if STACK_HELD of it were held (so at most s_max - STACK_HELD units of one offer), an NX
+    piece as before."""
+    return units(mf, stackable, qty, fair, price, STACK_HELD if stackable else 0, M)
+
+
 def units_any_stack(mf, stackable, qty, fair, price, M):
     """For a PC that doesn't hold the stock (it sends buy orders): the most units the rule would buy at any stack size
     the money account might hold (0 .. s_max - 1). The money account decides again with its own stack."""

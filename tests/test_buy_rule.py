@@ -101,8 +101,11 @@ out = dry([item(SCROLL, 9_000, qty=20)])
 check("buyer: a scroll stack offer, the rule's units (<= s_max), not the whole 20",
       [(r["units"] <= MF["s_max"], r["units"] > 0, r["skipped"]) for r in out], [(True, True, None)])
 out = dry([item(SCROLL, 13_000, qty=3)], sends=True)
-check("order PC: a scroll the rule buys only onto a held stack is ordered (any stack size)",
+check("order PC: a scroll good as if 3 were held is ordered",
       ([(r["skipped"]) for r in out], len(sent) == 1 and sent[0]["units"] >= 1), ([None], True))
+check("units_trigger = units at STACK_HELD for scrolls, at 0 for pieces",
+      (BR.units_trigger(MF, True, 5, 20_000, 13_000, 1e6), BR.units_trigger(MF, False, 1, 30_000, 15_000, 1e6)),
+      (BR.units(MF, True, 5, 20_000, 13_000, BR.STACK_HELD, 1e6), BR.units(MF, False, 1, 30_000, 15_000, 0, 1e6)))
 lowFEED = dict(FEED)
 lowFEED[NXP] = dict(FEED[NXP], n_sales=5)
 buyer.feed = lambda: lowFEED
@@ -125,11 +128,12 @@ buyer.BUY_LOG = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl").name
 buyer.settings = lambda: (True, False)
 buyer._bought = []
 buyer.on_page([item(SCROLL, 13_000, qty=3)], 0, None, (0, 0), "Tester", 1)
-check("live, no stack held: the 0.65 x fair scroll isn't bought (first unit pays for the slot)", list(tries), [])
+check("live, none held: the 0.65 x fair scroll is bought (decided as if 3 were held)", len(tries) == 1 and tries[0][1] >= 1,
+      True)
 import time
-buyer._bought = [(time.time(), SCROLL, 3)]
+buyer._bought = [(time.time(), SCROLL, 8)]
 buyer.on_page([item(SCROLL, 13_000, qty=3)], 0, None, (0, 0), "Tester", 1)
-check("live, 3 held: the same offer is bought onto the stack", len(tries) == 1 and tries[0][1] >= 1, True)
+check("live, 8 held: the same answer (no stock count in the decision)", len(tries) == 2 and tries[1][1] >= 1, True)
 rec = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")][-1]
 check("live log has the rule's numbers", (rec["rule"], rec["rule_s0"], rec["rule_M"]), ("mesos", 3, 1_000_000.0))
 os.remove(buyer.BUY_LOG)
