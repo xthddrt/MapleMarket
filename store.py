@@ -1021,21 +1021,6 @@ def open_somewhere(hwnd, log=print):
     left = set(chances)
     here = rm.where_am_i(hwnd, fresh=True, log=log)
     at, landed = None, False
-    if isinstance(here, int) and not SPACE_ONLY:
-        # Right where we stand first: after closing our store (to reprice) we're on a spot the game took; no walking,
-        # no looking (owner, 2026-10-12: make opening faster).
-        slot = permit(hwnd)
-        if slot is not None:
-            got, box = try_open_here(hwnd, slot)
-            log(f"Ch {ch} room {here}, right where we stand: {got}")
-            if got == "named":
-                got = name_store(hwnd, box, log)
-                log(f"  named: {got}")
-                if got == "open":
-                    log(f"  store up in channel {ch} room {here}")
-                    return True
-                if got == "error":
-                    return False
     while left:
         if isinstance(here, int) and (ch, here) in left:
             room = here
