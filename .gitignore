@@ -33,3 +33,5 @@ research/**
 
 # Local Claude Code preview config (per machine)
 .claude/
+*.db-wal
+*.db-shm
