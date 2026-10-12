@@ -674,7 +674,7 @@ def back_to_entrance(hwnd, log=print):
     return to_entrance(hwnd, log)
 
 
-def change_channel_persistently(hwnd, ch, log=print):
+def change_channel_persistently(hwnd, ch, log=print, confirm=True):
     """The money account going to a buy order (owner, 2026-10-11: "keeps trying that channel"): change to channel ch,
     trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(). True if there."""
     import channel
@@ -683,7 +683,7 @@ def change_channel_persistently(hwnd, ch, log=print):
     while True:
         if not to_entrance(hwnd, log):
             return False
-        if channel.change_channel(hwnd, ch):
+        if channel.change_channel(hwnd, ch, confirm=confirm):
             return True
         if channel.MISMATCHES:
             return False
@@ -697,8 +697,19 @@ def change_channel_persistently(hwnd, ch, log=print):
 
 def serve_orders(hwnd, log=print):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
-    and room, open its shop(s) and read them (buyer.py buys what its own reading and rules say), report, and back to the
-    channel it was scraping, in the Entrance. False if it couldn't get back there."""
+    and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
+    read; what that can't get to, the old way: the room looked at and the shop read, buyer.py deciding), report, and back
+    to the channel it was scraping, in the Entrance. False if it couldn't get back there. The whole trip in
+    shop_reader.FAST (no humanized mouse) and no channel read after the change to the order's channel (owner,
+    2026-10-12: "speed up every single aspect from the moment we have a buy notice to the buy")."""
+    sr.FAST = True
+    try:
+        return _serve_orders(hwnd, log)
+    finally:
+        sr.FAST = False
+
+
+def _serve_orders(hwnd, log=print):
     import channel
     import orders
     import room_crawler
@@ -714,6 +725,8 @@ def serve_orders(hwnd, log=print):
         # The buy rule with our own stack first: an order it leaves isn't worth the trip (reported why)
         declined = {}
         for o in batch:
+            if buyer.is_test_order(o) and buyer.accepts_test_orders():
+                continue   # (a test order: one bundle under buyer.TEST_MAX_MESOS, whatever the rule says)
             want, why = buyer.order_units(o)
             if want == 0:
                 declined[o["id"]] = why
@@ -733,7 +746,7 @@ def serve_orders(hwnd, log=print):
         results = None
         if not back_to_entrance(hwnd, log):
             results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
-        elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log):
+        elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False):
             results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
         else:
             sr.CHANNEL = channel.STATE["channel"]
@@ -746,7 +759,9 @@ def serve_orders(hwnd, log=print):
                 # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
                 buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
                 try:
-                    room_crawler.crawl_room(hwnd, db, room, targets=batch)
+                    left = room_crawler.fast_order_visit(hwnd, room, batch)
+                    if left:
+                        room_crawler.crawl_room(hwnd, db, room, targets=left)
                 except Exception as e:
                     log(f"  buy order visit failed: {e}")
                     room_crawler.dismiss_popup(hwnd)

@@ -751,11 +751,82 @@ def crawl_room(hwnd, db, room=None, targets=None):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
     screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops."""
     sr.SKIP_BLANK = True
+    sr.SCAN_INTERRUPT = INTERRUPT if targets is None else None   # (a shop is left mid-list for a buy order)
     try:
         return _crawl_room(hwnd, db, room, targets)
     finally:
         sr.SKIP_BLANK = False
         sr.CURRENT_SIGN = None
+        sr.SCAN_INTERRUPT = None
+
+
+def fast_order_visit(hwnd, room, batch):
+    """Buy orders' offers the fastest way (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
+    notice to the buy"): no look at the room: each order's shop is double-clicked at the sign point it was seen at (every
+    PC enters a room at the same spot, so the view is the same: a full look matched it within TARGET_NEAR_PX); in the
+    shop nothing is read: the list is turned to the order's slot and that row bought if it's the order's offer
+    (buyer.buy_order_now; a row sold since is reported so). Nothing is saved (no scan, no crawl). Returns the orders it
+    couldn't get to (the shop didn't open there, or that row isn't the offer): the caller reads the room for those."""
+    import buyer
+    left_over, by_shop = [], {}
+    for o in batch:
+        if ((buyer.is_test_order(o) and not buyer.accepts_test_orders()) or o.get("sign_x") is None
+                or o.get("sign_y") is None or not o.get("slot") or on_minimap_bar(o["sign_x"], o["sign_y"])):
+            left_over.append(o)
+        else:
+            by_shop.setdefault((o["sign_x"], o["sign_y"]), []).append(o)
+    for (x, y), shop_orders in by_shop.items():
+        close_character_info(hwnd)
+        if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
+            return left_over + [o for os_ in by_shop.values() for o in os_ if o not in left_over]
+        t0 = time.time()
+        sr.click(hwnd, x, y, double=True, jitter_x=0, jitter_y=0)
+        anchor = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
+        if anchor is None or anchor == "popup":
+            dismiss_popup(hwnd)
+            close_character_info(hwnd)
+            print(f"  fast buy: no shop opened at ({x}, {y}) ({anchor or 'nothing'}); reading the room for it instead")
+            left_over += shop_orders
+            continue
+        print(f"  fast buy: shop at ({x}, {y}) open in {time.time() - t0:.2f}s")
+        sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
+        f = sr.grab(hwnd)
+        rows = sr.row_images(f, anchor)
+        per_page, page = max(1, len(rows)), 0
+        for o in sorted(shop_orders, key=lambda o: o["slot"]):
+            want = (o["slot"] - 1) // per_page
+            while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
+                before, prev = rows, None
+                sr.scroll_list_down(hwnd, anchor)
+                for _ in range(25):
+                    time.sleep(0.04)
+                    f = sr.grab(hwnd)
+                    a = sr.find_anchor(f)
+                    if a is None:
+                        continue
+                    anchor, new = a, sr.row_images(f, a)
+                    changed = any(p.shape != q.shape or int((abs(p.astype(int) - q).max(axis=2) > 40).sum()) > 8
+                                  for p, q in zip(before, new))
+                    if changed and prev is not None and all(p.shape == q.shape and (p == q).all() for p, q in zip(prev, new)):
+                        break
+                    prev = new
+                rows, page = sr.row_images(f, anchor), page + 1
+            r = (o["slot"] - 1) % per_page
+            expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
+            if r >= len(rows) or not (sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
+                print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
+                left_over.append(o)
+                continue
+            t_row = time.time()
+            outcome = buyer.buy_order_now(hwnd, anchor, o, r, sr.read_quantity(rows[r]), room)
+            print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']}: {o['units']} x {o['price'] / o['bundle_size']:,.0f} "
+                  f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s; buy steps: "
+                  f"{buyer.steps_text()})", flush=True)
+            f = sr.grab(hwnd)
+            anchor = sr.find_anchor(f) or anchor
+            rows = sr.row_images(f, anchor)
+        leave_shop(hwnd)
+    return left_over
 
 
 def _crawl_room(hwnd, db, room=None, targets=None):
@@ -791,6 +862,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         if where != room:
             raise RuntimeError(f"Not crawling: expected room {room}, but the map reads {where!r}")
     room_mover.set_location(room)
+    if targets is None and INTERRUPT is not None and INTERRUPT():
+        print("  a buy order is waiting: leaving this room before looking at it")
+        LAST_INTERRUPTED = True
+        return
     pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
     park_for_room_shot(hwnd)   # the game draws its cursor into screenshots: it hid a sign's coins in FM7
     look = look_round(hwnd)
@@ -1011,6 +1086,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 scan = sr.scan_live(hwnd, room, db)
+            except sr.ScanInterrupted:
+                print("  a buy order is waiting: leaving this shop mid-list and the room now (not saved; the room is "
+                      "done again after)")
+                leave_shop(hwnd)
+                LAST_INTERRUPTED = True
+                break
             except RuntimeError as e:   # e.g. the shop window vanished
                 print(f"      couldn't read the shop: {e}")
                 scan = None

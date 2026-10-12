@@ -261,14 +261,16 @@ def current_channel(hwnd, log=print):
     return read
 
 
-def change_channel(hwnd, ch, log=print):
+def change_channel(hwnd, ch, log=print, confirm=True):
     """Go to channel ch. True if the game changed to it (or was already on it). Opens the Change
     Channel window once: reads our channel (which also confirms the channel of everything crawled
     since the last change), double-clicks ch's button, and confirms the change by watching the game
     load the channel (the window closes and the screen goes dark, then comes back) rather than
     opening the window again; the next read (the next change, or the end of the run) confirms it.
     Changing channel inside a Free Market room lands in the Free Market Entrance (seen live
-    2026-10-08), so channels are only changed in the Entrance: anywhere else this refuses (returns False)."""
+    2026-10-08), so channels are only changed in the Entrance: anywhere else this refuses (returns False).
+    confirm=False (a buy order trip, owner 2026-10-12: "stop double checking channels"): no read of the window after the
+    change (~1.9 s); the fade says it happened, and the next change's read (before its click) confirms it."""
     import room_mover   # (imports this module)
     where = room_mover.where_am_i(hwnd)   # (no reading if it's known: e.g. we just came out of a room)
     if where != "entrance":
@@ -306,6 +308,10 @@ def change_channel(hwnd, ch, log=print):
             STATE.update(channel=ch, since=_now(), pauses=sr.PAUSES)
             _log_db("changed", ch, now).commit()
             t2 = time.time()
+            if not confirm:
+                log(f"  channel {now} -> {ch}: {time.time() - t0:.1f}s (window and double-click {t1 - t0:.1f}s, "
+                    f"loading {t2 - t1:.1f}s; not read again)")
+                return True
             # The fade only says the game loaded a map, not which channel: read the window now (~2 s), so
             # every crawl on this channel has a real read before it (confirm_from_earlier_reads, for a
             # run that's stopped before the read after them).

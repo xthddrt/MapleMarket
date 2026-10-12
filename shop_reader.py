@@ -316,6 +316,9 @@ def bring_to_front(hwnd):
 
 
 GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.1, 0.35, 4000   # a glide's duration: min + distance / speed, capped
+FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
+               # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
+FAST_HOVER_S = 0.05   # (FAST) the pause on the point before pressing: the game must see the cursor there first
 
 
 def move_mouse(x, y, keep_inside=True):
@@ -326,6 +329,9 @@ def move_mouse(x, y, keep_inside=True):
         left, top, w, h = client_rect(GAME_HWND)
         x = min(max(x, left + MOUSE_MARGIN), left + w - 1 - MOUSE_MARGIN)
         y = min(max(y, top + MOUSE_MARGIN), top + h - 1 - MOUSE_MARGIN)
+    if FAST:
+        gio.set_cursor_pos(round(x), round(y))
+        return
     sx, sy = gio.cursor_pos()
     dx, dy = x - sx, y - sy
     dist = math.hypot(dx, dy)
@@ -390,12 +396,14 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
     left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel)."""
     global _last_click
     left, top, _, _ = client_rect(hwnd)
+    if FAST:
+        jitter_x = jitter_y = 0
     tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
     move_mouse(tx, ty)
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(random.uniform(0.1, 0.14))
+    time.sleep(FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
@@ -405,8 +413,8 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(random.uniform(0.06, 0.1))
-        if random.random() < 0.4:
+        time.sleep(0.06 if FAST else random.uniform(0.06, 0.1))
+        if not FAST and random.random() < 0.4:
             drift = random.choice((-1, 1)) if jitter_x else 0
             move_mouse(tx + drift, ty + random.choice((-1, 0, 1)))   # (stays inside the window)
         press()
@@ -2066,6 +2074,19 @@ def scroll_list_down(hwnd, anchor):
     gio.wheel_down()
 
 
+class ScanInterrupted(Exception):
+    """scan_live stopped part way: SCAN_INTERRUPT said a buy order waits (the shop isn't saved)."""
+
+
+SCAN_INTERRUPT = None   # the money account's crawl (room_crawler): a function, True when a buy order waits: stop reading
+                        # the shop now, mid-list (owner, 2026-10-12: "stop the buyer scraper bot mid shop")
+
+
+def _check_interrupt():
+    if SCAN_INTERRUPT is not None and SCAN_INTERRUPT():
+        raise ScanInterrupted()
+
+
 def scan_live(hwnd, room=None, db=None):
     """Scroll through the open shop and return {title, title_checked, title_img, seller, room,
     items, rows_img}. Pass room when it's already known (it's the same for every shop in a room)
@@ -2259,6 +2280,7 @@ def scan_live(hwnd, room=None, db=None):
 
         pending = []
         for it, cut in to_hover:
+            _check_interrupt()
             found = hover(it)
             pending.append((it, cut, found, *(submit(it, cut, found) if found is not None else (None, None))))
 
@@ -2498,6 +2520,7 @@ def scan_live(hwnd, room=None, db=None):
     end, short = None, None   # how the end was confirmed / why it wasn't
     pages = 1
     while True:
+        _check_interrupt()
         if any(is_empty_row(r) for r in rows):
             end = "an empty row"
             break

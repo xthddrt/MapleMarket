@@ -71,7 +71,7 @@ BUY_TRIES = 2             # a buy that got no confirmation is tried again (the r
 # OFF unless this PC's config.local.json says "accept_test_orders": true (owner, 2026-10-11 night: only the logic we
 # set up buys); otherwise a test order is an ordinary order, bought only if it passes every pricing rule.
 TEST_TAG = "-test"
-TEST_MAX_MESOS = 100
+TEST_MAX_MESOS = 51   # (owner, 2026-10-12: test with an order of 50 mesos or less; was 100)
 TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
@@ -514,6 +514,67 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     return attempts if live else 0
 
 
+def buy_order_now(hwnd, anchor, order, row, quantity, room):
+    """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
+    order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
+    order_units), from the row shown now. Not re-decided and no mesos read first (the game says if they're short);
+    still buy_row's own checks before its click: the row is the order's offer (same bundle, price and name, row_matches)
+    and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
+    ledger, the order's outcome). Returns the outcome."""
+    live, _ = settings()
+    bundle = order["bundle_size"]
+    available = quantity or bundle
+    test = is_test_order(order)
+    bundles = min(int(order.get("units") or bundle), int(available)) // bundle
+    if test:
+        bundles = min(bundles, 1)   # (a test order: one bundle)
+    units = bundles * bundle
+    each = order["price"] / bundle
+    row_feed = (feed() or {}).get(order["item_id"]) or {}
+    rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
+           "seller": order["seller"], "slot": order["slot"], "item_id": order["item_id"], "name": order["item_name"],
+           "kind": row_feed.get("kind"), "price_each": round(each, 2), "bundle_size": bundle, "available": available,
+           "fair": order.get("fair"), "buy_limit": order.get("buy_limit"), "sell_at": row_feed.get("sell_at"),
+           "below_fair_pct": round(100 * (1 - each / order["fair"]), 1) if order.get("fair") else None,
+           "held_before": stock_held(order["item_id"]) if live else None, "units": units, "cost": round(units * each),
+           "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),
+           "mesos_before": None, "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
+           "rule": "order (bought as sent)"}
+    if test:
+        rec.update(kind="test order", test_order=order["id"])
+    if test and not accepts_test_orders():
+        rec["skipped"] = "test order: this PC doesn't accept them (accept_test_orders)"
+    elif test and order["price"] >= TEST_MAX_MESOS:
+        rec["skipped"] = f"test order: the bundle costs {order['price']:,}, not under {TEST_MAX_MESOS}"
+    elif not live:
+        rec["skipped"] = "buying is off on this PC (buy_live)"
+    elif _stopped():
+        rec["skipped"] = f"buying stopped: {_stopped()}"
+    elif not bundles:
+        rec["skipped"] = "no whole bundle left"
+    if rec["skipped"]:
+        _log(BUY_LOG, rec)
+        return f"not bought: {rec['skipped']}"
+    expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle}
+    try:
+        rec["outcome"] = buy_row(hwnd, anchor, row, bundles, order["price"], available - units, expect=expect)
+    except Exception as e:   # a box may be left open: closed
+        _cancel(hwnd)
+        rec["outcome"] = f"error: {type(e).__name__}: {e}"
+    if rec["outcome"] == "bought":
+        held_recent(order["item_id"])   # (loads _bought if it isn't yet)
+        _bought.append((time.time(), order["item_id"], units))
+        mesos = checked_mesos(hwnd, anchor)   # (after the buy: what's left, for the store's 10k trigger)
+        if mesos is not None:
+            LAST_MESOS[0] = rec["mesos_after"] = mesos
+    elif out_of_mesos(rec["outcome"]):
+        _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
+        if rec["cost"] <= STORE_AT_MESOS:
+            LAST_MESOS[0] = rec["cost"] - 1
+    _log(BUY_LOG, rec)
+    return rec["outcome"]
+
+
 STORE_AT_MESOS = 10_000   # under this, the scrape stops and the store opens (owner, 2026-10-12)
 LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
 
@@ -661,9 +722,10 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     A stack's quantity box (not seen yet; recognised by "how many" / "quantity" in its text): the number of bundles is
     typed and confirmed, then the confirmation box is expected as usual."""
     import room_crawler as rc   # (the message-box helpers)
+    STEPS[:] = [("start", time.time())]
     # The cursor off the list first (after a buy it's on the row bought, and that row's tooltip can cover this one).
     sr.park_cursor(hwnd, anchor)
-    time.sleep(0.25)
+    time.sleep(0.05 if sr.FAST else 0.25)
     f = sr.grab(hwnd)   # sold to someone else since the page was read (the row grey now): not clicked
     if _stopped():
         return f"buying stopped: {_stopped()}"
@@ -678,7 +740,9 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         return "row isn't the offer read (changed, or not readable now): not clicked"
     x = anchor[0] + sr.TEXT_X0 + 60
     y = anchor[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2
+    STEPS.append(("checked", time.time()))
     sr.click(hwnd, x, y, double=True)
+    STEPS.append(("clicked", time.time()))
     rc.AFTER_BUY = True   # (leave_shop: LEAVE STORE's middle first)
     end, ok = time.time() + POPUP_WAIT_S, None
     while time.time() < end and ok is None:
@@ -687,6 +751,7 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     frames = [] if frames is None else frames
     if ok is None:
         return "no confirmation box"
+    STEPS.append(("first box", time.time()))
     f = sr.grab(hwnd)
     frames.append(("first_box", f))
     text = _box_text(f, ok)
@@ -704,6 +769,7 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             frames.append((f"typed{typing + 1}", f))
             if str(bundles) in re.sub(r"[,.\s]", "", typed):
                 break
+        STEPS.append(("typed", time.time()))
         sr.press_key("enter")
         # The total-price box: a box that mentions the total or the purchase, not "how many" (the quantity box)
         end, ok = time.time() + QTY_CONFIRM_WAIT_S, None
@@ -727,6 +793,7 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     if not any(w in text.lower() for w in ("buy", "purchase")):   # not a confirmation (the seller changing the shop): close it
         _cancel(hwnd)
         return f"unexpected box: {text}"
+    STEPS.append(("confirm box", time.time()))
     sr.press_key("enter")
     # a message box instead of the item ("You do not have enough Mesos." and the like), or the row grey (sold out) /
     # showing the quantity left (part of a stack bought): whichever shows first; neither within RESULT_WAIT_S: not bought
@@ -744,5 +811,13 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         a = sr.find_anchor(f) or anchor
         rows = sr.row_images(f, a)
         if row < len(rows) and (sr.row_is_sold(rows[row]) or (left and sr.read_quantity(rows[row]) == left)):
+            STEPS.append(("bought seen", time.time()))
             return "bought"
     return "not bought"
+
+
+STEPS = []   # (step, time) of the last buy_row_once: the order trips print them (where a buy's seconds go)
+
+
+def steps_text():
+    return ", ".join(f"{a} {t - STEPS[0][1]:.2f}s" for a, t in STEPS[1:]) if STEPS else ""
