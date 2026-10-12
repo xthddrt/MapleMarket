@@ -115,6 +115,10 @@ if READ_AS == "mac":
     # Throwing Stars" in ch12 rooms 1-2); spaces there are 4-5 wide after every letter.
     FONT[font_reader.SPACE_AFTER_KEY] = {**FONT.get(font_reader.SPACE_AFTER_KEY, {}), "M": 4}
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
+# Equipment isn't hovered (owner, 2026-10-11: equipment isn't traded, only stat scrolls and NX items; scrape faster):
+# it's saved without its stats (not read: stats and stats_checked NULL), and a cut-off name that several equipment
+# names fit stays cut off, unverified. True: hovered for its stats as before.
+HOVER_EQUIPMENT = False
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
 BUY_HOOK = None   # buyer.on_page, set by room_crawler: the buy check at the end of each page
@@ -2192,6 +2196,16 @@ def scan_live(hwnd, room=None, db=None):
             # Learning mode hovers everything, to collect whole tooltips.
             if not (cut or LEARN_TOOLTIPS or kind is None or kind == 1):
                 continue
+            if not (HOVER_EQUIPMENT or LEARN_TOOLTIPS):
+                # Equipment (owner, 2026-10-11): not hovered, only when every game item it could be is regular
+                # equipment: a cut-off name that could also be a scroll or an NX item, or a name shared with an NX
+                # item (Black Cat Gloves, Red Headband, Rose, ...: the hover tells them apart), is hovered as before.
+                names = (it.get("candidates") or game_names_starting(shown)) if cut else [it["item_name"]]
+                if names and all(n in GAME_ITEMS and all(e[1] == 1 for e in GAME_ITEMS[n]) for n in names):
+                    if cut:
+                        it["name_checked"] = False   # (several equipment names fit: which one isn't known)
+                    set_game_item(it)
+                    continue
             it["start_exact"] = bool(cut) and bool(it["name_checked"])   # (its start read exactly: finish_stats)
             to_hover.append((it, cut))
 

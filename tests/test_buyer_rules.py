@@ -56,6 +56,8 @@ def decide(items, feed=FEED, meta=META):
     return [(r["slot"] - 1, r["units"], r["skipped"]) for r in out]
 
 
+REAL_TRADED = buyer.traded
+buyer.traded = lambda item_id: True   # the pricing rules below on any item; the traded list is checked at the end
 checks = []
 checks.append(("stack at 600 each (limit 700): bought whole", decide([ore(600)]), [(0, 100, None)]))
 checks.append(("stack at 800 (over the limit): not", decide([ore(800)]), []))
@@ -127,6 +129,24 @@ checks.append(("filter v2: typical Cutlus at 69k (ROI 45% < equipment's 50%): sk
 saved = sr.ITEM_CATEGORIES.pop(CUTLUS)
 checks.append(("an equip piece with its game category unknown: not bought", decide([cutlus(30_000, 30)]), []))
 sr.ITEM_CATEGORIES[CUTLUS] = saved
+
+# Only stat scrolls and NX items are traded (trade_items.py, owner 2026-10-11)
+buyer.traded = REAL_TRADED
+SCROLL, RING = 2040001, 1112215   # Hat Accuracy Scroll: Intermediate, Kitty Chat Ring (NX)
+def offer(item_id, name, price):
+    return {"item_name": name, "item_id": item_id, "price": price, "bundle_size": 1, "quantity": 1, "sold": 0,
+            "name_checked": True, "price_checked": True, "item_id_checked": True}
+TF = dict(FEED)
+for iid, kind in ((SCROLL, "stackable"), (RING, "NX piece")):
+    TF[iid] = {"item_id": iid, "kind": kind, "fair": 20_000.0, "buy_limit": 14_000.0, "sell_at": 20_000.0,
+               "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 1, "n_sales": 50}
+checks.append(("traded list: ore (Etc) under its limit: not bought", decide([ore(600)], feed=TF), []))
+checks.append(("traded list: a typical Cutlus (regular equipment) under its limit: not bought",
+               decide([cutlus(65_000, 30)], feed=TF), []))
+checks.append(("traded list: a stat scroll under its limit: bought",
+               decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
+checks.append(("traded list: an NX item under its limit: bought",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
 
 bad = 0
 for name, got, want in checks:

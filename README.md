@@ -236,6 +236,7 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   trend), quotes nudge it every 30 minutes (the 25th-percentile offer minus a learned ask premium), and the published
   value glides over ~20 min. Sigma = the typical spread of sale prices around fair. Only data known before the
   decision time is used; every sale enters at its recorded price.
+- **Traded items** (owner, 2026-10-11 evening): only **stat-boosting scrolls** (game ids 2040000-2049999, 208) and **NX items** (tradeable, not hair / face / skin styles: 3,011); `trade_items.py`, the list with market activity in `trade_items_2026-10-11.csv`. Equipment isn't traded ("a losing action") and isn't hovered any more (`shop_reader.HOVER_EQUIPMENT = False`: saved without stats, to scrape faster); everything is still scraped and stored. The live buyer applies the list; **to do on desk1**: the feed, the backtest / Scalp tabs and the item stats on the same list (`trade_items.tradeable_ids`).
 - **Buy** any offer at or below **fair x 10^(-1.0 x sigma)** (about 28% below fair for a typical item), at the moment
   the scraper reads it.
 - **Sell at fair**, never below cost / 0.97 (3% sales fee), repriced to the current fair every hour (2026-10-11; was 2 h).

@@ -171,6 +171,18 @@ def upgrade_slots(item_id):
     return _slots.get(item_id)
 
 
+_trade = {}
+
+
+def traded(item_id):
+    """True if we trade this item (trade_items.py: stat scrolls and NX items, owner 2026-10-11)."""
+    if not _trade:
+        import sqlite3
+        import trade_items
+        _trade.update(trade_items.tradeable_ids(sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)))
+    return item_id in _trade
+
+
 def on_page(page, first_slot, hwnd, anchor, seller, room):
     """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
     made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
@@ -186,6 +198,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
+        if not traded(it["item_id"]):
+            continue   # only stat scrolls and NX items are traded (trade_items.py, owner 2026-10-11)
         row = items.get(it["item_id"])
         if row is None:
             continue   # the model can't price this item
