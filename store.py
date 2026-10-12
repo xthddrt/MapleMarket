@@ -981,7 +981,8 @@ def entrance_position(hwnd):
     dot = rm.find_dot(hwnd)
     if dot is None:
         return None
-    return dot[0] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[0], dot[1] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[1]
+    return dot[0] * rm.MINIMAP_SCALE - rm.MINIMAP_CENTER[0], dot[1]   # (find_dot's y is the floor already: GROUND_Y /
+                                                                      # UPPER_Y; it was scaled again, "618, -818")
 
 
 def open_somewhere(hwnd, log=print):
