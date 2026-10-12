@@ -81,5 +81,9 @@ lap("the store's list checked once: " + ("all right" if ok else "; ".join(proble
 if not ok:
     raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
 print("all listed and checked: opening", flush=True)
-print("OPENED" if store.open_store(hwnd) else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
+opened = store.open_store(hwnd)
+print("OPENED" if opened else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
+if opened:
+    import store_policy
+    store_policy.save_open_rows(store.store_all_rows(hwnd)[0])   # (what its sales are counted against)
 lap("open")

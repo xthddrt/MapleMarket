@@ -59,7 +59,14 @@ def watch_until_buying(log=print):
     if not own_store_open():
         log("store watch: our store's window isn't open")
         return False
-    opened_ts = opened_since()
+    first, _ = store.store_all_rows(hwnd)
+    known = store_policy.open_rows(first)
+    if known is None:   # (watching a store whose opening rows weren't saved: its sales count from now)
+        opened_ts = opened_since()
+        store_policy.save_open_rows([dict(r, sold=False) for r in first if not r.get("sold")] +
+                                    [r for r in first if r.get("sold")], opened_ts)
+        known = store_policy.open_rows(first)
+    opened, opened_ts = known
     cash_ok = None   # (the last good reading: while the store is open its mesos only go up)
     while True:
         rows, a = store.store_all_rows(hwnd)
@@ -71,7 +78,7 @@ def watch_until_buying(log=print):
             cash_ok = cash
         feed = buyer.feed()
         meta = buyer._feed["meta"] if feed is not None else None
-        d, rec = store_policy.check_store(cash, rows, meta, feed, opened_ts)
+        d, rec = store_policy.check_store(cash, rows, meta, feed, opened_ts, opened)
         store_policy.log(rec)
         log(f"store watch {time.strftime('%H:%M')}: {rec['sold']} sold, {rec['unsold']} unsold worth {rec['v_store']:,}/h; "
             f"buying would make {rec['v_buy']:,}/h with {cash if cash is not None else '?'} mesos -> {d}")
@@ -79,9 +86,9 @@ def watch_until_buying(log=print):
             if not store.close_store(hwnd):
                 log("store watch: the store didn't close")
                 return False
-            s = store_policy.record_session(rows, meta, feed, opened_ts)
-            log(f"store session: {s['sold']} listings sold, {s['realized_profit']:,} profit vs {s['predicted_profit']:,} "
-                f"predicted")
+            s = store_policy.record_session(rows, meta, feed, opened_ts, opened)
+            log(f"store session: {s['units_sold']} units sold in {s['hours']:.2f} h, {s['realized_profit']:,} profit vs "
+                f"{s['predicted_profit']:,} predicted")
             inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
             store.close_inventory(hwnd)
             store.record_inventory(inventory, "store closed", feed=feed)
