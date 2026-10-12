@@ -11,8 +11,15 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
   S     = median of the item's last 20 sales, each weighted by its units (fat fingers included)
   A     = 25th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
           by t; each listing once
-  fair  = (S + A) / 2  (the geometric mean of the two prices)  when >= 3 asks are live,  else  S + log10(1.05);
+  raw   = (S + A) / 2  (the geometric mean of the two prices)  when >= 3 asks are live,  else  S + log10(1.05);
           no sales yet: no fair (NaN)
+  fair  smoothed with a trend (owner, 2026-10-11 night: "a function of last price as well as trend"), on 15-minute
+          ticks (fixed clock), from the first tick after the item's first sale; at tick i (raw from data before it):
+              e = raw_i - (L + T);   L <- L + T + ALPHA x e;   T <- T + BETA x ALPHA x e      (first tick: L = raw, T = 0)
+          fair at t = L + T x (t - tick) / 15 min, from the last tick strictly before t. ALPHA 0.10 / BETA 0.05, no
+          damping (chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
+          20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
+          and biases fair low, scrolls -3.8% / NX -6.1%; a damped trend also biased it low)
   sigma = (n x sigma_item + 100 x sigma_group) / (n + 100)
           sigma_item  = 84th percentile of the item's misses (fair just before a sale - the sale) over its last 50
                         sales, n of them (sigma_item unused when n < 3)
@@ -52,6 +59,9 @@ MISS_Q = 84.0         # sigma = the 84th percentile miss (1 sale in 6 below fair
 GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
 SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
 SCROLLS, NX = 'stat scroll', 'NX'
+TICK = 15.0 / 1440    # the smoother's clock (days)
+ALPHA = 0.10          # level: share of a tick's surprise taken
+BETA = 0.05           # trend: share of the level's move
 
 
 def traded_groups(db_path=None):
@@ -138,11 +148,33 @@ class FairModel:
                   'mesos': (a['price_each'] * a['quantity']).astype(float),
                   'qt': q['t'].astype(float), 'qlp': q['lp'].astype(float),
                   'qvu': np.where(np.isnan(vu), np.inf, vu), 'qlin': pd.factorize(q['lineage_id'])[0]}
-            st['miss'] = self._fair(st, st['ts']) - st['lp']          # fair just before each sale - the sale
+            # the smoother on the fixed 15-minute clock, from the first tick after the first sale to past the data
+            end = max(st['ts'][-1], st['qt'][-1] if len(st['qt']) else st['ts'][-1],
+                      self.events.t_known_max or T_END) + TICK
+            ticks = np.arange(np.floor(st['ts'][0] / TICK) + 1, np.floor(end / TICK) + 2) * TICK
+            raw = self._fair(st, ticks)
+            L, T = np.empty(len(raw)), np.empty(len(raw))
+            lv, tr = raw[0], 0.0
+            for i, x in enumerate(raw):
+                if i:
+                    e = x - (lv + tr)
+                    lv, tr = lv + tr + ALPHA * e, tr + BETA * ALPHA * e
+                L[i], T[i] = lv, tr
+            st['ticks'], st['L'], st['T'] = ticks, L, T
+            st['miss'] = self._smoothed(st, st['ts']) - st['lp']      # fair just before each sale - the sale
         self._cache[key] = st
         return st
 
+    def _smoothed(self, st, times):
+        """The smoothed fair at times (the last tick strictly before each; NaN before the first tick)."""
+        ticks = st['ticks']
+        j = np.searchsorted(ticks, times, side='left') - 1
+        ok = j >= 0
+        jj = np.maximum(j, 0)
+        return np.where(ok, st['L'][jj] + st['T'][jj] * (times - ticks[jj]) / TICK, np.nan)
+
     def _fair(self, st, times):
+        """The raw fair (S + A) / 2 at times, from the data strictly before each."""
         ts, lp, u = st['ts'], st['lp'], st['u']
         qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
         out = np.full(len(times), np.nan)
@@ -183,7 +215,7 @@ class FairModel:
         st = self._state(key)
         if st is None:
             return np.full(len(times), np.nan), np.full(len(times), np.nan)
-        f = self._fair(st, times)
+        f = self._smoothed(st, times)
         return f, np.where(np.isfinite(f), self._sigma(st, g, times), np.nan)
 
     def slope(self, key, times):
