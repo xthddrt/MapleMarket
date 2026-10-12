@@ -232,8 +232,9 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
 
 **The strategy the owner settled on (2026-10-10):**
 - **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
-  `research/fairprice/fair_simple.py`: fair = sqrt(median of the last 20 sales (units-weighted) x 25th-percentile live
-  ask); sigma mixes the item's and its group's 84th-percentile miss (OWNER_DECISIONS.md 5). The rest below is fair_v3,
+  `research/fairprice/fair_simple.py`: raw = (median of the last 20 sales, units-weighted)^0.4 x (20th-percentile live
+  ask)^0.6, smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,
+  smoothed too (OWNER_DECISIONS.md 5). The rest below is fair_v3,
   which still prices every other item.
 - **Fair price and sigma** per item: `research/fairprice/fair_v3.py` (explained in `research/fairprice/FAIR_V3.md`).
   A robust damped-trend smoother in log10 price per item, keyed by item_id (all stat rolls of an equipment item

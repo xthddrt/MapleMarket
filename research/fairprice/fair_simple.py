@@ -9,9 +9,12 @@ most first principle and simple" formulation); every other item is priced by fai
 For a stat scroll or NX item at time t (log10 prices; only sales known and asks read strictly before t):
 
   S     = median of the item's last 20 sales, each weighted by its units (fat fingers included)
-  A     = 25th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
+  A     = 20th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
           by t; each listing once
-  raw   = (S + A) / 2  (the geometric mean of the two prices)  when >= 3 asks are live,  else  S + log10(1.05);
+  raw   = 0.4 S + 0.6 A  (S^0.4 x A^0.6 in prices)  when >= 3 asks are live,  else  S + log10(1.05);
+          (owner, 2026-10-11 night: A from the 25th to the 20th percentile and 60% on it, was 50/50: chosen on the
+          latest data over 10-30th percentiles x 40-60%: test error scrolls 20.5% -> 20.4%, NX 16.3% -> 16.0%, NX
+          bias -2.3% -> -1.6%; item-equal, scroll fair still ~7% above sales: the cheap scrolls)
           no sales yet: no fair (NaN)
   fair  smoothed with a trend (owner, 2026-10-11 night: "a function of last price as well as trend"), on 15-minute
           ticks (fixed clock), from the first tick after the item's first sale; at tick i (raw from data before it):
@@ -20,7 +23,9 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
           damping (chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
           20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
           and biases fair low, scrolls -3.8% / NX -6.1%; a damped trend also biased it low)
-  sigma = (n x sigma_item + 100 x sigma_group) / (n + 100)
+  sigma = smoothed on the same 15-minute ticks: s_i = s_{i-1} + 0.10 x (raw_i - s_{i-1}) (owner, 2026-10-11 night;
+          sigma moves ~60% less, the line's score within 0.2%), raw = (n x sigma_item + 100 x sigma_group) / (n + 100)
+          from the sales before the tick
           sigma_item  = 84th percentile of the item's misses (fair just before a sale - the sale) over its last 50
                         sales, n of them (sigma_item unused when n < 3)
           sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before t_fit,
@@ -49,7 +54,8 @@ import fair_v3  # noqa: E402
 from data import load_events, T_END, T_CUTOFF, ONE_SECOND  # noqa: E402
 
 N_SALES = 20          # sales in S
-ASK_Q = 0.25          # the ask quantile in A
+ASK_Q = 0.20          # the ask quantile in A
+ASK_W = 0.6           # A's weight in raw (S's: 1 - ASK_W)
 MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
 THIN_BOOK = np.log10(1.05)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
@@ -62,6 +68,7 @@ SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
 ALPHA = 0.10          # level: share of a tick's surprise taken
 BETA = 0.05           # trend: share of the level's move
+SIG_ALPHA = 0.10      # sigma: share of a tick's raw sigma taken
 
 
 def traded_groups(db_path=None):
@@ -162,6 +169,18 @@ class FairModel:
                 L[i], T[i] = lv, tr
             st['ticks'], st['L'], st['T'] = ticks, L, T
             st['miss'] = self._smoothed(st, st['ts']) - st['lp']      # fair just before each sale - the sale
+            # sigma at each tick (from the sales before it), smoothed
+            sg = self.sigma_group.get(self.groups.get(key), SIGMA_DEFAULT)
+            kk = np.searchsorted(st['ts'], ticks, side='left')
+            sig = np.empty(len(ticks))
+            cur = None
+            for i, n_ in enumerate(kk):
+                x = st['miss'][max(0, n_ - N_MISS):n_]
+                x = x[np.isfinite(x)]
+                r = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0) if len(x) >= 3 else sg
+                cur = r if cur is None else cur + SIG_ALPHA * (r - cur)
+                sig[i] = cur
+            st['sig'] = sig
         self._cache[key] = st
         return st
 
@@ -192,19 +211,13 @@ class FairModel:
                 x = np.sort(qlp[idx[qvu[idx] > t]])
                 if len(x) >= MIN_ASKS:
                     A = x[min(int(ASK_Q * len(x)), len(x) - 1)]
-            out[i] = 0.5 * (S + A) if A is not None else S + THIN_BOOK
+            out[i] = (1 - ASK_W) * S + ASK_W * A if A is not None else S + THIN_BOOK
         return out
 
     def _sigma(self, st, g, times):
-        sg = self.sigma_group.get(g, SIGMA_DEFAULT)
-        out = np.full(len(times), sg)
-        k = np.searchsorted(st['ts'], times, side='left')
-        for i, kk in enumerate(k):
-            x = st['miss'][max(0, kk - N_MISS):kk]
-            x = x[np.isfinite(x)]
-            if len(x) >= 3:
-                out[i] = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0)
-        return out
+        """The smoothed sigma at the last tick strictly before each time (NaN before the first tick)."""
+        j = np.searchsorted(st['ticks'], times, side='left') - 1
+        return np.where(j >= 0, st['sig'][np.maximum(j, 0)], np.nan)
 
     # ------------------------------------------------------------------ the forecaster interface
     def predict(self, key, times):
