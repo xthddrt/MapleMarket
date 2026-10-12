@@ -91,6 +91,18 @@ db = fresh(); scan(db, base, seller="Kokoko")
 r = scan(db, [("Ore", 6, 100, 0), ("Charm", 0, 5000, 1)], seller="KokoKo")
 checks.append(("seller misread KokoKo: same shop, not a first visit", r, [("partial", "Ore", 4, 0, 400), ("sold", "Charm", 1, 0, 5000)]))
 print("   note:", r[1][1])
+# Three readings of one name (2026-10-12: 'Eomik', 'Eomih', 'Eomiuk'): the third is like the first, not the second,
+# and was compared with the first visit, counting what sold before the second again.
+db = fresh(); scan(db, base, seller="Eomik", t="2026-10-08T10:00:00")
+scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomih", t="2026-10-08T11:00:00")
+checks.append(("DOUBLE COUNT: 3rd misreading compares with the shop's latest visit, not the first",
+               scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomiuk", t="2026-10-08T12:00:00"), []))
+db = fresh(); scan(db, base, seller="Eomiuk", room=5, t="2026-10-08T09:00:00")   # (its own earlier visit elsewhere)
+scan(db, base, seller="Eomik", t="2026-10-08T10:00:00")
+scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomih", t="2026-10-08T11:00:00")
+checks.append(("DOUBLE COUNT: ...also when the third name has a visit of its own elsewhere",
+               scan(db, [("Ore", 6, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomiuk", t="2026-10-08T12:00:00"),
+               [("partial", "Ore", 1, 0, 100)]))
 db = fresh(); scan(db, base, seller="Kokoko")
 checks.append(("different seller in same room with different listing = first visit", scan(db, [("Ore", 2, 999, 0)], seller="Kokoka"), []))
 # Equipment: a reading cut short (its last lines missing) is still the same copy; a stat both readings

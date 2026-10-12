@@ -229,6 +229,18 @@ def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
     return True, ""
 
 
+def _session_latest(db, c, at):
+    """The latest usable visit, before this scan, of the shop listing c belongs to (its session, same room and channel):
+    a misread name matched an earlier visit while a later one of the same shop (under yet another reading) had already
+    been compared with it (2026-10-12: 'Eomik' 07:12, 'Eomih' 09:29, 'Eomiuk' 13:00 compared with 07:12, and the 16
+    Aquamarine sold before 09:29 were counted again). Else c."""
+    sid = c["session_id"]
+    if sid is None:
+        return c
+    return _scan(db, f"session_id = :sid AND room IS :room AND channel IS :channel AND {BEFORE} AND {USABLE} "
+                     f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", dict(at, sid=sid)) or c
+
+
 def _newer_misread_visit(db, scan, prev, at):
     """A visit of this same shop after prev and before this scan under a nearly identical seller name (one PC misread
     it: 2026-10-11, the Mac read a name one letter short; desk2's next visit, read right, was compared with desk1's
@@ -251,7 +263,7 @@ def _newer_misread_visit(db, scan, prev, at):
     for c in later:
         if (difflib.SequenceMatcher(None, c["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
                 and same_session(c, _rows(db, c["id"]), scan, cur_rows)[0]):
-            return c
+            return _session_latest(db, c, at)
     return None
 
 
@@ -295,6 +307,7 @@ def previous_scan(db, scan):
     for other in others:
         if (difflib.SequenceMatcher(None, other["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
                 and same_session(other, _rows(db, other["id"]), scan, cur_rows)[0]):
+            other = _session_latest(db, other, at)
             return other, f"seller read as {scan['seller']!r}, same shop as {other['seller']!r}"
     return None, ""
 
