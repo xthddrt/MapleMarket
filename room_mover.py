@@ -246,7 +246,19 @@ def walk_to_dot(hwnd, target, log=print):
                 tap *= 1.4    # didn't move: longer taps
         key = "right" if diff > 0 else "left"
         cells = abs(diff)
-        sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
+        hold = (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells
+        if WALK_INTERRUPT is None or hold <= 0.3:
+            sr.hold_key(key, hold)
+        else:   # (a long hold, seconds: an order that comes meanwhile isn't kept waiting for its end)
+            sr.key_down(key)
+            try:
+                end = time.time() + hold
+                while time.time() < end:
+                    time.sleep(min(0.1, max(0.0, end - time.time())))
+                    if WALK_INTERRUPT():
+                        raise WalkInterrupted()
+            finally:
+                sr.key_up(key)
         last = diff
         time.sleep(0.3)   # let the minimap catch up
     log(f"  couldn't get the dot onto {target}")
@@ -554,6 +566,32 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
     log(f"  rushed in: floor {t_floor - t0:.1f}s, the room's portal {t_in - t_floor:.1f}s, view still "
         f"{time.time() - t_in:.1f}s")
     return True
+
+
+def leave_room_rush(hwnd, log=print):
+    """leave_room when a buy order waits (owner, 2026-10-12: react as fast as possible): Up on the exit portal (where we
+    arrived; crawling doesn't move us) and the Entrance taken as reached the moment the new map shows (a room's exit
+    portal leads nowhere else): no wait for the fade's end, no name read. The careful way (leave_room) if Up didn't
+    change the map."""
+    t0 = time.time()
+    set_location(None)
+    sr.press_key("up")
+    end, dark = time.time() + 3.0, False
+    while time.time() < end:
+        level = float(sr.grab(hwnd)[30:690:4, ::4].mean())
+        if level < FADE_DARK:
+            dark = True
+        elif dark and level > 2 * FADE_DARK:
+            break
+        time.sleep(0.02)
+    else:
+        if not dark:
+            log("  Up didn't change the map; leaving the careful way")
+            return leave_room(hwnd, log)
+    set_location("entrance")
+    ok = set_minimap(hwnd, "compact")
+    log(f"  left the room for the order in {time.time() - t0:.1f}s")
+    return ok
 
 
 def leave_room(hwnd, log=print, keep_minimap=False):
@@ -977,7 +1015,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         try:
             entered = enter_room(hwnd, room, log)
         except WalkInterrupted:
-            log("  a buy order is waiting: going for it now (this room after)")
+            log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: going for it now (this room after)")
             queue.insert(0, room)
             continue
         finally:
@@ -1001,7 +1039,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if problem is None and money and room_crawler.LAST_INTERRUPTED:
             queue.insert(0, room)   # left for a buy order: this room again once it's served
         if problem is None:
-            if leave_room(hwnd, log):
+            if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED else leave_room(hwnd, log)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
                 continue

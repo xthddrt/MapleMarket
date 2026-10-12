@@ -23,7 +23,7 @@ from datetime import datetime
 import sync_client
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-POLL_S = 1.0               # the money account asks the server for waiting orders this often (in the background)
+POLL_S = 0.5               # the money account asks the server for waiting orders this often (in the background)
 ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
 _state = {"open": 0, "polling": False, "warned": None}
 

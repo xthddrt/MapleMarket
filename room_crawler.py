@@ -863,7 +863,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             raise RuntimeError(f"Not crawling: expected room {room}, but the map reads {where!r}")
     room_mover.set_location(room)
     if targets is None and INTERRUPT is not None and INTERRUPT():
-        print("  a buy order is waiting: leaving this room before looking at it")
+        print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this room before looking at it")
         LAST_INTERRUPTED = True
         return
     pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
@@ -977,7 +977,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 print("Stopped by F10")
                 break
             if targets is None and INTERRUPT is not None and INTERRUPT():
-                print("  a buy order is waiting: leaving this room now (this crawl isn't complete; the room is done again after)")
+                print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this room now (this crawl isn't "
+                      "complete; the room is done again after)")
                 LAST_INTERRUPTED = True
                 break
             if outcome[(x, y)][0] == "logged":
@@ -1087,7 +1088,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             try:
                 scan = sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
-                print("  a buy order is waiting: leaving this shop mid-list and the room now (not saved; the room is "
+                print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")
                 leave_shop(hwnd)
                 LAST_INTERRUPTED = True
