@@ -35,13 +35,16 @@ def opened_since():
     return time.time()
 
 
+OWN_BOX_RIGHT = 80   # our store window's mesos box runs a few pixels further right than a visitor's (191,865 read 19186)
+
+
 def read_cash(hwnd, a, last_ok, log=print):
     """The mesos in our store window: two looks that agree, and not below the last good reading (a store only adds
     mesos; 07:42 read 19,186 for 187,403); else the last good reading (None if there's none yet)."""
     for _ in range(3):
-        one = buyer.read_mesos(sr.grab(hwnd), a)
+        one = buyer.read_mesos(sr.grab(hwnd), a, right=OWN_BOX_RIGHT)
         time.sleep(0.3)
-        two = buyer.read_mesos(sr.grab(hwnd), a)
+        two = buyer.read_mesos(sr.grab(hwnd), a, right=OWN_BOX_RIGHT)
         if one is not None and one == two and (last_ok is None or one >= last_ok):
             return one
         time.sleep(0.5)

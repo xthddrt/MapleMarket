@@ -206,12 +206,13 @@ DIGIT_SLIPS = {"E": "6", "G": "6", "b": "6", "O": "0", "o": "0", "D": "0", "I": 
                "s": "5", "B": "8", "Z": "2", "z": "2", "g": "9"}   # OCR's letters for this box's digits ("90E" = 906)
 
 
-def read_mesos(frame, anchor):
+def read_mesos(frame, anchor, right=77):
     """Our mesos, from the shop window's coin box (under the seller's name; it shows the visitor's own mesos: 2,355 ->
     956 after a 1,399 buy, 2026-10-11), by OCR: the box as drawn and cleaned to black on white, each at four sizes,
     letters OCR reads for digits mapped back; the first reading 3 of them agree on, else None. (A wrong
     reading only buys less, or gets the game's "not enough mesos"; the purchase box's total is checked anyway.)"""
-    box = frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + 77]
+    box = frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + right]   # (right: our own store's box is
+                                                                                    # wider; 77 cut its last digit)
     clean = np.where((box.max(axis=2) < 110)[..., None], 0, 255).astype(np.uint8).repeat(3, axis=2)
     votes = {}
     for img in (box, clean):
