@@ -963,6 +963,17 @@ def _serve_orders(hwnd, log=print):
     return True
 
 
+ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
+
+
+def recently_crawled(db, ch, minutes):
+    """The rooms of channel ch with a complete crawl (every shop found tried, channel not shown wrong) in the last
+    `minutes`, from this PC's database."""
+    return {r for (r,) in db.execute(
+        "SELECT DISTINCT room FROM crawls WHERE channel = ? AND finished_all = 1 AND channel_confirmed IS NOT 0 "
+        "AND julianday(finished_at) >= julianday('now') - ? / 1440.0", (ch, minutes))}
+
+
 def sweep(hwnd, rooms, crawl=None, log=print):
     """Visit the rooms in order: enter, crawl (if given a function), leave. A room that goes wrong is
     skipped: back to the Entrance and on to the next room. Returns the rooms skipped, or None if we
@@ -1038,7 +1049,9 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             log(f"  in room {room}")
         t_crawled = time.time()
         if problem is None and money and room_crawler.LAST_INTERRUPTED:
-            queue.insert(0, room)   # left for a buy order: this room again once it's served
+            # Left for a buy order: done again at the END of this channel's rooms, not right after the trip (owner,
+            # 2026-10-12: room 1 was begun again after every order, seven times in 20 minutes, and never finished)
+            queue.append(room)
         if problem is None:
             if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED else leave_room(hwnd, log)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
@@ -1294,8 +1307,16 @@ def _main(argv=None):
         # and confirmed by the next read of the game's window (the next change, or the end of the run).
         on = channel.STATE["channel"]
         sr.CHANNEL = on
-        print(f"Channel {on}: rooms {rooms}" + (" (moving only)" if args.no_crawl else ""))
-        skipped = sweep(hwnd, rooms, crawl)
+        todo = rooms
+        if crawl is not None:
+            # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
+            # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
+            fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
+            todo = [r for r in rooms if r not in fresh]
+            if fresh & set(rooms):
+                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN} min: not again")
+        print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
+        skipped = sweep(hwnd, todo, crawl)
         swept.update({on, ch} - {None})   # (oldest: not picked again this pass, however the sweep went)
         if skipped is None:
             print(f"Channel {on}: sweep stopped")
