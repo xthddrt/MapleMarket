@@ -532,6 +532,42 @@ def try_open_here(hwnd, slot):
     return "nothing", None
 
 
+CLOSE_CONFIRM = _template("store_close_confirm.png")    # "Are you sure you want to close your store?" (its text)
+CLOSE_STORE_BTN = (41, 59)                               # from the store window's anchor, under OPEN STORE
+CLOSE_OK = (160, 76)                                     # the close box's OK, from its text's top-left
+
+
+def close_store(hwnd):
+    """CLOSE STORE and its confirmation (the unsold items go back to the inventory): True once the store window is
+    gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once."""
+    _, a = store_rows(hwnd)
+    if a is None:
+        return True
+    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=4, jitter_y=2)
+    k, at = wait_for(hwnd, [CLOSE_CONFIRM])
+    if at is None:
+        return False
+    sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
+    for _ in range(30):
+        time.sleep(0.1)
+        if sr.find_anchor(sr.grab(hwnd)) is None:
+            return True
+    return False
+
+
+def name_store(hwnd, at, log=print):
+    """The name box is up (at: its prompt): type STORE_NAME, Enter; True once the store window shows."""
+    sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
+    type_text(STORE_NAME)
+    sr.press_key("enter")
+    for _ in range(30):
+        time.sleep(0.1)
+        if store_rows(hwnd)[1] is not None:
+            return True
+    log("  named, but the store window didn't open")
+    return False
+
+
 def open_store(hwnd):
     """OPEN STORE and its confirmation: True once the confirmation was answered."""
     _, a = store_rows(hwnd)
@@ -831,15 +867,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
             log("  the game takes this spot (space test: name box cancelled)")
             return "space test"
         if got == "named":
-            sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
-            type_text(STORE_NAME)
-            sr.press_key("enter")
-            for _ in range(30):
-                time.sleep(0.1)
-                if store_rows(hwnd)[1] is not None:
-                    return "named"
-            log("  named, but the store window didn't open")
-            return "error"
+            return "named" if name_store(hwnd, at, log) else "error"
     return "full"
 
 
@@ -937,6 +965,19 @@ def open_somewhere(hwnd, log=print):
     left = set(chances)
     here = rm.where_am_i(hwnd, fresh=True, log=log)
     at = None
+    if isinstance(here, int) and not SPACE_ONLY:
+        # Right where we stand first: after closing our store (to reprice) we're on a spot the game took; no walking,
+        # no looking (owner, 2026-10-12: make opening faster).
+        slot = permit_slot(hwnd)
+        close_inventory(hwnd)
+        if slot is not None:
+            got, box = try_open_here(hwnd, slot)
+            log(f"Ch {ch} room {here}, right where we stand: {got}")
+            if got == "named":
+                if not name_store(hwnd, box, log):
+                    return False
+                log(f"  store up in channel {ch} room {here}")
+                return True
     while left:
         if isinstance(here, int) and (ch, here) in left:
             room = here

@@ -20,20 +20,37 @@ import store
 import sync_client
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+T0 = [time.time(), time.time()]
+
+
+def lap(what):
+    """Timing (owner, 2026-10-12: "time and see how long it takes and steps"): since the start, and this step."""
+    now = time.time()
+    print(f"[{now - T0[0]:6.1f}s] {what} ({now - T0[1]:.1f}s)", flush=True)
+    T0[1] = now
 plan_only = os.path.exists(os.path.join(ROOT, "store_plan_only.txt"))
 store.SPACE_ONLY = os.path.exists(os.path.join(ROOT, "store_space_only.txt"))   # (walk to a free spot, then stop)
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
 time.sleep(0.5)
+if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (close the open store first: reopened at today's prices)
+    os.remove(os.path.join(ROOT, "store_reprice.txt"))
+    if not store.close_store(hwnd):
+        raise SystemExit("STOPPED: the store didn't close")
+    lap("store closed")
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 if store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
     for r in listed:
         print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at {r['price']:,}", flush=True)
-inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+inventory = {}
+for tab in ("deco", "use"):
+    inventory[tab] = store.read_tab(hwnd, tab)
+    lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
 feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
 buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
 listings, notes = store.plan(inventory, feed, buys, listed)
+lap("feed fetched, plan made")
 store.close_inventory(hwnd)
 print(f"PLAN: {len(listings)} listings", flush=True)
 for e in listings:
@@ -47,12 +64,14 @@ if plan_only or not (listings or listed):
 store.park(hwnd)
 if store_window is None and not store.open_somewhere(hwnd):
     raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
+lap("store window up (spot, permit, name)")
 added = len(listed)
 for e in listings:
     ok, why = store.add_listing(hwnd, e, added)
-    print(f"   {'ADDED ' if ok else 'FAILED'} {e['name']} x{e['count']} at {e['price']:,}: {why}", flush=True)
+    lap(f"{'ADDED ' if ok else 'FAILED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
     if not ok:
         raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
     added += 1
 print("all listed and checked: opening", flush=True)
 print("OPENED" if store.open_store(hwnd) else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
+lap("open")
