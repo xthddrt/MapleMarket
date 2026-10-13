@@ -19,11 +19,40 @@ run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%
                encoding="utf-8", buffering=1)                                             # kept per run
 
 
+HANG_S = 60   # nothing written for this long: every thread's stack goes to the log (once per quiet spell)
+_last_write = [time.time(), False]
+
+
+def _hang_watch():
+    """The hang detector, as a thread (2026-10-13: it was faulthandler.dump_traceback_later, whose dump reads the other
+    threads' frames while they run: AMWF's runner crashed with an access violation in the middle of one, in shop_loop,
+    which prints nothing for minutes; no heartbeat followed, so no swap). sys._current_frames under the GIL is safe."""
+    import threading
+    import traceback
+    names = lambda: {t.ident: t.name for t in threading.enumerate()}
+    while True:
+        time.sleep(5)
+        if _last_write[1] or time.time() - _last_write[0] < HANG_S:
+            continue
+        _last_write[1] = True
+        try:
+            out = [f"Nothing written for {HANG_S} s: where each thread is (most recent call last):"]
+            nm = names()
+            for ident, frame in sys._current_frames().items():
+                if ident == threading.get_ident():
+                    continue
+                out.append(f"Thread {nm.get(ident, ident)}:")
+                out.append("".join(traceback.format_stack(frame)).rstrip())
+            log.write("\n".join(out) + "\n")   # (crawler.log only, as before: the run's own log stays readable)
+        except Exception:   # noqa: BLE001  (never take the run down)
+            pass
+
+
 class HangWatchLog:
-    """Log writer that also acts as a hang detector: every write pushes back a timer, and if
-    nothing is written for 60 seconds, where every thread is stuck gets written to the log."""
+    """Log writer that also acts as a hang detector: if nothing is written for HANG_S seconds, where every thread is
+    stuck gets written to logs/crawler.log (_hang_watch)."""
     def write(self, s):
-        faulthandler.dump_traceback_later(60, file=log)
+        _last_write[0], _last_write[1] = time.time(), False
         run_log.write(s)
         return log.write(s)
 
@@ -33,6 +62,9 @@ class HangWatchLog:
 
 
 sys.stdout = sys.stderr = HangWatchLog()
+import threading as _threading   # noqa: E402
+_threading.Thread(target=_hang_watch, name="hang watch", daemon=True).start()
+faulthandler.enable(file=log)   # (a real crash, e.g. an access violation, still says where it was)
 print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}")
 try:
     # The process's settings for a long scrape. Windows: scheduled tasks start at below-normal priority, and
