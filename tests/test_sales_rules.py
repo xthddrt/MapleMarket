@@ -103,6 +103,15 @@ scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomih", t="2026-10
 checks.append(("DOUBLE COUNT: ...also when the third name has a visit of its own elsewhere",
                scan(db, [("Ore", 6, 100, 0), ("Charm", 1, 5000, 0)], seller="Eomiuk", t="2026-10-08T12:00:00"),
                [("partial", "Ore", 1, 0, 100)]))
+# A misread visit in between, while another shop under the same name is open elsewhere (2026-10-12: the Mac's
+# 'Carlos' 08:23 and 17:07, desk1's 'CarlosJ' 10:54; another 'Carlos' in ch9 room 1): the third compares with the
+# shop's latest visit, not the first, though the 'two shops at once' branch picks the visit here.
+db = fresh(); scan(db, [("Arrows", 100, 2, 0)], seller="Carlos", room=1, title="Budget", t="2026-10-08T07:00:00")
+scan(db, base, seller="Carlos", t="2026-10-08T08:00:00")
+scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="CarlosJ", t="2026-10-08T10:00:00")
+scan(db, [("Arrows", 100, 2, 0)], seller="Carlos", room=1, title="Budget", t="2026-10-08T11:00:00")
+checks.append(("DOUBLE COUNT: a misread visit in between, the same name's other shop elsewhere",
+               scan(db, [("Ore", 7, 100, 0), ("Charm", 1, 5000, 0)], seller="Carlos", t="2026-10-08T12:00:00"), []))
 db = fresh(); scan(db, base, seller="Kokoko")
 checks.append(("different seller in same room with different listing = first visit", scan(db, [("Ore", 2, 999, 0)], seller="Kokoka"), []))
 # Equipment: a reading cut short (its last lines missing) is still the same copy; a stat both readings

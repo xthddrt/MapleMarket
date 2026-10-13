@@ -289,7 +289,12 @@ def previous_scan(db, scan):
         elsewhere = dict(latest, room=scan["room"], channel=scan["channel"])
         if (same_session(here, _rows(db, here["id"]), scan, cur_rows)[0]
                 and not same_session(elsewhere, _rows(db, latest["id"]), scan, cur_rows)[0]):
-            return here, ""
+            # (a later visit of this shop under a misread name continues it here too: 2026-10-12, the Mac's 'Carlos'
+            # 17:07 was compared with its own 08:23 visit, not desk1's 'CarlosJ' 10:54 / 14:20, because another
+            # 'Carlos' had a shop in ch9 room 1; Blue Lappy Boots counted twice and the feed stopped)
+            newer = _newer_misread_visit(db, scan, here, at)
+            return (newer, f"seller read as {newer['seller']!r} on a later visit of the same shop") if newer is not None \
+                else (here, "")
     if latest is not None:
         newer = _newer_misread_visit(db, scan, latest, at)
         return (newer, f"seller read as {newer['seller']!r} on a later visit of the same shop") if newer is not None \
