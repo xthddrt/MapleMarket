@@ -66,6 +66,8 @@ def ensure_in_game(hwnd, log=print):
             if in_game(frame):
                 if last is not None:
                     log("  login: back in the game")
+                import chat_box
+                chat_box.keep_minimized(hwnd, log)   # (a login opens it; owner, 2026-10-13: always minimized)
                 return True
             time.sleep(1.0)   # loading
             continue

@@ -974,6 +974,8 @@ def shop_loop(hwnd, log=print):
             stop(f"the server says {st.get('shop')} is the shop now, but our store is open", log)
         if time.time() - looked > STORE_LOOK_S:
             looked = time.time()
+            import chat_box
+            chat_box.keep_minimized(hwnd, log)   # (owner, 2026-10-13: the chat box always minimized)
             a = sr.find_anchor(sr.grab(hwnd))
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
                 log("  our store is gone (disconnected?): opening it again")
