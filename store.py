@@ -250,7 +250,7 @@ TITLE_GAP = 2              # a whole box leaves at least this many columns after
 
 
 def tooltip_at(hwnd, cx, cy, ref):
-    """(title line, box, box x, box y) of the tooltip of the slot under the cursor at (cx, cy): only a box where this
+    """(title line, box, box x, box y, frame) of the tooltip of the slot under the cursor at (cx, cy): only a box where this
     slot's opens (the previous slot's, still fading when the cursor moved on, sits a slot's width away), or None."""
     end = time.time() + TOOLTIP_WAIT_S
     while time.time() < end:
@@ -260,7 +260,7 @@ def tooltip_at(hwnd, cx, cy, ref):
         if got is not None:
             box, bx, by = got
             if abs(bx - (cx + TOOLTIP_OFFSET[0])) <= TOOLTIP_TOL and abs(by - (cy + TOOLTIP_OFFSET[1])) <= TOOLTIP_TOL:
-                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box, bx, by
+                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box, bx, by, f
     return None
 
 
@@ -277,6 +277,31 @@ def cut_short(line, bx, by, cx, cy):
     g = line if line.ndim == 2 else line.min(axis=2)
     cols = np.nonzero((g < 128).any(axis=0))[0]   # (the title line is black on white)
     return len(cols) > 0 and g.shape[1] - 1 - int(cols.max()) < TITLE_GAP
+
+
+BOX_COLOURS = (np.array(sr.TOOLTIP_TINT) - 3, np.array(sr.TOOLTIP_TINT) + sr.TOOLTIP_SEE_THROUGH * 255 + 3)
+BOX_IN = 0.6   # a column is the box's if this share of its rows is in BOX_COLOURS (outside it the share drops to ~0)
+
+
+def whole_box(frame, cx, cy, h):
+    """(box image, x, y) of the tooltip at the cursor (cx, cy) found by its colours alone, or None: every pixel of the
+    see-through box is 0.29 x what's behind + a navy tint, so it falls in BOX_COLOURS whatever is behind, while the
+    scene around mostly doesn't. Needs no reference screenshot, which is what a player walking behind the box spoils
+    (the tooltip's box found cut short: 4 items left out of the store at its opening, 2026-10-13); its right edge was
+    exact on all 51 of the desk1 hovers. h: the box's height as found."""
+    bx, by = cx + BOX_AT[0], cy + BOX_AT[1]
+    band = frame[by + 3:by + max(h, 40) - 3, bx:min(frame.shape[1], bx + 520)].astype(float)
+    if band.size == 0:
+        return None
+    inr = ((band >= BOX_COLOURS[0]) & (band <= BOX_COLOURS[1])).all(axis=2).mean(axis=0)
+    if inr[1:8].mean() < BOX_IN:
+        return None   # (no box starts where this slot's opens: its left margin is ~0.86 in the box's colours, outside ~0)
+    x = 120   # (inside any box: the narrowest is wider)
+    while x + 3 < len(inr) and not (inr[x:x + 3] < BOX_IN).all():
+        x += 1
+    if x + 3 >= len(inr):
+        return None
+    return frame[by:by + h, bx:bx + x], bx, by
 
 
 HOVER_TRIES = 4
@@ -307,10 +332,15 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
         if found is None:
             why = "no tooltip"
             continue
-        line, box, bx, by = found
+        line, box, bx, by, f = found
         if cut_short(line, bx, by, hx, cy):
-            title, why = "", "the tooltip's box was found cut short"
-            continue
+            # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
+            whole = whole_box(f, hx, cy, box.shape[0])
+            line = sr.tooltip_title_line(whole[0], (hx - whole[1], cy - whole[2])) if whole else None
+            if whole is None or line is None or cut_short(line, whole[1], whole[2], hx, cy):
+                title, why = "", "the tooltip's box was found cut short"
+                continue
+            box = whole[0]
         title = sr.tooltip_title_text(line) if line is not None else ""
         if save_dir:
             cv2.imwrite(os.path.join(save_dir, f"slot{i:02d}_tooltip.png"), box)

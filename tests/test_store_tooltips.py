@@ -35,14 +35,25 @@ def read(case):
     box, bx, by = got
     line = sr.tooltip_title_line(box, (case["cx"] - bx, case["cy"] - by))
     if store.cut_short(line, bx, by, case["cx"], case["cy"]):
-        return "cut"
+        # (as store.hover_name: the box found by its colours instead, its title checked the same way)
+        whole = store.whole_box(frame, case["cx"], case["cy"], box.shape[0])
+        line = sr.tooltip_title_line(whole[0], (case["cx"] - whole[1], case["cy"] - whole[2])) if whole else None
+        if whole is None or line is None or store.cut_short(line, whole[1], whole[2], case["cx"], case["cy"]):
+            return "cut"
     return store.match_name(sr.tooltip_title_text(line) if line is not None else "")[0]
+
+
+CUT_TRUTH = {"use_03_2": "One-Handed Axe Attack Scroll: Intermediate", "use_04_0": "Overall Armor DEF Scroll: Greater",
+             "use_02_2": "Pet Equip Speed Scroll: Lesser", "use_09_2": "Pet Equip Speed Scroll: Greater",
+             "use_08_0": "One-Handed Axe Attack Scroll: Greater"}
 
 
 for case in json.load(open(os.path.join(FIX, "index.json"), encoding="utf-8")):
     got = read(case)
     if case["want"] == "cut":
-        checks.append((f"{case['case']}: cut short, never named", got in ("cut", "no tooltip"), True))
+        # (cut short against the reference: named right from the box's colours, never a wrong item)
+        checks.append((f"{case['case']}: cut short, then read from its colours: {CUT_TRUTH[case['case']]}", got,
+                       CUT_TRUTH[case["case"]]))
     else:
         checks.append((f"{case['case']}: {case['want']}", got, case["want"]))
 
