@@ -54,6 +54,7 @@
   textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-height: 54px; resize: vertical; }
   .saved { font-size: 12px; }
   .flag { color: var(--bad); font-weight: 600; margin: 0 0 6px; }
+  .why { margin: 0 0 8px; font-size: 13px; line-height: 1.45; background: #fff7e0; border: 1px solid #f0dca0; border-radius: 6px; padding: 6px 8px; }
   #onSpotPics figure { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
   #onSpotPics img { width: 100%; height: auto; border-radius: 6px; display: block; }
 </style>
@@ -166,7 +167,7 @@ function render() {
   $("#onSpotPics").innerHTML = shots.length
     ? shots.map(t => `<figure><img src="${imgUrl(t.id)}" alt=""><div>${esc(t.time)}: ${esc(t.what)}</div></figure>`).join("")
     : "<span class='muted'>no screenshot from the spot (it turned back without trying: a store was too close once there; saved from now on)</span>";
-  $("#info").innerHTML = `<div class="kv"><b>Look</b><span>${cur + 1} of ${view.length}</span>
+  $("#info").innerHTML = (x.why ? `<p class="why"><b>What happened:</b> ${esc(x.why)}</p>` : "") + `<div class="kv"><b>Look</b><span>${cur + 1} of ${view.length}</span>
     <b>Channel</b><span>${x.channel}</span><b>Room</b><span>Free Market ${x.room}</span><b>Time</b><span>${esc(x.time)}</span>
     <b>Search</b><span>${esc((x.search || "").replace(/crawl_[^:]*: /, ""))}</span></div>
     <div class="log">${esc(x.space || "(no log line)")}${x.lines.length ? "\n" + x.lines.map(esc).join("\n") : ""}</div>`;
