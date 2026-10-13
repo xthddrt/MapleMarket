@@ -1655,11 +1655,20 @@ CHANNEL_ORDER = tuple(range(10, 19)) + tuple(range(1, 10))   # the channels in o
                                                              # order is channel 10 to 18 the 1 to 9")
 
 
-def next_place(at, channel, places, chances):
-    """The next (channel, room): the first channel in CHANNEL_ORDER with rooms left, its rooms in SWEEP_ROOMS order
-    (owner, 2026-10-13: "channel 10 to 18 the 1 to 9. you search rooms 1 then 7 to 11")."""
-    for c in CHANNEL_ORDER:
-        rooms = [r for r in SWEEP_ROOMS if (c, r) in places]
+# After a search found no spot, the next ones (and every one after, until a spot is found: the runner never stops for
+# want of a spot): channels 1 to 18, rooms 1, 7-11, then 6 down to 2 (owner, 2026-10-13: "you never turn a runner off.
+# if you can't find a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2.
+# you keep looking for shop location"). money_swap.open_store sets SEARCH_LATER for them.
+LATER_CHANNEL_ORDER = tuple(range(1, 19))
+LATER_ROOMS = (1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2)
+SEARCH_LATER = False
+
+
+def next_place(at, channel, places, chances, order=CHANNEL_ORDER, rooms_order=SWEEP_ROOMS):
+    """The next (channel, room): the first channel in `order` with rooms left, its rooms in `rooms_order` (owner,
+    2026-10-13: "channel 10 to 18 the 1 to 9. you search rooms 1 then 7 to 11"; later searches: LATER_*)."""
+    for c in order:
+        rooms = [r for r in rooms_order if (c, r) in places]
         if rooms:
             return c, rooms[0]
     return best_place(at, channel, places, chances)
@@ -1826,7 +1835,7 @@ def open_right_here(hwnd, log=print):
     return False
 
 
-def open_somewhere(hwnd, log=print, skip=()):
+def open_somewhere(hwnd, log=print, skip=(), later=None):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     next channel and room in order (next_place); in each, from its entrance, the free spots on the arrival
     floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
@@ -1845,7 +1854,11 @@ def open_somewhere(hwnd, log=print, skip=()):
         log("  couldn't read the channel")
         return False
     sr.CHANNEL = ch
-    left = {p for p in chances if p[1] in SWEEP_ROOMS} - set(skip)
+    later = SEARCH_LATER if later is None else later
+    order, rooms_order = (LATER_CHANNEL_ORDER, LATER_ROOMS) if later else (CHANNEL_ORDER, SWEEP_ROOMS)
+    log(f"  search order: channels {order[0]}-{order[-1]}" + (" in order" if later else f", then 1-{CHANNEL_ORDER[-1]}")
+        + f"; rooms {', '.join(map(str, rooms_order))} in each")
+    left = {p for p in chances if p[1] in rooms_order} - set(skip)
     if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
@@ -1883,7 +1896,7 @@ def open_somewhere(hwnd, log=print, skip=()):
             if at is None:
                 log("  can't see our dot on the Entrance's minimap")
                 return False
-            nch, room = next_place(at, ch, left, chances)
+            nch, room = next_place(at, ch, left, chances, order, rooms_order)
             log(f"Ch {nch} room {room}: {chances[(nch, room)]:.0%} chance of space"
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:

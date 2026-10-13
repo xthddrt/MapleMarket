@@ -930,23 +930,52 @@ def stop(why, log=print):
 
 
 def open_store(hwnd, log=print):
-    """Our store, opened the usual way (tests/store_open_live.py; a store already open counts), once more if it
-    didn't open. Raises Stop."""
+    """Our store, opened the usual way (tests/store_open_live.py; a store already open counts). No spot found is never
+    the end (owner, 2026-10-13: "you never turn a runner off ... you keep looking for shop location"): the first search
+    in the usual order, then search after search in store.LATER_* order (channels 1-18; rooms 1, 7-11, 6-2) until the
+    store is up, the heartbeat going between them; returns early, store or not, when a swap names us (we give the
+    stock: shop_loop sees it). Any other failure (nothing to list, a listing that doesn't check, an error) twice:
+    Raises Stop (those need the owner)."""
     import login
     import runpy
-    for attempt in range(2):
-        log("=== opening the store (tests/store_open_live.py)" + (": once more" if attempt else ""))
+    import store
+    searches, other = 0, 0
+    while True:
+        later = searches > 0
+        log("=== opening the store (tests/store_open_live.py)"
+            + (f": search {searches + 1} (channels 1-18; rooms 1, 7-11, 6-2)" if later else ""))
+        no_spot = False
         if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first)
             log("  not in the game (and couldn't log back in)")
-            continue
-        try:
-            if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
+            other += 1
+        else:
+            store.SEARCH_LATER = later
+            try:
+                if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
+                    return
+            except SystemExit as e:
+                log(f"  store: {e}")
+                no_spot = str(e).startswith("STOPPED: no store window")
+                other += not no_spot
+            except Exception as e:   # noqa: BLE001  (e.g. the feed out of reach: tried again)
+                log(f"  store: {type(e).__name__}: {e}")
+                other += 1
+            finally:
+                store.SEARCH_LATER = False
+        if other >= 2:
+            stop("the store didn't open (twice, not for want of a spot)", log)
+        if no_spot:
+            searches += 1
+            if searches == 2:
+                _alert(f"{account()}: no store spot found in 2 searches; still searching (it never stops for that)",
+                       kind="store_searching")
+        try:   # (between searches: the heartbeat, and a swap that names us is done now: no store needed to give)
+            st = beat("shop", None, f"no store spot yet ({searches} searches): searching again", force=True)
+            if my_swap(st):
+                log("  a swap names us: giving the stock now, store or not")
                 return
-        except SystemExit as e:
-            log(f"  store: {e}")
-        except Exception as e:   # noqa: BLE001  (e.g. the feed out of reach: the second try, then stop)
-            log(f"  store: {type(e).__name__}: {e}")
-    stop("the store didn't open (twice)", log)
+        except Exception as e:   # noqa: BLE001  (the server out of reach: search on)
+            log(f"  (heartbeat failed: {e})")
 
 
 def shop_loop(hwnd, log=print):

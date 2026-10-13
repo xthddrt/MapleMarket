@@ -76,6 +76,11 @@
    The constants live in one place: `research/optimize/strategy.py`.
 6. **Missing UI steps**: the owner will provide screenshots of how each missing function works in the game
    (buy dialog, store opening, trade window, ...); build those steps from the screenshots.
+7. **The runner never stops for want of a store spot** (2026-10-13: "you never turn a runner off. if you can't find
+   a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2. you keep looking
+   for shop location"): the first search in the usual order (channels 10-18 then 1-9, rooms 1 then 7-11), then search
+   after search over channels 1-18, rooms 1, 7-11, 6-2, until a spot is found (`money_swap.open_store`,
+   `store.LATER_*`); the heartbeat goes on between searches, and a swap naming us is done at once.
 7. **Store**: 18 slots (Pink / Fall Store Permit; Regular is 12); a stack takes one slot. **Which items fill the slots
    (2026-10-13): the most mesos back if all sell** (count x price less the fee), profit only breaking a tie (`store.plan`;
    "what maximizes liquidity at sale first. so if all sold then we get most mesos back. thats the priority because that

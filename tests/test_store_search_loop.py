@@ -1,0 +1,80 @@
+"""money_swap.open_store never stops for want of a store spot (owner, 2026-10-13: "you never turn a runner off. if you
+can't find a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2. you keep
+looking for shop location"): the first search in the usual order, then search after search in store.LATER_* order
+until one opens; a swap naming us ends it; other failures twice still stop. Nothing in the game is touched (the
+opening script, the login check and the server are stand-ins). Prints each case and ends with "FAILURES: n"."""
+import os
+import runpy
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import login
+import money_swap as ms
+import store
+
+checks = []
+calls, alerts, swap_after = [], [], [None]
+login.ensure_in_game = lambda hwnd, log=print: True
+ms._alert = lambda text, kind=None: alerts.append(kind)
+ms.beat = lambda *a, **k: {}
+ms.my_swap = lambda st: {"id": 99} if swap_after[0] is not None and len(calls) >= swap_after[0] else None
+quiet = lambda *a, **k: None
+
+
+def run_with(outcomes):
+    """open_store with the opening script answering outcomes in turn ("none": no spot, "open", "other")."""
+    calls.clear()
+    alerts.clear()
+    seq = list(outcomes)
+
+    def fake_run(path, run_name=None):
+        calls.append(store.SEARCH_LATER)
+        what = seq.pop(0)
+        if what == "none":
+            raise SystemExit("STOPPED: no store window (see above)")
+        if what == "other":
+            raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
+        return {"opened": True}
+    real = runpy.run_path
+    runpy.run_path = fake_run
+    try:
+        ms.open_store(None, quiet)
+        return "returned"
+    except ms.Stop:
+        return "stopped"
+    finally:
+        runpy.run_path = real
+
+
+got = run_with(["none", "none", "none", "none", "open"])
+checks.append(("no spot 4 times, then one: never stops, opens on the 5th", got, "returned"))
+checks.append(("the 1st search in the usual order, every later one in the later order", list(calls),
+               [False, True, True, True, True]))
+checks.append(("one alert, after the 2nd search without a spot", list(alerts), ["store_searching"]))
+checks.append(("SEARCH_LATER put back after", store.SEARCH_LATER, False))
+got = run_with(["other", "other"])
+checks.append(("another failure (nothing to list) twice: stops as before", got, "stopped"))
+swap_after[0] = 2
+got = run_with(["none", "none", "none"])
+checks.append(("a swap naming us after the 2nd search: returns to give the stock", (got, len(calls)), ("returned", 2)))
+swap_after[0] = None
+
+# The later order: channels 1-18, in each rooms 1, 7-11, 6-2
+places = {(c, r) for c in range(1, 19) for r in range(1, 12)}
+seq = []
+left = set(places)
+for _ in range(13):
+    p = store.next_place(None, 1, left, {q: 0.5 for q in places}, store.LATER_CHANNEL_ORDER, store.LATER_ROOMS)
+    seq.append(p)
+    left.discard(p)
+checks.append(("later order: channel 1 rooms 1, 7-11, 6-2, then channel 2 room 1, 7", seq,
+               [(1, 1), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11), (1, 6), (1, 5), (1, 4), (1, 3), (1, 2), (2, 1), (2, 7)]))
+first = store.next_place(None, 1, set(places), {q: 0.5 for q in places})
+checks.append(("the first search's order unchanged: channel 10 room 1 first", first, (10, 1)))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)
