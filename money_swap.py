@@ -327,28 +327,46 @@ def meet(hwnd, log=print):
         return False
     quiet = lambda m: None if "couldn't get the dot onto" in m else log(m)   # (near enough is checked below)
     room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)   # (it wants the exact half pixel: near enough will do)
-    if account() == "AMWF" and not _on_ledge(hwnd):
-        log("  AMWF is below the ledge: back up onto it (left against its wall, jumping)")
-        _climb_ledge(hwnd, log)
-        room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)
+    if account() == "AMWF":
+        where = _ledge(hwnd)
+        if where == "below":
+            log("  AMWF is below the ledge: back up onto it (left against its wall, jumping)")
+            _climb_ledge(hwnd, log)
+            room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)
+        elif where is None:
+            log("  AMWF's name tag is hidden (someone in front of it?): on the spot by the dot, not climbing")
     time.sleep(0.8)
     f = sr.grab(hwnd)
     dot = room_mover.my_dot(f)
     if dot is None or abs(dot[0] - SPOT[account()]) > SPOT_TOL:
         log(f"  not on our spot ({dot}); screenshot: {_shot(hwnd, 'meet')}")
         return False
-    if account() == "AMWF" and not _on_ledge(hwnd):
+    if account() == "AMWF" and _ledge(hwnd) == "below":
         log(f"  AMWF isn't on the ledge; screenshot: {_shot(hwnd, 'meet_ledge')}")
         return False
     log(f"  at the meeting spot: channel {MEET_CHANNEL}, minimap x {dot[0]}")
     return True
 
 
-def _on_ledge(hwnd):
-    """True if AMWF's name tag is at the ledge's height (~557 on the screen there; the ground below it ~587)."""
+def _ledge(hwnd, looks=5):
+    """Where AMWF stands by its name tag: "ledge" (seen at the ledge's height, ~557 on the screen there), "below" (seen
+    lower: the ground under the ledge, ~587), or None (not seen in `looks` looks ~0.4 s apart). (Desk2's live test,
+    swap 4, 2026-10-12 22:10: another player stood in front of AMWF on the ledge and hid its tag; that was taken for
+    "below", and the climb walked AMWF off the ledge and back twice before the swap failed. The minimap can't tell:
+    the dot reads the same height on the ledge and on the ground under it.)"""
     import trade
-    tag = trade.name_tag_at(sr.grab(hwnd), "AMWF")
-    return tag is not None and tag[1] <= LEDGE_TAG_Y
+    for k in range(looks):
+        if k:
+            time.sleep(0.4)
+        tag = trade.name_tag_at(sr.grab(hwnd), "AMWF")
+        if tag is not None:
+            return "ledge" if tag[1] <= LEDGE_TAG_Y else "below"
+    return None
+
+
+def _on_ledge(hwnd):
+    """True unless AMWF's name tag is seen below the ledge (hidden: someone in front; the dot is on the spot)."""
+    return _ledge(hwnd) != "below"
 
 
 def _climb_ledge(hwnd, log):
