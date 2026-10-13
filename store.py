@@ -304,7 +304,13 @@ def whole_box(frame, cx, cy, h):
     return frame[by:by + h, bx:bx + x], bx, by
 
 
-HOVER_TRIES = 4
+# Where in the slot's square each try hovers, from its middle (owner's recording, 2026-10-13,
+# captures/moves_20261013_064902: "if you slightly shift where you hover as long as you are in the item square you
+# will have a slightly different background and thus possibly a tooltip success"; the box opens at the cursor, so a
+# shifted point puts it over other things behind: the owner's hovers on Hearts Tights read at points up to 12 px off the
+# middle either way; was: 0, 3, 6, 9 px to the right only). Kept inside the 31 px square.
+HOVER_POINTS = [(0, 0), (8, -7), (-8, 7), (11, 9), (-11, -9), (0, 11), (0, -11), (11, -2), (-11, 2)]
+HOVER_TRIES = len(HOVER_POINTS)
 
 
 def hover_name(hwnd, anchor, i, ref, save_dir=None):
@@ -326,18 +332,18 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
             park(hwnd)
             time.sleep(0.6)
             ref = sr.grab(hwnd)   # (a fresh reference: what moved behind the box since the tab's was taken cuts it short)
-        hx = cx + attempt * 3
-        sr.move_mouse(left + hx, top + cy)
-        found = tooltip_at(hwnd, hx, cy, ref)
+        hx, hy = cx + HOVER_POINTS[attempt][0], cy + HOVER_POINTS[attempt][1]
+        sr.move_mouse(left + hx, top + hy)
+        found = tooltip_at(hwnd, hx, hy, ref)
         if found is None:
             why = "no tooltip"
             continue
         line, box, bx, by, f = found
-        if cut_short(line, bx, by, hx, cy):
+        if cut_short(line, bx, by, hx, hy):
             # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
-            whole = whole_box(f, hx, cy, box.shape[0])
-            line = sr.tooltip_title_line(whole[0], (hx - whole[1], cy - whole[2])) if whole else None
-            if whole is None or line is None or cut_short(line, whole[1], whole[2], hx, cy):
+            whole = whole_box(f, hx, hy, box.shape[0])
+            line = sr.tooltip_title_line(whole[0], (hx - whole[1], hy - whole[2])) if whole else None
+            if whole is None or line is None or cut_short(line, whole[1], whole[2], hx, hy):
                 title, why = "", "the tooltip's box was found cut short"
                 continue
             box = whole[0]
