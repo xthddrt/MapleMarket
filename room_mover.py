@@ -871,6 +871,9 @@ def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
             set_minimap(hwnd, "collapsed")
         return True
     log(f"  room {room}: at minimap {tuple(round(v, 1) for v in pos)}, entrance {tuple(entrance)}: walking back")
+    if floor_of(room, pos) not in (None, "rock", "bottom", "ground"):
+        # (on an upper floor, e.g. our store's spot there: down by the portals first; owner, 2026-10-13)
+        pos = go_to_floor(hwnd, room, "bottom" if room in JUMP_ROOMS else "ground", log) or pos
     pos = to_bottom_level(hwnd, log)
     if room in JUMP_ROOMS:
         pos = walk_to_x(hwnd, UPSTAIRS_LADDER[0], log)

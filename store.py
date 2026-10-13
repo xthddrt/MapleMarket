@@ -901,11 +901,26 @@ def reopen_here(hwnd, log=print):
     return got == "open"
 
 
-def try_open_here(hwnd, slot):
+def try_open_here(hwnd, slot=None):
     """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
-    "You can't open a store here", or ("nothing", None)."""
+    "You can't open a store here", or ("nothing", None). The permit is found by its icon on the Cash tab opened to use
+    it (owner, 2026-10-13: no separate look at the permit before each room's tries: wasted time); slot (or permit())
+    only when the icon isn't seen."""
     inv = ensure_open(hwnd)
     click_tab(hwnd, inv, "cash")
+    tab_to_top(hwnd, inv)
+    park(hwnd)
+    time.sleep(0.15)
+    f = sr.grab(hwnd)
+    found = [i for i in range(COLS * ROWS) if is_permit(f, inv, i)]
+    if found:
+        slot = found[0]
+    elif slot is None:
+        slot = permit(hwnd)
+        if slot is None:
+            return "nothing", None
+        inv = ensure_open(hwnd)
+        click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
     k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN])
@@ -1228,7 +1243,8 @@ def bad_places(room, sign_y):
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
     gap = player_gap()
     explained = lambda r: _shop_explains(r) or (_nearest_player(r) or 10 ** 6) < gap
-    return [r["sign_x"] for r in tries if r["result"].startswith("refused") and not explained(r)
+    return [r["sign_x"] for r in tries if ((r["result"].startswith("refused") and not explained(r))
+                                           or r["result"] == "unreachable")
             and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
@@ -1347,10 +1363,12 @@ def look_for_space(hwnd, room, db, log=print):
         bad = bad_places(room, fy)
         free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ)
         people = players_on_row(tags, seen, fy + shift - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
+        if fy in TOP_FLOORS:   # (the owner's balloon rule: a player there with no sign in view is a store)
+            free = [x for x in free if not any(abs(px - (x - SIGN_FROM_TAG[0])) < MIN_GAP for px, _ in people)]
         crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < player_gap() for px, _ in people)
         free.sort(key=crowded)   # (stable: nearest first within each)
         out += [(x, fy) for x in free]
-        notes.append(f"{'our floor' if k == 0 else 'bottom floor'}: free at sign x {free}"
+        notes.append(f"{'our floor' if k == 0 else FLOOR_NAME[fy] + ' floor'}: free at sign x {free}"
                      + (f" ({sum(map(crowded, free))} with a player near)" if any(map(crowded, free)) else "")
                      + (f", {len(bad)} refused places skipped" if bad else ""))
     log(f"  space in room {room}: {len(signs)} stores in view; " + "; ".join(notes))
@@ -1384,25 +1402,33 @@ def open_at_free_spot(hwnd, room, db, log=print):
     free, tag, signs = look_for_space(hwnd, room, db, log)
     if not free:
         return "full"
-    slot = permit(hwnd)
-    if slot is None:
-        log("  no store permit found on the Cash tab")
-        return "error"
+    slot = None   # (the permit found by its icon when it's used: try_open_here)
     dot = room_mover.show_room_minimap(hwnd)
     if dot is None:
         log("  can't see our dot on the room's minimap")
         return "error"
     if not free:
         return "full"
-    targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free[:SPOTS_TRIED]]
+    targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
+    span = lambda fy, t: FLOOR_SPAN.get(FLOOR_NAME[fy], (-1e9, 1e9))
+    past = [(x, fy, t) for x, fy, t in targets if not span(fy, t)[0] <= t <= span(fy, t)[1]]
+    if past:
+        log(f"  past their floor's end (not reachable on it): " + ", ".join(f"{FLOOR_NAME[fy]} x {x} (minimap {t:.1f})"
+                                                                          for x, fy, t in past))
+    targets = [p for p in targets if p not in past][:SPOTS_TRIED]
+    if not targets:
+        return "full"
     for k, (x, fy, target) in enumerate(targets):
         where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
+        floor = FLOOR_NAME[fy]
+        if room_mover.go_to_floor(hwnd, room, floor, log) is None:   # (its floor first: by the portals)
+            log(f"  {where}: couldn't get to the {floor} floor")
+            continue
         got = room_mover.walk_to_x(hwnd, target, log)
-        if fy == GROUND_SIGN_Y and got is not None and abs(got[1] - GROUND_DOT_Y) > 2:
-            room_mover.to_bottom_level(hwnd, log)
-            got = room_mover.walk_to_x(hwnd, target, log)
-        if got is None or abs(got[0] - target) > 1.0 or (fy == GROUND_SIGN_Y and abs(got[1] - GROUND_DOT_Y) > 2):
+        if got is None or abs(got[0] - target) > 1.0 or room_mover.floor_of(room, got) != floor:
             log(f"  {where}: couldn't walk there ({got})")
+            if got is not None and room_mover.floor_of(room, got) != floor:
+                save_try(room, x, fy, signs, "unreachable", None, None, log)   # (fell off it: skipped from now on)
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         stood_dot = got
@@ -1423,14 +1449,28 @@ def open_at_free_spot(hwnd, room, db, log=print):
         if near:
             log(f"  {where}: a shop within the rule from here {near}: not tried")
             continue
+        balloons = [d for d in (here or {}).get("players_near", []) if abs(d[0]) < MIN_GAP and abs(d[1]) < PLAYER_ROW]
+        if fy in TOP_FLOORS and balloons:
+            log(f"  {where}: a player stands near on the top floor {balloons} (a balloon store, its sign above): not tried")
+            continue
         got, at = try_open_here(hwnd, slot)
         if got == "named" and SPACE_ONLY:
-            sr.click(hwnd, at[0] + NAME_CANCEL[0], at[1] + NAME_CANCEL[1], jitter_x=3, jitter_y=2)
-            time.sleep(0.4)
-            close_inventory(hwnd)
-            save_try(room, stood, fy, signs, "name box (not confirmed)", here, frame, log)
-            log(f"  {where}: the name box came (space test: cancelled; the game can still refuse after naming)")
-            return "space test"
+            # (the test confirms the spot the only way the game does: named and Enter; owner, 2026-10-13: "just getting
+            # to name area is not confirmation shop can be open there". Then the set-up store window is closed at once:
+            # nothing listed, nothing for sale)
+            named = name_store(hwnd, at, log)
+            got = {"open": "taken", "refused": "refused after naming"}.get(named, "error")
+            save_try(room, stood, fy, signs, got, here, frame, log)
+            if got == "taken":
+                closed = close_store(hwnd)
+                close_inventory(hwnd)
+                log(f"  {where}: named and Enter: the game took it (space test: the set-up store closed again: "
+                    f"{closed})")
+                return "space test"
+            log(f"  {where}: {got} (space test)")
+            if got == "error":
+                return "error"
+            continue
         if got == "named":
             got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
         log(f"  {where}: {got}; around us: shops (dx, dy) {(here or {}).get('stores_near_dx_dy', [])[:4]}, "
@@ -1496,10 +1536,24 @@ GROUND_SIGN_Y = 548   # rooms 7-11: the bottom floor below the rock (a drop, no 
 GROUND_DOT_Y = 78.5   # its height on the room's minimap (room_mover.UPSTAIRS_LADDER: the ladder's foot)
 
 
+# Every floor's signs from the entrance view (crawls' sign heights, 2026-10-13: rooms 7-11 top 0-10, middle 200-215,
+# rock ~450, bottom ~545; rooms 1-6 third 20-55, second 240-255, ground ~480) and its room_mover.FLOOR_MAP name. The
+# upper floors by the owner's portals (2026-10-13: "we need to put upper floor logic in"; the crawls had a free spot on
+# the middle and top floors of rooms 7-11 18-29% of the time against the rock's 3-14%). The tree's steps in rooms 1-6
+# (jumps) aren't tried.
+FLOOR_NAME = {455: "rock", 548: "bottom", 207: "middle", 5: "top", 490: "ground", 247: "second", 35: "third"}
+FLOOR_SPAN = {"middle": (41.0, 99.0), "top": (44.0, 98.0), "second": (37.0, 82.0), "third": (40.0, 104.0)}
+# (the minimap x a floor can be walked along, from its portals' ends in the owner's demo and the floors test on desk1,
+# 2026-10-13: a spot past it isn't reachable on that floor (room 9: a middle-floor spot at 102.6 walked off its end to
+# the bottom). The ground, bottom and rock floors: no limit)
+TOP_FLOORS = (5, 35)   # the owner's balloon rule there: a player standing near with no sign in view is a store (its
+                       # sign is a balloon above the screen)
+
+
 def floors(room):
-    """The floors (sign heights) we try in a room, in order: the one we arrive on, then in rooms 7-11 the bottom floor
-    (owner, 2026-10-11 night, plan A; the upper floors need ladders)."""
-    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y] if room >= 7 else [])
+    """The floors (sign heights) we try in a room, in order: the one we arrive on, then the others lowest first (rooms
+    7-11: bottom, middle, top; rooms 1-6: second, third)."""
+    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [247, 35])
 
 
 ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
@@ -1613,10 +1667,11 @@ def try_last_spot(hwnd, ch, log=print):
         if not rm.enter_room(hwnd, room, log, keep_minimap=True):
             return "skip", ch, None
     rm.show_room_minimap(hwnd)
+    floor = rm.floor_of(room, dot)
+    if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
+        log(f"  couldn't get to its floor ({floor})")
+        return "refused", ch, room
     got = rm.walk_to_x(hwnd, dot[0], log)
-    if fy == GROUND_SIGN_Y and got is not None and abs(got[1] - GROUND_DOT_Y) > 2:
-        rm.to_bottom_level(hwnd, log)
-        got = rm.walk_to_x(hwnd, dot[0], log)
     if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
         log(f"  couldn't get back onto it ({got} for {dot})")
         return "refused", ch, room
@@ -1705,7 +1760,7 @@ def open_right_here(hwnd, log=print):
     return False
 
 
-def open_somewhere(hwnd, log=print):
+def open_somewhere(hwnd, log=print, skip=()):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival
     floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
@@ -1724,15 +1779,16 @@ def open_somewhere(hwnd, log=print):
         log("  couldn't read the channel")
         return False
     sr.CHANNEL = ch
-    left = set(chances)
-    got, here_room = try_here(hwnd, ch, log)
-    if got == "named":
-        log(f"  store up in channel {ch} room {here_room}, where we stood")
-        return True
-    got, ch, last_room = try_last_spot(hwnd, ch, log)
-    if got == "named":
-        log(f"  store up in channel {ch} room {last_room}")
-        return True
+    left = set(chances) - set(skip)
+    if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
+        got, here_room = try_here(hwnd, ch, log)
+        if got == "named":
+            log(f"  store up in channel {ch} room {here_room}, where we stood")
+            return True
+        got, ch, last_room = try_last_spot(hwnd, ch, log)
+        if got == "named":
+            log(f"  store up in channel {ch} room {last_room}")
+            return True
     sr.CHANNEL = ch
     here = rm.where_am_i(hwnd, fresh=True, log=log)   # (in the last spot's room: its other spots next)
     at, landed = None, False
