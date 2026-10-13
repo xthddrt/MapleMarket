@@ -423,6 +423,18 @@ def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):
     if not got:
         _shot(hwnd, "no_window")
         raise TradeError(f"{partner} didn't open the trade within {timeout:.0f} s")
+    # The window opens on our side at once; the partner's half (portrait, name) stays blank until they accept (desk2's
+    # live test, 2026-10-12 21:54: checked at once, "the trade partner isn't Thrifty" twice, its name bar empty). Their
+    # name first, then the full check as before.
+    def partner_named(fr):
+        aa = trade_window(fr)
+        return aa is not None and text_mask(fr, _box(aa, LABEL_L)) is not None
+
+    named, f = wait(hwnd, partner_named, timeout, step=0.3)
+    if not named:
+        _shot(hwnd, "partner_never_joined")
+        raise TradeError(f"{partner} didn't join the trade within {timeout:.0f} s")
+    time.sleep(0.3)   # (drawn completely)
     a, f = verify_window(hwnd, partner, me, my_side_empty=True)
     learn("charinfo", partner, ci_mask)
     return a
