@@ -1,7 +1,8 @@
 """Live test of the shop swap's trade (money_swap.py, trade.py) between Thrifty (desk1) and AMWF (desk2), the owner
 watching. Both PCs run it at the same time (task_args.txt: --script tests/swap_trade_live.py; then schtasks /Run /TN
 MapleMarketCrawler). logs/swap_test.json says this PC's part: {"role": "giver" | "receiver", "limit": n} (the giver
-hands over the first n items of its stock; 0: all of it). Both PCs need config.local.json "account" (Thrifty / AMWF).
+hands over the first n items of its stock; 0: all of it; "ledger": true: the receiver writes its buy log and stock
+record as a real swap does). Both PCs need config.local.json "account" (Thrifty / AMWF).
 
 The receiver asks the server for a test swap ("live test"), both go to channel 13's Entrance and their spots, and the
 giver hands the items over through the real steps: the CHARACTER INFO name, the request accepted only from the
@@ -40,8 +41,12 @@ def test_step(sw, name, info=None, status=None, result=None):
 
 
 ms.step = test_step
-ms._ledger = lambda sw, items: print(f"  (live test: {len(items)} items not written to the buy log)", flush=True)
-ms._record = lambda hwnd, reason, log: print("  (live test: stock not recorded)", flush=True)
+if not opts.get("ledger"):
+    ms._ledger = lambda sw, items: print(f"  (live test: {len(items)} items not written to the buy log)", flush=True)
+    ms._record = lambda hwnd, reason, log: print("  (live test: stock not recorded)", flush=True)
+else:   # ("ledger": true: the receiver writes its buy log and records its stock as a real swap does; the owner,
+    # 2026-10-13, for the round trip's leg back to Thrifty, so the stock and its costs end up together)
+    print("  (live test with the buy log and the stock record written)", flush=True)
 if limit:
     real_read = ms.read_stock
     ms.read_stock = lambda hwnd, log=print: (lambda got: (got[0][:limit], got[1]))(real_read(hwnd, log))
