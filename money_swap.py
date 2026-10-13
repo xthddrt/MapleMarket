@@ -822,10 +822,16 @@ def _receive_round(hwnd, sw, k, batch, log):
     a = 1
     while True:
         try:
+            if a > 1 and done_round(_other_step(state(max_age_s=0).get("swap") or {}), k):
+                return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
             trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
             step(sw, f"window {k}.{a}")
-            cur = wait_partner(sw, lambda s: s.get("giver_step") == f"placed {k}.{a}" or retried(s.get("giver_step"), k, a),
-                               WAIT_PLACED_S, f"placed {k}.{a}", log)
+            cur = wait_partner(sw, lambda s: s.get("giver_step") == f"placed {k}.{a}" or retried(s.get("giver_step"), k, a)
+                               or done_round(s.get("giver_step"), k), WAIT_PLACED_S, f"placed {k}.{a}", log)
+            if done_round(cur.get("giver_step"), k):
+                _cleanup(hwnd)   # (this window isn't round k's: the giver settled round k as given)
+                log(f"    {other} says round {k} went through after all: received")
+                return
             if retried(cur.get("giver_step"), k, a):
                 raise trade.TradeError(f"{other} gave up attempt {a}")
             win, f = trade.verify_window(hwnd, other, me, my_side_empty=True)
@@ -837,8 +843,9 @@ def _receive_round(hwnd, sw, k, batch, log):
             trade.press_trade(hwnd, other, me, log)
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
                 # (the box missed, or the giver gave up: its verdict, from whether the batch left its inventory)
+                # (longer than the giver's own wait for the box, which started before ours: it has decided by then)
                 cur = wait_partner(sw, lambda s: done_round(s.get("giver_step"), k) or retried(s.get("giver_step"), k, a),
-                                   90, f"given {k}", log)
+                                   WAIT_SUCCESS_S + 60, f"given {k}", log)
                 if not done_round(cur.get("giver_step"), k):
                     raise trade.TradeError("no \"Trade successful\"")
                 log(f"    \"Trade successful\" not seen, but {other} says the batch left it: received")

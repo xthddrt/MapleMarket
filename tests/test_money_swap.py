@@ -39,7 +39,7 @@ def side(account, role, base, scenario, tmp):
     ms._alert = lambda msg, kind="swap_failed": open(alerts_file, "a").write(msg + "\n")
     ms.meet = lambda hwnd, log=print: True
     ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS] if role == "giver" else [], [])
-    ms._batch_gone = lambda hwnd, batch, log: scenario == "missed_success"
+    ms._batch_gone = lambda hwnd, batch, log: scenario in ("missed_success", "both_missed")
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30}
     ms._record = lambda hwnd, reason, log: None
     ms._costs = lambda: {2040001 + i: 1000.0 * (i + 1) for i in range(12)}
@@ -101,11 +101,11 @@ def side(account, role, base, scenario, tmp):
 
     def success(hwnd, timeout, log=print, abort=None):
         if role == "receiver":
-            return not (scenario == "missed_success_receiver" and once("receiver_missed"))
+            return not (scenario in ("missed_success_receiver", "both_missed") and once("receiver_missed"))
         ok = wait_until(lambda: count("presses") > put["done"] or (abort is not None and abort()), timeout)
         if ok and count("presses") > put["done"]:
             put["done"] = count("presses")
-            return not (scenario == "missed_success" and once("giver_missed"))
+            return not (scenario in ("missed_success", "both_missed") and once("giver_missed"))
         return False
 
     def put_item(hwnd, inv, tab, slot, a, k, log=print):
@@ -340,7 +340,8 @@ check("an alert shown", os.path.exists(os.path.join(TMP, "alerts_Thrifty.txt")),
 
 for scenario, what in (("flaky_put", "an item that didn't go in once"), ("flaky_request", "a request that didn't go out once"),
                        ("missed_success", "the giver missed \"Trade successful\" once (its batch gone)"),
-                       ("missed_success_receiver", "the receiver missed \"Trade successful\" once")):
+                       ("missed_success_receiver", "the receiver missed \"Trade successful\" once"),
+                       ("both_missed", "both missed \"Trade successful\" once (it went through)")):
     cs.money_shop({"account": "AMWF", "why": "test"})
     lp = os.path.join(TMP, "buys_Thrifty.jsonl")
     n0 = len(open(lp).readlines()) if os.path.exists(lp) else 0
