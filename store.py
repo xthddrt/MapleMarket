@@ -122,16 +122,40 @@ def slot_count(frame, anchor, i):
 _traded_names = {}
 
 
-def traded_names():
-    """{name: item_id} of the items we trade."""
-    if not _traded_names:
+_traded_name_ids = {}
+
+
+def traded_name_ids():
+    """{name: [item_id, ...]} of the items we trade: 56 traded NX names belong to two items each (2026-10-12)."""
+    if not _traded_name_ids:
         import sqlite3
         import trade_items
         db = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
         ids = trade_items.tradeable_ids(db)
-        for iid, name in db.execute("SELECT item_id, name FROM game_items"):
+        for iid, name in db.execute("SELECT item_id, name FROM game_items ORDER BY item_id"):
             if iid in ids:
-                _traded_names.setdefault(name, iid)
+                _traded_name_ids.setdefault(name, []).append(iid)
+    return _traded_name_ids
+
+
+def traded_names():
+    """{name: item_id} of the items we trade. A name two items share: the one this PC bought if it bought exactly one
+    of them, else None (not identified: an alert where it matters) - it took the first id before, and with it that
+    item's cost and fair (review T9, 2026-10-12)."""
+    if not _traded_names:
+        bought = None
+        for name, ids in traded_name_ids().items():
+            if len(ids) == 1:
+                _traded_names[name] = ids[0]
+                continue
+            if bought is None:
+                try:
+                    import store_policy
+                    bought = set(store_policy.costs())
+                except Exception:   # noqa: BLE001
+                    bought = set()
+            ours = [i for i in ids if i in bought]
+            _traded_names[name] = ours[0] if len(ours) == 1 else None
     return _traded_names
 
 
@@ -282,7 +306,7 @@ def item_id_of_row(name, price=None, feed=None, held=None):
     """A store row's item id: its (maybe cut short) name among the traded names (among the items we hold or bought,
     held, when that leaves any), the price telling twins apart."""
     shown = re.sub(r"(\.+|…)$", "", name).rstrip()
-    ids = {iid for n, iid in traded_names().items() if n == name or n.startswith(shown)}
+    ids = {iid for n, iids in traded_name_ids().items() if n == name or n.startswith(shown) for iid in iids}
     if held and len(ids) > 1 and ids & set(held):
         ids &= set(held)
     if len(ids) > 1 and feed and price is not None:
