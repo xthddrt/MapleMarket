@@ -401,7 +401,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             mesos, mesos_read = checked_mesos(hwnd, anchor), True
             if mesos is not None:
                 _refused["cost"] = None   # (a reading: it decides now)
-                LAST_MESOS[0] = mesos
+                set_mesos(mesos, "read")
         if row["kind"] == "stackable":   # the whole offer (or the rule's units), up to the stock limit, as our mesos pay for
             fits = min(int(available // it["bundle_size"]), int(room_units // it["bundle_size"] + 1e-9)
                        if room_units != float("inf") else 10 ** 9)
@@ -509,14 +509,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             mesos = None if mesos is None else mesos - bundles * it["price"]   # (what's left, for the next offer)
             rec["mesos_after"] = mesos
             if mesos is not None:
-                LAST_MESOS[0] = mesos
+                set_mesos(mesos, "spent")
         elif out_of_mesos(rec["outcome"]):
             # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
             # until the next page's reading)
             mesos = None
             _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
             if rec["cost"] <= STORE_AT_MESOS:   # (we have less than that: low)
-                LAST_MESOS[0] = rec["cost"] - 1
+                set_mesos(rec["cost"] - 1, "refused")
         _log(BUY_LOG, rec)
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
@@ -584,20 +584,20 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
         if LAST_MESOS[0] is not None:   # (what's left, as on_page does: else the reading after a buy that spent ~90%
-            LAST_MESOS[0] = max(0, LAST_MESOS[0] - rec["cost"])   # of it looked like a dropped digit and was discarded)
+            set_mesos(max(0, LAST_MESOS[0] - rec["cost"]), "spent")   # of it looked like a dropped digit, discarded)
         frame = sr.grab(hwnd)
 
         def read_left():   # (after the buy, in the background: what's left, for the store's STORE_AT_MESOS trigger; the trip
             one = read_mesos(frame, anchor)   # doesn't wait for the reading, ~2 s)
             known = LAST_MESOS[0]
             if one is not None and not (known and abs(one * 10 - known) <= max(5_000, 0.03 * known)):
-                LAST_MESOS[0] = one
+                set_mesos(one, "read")
         import threading
         threading.Thread(target=read_left, daemon=True).start()
     elif out_of_mesos(rec["outcome"]):
         _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
         if rec["cost"] <= STORE_AT_MESOS:
-            LAST_MESOS[0] = rec["cost"] - 1
+            set_mesos(rec["cost"] - 1, "refused")
     _log(BUY_LOG, rec)
     return rec["outcome"]
 
@@ -606,6 +606,35 @@ STORE_AT_MESOS = 25_000   # at or under this, the scrape stops and the store ope
                           #   50,000, before that 10,000); with two money accounts money_swap.SWAP_AT_MESOS (the same)
                           #   asks for a swap instead
 LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
+_MESOS_OK = [False]       # LAST_MESOS confirmed (mesos_confirmed)
+_SUBSTITUTED = [False]    # checked_mesos's last answer was the tracked value (its reading a dropped digit), not a reading
+MESOS_AGREE = (2_000, 0.03)   # two readings agree within max(2,000, 3%)
+
+
+def set_mesos(value, how):
+    """LAST_MESOS = value, and whether it's confirmed (mesos_confirmed): how "read" (a reading of the shop window: it
+    confirms only when it agrees with the value tracked before it, MESOS_AGREE; the first reading, or one that jumps,
+    waits for the next), "refused" (the game's own "not enough mesos": the value is below that cost), "spent" (the tracked
+    value less a buy: as confirmed as the value it came from), "confirmed" (read twice alike already, e.g. the store
+    window's cash). Review M7, 2026-10-12: one 10x misread (79,640 read 2,564) must not start a swap."""
+    prev, prev_ok = LAST_MESOS[0], _MESOS_OK[0]
+    if how == "read":
+        if _SUBSTITUTED[0]:
+            ok = prev_ok   # (the tracked value kept: nothing new about it)
+        else:
+            ok = prev is not None and abs(value - prev) <= max(MESOS_AGREE[0], MESOS_AGREE[1] * max(value, prev))
+    elif how in ("refused", "confirmed"):
+        ok = True
+    elif how == "spent":
+        ok = prev_ok
+    else:
+        raise ValueError(f"how {how!r}")
+    LAST_MESOS[0], _MESOS_OK[0] = value, ok
+
+
+def mesos_confirmed():
+    """True if LAST_MESOS is known and confirmed (set_mesos): a low value may then start a swap (money_swap)."""
+    return LAST_MESOS[0] is not None and _MESOS_OK[0]
 
 
 def mesos_low():
@@ -624,7 +653,9 @@ def checked_mesos(hwnd, anchor):
     known = LAST_MESOS[0]
     if one is not None and known and abs(one * 10 - known) <= max(5_000, 0.03 * known):
         note(f"mesos read {one:,}: a dropped digit of the {known:,} tracked; using {known:,}")
+        _SUBSTITUTED[0] = True
         return known
+    _SUBSTITUTED[0] = False
     return one
 
 

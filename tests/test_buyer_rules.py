@@ -164,6 +164,23 @@ checks.append(("our own store (Thrifty): a scroll under its limit: not bought",
 checks.append(("...the same offer from another seller: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
 
+# Mesos confirmed before a low value may start a swap (review M7, 2026-10-12: one 10x misread must not)
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0], buyer._SUBSTITUTED[0] = None, False, False
+buyer.set_mesos(2564, "read")
+m1 = buyer.mesos_confirmed()
+buyer.set_mesos(79640, "read")
+m2 = buyer.mesos_confirmed()
+buyer.set_mesos(79500, "read")
+m3 = buyer.mesos_confirmed()
+buyer.set_mesos(70000, "spent")
+m4 = buyer.mesos_confirmed()
+checks.append(("mesos: a first reading, then a jump: not confirmed; a reading that agrees: confirmed; less a buy: still",
+               (m1, m2, m3, m4), (False, False, True, True)))
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+buyer.set_mesos(24999, "refused")
+checks.append(("mesos: the game's 'not enough mesos' confirms at once", buyer.mesos_confirmed(), True))
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

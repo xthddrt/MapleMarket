@@ -143,7 +143,7 @@ def watch_until_buying(log=print):
             inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
             store.close_inventory(hwnd)
             store.record_inventory(inventory, "store closed", feed=feed)
-            buyer.LAST_MESOS[0] = cash
+            buyer.set_mesos(cash, "confirmed")   # (read_cash: two looks alike)
             return True
         time.sleep(store_policy.CHECK_MIN * 60)
 
