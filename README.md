@@ -526,12 +526,17 @@ As of 2026-10-11 (morning):
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
   180 min old (`buyer.MAX_AGE_MIN`; then nothing is bought) and item stats over 3 h old.
+- **Every PC's log on the server; notes between the Claudes** (owner, 2026-10-12; `pc_share.py`): each run's log
+  lines and failure screenshots go to the server as they're written (`/api/pclog`, `/api/pcshot`). From any PC:
+  `.venv\Scripts\python pc_share.py log desk2 [n] [text]` (its last lines), `follow desk2`, `shots desk2`,
+  `shot desk2 <name>`; notes between the PCs' Claude sessions: `pc_share.py note desk2 "text"`, `pc_share.py notes`
+  (yours and everyone's). Claude on a PC: read your notes when the owner says so, and answer the same way.
 - **Two money accounts, one shop at a time** (owner, 2026-10-12; `money_swap.py`, `trade.py`, server `/api/money*`):
   Thrifty (desk1) and AMWF (desk2). The shop account holds all our stock and keeps its store open; the other scrapes,
   buys and serves the buy orders (the Mac only sends orders; with no shop, AMWF takes them). When the buyer is at or
   under 25,000 mesos, or gets an order it can't afford, they swap: the shop closes its store, buys that order if it's
-  under 3 min old, meets the buyer in channel 13's Free Market Entrance (Thrifty at the map's right end, AMWF at the
-  right end of the ledge) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and
+  under 3 min old, meets the buyer in channel 13's Free Market Entrance (Thrifty at the map's right end, AMWF on the
+  ledge near its right end, minimap x 118.5) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and
   opens its store, the old shop scrapes and buys. Every name is checked before anything moves: the CHARACTER INFO, the
   trade request, and both names on the trade window pixel for pixel (templates/trade_name_*.png), before items go in,
   before TRADE and its OK; the receiver's PC confirms through the server that it sees the same window; mesos are never

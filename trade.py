@@ -430,12 +430,16 @@ def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):
 
 # ---------- the giver ----------
 
-def accept_request(hwnd, partner, me, timeout, log=print):
+def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
     """Wait for partner's trade request and accept it (O); anyone else's is declined (X). The trade window's anchor,
-    checked (both sides empty). Raises TradeError at timeout or on a wrong window."""
+    checked (both sides empty). Raises TradeError at timeout, when abort() says so (the swap is over), or on a wrong
+    window."""
     end = time.time() + timeout
     while time.time() < end:
-        got, f = wait(hwnd, notice, max(0.5, end - time.time()), step=0.4)
+        got, f = wait(hwnd, lambda fr: notice(fr) or (abort is not None and abort() and "abort"),
+                      max(0.5, end - time.time()), step=0.4)
+        if got == "abort":
+            raise TradeError("the swap isn't open any more")
         if not got:
             break
         time.sleep(1.0)   # (it fades in for ~1 s: read and click it fully drawn)

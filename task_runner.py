@@ -66,6 +66,10 @@ try:
         import threading
         sync_client.LOG = os.path.join(ROOT, "logs", "sync.log")
         threading.Thread(target=sync_client.run, daemon=True).start()
+        # (this run's log and failure screenshots to the server as they're written: pc_share.py; every PC's Claude can
+        # read them there, owner 2026-10-12)
+        import pc_share
+        pc_share.start(run_log.name)
     if args[:1] == ["--mover"]:
         import room_mover
         import room_crawler

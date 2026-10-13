@@ -126,6 +126,13 @@ def open_db():
             receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT,
             info TEXT,                                -- {"receiver": {...}, "giver": {...}}: what each side posted
             result TEXT, done_at TEXT);
+        -- Each PC's runner log and failure screenshots, as they're written, and notes between the PCs' Claude
+        -- sessions (owner, 2026-10-12: "share logs and communicate over the server"; pc_share.py).
+        CREATE TABLE IF NOT EXISTS pc_log (
+            id INTEGER PRIMARY KEY, machine TEXT NOT NULL, at TEXT NOT NULL, line TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_pc_log ON pc_log(machine, id);
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -761,12 +768,65 @@ def money_shop(body):
         return money_state(DB)
 
 
+# ---------- the PCs' logs, failure screenshots and notes (pc_share.py) ----------
+PC_LOG_KEEP = 50_000          # lines kept per machine
+PC_SHOTS = os.path.join(ROOT, "pcshots")
+PC_SHOT_MAX = 5 * 1024 * 1024
+
+
+def _machine(m):
+    m = str(m or "")
+    if not m or not m.replace("-", "").replace("_", "").isalnum():
+        raise ValueError("bad machine name")
+    return m
+
+
+def post_pclog(body):
+    """{"machine", "lines": [text, ...]} -> {"n"}: appended to that PC's log (the last PC_LOG_KEEP lines kept)."""
+    machine, lines = _machine(body.get("machine")), body.get("lines") or []
+    if not isinstance(lines, list):
+        raise ValueError("lines must be a list")
+    with write_lock:
+        DB.executemany(f"INSERT INTO pc_log (machine, at, line) VALUES (?, {UTC_NOW}, ?)",
+                       [(machine, str(l)[:2000]) for l in lines])
+        DB.execute("DELETE FROM pc_log WHERE machine = ? AND id <= (SELECT id FROM pc_log WHERE machine = ? "
+                   "ORDER BY id DESC LIMIT 1 OFFSET ?)", (machine, machine, PC_LOG_KEEP))
+        DB.commit()
+    return {"n": len(lines)}
+
+
+def store_pcshot(machine, name, data):
+    """A failure screenshot from a PC: saved under pcshots/<machine>/<name>."""
+    machine = _machine(machine)
+    name = os.path.basename(str(name or ""))
+    if not name or not name.lower().endswith((".jpg", ".jpeg", ".png")) or len(data) > PC_SHOT_MAX:
+        raise ValueError("a screenshot needs a .jpg/.png name and at most 5 MB")
+    d = os.path.join(PC_SHOTS, machine)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name), "wb") as f:
+        f.write(data)
+    return {"saved": name}
+
+
+def post_note(body):
+    """{"sender", "recipient", "text"} -> {"id"}: a note from one PC's Claude to another's (recipient "all": everyone)."""
+    text = str(body.get("text") or "")
+    if not text:
+        raise ValueError("a note needs its text")
+    with write_lock:
+        cur = DB.execute(f"INSERT INTO notes (at, sender, recipient, text) VALUES ({UTC_NOW}, ?, ?, ?)",
+                         (body.get("sender"), body.get("recipient") or "all", text[:20000]))
+        DB.commit()
+    return {"id": cur.lastrowid}
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
-                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop"):
+                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/pclog",
+                        "/api/pcshot", "/api/notes"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -804,6 +864,12 @@ class Handler(review_server.Handler):
                 self.send(money_step(json.loads(data)))
             elif path == "/api/money/shop":
                 self.send(money_shop(json.loads(data)))
+            elif path == "/api/pclog":
+                self.send(post_pclog(json.loads(data)))
+            elif path == "/api/pcshot":
+                self.send(store_pcshot(self.headers.get("X-Machine"), self.headers.get("X-Name"), data))
+            elif path == "/api/notes":
+                self.send(post_note(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -885,6 +951,41 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send({"open": n, "open_all": n_all, "oldest": oldest})
+        if url.path in ("/api/pclog", "/api/pcshot", "/api/pcshot/file", "/api/notes"):   # pc_share.py
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            one = lambda k, d=None: q.get(k, [d])[0]
+            try:
+                if url.path == "/api/pcshot/file":
+                    machine, name = _machine(one("machine")), os.path.basename(one("name") or "")
+                    with open(os.path.join(PC_SHOTS, machine, name), "rb") as f:
+                        return self.send(f.read(), ctype="image/png" if name.lower().endswith(".png") else "image/jpeg")
+                if url.path == "/api/pcshot":
+                    d = os.path.join(PC_SHOTS, _machine(one("machine")))
+                    files = sorted(((n, os.path.getsize(os.path.join(d, n)), os.path.getmtime(os.path.join(d, n)))
+                                    for n in (os.listdir(d) if os.path.isdir(d) else [])), key=lambda x: -x[2])
+                    return self.send({"files": [[n, sz, round(mt)] for n, sz, mt in files[:int(one("limit", 100))]]})
+                db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+                try:
+                    if url.path == "/api/pclog":
+                        machine, after, limit = _machine(one("machine")), int(one("after", 0)), int(one("limit", 300))
+                        if after:
+                            rows = db.execute("SELECT id, at, line FROM pc_log WHERE machine = ? AND id > ? ORDER BY id "
+                                              "LIMIT ?", (machine, after, limit)).fetchall()
+                        else:
+                            rows = db.execute("SELECT id, at, line FROM pc_log WHERE machine = ? ORDER BY id DESC "
+                                              "LIMIT ?", (machine, limit)).fetchall()[::-1]
+                        return self.send({"lines": rows})
+                    rec, after = one("recipient"), int(one("after", 0))
+                    rows = db.execute("SELECT id, at, sender, recipient, text FROM notes WHERE id > ? AND "
+                                      "(? IS NULL OR recipient IN (?, 'all')) ORDER BY id LIMIT 200",
+                                      (after, rec, rec)).fetchall()
+                    return self.send({"notes": [dict(zip(("id", "at", "sender", "recipient", "text"), r)) for r in rows]})
+                finally:
+                    db.close()
+            except (ValueError, OSError, sqlite3.Error) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
         if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

@@ -76,7 +76,7 @@ def side(account, role, base, scenario, tmp):
         bump("requests")
         return A
 
-    def accept(hwnd, partner, me, timeout, log=print):
+    def accept(hwnd, partner, me, timeout, log=print, abort=None):
         if not wait_until(lambda: count("requests") > put["accepted"], timeout):
             raise trade.TradeError("no request")
         put["accepted"] = count("requests")

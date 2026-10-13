@@ -31,9 +31,14 @@ ACCOUNTS = ("AMWF", "Thrifty")
 PRIORITY = "AMWF"                 # owner: with no shop, this one takes the buy orders
 SWAP_AT_MESOS = 25_000            # owner: the buyer at or under this asks for a swap (replaces buyer.STORE_AT_MESOS 50,000)
 MEET_CHANNEL = 13
-SPOT = {"Thrifty": 130.5, "AMWF": 121.5}   # Entrance minimap x (the dot reads in half pixels: 121.0 was never reached, live test 2026-10-12 21:29): Thrifty at the map's right end (the owner's 130.5),
-                                           # AMWF on the ledge, left of its edge (~123.2; the owner stood at ~121.6)
-ON_SCREEN = {"Thrifty": (1344, 545), "AMWF": (1199, 514)}   # a point on each when both stand there (the camera held at
+SPOT = {"Thrifty": 130.5, "AMWF": 120.5}   # Entrance minimap x: Thrifty at the map's right end (the owner's 130.5),
+                                           # AMWF on the ledge a step left of where the owner stood (~121.6, near its
+                                           # edge). The dot reads in half pixels and a tap moves about one: 121.0 was
+                                           # never read (desk2's live test, 2026-10-12 21:29, 120.5 <-> 121.5), so a
+                                           # spot counts as reached within SPOT_TOL
+SPOT_TOL = 1.0
+BELOW_LEDGE = 124.5                        # on the ground right of the ledge, near its wall (to climb back from)
+ON_SCREEN = {"Thrifty": (1344, 545), "AMWF": (1181, 514)}   # a point on each when both stand there (the camera held at
                                                             # the map's right end): where to double-click if the tag isn't seen
 LEDGE_TAG_Y = 575                 # on the ledge a name tag's centre is above this (y ~557; the ground below: ~587)
 PARTNER_FRESH_S = 300             # a partner whose heartbeat is older isn't running: no swap with it
@@ -240,6 +245,17 @@ def reached(step, k, phase):
     return progress(step) >= (k, PHASE[phase])
 
 
+def _closed(sw):
+    """For trade.accept_request: True once the swap isn't open any more (the partner failed it: stop waiting)."""
+    def abort():
+        try:
+            cur = state(max_age_s=2.0).get("swap")
+        except Exception:   # noqa: BLE001
+            return False
+        return cur is None or cur["id"] != sw["id"]
+    return abort
+
+
 def _partner_redoes(sw, k):
     """For trade.wait_success: True once the partner has posted "retry k" (it cancelled its side of round k)."""
     def abort():
@@ -309,21 +325,53 @@ def meet(hwnd, log=print):
     room_mover.set_location("entrance")
     if not room_mover.set_minimap(hwnd, "compact"):
         return False
-    if not room_mover.walk_to_dot(hwnd, SPOT[account()], log):
-        return False
+    room_mover.walk_to_dot(hwnd, SPOT[account()], log)   # (it wants the exact half pixel: near enough will do)
+    if account() == "AMWF" and not _on_ledge(hwnd):
+        log("  AMWF is below the ledge: back up onto it (left against its wall, jumping)")
+        _climb_ledge(hwnd, log)
+        room_mover.walk_to_dot(hwnd, SPOT[account()], log)
     time.sleep(0.8)
     f = sr.grab(hwnd)
     dot = room_mover.my_dot(f)
-    if dot is None or abs(dot[0] - SPOT[account()]) > 0.75:
-        log(f"  not on our spot ({dot})")
+    if dot is None or abs(dot[0] - SPOT[account()]) > SPOT_TOL:
+        log(f"  not on our spot ({dot}); screenshot: {_shot(hwnd, 'meet')}")
         return False
-    if account() == "AMWF":
-        tag = trade.name_tag_at(f, "AMWF")
-        if tag is None or tag[1] > LEDGE_TAG_Y:
-            log(f"  AMWF isn't on the ledge (name tag {tag})")
-            return False
+    if account() == "AMWF" and not _on_ledge(hwnd):
+        log(f"  AMWF isn't on the ledge; screenshot: {_shot(hwnd, 'meet_ledge')}")
+        return False
     log(f"  at the meeting spot: channel {MEET_CHANNEL}, minimap x {dot[0]}")
     return True
+
+
+def _on_ledge(hwnd):
+    """True if AMWF's name tag is at the ledge's height (~557 on the screen there; the ground below it ~587)."""
+    import trade
+    tag = trade.name_tag_at(sr.grab(hwnd), "AMWF")
+    return tag is not None and tag[1] <= LEDGE_TAG_Y
+
+
+def _climb_ledge(hwnd, log):
+    """From the ground right of the ledge: to its wall, then left with jumps (Shift) until up on it."""
+    import room_mover
+    room_mover.walk_to_dot(hwnd, BELOW_LEDGE, log)
+    for _ in range(2):
+        sr.key_down("left")
+        try:
+            for _ in range(3):
+                time.sleep(0.3)
+                sr.press_key("shift")
+                time.sleep(0.5)
+        finally:
+            sr.key_up("left")
+        time.sleep(0.5)
+        if _on_ledge(hwnd):
+            return True
+    return False
+
+
+def _shot(hwnd, what):
+    import trade
+    return trade._shot(hwnd, what)
 
 
 def _meet_twice(hwnd, sw, log):
@@ -464,7 +512,8 @@ def _give_round(hwnd, sw, k, batch, log):
     me, other = account(), sw["receiver"]
     for attempt in range(2):
         try:
-            a = trade.accept_request(hwnd, other, me, WAIT_REQUEST_S if k == 1 and attempt == 0 else 120, log)
+            a = trade.accept_request(hwnd, other, me, WAIT_REQUEST_S if k == 1 and attempt == 0 else 120, log,
+                                     abort=_closed(sw))
             # (the receiver's PC must see this same window: else this isn't its trade)
             cur = wait_partner(sw, lambda s: reached(s.get("receiver_step"), k, "window"), WAIT_CONFIRM_S,
                                f"window {k}", log)
@@ -488,6 +537,8 @@ def _give_round(hwnd, sw, k, batch, log):
             return
         except trade.TradeError as e:
             trade.cancel(hwnd, log)
+            if _closed(sw)():
+                wait_partner(sw, lambda s: False, 0, "the swap", log)   # (raises: the partner failed it)
             if attempt == 0:
                 log(f"  round {k} on our side: {e}: once more")
                 step(sw, f"retry {k}")
