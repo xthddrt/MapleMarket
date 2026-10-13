@@ -76,7 +76,7 @@
 8. **Two money accounts, one shop (2026-10-12)**: Thrifty (desk1) and AMWF (desk2); at most one store open at a time,
    the shop holding all stock; the buyer asks for a swap at <= 25,000 mesos or on a buy order it can't afford; the
    shop closes, buys that order if it is <= 3 min old, and trades ALL its items (never mesos) to the buyer, which opens
-   the store (`money_swap.py`). No shop: AMWF takes the buy orders. **At least 1 hour between switches** (to stop
+   the store (`money_swap.py`). No shop: ~~AMWF takes the buy orders~~ **both go for every buy order, a race: the first there gets it** (2026-10-13: "lets actually have the logic to be both go for it. so its a race to see who gets it first. this is assuming neither are in shop mode"). **At least 1 hour between switches** (to stop
    swap ping-pong). A swap should be completed if at all possible: when it fails it is tried again, **up to two
    retries**; if it still fails, alert, and the hour counts from that failure ("we should look to complete the swap if
    possible. if failed and two retry still doesn't work then yes. start the hour then").

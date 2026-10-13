@@ -294,6 +294,7 @@ def park(hwnd):
 
 
 BUTTON_HOVER_S = 1.0   # how long a button gets to light up under the cursor before it's pressed anyway
+BUTTON_HOLD_S = 0.25    # the press held this long before it's let go
 BUTTON_LIT = 6         # its colour change (a channel's mean, 0-255) that says it's lit (TRADE: 10-25; unlit: 0)
 
 
@@ -315,7 +316,13 @@ def _click_rel(hwnd, a, off, jitter_x=2, jitter_y=1):
         time.sleep(0.1)
         if float(np.abs(patch(sr.grab(hwnd)) - before).max()) >= BUTTON_LIT:
             break
-    sr.click(hwnd, x, y, jitter_x=0, jitter_y=0)
+    # (pressed and let go deliberately, the cursor still on it: the owner, 2026-10-13, "you have to click and let go at
+    # the trade button for it to register better")
+    sr.require_game_in_front()
+    sr.gio.mouse_down()
+    time.sleep(BUTTON_HOLD_S)
+    sr.gio.mouse_up()
+    time.sleep(0.1)
 
 
 def cancel(hwnd, log=print):

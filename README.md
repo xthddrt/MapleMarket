@@ -535,7 +535,7 @@ As of 2026-10-11 (morning):
   note when it comes, acts on its own PC only, answers with `note`, and waits again.
 - **Two money accounts, one shop at a time** (owner, 2026-10-12; `money_swap.py`, `trade.py`, server `/api/money*`):
   Thrifty (desk1) and AMWF (desk2). The shop account holds all our stock and keeps its store open; the other scrapes,
-  buys and serves the buy orders (the Mac only sends orders; with no shop, AMWF takes them). When the buyer is at or
+  buys and serves the buy orders (the Mac only sends orders; with no shop, both go for every order: a race, the first there gets it; the server keeps the "bought" result). When the buyer is at or
   under 25,000 mesos, or gets an order it can't afford, they swap: the shop closes its store, buys that order if it's
   under 3 min old, meets the buyer in channel 13's Free Market Entrance (Thrifty at the map's right end, AMWF on the
   ledge near its right end, minimap x 120.5, within 1) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and

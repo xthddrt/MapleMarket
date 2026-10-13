@@ -141,7 +141,10 @@ def claim():
         return []
     while True:
         try:
-            r = sync_client.post(sync_client.load_config(), "/api/orders/claim", {"machine": _cfg().get("machine")})
+            import money_swap
+            r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
+                                 {"machine": _cfg().get("machine"), "race": money_swap.races_orders(),
+                                  "max_age_s": max_age_s()})
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []

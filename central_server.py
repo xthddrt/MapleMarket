@@ -136,6 +136,8 @@ def open_db():
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
+    if "raced_by" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
+        db.execute("ALTER TABLE buy_orders ADD COLUMN raced_by TEXT")   # the money accounts that took it in a race
     db.commit()
     return db
 
@@ -579,30 +581,53 @@ def post_orders(body):
 
 def claim_orders(body):
     """The money account takes the oldest open order and every other open one in the same channel and room (one trip):
-    {"machine": name} -> {"orders": [...]} (none: [])."""
+    {"machine": name} -> {"orders": [...]} (none: []). With "race": true (two money accounts, neither the shop: owner,
+    2026-10-13, "both go for it. so its a race to see who gets it first") an order another account has already taken
+    can be taken too, once per account, while it isn't done."""
     machine = str(body.get("machine") or "")
+    race = bool(body.get("race"))
     with write_lock:
         db = DB
         db.row_factory = sqlite3.Row
         try:
-            first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' ORDER BY id LIMIT 1").fetchone()
-            if first is None:
-                return {"orders": []}
-            rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND room = ? "
-                                                "ORDER BY id", (first["channel"], first["room"]))]
+            if race:
+                taken = lambda r: machine == r["claimed_by"] or machine in json.loads(r["raced_by"] or "[]")
+                # (one another account took: only while young enough to chase, max_age_s; an open one always)
+                open_ = [dict(r) for r in db.execute(
+                    "SELECT * FROM buy_orders WHERE status = 'open' OR (status = 'claimed' AND julianday(created_at) >= "
+                    "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
+                open_ = [r for r in open_ if not taken(r)]
+                if not open_:
+                    return {"orders": []}
+                rows = [r for r in open_ if (r["channel"], r["room"]) == (open_[0]["channel"], open_[0]["room"])]
+            else:
+                first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' ORDER BY id LIMIT 1").fetchone()
+                if first is None:
+                    return {"orders": []}
+                rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
+                                                    "room = ? ORDER BY id", (first["channel"], first["room"]))]
         finally:
             db.row_factory = None
-        db.executemany("UPDATE buy_orders SET status = 'claimed', claimed_by = ?, claimed_at = "
-                       "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?", [(machine, r["id"]) for r in rows])
+        for r in rows:
+            raced = json.loads(r.get("raced_by") or "[]") + ([machine] if race else [])
+            db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = COALESCE(claimed_by, ?), claimed_at = "
+                       "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
+                       (machine, json.dumps(raced) if raced else None, r["id"]))
         db.commit()
     return {"orders": rows}
 
 
 def order_results(body):
-    """{"results": [{"id": order id, "result": text}]}: the orders are done."""
+    """{"results": [{"id": order id, "result": text}]}: the orders are done. A "bought" result is never replaced by a
+    later one that isn't (two money accounts racing for an order: the one that got it counts)."""
     with write_lock:
-        DB.executemany("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') "
-                       "WHERE id = ?", [(str(r["result"])[:500], int(r["id"])) for r in body["results"]])
+        for r in body["results"]:
+            new = str(r["result"])[:500]
+            old = DB.execute("SELECT status, result FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
+            if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
+                continue
+            DB.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
+                       "'now') WHERE id = ?", (new, int(r["id"])))
         DB.commit()
     return {"done": len(body["results"])}
 

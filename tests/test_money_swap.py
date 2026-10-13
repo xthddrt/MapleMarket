@@ -219,9 +219,13 @@ check("Thrifty the buyer while AMWF is the shop: takes the orders", ms.serves_or
 ms._last["state"] = {"shop": "Thrifty", "accounts": {}}
 check("Thrifty the shop: doesn't take orders", ms.serves_orders(), False)
 ms._last["state"] = {"shop": None, "accounts": {}}
-check("no shop: Thrifty doesn't take orders (AMWF does)", ms.serves_orders(), False)
+check("no shop: Thrifty takes orders too, racing AMWF (owner, 2026-10-13)", (ms.serves_orders(), ms.races_orders()),
+      (True, True))
 ms._cfg = lambda: {"account": "AMWF"}
-check("no shop: AMWF takes them", ms.serves_orders(), True)
+check("no shop: AMWF takes them, racing", (ms.serves_orders(), ms.races_orders()), (True, True))
+ms._last["state"] = {"shop": "Thrifty", "accounts": {}}
+check("a shop: the buyer takes them alone, no race", (ms.serves_orders(), ms.races_orders()), (True, False))
+ms._last["state"] = {"shop": None, "accounts": {}}
 ms._last["at"] = time.time() - 600
 check("no fresh state: nobody takes orders", ms.serves_orders(), False)
 ms._cfg = lambda: {}

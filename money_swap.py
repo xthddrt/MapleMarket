@@ -4,7 +4,7 @@ what it finds and serves the buy orders the other scraping PCs send (the Mac onl
 mesos are at or under SWAP_AT_MESOS, or a buy order comes that it can't afford, the two swap: the shop closes its
 store, buys that order's item if the order is still fresh (orders.max_age_s, 3 min), and trades ALL its stock to the
 buyer, which becomes the shop and opens its store (tests/store_open_live.py); the old shop, holding the sale mesos,
-scrapes and buys. Mesos are never traded. With no shop (both scraping) AMWF (PRIORITY) serves the orders. This replaces
+scrapes and buys. Mesos are never traded. With no shop (both scraping) both go for every order: a race. This replaces
 store_policy.py's store-or-buy timing on these two PCs.
 
 Where they meet: the Free Market Entrance of channel MEET_CHANNEL (13): Thrifty at the far right end of the map, AMWF at
@@ -34,7 +34,7 @@ from datetime import datetime
 import shop_reader as sr
 
 ACCOUNTS = ("AMWF", "Thrifty")
-PRIORITY = "AMWF"                 # owner: with no shop, this one takes the buy orders
+PRIORITY = "AMWF"                 # (was: with no shop, this one took the buy orders; now both race)
 SWAP_AT_MESOS = 25_000            # owner: the buyer at or under this asks for a swap (replaces buyer.STORE_AT_MESOS 50,000)
 MEET_CHANNEL = 13
 SPOT = {"Thrifty": 130.5, "AMWF": 120.5}   # Entrance minimap x: Thrifty at the map's right end (the owner's 130.5),
@@ -188,16 +188,22 @@ def role(st=None):
 
 
 def serves_orders():
-    """True if this PC takes the buy orders now: the buyer while the other is the shop, or PRIORITY when there's no
-    shop. (No server answer: False.)"""
+    """True if this PC takes the buy orders now: the buyer while the other is the shop, and with no shop both (a race:
+    races_orders). (No server answer: False.)"""
     if not dual():
         return True
     st = _last["state"]
-    if st is None or time.time() - _last["at"] > 120:   # (kept fresh by the heartbeat before every room)
+    if st is None or time.time() - _last["at"] > 120:   # (kept fresh by the heartbeat thread and before every room)
         return False
-    if role(st) != "buyer":
-        return False
-    return st.get("shop") is not None or account() == PRIORITY
+    return role(st) == "buyer"
+
+
+def races_orders():
+    """True if both money accounts go for every order, the first there gets it: neither is the shop (owner,
+    2026-10-13: "lets actually have the logic to be both go for it. so its a race to see who gets it first. this is
+    assuming neither are in shop mode"; was: AMWF only, PRIORITY)."""
+    st = _last["state"]
+    return dual() and st is not None and st.get("shop") is None
 
 
 def my_swap(st=None):

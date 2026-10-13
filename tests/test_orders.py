@@ -43,6 +43,26 @@ checks.append(("the same offer right after its order was done: not ordered again
 got2 = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("next claim: the channel 12 room 9 order", [(o["channel"], o["room"]) for o in got2], [(12, 9)]))
 checks.append(("then nothing left", cs.claim_orders({"machine": "desk2"})["orders"], []))
+# two money accounts, neither the shop: both go for an order (a race); each takes it once; the bought result stays
+cs.order_results({"results": [{"id": d[0], "result": "not seen"}]})   # (every earlier order done)
+g = cs.post_orders({"orders": [order(channel=5, room=2, seller="Gus")]})["ids"]
+r1 = cs.claim_orders({"machine": "desk2", "race": True})["orders"]
+r2 = cs.claim_orders({"machine": "desk1", "race": True})["orders"]
+checks.append(("race: both money accounts get the same order", ([o["id"] for o in r1], [o["id"] for o in r2]), (g, g)))
+checks.append(("race: each only once", (cs.claim_orders({"machine": "desk2", "race": True})["orders"],
+                                       cs.claim_orders({"machine": "desk1", "race": True})["orders"]), ([], [])))
+checks.append(("not racing: an order another account took isn't given out again",
+               cs.claim_orders({"machine": "desk3"})["orders"], []))
+cs.order_results({"results": [{"id": g[0], "result": "bought 1 at 5000"}]})
+cs.order_results({"results": [{"id": g[0], "result": "not bought: gone"}]})
+checks.append(("race: the one that bought it counts, the other's 'not bought' doesn't replace it",
+               cs.DB.execute("SELECT status, result FROM buy_orders WHERE id = ?", (g[0],)).fetchone(),
+               ("done", "bought 1 at 5000")))
+h = cs.post_orders({"orders": [order(channel=6, room=2, seller="Hal")]})["ids"]
+cs.claim_orders({"machine": "desk2", "race": True})
+cs.order_results({"results": [{"id": h[0], "result": "not bought: gone"}]})
+checks.append(("race: done (not bought) before the other got to it: not taken again",
+               cs.claim_orders({"machine": "desk1", "race": True})["orders"], []))
 try:
     cs.post_orders({"orders": [order(channel=None)]})
     refused = False
