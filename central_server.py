@@ -673,9 +673,46 @@ def _swap(r):
     return d
 
 
+SWAP_COOLDOWN_S = 3600   # owner (OWNER_DECISIONS 8): at least 1 hour between switches, counted from the last swap that
+                         # closed (done, or failed for good); a live test's ("live test") swaps don't count or wait
+SWAP_STALE_S = 30 * 60   # an open swap with no step from either side for this long is failed: both runners gone
+
+
+def _cooldown_s(db):
+    """Seconds until a new swap may start (0: now)."""
+    row = db.execute("SELECT (julianday('now') - julianday(done_at)) * 86400.0 FROM swaps WHERE status != 'open' "
+                     "AND done_at IS NOT NULL AND COALESCE(reason, '') != 'live test' ORDER BY id DESC LIMIT 1").fetchone()
+    return 0 if row is None or row[0] is None else max(0, round(SWAP_COOLDOWN_S - row[0]))
+
+
+def _expire_stale(db):
+    """Fail the open swap if neither side has posted a step for SWAP_STALE_S (call with write_lock held)."""
+    for (sid,) in db.execute("SELECT id FROM swaps WHERE status = 'open' AND (julianday('now') - julianday(MAX("
+                             "created_at, COALESCE(receiver_at, created_at), COALESCE(giver_at, created_at)))) "
+                             "* 86400.0 > ?", (SWAP_STALE_S,)).fetchall():
+        db.execute(f"UPDATE swaps SET status = 'failed', result = ?, done_at = {UTC_NOW} WHERE id = ?",
+                   (f"expired: no step from either side for {SWAP_STALE_S // 60} min", sid))
+        _shop_follows_stock(db, sid)
+    db.commit()
+
+
+def _shop_follows_stock(db, sid):
+    """A swap that failed after the giver had given everything: the receiver holds the stock now (call with write_lock
+    held). (Failed earlier, the giver still holds the rest and stays the shop; what the receiver got is in its buy log
+    round by round.)"""
+    giver_step, receiver, info = db.execute("SELECT giver_step, receiver, info FROM swaps WHERE id = ?",
+                                            (sid,)).fetchone()
+    g = (json.loads(info) if info else {}).get("giver") or {}
+    manifest, given = g.get("manifest") or [], g.get("given") or []
+    if re.match(r"^given \d+ all$", giver_step or "") or (manifest and len(given) >= len(manifest)):
+        db.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
+                   (receiver, f"swap {sid} failed after the giver gave everything"))
+
+
 def money_state(db):
     """{"now", "shop": the account holding the stock (None: none), "shop_at", "shop_why", "accounts": {account:
-    {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap}."""
+    {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap,
+    "cooldown_s": seconds until a new swap may start}."""
     shop = db.execute("SELECT account, at, why FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
     accounts = {a: {"machine": m, "role": ro, "mesos": me, "note": n, "at": at, "age_s": round(age, 1)}
                 for a, m, ro, me, n, at, age in db.execute(
@@ -687,7 +724,7 @@ def money_state(db):
     now = db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
     return {"now": now, "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
             "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": _swap(open_) if open_ else None,
-            "last_swap": _swap(last) if last else None}
+            "last_swap": _swap(last) if last else None, "cooldown_s": _cooldown_s(db)}
 
 
 def money_beat(body):
@@ -696,6 +733,7 @@ def money_beat(body):
     if not account:
         raise ValueError("a heartbeat needs the account")
     with write_lock:
+        _expire_stale(DB)
         DB.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
                    f"(?, ?, ?, ?, ?, {UTC_NOW})", (account, body.get("machine"), body.get("role"), body.get("mesos"),
                                                   body.get("note")))
@@ -705,15 +743,20 @@ def money_beat(body):
 
 def money_swap(body):
     """A swap asked for by the account that will hold the stock: {"account" (the receiver), "giver", "reason",
-    "order"} -> {"swap", "created"}. One swap at a time: with one open, that one is returned (created False)."""
+    "order"} -> {"swap", "created"}. One swap at a time: with one open, that one is returned (created False). Within
+    SWAP_COOLDOWN_S of the last closed one: {"swap": None, "created": False, "cooldown_s": seconds left}."""
     receiver, giver = str(body.get("account") or ""), str(body.get("giver") or "")
     if not receiver or not giver or receiver == giver:
         raise ValueError("a swap needs two different accounts")
     with write_lock:
+        _expire_stale(DB)
         cols = ", ".join(SWAP_COLS)
         open_ = DB.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
         if open_:
             return {"swap": _swap(open_), "created": False}
+        wait = 0 if body.get("reason") == "live test" else _cooldown_s(DB)
+        if wait:
+            return {"swap": None, "created": False, "cooldown_s": wait}
         cur = DB.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "
                          f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW})",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None))
@@ -752,6 +795,8 @@ def money_step(body):
             if status == "done":
                 DB.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
                            (sw["receiver"], f"swap {sid}"))
+            else:
+                _shop_follows_stock(DB, sid)
         DB.commit()
         return {"swap": _swap(DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone())}
 
