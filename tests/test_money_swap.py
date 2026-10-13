@@ -35,7 +35,7 @@ def side(account, role, base, scenario, tmp):
     ms.LEDGER = os.path.join(tmp, f"buys_{account}.jsonl")
     ms.WAIT_AT_SPOT_S, ms.WAIT_REQUEST_S, ms.WAIT_PLACED_S, ms.WAIT_SUCCESS_S, ms.WAIT_CONFIRM_S = 60, 30, 30, 10, 15
     alerts_file = os.path.join(tmp, f"alerts_{account}.txt")
-    ms._alert = lambda msg: open(alerts_file, "a").write(msg + "\n")
+    ms._alert = lambda msg, kind="swap_failed": open(alerts_file, "a").write(msg + "\n")
     ms.meet = lambda hwnd, log=print: True
     ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS], [])
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30}
@@ -196,8 +196,8 @@ json.dump({"machine": "desk1", "server": BASE, "token": "t0ken"}, open(cfgp, "w"
 import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import money_swap as ms  # noqa: E402
-alerts = []
-ms._alert = lambda msg: alerts.append(msg)
+alerts, alert_kinds = [], []
+ms._alert = lambda msg, kind="swap_failed": (alerts.append(msg), alert_kinds.append(kind))
 ms._cfg = lambda: {"account": "Thrifty"}
 ms._last["state"], ms._last["at"] = {"shop": "AMWF", "accounts": {}}, time.time()
 check("Thrifty the buyer while AMWF is the shop: takes the orders", ms.serves_orders(), True)
@@ -254,6 +254,7 @@ ms._last["beat"], ms._last["state"] = 0, None
 n_alerts = len(alerts)
 check("our mesos low, the partner's low too: no swap, an alert", (ms.between_rooms(20000, log=lambda *a: None),
                                                                    len(alerts) == n_alerts + 1), (None, True))
+check("...its own kind (one shown hides the next of its kind for 30 min)", alert_kinds[-1], "money_accounts_low")
 cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 900000})
 
 # an order we can't afford: the swap asked for with it (room_mover._serve_orders), as AMWF the buyer, Thrifty the shop

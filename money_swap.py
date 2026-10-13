@@ -189,10 +189,12 @@ def fail(sw, why, log=print):
     raise SwapFailed(why)
 
 
-def _alert(msg):
+def _alert(msg, kind="swap_failed"):
+    # (a kind is shown at most every 30 min (alerts.REPEAT_MIN): the warnings have their own, or one would hide a
+    # failure that follows)
     try:
         import alerts
-        alerts.record("swap_failed", msg)
+        alerts.record(kind, msg)
     except Exception:   # noqa: BLE001
         pass
 
@@ -290,7 +292,8 @@ def between_rooms(mesos, log=print):
         theirs = ((st.get("accounts") or {}).get(partner()) or {}).get("mesos")
         if theirs is not None and theirs <= SWAP_AT_MESOS:
             log(f"  {mesos:,} mesos, but {partner()} has only {theirs:,}: no swap")
-            _alert(f"both money accounts are low: {account()} {mesos:,}, {partner()} {theirs:,} mesos")
+            _alert(f"both money accounts are low: {account()} {mesos:,}, {partner()} {theirs:,} mesos",
+                   kind="money_accounts_low")
             return None
         return request(f"{account()} has {mesos:,} mesos (at or under {SWAP_AT_MESOS:,})", log=log)
     return None
@@ -503,7 +506,7 @@ def give(hwnd, sw, log=print):
     log(f"  stock to give: {len(items)} items, {sum(it['units'] for it in items)} units ({tabs})"
         + (f"; not identified, kept: {unknown}" if unknown else ""))
     if unknown:
-        _alert(f"swap {sw['id']}: {me} has items it can't identify, not given: {unknown}")
+        _alert(f"swap {sw['id']}: {me} has items it can't identify, not given: {unknown}", kind="swap_items_unknown")
     step(sw, "at the spot", info={"manifest": items, "tabs": tabs, "unknown": unknown})
     given, k = [], 0
     while len(given) < len(items):
