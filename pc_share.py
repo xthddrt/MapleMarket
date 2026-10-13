@@ -15,6 +15,11 @@ From any PC (the server's token in config.local.json):
     python pc_share.py shot desk2 <name> [file]  one of them, saved here (default: logs/remote/<desk2>_<name>)
     python pc_share.py note desk2 "text"         a note for desk2's Claude ("all": every PC)
     python pc_share.py notes [desk1]             the notes for desk1 (default: this PC) and for all
+    python pc_share.py wait [desk1] [after_id]   wait for the next note to this PC from another one, print it, end
+                                                 (a Claude session runs this in the background: the note wakes it)
+
+How the PCs' Claude sessions work together: each one runs `wait` in the background; a note from the other ends it, the
+session reads it, acts on its own PC, answers with `note`, and runs `wait` again. Each acts only on its own PC.
 """
 import glob
 import json
@@ -101,6 +106,30 @@ def _send_shot(machine, path):
 
 # ---------- reading another PC's (the command line) ----------
 
+def all_notes(who):
+    """Every note for `who` (and for all), oldest first."""
+    out, after = [], 0
+    while True:
+        got = _get(f"/api/notes?recipient={who}&after={after}")["notes"]
+        out += got
+        if len(got) < 200:
+            return out
+        after = got[-1]["id"]
+
+
+def wait_notes(who, after, every=5.0, timeout=None):
+    """Block until a note for `who` (or for all) newer than id `after` comes from another PC; returns the new ones."""
+    me = _cfg()["machine"]
+    end = None if timeout is None else time.time() + timeout
+    while True:
+        new = [n for n in _get(f"/api/notes?recipient={who}&after={after}")["notes"] if n["sender"] != me]
+        if new:
+            return new
+        if end is not None and time.time() > end:
+            return []
+        time.sleep(every)
+
+
 def log_lines(machine, n=120, after=0):
     q = f"/api/pclog?machine={machine}&limit={n}" + (f"&after={after}" if after else "")
     return _get(q)["lines"]
@@ -146,7 +175,13 @@ def main(argv):
         print(_post("/api/notes", {"sender": _cfg()["machine"], "recipient": rest[0], "text": " ".join(rest[1:])}))
     elif cmd == "notes":
         who = rest[0] if rest else _cfg()["machine"]
-        for n in _get(f"/api/notes?recipient={who}")["notes"]:
+        for n in all_notes(who):
+            print(f"#{n['id']} {n['at']} {n['sender']} -> {n['recipient']}: {n['text']}")
+    elif cmd == "wait":
+        # (a Claude session runs this in the background: it ends, and so wakes that session, when a note comes)
+        who = rest[0] if rest else _cfg()["machine"]
+        after = int(rest[1]) if len(rest) > 1 else max((n["id"] for n in all_notes(who)), default=0)
+        for n in wait_notes(who, after):
             print(f"#{n['id']} {n['at']} {n['sender']} -> {n['recipient']}: {n['text']}")
     else:
         print(__doc__)

@@ -530,7 +530,9 @@ As of 2026-10-11 (morning):
   lines and failure screenshots go to the server as they're written (`/api/pclog`, `/api/pcshot`). From any PC:
   `.venv\Scripts\python pc_share.py log desk2 [n] [text]` (its last lines), `follow desk2`, `shots desk2`,
   `shot desk2 <name>`; notes between the PCs' Claude sessions: `pc_share.py note desk2 "text"`, `pc_share.py notes`
-  (yours and everyone's). Claude on a PC: read your notes when the owner says so, and answer the same way.
+  (yours and everyone's), `pc_share.py wait` (waits for the next note from another PC: a Claude session runs it in the
+  background, so a note wakes it). How the PCs' Claudes work together: each runs `wait` in the background, reads a
+  note when it comes, acts on its own PC only, answers with `note`, and waits again.
 - **Two money accounts, one shop at a time** (owner, 2026-10-12; `money_swap.py`, `trade.py`, server `/api/money*`):
   Thrifty (desk1) and AMWF (desk2). The shop account holds all our stock and keeps its store open; the other scrapes,
   buys and serves the buy orders (the Mac only sends orders; with no shop, AMWF takes them). When the buyer is at or

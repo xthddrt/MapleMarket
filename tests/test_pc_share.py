@@ -86,6 +86,20 @@ checks.append(("desk2's notes: its own and everyone's", to2, [("desk1", "pull an
 to1 = [n["text"] for n in pc_share._get("/api/notes?recipient=desk1")["notes"]]
 checks.append(("desk1's notes", to1, ["done: FAILURES 0", "server deployed"]))
 
+# wait: blocks until another PC's note comes (not our own), then returns it
+last = max(n["id"] for n in pc_share.all_notes("desk2"))
+got = {}
+th = threading.Thread(target=lambda: got.setdefault("notes", pc_share.wait_notes("desk2", last, every=0.2, timeout=10)))
+th.start()
+time.sleep(0.6)
+pc_share._post("/api/notes", {"sender": "desk2", "recipient": "all", "text": "our own broadcast"})
+time.sleep(0.6)
+checks.append(("wait: our own note doesn't end it", th.is_alive(), True))
+pc_share._post("/api/notes", {"sender": "desk1", "recipient": "desk2", "text": "your turn: start the receiver"})
+th.join(5)
+checks.append(("wait: ends with the other PC's note", [n["text"] for n in got.get("notes", [])],
+               ["your turn: start the receiver"]))
+
 # the log kept to its last PC_LOG_KEEP lines
 cs.PC_LOG_KEEP = 5
 cs.post_pclog({"machine": "mac", "lines": [f"line {i}" for i in range(12)]})
