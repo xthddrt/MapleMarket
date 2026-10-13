@@ -40,14 +40,56 @@ SELL_DISCOUNT = 0.06  # our price: fair less this (owner, 2026-10-12, later: 6%,
                       # (research/optimize/mesos_filter.py P["loc"] = 1 - this)
 
 
-def sell_price(fair):
-    """Our store's price (owner, 2026-10-12): fair less 6%, rounded DOWN to a price ending in as many 9s as it has
-    digits less 2 ("this way we don't over round"): fair 47,682 -> 44,821 -> 43,999; 86,863 -> 81,651 -> 80,999;
-    6,377 -> 5,994 -> 5,899; 150,000 -> 141,000 -> 139,999; 800 -> 752 -> 749; under 100, the whole mesos.
-    (Was fair less 10%, earlier 2026-10-12; fair less 3% to ...999, 2026-10-11.) The one definition is
-    buy_rule.store_price (the buy rule's margin)."""
+# Where our store stands prices it (owner, 2026-10-13: "save this table and use it for store pricing. when we sell"):
+# NX and stat scrolls sell at fair x this factor by channel and room (research/location/smooth_location_grid.py: their
+# sales vs fair, the channel effect smoothed; channel 1 room 1 x1.23, channels 6-18 rooms 4-11 x0.93-0.97).
+LOCATION_FACTORS = os.path.join(sr.ROOT, "research", "location", "store_location_factors.json")
+STORE_LOCATION = os.path.join(sr.ROOT, "logs", "store_location.json")   # {channel, room, how, at} of our store
+_FACTORS = []
+
+
+def location_factor(where=None):
+    """fair x this is our price: the table's factor for where (channel, room), or for where our store stands
+    (store_location), or 1 - SELL_DISCOUNT when that isn't known."""
+    where = where or store_location()
+    if where is not None:
+        if not _FACTORS:
+            try:
+                _FACTORS.append(json.load(open(LOCATION_FACTORS, encoding="utf-8"))["factor"])
+            except (OSError, ValueError, KeyError):
+                _FACTORS.append({})
+        f = _FACTORS[0].get(str(where[0]), {}).get(str(where[1]))
+        if f:
+            return float(f)
+    return 1 - SELL_DISCOUNT
+
+
+def store_location():
+    """(channel, room) where our store stands (set_store_location), or None if not known."""
+    try:
+        d = json.load(open(STORE_LOCATION, encoding="utf-8"))
+        return (int(d["channel"]), int(d["room"])) if d.get("channel") and d.get("room") else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def set_store_location(channel, room, how, log=print):
+    """Record where our store stands (channel or room None: not known, so priced at fair x (1 - SELL_DISCOUNT))."""
+    rec = {"channel": channel, "room": room, "how": how, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    with open(STORE_LOCATION, "w", encoding="utf-8") as fh:
+        json.dump(rec, fh)
+    where = (channel, room) if channel and room else None
+    log("  store location: " + (f"channel {channel} room {room} ({how}): prices at fair x {location_factor(where):.4f}"
+                                 if where else f"not known ({how}): prices at fair x {1 - SELL_DISCOUNT:.2f}"))
+
+
+def sell_price(fair, where=None):
+    """Our store's price: fair x location_factor (the table for where the store stands; owner, 2026-10-13; not
+    known: fair less 6%, owner 2026-10-12), rounded DOWN to a price ending in as many 9s as it has digits less 2 ("this
+    way we don't over round"): fair 47,682 x 0.94 -> 44,821 -> 43,999; 6,377 -> 5,994 -> 5,899; 800 -> 752 -> 749;
+    under 100, the whole mesos. The one definition is buy_rule.store_price."""
     import buy_rule
-    return buy_rule.store_price(fair, 1 - SELL_DISCOUNT)
+    return buy_rule.store_price(fair, location_factor(where))
 
 
 def find_inventory(frame):
@@ -1769,6 +1811,8 @@ def open_right_here(hwnd, log=print):
         dot = rm.room_dot(sr.grab(hwnd))
         if dot is not None and me is not None:
             save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
+        import channel as chan
+        set_store_location(chan.STATE.get("channel"), here, "the owner's spot", log)
         return True
     return False
 
@@ -1797,10 +1841,12 @@ def open_somewhere(hwnd, log=print, skip=()):
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {here_room}, where we stood")
+            set_store_location(ch, here_room, "where we stood", log)
             return True
         got, ch, last_room = try_last_spot(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {last_room}")
+            set_store_location(ch, last_room, "the last spot", log)
             return True
     sr.CHANNEL = ch
     here = rm.where_am_i(hwnd, fresh=True, log=log)   # (in the last spot's room: its other spots next)
@@ -1852,6 +1898,7 @@ def open_somewhere(hwnd, log=print, skip=()):
             return False
         if got == "named":
             log(f"  store up in channel {ch} room {room}")
+            set_store_location(ch, room, "found a spot", log)
             return True
         if got == "error":
             return False

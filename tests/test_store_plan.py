@@ -5,8 +5,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tempfile
+
 import store
 
+store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 NAMES = {"Cheap Bulk": 1, "Dear Single": 2, "Big Margin": 3, "Hat NX": 4}
 store.traded_names = lambda: NAMES
 inventory = {"use": [{"slot": 0, "name": "Cheap Bulk", "count": 10, "why": "ok"},     # 10 x 9,999: ~97k back, 2k profit
@@ -33,6 +36,18 @@ chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("store order: NX first, then the most mesos back", [e["name"] for e in chosen],
                ["Hat NX", "Cheap Bulk", "Dear Single", "Big Margin"]))
 store.SLOTS = real
+
+# Priced by where the store stands (owner, 2026-10-13: the NX + scrolls location table): fair x the factor, rounded
+# down to ...999; not known: fair - 6%
+checks.append(("location not known: fair x 0.94", (store.location_factor(), store.sell_price(47_682)), (0.94, 43_999)))
+store.set_store_location(1, 1, "test", log=lambda *a: None)
+checks.append(("channel 1 room 1: x1.2257 (fair 47,682 -> 58,443 -> 57,999)",
+               (store.location_factor(), store.sell_price(47_682)), (1.2257, 57_999)))
+store.set_store_location(10, 9, "test", log=lambda *a: None)
+checks.append(("channel 10 room 9: x0.947", (store.location_factor(), store.sell_price(47_682)), (0.947, 44_999)))
+checks.append(("a place given beats where the store stands", store.sell_price(47_682, (1, 1)), 57_999))
+store.set_store_location(None, None, "test", log=lambda *a: None)
+checks.append(("location cleared: fair x 0.94 again", store.sell_price(47_682), 43_999))
 
 bad = 0
 for name, got, want in checks:

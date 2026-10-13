@@ -27,7 +27,11 @@
      next-sale accuracy over 0.75 / 1 / 1.25 / 1.5 / 2 / 3 / none);
    - **buy** any offer at or below **fair x 10^(-1.0 x sigma)** (b = 1.0 for stackables, NX pieces and equipment)
      **and at least 25% below fair** (2026-10-11; briefly 20%: the buy limit is the lower of the two; `strategy.MIN_EDGE`);
-   - **sell** at **fair - 6%** (2026-10-12, later: from the traded items' location premium; was fair - 10% earlier that
+   - **sell** at **fair x the location factor of where our store stands** (2026-10-13: "save this table and use it
+     for store pricing. when we sell": NX and stat scrolls' sales vs fair by channel and room, the channel effect
+     smoothed, `research/location/store_location_factors.json`, `store.location_factor`; e.g. channel 1 room 1 x1.23,
+     channels 6-18 rooms 4-11 x0.93-0.97); where it stands not known: fair - 6%. The buy rule still counts fair - 6%.
+     Before: **fair - 6%** (2026-10-12, later: from the traded items' location premium; was fair - 10% earlier that
      day), rounded down to as many trailing 9s as the price has digits less 2, even below cost
      (2026-10-12: "you sell at what will sell. if it is loss you take it, take the capital and keep going";
      `store.sell_price`; was: at fair, never below cost / 0.97), repriced to the current fair about **every hour** as fair moves

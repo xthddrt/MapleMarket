@@ -39,10 +39,21 @@ if here_only:
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
 time.sleep(0.5)
+reopened = False
 if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today's prices: closed and opened at once)
     os.remove(os.path.join(ROOT, "store_reprice.txt"))
     reopened = store.reopen_here(hwnd)
     lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
+# Where the store stands prices it (store.location_factor; owner, 2026-10-13). store_location.txt ("<channel> <room>",
+# used once) says where a store put up by hand is; else the spot code records it when it opens one, a reopen keeps it,
+# and a store window found up keeps it only if it was recorded in the last 30 min (a fill stopped part way): older, it
+# was another store's, so not known (fair - 6%).
+_loc_file, _owner_said = os.path.join(ROOT, "store_location.txt"), False
+if os.path.exists(_loc_file):
+    _c, _r = map(int, open(_loc_file, encoding="utf-8").read().split()[:2])
+    os.remove(_loc_file)
+    store.set_store_location(_c, _r, "store_location.txt (the owner)")
+    _owner_said = True
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 # (an OPENED store, OPEN STORE greyed: nothing to fill or open; it counts as opened. Review H2/M1, 2026-10-12: a
 # "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop)
@@ -52,6 +63,12 @@ if already_open:
     opened = True
 elif store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
+    try:
+        _age = time.time() - os.path.getmtime(store.STORE_LOCATION)
+    except OSError:
+        _age = None
+    if not (reopened or _owner_said) and _age is not None and _age > 30 * 60 and store.store_location() is not None:
+        store.set_store_location(None, None, "a store window found up; the location recorded is older than 30 min")
     store.store_box(hwnd)                                # (a box or an item on the cursor left from a stopped fill)
     inv_now = store.ensure_open(hwnd)
     if inv_now is not None:
@@ -78,7 +95,9 @@ if not already_open:
     listings, notes = store.plan(inventory, feed, buys, listed)
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
-    print(f"PLAN: {len(listings)} listings", flush=True)
+    _where = store.store_location()
+    print(f"PLAN: {len(listings)} listings, priced at fair x {store.location_factor():.4f} ("
+          + (f"channel {_where[0]} room {_where[1]}" if _where else "where the store stands isn't known") + ")", flush=True)
     for e in listings:
         print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
               f"back {e['proceeds']:,}, profit {e['profit']:,})", flush=True)
