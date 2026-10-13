@@ -1410,12 +1410,15 @@ def open_at_free_spot(hwnd, room, db, log=print):
     if not free:
         return "full"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
-    span = lambda fy, t: FLOOR_SPAN.get(FLOOR_NAME[fy], (-1e9, 1e9))
-    past = [(x, fy, t) for x, fy, t in targets if not span(fy, t)[0] <= t <= span(fy, t)[1]]
+    # (a spot at a floor's very end: from just inside the end, which the walk can't overshoot: room 11's middle-floor
+    # spot right of the down portal fell off at 102.6; one well past the end isn't on that floor)
+    span = lambda fy: FLOOR_SPAN.get(FLOOR_NAME[fy], (-1e9, 1e9))
+    past = [(x, fy, t) for x, fy, t in targets if not span(fy)[0] - SPAN_REACH <= t <= span(fy)[1] + SPAN_REACH]
     if past:
         log(f"  past their floor's end (not reachable on it): " + ", ".join(f"{FLOOR_NAME[fy]} x {x} (minimap {t:.1f})"
                                                                           for x, fy, t in past))
-    targets = [p for p in targets if p not in past][:SPOTS_TRIED]
+    targets = [(x, fy, min(max(t, span(fy)[0] + 0.5), span(fy)[1] - 0.5)) for x, fy, t in targets
+               if (x, fy, t) not in past][:SPOTS_TRIED]
     if not targets:
         return "full"
     for k, (x, fy, target) in enumerate(targets):
@@ -1541,8 +1544,11 @@ GROUND_DOT_Y = 78.5   # its height on the room's minimap (room_mover.UPSTAIRS_LA
 # upper floors by the owner's portals (2026-10-13: "we need to put upper floor logic in"; the crawls had a free spot on
 # the middle and top floors of rooms 7-11 18-29% of the time against the rock's 3-14%). The tree's steps in rooms 1-6
 # (jumps) aren't tried.
-FLOOR_NAME = {455: "rock", 548: "bottom", 207: "middle", 5: "top", 490: "ground", 247: "second", 35: "third"}
-FLOOR_SPAN = {"middle": (41.0, 99.0), "top": (44.0, 98.0), "second": (37.0, 82.0), "third": (40.0, 104.0)}
+FLOOR_NAME = {455: "rock", 548: "bottom", 207: "middle", 5: "top", 490: "ground", 247: "second", 35: "third",
+              430: "step1", 305: "step2"}
+FLOOR_SPAN = {"middle": (38.9, 101.6), "top": (41.8, 98.6), "second": (34.7, 81.8), "third": (40.3, 101.8),
+              "step1": (81.5, 90.0), "step2": (93.0, 117.0)}
+SPAN_REACH = 1.5   # a spot this far past its floor's end (minimap px) is tried from the end, just inside it
 # (the minimap x a floor can be walked along, from its portals' ends in the owner's demo and the floors test on desk1,
 # 2026-10-13: a spot past it isn't reachable on that floor (room 9: a middle-floor spot at 102.6 walked off its end to
 # the bottom). The ground, bottom and rock floors: no limit)
@@ -1553,7 +1559,7 @@ TOP_FLOORS = (5, 35)   # the owner's balloon rule there: a player standing near 
 def floors(room):
     """The floors (sign heights) we try in a room, in order: the one we arrive on, then the others lowest first (rooms
     7-11: bottom, middle, top; rooms 1-6: second, third)."""
-    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [247, 35])
+    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [430, 305, 247, 35])
 
 
 ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
@@ -1579,7 +1585,10 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
                        # by "to the upper floor", 2026-10-12 00:38; measured again after each change)
 
 
-SWEEP_ROOMS = (7, 8, 9, 10, 11)   # left to right along the Entrance's upper floor
+SWEEP_ROOMS = (1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2)   # a channel's rooms in the crawler's loop: room 1 by the up portal, 7-11
+                                                   # along the upper floor, down at its right end, 6-2 back along the
+                                                   # ground (owner, 2026-10-13: "cycle the bottom floor shops too. 1 to 6";
+                                                   # were after every channel's 7-11)
 STAY_SHARE = 0.75                 # stay in this channel while its chance is at least this share of the best one's
 
 
@@ -1588,7 +1597,7 @@ def next_place(at, channel, places, chances):
     change lands on the ground floor, the up portal leads to the upper floor's left end, and room 11 is at its right
     end: "you always have to walk to teleport up and you're going that way anyways"), then the next channel's; rooms
     1-6 (almost never any space) after every channel's 7-11, by chance of space per second (best_place)."""
-    rooms_of = lambda c: sorted(r for cc, r in places if cc == c and r in SWEEP_ROOMS)
+    rooms_of = lambda c: sorted((r for cc, r in places if cc == c and r in SWEEP_ROOMS), key=SWEEP_ROOMS.index)
     open_ch = [c for c in range(1, 19) if rooms_of(c)]
     if open_ch:
         rate = lambda c: CHANNEL_RATE.get(c, 0.0)

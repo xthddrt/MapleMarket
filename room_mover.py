@@ -769,11 +769,16 @@ FLOOR_MAP = {
         "portals": [("bottom", 39.5, "middle", 41.5), ("middle", 40.5, "top", 44.5),
                     ("top", 95.5, "middle", 97.5), ("middle", 97.5, "bottom", 100.5)]},
     "downstairs": {   # rooms 1-6; we arrive on the ground
-        "floors": {"ground": 74.5, "second": 59.5, "third": 46.5},
+        "floors": {"ground": 74.5, "second": 59.5, "third": 46.5, "step1": 70.5, "step2": 63.5},
         "portals": [("ground", 36.5, "second", 37.5), ("second", 38.5, "third", 40.5),
                     ("third", 93.5, "second", 79.5), ("second", 80.5, "ground", 79.5)]},
 }
 FLOOR_TOL = 2.5        # a dot this close in height to a floor's is on it (jumping lifts it a few pixels)
+STEP_FLOORS = ("step1", "step2")   # rooms 1-6: the raised steps by the tree, right of the ground (signs at ~430 and ~305
+                                   # from the entrance), climbed with jumps (the owner's demo, desk1 2026-10-13: from the
+                                   # ground at 81.5 a jump with Right lands on step1 (70.5); from step1 at 88.5 two more
+                                   # reach step2 (63.5), by a small step at 66.5). Down: walk left off them.
+STEP_FOOT, STEP1_EDGE = 81.0, 88.5
 PORTAL_NUDGES = (0, 1, -1, 2, -2)   # dot x offsets tried at a portal when Up didn't take us
 
 
@@ -800,6 +805,18 @@ def _settled_dot(hwnd, room):
     return pos
 
 
+def _jump_right():
+    """A jump with Right held (onto the next step)."""
+    sr.key_down("right")
+    try:
+        time.sleep(0.12)
+        sr.press_key("shift")
+        time.sleep(0.45)
+    finally:
+        sr.key_up("right")
+    time.sleep(0.3)
+
+
 def take_portal(hwnd, room, at_x, to_floor, log=print):
     """Walk to the portal at dot x at_x on the floor we're on and press Up until it takes us to to_floor (nudged a pixel
     or two each way if not). Our dot there, or None."""
@@ -824,15 +841,36 @@ def go_to_floor(hwnd, room, target, log=print):
     """From anywhere in the room (minimap open), onto the floor target: up by the up portals, down by the down portals
     (the rock of rooms 7-11: off it to the bottom first; onto it: the ladder). Our dot there, or None."""
     lay = layout(room)
-    order = list(lay["floors"])   # lowest first
-    for _ in range(8):
+    order = [f for f in lay["floors"] if f not in STEP_FLOORS]   # lowest first (the steps aside)
+    for _ in range(10):
         pos = _settled_dot(hwnd, room)
         here = floor_of(room, pos)
         if here == target:
             return pos
+        if target in STEP_FLOORS and here in ("ground", "step1", None) and pos is not None and pos[1] > 60:
+            # (up the steps: from the ground at their foot, then from step1's edge; a small step between lands nowhere)
+            if here == "ground":
+                walk_to_x(hwnd, STEP_FOOT, log)
+            elif here == "step1":
+                if target == "step1":
+                    return pos
+                walk_to_x(hwnd, STEP1_EDGE, log)
+            _jump_right()
+            continue
+        if here in STEP_FLOORS:   # (off the steps: walk left off them onto the ground)
+            walk_to_x(hwnd, STEP_FOOT - 4, log)
+            time.sleep(0.4)
+            continue
         if here is None:
             log(f"  floors: not on a floor ({pos})")
             return None
+        if target in STEP_FLOORS:   # (an upper floor first down to the ground)
+            target_after, target = target, "ground"
+            got = go_to_floor(hwnd, room, "ground", log)
+            target = target_after
+            if got is None:
+                return None
+            continue
         if here == "rock":
             pos = to_bottom_level(hwnd, log)
             continue
