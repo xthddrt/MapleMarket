@@ -860,7 +860,22 @@ def open_store(hwnd):
 # it), and a place the game refused that it never took is skipped after (owner: "each time you try a spot and it
 # doesn't work you should save it and improve spot finding logic"). Our own sign lands SIGN_FROM_TAG from our name tag
 # (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
-NAME_TAG = cv2.imread(os.path.join(sr.ROOT, "templates", "name_tag_AMWF.png"), cv2.IMREAD_GRAYSCALE)
+NAME_TAGS = {n: cv2.imread(os.path.join(sr.ROOT, "templates", f"name_tag_{n}.png"), cv2.IMREAD_GRAYSCALE)
+             for n in ("AMWF", "Thrifty")}   # (owner, 2026-10-12: two store accounts; white letters, binarised)
+STATUS_BAR_NAME = (735, 768, 300, 520)   # rows, columns of the status bar's character name (below the level)
+_ME = ["AMWF"]
+
+
+def our_name(frame):
+    """Which of our characters is logged in: the name the status bar shows (its letters as in a name tag); the last
+    one seen when it can't be told."""
+    y0, y1, x0, x1 = STATUS_BAR_NAME
+    bar = ((frame[y0:y1, x0:x1].min(axis=2) > 190).astype(np.uint8) * 255)
+    scores = {n: float(cv2.matchTemplate(bar, t, cv2.TM_CCOEFF_NORMED).max()) for n, t in NAME_TAGS.items()}
+    best = max(scores, key=scores.get)
+    if scores[best] >= 0.85:
+        _ME[0] = best
+    return _ME[0]
 SIGN_FROM_TAG = (-42, -88)
 MIN_GAP = 130        # neighbouring stores on one floor are 125-130 px apart at least (5th percentile, 1,787 crawls)
 BAND_TOL = 25        # sign points this close in height are on the same floor
@@ -878,10 +893,11 @@ SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
 
 def name_tag(frame):
     """Centre (x, y) of our character's name tag (white letters, the status bar left out), or None."""
+    tag = NAME_TAGS[our_name(frame)]
     g = ((frame[:700].min(axis=2) > 190).astype(np.uint8) * 255)
-    r = cv2.matchTemplate(g, NAME_TAG, cv2.TM_CCOEFF_NORMED)
+    r = cv2.matchTemplate(g, tag, cv2.TM_CCOEFF_NORMED)
     _, best, _, at = cv2.minMaxLoc(r)
-    return (at[0] + NAME_TAG.shape[1] // 2, at[1] + NAME_TAG.shape[0] // 2) if best >= 0.9 else None
+    return (at[0] + tag.shape[1] // 2, at[1] + tag.shape[0] // 2) if best >= 0.9 else None
 
 
 def known_spots(db, room, sign_y):
