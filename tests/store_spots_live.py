@@ -15,13 +15,26 @@ import shop_reader as sr
 import store
 
 TARGET = int(os.environ.get("SPOTS_TARGET", "10"))
+# (logs/spots_test.json {"rooms": [...], "target": n, "since": "YYYY-MM-DDTHH:MM"}: only those rooms searched, n openings
+# in them counted from `since`; owner, 2026-10-13: "continue on room 1 to 6 until you find 2 more spots in those rooms")
+try:
+    _cfg = json.load(open(os.path.join(sr.ROOT if False else os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       "logs", "spots_test.json"), encoding="utf-8"))
+except (OSError, ValueError):
+    _cfg = {}
+ROOMS = tuple(_cfg.get("rooms") or ())
+SINCE = _cfg.get("since") or "2026-10-13T07:16"
+TARGET = int(_cfg.get("target") or TARGET)
 MAX_S = 2 * 3600
 store.SPACE_ONLY = True
+if ROOMS:
+    store.SWEEP_ROOMS = ROOMS
 hwnd = sr.find_game_window()
 sr.GAME_HWND = hwnd
 sr.bring_to_front(hwnd)
 since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3600))   # (this session's earlier test counts)
-taken = lambda: [r for r in store.spot_tries() if r["at"] >= "2026-10-13T07:16" and r["result"] == "taken"]
+taken = lambda: [r for r in store.spot_tries() if r["at"] >= SINCE and r["result"] == "taken"
+                  and (not ROOMS or r["room"] in ROOMS)]
 start, empty = time.time(), 0
 while len(taken()) < TARGET and time.time() - start < MAX_S and empty < 3:
     if not login.ensure_in_game(hwnd):
