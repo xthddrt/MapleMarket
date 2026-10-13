@@ -181,6 +181,37 @@ buyer.set_mesos(24999, "refused")
 checks.append(("mesos: the game's 'not enough mesos' confirms at once", buyer.mesos_confirmed(), True))
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
 
+# A rush retry on a row left selected (orange, unreadable) by a click that opened no box: bought if an earlier try this
+# visit read it as the offer, refused otherwise; a row read as another offer is refused either way (2026-10-13 order 264)
+import cv2
+import room_crawler as rc
+_shop = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "shop")
+AXE = {"item_name": "One-Handed Axe Attack Scroll: Intermediate", "bundle_size": 1, "price": 18_300}
+real = (sr.grab, sr.click, rc.popup_ok_button, buyer.POPUP_WAIT_S)
+clicks = []
+sr.click = lambda *a, **k: clicks.append(a)
+rc.popup_ok_button = lambda f: None
+buyer.POPUP_WAIT_S = 0.05
+
+
+def rush(fixture, checked, expect=AXE):
+    frame = cv2.imread(os.path.join(_shop, fixture + ".png"))
+    sr.grab = lambda hwnd: frame
+    clicks.clear()
+    out = buyer._buy_row_rush(None, sr.find_anchor(frame), 5, expect=expect, checked=checked)
+    return out.split(":")[0], len(clicks)
+
+
+checks.append(("rush: the row read as the offer: clicked", rush("rush_row_read", False), ("no confirmation box", 1)))
+checks.append(("rush: the row selected, not read before: not clicked", rush("rush_row_selected", False),
+               ("row isn't the offer read (changed, or not readable now)", 0)))
+checks.append(("rush: the row selected, read by the try before: clicked", rush("rush_row_selected", True),
+               ("no confirmation box", 1)))
+checks.append(("rush: the row read as another offer, even after a try: not clicked",
+               rush("rush_row_read", True, dict(AXE, price=99_999)),
+               ("row isn't the offer read (changed, or not readable now)", 0)))
+sr.grab, sr.click, rc.popup_ok_button, buyer.POPUP_WAIT_S = real
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

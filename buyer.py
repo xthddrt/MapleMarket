@@ -899,10 +899,11 @@ def _box_crop(frame, ok):
 def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
     sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*)."""
-    outcome = None
+    outcome, checked = None, False
     for attempt in range(RUSH_TRIES):
         frames = []
-        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames)
+        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked)
+        checked = checked or any(name == "before" for name, _ in frames)
         if outcome == "bought" or outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
             return outcome
         _close_boxes(hwnd)
@@ -913,14 +914,19 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     return outcome
 
 
-def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None):
+def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None, checked=False):
     """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
     quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
     row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
     only if more than 1 (the quantity box holds a selected 1), Enter; on the next box (the total price), Enter; then the
     row sold or showing what's left. Nothing read from the boxes (each Enter waits only for a box to show, by its OK
     button's picture: an Enter with no box open would open the chat); a message box instead of the result is read
-    (that's the "not enough mesos" kind) and closed. Returns as buy_row_once."""
+    (that's the "not enough mesos" kind) and closed. Returns as buy_row_once.
+
+    checked: this row was read as the offer by an earlier try in this visit. A click that opened no box leaves the row
+    selected (orange), and a selected row can't be read (2026-10-13 order 264: the next try refused it and the buy was
+    lost): unreadable then is taken as unchanged (a store's rows don't move while it's open, a sold one stays greyed);
+    a row read as something else is still refused."""
     import room_crawler as rc
     STEPS[:] = [("start", time.time())]
     if _stopped():
@@ -934,7 +940,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         return "row not shown"
     if sr.row_is_sold(rows[row]):
         return "sold before the click"
-    if expect is not None and not row_matches(rows[row], expect):
+    if expect is not None and not row_matches(rows[row], expect) and             not (checked and sr.exact_lines(rows[row]) == (None, None)):
         return "row isn't the offer read (changed, or not readable now): not clicked"
     frames = [] if frames is None else frames
     frames.append(("before", f))
