@@ -123,6 +123,7 @@ _traded_names = {}
 
 
 _traded_name_ids = {}
+_traded_names_stamp = [None]   # the buy log's mtime traded_names was worked out at
 
 
 def traded_name_ids():
@@ -141,7 +142,17 @@ def traded_name_ids():
 def traded_names():
     """{name: item_id} of the items we trade. A name two items share: the one this PC bought if it bought exactly one
     of them, else None (not identified: an alert where it matters) - it took the first id before, and with it that
-    item's cost and fair (review T9, 2026-10-12)."""
+    item's cost and fair (review T9, 2026-10-12). Worked out again whenever the buy log changes: a swap writes the items
+    it brings into it, and a name's id resolved before that stayed unknown (swap 10, 2026-10-13: White Jeans, two ids,
+    "not identified" on Thrifty right after receiving it)."""
+    try:
+        import store_policy
+        stamp = os.path.getmtime(store_policy.BUY_LOG)
+    except (OSError, ImportError):
+        stamp = None
+    if _traded_names and _traded_names_stamp[0] != stamp:
+        _traded_names.clear()
+    _traded_names_stamp[0] = stamp
     if not _traded_names:
         bought = None
         for name, ids in traded_name_ids().items():
