@@ -542,11 +542,21 @@ As of 2026-10-11 (morning):
   opens its store, the old shop scrapes and buys. Every name is checked before anything moves: the CHARACTER INFO, the
   trade request, and both names on the trade window pixel for pixel (templates/trade_name_*.png), before items go in,
   before TRADE and its OK; the receiver's PC confirms through the server that it sees the same window; mesos are never
-  traded. Anything that fails is tried once more, then the swap is marked failed, an alert shows (alerts.py) and both
-  runners stop. Received items go into the receiver's logs/buys.jsonl ("via": "swap", at the giver's cost) so its
-  store lists them. This replaces store_policy's timing on these two PCs. Setup: config.local.json `"account":
+  traded. **At least 1 hour between switches** (OWNER_DECISIONS 8; the server holds a new swap for an hour after the
+  last one closed, done or failed). A round that fails is tried again, 3 times in all (each step carries round and
+  attempt: "window k.a", "placed k.a", "retry k.a"); then the swap is marked failed, an alert shows (alerts.py, one alert
+  kind per swap) and both go on in their roles: the giver stays the shop (its store reopened) unless it had given
+  everything, then the receiver is (the server's shop follows the stock). Received items go into the receiver's
+  logs/buys.jsonl ("via": "swap", at the giver's cost) round by round, so a swap that fails half way leaves every moved
+  item on record; at the end what arrived is checked against what was given (alert on a difference). A missed "Trade
+  successful" box is settled by whether the batch left the giver's inventory. Server calls are tried again for 90 s; a
+  background heartbeat keeps each account looking alive through long steps; an open swap with no step for 30 min is
+  failed by the server; a runner that restarts in the middle of a swap's trades fails it rather than resume. Only what
+  can't be mended by trying again stops a runner (the store won't open twice; the server names another shop while our
+  store is open). This replaces store_policy's timing on these two PCs. Setup: config.local.json `"account":
   "Thrifty"` (desk1) / `"AMWF"` (desk2), `"money_account": true`, `"buy_live": true`; who holds the stock to start:
-  `.venv\Scripts\python money_swap.py set-shop AMWF`; status: `.venv\Scripts\python money_swap.py status`. Tests:
+  `.venv\Scripts\python money_swap.py set-shop AMWF`; status: `.venv\Scripts\python money_swap.py status`; an open
+  swap failed by hand: `.venv\Scripts\python money_swap.py fail-swap "why"`. Tests:
   tests/test_trade_vision.py (the owner's recorded trade), tests/test_money_swap.py (the protocol, two processes); live:
   tests/swap_trade_live.py (both PCs, logs/swap_test.json `{"role": "giver"|"receiver", "limit": n}`).
 - **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is

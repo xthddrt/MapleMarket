@@ -34,10 +34,12 @@ def side(account, role, base, scenario, tmp):
     ms._cfg = lambda: {"account": account, "money_account": True, "buy_live": True}
     ms.LEDGER = os.path.join(tmp, f"buys_{account}.jsonl")
     ms.WAIT_AT_SPOT_S, ms.WAIT_REQUEST_S, ms.WAIT_PLACED_S, ms.WAIT_SUCCESS_S, ms.WAIT_CONFIRM_S = 60, 30, 30, 10, 15
+    ms.SETTLE_S = 0
     alerts_file = os.path.join(tmp, f"alerts_{account}.txt")
     ms._alert = lambda msg, kind="swap_failed": open(alerts_file, "a").write(msg + "\n")
     ms.meet = lambda hwnd, log=print: True
-    ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS], [])
+    ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS] if role == "giver" else [], [])
+    ms._batch_gone = lambda hwnd, batch, log: scenario == "missed_success"
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30}
     ms._record = lambda hwnd, reason, log: None
     ms._costs = lambda: {2040001 + i: 1000.0 * (i + 1) for i in range(12)}
@@ -72,7 +74,15 @@ def side(account, role, base, scenario, tmp):
             time.sleep(0.1)
         return True
 
+    def once(name):   # (True the first time only: a glitch that happens once)
+        if count(name):
+            return False
+        bump(name)
+        return True
+
     def request(hwnd, partner, me, hint, timeout=30.0, log=print):
+        if scenario == "flaky_request" and once("request_glitch"):
+            raise trade.TradeError("no trade window with the giver after 3 requests")
         bump("requests")
         return A
 
@@ -91,15 +101,17 @@ def side(account, role, base, scenario, tmp):
 
     def success(hwnd, timeout, log=print, abort=None):
         if role == "receiver":
-            return True
+            return not (scenario == "missed_success_receiver" and once("receiver_missed"))
         ok = wait_until(lambda: count("presses") > put["done"] or (abort is not None and abort()), timeout)
         if ok and count("presses") > put["done"]:
             put["done"] = count("presses")
-            return True
+            return not (scenario == "missed_success" and once("giver_missed"))
         return False
 
     def put_item(hwnd, inv, tab, slot, a, k, log=print):
-        if scenario == "put_fails":
+        if scenario == "put_fails" or (scenario == "round2_fails" and slot >= 9):
+            return False
+        if scenario == "flaky_put" and once("put_glitch"):
             return False
         put["n"] += 1
         return True
@@ -151,6 +163,7 @@ def check(name, got, want):
 
 cs.DB = cs.open_db()
 cs.TOKEN = "t0ken"
+cs.SWAP_COOLDOWN_S = 0   # (the swaps below one after another; the hour is checked on its own at the end)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -196,6 +209,8 @@ json.dump({"machine": "desk1", "server": BASE, "token": "t0ken"}, open(cfgp, "w"
 import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import money_swap as ms  # noqa: E402
+import buyer  # noqa: E402
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 20000, True   # (a low value counts only once confirmed: buyer.set_mesos)
 alerts, alert_kinds = [], []
 ms._alert = lambda msg, kind="swap_failed": (alerts.append(msg), alert_kinds.append(kind))
 ms._cfg = lambda: {"account": "Thrifty"}
@@ -216,12 +231,9 @@ check("not in the two-account setup: as before (orders.py decides)", ms.serves_o
 ms._cfg = lambda: {"account": "AMWF"}
 cs.DB.execute("UPDATE money_accounts SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes') WHERE account = 'Thrifty'")
 cs.DB.commit()
-try:
-    ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
-    stopped = False
-except ms.SwapFailed:
-    stopped = True
-check("no heartbeat from the partner: no swap, alert, stop", (stopped, len(alerts) == 1), (True, True))
+got = ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
+check("no heartbeat from the partner: no swap now (asked again later), an alert of its own kind",
+      (got, len(alerts), alert_kinds[-1:]), (None, 1, ["partner_not_running"]))
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
 ms._last["beat"] = 0
 sw = ms.between_rooms(20000, log=lambda *a: None)
@@ -322,14 +334,72 @@ check("an item that won't go in (twice): both sides stop", (res["giver"].startsw
                                                              res["receiver"].startswith("RESULT failed")), (True, True))
 check("the swap failed, the shop unchanged", (last["id"], last["status"], cs.money_state(cs.DB)["shop"]),
       (sid, "failed", "Thrifty"))
-check("the giver tried the round once more first", "once more" in outs["giver"], True)
+check("the round tried 3 times in all (two retries) first", ("attempt 2" in outs["giver"], "(3 attempts)" in outs["giver"],
+                                                                "attempt 3 on our side" in outs["giver"]), (True, True, False))
 check("an alert shown", os.path.exists(os.path.join(TMP, "alerts_Thrifty.txt")), True)
+
+for scenario, what in (("flaky_put", "an item that didn't go in once"), ("flaky_request", "a request that didn't go out once"),
+                       ("missed_success", "the giver missed \"Trade successful\" once (its batch gone)"),
+                       ("missed_success_receiver", "the receiver missed \"Trade successful\" once")):
+    cs.money_shop({"account": "AMWF", "why": "test"})
+    lp = os.path.join(TMP, "buys_Thrifty.jsonl")
+    n0 = len(open(lp).readlines()) if os.path.exists(lp) else 0
+    sid, res, outs = run_swap(scenario)
+    last = cs.money_state(cs.DB)["last_swap"]
+    n1 = len(open(lp).readlines()) if os.path.exists(lp) else 0
+    check(f"{what}: tried again, the swap done, all 12 in the buy log", (res["giver"], res["receiver"], last["status"],
+                                                                        n1 - n0), ("RESULT ok", "RESULT ok", "done", 12))
+    if res["giver"] != "RESULT ok" or res["receiver"] != "RESULT ok":
+        print(outs["giver"][-2500:], "-----", outs["receiver"][-2500:])
+
+cs.money_shop({"account": "AMWF", "why": "test"})
+lp = os.path.join(TMP, "buys_Thrifty.jsonl")
+n0 = len(open(lp).readlines())
+sid, res, outs = run_swap("round2_fails")
+last, st = cs.money_state(cs.DB)["last_swap"], cs.money_state(cs.DB)
+check("round 2 failing for good: failed; round 1's 9 items in the receiver's buy log; the giver still the shop",
+      (res["giver"].startswith("RESULT failed"), last["status"], len(open(lp).readlines()) - n0, st["shop"]),
+      (True, "failed", 9, "AMWF"))
 
 sid, res, outs = run_swap("wrong_party", giver="Thrifty", receiver="AMWF")
 last = cs.money_state(cs.DB)["last_swap"]
 check("a wrong trade partner (twice): failed, nothing given", (res["giver"].startswith("RESULT failed"), last["status"],
                                                                 (last["info"].get("giver") or {}).get("given")),
       (True, "failed", None))
+
+# ---- the server's rules: the hour between switches, a stale swap expired, the shop following the stock
+cs.SWAP_COOLDOWN_S = 3600
+cs.money_shop({"account": "AMWF", "why": "test"})
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "Thrifty has 20,000 mesos"})
+check("within the hour after the last swap closed: no new swap, the minutes left", (got["swap"], got["created"],
+      3000 < got["cooldown_s"] <= 3600, 3000 < cs.money_state(cs.DB)["cooldown_s"] <= 3600), (None, False, True, True))
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "live test"})
+check("a live test isn't held by the hour", got["created"], True)
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+cs.DB.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') "
+              "WHERE COALESCE(reason, '') != 'live test'")
+cs.DB.commit()
+check("...nor does a live test start the hour", cs.money_state(cs.DB)["cooldown_s"], 0)
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "Thrifty has 20,000 mesos"})
+check("an hour after: a swap again", got["created"], True)
+sid = got["swap"]["id"]
+cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 1", "info": {"manifest": [1, 2], "given": [1]}})
+cs.DB.execute("UPDATE swaps SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-40 minutes'), "
+              "receiver_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-35 minutes'), "
+              "giver_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes') WHERE id = ?", (sid,))
+cs.DB.commit()
+st = cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 1})
+last = st["last_swap"]
+check("no step from either side for 30 min: the swap failed (expired), the hour started, half given: the giver still "
+      "the shop", (st["swap"], last["id"], last["status"], last["result"][:7], st["shop"], st["cooldown_s"] > 3000),
+      (None, sid, "failed", "expired", "AMWF", True))
+cs.DB.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.DB.commit()
+sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "x"})["swap"]["id"]
+cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 2 all", "info": {"manifest": [1, 2], "given": [1, 2]}})
+cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "failed: round 2", "status": "failed"})
+check("failed after the giver gave everything: the receiver is the shop (it holds the stock)",
+      cs.money_state(cs.DB)["shop"], "Thrifty")
 srv.shutdown()
 
 bad = 0

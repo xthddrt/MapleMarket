@@ -14,9 +14,15 @@ on the trade window, pixel for pixel, before anything goes in and before TRADE a
 waits for the receiver's PC to confirm through the server that it sees the same window. Up to 9 items a round.
 
 The server keeps the state (central_server.py, /api/money*): who holds the stock (the shop), each account's heartbeat
-(role, mesos), and the open swap with each side's latest step. Both sides go step by step, each waiting for the
-other's; anything that fails is tried once more, then the swap is marked failed, an alert shows (alerts.py) and both
-runners stop (owner: "anything goes wrong retry once then alert and stop").
+(role, mesos; a background thread keeps it fresh while a swap or a store opening takes minutes), and the open swap with
+each side's latest step. Both sides go step by step, each waiting for the other's. A round that fails is tried again,
+up to ROUND_ATTEMPTS times in all (owner, OWNER_DECISIONS 8: "look to complete the swap if possible. if failed and two
+retry still doesn't work then ... start the hour then"); then the swap is marked failed, an alert shows (alerts.py),
+and both go on in their roles (the giver keeps the shop unless it gave everything, the server's money_shop follows the
+stock); the server holds the next swap for an hour (SWAP_COOLDOWN_S), done or failed. Received items go into the
+receiver's buy log round by round, so a swap that fails half way leaves every moved item on record. What can't be
+mended by trying again (the store won't open, the server names another shop while our store is open) stops the
+runner (Stop). A server that doesn't answer is tried again for SERVER_RETRY_S before anything gives up.
 
 Config (config.local.json, per PC): "account": "Thrifty" / "AMWF" turns this on; "money_account": true, "buy_live": true.
 """
@@ -49,12 +55,24 @@ WAIT_PLACED_S = 6 * 60            # the receiver waits this long for the giver's
 WAIT_SUCCESS_S = 90
 WAIT_CONFIRM_S = 30               # the giver waits this long for the receiver's PC to confirm the trade window
 SLOTS_PER_ROUND = 9
+ROUND_ATTEMPTS = 3                # a round is tried this often in all (owner: two retries)
+SERVER_RETRY_S = 90               # a server call that fails (timeout, connection, 5xx) is tried again for this long
+SETTLE_S = 1.5                    # after the last item goes in (or the partner's goes in), before TRADE
 LEDGER = os.path.join(sr.ROOT, "logs", "buys.jsonl")   # received items go here as "bought" lines (via "swap"): the store
                                                        # lists them (store.plan) and stock_held counts them
 
 
 class SwapFailed(Exception):
-    """The swap couldn't be done (after one retry): the runner alerts and stops."""
+    """The swap couldn't be done (each round tried ROUND_ATTEMPTS times): marked failed, alerted; the runner goes on in
+    its role (the hour before the next swap starts)."""
+
+
+class Stop(SwapFailed):
+    """Something outside a swap went wrong for good (the store won't open, ...): alerted, the runner stops."""
+
+
+class ServerDown(Exception):
+    """The server didn't answer for SERVER_RETRY_S."""
 
 
 class SwapTime(Exception):
@@ -89,34 +107,78 @@ def partner(me=None):
 # ---------- the server ----------
 
 _last = {"state": None, "at": 0.0, "beat": 0.0}
+_hb = {"role": None, "mesos": None, "note": None}   # what the background heartbeat sends (the latest beat()'s)
 
 
-def _get():
+def _retrying(call, what):
+    """call() again while the server doesn't answer (timeout, connection refused, 5xx), for SERVER_RETRY_S; then
+    ServerDown. (Swap 8, 2026-10-12: one 15 s timeout ended a swap half way, the trade window left open.) Every money
+    endpoint can be called twice safely: a swap request returns the open one, steps and beats overwrite."""
+    import http.client
+    import urllib.error
+    end, wait = time.time() + SERVER_RETRY_S, 2.0
+    while True:
+        try:
+            return call()
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise   # (refused: a bad request, trying again won't help)
+            err = e
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+            err = e
+        if time.time() + wait > end:
+            raise ServerDown(f"the server didn't answer ({what}) for {SERVER_RETRY_S} s: {err}")
+        time.sleep(wait)
+        wait = min(wait * 2, 15.0)
+
+
+def _get(retry=True):
     import sync_client
-    return sync_client.get(sync_client.load_config(), "/api/money", timeout=15)
+    call = lambda: sync_client.get(sync_client.load_config(), "/api/money", timeout=15)
+    return _retrying(call, "GET /api/money") if retry else call()
 
 
-def _post(path, body):
+def _post(path, body, retry=True):
     import sync_client
-    return sync_client.post(sync_client.load_config(), path, body, timeout=15)
+    call = lambda: sync_client.post(sync_client.load_config(), path, body, timeout=15)
+    return _retrying(call, f"POST {path}") if retry else call()
 
 
 def state(max_age_s=1.0):
-    """/api/money (cached max_age_s): {"shop", "accounts": {...}, "swap": open or None, "last_swap", ...}."""
+    """/api/money (cached max_age_s): {"shop", "accounts": {...}, "swap": open or None, "last_swap", "cooldown_s"}."""
     if _last["state"] is None or time.time() - _last["at"] > max_age_s:
         _last["state"], _last["at"] = _get(), time.time()
     return _last["state"]
 
 
-def beat(role, mesos=None, note=None, force=False):
-    """The heartbeat (role "shop" / "buyer" / "swap"); returns the state. At most every BEAT_EVERY_S unless forced."""
+def beat(role, mesos=None, note=None, force=False, retry=True):
+    """The heartbeat (role "shop" / "buyer" / "swap"); returns the state. At most every BEAT_EVERY_S unless forced. The
+    background heartbeat (start_heartbeat) repeats the latest one while nothing else beats."""
+    _hb.update(role=role, mesos=mesos, note=note)
     if not force and time.time() - _last["beat"] < BEAT_EVERY_S and _last["state"] is not None:
         return state()
     import sync_client
     st = _post("/api/money/beat", {"account": account(), "machine": sync_client.load_config().get("machine"),
-                                   "role": role, "mesos": mesos, "note": note})
+                                   "role": role, "mesos": mesos, "note": note}, retry=retry)
     _last["state"], _last["at"], _last["beat"] = st, time.time(), time.time()
     return st
+
+
+def start_heartbeat():
+    """A background thread: the latest heartbeat again whenever none was sent for BEAT_EVERY_S, so a partner never
+    looks gone while we're on a long step (a swap's rounds, the store opening, an order trip; the review, 2026-10-12:
+    the partner then stopped with "isn't running")."""
+    import threading
+
+    def run():
+        while True:
+            time.sleep(5)
+            if _hb["role"] and time.time() - _last["beat"] >= BEAT_EVERY_S:
+                try:
+                    beat(_hb["role"], _hb["mesos"], _hb["note"], force=True, retry=False)
+                except Exception:   # noqa: BLE001  (next time)
+                    pass
+    threading.Thread(target=run, daemon=True).start()
 
 
 def role(st=None):
@@ -152,22 +214,31 @@ def partner_running(st):
 
 def request(reason, order=None, log=print):
     """Ask for a swap with us as the receiver (we take the stock and open the store). The open swap (ours, maybe one
-    already open), or raises SwapFailed when the partner isn't running."""
+    already open), or None: not now (within the hour after the last switch: OWNER_DECISIONS 8; or the partner isn't
+    running: alerted, asked again at the next room)."""
     st = state(max_age_s=0)
     sw = my_swap(st)
     if sw:
         return sw
     if not partner_running(st):
-        stop(f"{reason}, but {partner()} isn't running (no heartbeat for over {PARTNER_FRESH_S // 60} min): no one to "
-             "swap with", log)
+        log(f"  {reason}, but {partner()} isn't running (no heartbeat for over {PARTNER_FRESH_S // 60} min): no swap now")
+        _alert(f"{account()}: {reason}, but {partner()} isn't running (no heartbeat): no swap, asked again later",
+               kind="partner_not_running")
+        return None
     got = _post("/api/money/swap", {"account": account(), "giver": partner(), "reason": reason, "order": order})
     _last["state"] = None   # (the next look sees it)
-    sw = got["swap"]
+    sw = got.get("swap")
+    if sw is None:
+        log(f"  {reason}, but no swap for {(got.get('cooldown_s') or 0) / 60:.0f} min more: at least an hour between "
+            "switches")
+        return None
     log(f"  SWAP {sw['id']} asked for: {reason}" + ("" if got.get("created") else " (one was open already)"))
     return sw
 
 
 def step(sw, name, info=None, status=None, result=None):
+    """Post our step. A swap the server has closed meanwhile (the partner failed it, or it expired): SwapFailed, so
+    nothing more is done for it (the review, 2026-10-12: a side kept walking and trading for a closed swap)."""
     body = {"swap_id": sw["id"], "account": account(), "step": name}
     if info is not None:
         body["info"] = info
@@ -175,6 +246,8 @@ def step(sw, name, info=None, status=None, result=None):
         body["status"], body["result"] = status, result or name
     got = _post("/api/money/step", body)["swap"]
     _last["state"] = None
+    if got.get("status") != "open" and got.get("status") != status:
+        raise SwapFailed(f"swap {sw['id']} was closed ({got.get('status')}: {got.get('result')})")
     return got
 
 
@@ -185,13 +258,14 @@ def fail(sw, why, log=print):
         step(sw, f"failed: {why}"[:200], status="failed", result=why)
     except Exception as e:   # noqa: BLE001
         log(f"  (couldn't tell the server: {e})")
-    _alert(f"swap {sw['id']} ({sw['giver']} -> {sw['receiver']}) failed: {why}; both money accounts stop")
+    _alert(f"swap {sw['id']} ({sw['giver']} -> {sw['receiver']}) failed: {why}. Both go on in their roles; the next "
+           "swap in an hour at the earliest", kind=f"swap_{sw['id']}_failed")
     raise SwapFailed(why)
 
 
 def _alert(msg, kind="swap_failed"):
-    # (a kind is shown at most every 30 min (alerts.REPEAT_MIN): the warnings have their own, or one would hide a
-    # failure that follows)
+    # (a kind is shown at most every 30 min (alerts.REPEAT_MIN): the warnings have their own, and each swap's failure
+    # its own, or one would hide the next: swaps 3-6's failures were never shown, 2026-10-12)
     try:
         import alerts
         alerts.record(kind, msg)
@@ -199,28 +273,37 @@ def _alert(msg, kind="swap_failed"):
         pass
 
 
+class Late(Exception):
+    """The partner didn't get to a step in time (inside a round: that attempt failed)."""
+
+
 def wait_partner(sw, test, timeout, what, log=print):
-    """Poll the swap until test(swap) is truthy (returns the swap). The partner failing it, or the timeout: SwapFailed."""
+    """Poll the swap until test(swap) is truthy (returns the swap). The partner failing it: SwapFailed; the timeout: Late.
+    A server that doesn't answer is no news until the timeout."""
     side = "giver" if account() == sw["receiver"] else "receiver"
     end = time.time() + timeout
     while True:
-        st = state(max_age_s=0)
-        cur = st.get("swap")
-        if cur is None or cur["id"] != sw["id"]:
-            last = st.get("last_swap") or {}
-            if last.get("id") == sw["id"] and last.get("status") == "failed":
-                why = f"{sw[side]} failed the swap: {last.get('result')}"
-                log(f"  SWAP {sw['id']}: {why}")
-                _alert(f"swap {sw['id']} ({sw['giver']} -> {sw['receiver']}): {why}; both money accounts stop")
-                raise SwapFailed(why)
-            if last.get("id") == sw["id"] and test(last):
-                return last
-            raise SwapFailed(f"swap {sw['id']} closed while waiting for {what}")
-        if test(cur):
-            return cur
+        try:
+            st = state(max_age_s=0)
+        except ServerDown:
+            st = None
+        if st is not None:
+            cur = st.get("swap")
+            if cur is None or cur["id"] != sw["id"]:
+                last = st.get("last_swap") or {}
+                if last.get("id") == sw["id"] and last.get("status") == "failed":
+                    why = f"{sw[side]} failed the swap: {last.get('result')}"
+                    log(f"  SWAP {sw['id']}: {why}")
+                    raise SwapFailed(why)
+                if last.get("id") == sw["id"] and test(last):
+                    return last
+                raise SwapFailed(f"swap {sw['id']} closed while waiting for {what}")
+            if test(cur):
+                return cur
         if time.time() > end:
             took = f"{timeout / 60:.0f} min" if timeout >= 60 else f"{timeout:.0f} s"
-            fail(sw, f"{sw[side]} didn't get to '{what}' within {took} (its last step: {cur.get(side + '_step')})", log)
+            last_step = (cur or {}).get(side + "_step") if st is not None else "(the server didn't answer)"
+            raise Late(f"{sw[side]} didn't get to '{what}' within {took} (its last step: {last_step})")
         time.sleep(1.0)
 
 
@@ -228,23 +311,31 @@ def _other_step(sw):
     return (sw.get("giver_step") if account() == sw["receiver"] else sw.get("receiver_step")) or ""
 
 
-PHASE = {"window": 1, "placed": 2, "received": 3, "given": 4}
-
-
-def progress(step):
-    """A round step as (round, phase) to wait for "this one or any later": window k (k, 1), placed k (k, 2),
-    received k (k, 3), given k [all] (k, 4); "received all" (999, 9); anything else (0, 0). Steps only move forward in
-    a round (each side waits on the other's), but a fast side can post two before the other looks."""
+def round_step(step):
+    """(kind, round, attempt) of a round's step: "window k.a" / "placed k.a" / "retry k.a" (attempt a of round k;
+    "retry k.a": that attempt failed on the side that posted it), "received k" / "given k" / "given k all" (round k
+    done; attempt 0), "received all" ("received", 999, 0); anything else (None, 0, 0)."""
     import re
+    m = re.match(r"^(window|placed|retry) (\d+)\.(\d+)$", step or "")
+    if m:
+        return m.group(1), int(m.group(2)), int(m.group(3))
     if step == "received all":
-        return 999, 9
-    m = re.match(r"^(window|placed|received|given) (\d+)( all)?$", step or "")
-    return (int(m.group(2)), PHASE[m.group(1)]) if m else (0, 0)
+        return "received", 999, 0
+    m = re.match(r"^(received|given) (\d+)( all)?$", step or "")
+    return (m.group(1), int(m.group(2)), 0) if m else (None, 0, 0)
 
 
-def reached(step, k, phase):
-    """True if step is (round k, phase) or later."""
-    return progress(step) >= (k, PHASE[phase])
+def done_round(step, k):
+    """True if step says round k (or a later one) is done on that side: "received/given j" with j >= k, or a later
+    round's step."""
+    kind, j, _ = round_step(step)
+    return kind is not None and (j > k or (j == k and kind in ("received", "given")))
+
+
+def retried(step, k, a):
+    """True if step is "retry k.b" with b >= a: the partner gave up attempt a (or a later one) of round k."""
+    kind, j, b = round_step(step)
+    return kind == "retry" and j == k and b >= a
 
 
 def _closed(sw):
@@ -258,14 +349,14 @@ def _closed(sw):
     return abort
 
 
-def _partner_redoes(sw, k):
-    """For trade.wait_success: True once the partner has posted "retry k" (it cancelled its side of round k)."""
+def _partner_retries(sw, k, a):
+    """For trade.wait_success: True once the partner has given up attempt a of round k (it cancelled its side)."""
     def abort():
         try:
             cur = state(max_age_s=1.0).get("swap") or {}
         except Exception:   # noqa: BLE001
             return False
-        return cur.get("id") == sw["id"] and _other_step(cur) == f"retry {k}"
+        return cur.get("id") == sw["id"] and retried(_other_step(cur), k, a)
     return abort
 
 
@@ -278,17 +369,25 @@ def gave_all(sw):
 
 def between_rooms(mesos, log=print):
     """Before each room while scraping and buying: the heartbeat; an open swap with us in it, or a new one when our
-    mesos are at or under SWAP_AT_MESOS (not when the partner's last mesos were that low too: no swapping back and
-    forth). Returns the swap to do now, or None."""
+    mesos are at or under SWAP_AT_MESOS (not within the hour after the last switch; not when the partner's last mesos
+    were that low too). Returns the swap to do now, or None."""
     st = beat("buyer", mesos)
     sw = my_swap(st)
     if sw and not gave_all(sw):
         return sw
     if sw is None and st.get("shop") == account():
-        # (we hold the stock but we're scraping: a store that ended, or set by hand) -> back to the store
+        # (we hold the stock but we're scraping: a store that ended, a swap that failed, or set by hand) -> the store
         log("  we hold the stock (the shop): back to the store")
         raise ShopTime()
     if sw is None and mesos is not None and mesos <= SWAP_AT_MESOS:
+        import buyer
+        if not buyer.mesos_confirmed():   # (one low reading isn't enough: a 10x misread was seen; review M7)
+            return None
+        if st.get("cooldown_s"):
+            if time.time() - _last.get("said_cooldown", 0) > 600:
+                _last["said_cooldown"] = time.time()
+                log(f"  {mesos:,} mesos, but no swap for {st['cooldown_s'] / 60:.0f} min more (an hour between switches)")
+            return None
         theirs = ((st.get("accounts") or {}).get(partner()) or {}).get("mesos")
         if theirs is not None and theirs <= SWAP_AT_MESOS:
             log(f"  {mesos:,} mesos, but {partner()} has only {theirs:,}: no swap")
@@ -297,6 +396,21 @@ def between_rooms(mesos, log=print):
             return None
         return request(f"{account()} has {mesos:,} mesos (at or under {SWAP_AT_MESOS:,})", log=log)
     return None
+
+
+def ask_for_order(order, cost, mesos, log=print):
+    """A buy order we can't afford (room_mover._serve_orders): (the swap with it: the shop buys it if still fresh, None)
+    or (None, why not: within the hour after the last switch; the partner can't afford it either (its last mesos);
+    the partner not running)."""
+    st = state(max_age_s=0)
+    if st.get("cooldown_s"):
+        return None, f"no swap for {st['cooldown_s'] / 60:.0f} min more (an hour between switches)"
+    theirs = ((st.get("accounts") or {}).get(partner()) or {}).get("mesos")
+    if theirs is not None and theirs < cost:
+        return None, f"{partner()} can't afford it either ({theirs:,} mesos)"
+    sw = request(f"{account()} can't afford order {order['id']} ({order['item_name']} at {order['price']:,}, cost "
+                 f"{cost:,}" + (f", mesos {mesos:,})" if mesos is not None else ")"), order=order, log=log)
+    return (sw, None) if sw else (None, "no swap now")
 
 
 class ShopTime(Exception):
@@ -308,8 +422,11 @@ class ShopTime(Exception):
 def meet(hwnd, log=print):
     """To the Entrance of channel MEET_CHANNEL and our spot there. True when standing on it (on the ledge for AMWF)."""
     import channel
+    import login
     import room_mover
-    import trade
+    if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first; the review, 2026-10-12)
+        log("  not in the game (and couldn't log back in)")
+        return False
     if not room_mover.back_to_entrance(hwnd, log):
         return False
     for attempt in range(10):
@@ -417,12 +534,16 @@ def read_stock(hwnd, log=print):
             raise RuntimeError("the inventory won't open")
         store.click_tab(hwnd, a, tab)
         store.tab_to_top(hwnd, a)
-        for s in store.read_tab(hwnd, tab):
+        got = store.read_tab(hwnd, tab)
+        for s in got:
             iid = names.get(s["name"]) if s["name"] else None
             if iid is None:
                 unknown.append(f"{tab} slot {s['slot']}: {s['name'] or s.get('title_ocr') or '?'} ({s['why']})")
             else:
                 items.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "units": s["count"]})
+        if len(got) >= store.COLS * store.ROWS:
+            # (only the shown page is read: what's below it would be left behind, unseen; the review, 2026-10-12)
+            unknown.append(f"{tab}: its first page is full ({len(got)} slots): items further down aren't read")
     return items, unknown
 
 
@@ -462,13 +583,49 @@ def _record(hwnd, reason, log):
 
 # ---------- the giver ----------
 
+def _cleanup(hwnd):
+    """No trade window or trade box left open (after a failure: the partner's waits end on their own)."""
+    try:
+        import trade
+        trade.cancel(hwnd, lambda *a: None)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def _guarded(fn, hwnd, sw, log):
+    """fn(); anything unexpected in it (a bug, the server gone for good) fails THIS swap after closing any trade window,
+    instead of leaving the swap open and a window up (swap 8, 2026-10-12: an uncaught timeout)."""
+    try:
+        return fn()
+    except SwapFailed:
+        _cleanup(hwnd)
+        raise
+    except Exception as e:   # noqa: BLE001
+        import traceback
+        log(traceback.format_exc())
+        _cleanup(hwnd)
+        fail(sw, f"{type(e).__name__}: {e}", log)
+
+
 def give(hwnd, sw, log=print):
     """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade every stock
-    item to the receiver. Returns when all is given (we're the buyer then). Raises SwapFailed."""
+    item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
+    beat("swap", None, f"swap {sw['id']}: giving", force=True)
+    given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
+    try:
+        import buyer
+        # (our mesos as last read are from before we were the shop: not known until read again; a stale low value
+        # asked for a swap straight back: the review, 2026-10-12)
+        buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+    except Exception:   # noqa: BLE001
+        pass
+    return given
+
+
+def _give(hwnd, sw, log):
     import orders
     import store
     import store_watch
-    import trade
     me, other = account(), sw["receiver"]
     log(f"=== SWAP {sw['id']}: giving the stock to {other} ({sw.get('reason')})")
     step(sw, "closing the store")
@@ -486,10 +643,13 @@ def give(hwnd, sw, log=print):
             log(f"  the order {other} couldn't afford: {order['item_name']} at {order['price']:,} "
                 f"(seen {orders.age_s(order):.0f} s ago): buying it")
             sr.FAST = True   # (as every buy order trip: room_mover.serve_orders)
+            retry_s = orders.channel_retry_s
+            orders.channel_retry_s = lambda: 120.0   # (the receiver waits at the spot: no half hour on one channel)
             try:
                 results = room_mover.order_trip(hwnd, [order], log)
             finally:
                 sr.FAST = False
+                orders.channel_retry_s = retry_s
             orders.report([order], results)
             log(f"  order {order['id']}: {results.get(order['id'])}")
         else:
@@ -529,62 +689,101 @@ def give(hwnd, sw, log=print):
 
 
 def _give_round(hwnd, sw, k, batch, log):
+    """Round k: the receiver's request accepted, its PC's confirmation of the window, the batch put in, TRADE, OK,
+    "Trade successful". An attempt that fails on either side is posted as "retry k.a" (the receiver then asks again,
+    attempt a+1; the attempt numbers follow its requests); ROUND_ATTEMPTS in all, then the swap fails."""
     import store
     import trade
     me, other = account(), sw["receiver"]
-    for attempt in range(2):
+    a = 1
+    while True:
         try:
-            a = trade.accept_request(hwnd, other, me, WAIT_REQUEST_S if k == 1 and attempt == 0 else 120, log,
-                                     abort=_closed(sw))
-            # (the receiver's PC must see this same window: else this isn't its trade)
-            cur = wait_partner(sw, lambda s: reached(s.get("receiver_step"), k, "window"), WAIT_CONFIRM_S,
-                               f"window {k}", log)
+            win = trade.accept_request(hwnd, other, me, WAIT_REQUEST_S if (k, a) == (1, 1) else 180, log,
+                                       abort=_closed(sw))
+
+            def confirmed(s):   # (the receiver's PC sees this window: "window k.b" for its attempt b >= ours)
+                kind, j, b = round_step(s.get("receiver_step"))
+                return j == k and b >= a and kind in ("window", "retry")
+            cur = wait_partner(sw, confirmed, WAIT_CONFIRM_S, f"window {k}.{a}", log)
+            kind, _, a = round_step(cur.get("receiver_step"))
+            if kind == "retry":
+                raise trade.TradeError(f"{other} gave up attempt {a}")
             inv = store.ensure_open(hwnd)
             if inv is None:
                 raise trade.TradeError("the inventory won't open")
-            if inv[0] + store.SLOT0[0] + store.COLS * store.SLOT_PITCH[0] > a[0] - 120:
+            if inv[0] + store.SLOT0[0] + store.COLS * store.SLOT_PITCH[0] > win[0] - 120:
                 raise trade.TradeError("the inventory window is over the trade window")
             for j, it in enumerate(batch):
-                if not trade.put_item(hwnd, inv, it["tab"], it["slot"], a, j, log):
+                if not trade.put_item(hwnd, inv, it["tab"], it["slot"], win, j, log):
                     raise trade.TradeError(f"{it['name']} ({it['tab']} slot {it['slot']}) didn't go in")
-            a, f = trade.verify_window(hwnd, other, me, partner_side_empty=True)
-            n = len(trade.filled(f, a, "R"))
+            win, f = trade.verify_window(hwnd, other, me, partner_side_empty=True)
+            n = len(trade.filled(f, win, "R"))
             if n != len(batch):
                 raise trade.TradeError(f"{n} items on our side, {len(batch)} put in")
+            time.sleep(SETTLE_S)
             trade.press_trade(hwnd, other, me, log)
-            step(sw, f"placed {k}", info={"placed": batch})
-            if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_redoes(sw, k)):
-                raise trade.TradeError("no \"Trade successful\"")
+            step(sw, f"placed {k}.{a}", info={"placed": batch})
+            if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
+                # (the box missed, or the partner gave up: did the items go anyway? only then did they leave our slots)
+                if not _batch_gone(hwnd, batch, log):
+                    raise trade.TradeError("no \"Trade successful\"")
+                log("    \"Trade successful\" not seen, but the batch has left our inventory: given")
             log("  round %d: gave %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch)))
             return
-        except trade.TradeError as e:
-            trade.cancel(hwnd, log)
-            if _closed(sw)():
-                wait_partner(sw, lambda s: False, 0, "the swap", log)   # (raises: the partner failed it)
-            if attempt == 0:
-                log(f"  round {k} on our side: {e}: once more")
-                step(sw, f"retry {k}")
-                continue
-            fail(sw, f"round {k}: {e}", log)
+        except (trade.TradeError, Late) as e:
+            _cleanup(hwnd)
+            if a >= ROUND_ATTEMPTS:
+                fail(sw, f"round {k}: {e} ({ROUND_ATTEMPTS} attempts)", log)
+            log(f"  round {k} attempt {a} on our side: {e}: again")
+            step(sw, f"retry {k}.{a}")
+            a += 1
+
+
+def _batch_gone(hwnd, batch, log):
+    """True if every slot of the batch is empty in our inventory now (the trade went through), False if every one still
+    holds its item (it didn't). Some gone, some not: raises (the swap fails; the alert says to check by hand)."""
+    import store
+    inv = store.ensure_open(hwnd)
+    if inv is None:
+        return False
+    left = []
+    for tab in sorted({it["tab"] for it in batch}):
+        store.click_tab(hwnd, inv, tab)
+        store.tab_to_top(hwnd, inv)
+        store.park(hwnd)
+        time.sleep(0.3)
+        f = sr.grab(hwnd)
+        left += [it for it in batch if it["tab"] == tab and store.occupied(f, inv, it["slot"])]
+    if left and len(left) < len(batch):
+        raise RuntimeError(f"after the trade {len(left)} of the batch's {len(batch)} items are still here: check by hand")
+    return not left
 
 
 # ---------- the receiver ----------
 
 def receive(hwnd, sw, log=print):
-    """We'll be the shop: meet the giver, take every stock item it has (rounds of up to 9), record it all. Returns the
-    items received. Raises SwapFailed."""
+    """We'll be the shop: meet the giver, take every stock item it has (rounds of up to 9; each round's items into our
+    buy log as soon as they're here), check what arrived, record it. Returns the items received. Raises SwapFailed."""
+    beat("swap", None, f"swap {sw['id']}: receiving", force=True)
+    return _guarded(lambda: _receive(hwnd, sw, log), hwnd, sw, log)
+
+
+def _receive(hwnd, sw, log):
     import room_crawler as rc
     import store
-    import trade
     me, other = account(), sw["giver"]
     log(f"=== SWAP {sw['id']}: taking the stock from {other} ({sw.get('reason')})")
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
     free = free_slots(hwnd)
+    before, _ = read_stock(hwnd, log)   # (what we hold now: what arrived is checked against it at the end)
     store.close_inventory(hwnd)
     step(sw, "at the spot", info={"free": free})
-    cur = wait_partner(sw, lambda s: (s.get("giver_step") or "").startswith(("at the spot", "given")), WAIT_AT_SPOT_S,
-                       "the meeting spot", log)
+    try:
+        cur = wait_partner(sw, lambda s: (s.get("giver_step") or "").startswith(("at the spot", "given")),
+                           WAIT_AT_SPOT_S, "the meeting spot", log)
+    except Late as e:
+        fail(sw, str(e), log)
     g = (cur.get("info") or {}).get("giver") or {}
     manifest, tabs = g.get("manifest") or [], g.get("tabs") or {}
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)}
@@ -596,13 +795,19 @@ def receive(hwnd, sw, log=print):
         k += 1
         batch = manifest[len(received):len(received) + SLOTS_PER_ROUND]
         _receive_round(hwnd, sw, k, batch, log)
+        _ledger(sw, batch)   # (now: a later round failing leaves these on record; the review, 2026-10-12)
         received += batch
+        step(sw, f"received {k}", info={"received": len(received)})
+        try:
+            wait_partner(sw, lambda s: done_round(s.get("giver_step"), k), 60, f"given {k}", log)
+        except Late as e:
+            fail(sw, str(e), log)
     rc.close_character_info(hwnd)
-    _ledger(sw, received)
     try:
-        _record(hwnd, f"swap {sw['id']}: received from {other}", log)
+        rec = _record(hwnd, f"swap {sw['id']}: received from {other}", log)
+        _check_arrival(sw, before, rec, received, log)
     except Exception as e:   # noqa: BLE001
-        log(f"  (stock not recorded after receiving: {e})")
+        log(f"  (stock not recorded or checked after receiving: {e})")
     step(sw, "received all", info={"received": len(received)}, status="done",
          result=f"{other} gave {me} {len(received)} items")
     log(f"  SWAP {sw['id']} done: {len(received)} items from {other}; {me} holds the stock now")
@@ -610,37 +815,65 @@ def receive(hwnd, sw, log=print):
 
 
 def _receive_round(hwnd, sw, k, batch, log):
+    """Round k from our side: REQUEST TRADE (attempt a), our window confirmed to the giver ("window k.a"), its items
+    counted, TRADE, OK, "Trade successful". A failed attempt: "retry k.a" and ask again; ROUND_ATTEMPTS in all."""
     import trade
     me, other = account(), sw["giver"]
-    for attempt in range(2):
+    a = 1
+    while True:
         try:
-            before = (state(max_age_s=0).get("swap") or {}).get("giver_step")   # (a "retry k" already there is old)
-            a = trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
-            step(sw, f"window {k}")
-            cur = wait_partner(sw, lambda s: (s.get("giver_step") == f"retry {k}" and before != f"retry {k}")
-                               or reached(s.get("giver_step"), k, "placed"), WAIT_PLACED_S, f"placed {k}", log)
-            if cur.get("giver_step") == f"retry {k}":
-                raise trade.TradeError(f"{other} is redoing round {k}")
-            a, f = trade.verify_window(hwnd, other, me, my_side_empty=True)
-            n = len(trade.filled(f, a, "L"))
+            trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
+            step(sw, f"window {k}.{a}")
+            cur = wait_partner(sw, lambda s: s.get("giver_step") == f"placed {k}.{a}" or retried(s.get("giver_step"), k, a),
+                               WAIT_PLACED_S, f"placed {k}.{a}", log)
+            if retried(cur.get("giver_step"), k, a):
+                raise trade.TradeError(f"{other} gave up attempt {a}")
+            win, f = trade.verify_window(hwnd, other, me, my_side_empty=True)
+            n = len(trade.filled(f, win, "L"))
             if n != len(batch):
                 _shot(hwnd, f"count_L_{n}_of_{len(batch)}")
                 raise trade.TradeError(f"{n} items on {other}'s side, {len(batch)} expected")
+            time.sleep(SETTLE_S)
             trade.press_trade(hwnd, other, me, log)
-            if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_redoes(sw, k)):
-                raise trade.TradeError("no \"Trade successful\"")
-            step(sw, f"received {k}")
-            wait_partner(sw, lambda s: reached(s.get("giver_step"), k, "given"), 60, f"given {k}", log)
+            if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
+                # (the box missed, or the giver gave up: its verdict, from whether the batch left its inventory)
+                cur = wait_partner(sw, lambda s: done_round(s.get("giver_step"), k) or retried(s.get("giver_step"), k, a),
+                                   90, f"given {k}", log)
+                if not done_round(cur.get("giver_step"), k):
+                    raise trade.TradeError("no \"Trade successful\"")
+                log(f"    \"Trade successful\" not seen, but {other} says the batch left it: received")
             log("  round %d: received %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch)))
             return
-        except trade.TradeError as e:
-            trade.cancel(hwnd, log)
-            if attempt == 0:
-                log(f"  round {k} on our side: {e}: once more")
-                step(sw, f"retry {k}")
-                time.sleep(3)
-                continue
-            fail(sw, f"round {k}: {e}", log)
+        except (trade.TradeError, Late) as e:
+            _cleanup(hwnd)
+            if a >= ROUND_ATTEMPTS:
+                fail(sw, f"round {k}: {e} ({ROUND_ATTEMPTS} attempts)", log)
+            log(f"  round {k} attempt {a} on our side: {e}: again")
+            step(sw, f"retry {k}.{a}")
+            a += 1
+            time.sleep(3)
+
+
+def _check_arrival(sw, before, rec, received, log):
+    """What our inventory gained against what the giver said it gave (units per item): a difference is alerted (the buy
+    log has the giver's manifest: check it by hand)."""
+    was, now, want = {}, {}, {}
+    for r in before:
+        was[r["item_id"]] = was.get(r["item_id"], 0) + r["units"]
+    for r in rec["items"]:
+        if r.get("item_id") is not None and r.get("where") in ("use", "deco"):
+            now[r["item_id"]] = now.get(r["item_id"], 0) + r["units"]
+    for r in received:
+        want[r["item_id"]] = want.get(r["item_id"], 0) + r["units"]
+    off = {i: (now.get(i, 0) - was.get(i, 0), n) for i, n in want.items() if now.get(i, 0) - was.get(i, 0) != n}
+    if off:
+        names = {r["item_id"]: r["name"] for r in received}
+        what = "; ".join(f"{names[i]}: {got} arrived, {n} given" for i, (got, n) in off.items())
+        log(f"  arrival check: {what}")
+        _alert(f"swap {sw['id']}: what arrived doesn't match what {sw['giver']} gave: {what} (the buy log has what it "
+               "gave: check by hand)", kind="swap_items_mismatch")
+    else:
+        log(f"  arrival check: every item and unit arrived ({sum(want.values())} units)")
 
 
 def _ledger(sw, items):
@@ -657,7 +890,8 @@ def _ledger(sw, items):
         for it in items:
             # the giver's cost; unknown (it came by hand, not bought by a bot): ours for that item, else 60% of its
             # fair (store.py's fallback); never 0, which would pull the item's average cost down (desk2's review)
-            cost = it.get("cost_each") or here.get(it["item_id"]) or                 0.6 * ((feed.get(it["item_id"]) or {}).get("fair") or 0)
+            cost = (it.get("cost_each") or here.get(it["item_id"])
+                    or 0.6 * ((feed.get(it["item_id"]) or {}).get("fair") or 0))
             f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": sw["giver"],
                                 "item_id": it["item_id"], "name": it["name"], "units": it["units"],
                                 "price_each": round(cost, 2), "cost": round(cost * it["units"])}) + "\n")
@@ -669,33 +903,41 @@ STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open? th
 
 
 def stop(why, log=print):
-    """Something outside a swap went wrong for good: alert and stop (SwapFailed)."""
+    """Something outside a swap went wrong for good: alert and stop (Stop)."""
     log(f"  {why}")
-    _alert(f"{account()}: {why}; stopping")
-    raise SwapFailed(why)
+    _alert(f"{account()}: {why}; stopping", kind="money_account_stopped")
+    raise Stop(why)
 
 
-def open_store(log=print):
-    """Our store, opened the usual way (tests/store_open_live.py), once more if it didn't open. Raises SwapFailed."""
+def open_store(hwnd, log=print):
+    """Our store, opened the usual way (tests/store_open_live.py; a store already open counts), once more if it
+    didn't open. Raises Stop."""
+    import login
     import runpy
     for attempt in range(2):
         log("=== opening the store (tests/store_open_live.py)" + (": once more" if attempt else ""))
+        if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first)
+            log("  not in the game (and couldn't log back in)")
+            continue
         try:
             if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                 return
         except SystemExit as e:
             log(f"  store: {e}")
+        except Exception as e:   # noqa: BLE001  (e.g. the feed out of reach: the second try, then stop)
+            log(f"  store: {type(e).__name__}: {e}")
     stop("the store didn't open (twice)", log)
 
 
 def shop_loop(hwnd, log=print):
-    """We hold the stock: the store open (opened if it isn't), our heartbeat every few seconds, the store looked at every
-    STORE_LOOK_S; returns the swap that makes us the giver. Raises SwapFailed."""
+    """We hold the stock: the store opened (filled and opened if it's only set up or not there), our heartbeat every
+    few seconds with the store's mesos, the store looked at every STORE_LOOK_S; returns the swap that makes us the
+    giver. Raises Stop."""
     import store_watch
-    if not store_watch.own_store_open():
-        open_store(log)
+    if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
+        open_store(hwnd, log)
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
-    cash, looked = None, time.time()
+    cash, looked = None, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them; review C1)
     while True:
         try:
             st = beat("shop", cash, "store open", force=True)
@@ -713,27 +955,45 @@ def shop_loop(hwnd, log=print):
         if time.time() - looked > STORE_LOOK_S:
             looked = time.time()
             a = sr.find_anchor(sr.grab(hwnd))
-            if a is None or not store_watch.still_own_store(hwnd, a):
+            if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
                 log("  our store is gone (disconnected?): opening it again")
-                open_store(log)
+                open_store(hwnd, log)
             else:
                 try:
-                    cash = store_watch.read_cash(hwnd, a, cash, log)
+                    cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, cash, log)
                 except Exception:   # noqa: BLE001
                     pass
         time.sleep(3)
 
 
+def _rounds_started(sw):
+    """True if either side of the swap has posted a round's step (a trade begun)."""
+    return any(round_step(sw.get(f"{side}_step"))[0] for side in ("giver", "receiver"))
+
+
 def run_turn(hwnd, log=print):
     """One turn of the two-account runner before a scraping pass: as the shop, the store until a swap, then give (we're
-    the buyer after). Returns when it's time to scrape. Raises SwapFailed (stop)."""
+    the buyer after). Returns when it's time to scrape. Raises SwapFailed (the swap failed: go on) or Stop."""
     st = beat("buyer", None, "starting", force=True)
     sw = my_swap(st)
     if sw and not gave_all(sw):
+        if _rounds_started(sw):
+            # (we restarted in the middle of its trades: our side's steps are gone with the run, and taking it up
+            # against the server's old steps could give or count a round twice; review M2: fail it, the hour starts)
+            _cleanup(hwnd)
+            fail(sw, f"{account()}'s runner restarted in the middle of the trades", log)
         handle(sw, hwnd, log)
         return
     if sw is None and role(st) == "shop":
         shop_turn(hwnd, log)
+
+
+def clean_start(hwnd, log=print):
+    """When the runner starts: no trade window left open by an earlier run (the trade is cancelled for both)."""
+    import trade
+    if trade.trade_window(sr.grab(hwnd)) is not None:
+        log("  a trade window is open from before: cancelling it")
+        _cleanup(hwnd)
 
 
 def shop_turn(hwnd, log=print):
@@ -752,11 +1012,21 @@ def handle(sw, hwnd, log=print):
         shop_turn(hwnd, log)
 
 
-if __name__ == "__main__":   # python money_swap.py status | set-shop <AMWF|Thrifty|none>
+if __name__ == "__main__":   # python money_swap.py status | set-shop <AMWF|Thrifty|none> | fail-swap "why"
     import sys
     if sys.argv[1:2] == ["set-shop"]:
         who = sys.argv[2] if len(sys.argv) > 2 else ""
         print(json.dumps(_post("/api/money/shop", {"account": None if who.lower() == "none" else who,
                                                    "why": "set by hand (money_swap.py set-shop)"}), indent=1))
+    elif sys.argv[1:2] == ["fail-swap"]:
+        # (by hand: the open swap closed as failed, e.g. both runners stopped in the middle of one)
+        sw = _get().get("swap")
+        if sw is None:
+            print("no swap is open")
+        else:
+            why = " ".join(sys.argv[2:]) or "failed by hand (money_swap.py fail-swap)"
+            print(json.dumps(_post("/api/money/step", {"swap_id": sw["id"], "account": sw["receiver"],
+                                                       "step": f"failed: {why}"[:200], "status": "failed",
+                                                       "result": why}), indent=1))
     else:
         print(json.dumps(_get(), indent=1))

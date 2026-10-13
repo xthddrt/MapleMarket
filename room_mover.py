@@ -970,7 +970,7 @@ def _serve_orders(hwnd, log=print):
         # (two money accounts, money_swap.py: an order we can't afford goes to the swap: the shop buys it if still fresh)
         cant = []
         import money_swap
-        if money_swap.dual() and buyer.LAST_MESOS[0] is not None:
+        if money_swap.dual() and buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
             cant = [o for o in batch if not buyer.is_test_order(o) and order_cost(o) > buyer.LAST_MESOS[0]]
             batch = [o for o in batch if o not in cant]
         results = order_trip(hwnd, batch, log, db) if batch else {}
@@ -984,16 +984,23 @@ def _serve_orders(hwnd, log=print):
             log(f"  order {o['id']}: {results.get(o['id'])}")
         served += len(batch)
         if cant:
+            # (an order we can't afford: a swap with it, the shop buys it if still fresh; or why not, reported. Every
+            # order here is reported whatever happens: one left claimed is never sent again; the review, 2026-10-12)
             first = cant[0]
-            if cant[1:]:
-                orders.report(cant[1:], {o["id"]: "not bought: the money account can't afford it (a swap is asked for "
-                                                  f"order {first['id']})" for o in cant[1:]})
-            mesos = buyer.LAST_MESOS[0]
-            sw = money_swap.request(f"{money_swap.account()} can't afford order {first['id']} ({first['item_name']} at "
-                                    f"{first['price']:,}, cost {order_cost(first):,}"
-                                    + (f", mesos {mesos:,})" if mesos is not None else ")"), order=first, log=log)
-            back_to_entrance(hwnd, log)
-            raise money_swap.SwapTime(sw)
+            sw, why = None, "the swap couldn't be asked for"
+            try:
+                sw, why = money_swap.ask_for_order(first, order_cost(first), buyer.LAST_MESOS[0], log)
+            finally:
+                if sw is None:
+                    orders.report(cant, {o["id"]: f"not bought: the money account can't afford it ({why})" for o in cant})
+                    for o in cant:
+                        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it ({why})")
+                elif cant[1:]:
+                    orders.report(cant[1:], {o["id"]: "not bought: the money account can't afford it (a swap is asked "
+                                                      f"for order {first['id']})" for o in cant[1:]})
+            if sw is not None:
+                back_to_entrance(hwnd, log)
+                raise money_swap.SwapTime(sw)
     if not back_to_entrance(hwnd, log):
         return False
     if served and home is not None and channel.STATE["channel"] != home:

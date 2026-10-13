@@ -84,6 +84,16 @@ try:
         import money_swap
         dual = orders.is_money() and money_swap.dual()   # two money accounts, one shop at a time (money_swap.py)
         hwnd = None
+        turn_errors = 0
+        if dual:
+            # (our heartbeat kept fresh in the background, whatever the runner is doing; no trade window left over)
+            import shop_reader as sr
+            hwnd = sr.find_game_window()
+            money_swap.start_heartbeat()
+            try:
+                money_swap.clean_start(hwnd, print)
+            except Exception:   # noqa: BLE001
+                traceback.print_exc()
         if orders.is_money() and not dual:
             # The store may be open already (the money account can't walk then): watch it until buying is worth more
             # (store_policy.py), close it and count the stock; no store window: straight to scraping and buying.
@@ -106,14 +116,27 @@ try:
                 hwnd = hwnd or sr.find_game_window()
                 try:
                     money_swap.run_turn(hwnd, print)
-                except money_swap.SwapFailed as e:
+                    turn_errors = 0
+                except money_swap.Stop as e:
                     print(f"=== {e}: stopping (alert shown)", flush=True)
                     break
-                except Exception:
+                except money_swap.SwapFailed as e:
+                    # (the swap failed for good: alerted; each side goes on in its role, the next swap in an hour)
+                    print(f"=== {e}: going on in our role (alert shown)", flush=True)
+                    continue
+                except Exception:   # (the server down for minutes, an unexpected error: wait, try the turn again)
                     traceback.print_exc()
-                    money_swap._alert(f"{money_swap.account()}: the two-account runner failed (see crawler.log); stopping")
-                    print("=== the two-account runner failed (above): stopping", flush=True)
-                    break
+                    turn_errors += 1
+                    if turn_errors >= 5:
+                        money_swap._alert(f"{money_swap.account()}: the two-account runner failed 5 times in a row "
+                                          "(see crawler.log); stopping", kind="money_account_stopped")
+                        print("=== the two-account runner failed 5 times in a row (above): stopping", flush=True)
+                        break
+                    money_swap._alert(f"{money_swap.account()}: the two-account runner hit an error (see crawler.log); "
+                                      "trying again in a minute", kind="money_runner_error")
+                    print("=== the two-account runner hit an error (above): trying again in a minute", flush=True)
+                    time.sleep(60)
+                    continue
             try:
                 # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
                 # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
@@ -124,24 +147,26 @@ try:
                 import shop_reader as sr
                 hwnd = hwnd or sr.find_game_window()
                 try:
-                    money_swap.handle(e.swap, hwnd, print)
-                except money_swap.SwapFailed as e2:
+                    money_swap.handle(e.swap, hwnd, print)   # (give/receive fail their own swap on any error)
+                except money_swap.Stop as e2:
                     print(f"=== {e2}: stopping (alert shown)", flush=True)
                     break
-                except Exception:
+                except money_swap.SwapFailed as e2:
+                    print(f"=== {e2}: going on in our role (alert shown)", flush=True)
+                except Exception:   # (after the swap: the shop's store or loop; the next turn sorts it out)
                     traceback.print_exc()
-                    try:
-                        money_swap.fail(e.swap, "the swap's code failed (see crawler.log)")
-                    except money_swap.SwapFailed:
-                        pass
-                    print("=== the swap failed (above): stopping", flush=True)
-                    break
+                    money_swap._alert(f"{money_swap.account()}: an error after swap {e.swap['id']} (see crawler.log); "
+                                      "going on", kind="money_runner_error")
+                    time.sleep(30)
                 continue
             except money_swap.ShopTime:
                 continue   # (we hold the stock: the next turn goes to the store)
-            except money_swap.SwapFailed as e:
+            except money_swap.Stop as e:
                 print(f"=== {e}: stopping (alert shown)", flush=True)
                 break
+            except money_swap.SwapFailed as e:
+                print(f"=== {e}: going on in our role (alert shown)", flush=True)
+                continue
             except buyer.StoreTime:
                 # The money account at or under buyer.STORE_AT_MESOS (25,000; owner, 2026-10-12): open the store with what was bought, and
                 # stop (with the store open the character can't move)
