@@ -38,7 +38,13 @@ if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today
     reopened = store.reopen_here(hwnd)
     lap("store closed and " + ("reopened on the same spot" if reopened else "NOT reopened there"))
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
-if store_window is not None:
+# (an OPENED store, OPEN STORE greyed: nothing to fill or open; it counts as opened. Review H2/M1, 2026-10-12: a
+# "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop)
+already_open = store_window is not None and store.store_opened(sr.grab(hwnd), store_window)
+if already_open:
+    print(f"STORE ALREADY OPEN: {len(listed)} listed; nothing to do", flush=True)
+    opened = True
+elif store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
     store.store_box(hwnd)                                # (a box or an item on the cursor left from a stopped fill)
     inv_now = store.ensure_open(hwnd)
@@ -53,60 +59,61 @@ elif not plan_only:
     if not store.open_somewhere(hwnd):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
-inventory = {}
-for tab in ("deco", "use"):
-    inventory[tab] = store.read_tab(hwnd, tab)
-    lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
-feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
-store.record_inventory(inventory, "store opening (before listing)", listed, feed)
-listings, notes = store.plan(inventory, feed, buys, listed)
-lap("feed fetched, plan made")
-store.close_inventory(hwnd)
-print(f"PLAN: {len(listings)} listings", flush=True)
-for e in listings:
-    print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
-          f"profit {e['profit']:,})", flush=True)
-for n in notes:
-    print("   note:", n, flush=True)
-if plan_only:
-    print("plan only: nothing else done", flush=True)
-    raise SystemExit(0)
-if not (listings or listed):
-    raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
-store.LAST_TAB[0] = None
-added = []
-todo = list(listings)
-while todo:
-    e = todo.pop(0)
-    ok, why = store.add_listing(hwnd, e)
-    lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
-    if ok:
-        added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)
-    elif todo:
-        # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
-        # again and find the rest by name
-        now = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
-        store.LAST_TAB[0] = None
-        moved = []
-        for r in todo:
-            hit = next((s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]), None)
-            if hit is None:
-                print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
-                continue
-            moved.append(dict(r, slot=hit["slot"]))
-        todo = moved
-        lap(f"inventory read again after the failure: {len(todo)} still to list")
-if not (added or listed):
-    raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
-ok, problems = store.verify_listings(hwnd, added, listed)
-lap("the store's list checked once: " + ("all right" if ok else "; ".join(problems)))
-if not ok:
-    raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
-print("all listed and checked: opening", flush=True)
-opened = store.open_store(hwnd)
-print("OPENED" if opened else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
-if opened:
-    import store_policy
-    store_policy.save_open_rows(store.store_all_rows(hwnd)[0])   # (what its sales are counted against)
-lap("open")
+if not already_open:
+    inventory = {}
+    for tab in ("deco", "use"):
+        inventory[tab] = store.read_tab(hwnd, tab)
+        lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
+    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+    buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
+    store.record_inventory(inventory, "store opening (before listing)", listed, feed)
+    listings, notes = store.plan(inventory, feed, buys, listed)
+    lap("feed fetched, plan made")
+    store.close_inventory(hwnd)
+    print(f"PLAN: {len(listings)} listings", flush=True)
+    for e in listings:
+        print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
+              f"profit {e['profit']:,})", flush=True)
+    for n in notes:
+        print("   note:", n, flush=True)
+    if plan_only:
+        print("plan only: nothing else done", flush=True)
+        raise SystemExit(0)
+    if not (listings or listed):
+        raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
+    store.LAST_TAB[0] = None
+    added = []
+    todo = list(listings)
+    while todo:
+        e = todo.pop(0)
+        ok, why = store.add_listing(hwnd, e)
+        lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
+        if ok:
+            added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)
+        elif todo:
+            # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
+            # again and find the rest by name
+            now = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+            store.LAST_TAB[0] = None
+            moved = []
+            for r in todo:
+                hit = next((s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]), None)
+                if hit is None:
+                    print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
+                    continue
+                moved.append(dict(r, slot=hit["slot"]))
+            todo = moved
+            lap(f"inventory read again after the failure: {len(todo)} still to list")
+    if not (added or listed):
+        raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
+    ok, problems = store.verify_listings(hwnd, added, listed)
+    lap("the store's list checked once: " + ("all right" if ok else "; ".join(problems)))
+    if not ok:
+        raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
+    print("all listed and checked: opening", flush=True)
+    opened = store.open_store(hwnd)
+    print("OPENED" if opened else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
+    if opened:
+        import store_policy
+        store_policy.save_open_rows(store.store_all_rows(hwnd)[0])   # (what its sales are counted against)
+    lap("open")

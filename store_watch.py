@@ -14,6 +14,22 @@ import store
 import store_policy
 
 
+def own_store_state():
+    """None (no window of our own store), "set up" (our store window up, OPEN STORE not pressed: nothing is for sale) or
+    "opened" (store.store_opened); review H2, 2026-10-12."""
+    hwnd = sr.find_game_window()
+    f = sr.grab(hwnd)
+    a = sr.find_anchor(f)
+    if a is None or not store.is_own_store(f, a):
+        return None
+    return "opened" if store.store_opened(f, a) else "set up"
+
+
+def own_store_opened():
+    """True if our store is up AND opened (not only set up)."""
+    return own_store_state() == "opened"
+
+
 def own_store_open():
     """True if our own store window is on screen (its CLOSE STORE button: a visitor's view of another shop has none)."""
     hwnd = sr.find_game_window()

@@ -813,6 +813,24 @@ def is_own_store(frame, anchor):
     return area.shape[0] >= CLOSE_BUTTON.shape[0] and area.shape[1] >= CLOSE_BUTTON.shape[1] and         float(cv2.matchTemplate(area, CLOSE_BUTTON, cv2.TM_CCOEFF_NORMED).max()) >= 0.8
 
 
+OPENED_RB_MAX = 60   # OPEN STORE's red minus blue: active (set up, not opened) ~133, greyed once the store is open ~13
+
+
+def store_opened(frame, anchor):
+    """True if our store window at anchor is OPENED: its OPEN STORE button greyed. One only set up (the permit used and
+    named, items being listed, OPEN STORE not pressed yet) shows it orange like CLOSE STORE (measured on
+    captures/store_misses/070405 vs captures/store_full_frame.png: 133 vs 13). is_own_store is True for both: a
+    restart after a failed listing took a set-up store for an open one (review H2, 2026-10-12)."""
+    if not is_own_store(frame, anchor):
+        return False
+    x, y = anchor[0] + OPEN_STORE_BTN[0], anchor[1] + OPEN_STORE_BTN[1]
+    c = frame[max(0, y - 6):y + 6, max(0, x - 30):x + 30].reshape(-1, 3).astype(int)
+    if not len(c):
+        return False
+    b, g, r = c.mean(axis=0)
+    return float(r - b) < OPENED_RB_MAX
+
+
 def close_store(hwnd):
     """CLOSE STORE and its confirmation (the unsold items go back to the inventory): True once the store window is
     gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once."""
@@ -857,10 +875,13 @@ def name_store(hwnd, at, log=print):
 
 
 def open_store(hwnd):
-    """OPEN STORE and its confirmation: True once the confirmation was answered."""
+    """OPEN STORE and its confirmation: True once the confirmation was answered, or the store is open already (OPEN
+    STORE greyed: clicking it gives no confirmation)."""
     _, a = store_rows(hwnd)
     if a is None:
         return False
+    if store_opened(sr.grab(hwnd), a):
+        return True
     sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], jitter_x=4, jitter_y=2)
     k, at = wait_for(hwnd, [OPEN_CONFIRM])
     if at is None:
