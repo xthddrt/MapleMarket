@@ -181,8 +181,13 @@ def _build():
     del q                     # (memory: the rest of it isn't used)
 
     # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
-    dup = mm_paths.duplicate_sales(mm_paths.DB, expect=N_DOUBLE_COUNT)
+    # (owner, 2026-10-12: an unexpected double count stopped the feed for 1.5 h. A twin that matches its kept sale is
+    # dropped and the feed carries on, flagged at once; a twin that differs still raises in duplicate_sales)
+    dup = mm_paths.duplicate_sales(mm_paths.DB)
     print(f'double-counted sales dropped: {dup}', file=sys.stderr)
+    if len(dup) != N_DOUBLE_COUNT:
+        _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
+                               'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
     s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & ~s.equip_nostats & ~s.scrolled
           & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
@@ -335,10 +340,26 @@ def _timed_build():
 
 
 def check_window(sales, quotes):
-    """The events end at the snapshot's last scan (T_END) and nothing is later (raise, not assert: -O)."""
+    """Nothing in the events is later than the snapshot's last scan (T_END) (raise, not assert: -O). Ending before it
+    is only a warning: the snapshot's last scans can hold only items the filters drop (2026-10-12 06:12 and 06:42: a
+    first visit of an equipment shop; the feed stopped), and a cache from another snapshot is refused by its stamp."""
     last = max(sales.t_known.max(), quotes.t.max())
-    if not abs(last - T_END) < ONE_SECOND:
-        raise AssertionError(f'events end at {last:.6f} but the snapshot {mm_paths.DB} at {T_END:.6f}: stale cache?')
+    if last > T_END + ONE_SECOND:
+        raise AssertionError(f'events end at {last:.6f}, after the snapshot {mm_paths.DB} ({T_END:.6f}): stale cache?')
+    if last < T_END - ONE_SECOND:
+        print(f"warning: the events end {(T_END - last) * 86400:.0f} s before the snapshot's last scan (its last scans "
+              'hold only items the filters drop)', file=sys.stderr)
+
+
+def _alert(kind, msg):
+    """alerts.record (the repository's alerts.py), never failing."""
+    try:
+        if mm_paths.REPO not in sys.path:
+            sys.path.append(mm_paths.REPO)
+        import alerts
+        alerts.record(kind, msg)
+    except Exception as e:   # noqa: BLE001
+        print(f'(alert {kind} not recorded: {e}): {msg}', file=sys.stderr)
 
 
 def load_events(rebuild=False, index=True):

@@ -356,7 +356,16 @@ def _prepare():
     s, q = item_key.keyed(db, lean=mm_paths.LEAN)
     q = q[["listing_id", "price_raw", "key", "recharge", "scrolled", "equip_nostats"]]   # (memory: what is used)
     n0 = len(s)
-    drop = mm_paths.duplicate_sales(db, expect=DUP_EXPECT)       # by content (review 1.7)
+    drop = mm_paths.duplicate_sales(db)       # by content (review 1.7); a twin that differs still raises
+    if len(drop) != DUP_EXPECT:               # (owner, 2026-10-12: dropped and flagged, not a stopped feed)
+        try:
+            if REPO not in sys.path:
+                sys.path.append(REPO)
+            import alerts
+            alerts.record("double_count", f"{len(drop)} sale(s) counted twice (expected {DUP_EXPECT}): {drop}; "
+                                          "dropped, the engine carries on. sales.py needs a fix.")
+        except Exception:   # noqa: BLE001
+            pass
     gone = s[s.id.isin(drop)]
     s = s[~s.id.isin(drop)].drop(columns=["fat_finger"])
     s = eligibility.running_median_flags(s)          # recomputed without the two double-counted sales

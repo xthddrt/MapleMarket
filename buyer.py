@@ -59,7 +59,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
 BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
 PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer one every 5
-MAX_AGE_MIN = 45          # no decisions on a feed older than this (its snapshot), e.g. desk1 off
+MAX_AGE_MIN = 120         # no decisions on a feed older than this (its snapshot), e.g. desk1 off (owner, 2026-10-12:
+                          #   120; was 45: an outage then stopped all buying after 45 min)
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)
@@ -199,6 +200,9 @@ def feed():
     age = (now * 1000 - m["snapshot_ms"]) / 60000
     if age > MAX_AGE_MIN:
         note(f"the pricing feed is {age:.0f} min old (over {MAX_AGE_MIN}): buy check skipped")
+        import alerts   # (owner, 2026-10-12: nothing is bought while the feed is stale: flagged at once)
+        alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
+                                    "(desk1's MapleMarketFeed task, research/optimize/refresh_scalp.log)")
         return None
     return _feed["items"]
 

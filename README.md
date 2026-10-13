@@ -395,7 +395,7 @@ sending PC's `logs/orders.jsonl` and desk2's `logs/orders.jsonl` / `logs/buys.js
 ### For the final review before buying live (desk1, 2026-10-11 afternoon)
 
 The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 every 15 min) is, per offer:
-1. fresh feed (<= 45 min) with 24 h item stats (<= 3 h); the item priced by the model; name, price and game item
+1. fresh feed (<= 120 min, `buyer.MAX_AGE_MIN`; was 45) with 24 h item stats (<= 3 h); the item priced by the model; name, price and game item
    read exactly;
 2. at least 10 sales of the item known (`n_sales` >= meta `min_sales`; the backtest's K);
 3. equipment (game category Equip, not NX): priced by its stats: unscrolled copies with verified stats only; fair,
@@ -525,7 +525,7 @@ As of 2026-10-11 (morning):
 - **Pricing feed** (`/api/feed`): built on **desk1** every 15 min (scheduled task `MapleMarketFeed`,
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
-  45 min old (then nothing is bought) and item stats over 3 h old.
+  120 min old (`buyer.MAX_AGE_MIN`; then nothing is bought) and item stats over 3 h old.
 - **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is
   in the mode worth more profit per hour of its time. Store: k_S x sum over unsold listings of (units sold per hour x
   margin), the buy rule's sale speeds, k_S learned from each store session (`logs/store_sessions.jsonl`, with a prior).
@@ -536,6 +536,7 @@ As of 2026-10-11 (morning):
   (`--mover ... --repeat`) cycles on its own; with a store open at its start it watches the store first. The
   10,000-mesos floor stays.
 - **Feed backup on desk2** (owner, 2026-10-12): scheduled task `MapleMarketFeedBackup` (`deploy\setup_feed_backup_task.cmd`) runs `deploy/feed_backup.py` every 15 min, hidden: when the server's feed is over 30 min old, it runs desk1's `refresh_scalp.py --feed --push` on desk2 (`.venv-research` set up on desk2). It needs the server's SSH key at `~\.ssh\maple-lightsail.pem` on desk2, copied by the owner (never through git or chat); without it, it only logs "no SSH key". Log: `research/optimize/feed_backup.log`.
+- **Feed outages: self-healing and alerts** (owner, 2026-10-12: a double-counted sale stopped the feed 17:22-19:05 and nothing was bought: "top level most urgent"). A sale counted twice whose twin matches it exactly is dropped and the feed carries on (`harness/data.py`, `engine.py`: `mm_paths.duplicate_sales`; a twin that differs still stops it); the fair events ending a few seconds before the snapshot's last scan is a warning, not a stop. `alerts.py` flags at once, as a desktop notification that doesn't take the game's focus (at most once per kind every 30 min) and in `logs/alerts.jsonl`: `feed_failed` (a feed run failed, desk1/desk2), `double_count` (a duplicate was dropped: sales.py needs a fix), `feed_stale` (a buyer found the feed over `buyer.MAX_AGE_MIN` old and buys nothing: any PC). Test: `.venv\Scripts\python alerts.py`.
 - **Buying in the scraper** (`buyer.py`, hooked into every shop page read): tested live in the game (single buys,
   stacks through the quantity box, whole stacks sized to our mesos, the total-price check, "not enough mesos",
   leaving by LEAVE STORE, the rest of the shop read after a buy attempt). Rules: buy at or below

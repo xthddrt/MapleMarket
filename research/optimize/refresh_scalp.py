@@ -469,6 +469,14 @@ def main(argv=None):
         raise
     except Exception as e:   # noqa: BLE001  (any failure: say what, exit non-zero)
         log(f"=== refresh_scalp FAILED after {time.time() - t0:.0f} s: {type(e).__name__}: {e}")
+        try:   # (owner, 2026-10-12: a stopped feed is the most urgent problem: flagged at once, alerts.py)
+            if REPO not in sys.path:
+                sys.path.append(REPO)
+            import alerts
+            alerts.record("feed_failed", f"{'feed' if args.feed else 'refresh'} run failed: {type(e).__name__}: "
+                                         f"{str(e)[:150]} (research/optimize/refresh_scalp.log)")
+        except Exception:   # noqa: BLE001
+            pass
         return 1
     finally:
         lock.close()
