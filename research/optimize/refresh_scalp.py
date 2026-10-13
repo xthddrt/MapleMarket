@@ -335,6 +335,12 @@ def main(argv=None):
                                                          "server): what refresh_tabs.cmd runs")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
     args = ap.parse_args(argv)
+    if not (args.fair or args.feed or args.freeze_only):
+        # (the Scalp and Backtest tabs are retired, owner 2026-10-13: "you can just retire backtest and scalp update
+        # and the tabs from the webpage themselves. i don't use that anymore only use fair price now")
+        print("refresh_scalp: the Scalp and Backtest refresh is retired; --fair (the Fair price tab) and --feed (the "
+              "pricing feed) still run", flush=True)
+        return 0
     if args.freeze_only:
         _to_file = False
         freeze(args.source_db, os.path.join(WORK, "research.db"), keep_prev=False, keep_days=args.keep_days)

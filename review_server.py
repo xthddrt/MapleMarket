@@ -313,14 +313,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send(d)
         elif url.path == "/api/feedback":
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
-        elif url.path in ("/backtest", "/scalp", "/fair", "/spots"):
-            page = {"/backtest": BACKTEST_PAGE, "/scalp": SCALP_PAGE, "/fair": FAIR_PAGE, "/spots": SPOTS_PAGE}[url.path]
+        elif url.path in ("/backtest", "/scalp"):
+            # (retired, owner 2026-10-13: "i don't use that anymore only use fair price now")
+            self.send_response(302)
+            self.send_header("Location", "/fair")
+            self.end_headers()
+        elif url.path in ("/fair", "/spots"):
+            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
             self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
-        elif url.path in ("/api/backtest/items", "/api/backtest/item", "/api/scalp/items", "/api/scalp/item",
-                          "/api/fair/items", "/api/fair/item"):   # as exported (JSON)
-            folder = BACKTEST if url.path.startswith("/api/backtest/") else FAIR if url.path.startswith("/api/fair/") else SCALP
+        elif url.path in ("/api/fair/items", "/api/fair/item"):   # as exported (JSON)
+            folder = FAIR
             path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
             data = None
             if path:

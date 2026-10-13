@@ -226,6 +226,8 @@ Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u
 
 ## Research: pricing, the trading strategy and the Backtest / Scalp tabs
 
+**The Backtest and Scalp tabs are retired** (owner, 2026-10-13: "i don't use that anymore only use fair price now"): off the website (/backtest and /scalp go to /fair, their data APIs are gone) and `refresh_scalp.py` without `--fair` / `--feed` does nothing. The Fair price tab (`--fair`) and the pricing feed (`--feed`, every 15 min) stay. What follows about them is kept as the record.
+
 Everything is under `research/` (code and notes in git; caches, pickles, exports and logs are gitignored and rebuilt
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
