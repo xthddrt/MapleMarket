@@ -340,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/spots/img":
             name = query.get("id", [""])[0]
             path = os.path.join(SPOTS, "img", name + ".jpg")
-            if not re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}_ch\d{1,2}_fm\d{1,2}", name) or not os.path.isfile(path):
+            if not re.fullmatch(r"(?:[a-z0-9]{1,16}_)?\d{4}-\d\d-\d\d_\d{6}_ch\d{1,2}_fm\d{1,2}", name) or not os.path.isfile(path):
                 self.send({"error": "not found"}, code=404)
             else:
                 # (a look's picture never changes: kept by the browser, so the ones fetched ahead show at once; with
