@@ -338,6 +338,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         tried = _test_orders(page, first_slot, hwnd, anchor, seller, room)
         if tried:
             return tried   # (the page changed: shop_reader looks again and calls this with the new page)
+    if own_store(seller):
+        return 0   # (our other money account's store: never bought from, nor sent as an order)
     items = feed()
     if items is None:
         return 0
@@ -521,6 +523,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     return attempts if live else 0
 
 
+def own_store(seller):
+    """True if the seller is one of our money accounts (money_swap.ACCOUNTS: AMWF, Thrifty): its store sells our own
+    stock, buying it back pays the 3% fee for nothing (review L5, 2026-10-12)."""
+    import money_swap
+    return (seller or "").strip().lower() in {a.lower() for a in money_swap.ACCOUNTS}
+
+
 def buy_order_now(hwnd, anchor, order, row, quantity, room):
     """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
     order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
@@ -529,6 +538,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
     and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
     ledger, the order's outcome). Returns the outcome."""
     live, _ = settings()
+    if own_store(order.get("seller")):
+        return "not bought: our own money account's store"
     bundle = order["bundle_size"]
     available = quantity or bundle
     test = is_test_order(order)

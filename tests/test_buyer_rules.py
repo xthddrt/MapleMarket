@@ -46,7 +46,7 @@ def ore(price, quantity=100):
             "name_checked": True, "price_checked": True, "item_id_checked": True}
 
 
-def decide(items, feed=FEED, meta=META):
+def decide(items, feed=FEED, meta=META, seller="Tester"):
     """[(position, units, skipped)] the dry run decided for a page of items."""
     for i, it in enumerate(items):
         it["position"] = i
@@ -55,7 +55,7 @@ def decide(items, feed=FEED, meta=META):
     buyer.feed = lambda: feed
     buyer._feed["meta"] = meta
     buyer.settings = lambda: (False, False)
-    buyer.on_page(items, 0, None, (0, 0), "Tester", 1)
+    buyer.on_page(items, 0, None, (0, 0), seller, 1)
     out = [json.loads(line) for line in open(log, encoding="utf-8")]
     os.remove(log)
     return [(r["slot"] - 1, r["units"], r["skipped"]) for r in out]
@@ -157,6 +157,12 @@ checks.append(("traded list: an NX item under its limit: bought",
 for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Gloves Accuracy Scroll: Intermediate")):
     TF[iid] = dict(TF[SCROLL], item_id=iid)
     checks.append((f"buy list: {name} under its limit: not bought", decide([offer(iid, name, 13_000)], feed=TF), []))
+
+# Our other money account's store (AMWF / Thrifty) is never bought from, nor sent as an order (review L5, 2026-10-12)
+checks.append(("our own store (Thrifty): a scroll under its limit: not bought",
+               decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF, seller="Thrifty"), []))
+checks.append(("...the same offer from another seller: bought",
+               decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
 
 bad = 0
 for name, got, want in checks:
