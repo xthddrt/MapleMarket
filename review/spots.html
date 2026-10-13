@@ -54,13 +54,8 @@
   textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-height: 54px; resize: vertical; }
   .saved { font-size: 12px; }
   .flag { color: var(--bad); font-weight: 600; margin: 0 0 6px; }
-  .walk { display: grid; grid-template-columns: 210px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-  .walk:first-child { border-top: 0; }
-  .walk .where { cursor: pointer; color: var(--accent); font-weight: 600; }
-  .walk .pics { display: flex; gap: 8px; flex-wrap: wrap; }
-  .walk figure { margin: 0; font-size: 12px; color: var(--muted); }
-  .walk img { width: 340px; max-width: 100%; height: auto; border-radius: 4px; display: block; cursor: zoom-in; }
-  @media (max-width: 760px) { .walk { grid-template-columns: 1fr; } }
+  #onSpotPics figure { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  #onSpotPics img { width: 100%; height: auto; border-radius: 6px; display: block; }
 </style>
 </head>
 <body>
@@ -83,8 +78,8 @@
       <span><i style="border-color:#2457c5;background:rgba(36,87,197,.35)"></i>your mark: a store could open here</span>
     </div>
   </div>
-  <div class="card" id="walkedCard"><h3>Walked over to a possible spot <span class="muted" style="text-transform:none;letter-spacing:0">(the room from the entrance, and what it saw standing on the spot; click a picture for it full size, a row's place to review that look)</span></h3>
-    <div id="walked"></div></div>
+  <div class="bar modes"><button class="btn on" id="modeAll">All looks</button><button class="btn" id="modeWalked">Walked over</button>
+    <span class="muted" id="modeNote"></span></div>
   <div class="bar">
     <label>Show <select id="filter">
       <option value="all">every look</option><option value="un">not reviewed yet</option>
@@ -96,6 +91,7 @@
   <div class="layout">
     <div>
       <div class="shot" id="shot"><img id="img" alt="room look"><div class="wait">loading the picture…</div><svg id="marks" viewBox="0 0 1366 768" preserveAspectRatio="none"></svg></div>
+      <div class="card" id="onSpot" style="margin-top:10px;display:none"><h3>Standing on the spot</h3><div id="onSpotPics"></div></div>
       <div class="bar" style="margin-top:10px">
         <button class="btn" id="pr">← Prev</button>
         <button class="btn ok" id="none">No space here (N)</button>
@@ -116,7 +112,8 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
-let D = {looks: [], not_looked: []}, FB = {looks: {}}, view = [], cur = 0, saveT = null;
+let D = {looks: [], not_looked: []}, FB = {looks: {}}, view = [], cur = 0, saveT = null, MODE = "all";
+const walkedOver = x => x.lines.length > 0 || (x.try_shots || []).length > 0;   // (it walked to a spot from this look)
 const fb = id => FB.looks[id] || (FB.looks[id] = {status: null, marks: [], note: ""});
 const statusOf = x => (FB.looks[x.id] || {}).status || null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -134,7 +131,7 @@ function save() {
 
 function applyFilter(keepId) {
   const f = $("#filter").value, room = $("#room").value, ch = $("#channel").value;
-  view = D.looks.filter(x => (!room || x.room == room) && (!ch || x.channel == ch)
+  view = D.looks.filter(x => (MODE === "all" || walkedOver(x)) && (!room || x.room == room) && (!ch || x.channel == ch)
     && (f === "all" || (f === "un" && !statusOf(x)) || (f === "space" && statusOf(x) === "space") || (f === "tried" && x.lines.length)));
   cur = Math.max(0, view.findIndex(x => x.id === keepId));
   render();
@@ -164,6 +161,11 @@ function render() {
   $("#none").classList.toggle("on", f.status === "none");
   $("#marked").textContent = f.marks.length ? `${f.marks.length} place(s) marked: could open` : "";
   $("#note").value = f.note || "";
+  const shots = x.try_shots || [];
+  $("#onSpot").style.display = walkedOver(x) ? "" : "none";
+  $("#onSpotPics").innerHTML = shots.length
+    ? shots.map(t => `<figure><img src="${imgUrl(t.id)}" alt=""><div>${esc(t.time)}: ${esc(t.what)}</div></figure>`).join("")
+    : "<span class='muted'>no screenshot from the spot (it turned back without trying: a store was too close once there; saved from now on)</span>";
   $("#info").innerHTML = `<div class="kv"><b>Look</b><span>${cur + 1} of ${view.length}</span>
     <b>Channel</b><span>${x.channel}</span><b>Room</b><span>Free Market ${x.room}</span><b>Time</b><span>${esc(x.time)}</span>
     <b>Search</b><span>${esc((x.search || "").replace(/crawl_[^:]*: /, ""))}</span></div>
@@ -221,6 +223,16 @@ $("#none").onclick = () => {
   if (f.status === "none") setTimeout(() => go(1), 120);
 };
 $("#note").addEventListener("input", () => { const x = view[cur]; if (x) { fb(x.id).note = $("#note").value; save(); } });
+function setMode(m) {
+  MODE = m;
+  $("#modeAll").classList.toggle("on", m === "all");
+  $("#modeWalked").classList.toggle("on", m === "walked");
+  $("#modeNote").textContent = m === "walked" ? "each time it walked to a possible spot: the room from the entrance, and what it saw standing there" : "";
+  stripFor = null;
+  applyFilter((view[cur] || {}).id);
+}
+$("#modeAll").onclick = () => setMode("all");
+$("#modeWalked").onclick = () => setMode("walked");
 $("#pr").onclick = () => go(-1);
 $("#nx").onclick = () => go(1);
 $("#un").onclick = nextUn;
@@ -243,29 +255,10 @@ document.addEventListener("keydown", e => {
   $("#room").innerHTML += rooms.map(r => `<option>${r}</option>`).join("");
   $("#channel").innerHTML += chans.map(c => `<option>${c}</option>`).join("");
   $("#skipped").innerHTML = (D.not_looked || []).map(x => `Ch ${x.channel} room ${x.room}: ${esc(x.why)}`).join("<br>") || "none";
-  walked();
+  $("#modeWalked").textContent = `Walked over (${D.looks.filter(walkedOver).length})`;
   applyFilter(null);
 })();
 
-function walked() {   // (every look where it walked to a spot: its log lines, the entrance view, the shots on the spot)
-  const rows = D.looks.filter(x => x.lines.length || (x.try_shots || []).length);
-  if (!rows.length) { $("#walked").innerHTML = "<span class='muted'>none</span>"; return; }
-  const pic = (id, cap) => `<figure><a href="${imgUrl(id)}" target="_blank"><img loading="lazy" src="${imgUrl(id)}" alt=""></a>${esc(cap)}</figure>`;
-  $("#walked").innerHTML = rows.map(x => `<div class="walk">
-      <div><div class="where" data-id="${esc(x.id)}">${esc(x.time)} · Ch ${x.channel} room ${x.room}</div>
-        <div class="muted">${esc(x.machine || "")}</div>
-        <div class="log" style="margin-top:4px">${x.lines.map(esc).join("\n")}</div></div>
-      <div class="pics">${x.space ? pic(x.id, "from the entrance (the look)") : ""}${(x.try_shots || []).map(t => pic(t.id, `on the spot, ${t.time}: ${t.what}`)).join("")
-        || "<span class='muted'>no screenshot from the spot (it wasn't tried: a store was too close once there)</span>"}</div>
-    </div>`).join("");
-  $("#walked").addEventListener("click", e => {
-    const id = e.target.dataset && e.target.dataset.id;
-    if (!id) return;
-    $("#filter").value = "all"; $("#room").value = ""; $("#channel").value = "";
-    applyFilter(id);
-    $("#shot").scrollIntoView({behavior: "smooth"});
-  });
-}
 $("#img").addEventListener("load", () => $("#shot").classList.remove("loading"));
 $("#img").addEventListener("error", () => { $("#shot").classList.remove("loading"); $("#img").removeAttribute("src");
   const x = view[cur]; if (x) PRE.delete(x.id); $("#info").insertAdjacentHTML("afterbegin", "<p class='flag'>The picture didn't load: press → and ← to try again.</p>"); });
