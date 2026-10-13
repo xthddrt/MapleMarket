@@ -28,7 +28,8 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
-FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web"}
+FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web"}
+MARKER = {"spots_web": ("index.json", "img")}   # (the others: items.json and item/)
 
 
 def remote_script(d, tar, force=False):
@@ -46,8 +47,9 @@ def remote_script(d, tar, force=False):
 
 def push(name, force=False):
     src = os.path.join(ROOT, "central", name)
-    if not os.path.isfile(os.path.join(src, "items.json")):
-        sys.exit(f"no {src}/items.json: export it first")
+    marker, sub = MARKER.get(name, ("items.json", "item"))
+    if not os.path.isfile(os.path.join(src, marker)):
+        sys.exit(f"no {src}/{marker}: export it first")
     fd, tar = tempfile.mkstemp(suffix=".tar.gz")
     os.close(fd)
     try:
@@ -62,7 +64,7 @@ def push(name, force=False):
         sys.exit(f"not pushed: {HOST}:{d} is the server's own refresh output (--force replaces it)")
     if r.returncode:
         sys.exit(f"push of {name} failed (exit {r.returncode})")
-    print(f"copied {src} ({len(os.listdir(os.path.join(src, 'item')))} items) to {HOST}:{d}")
+    print(f"copied {src} ({len(os.listdir(os.path.join(src, sub)))} files) to {HOST}:{d}")
 
 
 def main(argv):

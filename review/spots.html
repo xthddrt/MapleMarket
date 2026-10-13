@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store spots · MapleStory Market</title>
+<style>
+  /* the look of market.html (its variables and buttons) */
+  :root {
+    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
+    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                       border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn.ok.on { background: var(--ok); border-color: var(--ok); }
+  .btn.space.on { background: var(--accent); border-color: var(--accent); }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .bar select, .bar input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  kbd { background: var(--chip); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .shot { position: relative; line-height: 0; cursor: crosshair; user-select: none; }
+  .shot img { width: 100%; height: auto; border-radius: 6px; display: block; }
+  .shot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .shot svg circle { cursor: pointer; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  .log { font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--bg); border-radius: 6px; padding: 6px 8px;
+         white-space: pre-wrap; word-break: break-word; margin-top: 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; font-size: 13px; }
+  .legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid; }
+  .strip { display: flex; flex-wrap: wrap; gap: 3px; }
+  .strip span { min-width: 30px; text-align: center; font-size: 11px; padding: 2px 3px; border-radius: 4px; background: var(--chip);
+                cursor: pointer; font-variant-numeric: tabular-nums; }
+  .strip span.none { background: #d6ecdc; } .strip span.space { background: #cfdcf7; color: var(--accent); font-weight: 700; }
+  .strip span.cur { outline: 2px solid var(--ink); }
+  .strip span.tried { border-bottom: 3px solid var(--warn); }
+  .strip h4 { width: 100%; margin: 8px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-height: 54px; resize: vertical; }
+  .saved { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/backtest'">Backtest</button><button onclick="location.href='/scalp'">Scalp</button><button onclick="location.href='/fair'">Fair price</button><button class="on">Store spots</button></div>
+  <div class="spacer"></div>
+  <span id="progress" class="muted"></span>
+</header>
+<main>
+  <div class="card">
+    <p style="margin:0">Every room the store search looked at (<span id="day"></span>). It found no spot it would open at.
+      <b>Click wherever you think our store could have opened</b> to drop a blue circle (click a blue circle to remove it),
+      or press <b>No space here</b>. Saved as you go.
+      Keys: <kbd>N</kbd> no space, <kbd>←</kbd>/<kbd>→</kbd> previous/next, <kbd>U</kbd> next unreviewed.</p>
+    <div class="legend" style="margin-top:6px">
+      <span><i style="border-color:#e00"></i>a store the search saw (its sign)</span>
+      <span><i style="border-color:#0c0"></i>a free spot it found</span>
+      <span><i style="border-color:#f0f;border-radius:2px"></i>a player (name tag)</span>
+      <span><i style="border-color:#2457c5;background:rgba(36,87,197,.35)"></i>your mark: a store could open here</span>
+    </div>
+  </div>
+  <div class="bar">
+    <label>Show <select id="filter">
+      <option value="all">every look</option><option value="un">not reviewed yet</option>
+      <option value="space">marked: could open</option><option value="tried">where it tried a spot</option></select></label>
+    <label>Room <select id="room"><option value="">any</option></select></label>
+    <label>Channel <select id="channel"><option value="">any</option></select></label>
+    <span id="count" class="muted"></span>
+  </div>
+  <div class="layout">
+    <div>
+      <div class="shot" id="shot"><img id="img" alt="room look"><svg id="marks" viewBox="0 0 1366 768" preserveAspectRatio="none"></svg></div>
+      <div class="bar" style="margin-top:10px">
+        <button class="btn" id="pr">← Prev</button>
+        <button class="btn ok" id="none">No space here (N)</button>
+        <span id="marked" class="muted"></span>
+        <div class="spacer"></div>
+        <button class="btn" id="un">Next unreviewed (U)</button>
+        <button class="btn" id="nx">Next →</button>
+      </div>
+    </div>
+    <div>
+      <div class="card"><h3>This look</h3><div id="info"></div></div>
+      <div class="card"><h3>Your note (optional)</h3><textarea id="note" placeholder="e.g. upper floor left of the ladder is free"></textarea>
+        <div class="saved muted" id="saved"></div></div>
+    </div>
+  </div>
+  <div class="card"><h3>All looks <span class="muted" style="text-transform:none;letter-spacing:0">(green: no space; blue: could open; orange underline: it tried a spot there)</span></h3><div class="strip" id="strip"></div></div>
+  <div class="card"><h3>Rooms with no snip</h3><div id="skipped" class="muted"></div></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let D = {looks: [], not_looked: []}, FB = {looks: {}}, view = [], cur = 0, saveT = null;
+const fb = id => FB.looks[id] || (FB.looks[id] = {status: null, marks: [], note: ""});
+const statusOf = x => (FB.looks[x.id] || {}).status || null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function save() {
+  $("#saved").textContent = "saving…";
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    try {
+      const r = await fetch("/api/spots/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(FB)});
+      $("#saved").textContent = r.ok ? "saved " + new Date().toLocaleTimeString() : "NOT saved (" + r.status + ")";
+    } catch (e) { $("#saved").textContent = "NOT saved: " + e; }
+  }, 400);
+}
+
+function applyFilter(keepId) {
+  const f = $("#filter").value, room = $("#room").value, ch = $("#channel").value;
+  view = D.looks.filter(x => (!room || x.room == room) && (!ch || x.channel == ch)
+    && (f === "all" || (f === "un" && !statusOf(x)) || (f === "space" && statusOf(x) === "space") || (f === "tried" && x.lines.length)));
+  cur = Math.max(0, view.findIndex(x => x.id === keepId));
+  render();
+}
+
+function progress() {
+  const done = D.looks.filter(statusOf).length, space = D.looks.filter(x => statusOf(x) === "space").length;
+  $("#progress").textContent = `${done} / ${D.looks.length} reviewed · ${space} could open`;
+}
+
+function render() {
+  progress();
+  $("#count").textContent = `${view.length} shown`;
+  const x = view[cur];
+  strip();
+  if (!x) { $("#img").removeAttribute("src"); $("#marks").innerHTML = ""; $("#info").textContent = "nothing to show"; return; }
+  const f = FB.looks[x.id] || {status: null, marks: [], note: ""};
+  $("#img").src = "/api/spots/img?id=" + encodeURIComponent(x.id);
+  $("#marks").innerHTML = f.marks.map((m, i) =>
+    `<circle data-i="${i}" cx="${m[0]}" cy="${m[1]}" r="22" fill="rgba(36,87,197,.35)" stroke="#2457c5" stroke-width="4"/>`).join("");
+  $("#none").classList.toggle("on", f.status === "none");
+  $("#marked").textContent = f.marks.length ? `${f.marks.length} place(s) marked: could open` : "";
+  $("#note").value = f.note || "";
+  $("#info").innerHTML = `<div class="kv"><b>Look</b><span>${cur + 1} of ${view.length}</span>
+    <b>Channel</b><span>${x.channel}</span><b>Room</b><span>Free Market ${x.room}</span><b>Time</b><span>${esc(x.time)}</span>
+    <b>Search</b><span>${esc((x.search || "").replace(/^crawl_[^:]*: /, ""))}</span></div>
+    <div class="log">${esc(x.space || "(no log line)")}${x.lines.length ? "\n" + x.lines.map(esc).join("\n") : ""}</div>`;
+}
+
+function strip() {
+  const x = view[cur];
+  let html = "", last = null;
+  for (const [i, y] of view.entries()) {
+    if (y.search !== last) { html += `<h4>${esc((y.search || "").replace(/^crawl_[^:]*: /, ""))}</h4>`; last = y.search; }
+    const s = statusOf(y);
+    html += `<span data-i="${i}" title="Ch ${y.channel} room ${y.room} ${y.time}" class="${s || ""} ${y === x ? "cur" : ""} ${y.lines.length ? "tried" : ""}">${y.channel}/${y.room}</span>`;
+  }
+  $("#strip").innerHTML = html;
+}
+
+function go(d) { if (view.length) { cur = (cur + d + view.length) % view.length; render(); } }
+function nextUn() {
+  for (let k = 1; k <= view.length; k++) { const i = (cur + k) % view.length; if (!statusOf(view[i])) { cur = i; render(); return; } }
+}
+
+$("#shot").addEventListener("click", e => {
+  const x = view[cur]; if (!x) return;
+  const f = fb(x.id);
+  if (e.target.tagName === "circle") {
+    f.marks.splice(+e.target.dataset.i, 1);
+  } else {
+    const r = $("#img").getBoundingClientRect();
+    f.marks.push([Math.round((e.clientX - r.left) / r.width * 1366), Math.round((e.clientY - r.top) / r.height * 768)]);
+  }
+  f.status = f.marks.length ? "space" : (f.status === "space" ? null : f.status);
+  save(); render();
+});
+$("#none").onclick = () => {
+  const x = view[cur]; if (!x) return;
+  const f = fb(x.id);
+  if (f.status === "none") f.status = null; else { f.status = "none"; f.marks = []; }
+  save(); render();
+  if (f.status === "none") setTimeout(() => go(1), 120);
+};
+$("#note").addEventListener("input", () => { const x = view[cur]; if (x) { fb(x.id).note = $("#note").value; save(); } });
+$("#pr").onclick = () => go(-1);
+$("#nx").onclick = () => go(1);
+$("#un").onclick = nextUn;
+$("#strip").addEventListener("click", e => { if (e.target.dataset.i) { cur = +e.target.dataset.i; render(); } });
+for (const id of ["#filter", "#room", "#channel"]) $(id).onchange = () => applyFilter((view[cur] || {}).id);
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  if (e.key === "ArrowRight") go(1);
+  else if (e.key === "ArrowLeft") go(-1);
+  else if (e.key === "n" || e.key === "N") $("#none").click();
+  else if (e.key === "u" || e.key === "U") nextUn();
+});
+
+(async () => {
+  [D, FB] = await Promise.all([fetch("/api/spots/index").then(r => r.json()), fetch("/api/spots/feedback").then(r => r.json())]);
+  FB.looks = FB.looks || {};
+  $("#day").textContent = D.day ? `${D.day}, ${D.looks.length} looks` : "none exported";
+  const rooms = [...new Set(D.looks.map(x => x.room))].sort((a, b) => a - b);
+  const chans = [...new Set(D.looks.map(x => x.channel))].sort((a, b) => a - b);
+  $("#room").innerHTML += rooms.map(r => `<option>${r}</option>`).join("");
+  $("#channel").innerHTML += chans.map(c => `<option>${c}</option>`).join("");
+  $("#skipped").innerHTML = (D.not_looked || []).map(x => `Ch ${x.channel} room ${x.room}: ${esc(x.why)}`).join("<br>") || "none";
+  for (const im of D.looks.slice(0, 3)) new Image().src = "/api/spots/img?id=" + encodeURIComponent(im.id);
+  applyFilter(null);
+})();
+$("#img").addEventListener("load", () => {   // (the next look's picture fetched ahead)
+  const n = view[(cur + 1) % view.length]; if (n) new Image().src = "/api/spots/img?id=" + encodeURIComponent(n.id);
+});
+</script>
+</body>
+</html>

@@ -44,6 +44,11 @@ CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared cha
 COLFILTER_JS = os.path.join(CODE, "review", "colfilter.js")   # the tabs' Excel-style column filters
 FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/fairprice/export_fair.py)
 FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
+# The Store spots tab: the store search's room looks (deploy/export_spots.py -> MARKET_ROOT/spots_web) for the owner to
+# mark where a store could have opened; the marks in their own file (not feedback.json: each save replaces its file)
+SPOTS = os.path.join(ROOT, "spots_web")
+SPOTS_PAGE = os.path.join(CODE, "review", "spots.html")
+SPOT_FEEDBACK = os.path.join(ROOT, "review", "spot_feedback.json")
 
 
 def backtest_file(key, folder=BACKTEST):
@@ -308,8 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(d)
         elif url.path == "/api/feedback":
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
-        elif url.path in ("/backtest", "/scalp", "/fair"):
-            page = {"/backtest": BACKTEST_PAGE, "/scalp": SCALP_PAGE, "/fair": FAIR_PAGE}[url.path]
+        elif url.path in ("/backtest", "/scalp", "/fair", "/spots"):
+            page = {"/backtest": BACKTEST_PAGE, "/scalp": SCALP_PAGE, "/fair": FAIR_PAGE, "/spots": SPOTS_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
             self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
@@ -325,6 +330,18 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
+        elif url.path == "/api/spots/index":
+            path = os.path.join(SPOTS, "index.json")
+            self.send(open(path, "rb").read() if os.path.isfile(path) else {"looks": [], "not_looked": []})
+        elif url.path == "/api/spots/img":
+            name = query.get("id", [""])[0]
+            path = os.path.join(SPOTS, "img", name + ".jpg")
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}_ch\d{1,2}_fm\d{1,2}", name) or not os.path.isfile(path):
+                self.send({"error": "not found"}, code=404)
+            else:
+                self.send(open(path, "rb").read(), "image/jpeg")
+        elif url.path == "/api/spots/feedback":
+            self.send(json.load(open(SPOT_FEEDBACK, encoding="utf-8")) if os.path.exists(SPOT_FEEDBACK) else {})
         elif url.path == "/img":
             path = os.path.abspath(os.path.join(ROOT, query.get("p", [""])[0]))
             if not any(path.startswith(r + os.sep) for r in capture_roots()) or not os.path.isfile(path):   # only screenshots
@@ -337,15 +354,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():
             return
-        if urlparse(self.path).path != "/api/feedback":
+        target = {"/api/feedback": FEEDBACK, "/api/spots/feedback": SPOT_FEEDBACK}.get(urlparse(self.path).path)
+        if target is None:
             return self.send({"error": "not found"}, code=404)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         body["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        os.makedirs(os.path.dirname(FEEDBACK), exist_ok=True)
-        tmp = FEEDBACK + ".tmp"
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        tmp = target + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f, indent=1, ensure_ascii=False)
-        os.replace(tmp, FEEDBACK)
+        os.replace(tmp, target)
         self.send({"ok": True})
 
     def log_message(self, *args):
