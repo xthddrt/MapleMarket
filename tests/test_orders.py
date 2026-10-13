@@ -121,6 +121,8 @@ buyer.BUY_LOG = os.path.join(TMP, "buys.jsonl")
 tries = []
 buyer.buy_row = lambda hwnd, anchor, pos, bundles=1, price=None, left=None, expect=None: tries.append((pos, bundles, price)) or "bought"
 buyer._stopped = lambda: None
+reads = []
+buyer.checked_mesos = lambda hwnd, anchor: reads.append(1) or 102   # (no game: our mesos as read from the shop window)
 cheap = dict(item, item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, quantity=40, position=3)
 torder = order(machine="desk1-test", item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, units=1,
                slot=4, seller="Bob", buy_limit=None, fair=None, expected_profit=None)
@@ -132,6 +134,15 @@ buyer.TEST_ORDERS[:] = [torder]
 n = buyer.on_page([dict(cheap, price=61), cheap], 0, None, (0, 0), "Bob", 3)
 checks.append(("test order, live: exactly that offer, one bundle, bought once (not the 61-meso one)",
                (n, list(tries), list(buyer.TEST_ORDERS)), (1, [(3, 1, 40)], [])))
+
+# Live with no confirmed mesos (a fresh start): read on every page until two readings agree, a deal or not (desk2,
+# 2026-10-13: Thrifty at 102 mesos never had a reading, so never asked for a swap)
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+reads.clear()
+for _ in range(3):
+    buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
+checks.append(("no confirmed mesos: read on pages without a deal until two agree, then not",
+               (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
 recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")

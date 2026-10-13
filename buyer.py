@@ -348,6 +348,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         note(f"buying stopped: {_stopped()}")
         return 0
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
+    if live and not mesos_confirmed():
+        # (no confirmed reading yet, e.g. a fresh start: read on every page until two agree, so a low balance starts a
+        # swap without waiting for a deal; desk2, 2026-10-13: Thrifty at 102 mesos never asked, its mesos None)
+        mesos, mesos_read = checked_mesos(hwnd, anchor), True
+        if mesos is not None:
+            _refused["cost"] = None
+            set_mesos(mesos, "read")
     n = attempts = 0
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
