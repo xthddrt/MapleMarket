@@ -866,6 +866,64 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True):
         time.sleep(3)
 
 
+def order_cost(o):
+    """What buying a buy order costs (its whole bundles at its price per bundle)."""
+    bundle = o.get("bundle_size") or 1
+    return (o.get("price") or 0) * max(1, (o.get("units") or bundle) // bundle)
+
+
+def order_trip(hwnd, batch, log=print, db=None):
+    """One trip for a batch of buy orders in one channel and room: there, buy (room_crawler.fast_order_visit; what it
+    can't get to, the room read the old way), back out to the Entrance. {order id: what happened} (orders.outcomes)."""
+    import channel
+    import orders
+    import room_crawler
+    import buyer
+    from datetime import datetime
+    db = db or sr.open_db()
+    ch, room = batch[0]["channel"], batch[0]["room"]
+    since = datetime.now().astimezone().isoformat(timespec="seconds")
+    log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
+        + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']}, "
+                    f"seen {orders.age_s(o):.1f}s ago)" for o in batch))
+    results = None
+    if not back_to_entrance(hwnd, log):
+        results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
+    elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False):
+        results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
+    else:
+        sr.CHANNEL = channel.STATE["channel"]
+        first = batch[0]
+        sign = (first["sign_x"], first["sign_y"]) if first.get("sign_x") is not None else None
+        if not enter_room_rush(hwnd, room, sign, log):
+            results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
+        else:
+            import buyer
+            # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
+            buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
+            try:
+                left = room_crawler.fast_order_visit(hwnd, room, batch)
+                if left:   # the old way for these: the room confirmed (minimap collapsed, its name read), looked at
+                    if not set_minimap(hwnd, "collapsed"):
+                        raise RuntimeError("couldn't collapse the minimap")
+                    if map_name_now(hwnd, expect=room, log=log) != room:
+                        raise RuntimeError(f"not in room {room}")
+                    set_location(room)
+                    room_crawler.crawl_room(hwnd, db, room, targets=left)
+            except Exception as e:
+                log(f"  buy order visit failed: {e}")
+                room_crawler.dismiss_popup(hwnd)
+                room_crawler.leave_shop(hwnd)
+            finally:
+                buyer.TEST_ORDERS.clear()
+            results = orders.outcomes(batch, since)
+        # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
+        if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
+            room_crawler.dismiss_popup(hwnd)
+            room_crawler.leave_shop(hwnd)
+    return results
+
+
 def serve_orders(hwnd, log=print):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
     and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
@@ -909,50 +967,33 @@ def _serve_orders(hwnd, log=print):
             batch = [o for o in batch if o["id"] not in declined]
             if not batch:
                 continue
-        ch, room = batch[0]["channel"], batch[0]["room"]
-        since = datetime.now().astimezone().isoformat(timespec="seconds")
-        log(f"=== buy order trip, {time.strftime('%H:%M:%S')}: channel {ch} room {room}: "
-            + "; ".join(f"{o['item_name']} x{o['units']} at {o['price']:,} ({o['seller']}, slot {o['slot']}, from {o['machine']}, "
-                        f"seen {orders.age_s(o):.1f}s ago)" for o in batch))
-        results = None
-        if not back_to_entrance(hwnd, log):
-            results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
-        elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False):
-            results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
-        else:
-            sr.CHANNEL = channel.STATE["channel"]
-            first = batch[0]
-            sign = (first["sign_x"], first["sign_y"]) if first.get("sign_x") is not None else None
-            if not enter_room_rush(hwnd, room, sign, log):
-                results = {o["id"]: f"failed: couldn't get into room {room}" for o in batch}
-            else:
-                import buyer
-                # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
-                buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
-                try:
-                    left = room_crawler.fast_order_visit(hwnd, room, batch)
-                    if left:   # the old way for these: the room confirmed (minimap collapsed, its name read), looked at
-                        if not set_minimap(hwnd, "collapsed"):
-                            raise RuntimeError("couldn't collapse the minimap")
-                        if map_name_now(hwnd, expect=room, log=log) != room:
-                            raise RuntimeError(f"not in room {room}")
-                        set_location(room)
-                        room_crawler.crawl_room(hwnd, db, room, targets=left)
-                except Exception as e:
-                    log(f"  buy order visit failed: {e}")
-                    room_crawler.dismiss_popup(hwnd)
-                    room_crawler.leave_shop(hwnd)
-                finally:
-                    buyer.TEST_ORDERS.clear()
-                results = orders.outcomes(batch, since)
-            # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
-            if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
-                room_crawler.dismiss_popup(hwnd)
-                room_crawler.leave_shop(hwnd)
-        orders.report(batch, results)
+        # (two money accounts, money_swap.py: an order we can't afford goes to the swap: the shop buys it if still fresh)
+        cant = []
+        import money_swap
+        if money_swap.dual() and buyer.LAST_MESOS[0] is not None:
+            cant = [o for o in batch if not buyer.is_test_order(o) and order_cost(o) > buyer.LAST_MESOS[0]]
+            batch = [o for o in batch if o not in cant]
+        results = order_trip(hwnd, batch, log, db) if batch else {}
+        if money_swap.dual():   # (the game said "not enough mesos": that order to the swap too)
+            short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
+            cant += short
+            batch = [o for o in batch if o not in short]
+        if batch:
+            orders.report(batch, results)
         for o in batch:
             log(f"  order {o['id']}: {results.get(o['id'])}")
         served += len(batch)
+        if cant:
+            first = cant[0]
+            if cant[1:]:
+                orders.report(cant[1:], {o["id"]: "not bought: the money account can't afford it (a swap is asked for "
+                                                  f"order {first['id']})" for o in cant[1:]})
+            mesos = buyer.LAST_MESOS[0]
+            sw = money_swap.request(f"{money_swap.account()} can't afford order {first['id']} ({first['item_name']} at "
+                                    f"{first['price']:,}, cost {order_cost(first):,}"
+                                    + (f", mesos {mesos:,})" if mesos is not None else ")"), order=first, log=log)
+            back_to_entrance(hwnd, log)
+            raise money_swap.SwapTime(sw)
     if not back_to_entrance(hwnd, log):
         return False
     if served and home is not None and channel.STATE["channel"] != home:
@@ -987,6 +1028,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     # The money account (orders.py) serves buy orders the moment they come: between two shops it leaves the room
     # (room_crawler.INTERRUPT), goes and buys, comes back here and does that room again.
     money = crawl is not None and orders.is_money()
+    import money_swap
+    swap_on = money and money_swap.dual()
     if money:
         orders.start_polling()
         room_crawler.INTERRUPT = orders.pending
@@ -999,10 +1042,18 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
-        if money and buyer.mesos_low():
-            log(f"  mesos {buyer.LAST_MESOS[0]:,} (under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open the store")
+        if money and swap_on:
+            # (two money accounts, money_swap.py: the heartbeat; a swap with us in it, or one asked for when our mesos
+            # are at or under money_swap.SWAP_AT_MESOS; store_policy's timing doesn't apply)
+            sw = money_swap.between_rooms(buyer.LAST_MESOS[0], log)
+            if sw is not None:
+                log(f"  swap {sw['id']} ({sw['giver']} -> {sw['receiver']}): stopping the scrape for it")
+                raise money_swap.SwapTime(sw)
+        elif money and buyer.mesos_low():
+            log(f"  mesos {buyer.LAST_MESOS[0]:,} (at or under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open "
+                f"the store")
             raise buyer.StoreTime()
-        if money and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
+        if money and not swap_on and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
             # (store_policy.py: the store if what it would make now beats buying with the cash left, net of opening it)
             import store_policy
             d, rec = store_policy.check_buying(buyer.LAST_MESOS[0], buyer.stock_now(), buyer.feed(), buyer._feed["meta"])

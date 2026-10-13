@@ -1,0 +1,339 @@
+"""The two money accounts' shop swap (money_swap.py, central_server.py /api/money*): the server's state (heartbeats, the
+shop, one swap at a time, steps, done -> the shop moves, failed), who takes the buy orders, asking for a swap (low
+mesos; an order we can't afford; no partner running -> stop), and two whole swaps run by two processes (the giver and
+the receiver, each its own account) against a server on 127.0.0.1 with the game faked: the steps in order, every item
+handed over and written to the receiver's buy log at its cost; an item that won't go in (once more, then failed, both
+stop); a wrong trade partner (the same). No game. Prints each check and ends with "FAILURES: n"."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+ITEMS = [{"tab": "use" if i < 9 else "deco", "slot": i, "name": f"Item {i}", "item_id": 2040001 + i, "units": i + 1}
+         for i in range(12)]
+
+
+def side(account, role, base, scenario, tmp):
+    """One side of a swap, in its own process: the real money_swap.give / receive, the game faked."""
+    cfgp = os.path.join(tmp, f"cfg_{account}.json")
+    json.dump({"machine": f"pc-{account}", "server": base, "token": "t0ken"}, open(cfgp, "w"))
+    import sync_client
+    sync_client.CONFIG = cfgp
+    import money_swap as ms
+    import store
+    import store_watch
+    import trade
+    import room_crawler as rc
+    import orders
+    import room_mover
+    ms._cfg = lambda: {"account": account, "money_account": True, "buy_live": True}
+    ms.LEDGER = os.path.join(tmp, f"buys_{account}.jsonl")
+    ms.WAIT_AT_SPOT_S, ms.WAIT_REQUEST_S, ms.WAIT_PLACED_S, ms.WAIT_SUCCESS_S, ms.WAIT_CONFIRM_S = 60, 30, 30, 10, 15
+    alerts_file = os.path.join(tmp, f"alerts_{account}.txt")
+    ms._alert = lambda msg: open(alerts_file, "a").write(msg + "\n")
+    ms.meet = lambda hwnd, log=print: True
+    ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS], [])
+    ms.free_slots = lambda hwnd: {"use": 30, "deco": 30}
+    ms._record = lambda hwnd, reason, log: None
+    ms._costs = lambda: {2040001 + i: 1000.0 * (i + 1) for i in range(12)}
+    store_watch.own_store_open = lambda: role == "giver"
+    store.close_store = lambda hwnd: True
+    store.ensure_open = lambda hwnd: (10, 40)
+    store.close_inventory = lambda hwnd: None
+    rc.close_character_info = lambda hwnd: None
+    orders.report = lambda batch, results: open(os.path.join(tmp, "reported.txt"), "a").write(json.dumps(results) + "\n")
+    room_mover.order_trip = lambda hwnd, batch, log=print, db=None: {o["id"]: "bought 1 at 1" for o in batch}
+    A = (516, 243)
+    put = {"n": 0, "accepted": 0, "done": 0}
+
+    # (the game, faked as it really goes: a request reaches the giver only once the receiver sent it; a trade is
+    # successful for the giver only once the receiver pressed TRADE too; counters in files the two sides share)
+    def count(name):
+        try:
+            return int(open(os.path.join(tmp, f"{scenario}_{name}.txt")).read() or 0)
+        except (OSError, ValueError):
+            return 0
+
+    def bump(name):
+        n = count(name) + 1   # (before opening it for writing: that empties it)
+        with open(os.path.join(tmp, f"{scenario}_{name}.txt"), "w") as fh:
+            fh.write(str(n))
+
+    def wait_until(test, timeout):
+        end = time.time() + timeout
+        while not test():
+            if time.time() > end:
+                return False
+            time.sleep(0.1)
+        return True
+
+    def request(hwnd, partner, me, hint, timeout=30.0, log=print):
+        bump("requests")
+        return A
+
+    def accept(hwnd, partner, me, timeout, log=print):
+        if not wait_until(lambda: count("requests") > put["accepted"], timeout):
+            raise trade.TradeError("no request")
+        put["accepted"] = count("requests")
+        if scenario == "wrong_party":
+            raise trade.TradeError(f"the trade partner isn't {partner}")
+        put["n"] = 0
+        return A
+
+    def press(hwnd, partner, me, log=print):
+        if role == "receiver":
+            bump("presses")
+
+    def success(hwnd, timeout, log=print, abort=None):
+        if role == "receiver":
+            return True
+        ok = wait_until(lambda: count("presses") > put["done"] or (abort is not None and abort()), timeout)
+        if ok and count("presses") > put["done"]:
+            put["done"] = count("presses")
+            return True
+        return False
+
+    def put_item(hwnd, inv, tab, slot, a, k, log=print):
+        if scenario == "put_fails":
+            return False
+        put["n"] += 1
+        return True
+
+    def filled(f, a, s):
+        if role == "giver":
+            return list(range(put["n"])) if s == "R" else []
+        if s == "R":
+            return []
+        placed = ((ms.state(max_age_s=0).get("swap") or {}).get("info") or {}).get("giver", {}).get("placed") or []
+        return list(range(len(placed)))
+
+    trade.request_trade = request
+    trade.accept_request = accept
+    trade.verify_window = lambda hwnd, partner, me, my_side_empty=False, partner_side_empty=False: (A, None)
+    trade.filled = filled
+    trade.put_item = put_item
+    trade.press_trade = press
+    trade.wait_success = success
+    trade.cancel = lambda hwnd, log=print: True
+    sw = ms.state(max_age_s=0)["swap"]
+    try:
+        if role == "giver":
+            ms.give(None, sw, print)
+        else:
+            ms.receive(None, sw, print)
+        print("RESULT ok", flush=True)
+    except ms.SwapFailed as e:
+        print("RESULT failed:", e, flush=True)
+
+
+if sys.argv[1:2] == ["--side"]:
+    side(*sys.argv[2:7])
+    sys.exit(0)
+
+TMP = tempfile.mkdtemp(prefix="mm_swap_")
+os.environ["MARKET_ROOT"] = TMP
+os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
+os.environ.pop("REVIEW_PASSWORD", None)
+import central_server as cs  # noqa: E402
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+checks = []
+
+
+def check(name, got, want):
+    checks.append((name, got, want))
+
+
+cs.DB = cs.open_db()
+cs.TOKEN = "t0ken"
+srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+BASE = f"http://127.0.0.1:{srv.server_address[1]}"
+
+# ---- the server's state
+st = cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 300000})
+check("a heartbeat: the account listed with its role and mesos", (st["accounts"]["AMWF"]["role"],
+                                                                   st["accounts"]["AMWF"]["mesos"]), ("shop", 300000))
+check("no shop yet", st["shop"], None)
+st = cs.money_shop({"account": "AMWF", "why": "test"})
+check("the shop set by hand", st["shop"], "AMWF")
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 20000})
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "Thrifty has 20,000 mesos"})
+check("a swap asked for", (got["created"], got["swap"]["receiver"], got["swap"]["giver"], got["swap"]["status"]),
+      (True, "Thrifty", "AMWF", "open"))
+again = cs.money_swap({"account": "AMWF", "giver": "Thrifty", "reason": "x"})
+check("one swap at a time: the open one comes back", (again["created"], again["swap"]["id"]), (False, got["swap"]["id"]))
+try:
+    cs.money_shop({"account": "Thrifty"})
+    refused = False
+except ValueError:
+    refused = True
+check("the shop can't be set by hand while a swap is open", refused, True)
+try:
+    cs.money_step({"swap_id": got["swap"]["id"], "account": "Mac", "step": "x"})
+    refused = False
+except ValueError:
+    refused = True
+check("a step from an account that isn't in the swap is refused", refused, True)
+cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "at the spot", "info": {"manifest": [1, 2]}})
+s1 = cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "window 1"})["swap"]
+check("each side's step and info kept", (s1["giver_step"], s1["receiver_step"], s1["info"]["giver"]["manifest"]),
+      ("at the spot", "window 1", [1, 2]))
+s2 = cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "received all", "status": "done"})["swap"]
+st = cs.money_state(cs.DB)
+check("done: the swap closed and the receiver is the shop", (s2["status"], st["shop"], st["swap"]), ("done", "Thrifty", None))
+s3 = cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "late"})["swap"]
+check("a step on a closed swap changes nothing", s3["giver_step"], "at the spot")
+
+# ---- money_swap in this process (as Thrifty)
+cfgp = os.path.join(TMP, "cfg_main.json")
+json.dump({"machine": "desk1", "server": BASE, "token": "t0ken"}, open(cfgp, "w"))
+import sync_client  # noqa: E402
+sync_client.CONFIG = cfgp
+import money_swap as ms  # noqa: E402
+alerts = []
+ms._alert = lambda msg: alerts.append(msg)
+ms._cfg = lambda: {"account": "Thrifty"}
+ms._last["state"], ms._last["at"] = {"shop": "AMWF", "accounts": {}}, time.time()
+check("Thrifty the buyer while AMWF is the shop: takes the orders", ms.serves_orders(), True)
+ms._last["state"] = {"shop": "Thrifty", "accounts": {}}
+check("Thrifty the shop: doesn't take orders", ms.serves_orders(), False)
+ms._last["state"] = {"shop": None, "accounts": {}}
+check("no shop: Thrifty doesn't take orders (AMWF does)", ms.serves_orders(), False)
+ms._cfg = lambda: {"account": "AMWF"}
+check("no shop: AMWF takes them", ms.serves_orders(), True)
+ms._last["at"] = time.time() - 600
+check("no fresh state: nobody takes orders", ms.serves_orders(), False)
+ms._cfg = lambda: {}
+check("not in the two-account setup: as before (orders.py decides)", ms.serves_orders(), True)
+
+# asking for a swap: the partner must be running
+ms._cfg = lambda: {"account": "AMWF"}
+cs.DB.execute("UPDATE money_accounts SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes') WHERE account = 'Thrifty'")
+cs.DB.commit()
+try:
+    ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
+    stopped = False
+except ms.SwapFailed:
+    stopped = True
+check("no heartbeat from the partner: no swap, alert, stop", (stopped, len(alerts) == 1), (True, True))
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
+ms._last["beat"] = 0
+sw = ms.between_rooms(20000, log=lambda *a: None)
+check("between rooms at 20,000 mesos (<= 25,000): a swap with us as the receiver",
+      (sw is not None and sw["receiver"], sw and sw["giver"]), ("AMWF", "Thrifty"))
+check("between rooms with a swap open: that swap again", ms.between_rooms(500000, log=lambda *a: None)["id"], sw["id"])
+cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+ms._last["beat"] = 0
+check("between rooms with 30,000 mesos: no swap", ms.between_rooms(30000, log=lambda *a: None), None)
+
+# the giver that has given everything scrapes on (no store reopened, no swap done twice) until the receiver closes it
+cs.money_shop({"account": "AMWF", "why": "test"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 10000})
+sw2 = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test gave all"})["swap"]
+cs.money_step({"swap_id": sw2["id"], "account": "AMWF", "step": "given 2 all"})
+ms._cfg = lambda: {"account": "AMWF"}
+ms._last["beat"], ms._last["state"] = 0, None
+try:
+    got = ms.between_rooms(400000, log=lambda *a: None)
+    what = got
+except ms.ShopTime:
+    what = "back to the store"
+check("given all, the swap still open (AMWF still the shop on the server): scrape on", what, None)
+cs.money_step({"swap_id": sw2["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+# both low: no swap back and forth
+cs.money_shop({"account": "AMWF", "why": "test"})
+cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 15000})
+ms._cfg = lambda: {"account": "Thrifty"}
+ms._last["beat"], ms._last["state"] = 0, None
+n_alerts = len(alerts)
+check("our mesos low, the partner's low too: no swap, an alert", (ms.between_rooms(20000, log=lambda *a: None),
+                                                                   len(alerts) == n_alerts + 1), (None, True))
+cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 900000})
+
+# an order we can't afford: the swap asked for with it (room_mover._serve_orders), as AMWF the buyer, Thrifty the shop
+cs.money_shop({"account": "Thrifty", "why": "test"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
+ms._cfg = lambda: {"account": "AMWF"}
+ms._last["beat"], ms._last["state"] = 0, None
+import buyer  # noqa: E402
+import orders  # noqa: E402
+import room_mover  # noqa: E402
+order = {"id": 77, "machine": "mac", "seen_at": "2026-10-12T20:00:00-06:00", "channel": 5, "room": 2, "seller": "Bo",
+         "slot": 1, "item_id": 1002186, "item_name": "Dollish Pink", "price": 400000, "bundle_size": 1, "units": 1,
+         "sign_x": 1, "sign_y": 2}
+claims = [[order], []]
+orders.claim = lambda: claims.pop(0) if claims else []
+reported = []
+orders.report = lambda batch, results: reported.append(results)
+buyer.order_units = lambda o: (None, "the rule can't be applied here")
+buyer.LAST_MESOS[0] = 120000
+room_mover.back_to_entrance = lambda hwnd, log=print: True
+room_mover.order_trip = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no trip for an order we can't afford"))
+try:
+    room_mover._serve_orders(None, log=lambda *a: None)
+    raised = None
+except ms.SwapTime as e:
+    raised = e.swap
+check("an order costing more than our mesos: no trip, a swap asked for with it",
+      (raised is not None, raised and raised["order"]["id"], raised and raised["receiver"]), (True, 77, "AMWF"))
+check("that order isn't reported (the shop will buy it or say why)", reported, [])
+cs.money_step({"swap_id": raised["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+
+
+# ---- whole swaps, two processes: AMWF (the shop) gives everything to Thrifty
+def run_swap(scenario, giver="AMWF", receiver="Thrifty"):
+    for a, r in ((giver, "shop"), (receiver, "buyer")):
+        cs.money_beat({"account": a, "machine": a, "role": r, "mesos": 10000})
+    sw = cs.money_swap({"account": receiver, "giver": giver, "reason": f"test {scenario}"})["swap"]
+    procs = {r: subprocess.Popen([sys.executable, os.path.abspath(__file__), "--side", a, r, BASE, scenario, TMP],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT,
+                                 env=dict(os.environ, PYTHONUNBUFFERED="1"))
+             for a, r in ((giver, "giver"), (receiver, "receiver"))}
+    outs = {r: p.communicate(timeout=180)[0] for r, p in procs.items()}
+    res = {r: next((l for l in o.splitlines() if l.startswith("RESULT")), "no result:\n" + o[-1500:]) for r, o in outs.items()}
+    return sw["id"], res, outs
+
+
+sid, res, outs = run_swap("ok")
+st = cs.money_state(cs.DB)
+last = st["last_swap"]
+check("a whole swap: both sides done", (res["giver"], res["receiver"]), ("RESULT ok", "RESULT ok"))
+check("the swap closed done, Thrifty the shop", (last["id"], last["status"], st["shop"]), (sid, "done", "Thrifty"))
+check("the steps at the end", (last["giver_step"], last["receiver_step"]), ("given 2 all", "received all"))
+check("the giver's AMWF given list: all 12 items", len(last["info"]["giver"]["given"]), 12)
+lp = os.path.join(TMP, "buys_Thrifty.jsonl")
+ledger = [json.loads(l) for l in open(lp)] if os.path.exists(lp) else []
+check("the receiver's buy log: the 12 items as bought (via swap) at the giver's cost",
+      (len(ledger), {r["via"] for r in ledger}, sum(r["units"] for r in ledger), ledger[3]["cost"] if ledger else None),
+      (12, {"swap"}, sum(range(1, 13)), 4 * 4000))
+if res["giver"] != "RESULT ok" or res["receiver"] != "RESULT ok":
+    print(outs["giver"][-3000:], "\n-----\n", outs["receiver"][-3000:])
+
+sid, res, outs = run_swap("put_fails", giver="Thrifty", receiver="AMWF")
+last = cs.money_state(cs.DB)["last_swap"]
+check("an item that won't go in (twice): both sides stop", (res["giver"].startswith("RESULT failed"),
+                                                             res["receiver"].startswith("RESULT failed")), (True, True))
+check("the swap failed, the shop unchanged", (last["id"], last["status"], cs.money_state(cs.DB)["shop"]),
+      (sid, "failed", "Thrifty"))
+check("the giver tried the round once more first", "once more" in outs["giver"], True)
+check("an alert shown", os.path.exists(os.path.join(TMP, "alerts_Thrifty.txt")), True)
+
+sid, res, outs = run_swap("wrong_party", giver="Thrifty", receiver="AMWF")
+last = cs.money_state(cs.DB)["last_swap"]
+check("a wrong trade partner (twice): failed, nothing given", (res["giver"].startswith("RESULT failed"), last["status"],
+                                                                (last["info"].get("giver") or {}).get("given")),
+      (True, "failed", None))
+srv.shutdown()
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

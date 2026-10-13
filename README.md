@@ -526,6 +526,22 @@ As of 2026-10-11 (morning):
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
   180 min old (`buyer.MAX_AGE_MIN`; then nothing is bought) and item stats over 3 h old.
+- **Two money accounts, one shop at a time** (owner, 2026-10-12; `money_swap.py`, `trade.py`, server `/api/money*`):
+  Thrifty (desk1) and AMWF (desk2). The shop account holds all our stock and keeps its store open; the other scrapes,
+  buys and serves the buy orders (the Mac only sends orders; with no shop, AMWF takes them). When the buyer is at or
+  under 25,000 mesos, or gets an order it can't afford, they swap: the shop closes its store, buys that order if it's
+  under 3 min old, meets the buyer in channel 13's Free Market Entrance (Thrifty at the map's right end, AMWF at the
+  right end of the ledge) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and
+  opens its store, the old shop scrapes and buys. Every name is checked before anything moves: the CHARACTER INFO, the
+  trade request, and both names on the trade window pixel for pixel (templates/trade_name_*.png), before items go in,
+  before TRADE and its OK; the receiver's PC confirms through the server that it sees the same window; mesos are never
+  traded. Anything that fails is tried once more, then the swap is marked failed, an alert shows (alerts.py) and both
+  runners stop. Received items go into the receiver's logs/buys.jsonl ("via": "swap", at the giver's cost) so its
+  store lists them. This replaces store_policy's timing on these two PCs. Setup: config.local.json `"account":
+  "Thrifty"` (desk1) / `"AMWF"` (desk2), `"money_account": true`, `"buy_live": true`; who holds the stock to start:
+  `.venv\Scripts\python money_swap.py set-shop AMWF`; status: `.venv\Scripts\python money_swap.py status`. Tests:
+  tests/test_trade_vision.py (the owner's recorded trade), tests/test_money_swap.py (the protocol, two processes); live:
+  tests/swap_trade_live.py (both PCs, logs/swap_test.json `{"role": "giver"|"receiver", "limit": n}`).
 - **Store or buy: decided automatically** (owner, 2026-10-12; `store_policy.py`, `store_watch.py`): the money account is
   in the mode worth more profit per hour of its time. Store: k_S x sum over unsold listings of (units sold per hour x
   margin), the buy rule's sale speeds, k_S learned from each store session (`logs/store_sessions.jsonl`, with a prior).

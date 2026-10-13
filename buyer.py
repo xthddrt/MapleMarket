@@ -589,12 +589,14 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
     return rec["outcome"]
 
 
-STORE_AT_MESOS = 50_000   # under this, the scrape stops and the store opens (owner, 2026-10-12; 50,000, was 10,000)
+STORE_AT_MESOS = 25_000   # at or under this, the scrape stops and the store opens (owner, 2026-10-12: 25,000, was
+                          #   50,000, before that 10,000); with two money accounts money_swap.SWAP_AT_MESOS (the same)
+                          #   asks for a swap instead
 LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
 
 
 def mesos_low():
-    return LAST_MESOS[0] is not None and LAST_MESOS[0] < STORE_AT_MESOS
+    return LAST_MESOS[0] is not None and LAST_MESOS[0] <= STORE_AT_MESOS
 
 
 class StoreTime(Exception):

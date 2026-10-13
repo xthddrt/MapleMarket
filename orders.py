@@ -117,8 +117,14 @@ def start_polling():
 
 
 def pending():
-    """True if orders are waiting (the money account only)."""
-    return _state["open"] > 0 and is_money()
+    """True if orders are waiting (the money account only; with two money accounts, the one that takes the orders now:
+    money_swap.serves_orders)."""
+    return _state["open"] > 0 and is_money() and _serves()
+
+
+def _serves():
+    import money_swap
+    return money_swap.serves_orders()
 
 
 def noticed_note():
@@ -129,7 +135,10 @@ def noticed_note():
 
 def claim():
     """The next trip's orders: the oldest open one and the others in its channel and room ([] if none). Orders older
-    than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed."""
+    than max_age_s() are reported "skipped" (so they don't stay open) and the next batch claimed. None claimed by a
+    money account that doesn't take the orders now (two money accounts: money_swap.serves_orders)."""
+    if not _serves():
+        return []
     while True:
         try:
             r = sync_client.post(sync_client.load_config(), "/api/orders/claim", {"machine": _cfg().get("machine")})

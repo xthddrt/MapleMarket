@@ -77,7 +77,10 @@ try:
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
         quick_failures, n, stop_file_seen = 0, 0, False
         import orders
-        if orders.is_money():
+        import money_swap
+        dual = orders.is_money() and money_swap.dual()   # two money accounts, one shop at a time (money_swap.py)
+        hwnd = None
+        if orders.is_money() and not dual:
             # The store may be open already (the money account can't walk then): watch it until buying is worth more
             # (store_policy.py), close it and count the stock; no store window: straight to scraping and buying.
             import store_watch
@@ -93,13 +96,50 @@ try:
                 room_mover.main(args[1:])
                 break
             import buyer
+            if dual:
+                # (the shop holds the stock: its store until a swap makes it the giver; then it scrapes and buys)
+                import shop_reader as sr
+                hwnd = hwnd or sr.find_game_window()
+                try:
+                    money_swap.run_turn(hwnd, print)
+                except money_swap.SwapFailed as e:
+                    print(f"=== {e}: stopping (alert shown)", flush=True)
+                    break
+                except Exception:
+                    traceback.print_exc()
+                    money_swap._alert(f"{money_swap.account()}: the two-account runner failed (see crawler.log); stopping")
+                    print("=== the two-account runner failed (above): stopping", flush=True)
+                    break
             try:
                 # Pass n starts n-1 channels into the list (wrapping): every pass starting from the first
                 # channel let one stuck channel end each pass before the ones after it (run 2026-10-09 21:06
                 # never reached channels 14-18).
                 room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
+            except money_swap.SwapTime as e:
+                # (two money accounts: a swap with us in it: give or take the stock; after taking it, the store)
+                import shop_reader as sr
+                hwnd = hwnd or sr.find_game_window()
+                try:
+                    money_swap.handle(e.swap, hwnd, print)
+                except money_swap.SwapFailed as e2:
+                    print(f"=== {e2}: stopping (alert shown)", flush=True)
+                    break
+                except Exception:
+                    traceback.print_exc()
+                    try:
+                        money_swap.fail(e.swap, "the swap's code failed (see crawler.log)")
+                    except money_swap.SwapFailed:
+                        pass
+                    print("=== the swap failed (above): stopping", flush=True)
+                    break
+                continue
+            except money_swap.ShopTime:
+                continue   # (we hold the stock: the next turn goes to the store)
+            except money_swap.SwapFailed as e:
+                print(f"=== {e}: stopping (alert shown)", flush=True)
+                break
             except buyer.StoreTime:
-                # The money account under buyer.STORE_AT_MESOS (50,000; owner, 2026-10-12): open the store with what was bought, and
+                # The money account at or under buyer.STORE_AT_MESOS (25,000; owner, 2026-10-12): open the store with what was bought, and
                 # stop (with the store open the character can't move)
                 import runpy
                 print("=== opening the store (tests/store_open_live.py)", flush=True)

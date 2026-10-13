@@ -112,6 +112,20 @@ def open_db():
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, -- owner, 2026-10-12: when the store closes, for the buy rule's
             taken_at TEXT NOT NULL, reason TEXT,           -- stacks): items = [{item_id, name, units, tab, slot}]
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
+        -- The two money accounts' shop swap (owner, 2026-10-12; money_swap.py): one account holds the stock and runs
+        -- the store, the other scrapes and buys; when the buyer runs low (or can't afford an order) the shop closes
+        -- and trades it every stock item, and they swap.
+        CREATE TABLE IF NOT EXISTS money_accounts (   -- each money account's latest heartbeat
+            account TEXT PRIMARY KEY, machine TEXT, role TEXT, mesos INTEGER, note TEXT, at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS money_shop (       -- who holds the stock and runs the store: the latest row
+            id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
+        CREATE TABLE IF NOT EXISTS swaps (            -- a swap: the giver trades every stock item to the receiver
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, receiver TEXT NOT NULL, giver TEXT NOT NULL,
+            reason TEXT, order_json TEXT,             -- the order the receiver couldn't afford (the giver buys it if fresh)
+            status TEXT NOT NULL DEFAULT 'open',      -- open, done, failed
+            receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT,
+            info TEXT,                                -- {"receiver": {...}, "giver": {...}}: what each side posted
+            result TEXT, done_at TEXT);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -639,11 +653,120 @@ def claim_channel(body):
     return {"channel": pick, "taken": sorted(taken)}
 
 
+# ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
+UTC_NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+SWAP_COLS = ("id", "created_at", "receiver", "giver", "reason", "order_json", "status", "receiver_step", "receiver_at",
+             "giver_step", "giver_at", "info", "result", "done_at")
+
+
+def _swap(r):
+    d = dict(zip(SWAP_COLS, r))
+    d["order"] = json.loads(d.pop("order_json")) if d.get("order_json") else None
+    d["info"] = json.loads(d["info"]) if d.get("info") else {}
+    return d
+
+
+def money_state(db):
+    """{"now", "shop": the account holding the stock (None: none), "shop_at", "shop_why", "accounts": {account:
+    {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap}."""
+    shop = db.execute("SELECT account, at, why FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
+    accounts = {a: {"machine": m, "role": ro, "mesos": me, "note": n, "at": at, "age_s": round(age, 1)}
+                for a, m, ro, me, n, at, age in db.execute(
+                    "SELECT account, machine, role, mesos, note, at, (julianday('now') - julianday(at)) * 86400.0 "
+                    "FROM money_accounts")}
+    cols = ", ".join(SWAP_COLS)
+    open_ = db.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
+    last = db.execute(f"SELECT {cols} FROM swaps ORDER BY id DESC LIMIT 1").fetchone()
+    now = db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
+    return {"now": now, "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
+            "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": _swap(open_) if open_ else None,
+            "last_swap": _swap(last) if last else None}
+
+
+def money_beat(body):
+    """A money account's heartbeat: {"account", "machine", "role", "mesos", "note"} -> money_state."""
+    account = str(body.get("account") or "")
+    if not account:
+        raise ValueError("a heartbeat needs the account")
+    with write_lock:
+        DB.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
+                   f"(?, ?, ?, ?, ?, {UTC_NOW})", (account, body.get("machine"), body.get("role"), body.get("mesos"),
+                                                  body.get("note")))
+        DB.commit()
+        return money_state(DB)
+
+
+def money_swap(body):
+    """A swap asked for by the account that will hold the stock: {"account" (the receiver), "giver", "reason",
+    "order"} -> {"swap", "created"}. One swap at a time: with one open, that one is returned (created False)."""
+    receiver, giver = str(body.get("account") or ""), str(body.get("giver") or "")
+    if not receiver or not giver or receiver == giver:
+        raise ValueError("a swap needs two different accounts")
+    with write_lock:
+        cols = ", ".join(SWAP_COLS)
+        open_ = DB.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
+        if open_:
+            return {"swap": _swap(open_), "created": False}
+        cur = DB.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "
+                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW})",
+                         (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None))
+        DB.commit()
+        return {"swap": _swap(DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
+                "created": True}
+
+
+def money_step(body):
+    """A swap side's step: {"swap_id", "account", "step", "info": {...} (kept as that side's), "status": "done" |
+    "failed" (closes it; done: the receiver now holds the stock), "result"} -> {"swap"}. A closed swap is returned as
+    it is (nothing changes)."""
+    sid, account, step = int(body["swap_id"]), str(body.get("account") or ""), str(body.get("step") or "")
+    status = body.get("status")
+    if status not in (None, "done", "failed"):
+        raise ValueError(f"bad status {status!r}")
+    with write_lock:
+        cols = ", ".join(SWAP_COLS)
+        row = DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone()
+        if row is None:
+            raise ValueError(f"no swap {sid}")
+        sw = _swap(row)
+        if sw["status"] != "open":
+            return {"swap": sw}
+        if account not in (sw["receiver"], sw["giver"]):
+            raise ValueError(f"{account} isn't in swap {sid}")
+        side = "receiver" if account == sw["receiver"] else "giver"
+        info = sw["info"]
+        if isinstance(body.get("info"), dict):
+            info[side] = {**info.get(side, {}), **body["info"]}
+        DB.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
+                   (step, json.dumps(info), sid))
+        if status:
+            DB.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
+                       (status, str(body.get("result") or step)[:500], sid))
+            if status == "done":
+                DB.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
+                           (sw["receiver"], f"swap {sid}"))
+        DB.commit()
+        return {"swap": _swap(DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone())}
+
+
+def money_shop(body):
+    """Set who holds the stock by hand (the owner; also how it starts): {"account" (None: nobody), "why"} ->
+    money_state. Refused while a swap is open."""
+    with write_lock:
+        if DB.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
+            raise ValueError("a swap is open")
+        DB.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
+                   (body.get("account") or None, body.get("why") or "set by hand"))
+        DB.commit()
+        return money_state(DB)
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
-                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory"):
+                        "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
+                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -673,6 +796,14 @@ class Handler(review_server.Handler):
                 self.send(claim_channel(json.loads(data)))
             elif path == "/api/inventory":
                 self.send(post_inventory(json.loads(data)))
+            elif path == "/api/money/beat":
+                self.send(money_beat(json.loads(data)))
+            elif path == "/api/money/swap":
+                self.send(money_swap(json.loads(data)))
+            elif path == "/api/money/step":
+                self.send(money_step(json.loads(data)))
+            elif path == "/api/money/shop":
+                self.send(money_shop(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -754,6 +885,14 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send({"open": n, "open_all": n_all, "oldest": oldest})
+        if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                return self.send(money_state(db))
+            finally:
+                db.close()
         if url.path == "/api/inventory":   # for the PCs: each machine's latest stock record (post_inventory)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
