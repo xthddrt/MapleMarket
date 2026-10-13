@@ -100,6 +100,31 @@ th.join(5)
 checks.append(("wait: ends with the other PC's note", [n["text"] for n in got.get("notes", [])],
                ["your turn: start the receiver"]))
 
+# a run's last lines and screenshots: sent when it ends (the thread dies with the run: desk2's swap 3 tail and its
+# screenshot never got there), here a run that ends long before the next regular send
+import subprocess  # noqa: E402
+cfg3 = os.path.join(TMP, "cfg3.json")
+json.dump({"machine": "desk3", "server": f"http://127.0.0.1:{srv.server_address[1]}", "token": "t0ken"}, open(cfg3, "w"))
+run = f"""
+import sys, time
+sys.path.insert(0, {ROOT!r})
+import cv2, numpy as np, sync_client
+sync_client.CONFIG = {cfg3!r}
+import pc_share
+pc_share.SEND_S, pc_share.ROOT = 3600, {TMP!r}
+fh = open({os.path.join(TMP, "crawl_end.log")!r}, "w", encoding="utf-8", buffering=1)
+fh.write("Started\\n")
+pc_share.start(fh.name)
+time.sleep(1.0)
+fh.write("=== LIVE TEST FAILED: the last line\\nFINISHED\\n")
+cv2.imwrite({os.path.join(d, "220000_trade_no_request.png")!r}, np.full((768, 1366, 3), 40, np.uint8))
+"""
+subprocess.run([sys.executable, "-c", run], timeout=60)
+checks.append(("the run's last lines, sent as it ended", [l for _, _, l in pc_share.log_lines("desk3", 50)],
+               ["Started", "=== LIVE TEST FAILED: the last line", "FINISHED"]))
+checks.append(("...and its last screenshot", "220000_trade_no_request.jpg" in
+               [f[0] for f in pc_share._get("/api/pcshot?machine=desk3")["files"]], True))
+
 # the log kept to its last PC_LOG_KEEP lines
 cs.PC_LOG_KEEP = 5
 cs.post_pclog({"machine": "mac", "lines": [f"line {i}" for i in range(12)]})

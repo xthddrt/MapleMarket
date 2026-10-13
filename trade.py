@@ -346,6 +346,8 @@ def press_trade(hwnd, partner, me, log=print):
     """TRADE, then OK on "Are you sure you want to trade?", the names checked before each. Raises TradeError."""
     a, _ = verify_window(hwnd, partner, me)
     _click_rel(hwnd, a, TRADE_BTN, jitter_x=4, jitter_y=1)
+    park(hwnd)   # (the cursor left on TRADE covers CANCEL, the window's anchor, and the box covers the mesos row under
+                 # it: no window found, "names changed before OK" (desk1's live test 2026-10-12 21:59))
     got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "sure" and dialog(fr), 4.0)
     if not got:
         _shot(hwnd, "no_sure_box")
@@ -354,9 +356,11 @@ def press_trade(hwnd, partner, me, log=print):
     # (the window is still drawn behind the box: the names once more right before the OK)
     a2 = trade_window(f)
     if a2 is None or not check_parties(f, a2, partner, me)[0]:
+        _shot(hwnd, "names_before_ok")
         _click_rel(hwnd, at, DIALOG_CANCEL["sure"], jitter_x=2, jitter_y=1)
         raise TradeError("the trade window's names changed before OK")
     _click_rel(hwnd, at, DIALOG_OK["sure"], jitter_x=2, jitter_y=1)
+    park(hwnd)   # (off the boxes: wait_success reads the next one)
     log("    TRADE pressed and confirmed")
 
 
@@ -474,6 +478,7 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         got, f = wait(hwnd, lambda fr: notice(fr) or (abort is not None and abort() and "abort"),
                       max(0.5, end - time.time()), step=0.4)
         if got == "abort":
+            _shot(hwnd, "no_request")   # (what was on the screen: a notice not seen? desk1's live test 21:59)
             raise TradeError("the swap isn't open any more")
         if not got:
             break
@@ -498,6 +503,7 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         a, f = verify_window(hwnd, partner, me, my_side_empty=True, partner_side_empty=True)
         learn("notice", partner, mask)
         return a
+    _shot(hwnd, "no_request")
     raise TradeError(f"no trade request from {partner} within {timeout:.0f} s")
 
 
@@ -516,11 +522,12 @@ def put_item(hwnd, inv, tab, slot, a, k, log=print):
         time.sleep(0.25)
         tx, ty = slot_rect(a, "R", k)
         sr.click(hwnd, tx + SLOT_SIZE // 2, ty + SLOT_SIZE // 2, jitter_x=3, jitter_y=3)
+        park(hwnd)   # (the cursor and the item it drags, left on the trade slot, made it look filled before the "How
+                     # many" box came: no Enter (desk1's live test 2026-10-12 21:58, try 1). Off them, then read)
         got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "qty" or slot_filled(fr, a, "R", k), 1.5, step=0.15)
         if got and dialog(f)[0] == "qty":
             sr.press_key("enter")   # (the whole stack: typed in already)
             time.sleep(0.5)
-        park(hwnd)
         time.sleep(0.2)
         f = sr.grab(hwnd)
         if slot_filled(f, a, "R", k) and not store.occupied(f, inv, slot):

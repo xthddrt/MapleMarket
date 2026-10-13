@@ -21,6 +21,7 @@ From any PC (the server's token in config.local.json):
 How the PCs' Claude sessions work together: each one runs `wait` in the background; a note from the other ends it, the
 session reads it, acts on its own PC, answers with `note`, and runs `wait` again. Each acts only on its own PC.
 """
+import atexit
 import glob
 import json
 import os
@@ -52,33 +53,45 @@ def _get(path, timeout=30):
 # ---------- the runner's side ----------
 
 def start(log_path):
-    """Ship log_path's new lines and new failure screenshots to the server from a background thread."""
+    """Ship log_path's new lines and new failure screenshots to the server from a background thread, and once more
+    when the run ends (the thread dies with it: desk2's swap 3 tail and screenshots never got there). Returns the
+    send function."""
     try:
         cfg = _cfg()
     except BaseException:   # noqa: BLE001  (no config: not set up for the server)
-        return
-    t = threading.Thread(target=_run, args=(log_path, cfg["machine"]), daemon=True)
-    t.start()
+        return None
+    st = {"pos": 0, "sent": set(), "began": time.time(), "lock": threading.Lock()}
+
+    def send(timeout=20):
+        _send_new(log_path, cfg["machine"], st, timeout)
+
+    threading.Thread(target=_run, args=(send,), daemon=True).start()
+    atexit.register(send, 10)
+    return send
 
 
-def _run(log_path, machine):
-    pos, sent_shots, began = 0, set(), time.time()
+def _run(send):
     while True:
+        send()
+        time.sleep(SEND_S)
+
+
+def _send_new(log_path, machine, st, timeout):
+    with st["lock"]:   # (the thread and the last send at exit)
         try:
             with open(log_path, "rb") as f:   # (bytes: Windows writes \r\n, and pos must count every byte)
-                f.seek(pos)
+                f.seek(st["pos"])
                 chunk = f.read()
             done = chunk[:chunk.rfind(b"\n") + 1]   # (a line still being written: next time)
             if done:
                 lines = [l.rstrip("\r") for l in done.decode("utf-8", errors="replace").split("\n")[:-1]]
-                _post("/api/pclog", {"machine": machine, "lines": lines}, timeout=20)
-                pos += len(done)
-            for p in _new_shots(began, sent_shots):
-                _send_shot(machine, p)
-                sent_shots.add(p)
+                _post("/api/pclog", {"machine": machine, "lines": lines}, timeout=timeout)
+                st["pos"] += len(done)
+            for p in _new_shots(st["began"], st["sent"]):
+                _send_shot(machine, p, timeout)
+                st["sent"].add(p)
         except Exception:   # noqa: BLE001  (the server out of reach: the same lines next time)
             pass
-        time.sleep(SEND_S)
 
 
 def _new_shots(since, sent):
@@ -91,7 +104,7 @@ def _new_shots(since, sent):
     return sorted(out, key=os.path.getmtime)[-20:]
 
 
-def _send_shot(machine, path):
+def _send_shot(machine, path, timeout=60):
     import cv2
     import sync_client
     img = cv2.imread(path)
@@ -102,7 +115,7 @@ def _send_shot(machine, path):
         return
     name = os.path.splitext(os.path.basename(path))[0] + ".jpg"
     sync_client.post(_cfg(), "/api/pcshot", buf.tobytes(), ctype="application/octet-stream",
-                     extra={"X-Machine": machine, "X-Name": name}, timeout=60)
+                     extra={"X-Machine": machine, "X-Name": name}, timeout=timeout)
 
 
 # ---------- reading another PC's (the command line) ----------
