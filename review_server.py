@@ -257,12 +257,12 @@ def quotes_list(db, previous=False):
 class Handler(BaseHTTPRequestHandler):
     channel = 1
 
-    def send(self, body, ctype="application/json", code=200):
+    def send(self, body, ctype="application/json", code=200, cache="no-store"):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
 
@@ -339,7 +339,9 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}_ch\d{1,2}_fm\d{1,2}", name) or not os.path.isfile(path):
                 self.send({"error": "not found"}, code=404)
             else:
-                self.send(open(path, "rb").read(), "image/jpeg")
+                # (a look's picture never changes: kept by the browser, so the ones fetched ahead show at once; with
+                # no-store each Next fetched it again, owner 2026-10-13: "laggy and doesnt pull up the image")
+                self.send(open(path, "rb").read(), "image/jpeg", cache="private, max-age=604800, immutable")
         elif url.path == "/api/spots/feedback":
             self.send(json.load(open(SPOT_FEEDBACK, encoding="utf-8")) if os.path.exists(SPOT_FEEDBACK) else {})
         elif url.path == "/img":
