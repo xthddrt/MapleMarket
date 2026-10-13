@@ -1074,6 +1074,8 @@ SCREEN_W = 1366
 UNDER_MINIMAP = (160, 130)   # the room's minimap stays open (owner: "never toggle it"): what's left of x and above y
                              # of this corner is ignored (upper floors only; our floor is the bottom one)
 SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
+CLIMB_SLACK = 10     # extra clearance a spot needs from the entrance view when reaching it takes a climb or a portal (all 5
+                     # openings of the 2026-10-13 test pass: the tightest, ch 12 room 7 middle, was 143 px)
 
 
 def name_tag(frame):
@@ -1119,7 +1121,7 @@ def _cell(v, n):
     return int(min(max(v // CELL, 0), n - 1))
 
 
-def blocks_now(occ, xs, sign_y, store):
+def blocks_now(occ, xs, sign_y, store, gap=MIN_GAP):
     """Which candidate spots (sign x positions xs on the floor at sign_y) a store standing now (its sign point) blocks:
     within MIN_GAP sideways and VERT_GAP up or down; farther up or down (to 2 x VERT_GAP), within MIN_GAP sideways if
     the crawls where a store stood at its place had one at the spot together under a tenth as often as chance would
@@ -1127,7 +1129,7 @@ def blocks_now(occ, xs, sign_y, store):
     permit said otherwise, 2026-10-12 00:40: a booth 3 px aside and 26 px higher, its sign above a balloon's, and a
     store 95 px aside on the step 107 px up; the spots taken had none within these.)"""
     sx, sy = store
-    near = np.abs(xs - sx) < MIN_GAP
+    near = np.abs(xs - sx) < gap
     dy = abs(sign_y - sy)
     if not near.any() or dy >= 2 * VERT_GAP:
         return np.zeros(len(xs), bool)
@@ -1310,7 +1312,7 @@ def players_on_row(tags, signs, row_y, ours=None):
             and not owner(tx, ty)]
 
 
-def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None):
+def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None, gap=MIN_GAP):
     """The middles of the free stretches of known spots: no store standing now blocks it (blocks_now; signs: the sign
     points seen now), not a place the game refused before (bad), and on screen with MIN_GAP to spare (a store just
     past the edge can't be seen), nearest to here_x (where our sign would be if we opened where we stand) first."""
@@ -1322,7 +1324,7 @@ def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None):
         free &= np.abs(xs - b) > SPOT_BIN
     for st in signs:
         if free.any():
-            free &= ~blocks_now(occ, xs, sign_y, st)
+            free &= ~blocks_now(occ, xs, sign_y, st, gap)
     ok = [int(x) for x in xs[free]]
     runs = []
     for x in ok:
@@ -1361,7 +1363,10 @@ def look_for_space(hwnd, room, db, log=print):
     occ, out, notes = occupancy(db, room), [], []
     for k, fy in enumerate(floors(room)):
         bad = bad_places(room, fy)
-        free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ)
+        # (a spot off the floor we arrive on costs a climb or a portal: only with CLIMB_SLACK to spare, the walk landing
+        # up to ~16 px off; owner, 2026-10-13: a climb up the steps in room 1 for a spot 120 px from a shop was waste)
+        free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ,
+                          MIN_GAP + (CLIMB_SLACK if k else 0))
         people = players_on_row(tags, seen, fy + shift - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
         if fy in TOP_FLOORS:   # (the owner's balloon rule: a player there with no sign in view is a store)
             free = [x for x in free if not any(abs(px - (x - SIGN_FROM_TAG[0])) < MIN_GAP for px, _ in people)]
