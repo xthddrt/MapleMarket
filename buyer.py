@@ -572,6 +572,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
     if rec["outcome"] == "bought":
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
+        if LAST_MESOS[0] is not None:   # (what's left, as on_page does: else the reading after a buy that spent ~90%
+            LAST_MESOS[0] = max(0, LAST_MESOS[0] - rec["cost"])   # of it looked like a dropped digit and was discarded)
         frame = sr.grab(hwnd)
 
         def read_left():   # (after the buy, in the background: what's left, for the store's STORE_AT_MESOS trigger; the trip
