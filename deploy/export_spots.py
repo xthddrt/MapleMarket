@@ -27,13 +27,17 @@ JPEG_QUALITY = 72
 NAME = re.compile(r"(\d{6})_ch(\d+)_fm(\d+)\.png$")
 
 
-def log_looks(day):
+def log_looks(day, since="00:00:00"):
     """Every room look in the day's crawl logs, in order: {channel, room, space (the 'space in room' line), lines (what
     followed it: the spots tried and their answers), search (which store search: its '=== opening the store' line)}."""
     looks = []
     for path in sorted(glob.glob(os.path.join(ROOT, "logs", f"crawl_{day}_*.log"))):
+        text = open(path, encoding="utf-8", errors="replace").read()
+        fin = re.search(r"^FINISHED \S+ (\d\d:\d\d:\d\d)", text, re.M)
+        if fin and fin.group(1) < since[:8]:
+            continue   # (a run that ended before `since`: its looks aren't among the snips exported)
         cur, search, look = None, None, None
-        for line in open(path, encoding="utf-8", errors="replace").read().splitlines():
+        for line in text.splitlines():
             m = re.match(r"Ch (\d+) room (\d+)", line)
             if m:
                 cur, look = (int(m[1]), int(m[2])), None
@@ -73,7 +77,7 @@ def main():
     ap.add_argument("--since", default="00:00:00")
     ap.add_argument("--until", default="23:59:59")
     a = ap.parse_args()
-    looks, shots = log_looks(a.day), snips(a.day, a.since, a.until)
+    looks, shots = log_looks(a.day, a.since), snips(a.day, a.since, a.until)
     if os.path.isdir(OUT):
         shutil.rmtree(OUT)
     os.makedirs(os.path.join(OUT, "img"))
