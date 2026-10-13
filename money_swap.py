@@ -31,7 +31,7 @@ ACCOUNTS = ("AMWF", "Thrifty")
 PRIORITY = "AMWF"                 # owner: with no shop, this one takes the buy orders
 SWAP_AT_MESOS = 25_000            # owner: the buyer at or under this asks for a swap (replaces buyer.STORE_AT_MESOS 50,000)
 MEET_CHANNEL = 13
-SPOT = {"Thrifty": 130.5, "AMWF": 121.0}   # Entrance minimap x: Thrifty at the map's right end (the owner's 130.5),
+SPOT = {"Thrifty": 130.5, "AMWF": 121.5}   # Entrance minimap x (the dot reads in half pixels: 121.0 was never reached, live test 2026-10-12 21:29): Thrifty at the map's right end (the owner's 130.5),
                                            # AMWF on the ledge, left of its edge (~123.2; the owner stood at ~121.6)
 ON_SCREEN = {"Thrifty": (1344, 545), "AMWF": (1199, 514)}   # a point on each when both stand there (the camera held at
                                                             # the map's right end): where to double-click if the tag isn't seen
