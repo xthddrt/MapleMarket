@@ -698,6 +698,40 @@ def _swap(r):
     return d
 
 
+# The money accounts' tables live in their own database (money.db) with their own lock: the sales worker holds
+# write_lock for 90 s and more on its periodic catch-up (record_sales), and every swap step and heartbeat waited
+# behind it (2026-10-13: swap 12 failed on a 90 s timeout; 227 requests gave up in one night). Owner: option A.
+MONEY_DB_PATH = os.environ.get("MARKET_MONEY_DB") or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "money.db")
+MONEY_TABLES = ("money_accounts", "money_shop", "swaps")
+money_lock = threading.Lock()
+MONEY = None
+
+
+def open_money_db(main=None):
+    """The money database (created with its tables; the first time, what the main database holds of them copied in)."""
+    db = sqlite3.connect(MONEY_DB_PATH, timeout=30, check_same_thread=False)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS money_accounts (
+            account TEXT PRIMARY KEY, machine TEXT, role TEXT, mesos INTEGER, note TEXT, at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS money_shop (id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
+        CREATE TABLE IF NOT EXISTS swaps (
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, receiver TEXT NOT NULL, giver TEXT NOT NULL,
+            reason TEXT, order_json TEXT, status TEXT NOT NULL DEFAULT 'open',
+            receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT, info TEXT, result TEXT, done_at TEXT);
+    """)
+    if main is not None and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in MONEY_TABLES):
+        for t in MONEY_TABLES:
+            try:
+                rows = main.execute(f"SELECT * FROM {t}").fetchall()
+            except sqlite3.OperationalError:
+                continue
+            if rows:
+                db.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+    db.commit()
+    return db
+
+
 SWAP_COOLDOWN_S = 3600   # owner (OWNER_DECISIONS 8): at least 1 hour between switches, counted from the last swap that
                          # closed (done, or failed for good); a live test's ("live test") swaps don't count or wait
 SWAP_STALE_S = 30 * 60   # an open swap with no step from either side for this long is failed: both runners gone
@@ -711,7 +745,7 @@ def _cooldown_s(db):
 
 
 def _expire_stale(db):
-    """Fail the open swap if neither side has posted a step for SWAP_STALE_S (call with write_lock held)."""
+    """Fail the open swap if neither side has posted a step for SWAP_STALE_S (call with money_lock held)."""
     for (sid,) in db.execute("SELECT id FROM swaps WHERE status = 'open' AND (julianday('now') - julianday(MAX("
                              "created_at, COALESCE(receiver_at, created_at), COALESCE(giver_at, created_at)))) "
                              "* 86400.0 > ?", (SWAP_STALE_S,)).fetchall():
@@ -722,7 +756,7 @@ def _expire_stale(db):
 
 
 def _shop_follows_stock(db, sid):
-    """A swap that failed after the giver had given everything: the receiver holds the stock now (call with write_lock
+    """A swap that failed after the giver had given everything: the receiver holds the stock now (call with money_lock
     held). (Failed earlier, the giver still holds the rest and stays the shop; what the receiver got is in its buy log
     round by round.)"""
     giver_step, receiver, info, reason = db.execute("SELECT giver_step, receiver, info, reason FROM swaps WHERE id = ?",
@@ -759,13 +793,13 @@ def money_beat(body):
     account = str(body.get("account") or "")
     if not account:
         raise ValueError("a heartbeat needs the account")
-    with write_lock:
-        _expire_stale(DB)
-        DB.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
+    with money_lock:
+        _expire_stale(MONEY)
+        MONEY.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
                    f"(?, ?, ?, ?, ?, {UTC_NOW})", (account, body.get("machine"), body.get("role"), body.get("mesos"),
                                                   body.get("note")))
-        DB.commit()
-        return money_state(DB)
+        MONEY.commit()
+        return money_state(MONEY)
 
 
 def money_swap(body):
@@ -775,20 +809,20 @@ def money_swap(body):
     receiver, giver = str(body.get("account") or ""), str(body.get("giver") or "")
     if not receiver or not giver or receiver == giver:
         raise ValueError("a swap needs two different accounts")
-    with write_lock:
-        _expire_stale(DB)
+    with money_lock:
+        _expire_stale(MONEY)
         cols = ", ".join(SWAP_COLS)
-        open_ = DB.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
+        open_ = MONEY.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
         if open_:
             return {"swap": _swap(open_), "created": False}
-        wait = 0 if body.get("reason") == "live test" else _cooldown_s(DB)
+        wait = 0 if body.get("reason") == "live test" else _cooldown_s(MONEY)
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
-        cur = DB.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "
+        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "
                          f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW})",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None))
-        DB.commit()
-        return {"swap": _swap(DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
+        MONEY.commit()
+        return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
                 "created": True}
 
 
@@ -800,9 +834,9 @@ def money_step(body):
     status = body.get("status")
     if status not in (None, "done", "failed"):
         raise ValueError(f"bad status {status!r}")
-    with write_lock:
+    with money_lock:
         cols = ", ".join(SWAP_COLS)
-        row = DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone()
+        row = MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone()
         if row is None:
             raise ValueError(f"no swap {sid}")
         sw = _swap(row)
@@ -814,30 +848,30 @@ def money_step(body):
         info = sw["info"]
         if isinstance(body.get("info"), dict):
             info[side] = {**info.get(side, {}), **body["info"]}
-        DB.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
+        MONEY.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
                    (step, json.dumps(info), sid))
         if status:
-            DB.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
+            MONEY.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
                        (status, str(body.get("result") or step)[:500], sid))
             if status == "done":
-                DB.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
+                MONEY.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
                            (sw["receiver"], f"swap {sid}"))
             else:
-                _shop_follows_stock(DB, sid)
-        DB.commit()
-        return {"swap": _swap(DB.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone())}
+                _shop_follows_stock(MONEY, sid)
+        MONEY.commit()
+        return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone())}
 
 
 def money_shop(body):
     """Set who holds the stock by hand (the owner; also how it starts): {"account" (None: nobody), "why"} ->
     money_state. Refused while a swap is open."""
-    with write_lock:
-        if DB.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
+    with money_lock:
+        if MONEY.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
             raise ValueError("a swap is open")
-        DB.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
+        MONEY.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
                    (body.get("account") or None, body.get("why") or "set by hand"))
-        DB.commit()
-        return money_state(DB)
+        MONEY.commit()
+        return money_state(MONEY)
 
 
 # ---------- the PCs' logs, failure screenshots and notes (pc_share.py) ----------
@@ -1061,7 +1095,7 @@ class Handler(review_server.Handler):
         if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
-            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            db = sqlite3.connect(f"file:{MONEY_DB_PATH}?mode=ro", uri=True)
             try:
                 return self.send(money_state(db))
             finally:
@@ -1143,6 +1177,8 @@ def main():
     os.makedirs(IMAGES, exist_ok=True)
     DB = open_db()
     start_state(DB)
+    global MONEY
+    MONEY = open_money_db(DB)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()

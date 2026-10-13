@@ -162,11 +162,21 @@ def check(name, got, want):
 
 
 cs.DB = cs.open_db()
+# (the money tables in their own database; the first time, what the main one holds of them is copied in)
+cs.DB.execute("INSERT INTO money_shop (account, at, why) VALUES ('AMWF', '2026-10-12T00:00:00Z', 'from before')")
+cs.DB.commit()
+cs.MONEY_DB_PATH = os.path.join(TMP, "money.db")
+cs.MONEY = cs.open_money_db(cs.DB)
+moved = cs.money_state(cs.MONEY)["shop_why"]
+cs.MONEY.execute("DELETE FROM money_shop")
+cs.MONEY.commit()
 cs.TOKEN = "t0ken"
 cs.SWAP_COOLDOWN_S = 0   # (the swaps below one after another; the hour is checked on its own at the end)
 srv = ThreadingHTTPServer(("127.0.0.1", 0), cs.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_address[1]}"
+
+check("the money database made beside the main one, what the main one held copied in", moved, "from before")
 
 # ---- the server's state
 st = cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 300000})
@@ -198,7 +208,7 @@ s1 = cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": 
 check("each side's step and info kept", (s1["giver_step"], s1["receiver_step"], s1["info"]["giver"]["manifest"]),
       ("at the spot", "window 1", [1, 2]))
 s2 = cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "received all", "status": "done"})["swap"]
-st = cs.money_state(cs.DB)
+st = cs.money_state(cs.MONEY)
 check("done: the swap closed and the receiver is the shop", (s2["status"], st["shop"], st["swap"]), ("done", "Thrifty", None))
 s3 = cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "late"})["swap"]
 check("a step on a closed swap changes nothing", s3["giver_step"], "at the spot")
@@ -233,8 +243,8 @@ check("not in the two-account setup: as before (orders.py decides)", ms.serves_o
 
 # asking for a swap: the partner must be running
 ms._cfg = lambda: {"account": "AMWF"}
-cs.DB.execute("UPDATE money_accounts SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes') WHERE account = 'Thrifty'")
-cs.DB.commit()
+cs.MONEY.execute("UPDATE money_accounts SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-20 minutes') WHERE account = 'Thrifty'")
+cs.MONEY.commit()
 got = ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
 check("no heartbeat from the partner: no swap now (asked again later), an alert of its own kind",
       (got, len(alerts), alert_kinds[-1:]), (None, 1, ["partner_not_running"]))
@@ -318,7 +328,7 @@ def run_swap(scenario, giver="AMWF", receiver="Thrifty"):
 
 
 sid, res, outs = run_swap("ok")
-st = cs.money_state(cs.DB)
+st = cs.money_state(cs.MONEY)
 last = st["last_swap"]
 check("a whole swap: both sides done", (res["giver"], res["receiver"]), ("RESULT ok", "RESULT ok"))
 check("the swap closed done, Thrifty the shop", (last["id"], last["status"], st["shop"]), (sid, "done", "Thrifty"))
@@ -333,10 +343,10 @@ if res["giver"] != "RESULT ok" or res["receiver"] != "RESULT ok":
     print(outs["giver"][-3000:], "\n-----\n", outs["receiver"][-3000:])
 
 sid, res, outs = run_swap("put_fails", giver="Thrifty", receiver="AMWF")
-last = cs.money_state(cs.DB)["last_swap"]
+last = cs.money_state(cs.MONEY)["last_swap"]
 check("an item that won't go in (twice): both sides stop", (res["giver"].startswith("RESULT failed"),
                                                              res["receiver"].startswith("RESULT failed")), (True, True))
-check("the swap failed, the shop unchanged", (last["id"], last["status"], cs.money_state(cs.DB)["shop"]),
+check("the swap failed, the shop unchanged", (last["id"], last["status"], cs.money_state(cs.MONEY)["shop"]),
       (sid, "failed", "Thrifty"))
 check("the round tried 3 times in all (two retries) first", ("attempt 2" in outs["giver"], "(3 attempts)" in outs["giver"],
                                                                 "attempt 3 on our side" in outs["giver"]), (True, True, False))
@@ -350,7 +360,7 @@ for scenario, what in (("flaky_put", "an item that didn't go in once"), ("flaky_
     lp = os.path.join(TMP, "buys_Thrifty.jsonl")
     n0 = len(open(lp).readlines()) if os.path.exists(lp) else 0
     sid, res, outs = run_swap(scenario)
-    last = cs.money_state(cs.DB)["last_swap"]
+    last = cs.money_state(cs.MONEY)["last_swap"]
     n1 = len(open(lp).readlines()) if os.path.exists(lp) else 0
     check(f"{what}: tried again, the swap done, all 12 in the buy log", (res["giver"], res["receiver"], last["status"],
                                                                         n1 - n0), ("RESULT ok", "RESULT ok", "done", 12))
@@ -361,13 +371,13 @@ cs.money_shop({"account": "AMWF", "why": "test"})
 lp = os.path.join(TMP, "buys_Thrifty.jsonl")
 n0 = len(open(lp).readlines())
 sid, res, outs = run_swap("round2_fails")
-last, st = cs.money_state(cs.DB)["last_swap"], cs.money_state(cs.DB)
+last, st = cs.money_state(cs.MONEY)["last_swap"], cs.money_state(cs.MONEY)
 check("round 2 failing for good: failed; round 1's 9 items in the receiver's buy log; the giver still the shop",
       (res["giver"].startswith("RESULT failed"), last["status"], len(open(lp).readlines()) - n0, st["shop"]),
       (True, "failed", 9, "AMWF"))
 
 sid, res, outs = run_swap("wrong_party", giver="Thrifty", receiver="AMWF")
-last = cs.money_state(cs.DB)["last_swap"]
+last = cs.money_state(cs.MONEY)["last_swap"]
 check("a wrong trade partner (twice): failed, nothing given", (res["giver"].startswith("RESULT failed"), last["status"],
                                                                 (last["info"].get("giver") or {}).get("given")),
       (True, "failed", None))
@@ -377,34 +387,34 @@ cs.SWAP_COOLDOWN_S = 3600
 cs.money_shop({"account": "AMWF", "why": "test"})
 got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "Thrifty has 20,000 mesos"})
 check("within the hour after the last swap closed: no new swap, the minutes left", (got["swap"], got["created"],
-      3000 < got["cooldown_s"] <= 3600, 3000 < cs.money_state(cs.DB)["cooldown_s"] <= 3600), (None, False, True, True))
+      3000 < got["cooldown_s"] <= 3600, 3000 < cs.money_state(cs.MONEY)["cooldown_s"] <= 3600), (None, False, True, True))
 got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "live test"})
 check("a live test isn't held by the hour", got["created"], True)
 cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
-cs.DB.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') "
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') "
               "WHERE COALESCE(reason, '') != 'live test'")
-cs.DB.commit()
-check("...nor does a live test start the hour", cs.money_state(cs.DB)["cooldown_s"], 0)
+cs.MONEY.commit()
+check("...nor does a live test start the hour", cs.money_state(cs.MONEY)["cooldown_s"], 0)
 got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "Thrifty has 20,000 mesos"})
 check("an hour after: a swap again", got["created"], True)
 sid = got["swap"]["id"]
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 1", "info": {"manifest": [1, 2], "given": [1]}})
-cs.DB.execute("UPDATE swaps SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-40 minutes'), "
+cs.MONEY.execute("UPDATE swaps SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-40 minutes'), "
               "receiver_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-35 minutes'), "
               "giver_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes') WHERE id = ?", (sid,))
-cs.DB.commit()
+cs.MONEY.commit()
 st = cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 1})
 last = st["last_swap"]
 check("no step from either side for 30 min: the swap failed (expired), the hour started, half given: the giver still "
       "the shop", (st["swap"], last["id"], last["status"], last["result"][:7], st["shop"], st["cooldown_s"] > 3000),
       (None, sid, "failed", "expired", "AMWF", True))
-cs.DB.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
-cs.DB.commit()
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
 sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "x"})["swap"]["id"]
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 2 all", "info": {"manifest": [1, 2], "given": [1, 2]}})
 cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "failed: round 2", "status": "failed"})
 check("failed after the giver gave everything: the receiver is the shop (it holds the stock)",
-      cs.money_state(cs.DB)["shop"], "Thrifty")
+      cs.money_state(cs.MONEY)["shop"], "Thrifty")
 srv.shutdown()
 
 bad = 0
