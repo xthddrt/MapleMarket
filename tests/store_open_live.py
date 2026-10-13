@@ -4,7 +4,7 @@ r"""Live (owner watching): set up and open our store on this PC's account (store
     plan only: create store_plan_only.txt first (then only the inventory is read and the plan printed)
 
 1. reads the inventory (Use, Deco) and plans the listings: only what the buyer bought, at fair - 3% rounded down to
-   ...999, the 18 most profitable, NX first; 2. finds a free spot from the crawls' room data (store.open_somewhere; the minimap
+   ...999, the 18 with the most mesos back if sold, NX first; 2. finds a free spot from the crawls' room data (store.open_somewhere; the minimap
    kept open), walks there, the store permit, names it "NX and Scrolls"
    (space test: create store_space_only.txt: walk to the first free spot and stop; on a spot the owner chose: create
    store_here_only.txt: the permit tried where we stand only, no walking); 3. adds each listing, reading the TO SELL box back before OK and
@@ -81,7 +81,7 @@ if not already_open:
     print(f"PLAN: {len(listings)} listings", flush=True)
     for e in listings:
         print(f"   {e['kind']:6} {e['name']:42} x{e['count']:<3} at {e['price']:>9,} (fair {e['fair']:,.0f}, cost {e['cost_each']:,}, "
-              f"profit {e['profit']:,})", flush=True)
+              f"back {e['proceeds']:,}, profit {e['profit']:,})", flush=True)
     for n in notes:
         print("   note:", n, flush=True)
     if plan_only:

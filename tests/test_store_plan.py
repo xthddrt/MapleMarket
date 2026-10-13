@@ -1,0 +1,42 @@
+"""store.plan's choice of the store's slots (owner, 2026-10-13: "what maximizes liquidity at sale first. so if all sold
+then we get most mesos back"): the SLOTS that bring the most mesos back if all sell, not the most profit; NX first in
+store order. Made-up stock, feed and buy log. Prints each case and ends with "FAILURES: n"."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import store
+
+NAMES = {"Cheap Bulk": 1, "Dear Single": 2, "Big Margin": 3, "Hat NX": 4}
+store.traded_names = lambda: NAMES
+inventory = {"use": [{"slot": 0, "name": "Cheap Bulk", "count": 10, "why": "ok"},     # 10 x 9,999: ~97k back, 2k profit
+                     {"slot": 1, "name": "Dear Single", "count": 1, "why": "ok"},     # 1 x 59,999: ~58k back, 8k profit
+                     {"slot": 2, "name": "Big Margin", "count": 1, "why": "ok"}],     # 1 x 29,999: ~29k back, 24k profit
+             "deco": [{"slot": 0, "name": "Hat NX", "count": 1, "why": "ok"}]}        # 1 x 19,999: ~19k back
+fair = {1: 10_700, 2: 64_000, 3: 32_000, 4: 21_400}
+feed = {i: {"item_id": i, "fair": f} for i, f in fair.items()}
+cost = {1: 9_500, 2: 50_000, 3: 5_000, 4: 10_000}
+units = {1: 10, 2: 1, 3: 1, 4: 1}
+buys = [{"outcome": "bought", "item_id": i, "units": units[i], "cost": cost[i] * units[i]} for i in fair]
+checks = []
+real = store.SLOTS
+store.SLOTS = 2
+chosen, notes = store.plan(inventory, feed, buys)
+checks.append(("2 slots: the most mesos back (bulk 10 x, the dear single), not the biggest profit",
+               sorted(e["name"] for e in chosen), ["Cheap Bulk", "Dear Single"]))
+store.SLOTS = 3
+chosen, _ = store.plan(inventory, feed, buys)
+checks.append(("3 slots: then the big margin (29k back) over the NX hat (19k back)",
+               sorted(e["name"] for e in chosen), ["Big Margin", "Cheap Bulk", "Dear Single"]))
+store.SLOTS = 4
+chosen, _ = store.plan(inventory, feed, buys)
+checks.append(("store order: NX first, then the most mesos back", [e["name"] for e in chosen],
+               ["Hat NX", "Cheap Bulk", "Dear Single", "Big Margin"]))
+store.SLOTS = real
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

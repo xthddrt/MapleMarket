@@ -441,8 +441,10 @@ def plan(inventory, feed, buys, listed=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,
     at their average cost); the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
-    what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS with the most profit if all sell, then NX items
-    first, scrolls second (owner, 2026-10-11 night). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
+    what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS
+    that bring the most mesos back if all sell (count x price less the fee; owner, 2026-10-13: "what maximizes liquidity
+    at sale first ... that way we can use meso to buy more items. profit is good but not the best"; was: the most
+    profit), profit breaking a tie; then NX items first, scrolls second (owner, 2026-10-11 night). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
     names = traded_names()
@@ -486,13 +488,14 @@ def plan(inventory, feed, buys, listed=()):
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
+                        "proceeds": round(count * price * (1 - FEE)),
                         "kind": "NX" if tab in ("deco", "cash") else "scroll"})
-    out.sort(key=lambda e: -e["profit"])
+    out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
     for e in out[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} most profitable slots")
+        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
     chosen = out[:slots]
-    chosen.sort(key=lambda e: (e["kind"] != "NX", -e["profit"]))
+    chosen.sort(key=lambda e: (e["kind"] != "NX", -e["proceeds"], -e["profit"]))
     return chosen, notes
 
 
