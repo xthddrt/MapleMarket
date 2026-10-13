@@ -77,6 +77,10 @@ INVENTORY_TABS = ("use", "deco")         # where our stock is: stat scrolls (Use
                                          # Cash and never touched
 
 
+REQUEST_TRIES = 3      # REQUEST TRADE sent at most this often in one request_trade
+REQUEST_OPEN_S = 4.0   # the requester's own window shows this soon after the click (at once in every test), else again
+
+
 class TradeError(Exception):
     pass
 
@@ -414,15 +418,34 @@ def open_partner_info(hwnd, partner, spot_hint, log=print):
 def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):
     """Request a trade with partner (CHARACTER INFO -> REQUEST TRADE) and wait for the trade window, checked (the
     partner's side and ours empty). Returns its anchor. Raises TradeError."""
-    ci = open_partner_info(hwnd, partner, spot_hint, log)
-    ci_mask = text_mask(sr.grab(hwnd), _box(ci, CI_NAME))
-    _click_rel(hwnd, ci, CI_REQUEST_TRADE, jitter_x=4, jitter_y=1)
-    log(f"    REQUEST TRADE sent to {partner}")
-    park(hwnd)
-    got, f = wait(hwnd, trade_window, timeout, step=0.4)
+    # The requester's own window opens at once (before the partner accepts: the partner's half blank), so no window a
+    # few seconds after the click means the request never went out (desk2's live test, swap 3, 2026-10-12 21:59: the
+    # second REQUEST TRADE, after the partner cancelled round 1, opened nothing on AMWF's side and Thrifty never got a
+    # request): CHARACTER INFO opened again and the request sent again, up to REQUEST_TRIES times.
+    end = time.time() + timeout
+    for attempt in range(REQUEST_TRIES):
+        ci = open_partner_info(hwnd, partner, spot_hint, log)
+        ci_mask = text_mask(sr.grab(hwnd), _box(ci, CI_NAME))
+        _click_rel(hwnd, ci, CI_REQUEST_TRADE, jitter_x=4, jitter_y=1)
+        log(f"    REQUEST TRADE sent to {partner}" + (f" (try {attempt + 1})" if attempt else ""))
+        park(hwnd)
+        got, f = wait(hwnd, trade_window, min(REQUEST_OPEN_S, max(0.5, end - time.time())), step=0.3)
+        if got:
+            break
+        _shot(hwnd, f"request_not_taken_{attempt + 1}")
+        log(f"    no trade window {REQUEST_OPEN_S:.0f} s after REQUEST TRADE: the request didn't go out")
+        if rc.popup_ok_button(f) is not None:   # (a game message over it, e.g. the last trade cancelled: Esc)
+            sr.press_key("esc")
+            time.sleep(0.4)
+        rc.close_character_info(hwnd)   # (opened again by the next try)
+        time.sleep(0.6)
+        if time.time() >= end:
+            break
+    else:
+        got = None
     if not got:
         _shot(hwnd, "no_window")
-        raise TradeError(f"{partner} didn't open the trade within {timeout:.0f} s")
+        raise TradeError(f"no trade window with {partner} after {REQUEST_TRIES} requests")
     # The window opens on our side at once; the partner's half (portrait, name) stays blank until they accept (desk2's
     # live test, 2026-10-12 21:54: checked at once, "the trade partner isn't Thrifty" twice, its name bar empty). Their
     # name first, then the full check as before.
