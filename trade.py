@@ -293,13 +293,34 @@ def park(hwnd):
     store.park(hwnd)   # (the status bar: off every window)
 
 
-def _click_rel(hwnd, a, off, **kw):
-    sr.click(hwnd, a[0] + off[0], a[1] + off[1], **kw)
+BUTTON_HOVER_S = 1.0   # how long a button gets to light up under the cursor before it's pressed anyway
+BUTTON_LIT = 6         # its colour change (a channel's mean, 0-255) that says it's lit (TRADE: 10-25; unlit: 0)
+
+
+def _click_rel(hwnd, a, off, jitter_x=2, jitter_y=1):
+    """Press the button at a + off: the cursor rests on it until the game lights it up (the game has the cursor there:
+    the owner's recording 2026-10-12, TRADE turns brighter orange), then the click. With the usual short hover, in a
+    crowded, laggy Free Market the press could come before the game had the cursor on the button and did nothing:
+    TRADE twice in a row with 9 items in, REQUEST TRADE once (live tests 2026-10-12, swaps 3-8). Measured just left of
+    the cursor's point, which its hand doesn't cover; a button too small for that just gets the full rest."""
+    import random
+    x = a[0] + off[0] + random.randint(-jitter_x, jitter_x)
+    y = a[1] + off[1] + random.randint(-jitter_y, jitter_y)
+    patch = lambda f: f[y - 2:y + 3, max(0, x - 20):max(1, x - 3)].reshape(-1, 3).astype(float).mean(axis=0)
+    before = patch(sr.grab(hwnd))
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + x, top + y)
+    end = time.time() + BUTTON_HOVER_S
+    while time.time() < end:
+        time.sleep(0.1)
+        if float(np.abs(patch(sr.grab(hwnd)) - before).max()) >= BUTTON_LIT:
+            break
+    sr.click(hwnd, x, y, jitter_x=0, jitter_y=0)
 
 
 def cancel(hwnd, log=print):
     """Close a trade window that's open (its CANCEL, then Esc), and any of its boxes. True if none is left."""
-    for _ in range(3):
+    for _ in range(5):
         f = sr.grab(hwnd)
         kind, at = dialog(f)
         if kind in DIALOG_CANCEL:
@@ -310,12 +331,14 @@ def cancel(hwnd, log=print):
             sr.press_key("esc")
             time.sleep(0.4)
             continue
+        if rc.popup_ok_button(f) is not None:
+            # (a game message over everything, e.g. the trade cancelled, or an item that can't be traded: it first,
+            # a click on CANCEL under it doesn't take; review T6)
+            sr.press_key("esc")
+            time.sleep(0.4)
+            continue
         a = trade_window(f)
         if a is None:
-            if rc.popup_ok_button(f) is not None:   # (a game message, e.g. the trade was cancelled: Esc)
-                sr.press_key("esc")
-                time.sleep(0.4)
-                continue
             return True
         _click_rel(hwnd, a, CANCEL_CENTRE, jitter_x=3, jitter_y=1)
         time.sleep(0.6)
@@ -334,6 +357,8 @@ def verify_window(hwnd, partner, me, my_side_empty=False, partner_side_empty=Fal
     a = trade_window(f)
     if a is None:
         raise TradeError("no trade window")
+    if dialog(f)[0] is not None:   # (a box over the window hides the slots: under it they all read filled; review T2)
+        raise TradeError(f"a {dialog(f)[0]!r} box is over the trade window")
     ok, why = check_parties(f, a, partner, me)
     if not ok:
         _shot(hwnd, "wrong_party")
@@ -348,8 +373,13 @@ def verify_window(hwnd, partner, me, my_side_empty=False, partner_side_empty=Fal
     return a, f
 
 
+_PARTIES = ("", "")   # (partner, me) of the last press_trade: wait_success re-checks them before a second OK
+
+
 def press_trade(hwnd, partner, me, log=print):
     """TRADE, then OK on "Are you sure you want to trade?", the names checked before each. Raises TradeError."""
+    global _PARTIES
+    _PARTIES = (partner, me)
     for attempt in range(2):
         a, _ = verify_window(hwnd, partner, me)
         _click_rel(hwnd, a, TRADE_BTN, jitter_x=4, jitter_y=1)
@@ -379,12 +409,23 @@ def press_trade(hwnd, partner, me, log=print):
 def wait_success(hwnd, timeout, log=print, abort=None):
     """Wait for "Trade successful." and press its OK; True. False at timeout, when the trade window is gone without
     that box (the partner cancelled), or when abort() says so (the partner is redoing the round)."""
-    end, gone = time.time() + timeout, 0
+    end, gone, sure_since = time.time() + timeout, 0, None
     while True:
         f = sr.grab(hwnd)
         kind, at = dialog(f)
         if kind == "success":
             break
+        if kind == "sure":
+            # ("Are you sure" still up: its OK didn't take; once more, the names checked again first; review T11)
+            sure_since = sure_since or time.time()
+            a2 = trade_window(f)
+            if time.time() - sure_since > 4 and a2 is not None and check_parties(f, a2, *_PARTIES)[0]:
+                log("    the \"Are you sure\" box is still up: its OK once more")
+                _click_rel(hwnd, at, DIALOG_OK["sure"], jitter_x=2, jitter_y=1)
+                park(hwnd)
+                sure_since = None
+        else:
+            sure_since = None
         gone = gone + 1 if trade_window(f) is None and kind is None else 0
         if gone >= 4:   # (~1.2 s without the window or a box: cancelled)
             log("    the trade window closed without \"Trade successful\"")
@@ -522,16 +563,28 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
 def put_item(hwnd, inv, tab, slot, a, k, log=print):
     """Move the item in inventory tab `tab` slot `slot` (the inventory's anchor inv) into our trade slot k (whole
     stack: the "How many" box comes with it typed in: Enter). True when the inventory slot is empty and the trade slot
-    filled. One retry; False if it didn't go (the item put back)."""
+    filled. One retry; False if it didn't go (the item put back). The trade window must still be there before the item
+    is picked up, before it's dropped and in the check after: with the window gone, the drop click would land on the
+    map with the item held, and the empty map read as a filled slot (review T1, 2026-10-12)."""
+    def window_there():
+        return trade_window(sr.grab(hwnd)) == a
+
     for attempt in range(2):
         store.click_tab(hwnd, inv, tab)
         x, y = store.slot_xy(inv, slot)
         f = sr.grab(hwnd)
+        if trade_window(f) != a:
+            log("    the trade window is gone: nothing more goes in")
+            return False
         if not store.occupied(f, inv, slot):
             log(f"    {tab} slot {slot} is empty already")
             return False
         sr.click(hwnd, x + store.SLOT_SIZE // 2, y + store.SLOT_SIZE // 2, jitter_x=3, jitter_y=3)
         time.sleep(0.25)
+        if not window_there():
+            sr.click(hwnd, x + store.SLOT_SIZE // 2, y + store.SLOT_SIZE // 2, jitter_x=2, jitter_y=2)   # (back)
+            log("    the trade window closed with the item picked up: put back")
+            return False
         tx, ty = slot_rect(a, "R", k)
         sr.click(hwnd, tx + SLOT_SIZE // 2, ty + SLOT_SIZE // 2, jitter_x=3, jitter_y=3)
         park(hwnd)   # (the cursor and the item it drags, left on the trade slot, made it look filled before the "How
@@ -542,7 +595,7 @@ def put_item(hwnd, inv, tab, slot, a, k, log=print):
             time.sleep(0.5)
         time.sleep(0.2)
         f = sr.grab(hwnd)
-        if slot_filled(f, a, "R", k) and not store.occupied(f, inv, slot):
+        if trade_window(f) == a and dialog(f)[0] is None and slot_filled(f, a, "R", k) and                 not store.occupied(f, inv, slot):
             return True
         log(f"    {tab} slot {slot} didn't go into trade slot {k + 1} (try {attempt + 1})")
         _shot(hwnd, f"put_{tab}_{slot}")
@@ -553,4 +606,6 @@ def put_item(hwnd, inv, tab, slot, a, k, log=print):
         if not store.occupied(sr.grab(hwnd), inv, slot):
             sr.click(hwnd, x + store.SLOT_SIZE // 2, y + store.SLOT_SIZE // 2, jitter_x=2, jitter_y=2)
             time.sleep(0.4)
+        if trade_window(sr.grab(hwnd)) != a:
+            return False
     return False
