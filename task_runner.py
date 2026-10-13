@@ -99,7 +99,7 @@ try:
                 # never reached channels 14-18).
                 room_mover.main([a for a in args[1:] if a != "--repeat"] + ["--rotate", str(n - 1)])
             except buyer.StoreTime:
-                # The money account under 10,000 mesos (owner, 2026-10-12): open the store with what was bought, and
+                # The money account under buyer.STORE_AT_MESOS (50,000; owner, 2026-10-12): open the store with what was bought, and
                 # stop (with the store open the character can't move)
                 import runpy
                 print("=== opening the store (tests/store_open_live.py)", flush=True)

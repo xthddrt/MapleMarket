@@ -574,7 +574,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         _bought.append((time.time(), order["item_id"], units))
         frame = sr.grab(hwnd)
 
-        def read_left():   # (after the buy, in the background: what's left, for the store's 10k trigger; the trip
+        def read_left():   # (after the buy, in the background: what's left, for the store's STORE_AT_MESOS trigger; the trip
             one = read_mesos(frame, anchor)   # doesn't wait for the reading, ~2 s)
             known = LAST_MESOS[0]
             if one is not None and not (known and abs(one * 10 - known) <= max(5_000, 0.03 * known)):
@@ -589,7 +589,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
     return rec["outcome"]
 
 
-STORE_AT_MESOS = 10_000   # under this, the scrape stops and the store opens (owner, 2026-10-12)
+STORE_AT_MESOS = 50_000   # under this, the scrape stops and the store opens (owner, 2026-10-12; 50,000, was 10,000)
 LAST_MESOS = [None]       # the money account's mesos as last read (or left after a buy); None: not known yet
 
 
