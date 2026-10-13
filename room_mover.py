@@ -759,6 +759,103 @@ def at_entrance(pos, entrance):
     return pos is not None and abs(pos[0] - entrance[0]) <= AT_ENTRANCE_X and abs(pos[1] - entrance[1]) <= AT_ENTRANCE_Y
 
 
+# Every floor of a room, by its portals (owner's recording, 2026-10-13, captures/moves_20261013_061941: "there are
+# portals which are super simple to use"): standing on a portal (a yellow arrow), Up takes us to another floor; up
+# arrows at the left end lead up a floor, down arrows at the right end down a floor. Room minimap positions (desk2's).
+# floors: name -> our dot's y standing on it, lowest first; portals: (from floor, dot x, to floor, dot x on arrival).
+FLOOR_MAP = {
+    "upstairs": {   # rooms 7-11; we arrive on the central rock (the ladder at UPSTAIRS_LADDER climbs it from the bottom)
+        "floors": {"bottom": 78.5, "rock": 72.5, "middle": 57.5, "top": 44.5},
+        "portals": [("bottom", 39.5, "middle", 41.5), ("middle", 40.5, "top", 44.5),
+                    ("top", 95.5, "middle", 97.5), ("middle", 97.5, "bottom", 100.5)]},
+    "downstairs": {   # rooms 1-6; we arrive on the ground
+        "floors": {"ground": 74.5, "second": 59.5, "third": 46.5},
+        "portals": [("ground", 36.5, "second", 37.5), ("second", 38.5, "third", 40.5),
+                    ("third", 93.5, "second", 79.5), ("second", 80.5, "ground", 79.5)]},
+}
+FLOOR_TOL = 2.5        # a dot this close in height to a floor's is on it (jumping lifts it a few pixels)
+PORTAL_NUDGES = (0, 1, -1, 2, -2)   # dot x offsets tried at a portal when Up didn't take us
+
+
+def layout(room):
+    return FLOOR_MAP["upstairs" if room in JUMP_ROOMS else "downstairs"]
+
+
+def floor_of(room, pos):
+    """The floor (FLOOR_MAP name) our dot stands on, or None (in the air, or between floors)."""
+    if pos is None:
+        return None
+    name, y = min(layout(room)["floors"].items(), key=lambda kv: abs(kv[1] - pos[1]))
+    return name if abs(y - pos[1]) <= FLOOR_TOL else None
+
+
+def _settled_dot(hwnd, room):
+    """Our dot once we stand on a floor (a jump or a fall over), or the last one seen."""
+    pos = None
+    for _ in range(8):
+        pos = find_room_dot(hwnd)
+        if floor_of(room, pos) is not None:
+            return pos
+        time.sleep(0.25)
+    return pos
+
+
+def take_portal(hwnd, room, at_x, to_floor, log=print):
+    """Walk to the portal at dot x at_x on the floor we're on and press Up until it takes us to to_floor (nudged a pixel
+    or two each way if not). Our dot there, or None."""
+    start = floor_of(room, find_room_dot(hwnd))
+    for d in PORTAL_NUDGES:
+        if walk_to_x(hwnd, at_x + d, log) is None:
+            return None
+        sr.hold_key("up", 0.1)
+        time.sleep(0.6)
+        pos = _settled_dot(hwnd, room)
+        now = floor_of(room, pos)
+        if now == to_floor:
+            return pos
+        if now != start:   # (somewhere else: fell off, or another portal)
+            log(f"  the portal at {at_x}: on the {now} floor at {pos}, not the {to_floor}")
+            return None
+    log(f"  the portal at {at_x} didn't take us to the {to_floor} floor")
+    return None
+
+
+def go_to_floor(hwnd, room, target, log=print):
+    """From anywhere in the room (minimap open), onto the floor target: up by the up portals, down by the down portals
+    (the rock of rooms 7-11: off it to the bottom first; onto it: the ladder). Our dot there, or None."""
+    lay = layout(room)
+    order = list(lay["floors"])   # lowest first
+    for _ in range(8):
+        pos = _settled_dot(hwnd, room)
+        here = floor_of(room, pos)
+        if here == target:
+            return pos
+        if here is None:
+            log(f"  floors: not on a floor ({pos})")
+            return None
+        if here == "rock":
+            pos = to_bottom_level(hwnd, log)
+            continue
+        if target == "rock":   # (only from the bottom: the ladder)
+            if here != "bottom":
+                down = [p for p in lay["portals"] if p[0] == here and order.index(p[2]) < order.index(here)]
+                if not down or take_portal(hwnd, room, down[0][1], down[0][2], log) is None:
+                    return None
+                continue
+            walk_to_x(hwnd, UPSTAIRS_LADDER[0], log)
+            sr.hold_key("up", 2.0)
+            time.sleep(0.3)
+            continue
+        up = order.index(target) > order.index(here)
+        step = [p for p in lay["portals"] if p[0] == here and (order.index(p[2]) > order.index(here)) == up]
+        if not step:
+            log(f"  floors: no portal from the {here} floor toward the {target}")
+            return None
+        if take_portal(hwnd, room, step[0][1], step[0][2], log) is None:
+            return None
+    return None
+
+
 def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
     """From anywhere in the room, back onto its entrance (the exit portal), by the owner's method above.
     True if standing there. Leaves the minimap collapsed (so the next map's name can be read), or open with

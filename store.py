@@ -1667,6 +1667,35 @@ def try_here(hwnd, ch, log=print):
     return "refused", room
 
 
+def open_right_here(hwnd, log=print):
+    """The store permit where we stand, whatever our rules say (the owner chose the spot): named there -> True. Nothing
+    walked or toggled; the try saved like the others (save_try: what the game said, what stood around) so the rules
+    learn from it."""
+    import room_mover as rm
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    if not isinstance(here, int):
+        log(f"  not in a room ({here}): not tried")
+        return False
+    m, frame = measure_here(hwnd, None)
+    me = name_tag(frame) if frame is not None else None
+    slot = permit(hwnd)
+    if slot is None:
+        log("  no store permit found on the Cash tab")
+        return False
+    got, at = try_open_here(hwnd, slot)
+    if got == "named":
+        got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+    near = (m or {}).get("stores_near_dx_dy", [])[:4]
+    log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
+    save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)
+    if got == "taken":
+        dot = rm.room_dot(sr.grab(hwnd))
+        if dot is not None and me is not None:
+            save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
+        return True
+    return False
+
+
 def open_somewhere(hwnd, log=print):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival

@@ -6,7 +6,8 @@ r"""Live (owner watching): set up and open our store on this PC's account (store
 1. reads the inventory (Use, Deco) and plans the listings: only what the buyer bought, at fair - 3% rounded down to
    ...999, the 18 most profitable, NX first; 2. finds a free spot from the crawls' room data (store.open_somewhere; the minimap
    kept open), walks there, the store permit, names it "NX and Scrolls"
-   (space test: create store_space_only.txt: walk to the first free spot and stop); 3. adds each listing, reading the TO SELL box back before OK and
+   (space test: create store_space_only.txt: walk to the first free spot and stop; on a spot the owner chose: create
+   store_here_only.txt: the permit tried where we stand only, no walking); 3. adds each listing, reading the TO SELL box back before OK and
    the store's row after it; 4. any mismatch: stops WITHOUT opening (the store stays unopened, to check by hand);
    else OPEN STORE and its confirmation."""
 import json
@@ -30,6 +31,11 @@ def lap(what):
     T0[1] = now
 plan_only = os.path.exists(os.path.join(ROOT, "store_plan_only.txt"))
 store.SPACE_ONLY = os.path.exists(os.path.join(ROOT, "store_space_only.txt"))   # (walk to a free spot, then stop)
+# (the owner put us on a spot: store_here_only.txt, used once: the permit there, nothing else; owner 2026-10-13: "i found
+# a spot. put all the items in for sale")
+here_only = os.path.exists(os.path.join(ROOT, "store_here_only.txt"))
+if here_only:
+    os.remove(os.path.join(ROOT, "store_here_only.txt"))
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
 time.sleep(0.5)
@@ -56,7 +62,9 @@ elif not plan_only:
     # The spot first, the items after (owner, 2026-10-12: "you shouldn't even really assess the selling items ... if you
     # already decided to open shop": the inventory read once, with the store window up)
     store.park(hwnd)
-    if not store.open_somewhere(hwnd):
+    if here_only:
+        print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
+    if not (store.open_right_here(hwnd) if here_only else store.open_somewhere(hwnd)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 if not already_open:
