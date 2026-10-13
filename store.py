@@ -69,10 +69,14 @@ def ensure_open(hwnd):
 
 
 def close_inventory(hwnd):
-    """Close the inventory if it's open (I; owner, 2026-10-11 night: don't leave it open)."""
-    if find_inventory(sr.grab(hwnd)) is not None:
+    """Close the inventory if it's open (I; owner, 2026-10-11 night: don't leave it open), checked: once more if the key
+    didn't take (2026-10-12 swap tests on desk2: it stayed open through the receive, a press lost)."""
+    for _ in range(2):
+        if find_inventory(sr.grab(hwnd)) is None:
+            return True
         sr.press_key("i")
         time.sleep(0.3)
+    return find_inventory(sr.grab(hwnd)) is None
 
 
 def click_tab(hwnd, anchor, tab):
