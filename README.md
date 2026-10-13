@@ -536,7 +536,7 @@ As of 2026-10-11 (morning):
   buys and serves the buy orders (the Mac only sends orders; with no shop, AMWF takes them). When the buyer is at or
   under 25,000 mesos, or gets an order it can't afford, they swap: the shop closes its store, buys that order if it's
   under 3 min old, meets the buyer in channel 13's Free Market Entrance (Thrifty at the map's right end, AMWF on the
-  ledge near its right end, minimap x 118.5) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and
+  ledge near its right end, minimap x 120.5, within 1) and trades it every stock item (Use and Deco tabs; 9 a round); the buyer becomes the shop and
   opens its store, the old shop scrapes and buys. Every name is checked before anything moves: the CHARACTER INFO, the
   trade request, and both names on the trade window pixel for pixel (templates/trade_name_*.png), before items go in,
   before TRADE and its OK; the receiver's PC confirms through the server that it sees the same window; mesos are never
