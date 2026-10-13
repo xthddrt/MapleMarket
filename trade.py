@@ -350,13 +350,19 @@ def verify_window(hwnd, partner, me, my_side_empty=False, partner_side_empty=Fal
 
 def press_trade(hwnd, partner, me, log=print):
     """TRADE, then OK on "Are you sure you want to trade?", the names checked before each. Raises TradeError."""
-    a, _ = verify_window(hwnd, partner, me)
-    _click_rel(hwnd, a, TRADE_BTN, jitter_x=4, jitter_y=1)
-    park(hwnd)   # (the cursor left on TRADE covers CANCEL, the window's anchor, and the box covers the mesos row under
-                 # it: no window found, "names changed before OK" (desk1's live test 2026-10-12 21:59))
-    got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "sure" and dialog(fr), 4.0)
-    if not got:
+    for attempt in range(2):
+        a, _ = verify_window(hwnd, partner, me)
+        _click_rel(hwnd, a, TRADE_BTN, jitter_x=4, jitter_y=1)
+        park(hwnd)   # (the cursor left on TRADE covers CANCEL, the window's anchor, and the box covers the mesos row
+                     # under it: no window found, "names changed before OK" (desk1's live test 2026-10-12 21:59))
+        got, f = wait(hwnd, lambda fr: dialog(fr)[0] == "sure" and dialog(fr), 3.0)
+        if got:
+            break
+        # (desk1's live test, swap 6, 2026-10-12 22:24: a TRADE click that didn't take, the button enabled 4 s later:
+        # pressed once more, the names checked again first)
         _shot(hwnd, "no_sure_box")
+        log("    TRADE didn't ask \"Are you sure you want to trade?\"" + (": pressed once more" if not attempt else ""))
+    else:
         raise TradeError("TRADE didn't ask \"Are you sure you want to trade?\"")
     _, at = got
     # (the window is still drawn behind the box: the names once more right before the OK)
