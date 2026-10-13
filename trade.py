@@ -194,6 +194,19 @@ def check_parties(frame, a, partner, me):
     return True, ""
 
 
+WINDOW_BOX = (-113, -68, 449, 347)   # the trade window's extent from CANCEL's top-left (x0, y0, x1, y1)
+INVENTORY_SIZE = (206, 281)          # the ITEM INVENTORY window from its title bar's top-left (w, h)
+
+
+def overlaps_window(a, inv):
+    """True if the inventory window (title bar's top-left inv) covers any part of the trade window (CANCEL at a).
+    (Was: the inventory had to be left of x ~400; the owner moved it, 2026-10-13.)"""
+    x0, y0, x1, y1 = _box(a, WINDOW_BOX)
+    ix0, iy0 = inv
+    ix1, iy1 = ix0 + INVENTORY_SIZE[0], iy0 + INVENTORY_SIZE[1]
+    return ix0 < x1 and ix1 > x0 and iy0 < y1 and iy1 > y0
+
+
 def slot_rect(a, side, k):
     """(x0, y0) of side's ("L" partner, "R" ours) slot k (0-8, left to right, top to bottom)."""
     cols = SLOT_COLS_L if side == "L" else SLOT_COLS_R

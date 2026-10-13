@@ -718,7 +718,7 @@ def _give_round(hwnd, sw, k, batch, log):
             inv = store.ensure_open(hwnd)
             if inv is None:
                 raise trade.TradeError("the inventory won't open")
-            if inv[0] + store.SLOT0[0] + store.COLS * store.SLOT_PITCH[0] > win[0] - 120:
+            if trade.overlaps_window(win, inv):
                 raise trade.TradeError("the inventory window is over the trade window")
             for j, it in enumerate(batch):
                 if not trade.put_item(hwnd, inv, it["tab"], it["slot"], win, j, log):
