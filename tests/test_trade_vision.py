@@ -61,7 +61,15 @@ check("a mesos box with more than 0 isn't 0", trade.mesos_zero(f2, A, "L"), Fals
 # the slots
 check("receiving: AMWF's 9 items on the left, ours empty", (len(trade.filled(screen("recv_window"), A, "L")),
                                                              trade.filled(screen("recv_window"), A, "R")), (9, []))
-check("giving: our first item in slot 1", trade.filled(screen("give_one_in"), A, "R"), [0])
+# One item SEATED in slot 1 (give_one_in has it still on the cursor, the false positive 68921b6 fixed by parking the
+# cursor; review T10, 2026-10-12): give_nine_in with slots 2-9 of ours taken from recv_window, where our side is empty
+one_seated = screen("give_nine_in")
+_empty = screen("recv_window")
+for _k in range(1, 9):
+    _x, _y = trade.slot_rect(A, "R", _k)
+    one_seated[_y:_y + trade.SLOT_SIZE, _x:_x + trade.SLOT_SIZE] = _empty[_y:_y + trade.SLOT_SIZE, _x:_x + trade.SLOT_SIZE]
+check("giving: our first item seated in slot 1, the rest empty", trade.filled(one_seated, A, "R"), [0])
+check("receiving side empty in recv_window (the cells used above)", trade.filled(_empty, A, "R"), [])
 check("giving: all 9 of ours in", len(trade.filled(screen("give_nine_in"), A, "R")), 9)
 check("giving: the partner's side empty", trade.filled(screen("give_nine_in"), A, "L"), [])
 
