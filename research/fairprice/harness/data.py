@@ -173,6 +173,11 @@ def check_quote_events():
                              'MM_DB / MM_TAG / MM_LEAN: python research/deepdive/quotes/quote_book.py --pkl-only')
 
 
+KEEP_NOSTATS = False   # equipment read without its stats kept (owner, 2026-10-12, the website's Fair tab only:
+                       # equipment isn't hovered since 2026-10-11, so every new reading of it has none and the tab's
+                       # equipment stopped updating; export_fair.py builds its own events with this on, never the cache)
+
+
 def _build():
     import item_key           # research/deepdive/item_identity (read-only on research.db)
     check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
@@ -188,7 +193,7 @@ def _build():
     if len(dup) != N_DOUBLE_COUNT:
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
-    s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & ~s.equip_nostats & ~s.scrolled
+    s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
           & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
     s['segment'] = _segment(s.category, s.is_cash)
@@ -216,7 +221,7 @@ def _build():
                              f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
     if abs(ev.t.max() - T_END) > ONE_SECOND:
         raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
-    ev = ev[(ev.price_bundle < PLACEHOLDER) & (ev.category != 'Pet') & ~ev.recharge & ~ev.equip_nostats
+    ev = ev[(ev.price_bundle < PLACEHOLDER) & (ev.category != 'Pet') & ~ev.recharge & (KEEP_NOSTATS | ~ev.equip_nostats)
             & ~ev.scrolled & ev.item_id.notna() & (ev.price_each > 0)].copy()
     ev['segment'] = _segment(ev.category, ev.is_cash)
     quotes = pd.DataFrame({

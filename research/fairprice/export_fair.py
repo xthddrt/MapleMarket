@@ -124,7 +124,7 @@ def write(tmp, ev, model, step_min, gen):
             "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
             "first_seen": W.ms(t_first),
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple (stat scrolls, NX) / v3 (others)",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple (stat scrolls, NX) / v3 (others; equipment on its prices as read, readings without stats included, no stat adjustment)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
@@ -139,12 +139,17 @@ def main(argv=None):
     ap.add_argument("--swap", choices=("dir", "link"), default="dir")
     args = ap.parse_args(argv)
     t0 = time.time()
-    # the chart's sales and quotes as they were (equip_stats=False: real prices, every copy); the fair line from the
-    # model, whose equipment fair is its typical copy's (fair_v3.EQUIP_STATS: stat-adjusted sales and asks)
-    ev = fair_v3.item_events(H.load_events(index=False), equip_stats=False)
-    # stat scrolls and NX by fair_simple (owner, 2026-10-11 evening; its sales and asks are never stat-adjusted), the
-    # rest by fair_v3; constants from all the data (history, not a backtest)
-    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6)
+    # Owner, 2026-10-12: every reading, equipment read without its stats too (it isn't hovered since 2026-10-11: the
+    # tab's equipment had stopped updating), and no stat adjustment as the baseline: the fair line on the prices as
+    # they were. This tab's own events (data.KEEP_NOSTATS), never the shared cache (the feed and backtests keep theirs).
+    import types
+    H.KEEP_NOSTATS = True
+    sales, quotes, keys = H._timed_build()
+    raw = types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
+    ev = fair_v3.item_events(raw, equip_stats=False)
+    # stat scrolls and NX by fair_simple (their sales and asks are never stat-adjusted), the rest by fair_v3 on the
+    # prices as they were; constants from all the data (history, not a backtest)
+    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, equip_stats=False, events=raw)
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)
