@@ -325,11 +325,12 @@ def meet(hwnd, log=print):
     room_mover.set_location("entrance")
     if not room_mover.set_minimap(hwnd, "compact"):
         return False
-    room_mover.walk_to_dot(hwnd, SPOT[account()], log)   # (it wants the exact half pixel: near enough will do)
+    quiet = lambda m: None if "couldn't get the dot onto" in m else log(m)   # (near enough is checked below)
+    room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)   # (it wants the exact half pixel: near enough will do)
     if account() == "AMWF" and not _on_ledge(hwnd):
         log("  AMWF is below the ledge: back up onto it (left against its wall, jumping)")
         _climb_ledge(hwnd, log)
-        room_mover.walk_to_dot(hwnd, SPOT[account()], log)
+        room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)
     time.sleep(0.8)
     f = sr.grab(hwnd)
     dot = room_mover.my_dot(f)
@@ -624,9 +625,17 @@ def _ledger(sw, items):
     """The received items as "bought" lines in our buy log (via "swap", at their cost): the store lists them
     (store.plan: what the buyer bought) and stock_held counts them."""
     now = datetime.now().astimezone().isoformat(timespec="seconds")
+    here = _costs()   # (what we paid for the same items, if we ever bought them)
+    try:
+        import buyer
+        feed = buyer.feed() or {}
+    except Exception:   # noqa: BLE001
+        feed = {}
     with open(LEDGER, "a", encoding="utf-8") as f:
         for it in items:
-            cost = it.get("cost_each") or 0.0
+            # the giver's cost; unknown (it came by hand, not bought by a bot): ours for that item, else 60% of its
+            # fair (store.py's fallback); never 0, which would pull the item's average cost down (desk2's review)
+            cost = it.get("cost_each") or here.get(it["item_id"]) or                 0.6 * ((feed.get(it["item_id"]) or {}).get("fair") or 0)
             f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": sw["giver"],
                                 "item_id": it["item_id"], "name": it["name"], "units": it["units"],
                                 "price_each": round(cost, 2), "cost": round(cost * it["units"])}) + "\n")

@@ -85,7 +85,8 @@ def _new_shots(since, sent):
     day = datetime.now().strftime("%Y-%m-%d")
     out = []
     for p in glob.glob(os.path.join(ROOT, "captures", day, "failed", "*.png")):
-        if p not in sent and os.path.getmtime(p) >= since - 5:
+        if p not in sent and os.path.getmtime(p) >= since - 5 and "login" not in os.path.basename(p).lower():
+            # (not the login screen's: it shows the login ID, masked or not; desk2's review)
             out.append(p)
     return sorted(out, key=os.path.getmtime)[-20:]
 
