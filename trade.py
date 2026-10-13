@@ -67,6 +67,8 @@ DIALOG_CANCEL = {"sure": (182, 48)}
 CI_REQUEST_TRADE = (254, 136)
 CI_NAME = (9, 126, 105, 139)             # the name under the portrait (inside its grey bar)
 TAG_TO_BODY = (-1, -43)                  # a name tag's centre -> a point on the character above it (owner: 1199, 514)
+BODY_TRIES = (0, 16, -16)   # x offsets tried on the partner's body: another player standing over them takes the click
+                            # (swap 13, 2026-10-13: a player standing behind AMWF took all 3 double-clicks)
 
 # The notice, from the top-left of its O/X buttons
 NOTICE_ACCEPT, NOTICE_DECLINE = (6, 6), (6, 20)
@@ -478,18 +480,22 @@ def open_partner_info(hwnd, partner, spot_hint, log=print):
         f = sr.grab(hwnd)
     tag = name_tag_at(f, partner)
     x, y = (tag[0] + TAG_TO_BODY[0], tag[1] + TAG_TO_BODY[1]) if tag else spot_hint
-    log(f"    double-click on {partner} at ({x}, {y})" + ("" if tag else " (their name tag not seen: where they stand)"))
-    sr.click(hwnd, x, y, double=True, jitter_x=2, jitter_y=2)
-    got, f = wait(hwnd, rc.character_info_at, 3.0)
-    if not got:
-        _shot(hwnd, "no_charinfo")
-        raise TradeError(f"double-clicking {partner} didn't open their CHARACTER INFO")
-    ok, said = charinfo_name(f, got, partner)
-    if not ok:
+    for dx in BODY_TRIES:
+        log(f"    double-click on {partner} at ({x + dx}, {y})"
+            + ("" if tag else " (their name tag not seen: where they stand)"))
+        sr.click(hwnd, x + dx, y, double=True, jitter_x=2, jitter_y=2)
+        got, f = wait(hwnd, rc.character_info_at, 3.0)
+        if not got:
+            _shot(hwnd, "no_charinfo")
+            raise TradeError(f"double-clicking {partner} didn't open their CHARACTER INFO")
+        ok, said = charinfo_name(f, got, partner)
+        if ok:
+            return got
         _shot(hwnd, "charinfo_name")
         rc.close_character_info(hwnd)
-        raise TradeError(f"the CHARACTER INFO opened isn't {partner}'s ({said})")
-    return got
+        log(f"      someone else's CHARACTER INFO ({said}): another player over {partner}?")
+        time.sleep(0.3)
+    raise TradeError(f"the CHARACTER INFO opened isn't {partner}'s ({said})")
 
 
 def request_trade(hwnd, partner, me, spot_hint, timeout=30.0, log=print):

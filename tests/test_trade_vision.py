@@ -117,6 +117,31 @@ tag = trade.name_tag_at(screen("thrifty_tag"), "Thrifty")
 check("Thrifty's name tag at the map's right end", tag is not None and abs(tag[0] - 1345) <= 3, True)
 check("no Thrifty tag where only AMWF is", trade.name_tag_at(screen("recv_charinfo"), "Thrifty"), None)
 
+# Another player over the partner takes the double-click (swap 13): the next point on their body is tried
+clicks, infos = [], [False, True]
+saved = (trade.sr.grab, trade.sr.click, trade.wait, trade.charinfo_name, trade.name_tag_at, rc.character_info_at,
+         rc.close_character_info)
+trade.sr.grab = lambda hwnd: None
+rc.character_info_at = lambda f: None
+trade.name_tag_at = lambda f, name: (1180, 557)
+trade.sr.click = lambda hwnd, x, y, **kw: clicks.append(x)
+trade.wait = lambda hwnd, fn, t: ((300, 300), None)
+trade.charinfo_name = lambda f, ci, partner: (infos.pop(0), "picture differs")
+rc.close_character_info = lambda hwnd: None
+got = trade.open_partner_info(None, "AMWF", (0, 0), log=lambda *a: None)
+check("someone else's CHARACTER INFO: the next point on the partner tried, then theirs taken", (got, list(clicks)),
+      ((300, 300), [1179, 1195]))
+infos[:] = [False, False, False]
+clicks.clear()
+try:
+    trade.open_partner_info(None, "AMWF", (0, 0), log=lambda *a: None)
+    raised = False
+except trade.TradeError:
+    raised = True
+check("never the partner's: fails after every point", (raised, clicks), (True, [1179, 1195, 1163]))
+(trade.sr.grab, trade.sr.click, trade.wait, trade.charinfo_name, trade.name_tag_at, rc.character_info_at,
+ rc.close_character_info) = saved
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
