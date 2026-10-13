@@ -1294,6 +1294,17 @@ def bad_places(room, sign_y):
             and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
+def save_view(hwnd, room, what, frame=None, log=print):
+    """A walk-over's view where no permit was used (a shop or a balloon too close, couldn't walk there) to TRY_SHOTS,
+    with no SPOT_LOG record (owner via desk2, 2026-10-13: the Store spots tab shows what every walk-over saw)."""
+    try:
+        os.makedirs(TRY_SHOTS, exist_ok=True)
+        cv2.imwrite(os.path.join(TRY_SHOTS, f"{time.strftime('%m%d_%H%M%S')}_ch{sr.CHANNEL}_fm{room}_{what}.png"),
+                    frame if frame is not None else sr.grab(hwnd))
+    except Exception as e:   # noqa: BLE001  (never stops the search)
+        log(f"  (couldn't save the view: {e})")
+
+
 def save_try(room, sign_x, sign_y, signs, result, here=None, frame=None, log=print):
     """One permit try to SPOT_LOG: where (entrance-view sign point: the place, for bad_places), what stood around it
     (here: measure_here's, from where we stood; else from the entrance's look), the answer, and its screenshot; then
@@ -1479,6 +1490,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
         got = room_mover.walk_to_x(hwnd, target, log)
         if got is None or abs(got[0] - target) > 1.0 or room_mover.floor_of(room, got) != floor:
             log(f"  {where}: couldn't walk there ({got})")
+            save_view(hwnd, room, "not_tried_couldnt_walk", log=log)
             if got is not None and room_mover.floor_of(room, got) != floor:
                 save_try(room, x, fy, signs, "unreachable", None, None, log)   # (fell off it: skipped from now on)
             continue
@@ -1500,10 +1512,12 @@ def open_at_free_spot(hwnd, room, db, log=print):
                 log(f"  {where}: a shop {abs(dx)} px aside: stepped {abs(step) * room_mover.MINIMAP_SCALE:.0f} px away")
         if near:
             log(f"  {where}: a shop within the rule from here {near}: not tried")
+            save_view(hwnd, room, "not_tried_shop_near", frame, log)
             continue
         balloons = [d for d in (here or {}).get("players_near", []) if abs(d[0]) < MIN_GAP and abs(d[1]) < PLAYER_ROW]
         if fy in TOP_FLOORS and balloons:
             log(f"  {where}: a player stands near on the top floor {balloons} (a balloon store, its sign above): not tried")
+            save_view(hwnd, room, "not_tried_balloon", frame, log)
             continue
         got, at = try_open_here(hwnd, slot)
         if got == "named" and SPACE_ONLY:
