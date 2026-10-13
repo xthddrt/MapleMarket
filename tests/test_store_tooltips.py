@@ -59,6 +59,33 @@ checks.append(("the permit's slot is the permit", store.is_permit(f, inv, 4), Tr
 checks.append(("another item's slot isn't", store.is_permit(f, inv, 0), False))
 checks.append(("an empty slot isn't", store.is_permit(f, inv, 7), False))
 
+# the inventory kept at store.INVENTORY_HOME: dragged there by its title bar when it's elsewhere (owner, 2026-10-13),
+# left alone when it's there, and used where it is if it won't move (the game faked: a drag moves it by the drag)
+fake = {"at": (952, 154), "down": None, "moves": 0, "stuck": False}
+real = (sr.grab, sr.move_mouse, sr.require_game_in_front, sr.gio.mouse_down, sr.gio.mouse_up, sr.client_rect,
+        store.find_inventory, store.park)
+sr.grab = lambda hwnd: None
+sr.client_rect = lambda hwnd: (0, 0, 1366, 768)
+sr.require_game_in_front = lambda: None
+cursor = [0, 0]
+sr.move_mouse = lambda x, y, keep_inside=True: cursor.__setitem__(slice(None), [x, y])
+sr.gio.mouse_down = lambda: fake.__setitem__("down", tuple(cursor))
+def up():
+    if fake["down"] and not fake["stuck"]:
+        fake["at"] = (fake["at"][0] + cursor[0] - fake["down"][0], fake["at"][1] + cursor[1] - fake["down"][1])
+        fake["moves"] += 1
+    fake["down"] = None
+sr.gio.mouse_up = up
+store.find_inventory = lambda frame: fake["at"]
+store.park = lambda hwnd: None
+checks.append(("an inventory elsewhere: dragged home", store.ensure_open(None), store.INVENTORY_HOME))
+fake["moves"] = 0
+checks.append(("at home: left alone", (store.ensure_open(None), fake["moves"]), (store.INVENTORY_HOME, 0)))
+fake.update(at=(600, 300), stuck=True)
+checks.append(("one that won't move: used where it is", store.ensure_open(None), (600, 300)))
+(sr.grab, sr.move_mouse, sr.require_game_in_front, sr.gio.mouse_down, sr.gio.mouse_up, sr.client_rect,
+ store.find_inventory, store.park) = real
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

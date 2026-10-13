@@ -57,15 +57,49 @@ def find_inventory(frame):
     return at if best >= TITLE_MIN_MATCH else None
 
 
+INVENTORY_HOME = (185, 175)   # where the ITEM INVENTORY window is kept (its title bar's top-left): left of the store and
+                              # trade windows, so its tooltips open over those still windows (fewer cut short by players
+                              # walking behind them), never covering the trade window or the minimap (owner, 2026-10-13:
+                              # "if inventory isn't at the correct location, you just move it there")
+
+
 def ensure_open(hwnd):
-    """The inventory's anchor, opening it with I if it isn't open; None if it won't open."""
+    """The inventory's anchor, opening it with I if it isn't open and moving it to INVENTORY_HOME if it's elsewhere;
+    None if it won't open."""
     for _ in range(2):
         a = find_inventory(sr.grab(hwnd))
         if a is not None:
-            return a
+            return _to_home(hwnd, a)
         sr.press_key("i")
         time.sleep(0.5)
-    return find_inventory(sr.grab(hwnd))
+    a = find_inventory(sr.grab(hwnd))
+    return _to_home(hwnd, a) if a is not None else None
+
+
+def _to_home(hwnd, a):
+    """Drag the inventory by its title bar to INVENTORY_HOME if it isn't there; its anchor (where it is if it won't move:
+    nothing else depends on the spot)."""
+    for _ in range(2):
+        if abs(a[0] - INVENTORY_HOME[0]) <= 3 and abs(a[1] - INVENTORY_HOME[1]) <= 3:
+            return a
+        left, top, _, _ = sr.client_rect(hwnd)
+        gx, gy = a[0] + 70, a[1] + 7   # (on the title's text, off its buttons)
+        sr.move_mouse(left + gx, top + gy)
+        time.sleep(0.25)
+        sr.require_game_in_front()
+        sr.gio.mouse_down()
+        time.sleep(0.15)
+        sr.move_mouse(left + gx + INVENTORY_HOME[0] - a[0], top + gy + INVENTORY_HOME[1] - a[1])
+        time.sleep(0.2)
+        sr.gio.mouse_up()
+        time.sleep(0.3)
+        park(hwnd)
+        time.sleep(0.2)
+        b = find_inventory(sr.grab(hwnd))
+        if b is None:
+            return a
+        a = b
+    return a
 
 
 def close_inventory(hwnd):
