@@ -725,8 +725,10 @@ def _shop_follows_stock(db, sid):
     """A swap that failed after the giver had given everything: the receiver holds the stock now (call with write_lock
     held). (Failed earlier, the giver still holds the rest and stays the shop; what the receiver got is in its buy log
     round by round.)"""
-    giver_step, receiver, info = db.execute("SELECT giver_step, receiver, info FROM swaps WHERE id = ?",
-                                            (sid,)).fetchone()
+    giver_step, receiver, info, reason = db.execute("SELECT giver_step, receiver, info, reason FROM swaps WHERE id = ?",
+                                                    (sid,)).fetchone()
+    if reason == "live test":
+        return   # (tests/swap_trade_live.py closes its swaps as failed: who is the shop is left to the owner)
     g = (json.loads(info) if info else {}).get("giver") or {}
     manifest, given = g.get("manifest") or [], g.get("given") or []
     if re.match(r"^given \d+ all$", giver_step or "") or (manifest and len(given) >= len(manifest)):
