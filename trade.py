@@ -201,10 +201,16 @@ def slot_rect(a, side, k):
     return a[0] + cols[c], a[1] + SLOT_ROWS[r]
 
 
+FILLED_STD = 12   # an item's icon varies (pixel spread 79-98 measured on desk2); an empty slot is flat (0)
+
+
 def slot_filled(frame, a, side, k):
+    """True if the slot holds an item: its pixels vary (an icon), not one flat colour. Not by the empty slot's colour:
+    once a side has pressed TRADE the game shades it, and every empty slot of the partner's side looked filled (desk2's
+    live test, swap 5, 2026-10-12 22:18: "9 items on Thrifty's side, 1 expected")."""
     x, y = slot_rect(a, side, k)
-    cell = frame[y + 2:y + SLOT_SIZE - 2, x + 2:x + SLOT_SIZE - 2].astype(int)
-    return (np.abs(cell - EMPTY_BGR).max(axis=2) < 14).mean() < 0.7
+    cell = frame[y + 2:y + SLOT_SIZE - 2, x + 2:x + SLOT_SIZE - 2].astype(float)
+    return float(cell.std(axis=(0, 1)).max()) > FILLED_STD
 
 
 def filled(frame, a, side):

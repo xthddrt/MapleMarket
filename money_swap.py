@@ -621,6 +621,7 @@ def _receive_round(hwnd, sw, k, batch, log):
             a, f = trade.verify_window(hwnd, other, me, my_side_empty=True)
             n = len(trade.filled(f, a, "L"))
             if n != len(batch):
+                _shot(hwnd, f"count_L_{n}_of_{len(batch)}")
                 raise trade.TradeError(f"{n} items on {other}'s side, {len(batch)} expected")
             trade.press_trade(hwnd, other, me, log)
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_redoes(sw, k)):
