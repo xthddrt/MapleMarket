@@ -61,7 +61,7 @@ elif not plan_only:
     lap("store window up (spot, permit, name)")
 if not already_open:
     inventory = {}
-    for tab in ("deco", "use"):
+    for tab in store.STOCK_TABS:
         inventory[tab] = store.read_tab(hwnd, tab)
         lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
@@ -93,7 +93,7 @@ if not already_open:
         elif todo:
             # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
             # again and find the rest by name
-            now = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+            now = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
             store.LAST_TAB[0] = None
             moved = []
             for r in todo:

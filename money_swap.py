@@ -530,11 +530,12 @@ def _meet_twice(hwnd, sw, log):
 # ---------- the stock ----------
 
 def read_stock(hwnd, log=print):
-    """Our stock in the inventory's Use and Deco tabs: ([{tab, slot, name, item_id, units}], [unknown slots])."""
+    """Our stock in the inventory's Use, Deco and Cash tabs (the permit left out): ([{tab, slot, name, item_id, units}],
+    [unknown slots])."""
     import store
     items, unknown = [], []
     names = store.traded_names()
-    for tab in ("use", "deco"):
+    for tab in ("use", "deco", "cash"):
         a = store.ensure_open(hwnd)
         if a is None:
             raise RuntimeError("the inventory won't open")
@@ -547,17 +548,17 @@ def read_stock(hwnd, log=print):
                 unknown.append(f"{tab} slot {s['slot']}: {s['name'] or s.get('title_ocr') or '?'} ({s['why']})")
             else:
                 items.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "units": s["count"]})
-        if len(got) >= store.COLS * store.ROWS:
+        if len(got) >= store.COLS * store.ROWS - (tab == "cash"):   # (the permit fills one Cash slot)
             # (only the shown page is read: what's below it would be left behind, unseen; the review, 2026-10-12)
             unknown.append(f"{tab}: its first page is full ({len(got)} slots): items further down aren't read")
     return items, unknown
 
 
 def free_slots(hwnd):
-    """{tab: empty slots on its first page} for Use and Deco."""
+    """{tab: empty slots on its first page} for Use, Deco and Cash."""
     import store
     out = {}
-    for tab in ("use", "deco"):
+    for tab in ("use", "deco", "cash"):
         a = store.ensure_open(hwnd)
         if a is None:
             raise RuntimeError("the inventory won't open")
@@ -581,7 +582,7 @@ def _costs():
 def _record(hwnd, reason, log):
     import store
     inv = {}
-    for tab in ("deco", "use"):
+    for tab in store.STOCK_TABS:
         inv[tab] = store.read_tab(hwnd, tab)
     store.close_inventory(hwnd)
     return store.record_inventory(inv, reason, log=log)
@@ -668,7 +669,7 @@ def _give(hwnd, sw, log):
     costs = _costs()
     for it in items:
         it["cost_each"] = costs.get(it["item_id"])
-    tabs = {t: sum(1 for it in items if it["tab"] == t) for t in ("use", "deco")}
+    tabs = {t: sum(1 for it in items if it["tab"] == t) for t in ("use", "deco", "cash")}
     log(f"  stock to give: {len(items)} items, {sum(it['units'] for it in items)} units ({tabs})"
         + (f"; not identified, kept: {unknown}" if unknown else ""))
     if unknown:
@@ -874,7 +875,7 @@ def _check_arrival(sw, before, rec, received, log):
     for r in before:
         was[r["item_id"]] = was.get(r["item_id"], 0) + r["units"]
     for r in rec["items"]:
-        if r.get("item_id") is not None and r.get("where") in ("use", "deco"):
+        if r.get("item_id") is not None and r.get("where") in ("use", "deco", "cash"):
             now[r["item_id"]] = now.get(r["item_id"], 0) + r["units"]
     for r in received:
         want[r["item_id"]] = want.get(r["item_id"], 0) + r["units"]

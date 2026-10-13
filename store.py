@@ -289,8 +289,20 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
     return name, title, why
 
 
+STOCK_TABS = ("deco", "use", "cash")   # where our stock is: NX items (Deco), stat scrolls (Use), Cash items (Cash: also
+                                       # bought, listed and traded; the store permit there never: owner, 2026-10-13)
+
+
+def is_permit(frame, anchor, i):
+    """True if Cash tab slot i shows the store permit (by its icon)."""
+    x, y = slot_xy(anchor, i)
+    cell = frame[y:y + 22, x:x + SLOT_SIZE]
+    return cell.shape[:2] == PERMIT_ICON.shape[:2] and         cv2.matchTemplate(cell, PERMIT_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.85
+
+
 def read_tab(hwnd, tab, save_dir=None):
-    """[{slot, count, name, title_ocr, why}] of a tab's occupied slots (the shown page)."""
+    """[{slot, count, name, title_ocr, why}] of a tab's occupied slots (the shown page; on the Cash tab, the store
+    permit left out: it's never listed or traded)."""
     anchor = ensure_open(hwnd)
     if anchor is None:
         raise RuntimeError("the ITEM INVENTORY didn't open")
@@ -303,6 +315,8 @@ def read_tab(hwnd, tab, save_dir=None):
         cv2.imwrite(os.path.join(save_dir, f"{tab}.png"), frame)
     out = []
     for i in [i for i in range(COLS * ROWS) if occupied(frame, anchor, i)]:
+        if tab == "cash" and is_permit(frame, anchor, i):
+            continue
         name, title, why = hover_name(hwnd, anchor, i, frame, save_dir)
         out.append({"slot": i, "count": slot_count(frame, anchor, i), "name": name, "title_ocr": title, "why": why})
     return out
@@ -408,7 +422,7 @@ def plan(inventory, feed, buys, listed=()):
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
-                        "kind": "NX" if tab == "deco" else "scroll"})
+                        "kind": "NX" if tab in ("deco", "cash") else "scroll"})
     out.sort(key=lambda e: -e["profit"])
     slots = SLOTS - len(listed)
     for e in out[slots:]:

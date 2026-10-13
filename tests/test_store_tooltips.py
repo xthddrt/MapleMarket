@@ -46,6 +46,19 @@ for case in json.load(open(os.path.join(FIX, "index.json"), encoding="utf-8")):
     else:
         checks.append((f"{case['case']}: {case['want']}", got, case["want"]))
 
+# the store permit on the Cash tab: told by its icon, so a Cash tab read leaves it out (owner, 2026-10-13: Cash items are
+# stock too, the permit never)
+inv = (36, 39)
+f = np.full((768, 1366, 3), 40, np.uint8)
+x, y = store.slot_xy(inv, 4)
+f[y:y + store.PERMIT_ICON.shape[0], x:x + store.PERMIT_ICON.shape[1]] = store.PERMIT_ICON
+tip = cv2.imread(os.path.join(FIX, "use_00_0.png"))   # (another item's picture somewhere else on that tab)
+x2, y2 = store.slot_xy(inv, 0)
+f[y2:y2 + store.SLOT_SIZE, x2:x2 + store.SLOT_SIZE] = cv2.resize(tip[0:60, 0:60], (store.SLOT_SIZE, store.SLOT_SIZE))
+checks.append(("the permit's slot is the permit", store.is_permit(f, inv, 4), True))
+checks.append(("another item's slot isn't", store.is_permit(f, inv, 0), False))
+checks.append(("an empty slot isn't", store.is_permit(f, inv, 7), False))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

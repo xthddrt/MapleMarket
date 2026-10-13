@@ -14,7 +14,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-ITEMS = [{"tab": "use" if i < 9 else "deco", "slot": i, "name": f"Item {i}", "item_id": 2040001 + i, "units": i + 1}
+ITEMS = [{"tab": "use" if i < 9 else ("deco" if i < 11 else "cash"), "slot": i, "name": f"Item {i}", "item_id": 2040001 + i, "units": i + 1}
          for i in range(12)]
 
 
@@ -40,7 +40,7 @@ def side(account, role, base, scenario, tmp):
     ms.meet = lambda hwnd, log=print: True
     ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS] if role == "giver" else [], [])
     ms._batch_gone = lambda hwnd, batch, log: scenario in ("missed_success", "both_missed")
-    ms.free_slots = lambda hwnd: {"use": 30, "deco": 30}
+    ms.free_slots = lambda hwnd: {"use": 30, "deco": 30, "cash": 29}
     ms._record = lambda hwnd, reason, log: None
     ms._costs = lambda: {2040001 + i: 1000.0 * (i + 1) for i in range(12)}
     store_watch.own_store_open = lambda: role == "giver"

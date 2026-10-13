@@ -73,7 +73,7 @@ NOTICE_ACCEPT, NOTICE_DECLINE = (6, 6), (6, 20)
 NOTICE_NAME = (-123, 14, -56, 28)        # its second line: "<name>."
 NOTICE_TEXT = (-128, -2, -6, 29)         # both lines, for reading
 
-INVENTORY_TABS = ("use", "deco")         # where our stock is: stat scrolls (Use) and NX items (Deco); the permit is in
+INVENTORY_TABS = ("use", "deco", "cash") # where our stock is: stat scrolls (Use), NX items (Deco), Cash items; the permit is in
                                          # Cash and never touched
 
 

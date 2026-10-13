@@ -140,7 +140,7 @@ def watch_until_buying(log=print):
             s = store_policy.record_session(rows, meta, feed, opened_ts, opened)
             log(f"store session: {s['units_sold']} units sold in {s['hours']:.2f} h, {s['realized_profit']:,} profit vs "
                 f"{s['predicted_profit']:,} predicted")
-            inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+            inventory = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
             store.close_inventory(hwnd)
             store.record_inventory(inventory, "store closed", feed=feed)
             buyer.set_mesos(cash, "confirmed")   # (read_cash: two looks alike)
