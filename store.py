@@ -1585,10 +1585,9 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
                        # by "to the upper floor", 2026-10-12 00:38; measured again after each change)
 
 
-SWEEP_ROOMS = (1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2)   # a channel's rooms in the crawler's loop: room 1 by the up portal, 7-11
-                                                   # along the upper floor, down at its right end, 6-2 back along the
-                                                   # ground (owner, 2026-10-13: "cycle the bottom floor shops too. 1 to 6";
-                                                   # were after every channel's 7-11)
+SWEEP_ROOMS = (1, 7, 8, 9, 10, 11)   # a channel's rooms: room 1 by the up portal, then 7-11 along the upper floor; rooms
+                                     # 2-6 not searched (owner, 2026-10-13: "instead of 7 to 11. we do 1, then 7 to 11",
+                                     # "1, then 7-11 only")
 STAY_SHARE = 0.75                 # stay in this channel while its chance is at least this share of the best one's
 
 
@@ -1788,7 +1787,7 @@ def open_somewhere(hwnd, log=print, skip=()):
         log("  couldn't read the channel")
         return False
     sr.CHANNEL = ch
-    left = set(chances) - set(skip)
+    left = {p for p in chances if p[1] in SWEEP_ROOMS} - set(skip)
     if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
