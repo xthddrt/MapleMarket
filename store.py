@@ -1576,7 +1576,7 @@ def entrance_position(hwnd):
 
 
 LAST_SPOT = os.path.join(sr.ROOT, "logs", "store_last_spot.json")
-LAST_SPOT_MAX_H = 12   # a spot older than this isn't gone back to first
+LAST_SPOT_MAX_S = 10 * 60   # a spot older than this isn't gone back to first (owner, 2026-10-13: 10 min; was 12 h)
 
 
 def save_last_spot(room, fy, dot):
@@ -1590,14 +1590,14 @@ def save_last_spot(room, fy, dot):
 
 
 def try_last_spot(hwnd, ch, log=print):
-    """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_H old) and open there:
+    """Go back to the last spot our store opened at (LAST_SPOT, under LAST_SPOT_MAX_S old) and open there:
     ("named" | "refused" | "skip", channel now, room or None)."""
     import room_mover as rm
     try:
         last = json.load(open(LAST_SPOT, encoding="utf-8"))
     except (OSError, ValueError):
         return "skip", ch, None
-    if time.time() - last["at"] > LAST_SPOT_MAX_H * 3600:
+    if time.time() - last["at"] > LAST_SPOT_MAX_S:
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
     log(f"Ch {lc} room {room}: the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): trying it first")
