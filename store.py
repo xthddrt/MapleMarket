@@ -1074,7 +1074,7 @@ SCREEN_W = 1366
 UNDER_MINIMAP = (160, 130)   # the room's minimap stays open (owner: "never toggle it"): what's left of x and above y
                              # of this corner is ignored (upper floors only; our floor is the bottom one)
 SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
-CLIMB_SLACK = 10     # extra clearance a spot needs from the entrance view when reaching it takes a climb or a portal (all 5
+CLIMB_SLACK = 8      # extra clearance a spot needs from the entrance view when reaching it takes a climb or a portal (owner: 8 px;
                      # openings of the 2026-10-13 test pass: the tightest, ch 12 room 7 middle, was 143 px)
 
 
