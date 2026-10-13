@@ -29,7 +29,10 @@ BUTTON = (68, 20)         # a channel button's size
 PITCH = (70, 22)          # button to button, across and down
 PER_ROW = 8
 CHANNELS = 18
-CHANGE_TIMEOUT_S = 20     # double-clicking a channel until the game has loaded it
+CHANGE_TIMEOUT_S = 20     # double-clicking a channel until the game has loaded it (once the screen has gone dark)
+CHANGE_REFUSED_S = 3.0    # no darkening this long after the double-click: refused (full or busy). 442 changes on
+                          # 2026-10-12: the new map showed 1.6-2.4 s after (p99), the dark comes before it; a refused
+                          # one waited all 20 s (+2 s), owner: "we wait for a very long time until we try again"
 SETTLE_S = 0.3            # after the new channel's map shows
 
 
@@ -303,6 +306,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
         closed = closed or find_window(f) is None
+        if darkest >= room_mover.FADE_DARK and time.time() - t1 > CHANGE_REFUSED_S:
+            break   # (never went dark: the game didn't start loading a channel)
         if closed and darkest < room_mover.FADE_DARK and level > 2 * room_mover.FADE_DARK:
             time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
             STATE.update(channel=ch, since=_now(), pauses=sr.PAUSES)
@@ -330,8 +335,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
                 f"loading {t2 - t1:.1f}s, reading it {time.time() - t2:.1f}s)")
             return True
         time.sleep(0.05)
-    log(f"  the change to channel {ch} didn't happen (window {'closed' if closed else 'still open'}, "
-        f"darkest screen {darkest:.0f}): channel full or change refused?")
+    log(f"  the change to channel {ch} didn't happen ({time.time() - t1:.1f}s after the double-click; window "
+        f"{'closed' if closed else 'still open'}, darkest screen {darkest:.0f}): channel full or change refused?")
     if f is not None:
         cv2.imwrite(sr.capture_path("failed", what=f"channel_{ch}"), f)
     close_window(hwnd, log)
