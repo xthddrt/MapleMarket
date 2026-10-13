@@ -176,11 +176,13 @@ def park(hwnd):
 
 TOOLTIP_OFFSET = (3, 23)   # an inventory tooltip's top-left from the cursor's point (owner's recording, 2026-10-11)
 TOOLTIP_TOL = 12
+BOX_AT = (1, 21)           # where a whole box is found from the cursor's point (its border): exactly, every time
+TITLE_GAP = 2              # a whole box leaves at least this many columns after its title (the longest titles: 2)
 
 
 def tooltip_at(hwnd, cx, cy, ref):
-    """(title line, box) of the tooltip of the slot under the cursor at (cx, cy): only a box where this slot's opens
-    (the previous slot's, still fading when the cursor moved on, sits a slot's width away), or None."""
+    """(title line, box, box x, box y) of the tooltip of the slot under the cursor at (cx, cy): only a box where this
+    slot's opens (the previous slot's, still fading when the cursor moved on, sits a slot's width away), or None."""
     end = time.time() + TOOLTIP_WAIT_S
     while time.time() < end:
         time.sleep(0.1)
@@ -189,11 +191,26 @@ def tooltip_at(hwnd, cx, cy, ref):
         if got is not None:
             box, bx, by = got
             if abs(bx - (cx + TOOLTIP_OFFSET[0])) <= TOOLTIP_TOL and abs(by - (cy + TOOLTIP_OFFSET[1])) <= TOOLTIP_TOL:
-                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box
+                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box, bx, by
     return None
 
 
-HOVER_TRIES = 3
+def cut_short(line, bx, by, cx, cy):
+    """True if the tooltip's box was found cut short, its title maybe with it: not exactly where a box opens from the
+    cursor, or its title running into its right edge. (The box is found by what it does to the screen against the
+    reference screenshot; whatever moved behind it since, a player walking by, breaks that and the box comes out cut:
+    'n-HanddAxAackScrll:Ir' for One-Handed Axe Attack Scroll: Intermediate, or 'Pet Equip Speed Scroll: Le' taken for
+    Lesser by luck; 9 of 51 hovers over the Free Market, desk1 2026-10-12, while all 41 whole ones were read right.)"""
+    if abs(bx - (cx + BOX_AT[0])) > 1 or abs(by - (cy + BOX_AT[1])) > 1:
+        return True
+    if line is None:
+        return False
+    g = line if line.ndim == 2 else line.min(axis=2)
+    cols = np.nonzero((g < 128).any(axis=0))[0]   # (the title line is black on white)
+    return len(cols) > 0 and g.shape[1] - 1 - int(cols.max()) < TITLE_GAP
+
+
+HOVER_TRIES = 4
 
 
 def hover_name(hwnd, anchor, i, ref, save_dir=None):
@@ -213,12 +230,18 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
             os.makedirs(miss, exist_ok=True)
             cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_slot{i:02d}_try{attempt}.png"), sr.grab(hwnd))
             park(hwnd)
-            time.sleep(0.4)
-        sr.move_mouse(left + cx + (attempt * 3), top + cy)
-        found = tooltip_at(hwnd, cx + (attempt * 3), cy, ref)
+            time.sleep(0.6)
+            ref = sr.grab(hwnd)   # (a fresh reference: what moved behind the box since the tab's was taken cuts it short)
+        hx = cx + attempt * 3
+        sr.move_mouse(left + hx, top + cy)
+        found = tooltip_at(hwnd, hx, cy, ref)
         if found is None:
+            why = "no tooltip"
             continue
-        line, box = found
+        line, box, bx, by = found
+        if cut_short(line, bx, by, hx, cy):
+            title, why = "", "the tooltip's box was found cut short"
+            continue
         title = sr.tooltip_title_text(line) if line is not None else ""
         if save_dir:
             cv2.imwrite(os.path.join(save_dir, f"slot{i:02d}_tooltip.png"), box)

@@ -1,0 +1,82 @@
+[
+ {
+  "case": "use_03_0",
+  "x": 155,
+  "y": 93,
+  "cx": 163,
+  "cy": 101,
+  "want": "One-Handed Axe Attack Scroll: Intermediate"
+ },
+ {
+  "case": "use_04_1",
+  "x": 194,
+  "y": 93,
+  "cx": 202,
+  "cy": 101,
+  "want": "Overall Armor DEF Scroll: Greater"
+ },
+ {
+  "case": "use_11_0",
+  "x": 83,
+  "y": 161,
+  "cx": 91,
+  "cy": 169,
+  "want": "Bottomwear DEF Scroll: Greater"
+ },
+ {
+  "case": "deco_01_0",
+  "x": 83,
+  "y": 93,
+  "cx": 91,
+  "cy": 101,
+  "want": "Orange Toy Hammer"
+ },
+ {
+  "case": "use_00_0",
+  "x": 47,
+  "y": 93,
+  "cx": 55,
+  "cy": 101,
+  "want": "Dagger Attack Scroll: Lesser"
+ },
+ {
+  "case": "use_03_2",
+  "x": 161,
+  "y": 93,
+  "cx": 169,
+  "cy": 101,
+  "want": "cut"
+ },
+ {
+  "case": "use_04_0",
+  "x": 191,
+  "y": 93,
+  "cx": 199,
+  "cy": 101,
+  "want": "cut"
+ },
+ {
+  "case": "use_02_2",
+  "x": 125,
+  "y": 93,
+  "cx": 133,
+  "cy": 101,
+  "want": "cut"
+ },
+ {
+  "case": "use_09_2",
+  "x": 197,
+  "y": 127,
+  "cx": 205,
+  "cy": 135,
+  "want": "cut"
+ },
+ {
+  "case": "use_08_0",
+  "x": 155,
+  "y": 127,
+  "cx": 163,
+  "cy": 135,
+  "want": "cut"
+ }
+]

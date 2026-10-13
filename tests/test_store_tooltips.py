@@ -1,0 +1,54 @@
+"""store.py's reading of an inventory item's tooltip, on hovers over the Free Market (desk1, 2026-10-12; tests/fixtures/
+inventory: each hover cut out of the screen with the same part of its reference screenshot, pasted back on a blank
+screen). A whole box: the item named right. A box found cut short (something moved behind it since the reference was
+taken): never named, so the hover is tried again with a fresh reference, never read as a wrong item. Needs market.db
+(the traded names). Prints each check and ends with "FAILURES: n"."""
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import shop_reader as sr  # noqa: E402
+import store  # noqa: E402
+
+FIX = os.path.join(ROOT, "tests", "fixtures", "inventory")
+checks = []
+
+
+def screen(img, x, y):
+    f = np.full((768, 1366, 3), 40, np.uint8)
+    f[y:y + img.shape[0], x:x + img.shape[1]] = img
+    return f
+
+
+def read(case):
+    """What store.hover_name makes of one hover: "cut", "no tooltip" or the item's name (None: not identified)."""
+    frame = screen(cv2.imread(os.path.join(FIX, case["case"] + ".png")), case["x"], case["y"])
+    ref = screen(cv2.imread(os.path.join(FIX, case["case"] + "_ref.png")), case["x"], case["y"])
+    got = sr.find_tooltip(frame, case["cx"], case["cy"], ref)
+    if got is None:
+        return "no tooltip"
+    box, bx, by = got
+    line = sr.tooltip_title_line(box, (case["cx"] - bx, case["cy"] - by))
+    if store.cut_short(line, bx, by, case["cx"], case["cy"]):
+        return "cut"
+    return store.match_name(sr.tooltip_title_text(line) if line is not None else "")[0]
+
+
+for case in json.load(open(os.path.join(FIX, "index.json"), encoding="utf-8")):
+    got = read(case)
+    if case["want"] == "cut":
+        checks.append((f"{case['case']}: cut short, never named", got in ("cut", "no tooltip"), True))
+    else:
+        checks.append((f"{case['case']}: {case['want']}", got, case["want"]))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
+print("FAILURES:", bad)
