@@ -1637,24 +1637,17 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
 SWEEP_ROOMS = (1, 7, 8, 9, 10, 11)   # a channel's rooms: room 1 by the up portal, then 7-11 along the upper floor; rooms
                                      # 2-6 not searched (owner, 2026-10-13: "instead of 7 to 11. we do 1, then 7 to 11",
                                      # "1, then 7-11 only")
-STAY_SHARE = 0.75                 # stay in this channel while its chance is at least this share of the best one's
+CHANNEL_ORDER = tuple(range(10, 19)) + tuple(range(1, 10))   # the channels in order (owner, 2026-10-13: "the new
+                                                             # order is channel 10 to 18 the 1 to 9")
 
 
 def next_place(at, channel, places, chances):
-    """The next (channel, room) (owner, 2026-10-12): in a channel, rooms 7, 8, 9, 10, 11 left to right (a channel
-    change lands on the ground floor, the up portal leads to the upper floor's left end, and room 11 is at its right
-    end: "you always have to walk to teleport up and you're going that way anyways"), then the next channel's; rooms
-    1-6 (almost never any space) after every channel's 7-11, by chance of space per second (best_place)."""
-    rooms_of = lambda c: sorted((r for cc, r in places if cc == c and r in SWEEP_ROOMS), key=SWEEP_ROOMS.index)
-    open_ch = [c for c in range(1, 19) if rooms_of(c)]
-    if open_ch:
-        rate = lambda c: CHANNEL_RATE.get(c, 0.0)
-        best = max(open_ch, key=rate)
-        # (Stay in this channel while it's nearly as good as the best other one: a hop costs a channel change and
-        # the walk back up; else straight to the channel with the best chance, owner 2026-10-12.)
-        if channel in open_ch and rate(channel) >= STAY_SHARE * rate(best):
-            return channel, rooms_of(channel)[0]
-        return best, rooms_of(best)[0]
+    """The next (channel, room): the first channel in CHANNEL_ORDER with rooms left, its rooms in SWEEP_ROOMS order
+    (owner, 2026-10-13: "channel 10 to 18 the 1 to 9. you search rooms 1 then 7 to 11")."""
+    for c in CHANNEL_ORDER:
+        rooms = [r for r in SWEEP_ROOMS if (c, r) in places]
+        if rooms:
+            return c, rooms[0]
     return best_place(at, channel, places, chances)
 
 
@@ -1821,7 +1814,7 @@ def open_right_here(hwnd, log=print):
 
 def open_somewhere(hwnd, log=print, skip=()):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
-    chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival
+    next channel and room in order (next_place); in each, from its entrance, the free spots on the arrival
     floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
     import channel as chan
     import room_mover as rm
