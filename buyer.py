@@ -658,7 +658,10 @@ def checked_mesos(hwnd, anchor):
     79,640 left; 21,539 for ~215,000), so the tracked one is used. (read_mesos's box now 3 px wider: the cut digit.)"""
     one = read_mesos(sr.grab(hwnd), anchor)
     known = LAST_MESOS[0]
-    if one is not None and known and abs(one * 10 - known) <= max(5_000, 0.03 * known):
+    # (a reading that agrees with the tracked one is never a dropped digit: at 102 mesos, 1,020 is within 5,000 of 102
+    # and every reading was taken for one, so it never confirmed, 2026-10-13)
+    agrees = one is not None and known is not None and abs(one - known) <= max(MESOS_AGREE[0], MESOS_AGREE[1] * known)
+    if one is not None and known and not agrees and abs(one * 10 - known) <= max(5_000, 0.03 * known):
         note(f"mesos read {one:,}: a dropped digit of the {known:,} tracked; using {known:,}")
         _SUBSTITUTED[0] = True
         return known

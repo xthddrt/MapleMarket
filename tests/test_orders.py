@@ -122,7 +122,8 @@ tries = []
 buyer.buy_row = lambda hwnd, anchor, pos, bundles=1, price=None, left=None, expect=None: tries.append((pos, bundles, price)) or "bought"
 buyer._stopped = lambda: None
 reads = []
-buyer.checked_mesos = lambda hwnd, anchor: reads.append(1) or 102   # (no game: our mesos as read from the shop window)
+buyer.read_mesos = lambda frame, anchor: reads.append(1) or 102   # (no game: our mesos as read from the shop window)
+sr.grab = lambda hwnd: None
 cheap = dict(item, item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, quantity=40, position=3)
 torder = order(machine="desk1-test", item_id=4000000, item_name="Snail Shell", price=40, bundle_size=1, units=1,
                slot=4, seller="Bob", buy_limit=None, fair=None, expected_profit=None)
