@@ -908,6 +908,12 @@ def _ledger(sw, items):
             f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": sw["giver"],
                                 "item_id": it["item_id"], "name": it["name"], "units": it["units"],
                                 "price_each": round(cost, 2), "cost": round(cost * it["units"])}) + "\n")
+    try:
+        import store
+        store._traded_names.clear()   # (a name two items share is told by what we bought: these count from now;
+                                      # White Jeans read as unknown right after swap 10's rounds, 2026-10-13)
+    except Exception:   # noqa: BLE001
+        pass
 
 
 # ---------- the shop ----------
