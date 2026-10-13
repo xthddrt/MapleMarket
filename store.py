@@ -1287,8 +1287,10 @@ def bad_places(room, sign_y):
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
     gap = player_gap()
     explained = lambda r: _shop_explains(r) or (_nearest_player(r) or 10 ** 6) < gap
+    # ("nothing": the permit brought neither the name box nor a refusal: 3 of 3 at the middle floor's east end past
+    # the down portal, rooms 10-11, channels 11-12, 2026-10-13: the game doesn't take a store there)
     return [r["sign_x"] for r in tries if ((r["result"].startswith("refused") and not explained(r))
-                                           or r["result"] == "unreachable")
+                                           or r["result"] in ("unreachable", "nothing"))
             and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
