@@ -73,3 +73,10 @@
 6. **Missing UI steps**: the owner will provide screenshots of how each missing function works in the game
    (buy dialog, store opening, trade window, ...); build those steps from the screenshots.
 7. **Store**: 18 slots (Pink / Fall Store Permit; Regular is 12); a stack takes one slot.
+8. **Two money accounts, one shop (2026-10-12)**: Thrifty (desk1) and AMWF (desk2); at most one store open at a time,
+   the shop holding all stock; the buyer asks for a swap at <= 25,000 mesos or on a buy order it can't afford; the
+   shop closes, buys that order if it is <= 3 min old, and trades ALL its items (never mesos) to the buyer, which opens
+   the store (`money_swap.py`). No shop: AMWF takes the buy orders. **At least 1 hour between switches** (to stop
+   swap ping-pong). A swap should be completed if at all possible: when it fails it is tried again, **up to two
+   retries**; if it still fails, alert, and the hour counts from that failure ("we should look to complete the swap if
+   possible. if failed and two retry still doesn't work then yes. start the hour then").
