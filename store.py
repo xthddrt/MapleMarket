@@ -1453,6 +1453,43 @@ def try_last_spot(hwnd, ch, log=print):
     return "refused", ch, room
 
 
+def try_here(hwnd, ch, log=print):
+    """Where we stand, first (owner, 2026-10-12: "assess the map you are in right now for if theres a shop ... first":
+    the owner had put us on a free spot and the search walked off to the last spot instead): in a room, the store opened
+    right here when no store stands too close (measure_here: within MIN_GAP aside and VERT_GAP up or down); no walking,
+    no minimap toggled. ("named" | "refused" | "skip", the room or None)."""
+    import room_mover as rm
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    if not isinstance(here, int):
+        return "skip", None
+    room = here
+    log(f"Ch {ch} room {room}: where we stand, first")
+    m, frame = measure_here(hwnd, None)
+    me = name_tag(frame) if frame is not None else None
+    if m is None or me is None:
+        log("  our name tag isn't seen here: not tried")
+        return "skip", room
+    near = [d for d in m["stores_near_dx_dy"] if abs(d[0]) < MIN_GAP and abs(d[1]) < VERT_GAP]
+    if near:
+        log(f"  a store stands too close here {near}: not tried")
+        return "skip", room
+    slot = permit(hwnd)
+    if slot is None:
+        return "skip", room
+    got, at = try_open_here(hwnd, slot)
+    if got == "named":
+        got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+    fy = me[1] + SIGN_FROM_TAG[1]   # (our sign's height on screen, from here: not an entrance-view place)
+    save_try(room, None, fy, [], got, m, frame, log)
+    log(f"  here: {got}")
+    if got == "taken":
+        dot = rm.room_dot(sr.grab(hwnd))   # (only if the room's minimap is open: it isn't toggled for this)
+        if dot is not None:
+            save_last_spot(room, fy, dot)
+        return "named", room
+    return "refused", room
+
+
 def open_somewhere(hwnd, log=print):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     chance of space per second of getting there (next_place); in each, from its entrance, the free spots on the arrival
@@ -1473,6 +1510,10 @@ def open_somewhere(hwnd, log=print):
         return False
     sr.CHANNEL = ch
     left = set(chances)
+    got, here_room = try_here(hwnd, ch, log)
+    if got == "named":
+        log(f"  store up in channel {ch} room {here_room}, where we stood")
+        return True
     got, ch, last_room = try_last_spot(hwnd, ch, log)
     if got == "named":
         log(f"  store up in channel {ch} room {last_room}")
