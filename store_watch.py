@@ -73,6 +73,19 @@ def watch_until_buying(log=print):
     if not own_store_open():
         log("store watch: our store's window isn't open")
         return False
+    import json
+    try:   # (just opened, its list checked by the opening: nothing until CHECK_MIN after it, owner 2026-10-12: "when
+        saved = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))   # you are done opening the shop ... just do
+        wait = saved["opened_at"] + store_policy.CHECK_MIN * 60 - time.time()   # nothing. again re-assess in 1 hour")
+    except (OSError, ValueError, KeyError):
+        wait = 0
+    if wait > 0:
+        log(f"store watch: opened {(store_policy.CHECK_MIN * 60 - wait) / 60:.0f} min ago and checked; nothing until "
+            f"{time.strftime('%H:%M', time.localtime(time.time() + wait))}")
+        time.sleep(wait)
+        if not still_own_store(hwnd, None):
+            log("store watch: our store's window is gone")
+            return False
     try:
         first, _ = store.store_all_rows(hwnd)
     except RuntimeError as e:   # (e.g. a box over the list: 09:23, "Are you sure you want to close your store?")
