@@ -144,6 +144,8 @@ def open_db():
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
     if "raced_by" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
         db.execute("ALTER TABLE buy_orders ADD COLUMN raced_by TEXT")   # the money accounts that took it in a race
+    if "passed_by" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
+        db.execute("ALTER TABLE buy_orders ADD COLUMN passed_by TEXT")   # the money accounts that couldn't afford it
     db.commit()
     return db
 
@@ -624,18 +626,32 @@ def claim_orders(body):
 
 
 def order_results(body):
-    """{"results": [{"id": order id, "result": text}]}: the orders are done. A "bought" result is never replaced by a
-    later one that isn't (two money accounts racing for an order: the one that got it counts)."""
+    """{"results": [{"id": order id, "result": text, "pass": bool}], "machine": name}: the orders are done. A "bought"
+    result is never replaced by a later one that isn't (two money accounts racing for an order: the one that got it
+    counts). "pass": this account couldn't afford it and leaves it to the other buyer (owner, 2026-10-13: "if there are
+    2 buyers and one tries to buy something ... and does not have enough mesos, that becomes a buy trigger for the other
+    buyer account"): the order stays claimed (the other can still take it), the account added to its passed_by.
+    -> {"done": n, "passed": {order id: [machines that passed it]}}."""
+    passed = {}
+    machine = str(body.get("machine") or "")
     with write_lock:
         for r in body["results"]:
             new = str(r["result"])[:500]
-            old = DB.execute("SELECT status, result FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
+            old = DB.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
             if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
+                continue
+            if r.get("pass") and not (old and old[0] == "done"):
+                who = json.loads((old[2] if old else None) or "[]")
+                if machine and machine not in who:
+                    who.append(machine)
+                DB.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
+                           (new, json.dumps(who), int(r["id"])))
+                passed[str(r["id"])] = who
                 continue
             DB.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
                        "'now') WHERE id = ?", (new, int(r["id"])))
         DB.commit()
-    return {"done": len(body["results"])}
+    return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
 CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~11 min, longer with buy trips), or until

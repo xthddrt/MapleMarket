@@ -503,6 +503,119 @@ ms._last["beat"], ms._last["state"] = 0, None
 ms.run_turn(None, log=lambda *a: None)
 check("made the shop by hand, no store: a swap taking Thrifty's stock first", handled, [("AMWF", "Thrifty")])
 ms.handle = saved_handle
+
+# The owner's three rules (2026-10-13): (1) two buyers: an order one can't afford goes to the other; both fail -> the one
+# with fewer mesos is the shop; (2) the shop's hourly check with 250k or more -> back to scraping and buying; (3) both
+# low -> the one with fewer mesos is the shop, listed even with 12 or fewer for at least an hour.
+o9 = cs.post_orders({"orders": [dict(order, id=None, machine="mac", seen_at=None)]})["ids"][0]
+cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 1800})
+r1 = cs.order_results({"machine": "desk2", "results": [{"id": o9, "result": "not bought: can't afford", "pass": True}]})
+row = lambda: cs.DB.execute("SELECT status, passed_by FROM buy_orders WHERE id = ?", (o9,)).fetchone()
+check("(1) server: a pass keeps the order open for the other buyer, the passer listed", (r1["passed"], row()[0]),
+      ({str(o9): ["desk2"]}, "claimed"))
+got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 1800})["orders"]
+check("...the other buyer can take it", [x["id"] for x in got], [o9])
+r2 = cs.order_results({"machine": "desk1", "results": [{"id": o9, "result": "not bought: can't afford", "pass": True}]})
+check("...its pass too: both listed (both failed)", r2["passed"], {str(o9): ["desk2", "desk1"]})
+cs.order_results({"machine": "desk1", "results": [{"id": o9, "result": "not bought: neither buyer can afford it"}]})
+check("...then reported done", row()[0], "done")
+
+cs.MONEY.execute("UPDATE swaps SET status = 'failed' WHERE status = 'open'")   # (the run_turn test's swap)
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
+cs.money_shop({"account": None, "why": "test: no shop"})
+ms._cfg = lambda: {"account": "AMWF"}
+saved_cfg, saved_report = orders._cfg, orders.report
+orders._cfg = lambda: {"machine": "desk2"}
+answers, reported = [], []
+
+
+def _report(batch, results, passing=False):
+    reported.append((passing, sorted(results)))
+    return answers.pop(0) if passing else {}
+
+
+orders.report = _report
+buyer.LAST_MESOS[0] = 120000
+cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "buyer", "mesos": 120000})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 500000})
+ms._last["beat"], ms._last["state"] = 0, None
+ms.state(max_age_s=0)
+answers.append({"77": ["desk2"]})
+room_mover.pass_on(None, [order], log=lambda *a: None)
+check("(1) two buyers, AMWF can't afford it: passed to Thrifty, no shop picked",
+      (list(reported), cs.money_state(cs.MONEY)["shop"]), ([(True, [77])], None))
+answers.append({"77": ["desk1", "desk2"]})
+reported.clear()
+try:
+    room_mover.pass_on(None, [order], log=lambda *a: None)
+    got = "no ShopTime"
+except ms.ShopTime:
+    got = "ShopTime"
+st = cs.money_state(cs.MONEY)
+check("(1) Thrifty passed it already (both failed): reported done, AMWF (120,000 < 500,000) made the shop",
+      (list(reported), got, st["shop"], ms.BOTH_LOW in st["shop_why"]), ([(True, [77]), (False, [77])], "ShopTime", "AMWF", False))
+cs.money_shop({"account": None, "why": "test: no shop"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 50000})
+ms._last["state"] = None
+answers.append({"77": ["desk1", "desk2"]})
+room_mover.pass_on(None, [order], log=lambda *a: None)
+check("(1) ...Thrifty with fewer (50,000): Thrifty made the shop, AMWF buys on", cs.money_state(cs.MONEY)["shop"], "Thrifty")
+orders._cfg, orders.report = saved_cfg, saved_report
+
+cs.money_shop({"account": None, "why": "test: no shop"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 15000})
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.between_rooms(20000, log=lambda *a: None)
+st = cs.money_state(cs.MONEY)
+check("(3) both low, no shop: Thrifty (15,000 < 20,000) made the shop, marked both low; AMWF buys on",
+      (got, st["shop"], ms.BOTH_LOW in st["shop_why"]), (None, "Thrifty", True))
+cs.money_shop({"account": None, "why": "test: no shop"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 22000})
+ms._last["beat"], ms._last["state"] = 0, None
+try:
+    ms.between_rooms(20000, log=lambda *a: None)
+    got = "no ShopTime"
+except ms.ShopTime:
+    got = "ShopTime"
+st = cs.money_state(cs.MONEY)
+check("(3) ...AMWF with fewer: AMWF made the shop (ShopTime: to the store)", (got, st["shop"]), ("ShopTime", "AMWF"))
+check("(3) ...its first hour: any number of listings", ms._both_low_first_hour(st), True)
+store_watch.own_store_state = lambda: None
+store.count_listable = lambda hwnd: 5
+runs = []
+
+
+def _open_few(path, run_name=None):
+    runs.append(store.MIN_LISTINGS)
+    cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
+    return {"opened": True}
+
+
+runpy.run_path = _open_few
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 1000
+ms._last["beat"], ms._last["state"] = 0, None
+sw = ms.shop_loop(None, log=lambda *a: None)
+check("(3) ...5 listings: opened anyway (no count rule, the opening told none)", (runs, sw is not None), ([None], True))
+cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.execute("UPDATE money_shop SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') WHERE id = "
+                 "(SELECT MAX(id) FROM money_shop)")
+cs.MONEY.commit()
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+check("(3) ...after its first hour: the 12-listing rule again (5: no store, shop none)",
+      (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
+
+cs.money_shop({"account": "AMWF", "why": "test"})
+store_watch.own_store_state = lambda: "opened"
+ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 260000
+ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+check("(2) the shop's hourly check with 260,000 mesos (>= 250,000): shop none, back to buying, alerted",
+      (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_rich"))
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved

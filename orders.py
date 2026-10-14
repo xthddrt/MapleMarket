@@ -164,17 +164,22 @@ def claim():
             return fresh
 
 
-def report(batch, results):
-    """results: {order id: text}."""
-    body = {"results": [{"id": o["id"], "result": results.get(o["id"], "no result")} for o in batch]}
+def report(batch, results, passing=False):
+    """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
+    buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
+    [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told)."""
+    body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **({"pass": True}
+                                                                                              if passing else {}))
+                        for o in batch], "machine": _cfg().get("machine")}
     _log({"results": body["results"]})
     for _ in range(3):
         try:
-            sync_client.post(sync_client.load_config(), "/api/orders/result", body)
-            return
+            r = sync_client.post(sync_client.load_config(), "/api/orders/result", body)
+            return (r or {}).get("passed") or {}
         except Exception as e:
             _warn(f"couldn't report order results ({type(e).__name__}: {e})")
             time.sleep(2)
+    return {}
 
 
 def outcomes(batch, since):

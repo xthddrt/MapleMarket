@@ -92,3 +92,12 @@
    swap ping-pong). A swap should be completed if at all possible: when it fails it is tried again, **up to two
    retries**; if it still fails, alert, and the hour counts from that failure ("we should look to complete the swap if
    possible. if failed and two retry still doesn't work then yes. start the hour then").
+   **Two buyers, no shop (2026-10-13)**: an order one buyer can't afford is passed to the other ("that becomes a buy
+   trigger for the other buyer account to try to buy"); if both fail, the one with fewer mesos is made the shop ("if
+   both fails, one with less meso is now designated as shop"; `room_mover.pass_on`, `money_swap.designate_lower`). Both
+   at or under 25,000 mesos: the one with fewer mesos is made the shop, takes all the items, and is listed even with 12
+   listings or fewer for at least its first hour ("you pick the one with less meso, that one is shop. gets all the
+   items. and then is now listed even with less than 12 items as shop for atleast 1 hour"). Either waits until the hour
+   after the last switch is over (the stock has to move). **The shop's hourly check: 250,000 mesos or more -> the store
+   closed, back to scraping and buying** ("if you have mesos>=250k then you go back to scrape and buy";
+   `money_swap.SCRAPE_AT_MESOS`).

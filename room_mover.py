@@ -1076,6 +1076,37 @@ def serve_orders(hwnd, log=print):
         sr.FAST = False
 
 
+def pass_on(hwnd, cant, log=print):
+    """Two buyers, neither the shop: orders we can't afford are passed to the other buyer (they stay open for it). One
+    the other has passed already (both failed): reported not bought, and the account with fewer mesos made the shop
+    (money_swap.designate_lower; ShopTime if it's us, after walking back to the Entrance)."""
+    import buyer
+    import money_swap
+    import orders
+    me = orders._cfg().get("machine")
+    mesos = buyer.LAST_MESOS[0]
+    note = f"{mesos:,} mesos" if mesos is not None else "mesos unknown"
+    passed = orders.report(cant, {o["id"]: f"not bought: {money_swap.account()} can't afford it ({note}): left to "
+                                         "the other buyer" for o in cant}, passing=True)
+    both = [o for o in cant if any(m != me for m in passed.get(str(o["id"]), []))]
+    for o in cant:
+        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it ({note}): "
+            + ("the other buyer couldn't either" if o in both else "left to the other buyer"))
+    if not both:
+        return
+    orders.report(both, {o["id"]: f"not bought: neither buyer can afford it ({money_swap.account()} {note})"
+                         for o in both})
+    o = both[0]
+    theirs = ((money_swap.state().get("accounts") or {}).get(money_swap.partner()) or {}).get("mesos")
+    low = mesos is not None and mesos <= money_swap.SWAP_AT_MESOS and theirs is not None and theirs <= money_swap.SWAP_AT_MESOS
+    try:
+        money_swap.designate_lower(mesos, f"neither buyer could afford order {o['id']} ({o['item_name']} at "
+                                          f"{o['price']:,})", low, log)
+    except money_swap.ShopTime:
+        back_to_entrance(hwnd, log)
+        raise
+
+
 def _serve_orders(hwnd, log=print):
     import channel
     import orders
@@ -1121,6 +1152,12 @@ def _serve_orders(hwnd, log=print):
         for o in batch:
             log(f"  order {o['id']}: {results.get(o['id'])}")
         served += len(batch)
+        if cant and money_swap.races_orders():
+            # (two buyers, neither the shop: an order we can't afford is left to the other buyer (owner, 2026-10-13:
+            # "that becomes a buy trigger for the other buyer account to try to buy. if both fails, one with less meso
+            # is now designated as shop")
+            pass_on(hwnd, cant, log)
+            cant = []
         if cant:
             # (an order we can't afford: a swap with it, the shop buys it if still fresh; or why not, reported. Every
             # order here is reported whatever happens: one left claimed is never sent again; the review, 2026-10-12)
