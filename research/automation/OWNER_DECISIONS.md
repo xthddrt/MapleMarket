@@ -12,7 +12,7 @@
    accounts (including the shop host) and becomes the shop host; the old host (holding sale mesos) goes scraping.
    Mesos are never traded between accounts (each meso trade loses 3%). Only ROI matters.
 5. **Pricing (the owner is happy with it; do not change without asking)**:
-   - stat scrolls bought (2026-10-12): attack / magic attack, main stats (STR DEX INT LUK), pet equipment; accuracy, speed, jump only where the slot has none of those (Hat, Shield Accuracy; Shoes Speed, Jump); `trade_items.buy_ids`
+   - stat scrolls bought: **all 208 again** (2026-10-14: "remove the restrictions on the stat scrolls ... the new logic already penalize heavily those stat scrolls we excluded"; the buy trigger, decision 9, filters them); from 10-12 to 10-14 only attack / magic attack, main stats, pet equipment and accuracy / speed / jump where the slot had none of those; `trade_items.buy_ids`
    - fair price and sigma of the traded items, **stat scrolls and NX** (2026-10-11 evening, owner's review):
      `research/fairprice/fair_simple.py`: **raw = S^0.6 x A^0.4** (2026-10-12: 60% on sales, was S^0.4 x A^0.6; fit on stat scrolls and NX, the bias against every sale scrolls -7.4% -> -4.0%, NX -3.0% -> -0.8%), S = the median of the item's last 20 sales, each
      weighted by its units (fat fingers included), A = the **20th** percentile of the live asks (each listing's latest

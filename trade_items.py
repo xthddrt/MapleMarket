@@ -25,11 +25,12 @@ def tradeable_ids(db):
     return out
 
 
-# Which stat scrolls we BUY (owner, 2026-10-12, after research/scrolls/SYNTHESIS_2026-10-12.md: the offensive and
-# main stats are what sells): attack and magic attack, the main stats (STR / DEX / INT / LUK) and pet equipment
-# scrolls; accuracy, speed and jump only for an equipment slot that has none of those (Hat and Shield Accuracy, Shoes
-# Speed and Jump); never DEF, HP / MP, evasion, crit or magic / weapon DEF. What we already hold is still sold
-# (tradeable_ids: the store, the profit ledger and the fair's fit go by that).
+# Which stat scrolls we BUY: all of them again (owner, 2026-10-14: "lets also remove the restrictions on the stat
+# scrolls ... since the new logic already penalize heavily those stat scrolls we excluded ... we can include them
+# again"; the buy trigger's slot charge of 2,000 a unit and k = 0.20 keep the cheap and slow ones out). From 2026-10-12
+# to 10-14 only attack / magic attack, main stats, pet equipment and accuracy / speed / jump where the slot had none of
+# those were bought (research/scrolls/SYNTHESIS_2026-10-12.md); scroll_slot_stat and the lists below are kept for
+# research.
 SCROLL_STATS = ("Magic Attack", "Attack", "STR", "DEX", "INT", "LUK", "Accuracy", "Speed", "Jump", "Evasion",
                 "Crit. Rate", "Crit. Damage", "Magic Def.", "Weapon Def.", "DEF", "HP", "MP")   # (longest match first)
 BUY_STATS = ("Magic Attack", "Attack", "STR", "DEX", "INT", "LUK")
@@ -46,7 +47,13 @@ def scroll_slot_stat(name):
 
 
 def buy_ids(db):
-    """{item_id: "stat scroll" | "NX"} of the items we BUY: tradeable_ids less the stat scrolls the rule above leaves."""
+    """{item_id: "stat scroll" | "NX"} of the items we BUY: every tradeable item (owner, 2026-10-14: all stat scrolls
+    again). NX items untradable after a transaction are left out by the buyer (nx_trade.py)."""
+    return tradeable_ids(db)
+
+
+def buy_ids_2026_10_12(db):
+    """The stat-scroll buy list of 2026-10-12 to 10-14 (for research): tradeable_ids less the scrolls it left out."""
     ids = tradeable_ids(db)
     names = {i: n for i, n in db.execute("SELECT item_id, name FROM game_items WHERE item_id BETWEEN ? AND ?",
                                          STAT_SCROLL_IDS) if i in ids}
