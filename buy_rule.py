@@ -72,6 +72,7 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 # over-fitting): a unit is bought when what it nets at our store pays a fixed charge for its store slot plus a return
 # on the mesos it ties up:
 #     margin = 0.97 x store_price(fair) - price  >=  A + k x price,   and price <= cap x fair (0.75)
+#     (price <= CAP x fair, 0.80 since 2026-10-14)
 #     A = A_PIECE (an NX piece) or A_SCROLL_UNIT (each stat-scroll unit);  k = K_REF x (M_REF / M) ^ M_POWER, never below
 #     K_REF (a looser k at more mesos was not shown to pay: re-test before letting it fall).
 # Best single fixed rule in the replay over both periods, with and without the extra scraper. Same answer on every PC.
@@ -80,6 +81,8 @@ M_REF = 1_000_000
 M_POWER = 0.6
 A_PIECE = 9_000
 A_SCROLL_UNIT = 2_000
+CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75, so the trigger's own limit, up to ~76% of fair
+               # for dear scrolls at 1M, isn't cut off; the feed's mesos_filter cap is the older rule's)
 
 
 def k_of(M):
@@ -90,7 +93,7 @@ def k_of(M):
 
 def is_buy(mf, stackable, fair, price, M):
     """True if one unit at this price is a buy (the trigger above)."""
-    if not fair or fair <= 0 or price <= 0 or price > mf["cap"] * fair:
+    if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
     return margin(mf, fair, price) >= (A_SCROLL_UNIT if stackable else A_PIECE) + k_of(M) * price
 
@@ -98,7 +101,7 @@ def is_buy(mf, stackable, fair, price, M):
 def limit_price(mf, stackable, fair, M):
     """The highest price per unit the trigger buys at (0: never)."""
     a = A_SCROLL_UNIT if stackable else A_PIECE
-    return max(0.0, min(mf["cap"] * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
+    return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
 def units_trigger(mf, stackable, qty, fair, price, M):

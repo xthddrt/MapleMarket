@@ -114,15 +114,16 @@ check("k at 1M is 0.20; higher with less mesos (0.5M: 0.20 x 2^0.6); never below
 for F in (5_000, 20_000, 100_000):
     for st, a in ((True, 2_000), (False, 9_000)):
         lim_ = BR.limit_price(MF, st, F, 1e6)
-        check(f"{'scroll' if st else 'NX piece'} fair {F:,}: the limit is (net - {a:,}) / 1.2, capped at 0.75 x fair",
-              round(lim_, 6), round(max(0.0, min(0.75 * F, (net(F) - a) / 1.2)), 6))
+        check(f"{'scroll' if st else 'NX piece'} fair {F:,}: the limit is (net - {a:,}) / 1.2, capped at 0.80 x fair",
+              round(lim_, 6), round(max(0.0, min(0.80 * F, (net(F) - a) / 1.2)), 6))
         if lim_ > 2:
             check(f"{'scroll' if st else 'NX piece'} fair {F:,}: bought just under the limit, not just over",
                   (BR.is_buy(MF, st, F, lim_ - 1, 1e6), BR.is_buy(MF, st, F, lim_ + 1, 1e6)), (True, False))
 check("a cheap NX piece (fair 10k) is never bought: its margin can't pay the 9,000 slot charge",
       BR.limit_price(MF, False, 10_000, 1e6) < 0.05 * 10_000, True)
-check("the 0.75 x fair cap still holds (a 1M-fair scroll's formula limit is 76%)",
-      round(BR.limit_price(MF, True, 1_000_000, 1e6) / 1_000_000, 4), 0.75)
+check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's own limit (~76%) isn't cut off; above 0.80 never",
+      (round(BR.limit_price(MF, True, 1_000_000, 1e6) / 1_000_000, 2), BR.is_buy(MF, True, 1_000_000, 810_000, 1e5)),
+      (0.76, False))
 lowFEED = dict(FEED)
 lowFEED[NXP] = dict(FEED[NXP], n_sales=5)
 buyer.feed = lambda: lowFEED
