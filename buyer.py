@@ -478,7 +478,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if live and not bundles and fits and keep_trying:
                 bundles = 1   # can't pay for one: tried anyway, to meet the game's "not enough mesos" (owner, 2026-10-11)
         else:                            # a piece, if the stock limit has room for it
-            bundles = 1 if room_units >= 1 - 1e-9 else 0
+            bundles = fits = 1 if room_units >= 1 - 1e-9 else 0
         units = bundles * it["bundle_size"]
         rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
                "seller": seller, "slot": first_slot + it["position"] + 1, "item_id": it["item_id"], "name": it["item_name"],
@@ -564,6 +564,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if rec["skipped"]:
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
+            if live and short and rec["skipped"] == short:   # (we can't pay for it: the shop may; owner, 2026-10-14)
+                for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"])
             continue
         if _stopped():   # (stopped by a box earlier on this page: nothing more is bought)
             rec["outcome"] = f"buying stopped: {_stopped()}"
@@ -585,6 +587,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif out_of_mesos(rec["outcome"]):
             # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
             # until the next page's reading)
+            for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"])
             mesos = None
             _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
             if rec["cost"] <= STORE_AT_MESOS:   # (we have less than that: low)
@@ -593,6 +596,29 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
     return attempts if live else 0
+
+
+def for_shop(rec, it, row, room, seller, units):
+    """A deal this buyer can't pay for, while the other money account is the shop: a buy order for the shop only (owner,
+    2026-10-14: "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop
+    closes the store and buys it if its mesos cover it, then both scrape as usual). Returns True if one was sent."""
+    import money_swap
+    import orders
+    st = money_swap._last["state"]
+    shop = (st or {}).get("shop")
+    if not money_swap.dual() or not shop or shop == money_swap.account() or not units or sr.CURRENT_SIGN is None:
+        return False
+    sign = sr.CURRENT_SIGN
+    orders.send({"machine": sync_client.load_config().get("machine"),
+                 "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+                 "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
+                 "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
+                 "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
+                 "buy_limit": row["buy_limit"], "fair": row["fair"],
+                 "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop})
+    print(f"      BUY ORDER for the shop ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
+          f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
+    return True
 
 
 def own_store(seller):

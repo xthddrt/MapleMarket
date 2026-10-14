@@ -100,8 +100,8 @@ def start_polling():
 
     def ask():
         try:
-            n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}",
-                                    timeout=10).get("open") or 0)   # (fresh ones only)
+            n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}" + _for_me(),
+                                    timeout=10).get("open") or 0)   # (fresh ones only; ours for this account too)
             if n and not _state["open"]:
                 _state["since"] = time.time()   # (when the poll first saw an order: the reaction is measured from it)
             _state["open"] = n
@@ -115,6 +115,14 @@ def start_polling():
             time.sleep(POLL_S)
             ask()
     threading.Thread(target=loop, daemon=True).start()
+
+
+def _for_me():
+    """The pending count's ?account=: this money account's own orders (for_account) count for it."""
+    import money_swap
+    from urllib.parse import quote
+    a = money_swap.account()
+    return f"&account={quote(a)}" if a else ""
 
 
 def pending():
@@ -145,7 +153,7 @@ def claim():
             import money_swap
             r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
                                  {"machine": _cfg().get("machine"), "race": money_swap.races_orders(),
-                                  "max_age_s": max_age_s()})
+                                  "max_age_s": max_age_s(), "account": money_swap.account() or None})
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []

@@ -1066,18 +1066,22 @@ def shop_loop(hwnd, log=print):
     giver, or None when the store could list too few (TooFew: the shop given up, back to scraping and buying). Every
     RELIST_EVERY_S: SCRAPE_AT_MESOS or more -> back to scraping and buying (the shop given up); else more than
     RELIST_SOLD rows sold out -> relisted. Made the shop because both accounts were low: any number of listings for the
-    first hour (_both_low_first_hour). Raises Stop."""
+    first hour (_both_low_first_hour). A buy order for us (the buyer couldn't pay for a deal: buyer.for_shop) that our
+    mesos cover: the store closed, the shop given up, None (the order is ours to buy, as a buyer). Raises Stop."""
     import store_watch
     least = lambda: None if _both_low_first_hour(state(max_age_s=0)) else MIN_LISTINGS
+    listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
             open_store(hwnd, log, least())
+            listed_at = time.time()
+        else:
+            listed_at = _opened_at() or listed_at   # (a restart doesn't put the hourly check off: from the opening)
     except TooFew as e:
         give_up_shop(hwnd, str(e), log)
         return None
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
     cash, looked = None, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them; review C1)
-    listed_at = time.time()    # (opened or relisted: the hourly sold-out check counts from it)
     while True:
         try:
             st = beat("shop", cash, "store open", force=True)
@@ -1092,6 +1096,8 @@ def shop_loop(hwnd, log=print):
             return sw
         if st.get("shop") != account():
             stop(f"the server says {st.get('shop')} is the shop now, but our store is open", log)
+        if _order_for_us(hwnd, cash, log):
+            return None
         if time.time() - looked > STORE_LOOK_S:
             looked = time.time()
             import chat_box
@@ -1135,6 +1141,56 @@ def shop_loop(hwnd, log=print):
                 except Exception:   # noqa: BLE001
                     pass
         time.sleep(3)
+
+
+def _opened_at():
+    """When our store opened (store_policy.OPEN_ROWS, written by the opening), or None."""
+    import store_policy
+    try:
+        return float(json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))["opened_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+ORDER_LOOK_S = 5   # how often the shop asks the server for buy orders meant for it
+_orders_looked = [0.0]
+
+
+def _order_for_us(hwnd, cash, log=print):
+    """A buy order for us (buyer.for_shop: the buyer found a deal it can't pay for; owner, 2026-10-14: "it should make the
+    shop if they have enough mesos to go close the store and buy it ... we just follow logic we currently have so either
+    both scrape or one is now a new shop"): our mesos (the store window's, read now) cover it -> the store closed and the
+    shop set to none (give_up_shop), True: we buy it as a buyer (room_mover serves it: only we can claim it). Not
+    covered: reported not bought, False."""
+    if time.time() - _orders_looked[0] < ORDER_LOOK_S:
+        return False
+    _orders_looked[0] = time.time()
+    import orders
+    import room_mover
+    import store_watch
+    import sync_client
+    from urllib.parse import quote
+    try:
+        got = sync_client.get(sync_client.load_config(), f"/api/orders/pending?for={quote(account())}&max_age_s="
+                              f"{orders.max_age_s():.0f}", timeout=10).get("orders") or []
+    except Exception:   # noqa: BLE001  (the server out of reach: next time)
+        return False
+    if not got:
+        return False
+    try:
+        cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)), cash, log)
+    except Exception:   # noqa: BLE001
+        pass
+    o = got[0]
+    cost = room_mover.order_cost(o)
+    what = f"order {o['id']} ({o['item_name']} at {o['price']:,}, cost {cost:,}, from {o['machine']})"
+    if cash is None or cash < cost:
+        log(f"  {what}: the buyer couldn't pay for it and our mesos ({cash}) don't cover it either: store kept")
+        orders.report([o], {o["id"]: f"not bought: neither account can afford it (the shop has {cash} mesos)"})
+        return False
+    give_up_shop(hwnd, f"{what}: the buyer couldn't pay for it, our {cash:,} mesos do", log, kind="shop_closed_for_order",
+                 alert="the store is closed to buy it; then both scrape and buy as usual")
+    return True
 
 
 def _mark_reprice():
@@ -1207,7 +1263,7 @@ def clean_start(hwnd, log=print):
 def shop_turn(hwnd, log=print):
     sw = shop_loop(hwnd, log)
     if sw is None:
-        log("=== too few to list: scraping and buying")
+        log("=== the store is closed (too few to list, enough mesos, or an order to buy): scraping and buying")
         return
     give(hwnd, sw, log)
     log("=== the stock is with the other account: scraping and buying")

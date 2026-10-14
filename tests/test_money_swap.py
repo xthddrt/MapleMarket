@@ -616,6 +616,68 @@ ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
 check("(2) the shop's hourly check with 260,000 mesos (>= 250,000): shop none, back to buying, alerted",
       (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_rich"))
+# A deal the buyer can't pay for -> a buy order for the shop only (owner, 2026-10-14): the shop closes its store and buys
+# it if its mesos cover it.
+cs.MONEY.execute("UPDATE swaps SET status = 'failed' WHERE status = 'open'")
+cs.MONEY.commit()
+oid = cs.post_orders({"orders": [dict(order, id=None, machine="desk1", seen_at=None, slot=3, price=200000,
+                                      for_account="AMWF")]})["ids"][0]
+got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 1800, "account": "Thrifty"})["orders"]
+check("for-shop order: the other account's claim doesn't take it", [x["id"] for x in got if x["id"] == oid], [])
+got = cs.claim_orders({"machine": "mac", "max_age_s": 1800})["orders"]
+check("...nor a claim naming no account (an older PC)", [x["id"] for x in got if x["id"] == oid], [])
+import sync_client as _sc  # noqa: E402
+listed = _sc.get(_sc.load_config(), "/api/orders/pending?for=AMWF&max_age_s=1800")["orders"]
+n_thrifty = _sc.get(_sc.load_config(), "/api/orders/pending?max_age_s=1800&account=Thrifty")["open"]
+n_amwf = _sc.get(_sc.load_config(), "/api/orders/pending?max_age_s=1800&account=AMWF")["open"]
+check("...listed for AMWF; counted for AMWF, not for Thrifty", ([x["id"] for x in listed], n_amwf - n_thrifty), ([oid], 1))
+
+cs.money_shop({"account": "AMWF", "why": "test"})
+ms._cfg = lambda: {"account": "AMWF"}
+store_watch.own_store_state = lambda: "opened"
+store_watch.still_own_store = lambda hwnd, a, looks=4: True
+ms.STORE_LOOK_S, ms.RELIST_EVERY_S, ms.ORDER_LOOK_S = 10 ** 6, 10 ** 6, 0
+ms._opened_at = lambda: None
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 150000
+reported.clear()
+saved_report2 = orders.report
+
+
+def _report_ends(batch, results, passing=False):
+    reported.append(results)
+    cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
+    return {}
+
+
+orders.report = _report_ends
+ms._last["beat"], ms._last["state"] = 0, None
+lines = []
+sw = ms.shop_loop(None, log=lines.append)
+check("for-shop order costing 200,000, the shop has 150,000: reported not bought, the store kept",
+      (list(reported[0].values())[0][:44] if reported else None, sw is not None, cs.money_state(cs.MONEY)["shop"]),
+      ("not bought: neither account can afford it (t", True, "AMWF"))
+cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+orders.report = saved_report2
+oid2 = cs.post_orders({"orders": [dict(order, id=None, machine="desk1", seen_at=None, slot=4, price=200000,
+                                       for_account="AMWF")]})["ids"][0]
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 300000
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+st = cs.money_state(cs.MONEY)
+check("...the shop has 300,000: the store closed, shop none, alerted; back to buying",
+      (got, st["shop"], alert_kinds[-1]), (None, None, "shop_closed_for_order"))
+got = cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 1800, "account": "AMWF"})["orders"]
+check("...and AMWF's claim takes the order", oid2 in [x["id"] for x in got], True)
+
+saved_opened = ms._opened_at
+ms._opened_at = lambda: time.time() - 2 * 3600
+ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 3600
+cs.money_shop({"account": "AMWF", "why": "test"})
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+check("a restart with the store open 2 h: the hourly check at once (300,000 >= 250,000: back to buying)",
+      (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
+ms._opened_at = saved_opened
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved

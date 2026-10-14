@@ -101,3 +101,9 @@
    after the last switch is over (the stock has to move). **The shop's hourly check: 250,000 mesos or more -> the store
    closed, back to scraping and buying** ("if you have mesos>=250k then you go back to scrape and buy";
    `money_swap.SCRAPE_AT_MESOS`).
+   **A deal the buyer can't pay for (2026-10-14)**: "it should make the shop if they have enough mesos to go close the
+   store and buy it": a deal the buyer found itself becomes a buy order for the shop only (`buyer.for_shop`,
+   buy_orders.for_account); the shop, if its mesos cover it, closes its store (shop none) and buys it, then "we just follow
+   logic we currently have so either both scrape or one is now a new shop" (`money_swap._order_for_us`). A buy order from
+   the Mac the buyer can't afford: the swap with the order, as before (the shop closes, buys it, then the swap). The
+   hourly check counts from the store's opening, so a runner restart doesn't put it off.

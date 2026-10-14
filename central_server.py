@@ -146,6 +146,8 @@ def open_db():
         db.execute("ALTER TABLE buy_orders ADD COLUMN raced_by TEXT")   # the money accounts that took it in a race
     if "passed_by" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
         db.execute("ALTER TABLE buy_orders ADD COLUMN passed_by TEXT")   # the money accounts that couldn't afford it
+    if "for_account" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
+        db.execute("ALTER TABLE buy_orders ADD COLUMN for_account TEXT")   # only this money account may take it
     db.commit()
     return db
 
@@ -556,7 +558,9 @@ def cleanup_images():
 
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
-              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit")
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account")
+# for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
+# which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
 ORDER_SAME_MIN = 30   # the same offer (shop, slot, item, price) ordered again within this after its order was done: dropped
 
 
@@ -594,6 +598,8 @@ def claim_orders(body):
     can be taken too, once per account, while it isn't done."""
     machine = str(body.get("machine") or "")
     race = bool(body.get("race"))
+    account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
+    mine = lambda r: r["for_account"] is None or r["for_account"] == account
     with write_lock:
         db = DB
         db.row_factory = sqlite3.Row
@@ -604,16 +610,18 @@ def claim_orders(body):
                 open_ = [dict(r) for r in db.execute(
                     "SELECT * FROM buy_orders WHERE status = 'open' OR (status = 'claimed' AND julianday(created_at) >= "
                     "julianday('now') - ? / 86400.0) ORDER BY id", (float(body.get("max_age_s") or 180),))]
-                open_ = [r for r in open_ if not taken(r)]
+                open_ = [r for r in open_ if not taken(r) and mine(r)]
                 if not open_:
                     return {"orders": []}
                 rows = [r for r in open_ if (r["channel"], r["room"]) == (open_[0]["channel"], open_[0]["room"])]
             else:
-                first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' ORDER BY id LIMIT 1").fetchone()
+                first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
+                                   "OR for_account = ?) ORDER BY id LIMIT 1", (account,)).fetchone()
                 if first is None:
                     return {"orders": []}
                 rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
-                                                    "room = ? ORDER BY id", (first["channel"], first["room"]))]
+                                                    "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
+                                                    (first["channel"], first["room"], account))]
         finally:
             db.row_factory = None
         for r in rows:
@@ -1101,12 +1109,23 @@ class Handler(review_server.Handler):
             # ?max_age_s=N: only the orders made in the last N seconds count (owner, 2026-10-12: the money account
             # doesn't chase stale orders; they're closed as skipped when claimed)
             max_age = (parse_qs(url.query).get("max_age_s") or [None])[0]
+            # ?account=A: A's own orders (for_account) count too; ?for=A: only those, listed (the shop: money_swap)
+            account = (parse_qs(url.query).get("account") or [None])[0]
+            only = (parse_qs(url.query).get("for") or [None])[0]
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
-                n_all, oldest = db.execute("SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open'").fetchone()
+                if only:
+                    db.row_factory = sqlite3.Row
+                    rows = [dict(r) for r in db.execute(
+                        "SELECT * FROM buy_orders WHERE status = 'open' AND for_account = ? AND julianday(created_at) >= "
+                        "julianday('now') - ? / 86400.0 ORDER BY id", (only, float(max_age or 1800)))]
+                    return self.send({"orders": rows})
+                mine = "(for_account IS NULL OR for_account = ?)"
+                n_all, oldest = db.execute(f"SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open' AND "
+                                           f"{mine}", (account,)).fetchone()
                 n = n_all if max_age is None else db.execute(
-                    "SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND julianday(created_at) >= "
-                    "julianday('now') - ? / 86400.0", (float(max_age),)).fetchone()[0]
+                    f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
+                    "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
             except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
                 n, n_all, oldest = 0, 0, None
             finally:
