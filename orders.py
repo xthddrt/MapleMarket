@@ -118,11 +118,16 @@ def start_polling():
 
 
 def _for_me():
-    """The pending count's ?account=: this money account's own orders (for_account) count for it."""
+    """The pending count's ?account=: this money account's own orders (for_account) count for it; racing (two buyers,
+    no shop) also &race=1&machine=: an order the other buyer claimed still counts while this one can race for it
+    (owner, 2026-10-14: order 334, desk1's poll dropped to 0 when desk2 claimed it and desk1 never went)."""
     import money_swap
     from urllib.parse import quote
     a = money_swap.account()
-    return f"&account={quote(a)}" if a else ""
+    q = f"&account={quote(a)}" if a else ""
+    if money_swap.races_orders():
+        q += f"&race=1&machine={quote(str(_cfg().get('machine') or ''))}"
+    return q
 
 
 def pending():

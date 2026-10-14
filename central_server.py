@@ -1128,6 +1128,17 @@ class Handler(review_server.Handler):
                 n = n_all if max_age is None else db.execute(
                     f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
                     "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
+                # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
+                # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
+                # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
+                # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
+                machine = (parse_qs(url.query).get("machine") or [None])[0]
+                if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
+                    n += db.execute(
+                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'claimed' AND {mine} AND julianday(created_at) "
+                        ">= julianday('now') - ? / 86400.0 AND claimed_by != ? AND (raced_by IS NULL OR NOT EXISTS "
+                        "(SELECT 1 FROM json_each(raced_by) WHERE value = ?))",
+                        (account, float(max_age), machine, machine)).fetchone()[0]
             except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
                 n, n_all, oldest = 0, 0, None
             finally:

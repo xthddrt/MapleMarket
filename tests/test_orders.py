@@ -87,6 +87,21 @@ try:
 except urllib.error.HTTPError as err:
     code = err.code
 checks.append(("pending without the token: refused", code, 401))
+
+
+def pending(q):
+    req = urllib.request.Request(url + "?max_age_s=600" + q, headers={"Authorization": "Bearer t0ken"})
+    return json.loads(urllib.request.urlopen(req).read())["open"]
+
+
+# Racing (two buyers, no shop; owner, 2026-10-14, order 334): an order the other buyer claimed still counts for this
+# one until it has raced for it too; without race=1 (one buyer) only open ones count, as before
+cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 600})
+checks.append(("race: claimed by desk2, still pending for desk1 (not for desk2; not without race)",
+               (pending("&race=1&machine=desk1"), pending("&race=1&machine=desk2"), pending("")), (1, 0, 0)))
+got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 600})["orders"]
+checks.append(("race: desk1 claims it too, then it's no longer pending for desk1",
+               (len(got), pending("&race=1&machine=desk1")), (1, 0)))
 srv.shutdown()
 
 # A scraping PC without the mesos: a buy becomes an order (buyer.on_page, dry run)
