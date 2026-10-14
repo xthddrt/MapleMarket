@@ -59,9 +59,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 DRY_LOG = os.path.join(ROOT, "logs", "would_buy.jsonl")
 BUY_LOG = os.path.join(ROOT, "logs", "buys.jsonl")
 PULL_EVERY_S = 300        # the feed changes every 15 minutes: look for a newer one every 5
-MAX_AGE_MIN = 180         # no decisions on a feed older than this (its snapshot), e.g. desk1 off (owner, 2026-10-12:
-                          #   3 h, no haircut; was 45: an outage then stopped all buying after 45 min. Measured on the
-                          #   2026-10-12 snapshot: a 3 h old feed keeps ~92% of the rule's value, no mesos-losing buy)
+MAX_AGE_MIN = 240         # no decisions on a feed older than this (its snapshot), e.g. desk1 off (owner, 2026-10-13:
+                          #   4 h; 2026-10-12: 3 h, no haircut; was 45: an outage then stopped all buying after 45 min.
+                          #   Measured on the 2026-10-12 snapshot: a 3 h old feed keeps ~92% of the rule's value, no
+                          #   mesos-losing buy; 4 h not measured)
 FEED_TIMEOUT_S = 10       # (pulled while a shop is open: a slow server mustn't hold the scan up)
 POPUP_WAIT_S = 2.5        # for the confirmation box after the double-click
 QTY_CONFIRM_WAIT_S = 5.0  # for the "total price" confirmation after the quantity box (2026-10-11: 2.5 s missed one)

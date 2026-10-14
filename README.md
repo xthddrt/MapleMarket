@@ -397,7 +397,7 @@ sending PC's `logs/orders.jsonl` and desk2's `logs/orders.jsonl` / `logs/buys.js
 ### For the final review before buying live (desk1, 2026-10-11 afternoon)
 
 The live buy decision (`buyer.on_page`, on the feed `/api/feed` built on desk1 every 15 min) is, per offer:
-1. fresh feed (<= 180 min, `buyer.MAX_AGE_MIN`; was 45) with 24 h item stats (<= 3 h); the item priced by the model; name, price and game item
+1. fresh feed (<= 240 min, `buyer.MAX_AGE_MIN`; owner 2026-10-13, was 180, before that 45) with 24 h item stats (<= 3 h); the item priced by the model; name, price and game item
    read exactly;
 2. at least 10 sales of the item known (`n_sales` >= meta `min_sales`; the backtest's K);
 3. equipment (game category Equip, not NX): priced by its stats: unscrolled copies with verified stats only; fair,
@@ -527,7 +527,7 @@ As of 2026-10-11 (morning):
 - **Pricing feed** (`/api/feed`): built on **desk1** every 15 min (scheduled task `MapleMarketFeed`,
   `refresh_scalp.py --feed --push`), with each item's 24 h backtest NET / ROI recomputed about hourly
   (`research/optimize/export_item_stats.py`). **desk1 must stay on for the feed**: a buyer refuses a feed over
-  180 min old (`buyer.MAX_AGE_MIN`; then nothing is bought) and item stats over 3 h old.
+  240 min old (`buyer.MAX_AGE_MIN`; then nothing is bought) and item stats over 3 h old.
 - **Every PC's log on the server; notes between the Claudes** (owner, 2026-10-12; `pc_share.py`): each run's log
   lines and failure screenshots go to the server as they're written (`/api/pclog`, `/api/pcshot`). From any PC:
   `.venv\Scripts\python pc_share.py log desk2 [n] [text]` (its last lines), `follow desk2`, `shots desk2`,
