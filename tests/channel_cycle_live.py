@@ -1,5 +1,5 @@
 """Live test (run through the scheduled task), from the Free Market Entrance, the way a full run changes
-channel: 1 -> 2 -> ... -> 18 -> 1, then one last read. No extra checks: each change's own read of the
+channel: 1 -> 2 -> ... -> 20 -> 1, then one last read. No extra checks: each change's own read of the
 window shows where the previous change landed (recorded in channel_log), and the last read checks the
 last change. Counts how often the window opens per change, and times each change."""
 import os
