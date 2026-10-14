@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 import shop_reader as sr
+import spot_model
 
 INVENTORY_TITLE = cv2.imread(os.path.join(sr.ROOT, "templates", "inventory_title.png"))
 TITLE_MIN_MATCH = 0.85
@@ -1116,6 +1117,7 @@ SCREEN_W = 1366
 UNDER_MINIMAP = (160, 130)   # the room's minimap stays open (owner: "never toggle it"): what's left of x and above y
                              # of this corner is ignored (upper floors only; our floor is the bottom one)
 SPOTS_TRIED = 4      # free spots tried in a room before it counts as full
+NARROW_PX = 16      # a free stretch narrower than this (the walk lands within about +-8 px) is tried after the wider ones
 CLIMB_SLACK = 8      # extra clearance a spot needs from the entrance view when reaching it takes a climb or a portal (owner: 8 px;
                      # openings of the 2026-10-13 test pass: the tightest, ch 12 room 7 middle, was 143 px)
 
@@ -1204,7 +1206,7 @@ _RULE = {"player_gap": None}
 
 def _shop_explains(t):
     """True if a shop stood within the shop rule of this try (the refusal needs nothing else)."""
-    return any(abs(dx) < MIN_GAP and abs(dy) < VERT_GAP for dx, dy in t.get("stores_near_dx_dy") or [])
+    return bool(spot_model.near_stores(t.get("stores_near_dx_dy") or []))   # (v2's learned spacing)
 
 
 def _nearest_player(t):
@@ -1417,18 +1419,29 @@ def look_for_space(hwnd, room, db, log=print):
     tags = name_tags(look["frame"])
     occ, out, notes = occupancy(db, room), [], []
     for k, fy in enumerate(floors(room)):
-        bad = bad_places(room, fy)
+        # The v2 model (spot_model, research/spotfind; owner, 2026-10-13: "use the v2 model in the live store search"):
+        # the learned spacing (120 px within ~150 px in height) against every sign seen, inside the room's own floor,
+        # outside its no-store zones (portals, their landing spots, the entrance), at places stores take; most often
+        # taken first. A refusal logged where v2 says no store can stand at all (a zone, past the floor's end: e.g.
+        # 'nothing' at the middle floor's x 1161, inside the down arrow's zone) is explained, so it doesn't block the
+        # real place beside it (x 1151-1154).
+        bad = [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)]
         # (a spot off the floor we arrive on costs a climb or a portal: only with CLIMB_SLACK to spare, the walk landing
         # up to ~16 px off; owner, 2026-10-13: a climb up the steps in room 1 for a spot 120 px from a shop was waste)
-        free = free_spots(signs, known_spots(db, room, fy), fy, tag[0] + SIGN_FROM_TAG[0], bad, occ,
-                          MIN_GAP + (CLIMB_SLACK if k else 0))
+        found = spot_model.free_spots(room, fy, signs, CLIMB_SLACK if k else 0, bad, SPOT_BIN)
+        width = {x: w for x, _, w in found}
+        rate = {x: r for x, r, _ in found}
+        free = [x for x, _, _ in found]
         people = players_on_row(tags, seen, fy + shift - SIGN_FROM_TAG[1], tag[0] if k == 0 else None)
         if fy in TOP_FLOORS:   # (the owner's balloon rule: a player there with no sign in view is a store)
-            free = [x for x in free if not any(abs(px - (x - SIGN_FROM_TAG[0])) < MIN_GAP for px, _ in people)]
+            free = [x for x in free if not any(abs(px - (x - SIGN_FROM_TAG[0])) < spot_model.exclusion(0)
+                                               for px, _ in people)]
         crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < player_gap() for px, _ in people)
-        free.sort(key=crowded)   # (stable: nearest first within each)
+        # (stable: most often taken first within each; a stretch narrower than the walk lands (~16 px) after the rest)
+        free.sort(key=lambda x: (crowded(x), width[x] < NARROW_PX))
         out += [(x, fy) for x in free]
-        notes.append(f"{'our floor' if k == 0 else FLOOR_NAME[fy] + ' floor'}: free at sign x {free}"
+        notes.append(f"{'our floor' if k == 0 else FLOOR_NAME[fy] + ' floor'}: free at sign x "
+                     f"{[f'{x} ({rate[x]:.2f}, {width[x]} px)' for x in free]}"
                      + (f" ({sum(map(crowded, free))} with a player near)" if any(map(crowded, free)) else "")
                      + (f", {len(bad)} refused places skipped" if bad else ""))
     log(f"  space in room {room}: {len(signs)} stores in view; " + "; ".join(notes))
@@ -1498,23 +1511,31 @@ def open_at_free_spot(hwnd, room, db, log=print):
         stood_dot = got
         here, frame = measure_here(hwnd, fy)
         # The rule from where we stand (the entrance view said free; walking lands +-16 px off: 2026-10-12 09:20, two
-        # refusals with a shop 123 and 117 px aside): a shop just inside it, a step away; still blocked, not tried.
-        near = [(dx, dy) for dx, dy in (here or {}).get("stores_near_dx_dy", []) if abs(dx) < MIN_GAP and abs(dy) < VERT_GAP]
-        if near and len(near) == 1 and abs(near[0][0]) >= MIN_GAP - 40:
-            dx = near[0][0]
-            step = (MIN_GAP - abs(dx) + 12) / room_mover.MINIMAP_SCALE * (-1 if dx > 0 else 1)
-            got2 = room_mover.walk_to_x(hwnd, got[0] + step, log)
-            if got2 is not None:
-                stood += round((got2[0] - got[0]) * room_mover.MINIMAP_SCALE)
-                here, frame = measure_here(hwnd, fy)
-                near = [(dx, dy) for dx, dy in (here or {}).get("stores_near_dx_dy", [])
-                        if abs(dx) < MIN_GAP and abs(dy) < VERT_GAP]
-                log(f"  {where}: a shop {abs(dx)} px aside: stepped {abs(step) * room_mover.MINIMAP_SCALE:.0f} px away")
+        # refusals with a shop 123 and 117 px aside), v2's learned spacing: a shop just inside it, a step away (not
+        # into a no-store zone); still blocked, not tried.
+        near = spot_model.near_stores((here or {}).get("stores_near_dx_dy", []))
+        if near and len(near) == 1 and abs(near[0][0]) >= spot_model.exclusion(near[0][1]) - 40:
+            dx, dy = near[0]
+            px = spot_model.exclusion(dy) - abs(dx) + 12
+            if spot_model.allowed(room, fy, stood + (-px if dx > 0 else px)):
+                step = px / room_mover.MINIMAP_SCALE * (-1 if dx > 0 else 1)
+                got2 = room_mover.walk_to_x(hwnd, got[0] + step, log)
+                if got2 is not None:
+                    stood += round((got2[0] - got[0]) * room_mover.MINIMAP_SCALE)
+                    here, frame = measure_here(hwnd, fy)
+                    near = spot_model.near_stores((here or {}).get("stores_near_dx_dy", []))
+                    log(f"  {where}: a shop {abs(dx)} px aside: stepped {abs(step) * room_mover.MINIMAP_SCALE:.0f} px away")
+        if not spot_model.allowed(room, fy, stood):
+            log(f"  {where}: landed at sign x {stood}, where the v2 model has no store place (a no-store zone or past "
+                f"the floor's end): not tried")
+            save_view(hwnd, room, "not_tried_zone", frame, log)
+            continue
         if near:
             log(f"  {where}: a shop within the rule from here {near}: not tried")
             save_view(hwnd, room, "not_tried_shop_near", frame, log)
             continue
-        balloons = [d for d in (here or {}).get("players_near", []) if abs(d[0]) < MIN_GAP and abs(d[1]) < PLAYER_ROW]
+        balloons = [d for d in (here or {}).get("players_near", []) if abs(d[0]) < spot_model.exclusion(0)
+                    and abs(d[1]) < PLAYER_ROW]
         if fy in TOP_FLOORS and balloons:
             log(f"  {where}: a player stands near on the top floor {balloons} (a balloon store, its sign above): not tried")
             save_view(hwnd, room, "not_tried_balloon", frame, log)
@@ -1749,7 +1770,7 @@ def try_last_spot(hwnd, ch, log=print):
         log(f"  couldn't get back onto it ({got} for {dot})")
         return "refused", ch, room
     here_m, frame = measure_here(hwnd, fy)
-    near = [d for d in (here_m or {}).get("stores_near_dx_dy", []) if abs(d[0]) < MIN_GAP and abs(d[1]) < VERT_GAP]
+    near = spot_model.near_stores((here_m or {}).get("stores_near_dx_dy", []))   # (v2's learned spacing)
     if near:
         log(f"  a shop stands near it now {near}: not tried")
         return "refused", ch, room
@@ -1783,7 +1804,7 @@ def try_here(hwnd, ch, log=print):
     if m is None or me is None:
         log("  our name tag isn't seen here: not tried")
         return "skip", room
-    near = [d for d in m["stores_near_dx_dy"] if abs(d[0]) < MIN_GAP and abs(d[1]) < VERT_GAP]
+    near = spot_model.near_stores(m["stores_near_dx_dy"])   # (v2's learned spacing)
     if near:
         log(f"  a store stands too close here {near}: not tried")
         return "skip", room
@@ -1843,7 +1864,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     import room_mover as rm
     db = sr.open_db()
     gap = learn_rule(log)
-    log(f"  spot rule: shops {MIN_GAP} px aside / {VERT_GAP} px up-down (crawls), players {gap} px (from "
+    log(f"  spot rule: the v2 model ({os.path.basename(spot_model.MODEL)}: shops {spot_model.exclusion(0):.0f} px aside "
+        f"within ~150 px up-down, each room's no-store zones), players {gap} px (from "
         f"{len(spot_tries())} tries), places refused for no seen reason skipped ({RULE_FILE})")
     chances, rate = space_chances(crawl_db())
     log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
