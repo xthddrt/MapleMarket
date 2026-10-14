@@ -1414,8 +1414,17 @@ def claim_channel(order):
         if not sync_client.configured():
             return None, "this PC doesn't upload"
         cfg = sync_client.load_config()
-        r = sync_client.post(cfg, "/api/channels/claim", {"machine": cfg.get("machine"), "candidates": list(order)},
-                             timeout=15)
+        # (a claim writes, and waits behind the server's write lock: its sales worker holds it 90 s and more on a
+        # catch-up; at 15 s, 3 claims in 25 min timed out, 2026-10-14, each a channel another PC could take too. Up to
+        # 60 s, then once more for 30 s, before going on unclaimed: a minute at a channel's start against an overlap)
+        for attempt, wait in enumerate((60, 30)):
+            try:
+                r = sync_client.post(cfg, "/api/channels/claim",
+                                     {"machine": cfg.get("machine"), "candidates": list(order)}, timeout=wait)
+                break
+            except Exception as e:   # noqa: BLE001
+                if attempt or "timed out" not in str(e).lower():
+                    raise
     except SystemExit as e:
         return None, f"config.local.json: {e}"
     except Exception as e:   # (an older server without the endpoint, or no network)
