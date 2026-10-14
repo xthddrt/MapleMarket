@@ -535,10 +535,19 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
     t_floor = time.time()
     set_location(None)
     if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log):
-        log("  rush to the room's portal missed; the careful way")
-        if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
-            log("  Up at the portal didn't take us anywhere")
-            return False
+        # The fade can be missed while the portal was taken after all (2026-10-14 02:01, order 327: desk1 stood in
+        # room 4 by the order's shop, the careful way looked for its dot on the Entrance minimap, pressed Up in the
+        # room and gave the order up): read the map's name first, and go on if it's the room.
+        here = where_am_i(hwnd, fresh=True, log=log)
+        if here == room:
+            log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
+        else:
+            log(f"  rush to the room's portal missed (map: {here}); the careful way")
+            if here not in ("entrance", None) or not go_through_portal(
+                    hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+                log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
+                    else f"  in room {here}, not room {room}: not pressing Up here")
+                return False
     else:
         end = time.time() + 3.0   # the new map showing (no extra wait for the fade's end: the view is checked below)
         while time.time() < end and _went_dark(sr.grab(hwnd)):
