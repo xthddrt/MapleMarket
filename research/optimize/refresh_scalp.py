@@ -408,22 +408,39 @@ def main(argv=None):
         run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)
             stats = os.path.join(CENTRAL, "item_stats.json")
+            extras, failed = None, []
             if not os.path.exists(stats) or time.time() - os.path.getmtime(stats) > (STATS_EVERY_MIN - 5) * 60:
-                # about every hour: each item's NET / ROI over the last 24 h, for the buyer's filter (owner, 2026-10-11)
-                run("engine cache", [PY, "-c", f"import sys; sys.path.insert(0, {BACKTEST!r}); import engine; "
-                                               "d = engine.load_data(use_cache=False); print(len(d['keys']), 'keys')"], env)
-                path = run_table_path(env, 24)
-                run("fill table T-24h", [PY, os.path.join(HERE, "fill_check.py"), "--cutoff-h-before-end", "24",
-                                         "--no-pickle", "--out", path], env)
-                run("item stats", [PY, os.path.join(HERE, "export_item_stats.py")], env)
-                try:   # the buy rule's sale speeds, measured again (never stops the feed: the last good file stays)
-                    run("mesos filter params", [PY, os.path.join(HERE, "mesos_filter.py"), "params",
-                                                os.path.join(CENTRAL, "mesos_filter_params.json")], env)
-                except Exception as e:
-                    log(f"  (mesos filter params not refreshed: {e}; the feed uses the last good ones)")
+                # about every hour: each item's NET / ROI over the last 24 h, for the buyer's filter (owner, 2026-10-11).
+                # Beside the export, not before it (owner, 2026-10-13: the feed as fast as possible): this feed uses the
+                # last hour's stats (export_feed.item_stats: within strategy.STATS_MAX_AGE_MIN), the next one these
+                def _extras():
+                    try:
+                        run("engine cache", [PY, "-c", f"import sys; sys.path.insert(0, {BACKTEST!r}); import engine; "
+                                                       "d = engine.load_data(use_cache=False); print(len(d['keys']), 'keys')"], env)
+                        path = run_table_path(env, 24)
+                        run("fill table T-24h", [PY, os.path.join(HERE, "fill_check.py"), "--cutoff-h-before-end", "24",
+                                                 "--no-pickle", "--out", path], env)
+                        run("item stats", [PY, os.path.join(HERE, "export_item_stats.py")], env)
+                    except Exception as e:   # noqa: BLE001  (raised after the feed is out)
+                        failed.append(e)
+                        return
+                    try:   # the buy rule's sale speeds, measured again (never stops the feed: the last good file stays)
+                        run("mesos filter params", [PY, os.path.join(HERE, "mesos_filter.py"), "params",
+                                                    os.path.join(CENTRAL, "mesos_filter_params.json")], env)
+                    except Exception as e:
+                        log(f"  (mesos filter params not refreshed: {e}; the feed uses the last good ones)")
+                import threading
+                extras = threading.Thread(target=_extras, name="feed extras")
+                extras.start()
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
+            log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"
+                + ("; the hourly item stats still running" if extras is not None and extras.is_alive() else ""))
+            if extras is not None:
+                extras.join()
+                if failed:
+                    raise failed[0]
             log(f"=== feed done in {time.time() - t0:.0f} s")
             return 0
         if args.fair:   # the Fair price tab only (the Scalp and Backtest tabs stay as they were)

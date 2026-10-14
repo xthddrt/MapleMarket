@@ -111,17 +111,53 @@ def load_scans(db):
         FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id""", db)
 
 
-def predecessors(db, scans):
+def predecessors(db, scans, workers=1):
     """{scan_id: the scan sales.previous_scan chains it to (None: first visit)} for usable scans.
-    Exactly the chaining the server used to work out sessions and sales."""
-    pred = {}
+    Exactly the chaining the server used to work out sessions and sales. workers > 1: in that many processes, each
+    reading DB_URI (db must be a connection to it); the same dict, in the same order."""
     db.row_factory = None
     usable_ids = scans.loc[scans.usable == 1, "scan_id"].tolist()
-    for sid in usable_ids:
+    if workers > 1 and len(usable_ids) >= 4 * workers:
+        from concurrent.futures import ProcessPoolExecutor
+        n = 4 * workers   # (dealt round-robin: later scans have more history to search, contiguous parts were uneven)
+        with ProcessPoolExecutor(workers) as ex:
+            parts = list(ex.map(_pred_part, [usable_ids[j::n] for j in range(n)]))
+        got = {}
+        for part in parts:
+            got.update(part)
+        return {sid: got[sid] for sid in usable_ids}   # (the serial dict's order)
+    return _pred_of(db, usable_ids)
+
+
+def _pred_of(db, ids):
+    pred = {}
+    for sid in ids:
         row = sales._scan(db, "id = ?", (sid,))
         prev, _ = sales.previous_scan(db, row)
         pred[sid] = prev["id"] if prev is not None else None
     return pred
+
+
+def _pred_part(ids):
+    """A worker's part of predecessors: its own connection to the snapshot (DB_URI)."""
+    db = connect()
+    db.row_factory = None
+    try:
+        return _pred_of(db, ids)
+    finally:
+        db.close()
+
+
+def _split(ids, n):
+    """ids in n contiguous parts (in order; none empty)."""
+    k, r = divmod(len(ids), n)
+    out, i = [], 0
+    for j in range(n):
+        m = k + (1 if j < r else 0)
+        if m:
+            out.append(ids[i:i + m])
+        i += m
+    return out
 
 
 def successors(scans, pred):
@@ -163,15 +199,17 @@ class _ScanRows:
     a _Row with load_rows' columns and values as load_rows gives them (a numeric column with a NULL anywhere: floats,
     NULL = NaN); equal texts are one shared string. Iterates like the dict: (scan_id, rows), scan_ids ascending."""
 
-    def __init__(self, db, scan_ids):
+    def __init__(self, db, scan_ids, num=None):
         self.db = db
         cur = db.execute(ROWS_SQL + " LIMIT 0")
         cols = [d[0] for d in cur.description]
         _Row.FIELDS = {c: i for i, c in enumerate(cols)}
-        # the columns read_sql makes float: numbers with a NULL somewhere (in any row: load_rows reads every row)
-        agg = db.execute("SELECT " + ", ".join(f"MAX({c} IS NULL), MAX(typeof({c}) IN ('integer', 'real'))" for c in cols)
-                         + f" FROM ({ROWS_SQL})").fetchone()
-        self.num = [i for i in range(len(cols)) if agg[2 * i] and agg[2 * i + 1]]
+        if num is None:
+            # the columns read_sql makes float: numbers with a NULL somewhere (in any row: load_rows reads every row)
+            agg = db.execute("SELECT " + ", ".join(f"MAX({c} IS NULL), MAX(typeof({c}) IN ('integer', 'real'))"
+                                                   for c in cols) + f" FROM ({ROWS_SQL})").fetchone()
+            num = [i for i in range(len(cols)) if agg[2 * i] and agg[2 * i + 1]]
+        self.num = num
         self.text = [_Row.FIELDS[c] for c in ("item_name", "stats", "category")]
         self.pool = {}
         have = {r[0] for r in db.execute("SELECT DISTINCT scan_id FROM listings")}
@@ -269,30 +307,15 @@ def _combine(parts):
     if "O" in kinds and kinds - {"O"} <= {"i", "f"} and all(x is None for a in parts if a.dtype.kind == "O" for x in a):
         return np.concatenate([np.full(len(a), np.nan) if a.dtype.kind == "O" else a for a in parts])
     return pd.Series([x for a in parts for x in a.tolist()]).values
-def quote_events(db=None, pred=None):
-    """One row per unsold listing row in a usable scan (see module docstring for columns' meaning)."""
-    own = db is None
-    db = db or connect()
-    scans = load_scans(db)
-    if pred is None:
-        pred = predecessors(db, scans)
-    succ = successors(scans, pred)
-    S = scans.set_index("scan_id")
-    usable_ids = set(scans.loc[scans.usable == 1, "scan_id"].tolist())
-    by_scan = _ScanRows(db, usable_ids)   # load_rows' rows of the usable scans, read per scan
-
-    # later unusable scans of a seller (to tell "unreadable" from "gone")
-    unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
-    room_visits = _later_room_visit(db)
-    cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
-                     "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
-    failed_spots = {k: g for k, g in cs.groupby(["channel", "room"])}
-
+def _events_of(ids, by_scan, S, succ, unusable, room_visits, failed_spots):
+    """The quote observations of these scans (ascending ids, each with rows): {column: [chunk arrays]} as _flush makes
+    them. quote_events' loop, run whole or (MM_WORKERS) on contiguous parts of the scans in worker processes."""
     recs, done = {}, {}             # column -> this chunk's values / the finished chunks' arrays (memory)
-    for sid, srows in by_scan.items():
-        sc = S.loc[sid]
+    for sid in ids:
+        srows = by_scan.get(sid)
+        sc = S[sid]
         nxt = succ.get(sid)
-        nsc = S.loc[nxt] if nxt is not None else None
+        nsc = S[nxt] if nxt is not None else None
         same_session = nsc is not None and nsc.session_id == sc.session_id
         nrows = by_scan.get(nxt, []) if nxt is not None else []
         relist = {}
@@ -387,8 +410,70 @@ def quote_events(db=None, pred=None):
                 v.append(rec[k])
             if len(recs["listing_id"]) >= _CHUNK:
                 _flush(recs, done)
-    del by_scan
     _flush(recs, done)
+    return done
+
+
+_CTX = {}   # a worker's context for _events_part (set once by _init_events)
+
+
+def _init_events(scans, succ, num):
+    db = connect()
+    by_scan = _ScanRows(db, (), num=num)
+    unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
+    cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
+                     "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
+    _CTX.update(by_scan=by_scan, S={r.scan_id: r for r in scans.itertuples(index=False)}, succ=succ,
+                unusable=unusable, room_visits=_later_room_visit(db),
+                failed_spots={k: g for k, g in cs.groupby(["channel", "room"])})
+
+
+def _events_part(ids):
+    return _events_of(ids, **_CTX)
+
+
+def _events_parallel(by_scan, scans, succ, workers):
+    """_events_of over all of by_scan's scans in worker processes (contiguous parts, in order): the same columns."""
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(workers, initializer=_init_events, initargs=(scans, succ, by_scan.num)) as ex:
+        parts = list(ex.map(_events_part, _split(by_scan.ids, 4 * workers)))
+    done = {}
+    for part in parts:
+        for k, arrays in part.items():
+            done.setdefault(k, []).extend(arrays)
+    return done
+
+
+def quote_events(db=None, pred=None, workers=1):
+    """One row per unsold listing row in a usable scan (see module docstring for columns' meaning). workers > 1: the
+    predecessors and the per-scan loop in that many processes, each with its own read-only connection to the same
+    snapshot (DB_URI; only when db is None or DB_URI's: the result is the same, row for row)."""
+    own = db is None
+    db = db or connect()
+    scans = load_scans(db)
+    if pred is None:
+        pred = predecessors(db, scans, workers=workers if own else 1)
+    if not own:
+        workers = 1
+    succ = successors(scans, pred)
+    # (each scan as a plain tuple read by attribute: a pandas row per scan read ~16 times per listing row was half the
+    # build's time; the same values, as Python scalars)
+    S = {r.scan_id: r for r in scans.itertuples(index=False)}
+    usable_ids = set(scans.loc[scans.usable == 1, "scan_id"].tolist())
+    by_scan = _ScanRows(db, usable_ids)   # load_rows' rows of the usable scans, read per scan
+
+    # later unusable scans of a seller (to tell "unreadable" from "gone")
+    unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
+    room_visits = _later_room_visit(db)
+    cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
+                     "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
+    failed_spots = {k: g for k, g in cs.groupby(["channel", "room"])}
+
+    if workers > 1 and len(by_scan.ids) >= 4 * workers:
+        done = _events_parallel(by_scan, scans, succ, workers)
+    else:
+        done = _events_of(by_scan.ids, by_scan, S, succ, unusable, room_visits, failed_spots)
+    del by_scan
     if not done:
         ev = pd.DataFrame.from_records([])
     else:                           # column by column, typed as pd.DataFrame(recs) would type them
@@ -510,7 +595,8 @@ if __name__ == "__main__":
     t0 = time.time()
     fp = mm_paths.fingerprint(mm_paths.DB)      # the snapshot this table is built from (MM_LEAN included)
     db = connect()
-    ev = quote_events(db)
+    # (MM_WORKERS processes, default 4: the same table; ~3.3 GB was free beside the game on desk1, 2026-10-13)
+    ev = quote_events(None, workers=int(os.environ.get("MM_WORKERS", "4")))
     print(f"quote observations: {len(ev):,} in {time.time() - t0:.0f} s")
     if mm_paths.fingerprint(mm_paths.DB) != fp:
         raise RuntimeError(f"{mm_paths.DB} changed while quote_events was built")

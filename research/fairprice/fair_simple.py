@@ -106,9 +106,11 @@ class FairModel:
         self._cache = {}
 
     @classmethod
-    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, groups=None, events=None):
-        """events: the harness events to fit on (export_fair.py's own, equipment without stats kept), else the cache."""
-        ev = fair_v3.item_events(events if events is not None else load_events(index=False), equip_stats=equip_stats)
+    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, groups=None, events=None, item_events=None):
+        """events: the harness events to fit on (export_fair.py's own, equipment without stats kept), else the cache.
+        item_events: fair_v3.item_events of those, already made by the caller (export_feed.py: not made twice)."""
+        ev = item_events if item_events is not None else fair_v3.item_events(
+            events if events is not None else load_events(index=False), equip_stats=equip_stats)
         base = fair_v3.FairModel()
         base.fit(ev.truncate(t_fit), t_fit)
         base.prepare(ev)

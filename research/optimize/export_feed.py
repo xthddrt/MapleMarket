@@ -187,7 +187,9 @@ def main(argv=None):
     n_sales = s.groupby(s.item_id.astype(int)).size().to_dict()
     # stat scrolls and NX by fair_simple (owner, 2026-10-11 evening), other items by fair_v3; constants (fair_v3's,
     # fair_simple's group sigmas) from all the data up to now
-    model = (fair_simple if ST.FAIR == "simple" else fair_v3).FairModel.from_db(t_fit=H.T_END + 1e-6)
+    # (the item events made above, not again inside from_db: the same events, ~15 s)
+    model = (fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev) if ST.FAIR == "simple"
+             else fair_v3.FairModel.from_db(t_fit=H.T_END + 1e-6))
     gen = int(time.time() * 1000)
     n = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, gen, n_sales))
     print(f"feed: {n} items priced -> {args.out} in {time.time() - t0:.0f} s", flush=True)
