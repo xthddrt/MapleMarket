@@ -13,6 +13,7 @@ import buyer
 
 F = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "nx")
 N.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")   # (not this PC's record)
+N.SHARE = False   # (nothing sent to or read from the server)
 N._data.clear()
 checks = []
 for f, want in (("safety_charm_untradable.png", True), ("founders_crate_untradable.png", True),
@@ -34,6 +35,20 @@ checks.append(("a stat scroll isn't NX: not affected", buyer.nx_blocked(2040002)
 checks.append(("a buy order for an untradable NX item is declined", buyer.order_units({"item_id": 5130000})[0], 0))
 checks.append(("a buy order for an NX item not read yet isn't declined for it (the trip reads its tooltip first)",
                "NX" in str(buyer.order_units({"item_id": 1702004, "price": 1, "bundle_size": 1})[1]), False))
+
+# Shared through the server: another PC's label counts here; untradable if any PC read it so
+import time as _t
+N.SHARE = True
+N._send_unsent = lambda: None   # (nothing sent from a test)
+N._server.update(labels={"5222001": {"untradable": True}, "1702004": {"untradable": False},
+                         "1067081": {"untradable": True}}, at=_t.time(), busy=False)
+checks.append(("another PC read it untradable: never bought here, not hovered", (N.status(5222001), buyer.nx_blocked(5222001)),
+               (True, True)))
+checks.append(("another PC read it tradable: bought here without a hover", (N.status(1702004), buyer.nx_blocked(1702004)),
+               (False, False)))
+checks.append(("this PC read it tradable, another untradable: untradable (an OCR slip can miss the line, not invent it)",
+               N.status(1067081), True))
+N.SHARE = False
 
 bad = 0
 for name, got, want in checks:

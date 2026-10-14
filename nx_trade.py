@@ -9,7 +9,8 @@ game shows it in the item's tooltip, an orange line centred just under the name,
 live 2026-10-13 on Safety Charm and Founder's Mystery Fashion Crate; NX items that stay tradable, e.g. Hearts Tights,
 have no such line: the icon comes straight after the name). So each NX item's tooltip is read once
 (shop_reader hovers an NX item whose status isn't known yet), the answer kept per item id in logs/nx_trade.json, and
-buyer.py never buys an NX item marked untradable, nor one not read yet (fail closed).
+buyer.py never buys an NX item marked untradable (and reads one not read yet at the deal). The labels are shared
+between the PCs through the server (below).
 """
 import json
 import os
@@ -34,10 +35,79 @@ def _load():
     return _data["d"]
 
 
+# Shared between the PCs through the server (owner, 2026-10-13: "share the nx tradable labels between all pcs through
+# the server"): every label learned here is sent (POST /api/nx_trade, in the background; one not sent yet is tried again
+# with the next), and the server's labels (GET /api/nx_trade: untradable if any PC's reading said so) are used for an
+# item this PC hasn't read itself, refreshed every SERVER_EVERY_S.
+SERVER_EVERY_S = 120
+SHARE = True          # (tests turn it off: nothing sent to or read from the server)
+_server = {"labels": None, "at": 0.0, "busy": False}
+
+
+def _cfg():
+    import sync_client
+    return sync_client, sync_client.load_config()
+
+
+def _fetch():
+    try:
+        sc, cfg = _cfg()
+        _server["labels"] = sc.get(cfg, "/api/nx_trade", timeout=10).get("labels") or {}
+    except Exception:   # noqa: BLE001  (the server out of reach: the labels as last fetched)
+        pass
+    _server["at"], _server["busy"] = time.time(), False
+
+
+def _server_labels():
+    """The server's labels: fetched now the first time (so a fresh start doesn't hover what other PCs read), then
+    refreshed in the background every SERVER_EVERY_S."""
+    if not SHARE:
+        return {}
+    if _server["labels"] is None and not _server["busy"]:
+        _server["busy"] = True
+        _fetch()
+        _send_unsent()
+    elif time.time() - _server["at"] > SERVER_EVERY_S and not _server["busy"]:
+        _server["busy"] = True
+        import threading
+        threading.Thread(target=_fetch, daemon=True).start()
+    return _server["labels"] or {}
+
+
+def _send_unsent():
+    """This PC's labels the server hasn't had yet, sent in the background."""
+    if not SHARE:
+        return
+    d = _load()
+    todo = [(k, v) for k, v in d.items() if not v.get("sent")]
+    if not todo:
+        return
+
+    def send():
+        try:
+            sc, cfg = _cfg()
+            sc.post(cfg, "/api/nx_trade", {"machine": cfg.get("machine"), "labels": [
+                {"item_id": int(k), "name": v.get("name"), "untradable": v.get("untradable"), "tag": v.get("tag"),
+                 "at": v.get("at")} for k, v in todo]}, timeout=20)
+            for k, _ in todo:
+                d[k]["sent"] = True
+            _save(d)
+        except Exception:   # noqa: BLE001  (tried again with the next label learned, or the next start)
+            pass
+    import threading
+    threading.Thread(target=send, daemon=True).start()
+
+
 def status(item_id):
-    """True: untradable after a transaction (never bought); False: its tooltip had no such line; None: not read yet."""
+    """True: untradable after a transaction (never bought); False: its tooltip had no such line; None: not read yet by
+    this PC nor any other (the server's labels). Untradable if this PC or any other read it so."""
     r = _load().get(str(item_id))
-    return None if r is None else bool(r["untradable"])
+    srv = _server_labels().get(str(item_id))
+    if (r is not None and r["untradable"]) or (srv is not None and srv.get("untradable")):
+        return True
+    if r is not None or srv is not None:
+        return False
+    return None
 
 
 def _orange(img):
@@ -77,9 +147,14 @@ def learn(item_ids, name, box, where=""):
     for i in item_ids:
         d[str(i)] = {"name": name, "untradable": untradable, "tag": tag,
                      "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
+    _save(d)
+    _send_unsent()
+    return untradable
+
+
+def _save(d):
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
     tmp = FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
     os.replace(tmp, FILE)
-    return untradable

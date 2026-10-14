@@ -133,6 +133,12 @@ def open_db():
         CREATE INDEX IF NOT EXISTS idx_pc_log ON pc_log(machine, id);
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
+        -- NX items' tooltips read for "Untradable after transaction" (nx_trade.py; owner, 2026-10-13: "share the nx
+        -- tradable labels between all pcs through the server"): every reading by every PC kept
+        CREATE TABLE IF NOT EXISTS nx_trade_reads (
+            id INTEGER PRIMARY KEY, item_id INTEGER NOT NULL, name TEXT, untradable INTEGER NOT NULL, tag TEXT,
+            machine TEXT, read_at TEXT, received_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_nx_trade_reads ON nx_trade_reads(item_id);
     """)
     if "machine" not in [r[1] for r in db.execute("PRAGMA table_info(scans)")]:
         db.execute("ALTER TABLE scans ADD COLUMN machine TEXT")   # which PC scraped it
@@ -926,13 +932,44 @@ def post_note(body):
     return {"id": cur.lastrowid}
 
 
+def post_nx_trade(body):
+    """{"machine", "labels": [{"item_id", "name", "untradable", "tag", "at"}]} -> {"stored": n}: NX tooltip readings
+    (nx_trade.py), each kept."""
+    rows = []
+    for r in body.get("labels") or []:
+        rows.append((int(r["item_id"]), str(r.get("name") or "")[:200], 1 if r.get("untradable") else 0,
+                     None if r.get("tag") is None else str(r["tag"])[:200], _machine(body.get("machine")),
+                     str(r.get("at") or "")[:40]))
+    with write_lock:
+        DB.executemany(f"INSERT INTO nx_trade_reads (item_id, name, untradable, tag, machine, read_at, received_at) "
+                       f"VALUES (?, ?, ?, ?, ?, ?, {UTC_NOW})", rows)
+        DB.commit()
+    return {"stored": len(rows)}
+
+
+def nx_trade_labels(db):
+    """{item_id: {"untradable", "reads", "untradable_reads", "machines", "name", "tag"}}: one label per item; untradable
+    if any PC's reading said so (an OCR slip can miss the line, never invent it)."""
+    out = {}
+    for item_id, name, untr, tag, machine in db.execute(
+            "SELECT item_id, name, untradable, tag, machine FROM nx_trade_reads ORDER BY id"):
+        o = out.setdefault(str(item_id), {"untradable": False, "reads": 0, "untradable_reads": 0, "machines": [],
+                                          "name": name, "tag": None})
+        o["reads"] += 1
+        if untr:
+            o["untradable"], o["untradable_reads"], o["tag"] = True, o["untradable_reads"] + 1, tag
+        if machine not in o["machines"]:
+            o["machines"].append(machine)
+    return out
+
+
 class Handler(review_server.Handler):
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/pclog",
-                        "/api/pcshot", "/api/notes"):
+                        "/api/pcshot", "/api/notes", "/api/nx_trade"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -976,6 +1013,8 @@ class Handler(review_server.Handler):
                 self.send(store_pcshot(self.headers.get("X-Machine"), self.headers.get("X-Name"), data))
             elif path == "/api/notes":
                 self.send(post_note(json.loads(data)))
+            elif path == "/api/nx_trade":
+                self.send(post_nx_trade(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -1092,6 +1131,16 @@ class Handler(review_server.Handler):
                     db.close()
             except (ValueError, OSError, sqlite3.Error) as e:
                 return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+        if url.path == "/api/nx_trade":   # for the PCs: every NX item's untradable-after-transaction label (nx_trade.py)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                return self.send({"labels": nx_trade_labels(db)})
+            except sqlite3.OperationalError:   # (no table yet)
+                return self.send({"labels": {}})
+            finally:
+                db.close()
         if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)

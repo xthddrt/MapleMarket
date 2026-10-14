@@ -154,6 +154,7 @@ checks.append(("traded list: a stat scroll under its limit: bought",
 import nx_trade
 import tempfile
 nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")   # (not this PC's record)
+nx_trade.SHARE = False   # (nothing sent to or read from the server)
 nx_trade._data.clear()
 # (not read yet: the tooltip is read at the deal (buyer.nx_ready hovers the row); here a stand-in reads a saved tooltip)
 import cv2
