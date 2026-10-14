@@ -135,8 +135,24 @@ def cursor_off_window(hwnd, anchor):
         time.sleep(0.15)   # (the button's hover look goes)
 
 
+MENU_AREA = (870, 500, 1070, 720)   # client x0, y0, x1, y1 where the game menu opens (above the MENU button)
+CURSOR_REST = (683, 160)            # where the cursor goes when it's in MENU_AREA (the sky over the Entrance)
+
+
+def cursor_off_menu(hwnd):
+    """Move the cursor out of where the game menu opens (2026-10-14 14:31: left on the menu's 'GAME MENU' title, it hid
+    the title from menu_open, and 'Esc didn't open the game menu' cost three channels in a row)."""
+    left, top, _, _ = sr.client_rect(hwnd)
+    cx, cy = sr.gio.cursor_pos()
+    x0, y0, x1, y1 = MENU_AREA
+    if left + x0 <= cx <= left + x1 and top + y0 <= cy <= top + y1:
+        sr.move_mouse(left + CURSOR_REST[0], top + CURSOR_REST[1])
+        time.sleep(0.15)
+
+
 def open_window(hwnd, log=print):
     """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None."""
+    cursor_off_menu(hwnd)
     f = sr.grab(hwnd)
     anchor = find_window(f)
     if anchor:
