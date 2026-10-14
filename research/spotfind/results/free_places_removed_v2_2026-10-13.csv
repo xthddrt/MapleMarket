@@ -1,0 +1,339 @@
+layout,room,floor_y,x,reason,crawls,also_blocked_by_small_floor_store
+A,1,39,180,no-store zone 57-182,11,0
+A,1,39,915,no-store zone 916-1048,2,0
+A,1,39,920,no-store zone 916-1048,2,0
+A,1,249,665,past the floor's end (no store ever stood further out in this room),4,0
+A,1,309,985,past the floor's end (no store ever stood further out in this room),3,3
+A,1,309,990,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,995,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1000,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1005,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1010,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1015,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1020,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1025,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1030,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,1,309,1035,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,1,309,1040,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,1,489,670,no-store zone 667-797,3,0
+A,1,489,805,a store on rooms 1-6's small floors by the cave blocks it,300,300
+A,1,489,810,a store on rooms 1-6's small floors by the cave blocks it,300,300
+A,1,489,815,a store on rooms 1-6's small floors by the cave blocks it,300,300
+A,1,489,820,a store on rooms 1-6's small floors by the cave blocks it,300,300
+A,1,489,825,a store on rooms 1-6's small floors by the cave blocks it,292,292
+A,1,489,935,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,1,489,940,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,945,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,950,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,955,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,960,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,965,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,970,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,975,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,980,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,985,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,990,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,995,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1000,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1005,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1010,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1015,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1020,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1025,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,1,489,1165,no-store zone 1030-1167,5,0
+A,2,39,180,no-store zone 57-182,8,0
+A,2,39,185,no-store zone 57-182,4,0
+A,2,39,190,no-store zone 57-182,4,0
+A,2,39,915,no-store zone 916-1048,3,0
+A,2,39,920,no-store zone 916-1048,3,0
+A,2,39,1050,no-store zone 916-1048,3,0
+A,2,39,1110,past the floor's end (no store ever stood further out in this room),3,0
+A,2,309,985,past the floor's end (no store ever stood further out in this room),17,17
+A,2,309,990,a store on rooms 1-6's small floors by the cave blocks it,17,17
+A,2,309,995,a store on rooms 1-6's small floors by the cave blocks it,15,15
+A,2,309,1000,a store on rooms 1-6's small floors by the cave blocks it,15,15
+A,2,309,1005,a store on rooms 1-6's small floors by the cave blocks it,13,13
+A,2,309,1010,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,2,309,1015,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,2,309,1020,a store on rooms 1-6's small floors by the cave blocks it,2,2
+A,2,309,1025,a store on rooms 1-6's small floors by the cave blocks it,2,2
+A,2,489,665,no-store zone 667-797,5,0
+A,2,489,670,no-store zone 667-797,5,0
+A,2,489,805,a store on rooms 1-6's small floors by the cave blocks it,260,260
+A,2,489,810,a store on rooms 1-6's small floors by the cave blocks it,260,260
+A,2,489,815,a store on rooms 1-6's small floors by the cave blocks it,260,260
+A,2,489,820,a store on rooms 1-6's small floors by the cave blocks it,252,252
+A,2,489,825,a store on rooms 1-6's small floors by the cave blocks it,250,250
+A,2,489,935,a store on rooms 1-6's small floors by the cave blocks it,22,22
+A,2,489,940,a store on rooms 1-6's small floors by the cave blocks it,24,24
+A,2,489,945,a store on rooms 1-6's small floors by the cave blocks it,27,27
+A,2,489,950,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,955,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,960,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,965,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,970,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,975,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,2,489,980,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,985,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,990,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,995,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1000,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1005,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1010,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1015,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1020,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1025,a store on rooms 1-6's small floors by the cave blocks it,31,31
+A,2,489,1165,no-store zone 1030-1167,15,0
+A,3,39,180,no-store zone 57-182,1,0
+A,3,39,920,no-store zone 916-1048,2,0
+A,3,39,1050,no-store zone 916-1048,4,0
+A,3,249,665,past the floor's end (no store ever stood further out in this room),3,0
+A,3,309,985,past the floor's end (no store ever stood further out in this room),28,28
+A,3,309,990,a store on rooms 1-6's small floors by the cave blocks it,20,20
+A,3,309,995,a store on rooms 1-6's small floors by the cave blocks it,12,12
+A,3,309,1000,a store on rooms 1-6's small floors by the cave blocks it,12,12
+A,3,309,1005,a store on rooms 1-6's small floors by the cave blocks it,12,12
+A,3,309,1010,a store on rooms 1-6's small floors by the cave blocks it,12,12
+A,3,309,1015,a store on rooms 1-6's small floors by the cave blocks it,12,12
+A,3,309,1020,a store on rooms 1-6's small floors by the cave blocks it,8,8
+A,3,309,1025,a store on rooms 1-6's small floors by the cave blocks it,6,6
+A,3,309,1030,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,3,489,665,no-store zone 667-797,3,0
+A,3,489,670,no-store zone 667-797,12,0
+A,3,489,805,a store on rooms 1-6's small floors by the cave blocks it,232,232
+A,3,489,810,a store on rooms 1-6's small floors by the cave blocks it,232,232
+A,3,489,815,a store on rooms 1-6's small floors by the cave blocks it,228,228
+A,3,489,820,a store on rooms 1-6's small floors by the cave blocks it,228,228
+A,3,489,825,a store on rooms 1-6's small floors by the cave blocks it,227,227
+A,3,489,935,a store on rooms 1-6's small floors by the cave blocks it,22,22
+A,3,489,940,a store on rooms 1-6's small floors by the cave blocks it,30,30
+A,3,489,945,a store on rooms 1-6's small floors by the cave blocks it,32,32
+A,3,489,950,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,955,a store on rooms 1-6's small floors by the cave blocks it,45,45
+A,3,489,960,a store on rooms 1-6's small floors by the cave blocks it,45,45
+A,3,489,965,a store on rooms 1-6's small floors by the cave blocks it,44,44
+A,3,489,970,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,3,489,975,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,3,489,980,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,3,489,985,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,990,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,995,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1000,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1005,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1010,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1015,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1020,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1025,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,3,489,1165,no-store zone 1030-1167,9,0
+A,4,39,180,no-store zone 57-182,6,0
+A,4,39,185,no-store zone 57-182,6,0
+A,4,39,910,no-store zone 916-1048,6,0
+A,4,39,915,no-store zone 916-1048,6,0
+A,4,39,920,no-store zone 916-1048,6,0
+A,4,249,665,past the floor's end (no store ever stood further out in this room),1,0
+A,4,309,985,past the floor's end (no store ever stood further out in this room),34,34
+A,4,309,990,a store on rooms 1-6's small floors by the cave blocks it,33,33
+A,4,309,995,a store on rooms 1-6's small floors by the cave blocks it,33,33
+A,4,309,1000,a store on rooms 1-6's small floors by the cave blocks it,28,28
+A,4,309,1005,a store on rooms 1-6's small floors by the cave blocks it,24,24
+A,4,309,1010,a store on rooms 1-6's small floors by the cave blocks it,22,22
+A,4,309,1015,a store on rooms 1-6's small floors by the cave blocks it,8,8
+A,4,309,1020,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,4,309,1025,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,4,309,1030,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,4,309,1035,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1040,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1045,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1050,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1055,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1060,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1065,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1070,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1075,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1080,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1085,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1090,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1095,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,309,1100,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,4,489,660,no-store zone 667-797,2,0
+A,4,489,665,no-store zone 667-797,23,0
+A,4,489,670,no-store zone 667-797,23,0
+A,4,489,805,a store on rooms 1-6's small floors by the cave blocks it,242,242
+A,4,489,810,a store on rooms 1-6's small floors by the cave blocks it,242,242
+A,4,489,815,a store on rooms 1-6's small floors by the cave blocks it,242,242
+A,4,489,820,a store on rooms 1-6's small floors by the cave blocks it,242,242
+A,4,489,825,a store on rooms 1-6's small floors by the cave blocks it,236,236
+A,4,489,935,a store on rooms 1-6's small floors by the cave blocks it,29,29
+A,4,489,940,a store on rooms 1-6's small floors by the cave blocks it,33,33
+A,4,489,945,a store on rooms 1-6's small floors by the cave blocks it,41,41
+A,4,489,950,a store on rooms 1-6's small floors by the cave blocks it,41,41
+A,4,489,955,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,960,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,965,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,970,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,975,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,980,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,985,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,990,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,995,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1000,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1005,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1010,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1015,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1020,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1025,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,4,489,1165,no-store zone 1030-1167,5,0
+A,5,39,180,no-store zone 57-182,19,0
+A,5,39,915,no-store zone 916-1048,4,0
+A,5,39,920,no-store zone 916-1048,7,0
+A,5,249,665,past the floor's end (no store ever stood further out in this room),11,0
+A,5,309,985,past the floor's end (no store ever stood further out in this room),52,51
+A,5,309,990,a store on rooms 1-6's small floors by the cave blocks it,46,46
+A,5,309,995,a store on rooms 1-6's small floors by the cave blocks it,32,32
+A,5,309,1000,a store on rooms 1-6's small floors by the cave blocks it,23,23
+A,5,309,1005,a store on rooms 1-6's small floors by the cave blocks it,16,16
+A,5,309,1010,a store on rooms 1-6's small floors by the cave blocks it,14,14
+A,5,309,1015,a store on rooms 1-6's small floors by the cave blocks it,9,9
+A,5,309,1020,a store on rooms 1-6's small floors by the cave blocks it,5,5
+A,5,309,1025,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,5,309,1030,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,5,309,1035,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1040,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1045,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1050,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1055,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1060,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1065,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1070,a store on rooms 1-6's small floors by the cave blocks it,3,3
+A,5,309,1075,a store on rooms 1-6's small floors by the cave blocks it,2,2
+A,5,309,1080,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,5,489,670,no-store zone 667-797,9,0
+A,5,489,805,a store on rooms 1-6's small floors by the cave blocks it,277,277
+A,5,489,810,a store on rooms 1-6's small floors by the cave blocks it,277,277
+A,5,489,815,a store on rooms 1-6's small floors by the cave blocks it,277,277
+A,5,489,820,a store on rooms 1-6's small floors by the cave blocks it,270,270
+A,5,489,825,a store on rooms 1-6's small floors by the cave blocks it,266,266
+A,5,489,935,a store on rooms 1-6's small floors by the cave blocks it,58,58
+A,5,489,940,a store on rooms 1-6's small floors by the cave blocks it,59,59
+A,5,489,945,a store on rooms 1-6's small floors by the cave blocks it,61,61
+A,5,489,950,a store on rooms 1-6's small floors by the cave blocks it,68,68
+A,5,489,955,a store on rooms 1-6's small floors by the cave blocks it,70,70
+A,5,489,960,a store on rooms 1-6's small floors by the cave blocks it,70,70
+A,5,489,965,a store on rooms 1-6's small floors by the cave blocks it,70,70
+A,5,489,970,a store on rooms 1-6's small floors by the cave blocks it,71,71
+A,5,489,975,a store on rooms 1-6's small floors by the cave blocks it,71,71
+A,5,489,980,a store on rooms 1-6's small floors by the cave blocks it,71,71
+A,5,489,985,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,990,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,995,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1000,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1005,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1010,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1015,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1020,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1025,a store on rooms 1-6's small floors by the cave blocks it,72,72
+A,5,489,1165,no-store zone 1030-1167,16,0
+A,6,39,180,no-store zone 57-182,38,0
+A,6,39,915,no-store zone 916-1048,13,0
+A,6,39,920,no-store zone 916-1048,16,0
+A,6,39,1050,no-store zone 916-1048,29,0
+A,6,249,665,past the floor's end (no store ever stood further out in this room),11,0
+A,6,309,985,past the floor's end (no store ever stood further out in this room),22,21
+A,6,309,990,a store on rooms 1-6's small floors by the cave blocks it,20,20
+A,6,309,995,a store on rooms 1-6's small floors by the cave blocks it,18,18
+A,6,309,1000,a store on rooms 1-6's small floors by the cave blocks it,16,16
+A,6,309,1005,a store on rooms 1-6's small floors by the cave blocks it,14,14
+A,6,309,1010,a store on rooms 1-6's small floors by the cave blocks it,13,13
+A,6,309,1015,a store on rooms 1-6's small floors by the cave blocks it,9,9
+A,6,309,1020,a store on rooms 1-6's small floors by the cave blocks it,9,9
+A,6,309,1025,a store on rooms 1-6's small floors by the cave blocks it,9,9
+A,6,309,1030,a store on rooms 1-6's small floors by the cave blocks it,8,8
+A,6,309,1035,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,6,309,1040,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,6,309,1045,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,6,309,1050,a store on rooms 1-6's small floors by the cave blocks it,7,7
+A,6,309,1055,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,6,309,1060,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,6,309,1065,a store on rooms 1-6's small floors by the cave blocks it,4,4
+A,6,309,1070,a store on rooms 1-6's small floors by the cave blocks it,1,1
+A,6,489,670,no-store zone 667-797,26,0
+A,6,489,805,no-store zone 667-797,324,324
+A,6,489,810,a store on rooms 1-6's small floors by the cave blocks it,324,324
+A,6,489,815,a store on rooms 1-6's small floors by the cave blocks it,325,325
+A,6,489,820,a store on rooms 1-6's small floors by the cave blocks it,326,326
+A,6,489,825,a store on rooms 1-6's small floors by the cave blocks it,319,319
+A,6,489,935,a store on rooms 1-6's small floors by the cave blocks it,41,41
+A,6,489,940,a store on rooms 1-6's small floors by the cave blocks it,48,48
+A,6,489,945,a store on rooms 1-6's small floors by the cave blocks it,49,49
+A,6,489,950,a store on rooms 1-6's small floors by the cave blocks it,53,53
+A,6,489,955,a store on rooms 1-6's small floors by the cave blocks it,52,52
+A,6,489,960,a store on rooms 1-6's small floors by the cave blocks it,53,53
+A,6,489,965,a store on rooms 1-6's small floors by the cave blocks it,52,52
+A,6,489,970,a store on rooms 1-6's small floors by the cave blocks it,49,49
+A,6,489,975,a store on rooms 1-6's small floors by the cave blocks it,45,45
+A,6,489,980,a store on rooms 1-6's small floors by the cave blocks it,45,45
+A,6,489,985,a store on rooms 1-6's small floors by the cave blocks it,44,44
+A,6,489,990,a store on rooms 1-6's small floors by the cave blocks it,43,43
+A,6,489,995,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1000,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1005,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1010,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1015,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1020,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1025,a store on rooms 1-6's small floors by the cave blocks it,42,42
+A,6,489,1165,no-store zone 1030-1167,16,0
+B,7,211,240,past the floor's end (no store ever stood further out in this room),7,0
+B,7,211,1015,no-store zone 1013-1150,8,0
+B,7,211,1145,no-store zone 1013-1150,75,0
+B,7,451,575,no-store zone 572-709,9,0
+B,7,451,785,past the floor's end (no store ever stood further out in this room),1,0
+B,7,451,790,past the floor's end (no store ever stood further out in this room),1,0
+B,7,541,220,no-store zone 89-221,15,0
+B,7,541,710,no-store zone 572-710,5,0
+B,7,541,715,no-store zone 572-710,5,0
+B,7,541,1055,no-store zone 1052-1189,19,0
+B,7,541,1185,no-store zone 1052-1189,9,0
+B,8,211,240,past the floor's end (no store ever stood further out in this room),38,0
+B,8,211,1015,no-store zone 1013-1150,28,0
+B,8,211,1145,no-store zone 1013-1150,110,0
+B,8,451,475,past the floor's end (no store ever stood further out in this room),8,0
+B,8,451,480,past the floor's end (no store ever stood further out in this room),8,0
+B,8,451,485,past the floor's end (no store ever stood further out in this room),9,0
+B,8,451,575,no-store zone 572-709,22,0
+B,8,451,710,no-store zone 572-709,17,0
+B,8,451,790,past the floor's end (no store ever stood further out in this room),8,0
+B,8,541,710,no-store zone 572-710,17,0
+B,8,541,1055,no-store zone 1052-1189,22,0
+B,8,541,1185,no-store zone 1052-1189,19,0
+B,9,211,240,past the floor's end (no store ever stood further out in this room),45,0
+B,9,211,1015,no-store zone 1013-1150,45,0
+B,9,211,1145,no-store zone 1013-1150,106,0
+B,9,451,475,past the floor's end (no store ever stood further out in this room),11,0
+B,9,451,480,past the floor's end (no store ever stood further out in this room),11,0
+B,9,451,485,past the floor's end (no store ever stood further out in this room),14,0
+B,9,451,575,no-store zone 572-709,35,0
+B,9,451,790,past the floor's end (no store ever stood further out in this room),13,0
+B,9,541,220,no-store zone 89-221,28,0
+B,9,541,1055,no-store zone 1052-1189,21,0
+B,9,541,1185,no-store zone 1052-1189,30,0
+B,10,211,240,past the floor's end (no store ever stood further out in this room),33,0
+B,10,211,1015,no-store zone 1013-1150,37,0
+B,10,211,1145,no-store zone 1013-1150,101,0
+B,10,451,475,past the floor's end (no store ever stood further out in this room),6,0
+B,10,451,575,no-store zone 572-709,31,0
+B,10,541,220,no-store zone 89-221,30,0
+B,10,541,570,no-store zone 572-710,31,0
+B,10,541,710,no-store zone 572-710,25,0
+B,10,541,1055,no-store zone 1052-1189,32,0
+B,10,541,1185,no-store zone 1052-1189,32,0
+B,11,211,240,past the floor's end (no store ever stood further out in this room),31,0
+B,11,211,1015,no-store zone 1013-1150,42,0
+B,11,211,1145,no-store zone 1013-1150,106,0
+B,11,451,475,past the floor's end (no store ever stood further out in this room),19,0
+B,11,451,575,no-store zone 572-709,33,0
+B,11,451,790,past the floor's end (no store ever stood further out in this room),18,0
+B,11,541,220,no-store zone 89-221,49,0
+B,11,541,565,no-store zone 572-710,29,0
+B,11,541,570,no-store zone 572-710,29,0
+B,11,541,1055,no-store zone 1052-1189,38,0
+B,11,541,1185,no-store zone 1052-1189,33,0

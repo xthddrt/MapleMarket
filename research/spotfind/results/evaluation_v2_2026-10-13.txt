@@ -1,0 +1,261 @@
+crawls: 5,162 (2461322.57..2461326.98 julian), 104,727 store sightings; train 4,129 crawls before 2461326.375, test 1,033 after
+floors (sign y): {'A': [39, 249, 309, 368, 429, 489], 'B': [4, 211, 451, 541]}; v1's floors: [('A', 39), ('A', 249), ('A', 309), ('A', 489), ('B', 4), ('B', 211), ('B', 451), ('B', 541)]; censored: [('B', 4)]; signs on the floors v1 dropped: 1,874; cut off at the left edge: 3,507
+learned exclusion |dx| by |dy| (10 px bins), v1's floors: 0:120, 10:120, 20:110, 30:120, 40:120, 50:120, 60:120, 70:120, 80:120, 90:120, 100:120, 110:120, 120:120, 130:120, 140:120, 150:120, 160:0, 170:0, 180:0, 190:0
+learned exclusion |dx| by |dy| (10 px bins), every floor: 0:120, 10:120, 20:110, 30:120, 40:120, 50:120, 60:120, 70:120, 80:120, 90:120, 100:120, 110:115, 120:120, 130:120, 140:120, 150:120, 160:0, 170:0, 180:0, 190:0
+
+1. Take one out (a store's own place, the others staying): share called free (score > 0); and at the take-rate floor (score >= 0.15)
+   Spacing v1 (v1's floors, no zones): 97.5% of 12,700 (>= 0.15: 97.0%); on v1's floors 99.4% of 12,450; on the 2 small floors 0.0% of 250
+   Spacing, every floor, no zones: 99.4% of 12,700 (>= 0.15: 99.3%); on v1's floors 99.4% of 12,450; on the 2 small floors 100.0% of 250
+   Spacing v2 (exclusion x take rate, + no-store zones per room): 99.3% of 12,700 (>= 0.15: 99.1%); on v1's floors 99.3% of 12,450; on the 2 small floors 98.4% of 250
+   Support only (take rate, ignores the stores now): 100.0% of 12,700 (>= 0.15: 99.9%); on v1's floors 100.0% of 12,450; on the 2 small floors 100.0% of 250
+   SeenIt (a store stood here with neighbours as close): 81.5% of 12,700 (>= 0.15: 81.5%); on v1's floors 81.6% of 12,450; on the 2 small floors 78.8% of 250
+
+2. Taken next (44 test crawls with the same room crawled again within 60 min): of the empty places, those that had a NEW store next time
+   Spacing v1 (v1's floors, no zones): called free 262 -> 15 taken next (5.73%); called blocked 39,956 -> 36 taken (0.090%); lift 64x; AUC (score ranks the taken ones) 0.645
+   Spacing, every floor, no zones: called free 64 -> 12 taken next (18.75%); called blocked 40,154 -> 39 taken (0.097%); lift 193x; AUC (score ranks the taken ones) 0.617
+   Spacing v2 (exclusion x take rate, + no-store zones per room): called free 50 -> 11 taken next (22.00%); called blocked 40,168 -> 40 taken (0.100%); lift 221x; AUC (score ranks the taken ones) 0.607
+   Support only (take rate, ignores the stores now): called free 40,218 -> 51 taken next (0.13%); called blocked 0 -> 0 taken (0.000%); lift nanx; AUC (score ranks the taken ones) 0.849
+   SeenIt (a store stood here with neighbours as close): called free 29 -> 6 taken next (20.69%); called blocked 40,189 -> 45 taken (0.112%); lift 185x; AUC (score ranks the taken ones) 0.559
+
+3. Our permit tries (the stores seen from the entrance, the spot's entrance-view sign point)
+   Spacing v1 (v1's floors, no zones): of 17 that opened, called free 17 (>= 0.15: 16); of 13 refused, called blocked 0 (< 0.15: 5)
+   Spacing, every floor, no zones: of 17 that opened, called free 17 (>= 0.15: 16); of 13 refused, called blocked 0 (< 0.15: 5)
+   Spacing v2 (exclusion x take rate, + no-store zones per room): of 17 that opened, called free 16 (>= 0.15: 16); of 13 refused, called blocked 5 (< 0.15: 5)
+   Support only (take rate, ignores the stores now): of 17 that opened, called free 17 (>= 0.15: 16); of 13 refused, called blocked 0 (< 0.15: 5)
+   SeenIt (a store stood here with neighbours as close): of 17 that opened, called free 17 (>= 0.15: 17); of 13 refused, called blocked 5 (< 0.15: 5)
+     desk1 2026-10-13T00:35:10 room 11 sign (1041, 548) taken                    v1 0.84  allfloors 0.84  v2 0.84  support 0.84  seenit 5.79
+     desk1 2026-10-13T07:14:20 room 7 sign (289, 207) name box (not confirmed) v1 0.76  allfloors 0.76  v2 0.76  support 0.76  seenit 4.43
+     desk1 2026-10-13T07:16:56 room 7 sign (957, 5) refused                  v1 0.63  allfloors 0.63  v2 0.63  support 0.63  seenit 5.35
+     desk1 2026-10-13T07:17:22 room 8 sign (561, 455) taken                    v1 0.58  allfloors 0.58  v2 0.58  support 0.58  seenit 4.20
+     desk1 2026-10-13T07:29:29 room 11 sign (961, 5) taken                    v1 0.57  allfloors 0.57  v2 0.57  support 0.57  seenit 3.93
+     desk1 2026-10-13T07:41:13 room 7 sign (993, 207) taken                    v1 0.59  allfloors 0.59  v2 0.59  support 0.59  seenit 1.10
+     desk1 2026-10-13T07:42:57 room 11 sign (1161, 207) nothing                  v1 0.10  allfloors 0.10  v2 0.00  support 0.10  seenit 0.00   v2: past the floor's end (no store ever stood further out in this room)
+     desk1 2026-10-13T07:48:28 room 11 sign (1161, 207) nothing                  v1 0.10  allfloors 0.10  v2 0.00  support 0.10  seenit 0.00   v2: past the floor's end (no store ever stood further out in this room)
+     desk1 2026-10-13T07:50:39 room 10 sign (1161, 207) nothing                  v1 0.10  allfloors 0.10  v2 0.00  support 0.10  seenit 0.00   v2: past the floor's end (no store ever stood further out in this room)
+     desk1 2026-10-13T07:51:31 room 9 sign (721, 455) taken                    v1 0.71  allfloors 0.71  v2 0.71  support 0.71  seenit 1.79
+     desk1 2026-10-13T07:53:40 room 7 sign (1041, 548) taken                    v1 0.84  allfloors 0.84  v2 0.84  support 0.84  seenit 4.87
+     desk1 2026-10-13T08:00:08 room 5 sign (507, 490) refused after naming     v1 0.98  allfloors 0.98  v2 0.98  support 0.98  seenit 5.01
+     desk1 2026-10-13T08:01:12 room 4 sign (379, 35) taken                    v1 0.90  allfloors 0.90  v2 0.90  support 0.90  seenit 4.78
+     desk1 2026-10-13T08:08:49 room 3 sign (1003, 490) taken                    v1 0.43  allfloors 0.83  v2 0.83  support 0.83  seenit 3.99
+     desk1 2026-10-13T08:59:03 room 7 sign (737, 455) refused after naming     v1 0.82  allfloors 0.82  v2 0.82  support 0.82  seenit 4.32
+     desk1 2026-10-13T09:00:42 room 11 sign (289, 207) taken                    v1 0.76  allfloors 0.76  v2 0.76  support 0.76  seenit 2.71
+     desk2 2026-10-12T06:15:31 room 8 sign (560, 455) taken                    v1 0.58  allfloors 0.58  v2 0.58  support 0.58  seenit 3.74
+     desk2 2026-10-12T07:02:34 room 10 sign (560, 455) taken                    v1 0.58  allfloors 0.58  v2 0.58  support 0.58  seenit 2.64
+     desk2 2026-10-12T09:20:07 room 10 sign (720, 455) refused                  v1 0.71  allfloors 0.71  v2 0.71  support 0.71  seenit 3.64
+     desk2 2026-10-12T09:20:16 room 10 sign (720, 548) refused                  v1 0.22  allfloors 0.22  v2 0.22  support 0.22  seenit 1.39
+     desk2 2026-10-12T09:20:36 room 11 sign (720, 455) taken                    v1 0.71  allfloors 0.71  v2 0.71  support 0.71  seenit 1.10
+     desk2 2026-10-12T09:58:05 room 8 sign (896, 548) refused after naming     v1 0.79  allfloors 0.79  v2 0.79  support 0.79  seenit 4.79
+     desk2 2026-10-12T10:01:46 room 11 sign (704, 455) taken                    v1 0.12  allfloors 0.12  v2 0.00  support 0.12  seenit 1.39   v2: no-store zone 572-709
+     desk2 2026-10-12T11:16:19 room 7 sign (720, 455) taken                    v1 0.71  allfloors 0.71  v2 0.71  support 0.71  seenit 2.30
+     desk2 2026-10-12T15:59:19 room 8 sign (1200, 548) taken                    v1 0.87  allfloors 0.87  v2 0.87  support 0.87  seenit 6.09
+     desk2 2026-10-12T20:45:47 room 9 sign (563, 455) taken                    v1 0.51  allfloors 0.51  v2 0.51  support 0.51  seenit 3.00
+     desk2 2026-10-13T01:50:47 room 7 sign (400, 548) refused after naming     v1 0.85  allfloors 0.85  v2 0.85  support 0.85  seenit 3.04
+     desk2 2026-10-13T08:34:16 room 11 sign (1161, 207) nothing                  v1 0.10  allfloors 0.10  v2 0.00  support 0.10  seenit 0.00   v2: past the floor's end (no store ever stood further out in this room)
+     desk2 2026-10-13T10:30:05 room 10 sign (1161, 207) nothing                  v1 0.10  allfloors 0.10  v2 0.00  support 0.10  seenit 0.00   v2: past the floor's end (no store ever stood further out in this room)
+     desk2 2026-10-13T10:40:27 room 10 sign (944, 5) refused                  v1 0.66  allfloors 0.66  v2 0.66  support 0.66  seenit 5.24
+
+4. Free places in all 5,162 past crawls (models trained on all of them; free = score >= 0.15 on a floor that isn't censored, x 130..1236)
+   share of crawls with a free place (v1 = as published; all floors = v1's model on every floor; v2 = + the no-store zones):
+            free_v1  free_allfloors  free_v2  crawls
+rooms                                               
+rooms 1-6     70.5%           17.4%    15.7%    2765
+rooms 7-11    32.7%           32.8%    31.5%    2397
+all           52.9%           24.6%    23.1%    5162
+   by room:
+      free_v1  free_allfloors  free_v2  crawls
+room                                          
+1       61.3%            7.4%     7.4%     517
+2       68.1%           12.6%     9.7%     445
+3       68.0%           16.5%    15.1%     431
+4       69.3%           19.3%    16.4%     450
+5       74.6%           22.8%    21.1%     456
+6       82.2%           27.0%    25.5%     466
+7       24.5%           24.5%    23.3%     502
+8       35.1%           35.3%    34.7%     493
+9       36.5%           36.5%    35.0%     480
+10      32.1%           32.8%    32.3%     467
+11      35.6%           35.6%    32.5%     455
+   by channel:
+    free_v1  free_allfloors  free_v2  crawls
+ch                                          
+1     40.1%            5.6%     3.9%     357
+2     27.4%            5.5%     5.2%     307
+3     46.7%           11.0%     8.2%     319
+4     49.8%           10.8%     8.3%     241
+5     51.4%           11.9%    10.7%     253
+6     37.7%           16.8%    16.8%     292
+7     52.4%           24.1%    24.1%     290
+8     53.5%           25.1%    22.9%     271
+9     58.7%           23.9%    23.6%     259
+10    55.7%           34.8%    34.8%     359
+11    63.2%           34.0%    34.0%     318
+12    64.3%           37.6%    35.4%     311
+13    57.0%           32.9%    29.8%     258
+14    67.5%           41.2%    37.1%     240
+15    62.3%           36.0%    35.6%     247
+16    65.3%           36.7%    35.5%     259
+17    56.6%           33.4%    31.0%     290
+18    51.2%           26.5%    22.7%     291
+   free places per crawl (grid places, 5 px apart), mean: v1 {'rooms 1-6': 8.51, 'rooms 7-11': 11.27}, allfloors {'rooms 1-6': 3.85, 'rooms 7-11': 11.28}, v2 {'rooms 1-6': 3.79, 'rooms 7-11': 10.82}
+   by floor: share of the layout's crawls with a free place on that floor (v1 / all floors / v2)
+     rooms 1-6 y39: 8.0% / 8.0% / 7.5%
+     rooms 1-6 y249: 3.8% / 3.8% / 3.8%
+     rooms 1-6 y309: 7.9% / 2.5% / 2.5%
+     rooms 1-6 y368: 0.0% / 0.3% / 0.3%
+     rooms 1-6 y429: 0.0% / 0.7% / 0.7%
+     rooms 1-6 y489: 68.2% / 8.8% / 7.2%
+     rooms 7-11 y4: censored, not scored
+     rooms 7-11 y211: 25.8% / 26.0% / 25.4%
+     rooms 7-11 y451: 8.2% / 8.2% / 8.0%
+     rooms 7-11 y541: 18.7% / 18.7% / 18.1%
+
+   where the free places are: share of the layout's crawls with a free place in that 50 px of that floor (each layout's 10 most common in v2, then the 8 most common in v1)
+model                allfloors   v1   v2
+layout floor_y x50                      
+A      39      150        3.0% 3.0% 2.6%
+               350        2.1% 2.1% 2.1%
+               200        2.1% 2.1% 2.1%
+               1100       2.1% 2.1% 2.1%
+               1050       2.1% 2.1% 2.1%
+               300        1.9% 1.9% 2.0%
+       489     650        2.8% 2.8% 1.9%
+       39      400        1.7% 1.7% 1.7%
+       309     950        1.6% 7.1% 1.5%
+       489     1000       1.6% 9.9% 1.5%
+model                allfloors    v1    v2
+layout floor_y x50                        
+B      211     1150      20.8% 20.8% 20.8%
+               1000       6.7%  6.7%  6.3%
+               200        6.4%  6.4%  5.8%
+       541     200        6.2%  6.2%  5.6%
+       211     950        5.4%  5.4%  5.5%
+       451     550        5.4%  5.4%  5.2%
+       211     250        5.0%  5.0%  5.2%
+       541     550        5.2%  5.2%  5.2%
+               1150       5.1%  5.1%  5.1%
+               1200       5.0%  5.0%  5.0%
+model                allfloors    v1    v2
+layout floor_y x50                        
+A      489     800        0.7% 59.9%  0.7%
+B      211     1100      20.8% 20.8%  0.0%
+               1150      20.8% 20.8% 20.8%
+A      489     1000       1.6%  9.9%  1.5%
+               950        1.3%  9.8%  1.3%
+               900        0.4%  8.2%  0.5%
+       309     950        1.6%  7.1%  1.5%
+B      211     1000       6.7%  6.7%  6.3%
+   rooms 7-11 without the middle floor's slot at x 1151-1154 (our 5 tries logged at 1161 did nothing): free in 22.4% of crawls (with it 31.5%); rooms 1-6 15.7%
+
+   places v1 called free that v2 doesn't (15,366 crawl-places in 2,574 crawls), by reason (the first that applies: zone / floor end, then a store on the small floors, then the take rate):
+layout                                                              reason  places
+     A           a store on rooms 1-6's small floors by the cave blocks it   12869
+     A                                             no-store zone 1030-1167      66
+     A                                                no-store zone 57-182      97
+     A                                               no-store zone 667-797     435
+     A                                              no-store zone 916-1048     106
+     A past the floor's end (no store ever stood further out in this room)     189
+     B                                             no-store zone 1013-1150     658
+     B                                             no-store zone 1052-1189     255
+     B                                               no-store zone 572-709     147
+     B                                               no-store zone 572-710     141
+     B                                                no-store zone 89-221     122
+     B past the floor's end (no store ever stood further out in this room)     281
+   ... of those, also blocked by a store on the small floors: 86.9%; take rate under 0.15 in v2: 0.0%
+   the biggest groups (x in 50 px steps):
+                                                                                         places  crawls
+layout floor_y x50  reason                                                                             
+A      489     800  a store on rooms 1-6's small floors by the cave blocks it              7786    1638
+               950  a store on rooms 1-6's small floors by the cave blocks it              2382     251
+               1000 a store on rooms 1-6's small floors by the cave blocks it              1404     234
+               900  a store on rooms 1-6's small floors by the cave blocks it               591     217
+B      211     1100 no-store zone 1013-1150                                                 498     498
+A      309     1000 a store on rooms 1-6's small floors by the cave blocks it               405      97
+       489     800  no-store zone 667-797                                                   324     324
+       309     950  a store on rooms 1-6's small floors by the cave blocks it               252     139
+B      211     1000 no-store zone 1013-1150                                                 160     160
+A      309     950  past the floor's end (no store ever stood further out in this room)     156     156
+B      211     200  past the floor's end (no store ever stood further out in this room)     154     154
+       541     1050 no-store zone 1052-1189                                                 132     132
+       451     550  no-store zone 572-709                                                   130     130
+       541     1150 no-store zone 1052-1189                                                 123     123
+               200  no-store zone 89-221                                                    122     122
+A      489     650  no-store zone 667-797                                                   111      78
+       39      150  no-store zone 57-182                                                     97      83
+B      541     550  no-store zone 572-710                                                    89      60
+       451     450  past the floor's end (no store ever stood further out in this room)      86      48
+A      39      900  no-store zone 916-1048                                                   70      36
+       489     1150 no-store zone 1030-1167                                                  66      66
+B      541     700  no-store zone 572-710                                                    52      47
+A      309     1050 a store on rooms 1-6's small floors by the cave blocks it                48      11
+B      451     750  past the floor's end (no store ever stood further out in this room)      41      40
+A      39      1050 no-store zone 916-1048                                                   36      36
+   crawls free in v1 but not v2: 1,549 (1,513 rooms 1-6, 36 rooms 7-11); free in v2 but not v1: 8
+   places v2 calls free that v1 didn't: 1,246 crawl-places; by floor and 50 px:
+                     places  crawls
+layout floor_y x50                 
+A      429     800      127      20
+       489     800       63      17
+               850       58      11
+       368     950       50       8
+       429     850       47      11
+B      541     850       39      32
+       211     350       32      23
+       541     400       32      30
+A      489     1000      30      28
+B      541     350       24      24
+               500       24      22
+A      39      300       22      22
+
+   the zones' own effect (every floor, no zones -> v2): 2,102 crawl-places in 991 crawls no longer free, by reason:
+                                                                                    places  crawls  x_from  x_to
+layout floor_y reason                                                                                           
+A      39      no-store zone 57-182                                                     97      83     180   190
+               no-store zone 916-1048                                                  106      64     910  1050
+               past the floor's end (no store ever stood further out in this room)       3       3    1110  1110
+       249     past the floor's end (no store ever stood further out in this room)      30      30     665   665
+       309     past the floor's end (no store ever stood further out in this room)       2       2     985   985
+       368     past the floor's end (no store ever stood further out in this room)      13       5     990  1055
+       429     past the floor's end (no store ever stood further out in this room)      23      20     805   880
+       489     no-store zone 1030-1167                                                  83      82    1030  1165
+               no-store zone 667-797                                                   141      97     660   800
+B      211     no-store zone 1013-1150                                                 658     535    1015  1145
+               past the floor's end (no store ever stood further out in this room)     154     154     240   240
+       451     no-store zone 572-709                                                   147     143     575   710
+               past the floor's end (no store ever stood further out in this room)     127      75     475   790
+       541     no-store zone 1052-1189                                                 255     199    1055  1185
+               no-store zone 572-710                                                   141      99     565   715
+               no-store zone 89-221                                                    122     122     220   220
+   crawls that lose their last free place to the zones: 85 ({'A': 49, 'B': 36}); by room {2: 13, 3: 6, 4: 13, 5: 8, 6: 9, 7: 9, 8: 3, 9: 7, 10: 2, 11: 15}; gained (a cell px the 5 px grid missed): 6
+   ... their free places were: A y39 no-store zone 57-182: 7; A y39 no-store zone 916-1048: 3; A y489 no-store zone 1030-1167: 19; A y489 no-store zone 667-797: 20; B y211 no-store zone 1013-1150: 4; B y211 past the floor's end (no store ever stood further out in this room): 9; B y451 no-store zone 572-709: 3; B y541 no-store zone 1052-1189: 12; B y541 no-store zone 89-221: 12
+
+5. The no-store zones v2 learned (all crawls; sign x in the entrance view; per room: that room's edges)
+   rooms 1-6 y39: stores from x 42 to 1109; per room 1: 42-1107, 2: 42-1107, 3: 42-1109, 4: 42-1108, 5: 42-1108, 6: 42-1108
+     zone 57-182: chances 67 crawls, no store; per room 1: 45-182, 2: 57-195, 3: 47-185, 4: 50-187, 5: 47-186, 6: 47-185; width 138-140 px, middle at sign x 114-126
+     zone 916-1048: chances 57 crawls, no store; per room 1: 912-1052, 2: 909-1053, 3: 916-1055, 4: 906-1048, 5: 913-1051, 6: 913-1055; width 139-145 px, middle at sign x 977-986
+   rooms 1-6 y249: stores from x 113 to 662; per room 1: 127-659, 2: 113-660, 3: 120-658, 4: 120-659, 5: 120-662, 6: 119-662
+   rooms 1-6 y309: stores from x 987 to 1304; per room 1: 987-1304, 2: 987-1304, 3: 987-1304, 4: 987-1304, 5: 987-1304, 6: 987-1304
+     stray: 1 sign(s) at x 205-205, set apart, not a place
+     stray: 1 sign(s) at x 632-632, set apart, not a place
+   rooms 1-6 y368: stores from x 931 to 988; per room 1: 935-987, 2: 932-988, 3: 945-987, 4: 931-988, 5: 937-988, 6: 932-985
+     stray: 2 sign(s) at x 905-905, set apart, not a place
+     stray: 1 sign(s) at x 1050-1050, set apart, not a place
+   rooms 1-6 y429: stores from x 808 to 876; per room 1: 809-864, 2: 809-865, 3: 809-871, 4: 808-876, 5: 811-875, 6: 809-874
+   rooms 1-6 y489: stores from x 97 to 1304; per room 1: 101-1304, 2: 97-1304, 3: 98-1304, 4: 104-1304, 5: 98-1304, 6: 97-1304
+     zone 667-797: chances 78 crawls, no store; per room 1: 666-803, 2: 662-800, 3: 664-801, 4: 660-797, 5: 667-804, 6: 667-805; width 138-139 px, middle at sign x 728-736
+     zone 1030-1167: chances 327 crawls, no store; per room 1: 1028-1167, 2: 1028-1168, 3: 1030-1167, 4: 1028-1167, 5: 1027-1167, 6: 1029-1167; width 138-141 px, middle at sign x 1097-1098
+     never free 907-927 (chances 1): no store ever, but nothing says it's a zone
+     stray: 9 sign(s) at x 30-39, set apart, not a place
+     stray: 3 sign(s) at x 74-74, set apart, not a place
+     stray: 1 sign(s) at x 1128-1128, set apart, not a place
+   rooms 7-11 y4 (censored): stores from x 300 to 1001; per room 7: 300-997, 8: 300-1001, 9: 300-992, 10: 300-1001, 11: 300-988
+   rooms 7-11 y211: stores from x 244 to 1154; per room 7: 244-1154, 8: 246-1154, 9: 244-1154, 10: 244-1154, 11: 245-1154
+     zone 1013-1150: chances 277 crawls, no store; per room 7: 1013-1150, 8: 1012-1150, 9: 1012-1150, 10: 1013-1150, 11: 1013-1150; width 138-139 px, middle at sign x 1081-1082
+   rooms 7-11 y451: stores from x 481 to 789; per room 7: 485-782, 8: 489-786, 9: 491-787, 10: 482-789, 11: 481-787
+     zone 572-709: chances 140 crawls, no store; per room 7: 571-709, 8: 571-713, 9: 572-710, 10: 572-709, 11: 571-710; width 138-143 px, middle at sign x 640-642
+   rooms 7-11 y541: stores from x 30 to 1349; per room 7: 30-1349, 8: 30-1349, 9: 32-1349, 10: 30-1349, 11: 32-1349
+     zone 89-221: chances 195 crawls, no store; per room 7: 84-222, 8: 89-221, 9: 84-222, 10: 86-222, 11: 86-222; width 133-139 px, middle at sign x 153-155
+     zone 572-710: chances 139 crawls, no store; per room 7: 572-718, 8: 570-712, 9: 571-711, 10: 568-712, 11: 561-710; width 141-150 px, middle at sign x 636-645
+     zone 1052-1189: chances 158 crawls, no store; per room 7: 1052-1189, 8: 1052-1189, 9: 1052-1189, 10: 1052-1189, 11: 1052-1189; width 138-138 px, middle at sign x 1120-1120
+     stray: 1 sign(s) at x 650-650, set apart, not a place
+
+(93 s)
