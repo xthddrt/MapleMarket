@@ -251,12 +251,12 @@ check("no heartbeat from the partner: no swap now (asked again later), an alert 
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
 ms._last["beat"] = 0
 sw = ms.between_rooms(20000, log=lambda *a: None)
-check("between rooms at 20,000 mesos (<= 25,000): a swap with us as the receiver",
+check("between rooms at 20,000 mesos (<= 100,000): a swap with us as the receiver",
       (sw is not None and sw["receiver"], sw and sw["giver"]), ("AMWF", "Thrifty"))
 check("between rooms with a swap open: that swap again", ms.between_rooms(500000, log=lambda *a: None)["id"], sw["id"])
 cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
 ms._last["beat"] = 0
-check("between rooms with 30,000 mesos: no swap", ms.between_rooms(30000, log=lambda *a: None), None)
+check("between rooms with 130,000 mesos (over 100,000): no swap", ms.between_rooms(130000, log=lambda *a: None), None)
 
 # the giver that has given everything scrapes on (no store reopened, no swap done twice) until the receiver closes it
 cs.money_shop({"account": "AMWF", "why": "test"})

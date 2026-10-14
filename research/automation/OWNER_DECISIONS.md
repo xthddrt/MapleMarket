@@ -107,6 +107,10 @@
    logic we currently have so either both scrape or one is now a new shop" (`money_swap._order_for_us`). A buy order from
    the Mac the buyer can't afford: the swap with the order, as before (the shop closes, buys it, then the swap). The
    hourly check counts from the store's opening, so a runner restart doesn't put it off.
+   **The shop trigger is 100,000 mesos (2026-10-14; was 25,000)**: "set 100k or less is also a trigger for an account to
+   be designated as shop. of course we are still respecting the 1 hour rule so if both accounts both low, you dont flip
+   flop" (`money_swap.SWAP_AT_MESOS`: the buyer at or under it asks for the swap; both at or under it: the one with fewer
+   is made the shop; at least an hour between switches either way).
 
 9. **The buy trigger for two accounts (2026-10-14)**: a unit is bought when 0.97 x our store price (fair - 6%, rounded
    down) - price >= A + k x price, with A = 9,000 for an NX piece and 2,000 per stat-scroll unit, k = 0.20 at trading

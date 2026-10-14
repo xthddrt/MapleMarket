@@ -35,7 +35,9 @@ import shop_reader as sr
 
 ACCOUNTS = ("AMWF", "Thrifty")
 PRIORITY = "AMWF"                 # (was: with no shop, this one took the buy orders; now both race)
-SWAP_AT_MESOS = 25_000            # owner: the buyer at or under this asks for a swap (replaces buyer.STORE_AT_MESOS 50,000)
+SWAP_AT_MESOS = 100_000           # owner: the buyer at or under this asks for a swap (becomes the shop; both at or under:
+                                  #   the one with fewer); 2026-10-14: "set 100k or less is also a trigger for an account
+                                  #   to be designated as shop" (was 25,000; replaces buyer.STORE_AT_MESOS 50,000)
 MEET_CHANNEL = 13
 SPOT = {"Thrifty": 130.5, "AMWF": 120.5}   # Entrance minimap x: Thrifty at the map's right end (the owner's 130.5),
                                            # AMWF on the ledge a step left of where the owner stood (~121.6, near its
