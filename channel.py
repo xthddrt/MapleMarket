@@ -1,7 +1,7 @@
 """Which channel the game is on, and changing it.
 
 Esc opens the game menu (above the MENU button) with CHANGE CHANNEL as its first item; Enter opens
-the Change Channel window: a grid of CH.1 ... CH.18 buttons, 8 per row, with the current channel's
+the Change Channel window: a grid of CH.1 ... CH.20 buttons, 8 per row (20 channels since 2026-10-14; was 18), with the current channel's
 button blue and the rest grey. Double-clicking a channel's button goes there (a single click only
 selects it). Esc closes the window.
 
@@ -28,7 +28,7 @@ GRID = (1, 61)            # CH.1 button's top-left
 BUTTON = (68, 20)         # a channel button's size
 PITCH = (70, 22)          # button to button, across and down
 PER_ROW = 8
-CHANNELS = 18
+CHANNELS = 20               # (the game has 20 channels since 2026-10-14; was 18)
 CHANGE_TIMEOUT_S = 20     # double-clicking a channel until the game has loaded it (once the screen has gone dark)
 CHANGE_REFUSED_S = 3.0    # no darkening this long after the double-click: refused (full or busy). 442 changes on
                           # 2026-10-12: the new map showed 1.6-2.4 s after (p99), the dark comes before it; a refused

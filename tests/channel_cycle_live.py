@@ -28,7 +28,7 @@ time.sleep(0.5)
 first_log = sqlite3.connect(sr.DB_PATH).execute("SELECT COALESCE(MAX(id), 0) FROM channel_log").fetchone()[0] \
     if sqlite3.connect(sr.DB_PATH).execute("SELECT 1 FROM sqlite_master WHERE name = 'channel_log'").fetchone() else 0
 print("start in", room_mover.where_am_i(hwnd, fresh=True), flush=True)
-for target in list(range(1, 19)) + [1]:
+for target in list(range(1, 21)) + [1]:
     opens[0] = 0
     t = time.time()
     ok = room_mover.to_entrance(hwnd) and channel.change_channel(hwnd, target)

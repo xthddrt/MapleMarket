@@ -59,8 +59,8 @@ got = run_with(["none", "none", "none"])
 checks.append(("a swap naming us after the 2nd search: returns to give the stock", (got, len(calls)), ("returned", 2)))
 swap_after[0] = None
 
-# The later order: channels 1-18, in each rooms 1, 7-11, 6-2
-places = {(c, r) for c in range(1, 19) for r in range(1, 12)}
+# The later order: channels 1-20, in each rooms 1, 7-11, 6-2
+places = {(c, r) for c in range(1, 21) for r in range(1, 12)}
 seq = []
 left = set(places)
 for _ in range(13):

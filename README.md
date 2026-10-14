@@ -118,7 +118,7 @@ powershell -ExecutionPolicy Bypass -File setup_admin_task.ps1
 
 ### 6. Run
 Every channel of this PC's share, every room, pass after pass; uploads every minute (desk1: `1-9`,
-desk2: `10-18`; a lone PC: `1-18`, about 4 hours a pass):
+desk2: `10-20`; a lone PC: `1-20`, about 4.5 hours a pass; 20 channels since 2026-10-14):
 ```
 Set-Content task_args.txt "--mover --channel 1-9 --repeat"
 schtasks /Run /TN MapleMarketCrawler
@@ -344,7 +344,7 @@ multi-unit listings ~1.4x). Our own trades are not yet excluded from the fair pr
   (retrying until it gets in) and room, buys it by its own reading, and goes back to its scraping. Details: [The money
   account and buy orders](#the-money-account-and-buy-orders-owner-2026-10-11-evening-desk2-orderspy).
 
-- **All three PCs scrape all 18 channels, stalest first** (`--mover --channel 1-18 --next oldest --repeat`; owner,
+- **All three PCs scrape all 20 channels, stalest first** (`--mover --channel 1-20 --next oldest --repeat`; the game has 20 channels since 2026-10-14, was 18; owner,
   2026-10-11 night): each PC takes the channel whose stalest room any PC visited longest ago, so every room is kept
   equally fresh (deals: 80% were already sold when first seen at ~3 h between visits; they're spread evenly over all
   198 rooms), desk2's buy trips and a PC that stops are covered by the others. **The server hands out the channels**
@@ -370,7 +370,7 @@ there; it starts serving orders once the server below is deployed and its scrape
    `"send_buy_orders": true` and `"buy_live": false`, e.g.
    `.venv\Scripts\python -c "import json; p='config.local.json'; c=json.load(open(p)); c.update(send_buy_orders=True, buy_live=False); json.dump(c, open(p, 'w'), indent=2)"`.
 5. Start the scraper again: all 18 channels, stalest first (the owner's setup for all three PCs):
-   `Set-Content task_args.txt "--mover --channel 1-18 --next oldest --repeat"`, then `schtasks /Run /TN MapleMarketCrawler`.
+   `Set-Content task_args.txt "--mover --channel 1-20 --next oldest --repeat"`, then `schtasks /Run /TN MapleMarketCrawler`.
 6. Check: when an offer qualifies, the crawl log shows `BUY ORDER sent: <item> ...` and `logs/orders.jsonl` a
    `sent` line with the order's id (a `send_failed` line: the server isn't deployed or not reachable).
 7. Research (desk1's): the feed, the backtest / Scalp tabs and the 24 h item stats on the traded list only
@@ -379,7 +379,7 @@ there; it starts serving orders once the server below is deployed and its scrape
 **Mac** (scraping PC): 1. stop the scraper (Ctrl+C in its Terminal, or `stop_after_pass.txt`), `git pull` (same
 portal_dots note; the Mac's own counts are in `templates/portal_dots_mac.json`). 2. Tests as desk1's step 2, with
 `.venv/bin/python`. 3. `config.local.json`: `"send_buy_orders": true`, `"buy_live": false` (as desk1's step 4, with
-`.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel 1-18 --next oldest --repeat`
+`.venv/bin/python`). 4. Start again from Terminal: `.venv/bin/python task_runner.py --mover --channel 1-20 --next oldest --repeat`
 (all 18, stalest first, like the others). 5. Check as desk1's step 6, and that the crawl log says `(claimed on the server)`.
 
 **Test order (owner, 2026-10-11 night):** off by default (owner: only the logic we set up buys): the money account takes

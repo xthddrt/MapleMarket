@@ -1622,7 +1622,7 @@ def space_chances(db, prior_weight=5.0):
         n = sum(h[1] for (c, r), h in seen.items() if r == room)
         rate[room] = hits / n if n else 0.5
     chances = {}
-    for ch in range(1, 19):
+    for ch in range(1, 21):   # (20 channels since 2026-10-14)
         for room in range(1, 12):
             hits, n = seen.get((ch, room), (0, 0))
             chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
@@ -1688,15 +1688,16 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
 SWEEP_ROOMS = (1, 7, 8, 9, 10, 11)   # a channel's rooms: room 1 by the up portal, then 7-11 along the upper floor; rooms
                                      # 2-6 not searched (owner, 2026-10-13: "instead of 7 to 11. we do 1, then 7 to 11",
                                      # "1, then 7-11 only")
-CHANNEL_ORDER = tuple(range(10, 19)) + tuple(range(1, 10))   # the channels in order (owner, 2026-10-13: "the new
-                                                             # order is channel 10 to 18 the 1 to 9")
+CHANNEL_ORDER = tuple(range(10, 21)) + tuple(range(1, 10))   # the channels in order (owner, 2026-10-13: "the new
+                                                             # order is channel 10 to 18 the 1 to 9"; 10 to 20 since
+                                                             # the game has 20 channels, 2026-10-14)
 
 
 # After a search found no spot, the next ones (and every one after, until a spot is found: the runner never stops for
-# want of a spot): channels 1 to 18, rooms 1, 7-11, then 6 down to 2 (owner, 2026-10-13: "you never turn a runner off.
+# want of a spot): channels 1 to 20 (18 before 2026-10-14), rooms 1, 7-11, then 6 down to 2 (owner, 2026-10-13: "you never turn a runner off.
 # if you can't find a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2.
 # you keep looking for shop location"). money_swap.open_store sets SEARCH_LATER for them.
-LATER_CHANNEL_ORDER = tuple(range(1, 19))
+LATER_CHANNEL_ORDER = tuple(range(1, 21))   # (20 channels since 2026-10-14)
 LATER_ROOMS = (1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2)
 SEARCH_LATER = False
 

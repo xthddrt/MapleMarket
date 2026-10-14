@@ -997,7 +997,7 @@ def stop(why, log=print):
 def open_store(hwnd, log=print, min_listings=MIN_LISTINGS):
     """Our store, opened the usual way (tests/store_open_live.py; a store already open counts). No spot found is never
     the end (owner, 2026-10-13: "you never turn a runner off ... you keep looking for shop location"): the first search
-    in the usual order, then search after search in store.LATER_* order (channels 1-18; rooms 1, 7-11, 6-2) until the
+    in the usual order, then search after search in store.LATER_* order (channels 1-20; rooms 1, 7-11, 6-2) until the
     store is up, the heartbeat going between them; returns early, store or not, when a swap names us (we give the
     stock: shop_loop sees it). Any other failure (nothing to list, a listing that doesn't check, an error) twice:
     Raises Stop (those need the owner). min_listings None: any number of listings (both accounts low: the first hour)."""
@@ -1021,7 +1021,7 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS):
     while True:
         later = searches > 0
         log("=== opening the store (tests/store_open_live.py)"
-            + (f": search {searches + 1} (channels 1-18; rooms 1, 7-11, 6-2)" if later else ""))
+            + (f": search {searches + 1} (channels 1-20; rooms 1, 7-11, 6-2)" if later else ""))
         no_spot = False
         if not login.ensure_in_game(hwnd, log):   # (disconnected: back in first)
             log("  not in the game (and couldn't log back in)")
