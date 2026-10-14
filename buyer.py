@@ -857,17 +857,76 @@ def _close_boxes(hwnd):
     _cancel(hwnd)
 
 
+# A buy counts only when our mesos change (owner, 2026-10-14: orders 329 and 333 were logged bought by both money
+# accounts racing for them, but only AMWF paid: the row greys out for the slower one too when the other buys it). The
+# shop window's coin box shows the visitor's own mesos (read_mesos); nothing else changes it while we look at someone's
+# shop. Its picture before the click is compared with the screen after "bought" was seen: unchanged MESOS_CONFIRM_S
+# later (a message box closed first) = nothing was spent.
+MESOS_CONFIRM_S = 2.0
+MESOS_BOX_DIFF = 8.0     # mean pixel difference of the coin box that counts as changed
+
+
+def _coin_box(frame, anchor):
+    if frame is None or anchor is None:
+        return None
+    return frame[anchor[1] + 73:anchor[1] + 88, anchor[0] - 4:anchor[0] + 80].astype(np.int16)
+
+
+def _box_changed(a, b):
+    return a is not None and b is not None and a.shape == b.shape and float(np.abs(a - b).mean()) > MESOS_BOX_DIFF
+
+
+def _spent(hwnd, anchor, before):
+    """(True: our coin box changed after the buy, the mesos went down; False: unchanged MESOS_CONFIRM_S after any message
+    box was read and closed: nothing was spent; the message's text or None). before None: not checked, True."""
+    if before is None:
+        return True, None
+    import room_crawler as rc
+    said, end = None, time.time() + MESOS_CONFIRM_S
+    while time.time() < end:
+        f = sr.grab(hwnd)
+        ok = rc.popup_ok_button(f)
+        if ok is not None:   # (e.g. the item sold out under us: read, then closed)
+            said = said or _box_text(f, ok)
+            _cancel(hwnd)
+            time.sleep(0.2)
+            continue
+        if _box_changed(_coin_box(f, sr.find_anchor(f) or anchor), before):
+            return True, said
+        time.sleep(0.1)
+    return False, said
+
+
+def _confirm_bought(hwnd, anchor, before):
+    """'bought' if our mesos changed, else the outcome of a row that greyed out under another buyer."""
+    spent, said = _spent(hwnd, anchor, before)
+    if spent:
+        return "bought"
+    note(f"the row went grey but our mesos didn't change in {MESOS_CONFIRM_S:g} s"
+         + (f" (the game said: {said})" if said else "") + ": not bought (another buyer got it first)")
+    return ("sold before the click: the row went grey but our mesos didn't change (another buyer got it first)"
+            + (f"; the game said: {said}" if said else ""))
+
+
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     """buy_row_once, tried again when it got no confirmation box (2026-10-11: a 34 Garnet Ore stack's quantity box
     wasn't followed by the total-price box within 2.5 s and the buy was missed). Any box left open is closed, and the
-    steps' screenshots are saved, after every try that didn't buy."""
+    steps' screenshots are saved, after every try that didn't buy. A buy seen counts only if our mesos changed
+    (_confirm_bought)."""
     outcome = None
     for attempt in range(BUY_TRIES):
         if _stopped():
             return outcome or f"buying stopped: {_stopped()}"
         frames = []
+        f0 = sr.grab(hwnd)
+        before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         outcome = buy_row_once(hwnd, anchor, row, bundles, price, left, expect, frames)
-        if outcome == "bought" or outcome.startswith(("sold before", "row ")):
+        if outcome == "bought":
+            outcome = _confirm_bought(hwnd, anchor, before)
+            if outcome != "bought":
+                _shot(hwnd, f"slot{row}_greyed_not_spent", frames)
+            return outcome
+        if outcome.startswith(("sold before", "row ")):
             return outcome
         _close_boxes(hwnd)
         where = _shot(hwnd, f"slot{row}_try{attempt + 1}", frames)
@@ -1006,9 +1065,16 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     outcome, checked = None, False
     for attempt in range(RUSH_TRIES):
         frames = []
+        f0 = sr.grab(hwnd)
+        before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked)
         checked = checked or any(name == "before" for name, _ in frames)
-        if outcome == "bought" or outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
+        if outcome == "bought":   # (only if our mesos changed: _confirm_bought)
+            outcome = _confirm_bought(hwnd, anchor, before)
+            if outcome != "bought":
+                _shot(hwnd, f"rush_slot{row}_greyed_not_spent", frames)
+            return outcome
+        if outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
             return outcome
         _close_boxes(hwnd)
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
