@@ -1878,8 +1878,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     sr.CHANNEL = ch
     later = SEARCH_LATER if later is None else later
     order, rooms_order = (LATER_CHANNEL_ORDER, LATER_ROOMS) if later else (CHANNEL_ORDER, SWEEP_ROOMS)
-    log(f"  search order: channels {order[0]}-{order[-1]}" + (" in order" if later else f", then 1-{CHANNEL_ORDER[-1]}")
-        + f"; rooms {', '.join(map(str, rooms_order))} in each")
+    log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
     left = {p for p in chances if p[1] in rooms_order} - set(skip)
     if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
