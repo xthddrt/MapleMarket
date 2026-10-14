@@ -511,6 +511,14 @@ def meet(hwnd, log=print):
     if not room_mover.set_minimap(hwnd, "compact"):
         return False
     quiet = lambda m: None if "couldn't get the dot onto" in m else log(m)   # (near enough is checked below)
+    # (both spots are on the ground floor: the upper floor's right end is at the same minimap x as AMWF's ledge spot,
+    # and from up there the double-click on the partner misses; swap 20, 2026-10-14: AMWF stood up there "at the spot")
+    pos = room_mover.find_dot(hwnd)
+    if pos is not None and pos[1] == room_mover.UPPER_Y:
+        log("  on the Entrance's upper floor: down to the ground floor first")
+        if not room_mover.change_floor(hwnd, room_mover.GROUND_Y, log):
+            log(f"  couldn't get down to the ground floor; screenshot: {_shot(hwnd, 'meet_floor')}")
+            return False
     room_mover.walk_to_dot(hwnd, SPOT[account()], quiet)   # (it wants the exact half pixel: near enough will do)
     if account() == "AMWF":
         where = _ledge(hwnd)
@@ -523,8 +531,9 @@ def meet(hwnd, log=print):
     time.sleep(0.8)
     f = sr.grab(hwnd)
     dot = room_mover.my_dot(f)
-    if dot is None or abs(dot[0] - SPOT[account()]) > SPOT_TOL:
-        log(f"  not on our spot ({dot}); screenshot: {_shot(hwnd, 'meet')}")
+    if dot is None or abs(dot[0] - SPOT[account()]) > SPOT_TOL or dot[1] != room_mover.GROUND_Y:
+        log(f"  not on our spot ({dot}{'; the upper floor' if dot and dot[1] != room_mover.GROUND_Y else ''}); "
+            f"screenshot: {_shot(hwnd, 'meet')}")
         return False
     if account() == "AMWF" and _ledge(hwnd) == "below":
         log(f"  AMWF isn't on the ledge; screenshot: {_shot(hwnd, 'meet_ledge')}")

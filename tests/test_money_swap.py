@@ -685,6 +685,35 @@ ms._opened_at = saved_opened
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved
+
+# The meeting spot is on the ground floor (swap 20, 2026-10-14: AMWF stood on the Entrance's upper floor at the same
+# minimap x, counted itself there, and its double-click on Thrifty missed): from the upper floor down first; still up
+# there at the end: not at the spot
+import channel  # noqa: E402
+import room_mover as rmv  # noqa: E402
+saved_meet = (ms.meet, login.ensure_in_game, rmv.back_to_entrance, rmv.set_location, rmv.set_minimap, rmv.find_dot,
+              rmv.change_floor, rmv.walk_to_dot, rmv.my_dot, ms._ledge, sr.grab, ms._shot, channel.STATE.get("channel"))
+login.ensure_in_game = lambda hwnd, log=print: True
+rmv.back_to_entrance = lambda hwnd, log=print: True
+rmv.set_location = lambda where: None
+rmv.set_minimap = lambda hwnd, mode: True
+rmv.walk_to_dot = lambda hwnd, x, log=print: None
+ms._ledge = lambda hwnd, looks=5: "ledge"
+sr.grab = lambda hwnd: None
+ms._shot = lambda hwnd, what: "(shot)"
+channel.STATE["channel"] = ms.MEET_CHANNEL
+ms._cfg = lambda: {"account": "AMWF"}
+floors = []
+rmv.find_dot = lambda hwnd, tries=12: (120.5, rmv.UPPER_Y)
+rmv.change_floor = lambda hwnd, to_floor, log=print: floors.append(to_floor) or True
+rmv.my_dot = lambda f: (120.5, rmv.GROUND_Y)
+got = ms.meet(None, log=lambda *a: None)
+check("meet from the Entrance's upper floor: down to the ground floor first, then at the spot",
+      (list(floors), got), ([rmv.GROUND_Y], True))
+rmv.my_dot = lambda f: (120.5, rmv.UPPER_Y)
+check("meet: still on the upper floor at the spot's x: not at the spot", ms.meet(None, log=lambda *a: None), False)
+(ms.meet, login.ensure_in_game, rmv.back_to_entrance, rmv.set_location, rmv.set_minimap, rmv.find_dot,
+ rmv.change_floor, rmv.walk_to_dot, rmv.my_dot, ms._ledge, sr.grab, ms._shot, channel.STATE["channel"]) = saved_meet
 srv.shutdown()
 
 bad = 0
