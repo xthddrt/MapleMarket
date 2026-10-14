@@ -1087,6 +1087,8 @@ class Handler(review_server.Handler):
                 rows = db.execute(
                     "SELECT c.channel, c.room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.finished_at))), NULL "
                     "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND c.finished_at IS NOT NULL "
+                    # (and only crawls that read most of the room's shops: room_mover.FRESH_SQL, 80%; owner 2026-10-14)
+                    "AND (COALESCE(c.shops_found, 0) = 0 OR COALESCE(c.shops_logged, 0) >= 0.8 * c.shops_found) "
                     "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
                     "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
                 active = db.execute(

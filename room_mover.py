@@ -1195,6 +1195,12 @@ def _serve_orders(hwnd, log=print):
     return True
 
 
+# A crawl refreshes its room only when it read most of the room's shops (owner, 2026-10-14: rooms left part way, for a
+# buy order, a disconnect or a stop, were counted fresh and stayed stale unseen; 107 finished crawls in 2 days had read
+# under 60% of their shops, e.g. 0 of 20 when left for an order). The same rule in central_server's /api/coverage.
+FRESH_SHARE = 0.8
+FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
+             f"COALESCE(shops_logged, 0) >= {FRESH_SHARE} * shops_found)")
 ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
 
 
@@ -1202,7 +1208,7 @@ def recently_crawled(db, ch, minutes):
     """The rooms of channel ch with a complete crawl (every shop found tried, channel not shown wrong) in the last
     `minutes`, from this PC's database."""
     return {r for (r,) in db.execute(
-        "SELECT DISTINCT room FROM crawls WHERE channel = ? AND finished_all = 1 AND channel_confirmed IS NOT 0 "
+        f"SELECT DISTINCT room FROM crawls WHERE channel = ? AND finished_all = 1 AND {FRESH_SQL} AND channel_confirmed IS NOT 0 "
         "AND julianday(finished_at) >= julianday('now') - ? / 1440.0", (ch, minutes))}
 
 
@@ -1363,9 +1369,9 @@ def channel_ages(channels, rooms, db=None, log=print):
     except Exception as e:   # (an older server without /api/coverage, or no network: this PC's own crawls only)
         log(f"  channel order: the server's coverage couldn't be read ({type(e).__name__}: {e}); using this PC's crawls")
     con = db or sr.open_db()
-    own = con.execute(   # (finished crawls only: one that failed part-way doesn't make its room fresh)
+    own = con.execute(   # (only crawls that read most of the room's shops: FRESH_SQL)
         "SELECT channel, room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(finished_at))) FROM crawls "
-        "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
+        f"WHERE channel IS NOT NULL AND room IS NOT NULL AND {FRESH_SQL} "
         "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
     if db is None:
         con.close()
