@@ -193,6 +193,11 @@ def outcomes(batch, since):
     out = {}
     for o in batch:
         mine = ([r for r in recs if r.get("test_order") == o["id"]]       # (a test order: its own record)
+                or [r for r in recs if r.get("order_id") == o["id"]]       # (the order's own buy: buy_order_now)
+                # (else that seller's item in the order's slot, then anywhere: two orders for the same item in one shop,
+                # 2026-10-13 orders 319/320, Bunny Ears in slots 7 and 8, were each reported "bought 2")
+                or [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]
+                    and r.get("slot") == o.get("slot")]
                 or [r for r in recs if r.get("seller") == o["seller"] and r.get("item_id") == o["item_id"]])
         bought = [r for r in mine if r.get("outcome") == "bought"]
         if bought:
