@@ -415,6 +415,97 @@ cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 2 all", "info":
 cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "failed: round 2", "status": "failed"})
 check("failed after the giver gave everything: the receiver is the shop (it holds the stock)",
       cs.money_state(cs.MONEY)["shop"], "Thrifty")
+
+# The store rules (owner, 2026-10-13): 12 listings or fewer -> no store, both scrape and buy; at the hourly check more
+# than 4 rows sold out -> relisted; an account made the shop takes all the stock first
+import login  # noqa: E402
+import runpy  # noqa: E402
+import shop_reader as sr  # noqa: E402
+import store  # noqa: E402
+import store_watch  # noqa: E402
+import chat_box  # noqa: E402
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
+saved = (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
+         store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
+         ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S)
+sr.grab, sr.find_anchor = (lambda hwnd: None), (lambda f: None)
+login.ensure_in_game = lambda hwnd, log=print: True
+ms._cfg = lambda: {"account": "Thrifty"}
+cs.money_shop({"account": "Thrifty", "why": "test"})
+ms._last["beat"], ms._last["state"] = 0, None
+store_watch.own_store_state = lambda: None
+store.count_listable = lambda hwnd: 12
+n_alerts, lines = len(alerts), []
+got = ms.shop_loop(None, log=lines.append)
+check("12 listings or fewer (counted before any search): no store, the server's shop none, alerted, back to buying",
+      (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1], len(alerts) == n_alerts + 1), (None, None, "store_too_few", True))
+store.count_listable = lambda hwnd: 13
+runs = []
+runpy.run_path = lambda path, run_name=None: runs.append(store.MIN_LISTINGS) or {"opened": True}
+lines = []
+ms.open_store(None, log=lines.append)
+check("13 listings: the spot looked for, the store opening told the rule (12), the rule off after",
+      (runs, store.MIN_LISTINGS, any("13 listings" in x for x in lines)), ([12], None, True))
+
+
+def _too_few(path, run_name=None):
+    raise SystemExit("STOPPED: too few to list: 9 listings (12 or fewer); the store closed again: True")
+
+
+runpy.run_path = _too_few
+try:
+    ms.open_store(None, log=lambda *a: None)
+    got = "opened"
+except ms.TooFew as e:
+    got = str(e)[:22]
+check("the opening's own plan makes 12 or fewer: TooFew", got, "too few to list: 9 lis")
+
+# the hourly check: a store open with 5 rows sold out is relisted, with 3 it's kept; then a swap ends the loop
+cs.money_shop({"account": "Thrifty", "why": "test"})
+store_watch.own_store_state = lambda: "opened"
+store_watch.still_own_store = lambda hwnd, a, looks=4: True
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 1000
+chat_box.keep_minimized = lambda hwnd, log=print: "minimized"
+ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
+sold_seq, relists, marks = [3, 5], [], []
+ms.sold_out_rows = lambda hwnd, log=print: sold_seq.pop(0)
+ms._mark_reprice = lambda: marks.append(1)
+
+
+def _relist(path, run_name=None):
+    relists.append(1)
+    cs.money_swap({"account": "AMWF", "giver": "Thrifty", "reason": "test: the loop ends"})   # (the next beat sees it)
+    return {"opened": True}
+
+
+runpy.run_path = _relist
+store.count_listable = lambda hwnd: 99
+lines = []
+ms._last["beat"], ms._last["state"] = 0, None
+sw = ms.shop_loop(None, log=lines.append)
+check("hourly check: 3 sold out kept, then 5 sold out relisted (closed and opened again here), then the swap",
+      (any("3 rows sold out" in x for x in lines), len(marks), len(relists), sw is not None and sw["giver"]),
+      (True, 1, 1, "Thrifty"))
+cs.money_step({"swap_id": sw["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+
+# made the shop by hand with no store: all the stock taken from the other account first (a swap, us the receiver)
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
+cs.money_shop({"account": "AMWF", "why": "set by hand"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 500000})
+ms._cfg = lambda: {"account": "AMWF"}
+store_watch.own_store_state = lambda: None
+handled = []
+saved_handle = ms.handle
+ms.handle = lambda sw, hwnd, log=print: handled.append((sw["receiver"], sw["giver"]))
+ms._last["beat"], ms._last["state"] = 0, None
+ms.run_turn(None, log=lambda *a: None)
+check("made the shop by hand, no store: a swap taking Thrifty's stock first", handled, [("AMWF", "Thrifty")])
+ms.handle = saved_handle
+(sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
+ store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
+ ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved
 srv.shutdown()
 
 bad = 0

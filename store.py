@@ -486,6 +486,22 @@ SLOTS = 18
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 
 
+MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
+                      # or fewer isn't opened (tests/store_open_live.py); None: any number (a store opened by hand)
+
+
+def count_listable(hwnd):
+    """How many listings plan() would make from the stock held now (the stock tabs read, the feed fetched): a store
+    with too few isn't looked for at all (money_swap.open_store)."""
+    import sync_client
+    inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
+    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+    buys = [json.loads(l) for l in open(os.path.join(sr.ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
+    listings, _ = plan(inventory, feed, buys)
+    close_inventory(hwnd)
+    return len(listings)
+
+
 def plan(inventory, feed, buys, listed=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,

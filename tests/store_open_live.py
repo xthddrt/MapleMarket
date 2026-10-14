@@ -108,6 +108,13 @@ if not already_open:
         raise SystemExit(0)
     if not (listings or listed):
         raise SystemExit("STOPPED: nothing to list; the store window is up but NOT opened")
+    if store.MIN_LISTINGS is not None and len(listings) + len(listed) <= store.MIN_LISTINGS:
+        # (the money accounts' store, owner 2026-10-13: "if you can only list in total 12 items or less, then you should
+        # go back to scrape and buy": the set-up store closed again, nothing for sale)
+        closed = store.close_store(hwnd)
+        store.close_inventory(hwnd)
+        raise SystemExit(f"STOPPED: too few to list: {len(listings) + len(listed)} listings ({store.MIN_LISTINGS} or "
+                         f"fewer); the store closed again: {closed}")
     store.LAST_TAB[0] = None
     added = []
     todo = list(listings)

@@ -920,6 +920,14 @@ def _ledger(sw, items):
 # ---------- the shop ----------
 
 STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open? the mesos in its window)
+RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
+RELIST_SOLD = 4           #   then you should relist" (closed and opened again on the same spot, the stock listed anew)
+MIN_LISTINGS = 12         # owner, 2026-10-13: "if you can only list in total 12 items or less, then you should go back to
+                          #   scrape and buy" (store.MIN_LISTINGS while the runner opens its store)
+
+
+class TooFew(Exception):
+    """The store could list MIN_LISTINGS or fewer: not opened (or closed again); back to scraping and buying."""
 
 
 def stop(why, log=print):
@@ -939,6 +947,17 @@ def open_store(hwnd, log=print):
     import login
     import runpy
     import store
+    import store_watch
+    try:   # (no store window up: the listings counted before any search; not known, the opening decides after its plan)
+        n = (store.count_listable(hwnd)
+             if store_watch.own_store_state() is None and sr.find_anchor(sr.grab(hwnd)) is None else None)
+    except Exception as e:   # noqa: BLE001
+        n = None
+        log(f"  (the listings couldn't be counted first: {type(e).__name__}: {e})")
+    if n is not None:
+        if n <= MIN_LISTINGS:
+            raise TooFew(f"the stock makes only {n} listings ({MIN_LISTINGS} or fewer)")
+        log(f"  the stock makes {n} listings: looking for a spot")
     searches, other = 0, 0
     while True:
         later = searches > 0
@@ -950,11 +969,14 @@ def open_store(hwnd, log=print):
             other += 1
         else:
             store.SEARCH_LATER = later
+            store.MIN_LISTINGS = MIN_LISTINGS
             try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
             except SystemExit as e:
                 log(f"  store: {e}")
+                if str(e).startswith("STOPPED: too few to list"):
+                    raise TooFew(str(e)[len("STOPPED: "):])
                 no_spot = str(e).startswith("STOPPED: no store window")
                 other += not no_spot
             except Exception as e:   # noqa: BLE001  (e.g. the feed out of reach: tried again)
@@ -962,6 +984,7 @@ def open_store(hwnd, log=print):
                 other += 1
             finally:
                 store.SEARCH_LATER = False
+                store.MIN_LISTINGS = None
         if other >= 2:
             stop("the store didn't open (twice, not for want of a spot)", log)
         if no_spot:
@@ -981,12 +1004,18 @@ def open_store(hwnd, log=print):
 def shop_loop(hwnd, log=print):
     """We hold the stock: the store opened (filled and opened if it's only set up or not there), our heartbeat every
     few seconds with the store's mesos, the store looked at every STORE_LOOK_S; returns the swap that makes us the
-    giver. Raises Stop."""
+    giver, or None when the store could list too few (TooFew: the shop given up, back to scraping and buying). Every
+    RELIST_EVERY_S: more than RELIST_SOLD rows sold out -> relisted. Raises Stop."""
     import store_watch
-    if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
-        open_store(hwnd, log)
+    try:
+        if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
+            open_store(hwnd, log)
+    except TooFew as e:
+        give_up_shop(hwnd, str(e), log)
+        return None
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
     cash, looked = None, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them; review C1)
+    listed_at = time.time()    # (opened or relisted: the hourly sold-out check counts from it)
     while True:
         try:
             st = beat("shop", cash, "store open", force=True)
@@ -1008,13 +1037,60 @@ def shop_loop(hwnd, log=print):
             a = sr.find_anchor(sr.grab(hwnd))
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
                 log("  our store is gone (disconnected?): opening it again")
-                open_store(hwnd, log)
+                try:
+                    open_store(hwnd, log)
+                except TooFew as e:
+                    give_up_shop(hwnd, str(e), log)
+                    return None
+                listed_at = time.time()
+            elif time.time() - listed_at >= RELIST_EVERY_S:
+                listed_at = time.time()
+                sold = sold_out_rows(hwnd, log)
+                if sold is not None and sold > RELIST_SOLD:
+                    log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
+                    _mark_reprice()
+                    try:
+                        open_store(hwnd, log)
+                    except TooFew as e:
+                        give_up_shop(hwnd, str(e), log)
+                        return None
+                    listed_at = time.time()
+                elif sold is not None:
+                    log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
             else:
                 try:
                     cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, cash, log)
                 except Exception:   # noqa: BLE001
                     pass
         time.sleep(3)
+
+
+def _mark_reprice():
+    """The next store opening closes our store and opens it again on the same spot (tests/store_open_live.py)."""
+    open(os.path.join(sr.ROOT, "store_reprice.txt"), "w").close()
+
+
+def sold_out_rows(hwnd, log=print):
+    """How many of our store's rows are sold out (greyed) now; None if the list can't be read."""
+    import store
+    try:
+        rows, a = store.store_all_rows(hwnd)
+    except RuntimeError as e:
+        log(f"  (the store's list couldn't be read: {e})")
+        return None
+    return sum(1 for r in rows if r.get("sold")) if a is not None else None
+
+
+def give_up_shop(hwnd, why, log=print):
+    """Too few to list (TooFew): our store closed if one is up, the server's shop set to none (both accounts scrape and
+    buy, racing for orders; whoever becomes the shop next takes all the stock), alerted."""
+    import store
+    log(f"  {why}: no store; back to scraping and buying (holding the stock)")
+    if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
+        stop("too few to list, but our store didn't close", log)
+    _post("/api/money/shop", {"account": None, "why": f"{account()}: {why}"})
+    _last["state"] = None
+    _alert(f"{account()}: {why}: the store is closed, both accounts scrape and buy", kind="store_too_few")
 
 
 def _rounds_started(sw):
@@ -1036,6 +1112,14 @@ def run_turn(hwnd, log=print):
         handle(sw, hwnd, log)
         return
     if sw is None and role(st) == "shop":
+        import store_watch
+        if store_watch.own_store_state() is None and partner_running(st):
+            # (owner, 2026-10-13: "whenever any account is designated as shop. it gets all inventory then open shop.
+            # regardless if other account was shop or not": the other's stock first, then the store)
+            sw = request(f"{account()} is the shop: taking all the stock first", log=log)
+            if sw:
+                handle(sw, hwnd, log)
+                return
         shop_turn(hwnd, log)
 
 
@@ -1049,6 +1133,9 @@ def clean_start(hwnd, log=print):
 
 def shop_turn(hwnd, log=print):
     sw = shop_loop(hwnd, log)
+    if sw is None:
+        log("=== too few to list: scraping and buying")
+        return
     give(hwnd, sw, log)
     log("=== the stock is with the other account: scraping and buying")
 
