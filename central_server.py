@@ -845,7 +845,9 @@ def money_swap(body):
         open_ = MONEY.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
         if open_:
             return {"swap": _swap(open_), "created": False}
-        wait = 0 if body.get("reason") == "live test" else _cooldown_s(MONEY)
+        # ("owner": true: the owner ordered it, owner 2026-10-14: a direct order beats the hour; it still counts for the
+        # next one, unlike a live test)
+        wait = 0 if body.get("reason") == "live test" or body.get("owner") else _cooldown_s(MONEY)
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
         cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "

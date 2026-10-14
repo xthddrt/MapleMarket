@@ -220,7 +220,7 @@ def partner_running(st):
     return a is not None and a.get("age_s") is not None and a["age_s"] <= PARTNER_FRESH_S
 
 
-def request(reason, order=None, log=print):
+def request(reason, order=None, log=print, owner=False):
     """Ask for a swap with us as the receiver (we take the stock and open the store). The open swap (ours, maybe one
     already open), or None: not now (within the hour after the last switch: OWNER_DECISIONS 8; or the partner isn't
     running: alerted, asked again at the next room)."""
@@ -233,7 +233,8 @@ def request(reason, order=None, log=print):
         _alert(f"{account()}: {reason}, but {partner()} isn't running (no heartbeat): no swap, asked again later",
                kind="partner_not_running")
         return None
-    got = _post("/api/money/swap", {"account": account(), "giver": partner(), "reason": reason, "order": order})
+    got = _post("/api/money/swap", {"account": account(), "giver": partner(), "reason": reason, "order": order,
+                                    "owner": owner})
     _last["state"] = None   # (the next look sees it)
     sw = got.get("swap")
     if sw is None:
@@ -853,7 +854,18 @@ def _receive(hwnd, sw, log):
     manifest, tabs = g.get("manifest") or [], g.get("tabs") or {}
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)}
     if short:
-        fail(sw, f"{me} has room for {free}, {other} gives {tabs}", log)
+        # (owner, 2026-10-14: "you should not be cancelling a swap because slots free ... just log as a concern ... there
+        # are overlapping scrolls so run the swap regardless": swap 19 failed here with use 8 free for 9, two of them
+        # scrolls we already held, which stack)
+        held = {r["item_id"] for r in before}
+        new_slots = {}
+        for m in manifest:
+            if m.get("item_id") not in held or m.get("tab") != "use":
+                new_slots[m.get("tab")] = new_slots.get(m.get("tab"), 0) + 1
+        log(f"  CONCERN: {me} has room for {free}, {other} gives {tabs} (new slots, stacking on what we hold: "
+            f"{new_slots}): trading anyway")
+        _alert(f"swap {sw['id']}: {me} has room for {free}, {other} gives {tabs} (new slots after stacking: {new_slots}): "
+               "trading anyway", kind="swap_room_concern")
     log(f"  {other} gives {len(manifest)} items ({tabs}); room here {free}")
     received, k = [], 0
     while len(received) < len(manifest):

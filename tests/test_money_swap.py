@@ -391,6 +391,10 @@ check("within the hour after the last swap closed: no new swap, the minutes left
 got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "live test"})
 check("a live test isn't held by the hour", got["created"], True)
 cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "owner's order", "owner": True})
+check("an owner-ordered swap isn't held by the hour either (owner, 2026-10-14)", got["created"], True)
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+check("...but it counts for the next hour", 3000 < cs.money_state(cs.MONEY)["cooldown_s"] <= 3600, True)
 cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') "
               "WHERE COALESCE(reason, '') != 'live test'")
 cs.MONEY.commit()
