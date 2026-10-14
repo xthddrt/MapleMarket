@@ -862,8 +862,10 @@ def _close_boxes(hwnd):
 # shop window's coin box shows the visitor's own mesos (read_mesos); nothing else changes it while we look at someone's
 # shop. Its picture before the click is compared with the screen after "bought" was seen: unchanged MESOS_CONFIRM_S
 # later (a message box closed first) = nothing was spent.
-MESOS_CONFIRM_S = 2.0
-MESOS_BOX_DIFF = 8.0     # mean pixel difference of the coin box that counts as changed
+MESOS_CONFIRM_S = 3.0
+MESOS_BOX_PIXELS = 6     # this many of the coin box's pixels changed sharply (MESOS_PIXEL_DIFF) = the mesos changed:
+MESOS_PIXEL_DIFF = 60    #   a real buy changed 33-38 (desk1 08:44, 96,809 -> 86,810 and 86,810 -> 66,811), no buy 0; the
+                         #   first rule, a mean difference over 8, missed both (mean 7.7 and 6.7: only a few digits move)
 
 
 def _coin_box(frame, anchor):
@@ -873,7 +875,8 @@ def _coin_box(frame, anchor):
 
 
 def _box_changed(a, b):
-    return a is not None and b is not None and a.shape == b.shape and float(np.abs(a - b).mean()) > MESOS_BOX_DIFF
+    return (a is not None and b is not None and a.shape == b.shape
+            and int((np.abs(a - b).max(axis=2) > MESOS_PIXEL_DIFF).sum()) >= MESOS_BOX_PIXELS)
 
 
 def _spent(hwnd, anchor, before):

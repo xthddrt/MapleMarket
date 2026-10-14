@@ -43,6 +43,15 @@ checks.append(("a message box first: read, closed, and in the outcome", ("the ga
 checks.append(("no picture from before (not checked): bought as before",
                buyer._confirm_bought(None, A, None), "bought"))
 
+# desk1's two real buys that the first rule (a mean difference) missed, 2026-10-14 08:44: the coin box before and after
+import cv2  # noqa: E402
+fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "coin_box")
+for tag in ("96809_86810", "86810_66811"):
+    b0 = cv2.imread(os.path.join(fx, f"{tag}_before.png")).astype(np.int16)
+    b1 = cv2.imread(os.path.join(fx, f"{tag}_after.png")).astype(np.int16)
+    checks.append((f"a real buy's coin box ({tag.replace('_', ' -> ')}) counts as changed; the same box twice doesn't",
+                   (buyer._box_changed(b0, b1), buyer._box_changed(b0, b0.copy())), (True, False)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
