@@ -1001,7 +1001,8 @@ def _ledger(sw, items):
 STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open? the mesos in its window)
 RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
 RELIST_SOLD = 4           #   then you should relist" (closed and opened again on the same spot, the stock listed anew)
-SCRAPE_AT_MESOS = 250_000  # owner, 2026-10-13: the shop with this much at its hourly check goes back to scraping and buying
+SCRAPE_AT_MESOS = 400_000  # owner: the shop with this much at its hourly check goes back to scraping and buying
+                           #   (2026-10-14: "update the shop close to scrape and buy amount up to 400k"; was 250,000)
 MIN_LISTINGS = 12         # owner, 2026-10-13: "if you can only list in total 12 items or less, then you should go back to
                           #   scrape and buy" (store.MIN_LISTINGS while the runner opens its store)
 
@@ -1142,7 +1143,7 @@ def shop_loop(hwnd, log=print):
                     pass
                 if cash is not None and cash >= SCRAPE_AT_MESOS:
                     # (owner, 2026-10-13: "as a shop account actively designated as a shop, when you check every 1
-                    # hour for update, if you have mesos>=250k then you go back to scrape and buy")
+                    # hour for update, if you have mesos>=250k then you go back to scrape and buy"; 400k since 2026-10-14)
                     give_up_shop(hwnd, f"hourly check: {cash:,} mesos (at or over {SCRAPE_AT_MESOS:,})", log,
                                  kind="shop_rich", alert=f"back to scraping and buying with {cash:,} mesos")
                     return None

@@ -98,8 +98,8 @@
    at or under 25,000 mesos: the one with fewer mesos is made the shop, takes all the items, and is listed even with 12
    listings or fewer for at least its first hour ("you pick the one with less meso, that one is shop. gets all the
    items. and then is now listed even with less than 12 items as shop for atleast 1 hour"). Either waits until the hour
-   after the last switch is over (the stock has to move). **The shop's hourly check: 250,000 mesos or more -> the store
-   closed, back to scraping and buying** ("if you have mesos>=250k then you go back to scrape and buy";
+   after the last switch is over (the stock has to move). **The shop's hourly check: ~~250,000~~ 400,000 mesos or more (2026-10-14: "update the shop close to scrape and buy
+   amount up to 400k") -> the store closed, back to scraping and buying** ("if you have mesos>=250k then you go back to scrape and buy";
    `money_swap.SCRAPE_AT_MESOS`).
    **A deal the buyer can't pay for (2026-10-14)**: "it should make the shop if they have enough mesos to go close the
    store and buy it": a deal the buyer found itself becomes a buy order for the shop only (`buyer.for_shop`,

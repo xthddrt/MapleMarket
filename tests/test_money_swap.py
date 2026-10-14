@@ -509,7 +509,7 @@ check("made the shop by hand, no store: a swap taking Thrifty's stock first", ha
 ms.handle = saved_handle
 
 # The owner's three rules (2026-10-13): (1) two buyers: an order one can't afford goes to the other; both fail -> the one
-# with fewer mesos is the shop; (2) the shop's hourly check with 250k or more -> back to scraping and buying; (3) both
+# with fewer mesos is the shop; (2) the shop's hourly check with 400k or more -> back to scraping and buying; (3) both
 # low -> the one with fewer mesos is the shop, listed even with 12 or fewer for at least an hour.
 o9 = cs.post_orders({"orders": [dict(order, id=None, machine="mac", seen_at=None)]})["ids"][0]
 cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 1800})
@@ -614,11 +614,28 @@ check("(3) ...after its first hour: the 12-listing rule again (5: no store, shop
 cs.money_shop({"account": "AMWF", "why": "test"})
 store_watch.own_store_state = lambda: "opened"
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
-store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 260000
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 300000
+
+
+def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: the store kept; the loop ends on a swap)
+    cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
+    return 0
+
+
+ms.sold_out_rows = _kept
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+check("(2) the shop's hourly check with 300,000 mesos (under 400,000, owner 2026-10-14): the store kept",
+      (got is not None, cs.money_state(cs.MONEY)["shop"]), (True, "AMWF"))
+cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over",
+               "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 410000
 ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) the shop's hourly check with 260,000 mesos (>= 250,000): shop none, back to buying, alerted",
+check("(2) the shop's hourly check with 410,000 mesos (>= 400,000): shop none, back to buying, alerted",
       (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_rich"))
 # A deal the buyer can't pay for -> a buy order for the shop only (owner, 2026-10-14): the shop closes its store and buys
 # it if its mesos cover it.
@@ -676,10 +693,11 @@ check("...and AMWF's claim takes the order", oid2 in [x["id"] for x in got], Tru
 saved_opened = ms._opened_at
 ms._opened_at = lambda: time.time() - 2 * 3600
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 3600
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 450000
 cs.money_shop({"account": "AMWF", "why": "test"})
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("a restart with the store open 2 h: the hourly check at once (300,000 >= 250,000: back to buying)",
+check("a restart with the store open 2 h: the hourly check at once (450,000 >= 400,000: back to buying)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 ms._opened_at = saved_opened
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
