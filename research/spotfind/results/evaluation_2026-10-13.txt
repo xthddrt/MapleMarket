@@ -1,0 +1,49 @@
+crawls: 5,161 (2461322.57..2461326.98 julian); train 4,128 crawls before 2461326.375, test 1,033 after; floors {'A': [39, 249, 310, 489], 'B': [4, 211, 451, 541]}
+learned exclusion |dx| by |dy| (10 px bins): 0:120, 10:120, 20:110, 30:120, 40:120, 50:120, 60:120, 70:120, 80:120, 90:120, 100:120, 110:120, 120:120, 130:120, 140:120, 150:120, 160:0, 170:0, 180:0, 190:0
+
+1. Take one out (a store's own place, the others staying): share called free (score > 0)
+   Spacing (learned exclusion x take rate): 99.4% of 12,450
+   Support only (take rate, ignores the stores now): 100.0% of 12,450
+   SeenIt (a store stood here with neighbours as close): 84.6% of 12,450
+
+2. Taken next (44 test crawls with the same room crawled again within 60 min): of the empty places, those that had a NEW store next time
+   Spacing (learned exclusion x take rate): called free 262 -> 15 taken next (5.73%); called blocked 31,553 -> 33 taken (0.105%); AUC (score ranks the taken ones) 0.653
+   Support only (take rate, ignores the stores now): called free 31,815 -> 48 taken next (0.15%); called blocked 0 -> 0 taken (0.000%); AUC (score ranks the taken ones) 0.795
+   SeenIt (a store stood here with neighbours as close): called free 152 -> 12 taken next (7.89%); called blocked 31,663 -> 36 taken (0.114%); AUC (score ranks the taken ones) 0.623
+
+3. Our permit tries (the stores seen from the entrance, the spot's entrance-view sign point)
+   Spacing (learned exclusion x take rate): of 17 that opened, called free 17; of 13 refused, called blocked 0
+   Support only (take rate, ignores the stores now): of 17 that opened, called free 17; of 13 refused, called blocked 0
+   SeenIt (a store stood here with neighbours as close): of 17 that opened, called free 17; of 13 refused, called blocked 5
+     desk1 2026-10-13T00:35:10 room 11 sign (1041, 548) taken                    spacing 0.84  support 0.84  seenit 5.79
+     desk1 2026-10-13T07:14:20 room 7 sign (289, 207) name box (not confirmed) spacing 0.76  support 0.76  seenit 4.43
+     desk1 2026-10-13T07:16:56 room 7 sign (957, 5) refused                  spacing 0.63  support 0.63  seenit 5.35
+     desk1 2026-10-13T07:17:22 room 8 sign (561, 455) taken                    spacing 0.58  support 0.58  seenit 4.20
+     desk1 2026-10-13T07:29:29 room 11 sign (961, 5) taken                    spacing 0.57  support 0.57  seenit 3.93
+     desk1 2026-10-13T07:41:13 room 7 sign (993, 207) taken                    spacing 0.59  support 0.59  seenit 1.10
+     desk1 2026-10-13T07:42:57 room 11 sign (1161, 207) nothing                  spacing 0.10  support 0.10  seenit 0.00
+     desk1 2026-10-13T07:48:28 room 11 sign (1161, 207) nothing                  spacing 0.10  support 0.10  seenit 0.00
+     desk1 2026-10-13T07:50:39 room 10 sign (1161, 207) nothing                  spacing 0.10  support 0.10  seenit 0.00
+     desk1 2026-10-13T07:51:31 room 9 sign (721, 455) taken                    spacing 0.71  support 0.71  seenit 1.79
+     desk1 2026-10-13T07:53:40 room 7 sign (1041, 548) taken                    spacing 0.84  support 0.84  seenit 4.87
+     desk1 2026-10-13T08:00:08 room 5 sign (507, 490) refused after naming     spacing 0.98  support 0.98  seenit 5.01
+     desk1 2026-10-13T08:01:12 room 4 sign (379, 35) taken                    spacing 0.90  support 0.90  seenit 4.78
+     desk1 2026-10-13T08:08:49 room 3 sign (1003, 490) taken                    spacing 0.43  support 0.43  seenit 3.99
+     desk1 2026-10-13T08:59:03 room 7 sign (737, 455) refused after naming     spacing 0.82  support 0.82  seenit 4.32
+     desk1 2026-10-13T09:00:42 room 11 sign (289, 207) taken                    spacing 0.76  support 0.76  seenit 2.71
+     desk2 2026-10-12T06:15:31 room 8 sign (560, 455) taken                    spacing 0.58  support 0.58  seenit 3.74
+     desk2 2026-10-12T07:02:34 room 10 sign (560, 455) taken                    spacing 0.58  support 0.58  seenit 2.64
+     desk2 2026-10-12T09:20:07 room 10 sign (720, 455) refused                  spacing 0.71  support 0.71  seenit 3.64
+     desk2 2026-10-12T09:20:16 room 10 sign (720, 548) refused                  spacing 0.22  support 0.22  seenit 1.39
+     desk2 2026-10-12T09:20:36 room 11 sign (720, 455) taken                    spacing 0.71  support 0.71  seenit 1.10
+     desk2 2026-10-12T09:58:05 room 8 sign (896, 548) refused after naming     spacing 0.79  support 0.79  seenit 4.79
+     desk2 2026-10-12T10:01:46 room 11 sign (704, 455) taken                    spacing 0.12  support 0.12  seenit 1.39
+     desk2 2026-10-12T11:16:19 room 7 sign (720, 455) taken                    spacing 0.71  support 0.71  seenit 2.30
+     desk2 2026-10-12T15:59:19 room 8 sign (1200, 548) taken                    spacing 0.87  support 0.87  seenit 6.09
+     desk2 2026-10-12T20:45:47 room 9 sign (563, 455) taken                    spacing 0.51  support 0.51  seenit 3.00
+     desk2 2026-10-13T01:50:47 room 7 sign (400, 548) refused after naming     spacing 0.85  support 0.85  seenit 3.04
+     desk2 2026-10-13T08:34:16 room 11 sign (1161, 207) nothing                  spacing 0.10  support 0.10  seenit 0.00
+     desk2 2026-10-13T10:30:05 room 10 sign (1161, 207) nothing                  spacing 0.10  support 0.10  seenit 0.00
+     desk2 2026-10-13T10:40:27 room 10 sign (944, 5) refused                  spacing 0.66  support 0.66  seenit 5.24
+
+(16 s)
