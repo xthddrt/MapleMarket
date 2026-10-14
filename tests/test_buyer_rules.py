@@ -150,8 +150,19 @@ checks.append(("traded list: a typical Cutlus (regular equipment) under its limi
                decide([cutlus(65_000, 30)], feed=TF), []))
 checks.append(("traded list: a stat scroll under its limit: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
-checks.append(("traded list: an NX item under its limit: bought",
+# NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
+import nx_trade
+import tempfile
+nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")   # (not this PC's record)
+nx_trade._data.clear()
+checks.append(("traded list: an NX item under its limit, its tooltip not read yet: not bought (fail closed)",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), []))
+nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": False, "tag": None}
+checks.append(("traded list: an NX item under its limit, read as tradable: bought",
                decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
+nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": True, "tag": "Untradable after transaction"}
+checks.append(("traded list: an NX item under its limit, untradable after a transaction: not bought",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), []))
 # The stat scrolls we buy (trade_items.buy_ids, owner 2026-10-12): not DEF; accuracy only where the slot has no
 # attack / main stat scroll (gloves have attack)
 for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Gloves Accuracy Scroll: Intermediate")):

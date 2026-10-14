@@ -26,6 +26,7 @@ import cv2
 import threading
 import numpy as np
 from rapidocr_onnxruntime import RapidOCR
+import nx_trade
 
 import font_reader
 import game_io as gio   # the window, screenshots, mouse and keys (Windows: game_io/win.py; macOS: game_io/mac.py)
@@ -1547,6 +1548,7 @@ def decide_cut_name(it, prefix, endings):
 
 
 ITEM_CATEGORIES = {}   # item_id -> category (Equip, Use, Etc, Setup, Cash, Pet), filled by load_game_items
+ITEM_IS_CASH = {}     # item_id -> True for an NX (cash) item, filled by load_game_items (nx_trade, buyer.nx_blocked)
 
 
 def load_game_items():
@@ -1562,6 +1564,7 @@ def load_game_items():
         return {}
     for item_id, name, category, is_cash in rows:
         ITEM_CATEGORIES[item_id] = category
+        ITEM_IS_CASH[item_id] = bool(is_cash)
         names.setdefault(name, []).append((item_id, int(category == "Equip" and not is_cash), int(bool(is_cash)),
                                            int(category not in ("Equip", "Pet"))))
     return names
@@ -1715,6 +1718,13 @@ def game_names_starting(prefix):
         out.append(GAME_SORTED[i])
         i += 1
     return out
+
+
+def nx_unknown(it):
+    """True if the item's name is an NX item (every game item of that name is cash) whose tooltip hasn't been read
+    for nx_trade yet (owner, 2026-10-13: each NX item hovered once, to know if it's untradable after a transaction)."""
+    entries = GAME_ITEMS.get(it.get("item_name") or "", [])
+    return bool(entries) and all(e[2] for e in entries) and any(nx_trade.status(e[0]) is None for e in entries)
 
 
 def set_game_item(it):
@@ -2212,14 +2222,14 @@ def scan_live(hwnd, room=None, db=None):
                     # save_scan marks these stats unverified and the next visit hovers them again.
                     it["stats"], it["stats_checked"], it["has_stats"] = prev["stats"], prev["stats_checked"], True
                     it["reused"]["stats"] = True
-                if known_kind != 1 or it["reused"]["stats"]:
+                if (known_kind != 1 or it["reused"]["stats"]) and not nx_unknown(it):
                     set_game_item(it)
                     continue   # nothing left to read by hovering
             # Does it have stats that differ per copy? The game data knows; otherwise an earlier hover.
             game = GAME_ITEMS.get(it["item_name"])
             kind = max(e[1] for e in game) if game else ITEM_KINDS.get(it["item_name"])   # None: unknown
             # Learning mode hovers everything, to collect whole tooltips.
-            if not (cut or LEARN_TOOLTIPS or kind is None or kind == 1):
+            if not (cut or LEARN_TOOLTIPS or kind is None or kind == 1 or nx_unknown(it)):
                 continue
             if not (HOVER_EQUIPMENT or LEARN_TOOLTIPS):
                 # Equipment (owner, 2026-10-11): not hovered, only when every game item it could be is regular
@@ -2333,6 +2343,11 @@ def scan_live(hwnd, room=None, db=None):
                 continue
             line, box = result
             save_tooltip_image(box, room, seller, it["item_name"], first_slot + it["position"])
+            if not cut and nx_unknown(it):   # (an NX item read once: untradable after a transaction or not, nx_trade.py)
+                ids = [e[0] for e in GAME_ITEMS.get(it["item_name"], []) if e[2]]
+                bad = nx_trade.learn(ids, it["item_name"], box, f"ch{CHANNEL} fm{room} {seller}")
+                print(f"  NX {it['item_name']!r}: " + ("UNTRADABLE after a transaction: never bought" if bad else
+                                                      "no 'untradable' line: tradable"), flush=True)
             if cut and line is None:
                 print(f"  warning: couldn't find the name line in the tooltip of {it['item_name']!r}; name left unverified")
                 it["name_checked"] = False

@@ -157,6 +157,8 @@ def order_units(order):
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
     if order.get("item_id") is not None and not traded(order["item_id"]):
         return 0, "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)"
+    if order.get("item_id") is not None and nx_blocked(order["item_id"]):
+        return 0, nx_why(order["item_id"])
     items = feed()
     mf = rule_params() if items is not None else None
     row = items.get(order.get("item_id")) if items else None
@@ -268,6 +270,22 @@ def upgrade_slots(item_id):
 _trade = {}
 
 
+def nx_blocked(item_id):
+    """True for an NX item we must not buy: untradable after a transaction (its tooltip says so: nx_trade.py), or an NX
+    item whose tooltip this PC hasn't read yet (fail closed: the scan reads it the first time it's seen; owner,
+    2026-10-13: "we can't actually buy any items that is liek that or we won't be able to sell it")."""
+    import nx_trade
+    if not sr.ITEM_IS_CASH.get(item_id):
+        return False
+    return nx_trade.status(item_id) is not False
+
+
+def nx_why(item_id):
+    import nx_trade
+    return ("an NX item untradable after a transaction (its tooltip): never bought" if nx_trade.status(item_id)
+            else "an NX item whose tooltip this PC hasn't read yet (untradable after a transaction or not): not bought")
+
+
 def traded(item_id):
     """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12)."""
     if not _trade:
@@ -363,6 +381,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             continue
         if not traded(it["item_id"]):
             continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
+        if nx_blocked(it["item_id"]):
+            continue   # (an NX item untradable after a transaction, or its tooltip not read yet: nx_trade.py)
         row = items.get(it["item_id"])
         if row is None:
             continue   # the model can't price this item
