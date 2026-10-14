@@ -340,21 +340,22 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             return tried   # (the page changed: shop_reader looks again and calls this with the new page)
     if own_store(seller):
         return 0   # (our other money account's store: never bought from, nor sent as an order)
-    items = feed()
-    if items is None:
-        return 0
     live, keep_trying = settings()
-    if live and _stopped():
-        note(f"buying stopped: {_stopped()}")
-        return 0
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     if live and not mesos_confirmed():
         # (no confirmed reading yet, e.g. a fresh start: read on every page until two agree, so a low balance starts a
-        # swap without waiting for a deal; desk2, 2026-10-13: Thrifty at 102 mesos never asked, its mesos None)
+        # swap without waiting for a deal; desk2, 2026-10-13: Thrifty at 102 mesos never asked, its mesos None. Before
+        # the feed check: with a stale feed it never read them and never asked, 2026-10-13 20:42)
         mesos, mesos_read = checked_mesos(hwnd, anchor), True
         if mesos is not None:
             _refused["cost"] = None
             set_mesos(mesos, "read")
+    items = feed()
+    if items is None:
+        return 0
+    if live and _stopped():
+        note(f"buying stopped: {_stopped()}")
+        return 0
     n = attempts = 0
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):

@@ -144,6 +144,15 @@ for _ in range(3):
     buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("no confirmed mesos: read on pages without a deal until two agree, then not",
                (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+reads.clear()
+saved_feed = buyer.feed
+buyer.feed = lambda: None   # (a stale feed: no buying, but the mesos are still read)
+for _ in range(3):
+    buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
+buyer.feed = saved_feed
+checks.append(("no confirmed mesos and a stale feed: still read until two agree",
+               (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
 recs = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")]
 checks.append(("test order logged with its order id", [(r["test_order"], r["outcome"]) for r in recs], [(99, "bought")]))
 orders_out = orders.outcomes([torder], "2000")
