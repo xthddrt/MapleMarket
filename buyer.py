@@ -157,8 +157,10 @@ def order_units(order):
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
     if order.get("item_id") is not None and not traded(order["item_id"]):
         return 0, "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)"
-    if order.get("item_id") is not None and nx_blocked(order["item_id"]):
-        return 0, nx_why(order["item_id"])
+    if order.get("item_id") is not None and sr.ITEM_IS_CASH.get(order["item_id"]):
+        import nx_trade
+        if nx_trade.status(order["item_id"]):
+            return 0, "an NX item untradable after a transaction (its tooltip): never bought"
     items = feed()
     mf = rule_params() if items is not None else None
     row = items.get(order.get("item_id")) if items else None
@@ -280,6 +282,42 @@ def nx_blocked(item_id):
     return nx_trade.status(item_id) is not False
 
 
+def nx_ready(hwnd, anchor, row, item_id, name):
+    """(True, None) if this NX item may be bought: its tooltip read before without "Untradable after transaction"; not
+    read yet on this PC: hovered now (the row in the shop window open), read, kept (nx_trade.learn), and decided on
+    that. (False, why) if it's untradable after a transaction, or its tooltip couldn't be read (two tries). The cursor
+    is left off the list (the buy's own row check reads the row)."""
+    import nx_trade
+    st = nx_trade.status(item_id)
+    if st is None:
+        left, top, _, _ = sr.client_rect(hwnd)
+        for dy in (12, 24):
+            sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
+            time.sleep(0.25)
+            ref = sr.grab(hwnd)
+            a = sr.find_anchor(ref) or anchor
+            cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
+            sr.move_mouse(left + cx, top + cy)
+            got = None
+            end = time.time() + 1.6
+            while time.time() < end and got is None:
+                time.sleep(0.15)
+                got = sr.read_tooltip(sr.grab(hwnd), cx, cy, ref)
+            if got is not None:
+                ids = [e[0] for e in sr.GAME_ITEMS.get(name, []) if e[2]] or [item_id]
+                st = nx_trade.learn(set(ids) | {item_id}, name, got[1], f"ch{sr.CHANNEL} buy check")
+                print(f"      NX {name!r}: tooltip read now: " + ("UNTRADABLE after a transaction" if st else
+                                                                "tradable"), flush=True)
+                break
+        sr.move_mouse(left + 340, top + 748)
+        time.sleep(0.15)
+        if st is None:
+            return False, "an NX item whose tooltip couldn't be read (untradable after a transaction or not): not bought"
+    if st:
+        return False, "an NX item untradable after a transaction (its tooltip): never bought"
+    return True, None
+
+
 def nx_why(item_id):
     import nx_trade
     return ("an NX item untradable after a transaction (its tooltip): never bought" if nx_trade.status(item_id)
@@ -381,8 +419,6 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             continue
         if not traded(it["item_id"]):
             continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
-        if nx_blocked(it["item_id"]):
-            continue   # (an NX item untradable after a transaction, or its tooltip not read yet: nx_trade.py)
         row = items.get(it["item_id"])
         if row is None:
             continue   # the model can't price this item
@@ -493,6 +529,13 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             rec["skipped"] = short
         elif live and not keep_trying and mesos is None and _refused["cost"] is not None and rec["cost"] >= _refused["cost"]:
             rec["skipped"] = short
+        if not rec["skipped"] and units and sr.ITEM_IS_CASH.get(it["item_id"]):
+            # (an NX deal: bought only if tradable after a transaction; its tooltip read now if this PC hasn't yet, so a
+            # good buy isn't skipped for want of it; owner, 2026-10-13: "read tool tip if havent yet. then buy it if its
+            # is tradable. don't skip good buys". Also before a PC sends it as a buy order.)
+            ok, why = nx_ready(hwnd, anchor, it["position"], it["item_id"], it["item_name"])
+            if not ok:
+                rec["skipped"] = why
         if not live:
             if units:
                 _held[it["item_id"]] = held + units
@@ -599,6 +642,10 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         rec["skipped"] = f"buying stopped: {_stopped()}"
     elif not bundles:
         rec["skipped"] = "no whole bundle left"
+    if not rec["skipped"] and sr.ITEM_IS_CASH.get(order["item_id"]):   # (an NX order: its tooltip read first if not yet)
+        ok, why = nx_ready(hwnd, anchor, row, order["item_id"], order["item_name"])
+        if not ok:
+            rec["skipped"] = why
     if rec["skipped"]:
         _log(BUY_LOG, rec)
         return f"not bought: {rec['skipped']}"

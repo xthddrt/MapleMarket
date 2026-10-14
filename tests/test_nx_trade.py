@@ -32,6 +32,8 @@ checks.append(("read once: Safety Charm untradable, never bought; not hovered ag
 checks.append(("read once: Hearts Tights tradable, bought", (N.status(1067081), buyer.nx_blocked(1067081)), (False, False)))
 checks.append(("a stat scroll isn't NX: not affected", buyer.nx_blocked(2040002), False))
 checks.append(("a buy order for an untradable NX item is declined", buyer.order_units({"item_id": 5130000})[0], 0))
+checks.append(("a buy order for an NX item not read yet isn't declined for it (the trip reads its tooltip first)",
+               "NX" in str(buyer.order_units({"item_id": 1702004, "price": 1, "bundle_size": 1})[1]), False))
 
 bad = 0
 for name, got, want in checks:

@@ -155,14 +155,30 @@ import nx_trade
 import tempfile
 nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")   # (not this PC's record)
 nx_trade._data.clear()
-checks.append(("traded list: an NX item under its limit, its tooltip not read yet: not bought (fail closed)",
-               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), []))
+# (not read yet: the tooltip is read at the deal (buyer.nx_ready hovers the row); here a stand-in reads a saved tooltip)
+import cv2
+_fx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "nx")
+real_ready = buyer.nx_ready
+def fake_ready(fixture):
+    def ready(hwnd, anchor, row, item_id, name):
+        if nx_trade.status(item_id) is None:
+            nx_trade.learn([item_id], name, cv2.imread(os.path.join(_fx, fixture)), "test")
+        return real_ready(hwnd, anchor, row, item_id, name)
+    return ready
+buyer.nx_ready = fake_ready("hearts_tights_tradable.png")
+checks.append(("traded list: an NX item under its limit, its tooltip not read yet: read at the deal, tradable: bought",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
+nx_trade._data.clear(); nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")
+buyer.nx_ready = fake_ready("safety_charm_untradable.png")
+checks.append(("traded list: an NX item under its limit, read at the deal, untradable after a transaction: skipped, logged why",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, 'an NX item untradable after a transaction (its tooltip): never bought')]))
+buyer.nx_ready = real_ready
 nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": False, "tag": None}
 checks.append(("traded list: an NX item under its limit, read as tradable: bought",
                decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, None)]))
 nx_trade._load()[str(RING)] = {"name": "Kitty Chat Ring", "untradable": True, "tag": "Untradable after transaction"}
-checks.append(("traded list: an NX item under its limit, untradable after a transaction: not bought",
-               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), []))
+checks.append(("traded list: an NX item under its limit, untradable after a transaction: skipped, logged why",
+               decide([offer(RING, "Kitty Chat Ring", 13_000)], feed=TF), [(0, 1, 'an NX item untradable after a transaction (its tooltip): never bought')]))
 # The stat scrolls we buy (trade_items.buy_ids, owner 2026-10-12): not DEF; accuracy only where the slot has no
 # attack / main stat scroll (gloves have attack)
 for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Gloves Accuracy Scroll: Intermediate")):
