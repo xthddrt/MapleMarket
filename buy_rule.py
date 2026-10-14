@@ -65,19 +65,49 @@ def units(mf, stackable, qty, fair, price, s0, M):
     return best_u
 
 
-STACK_HELD = 3   # owner, 2026-10-12: every stat scroll is decided as if 3 of it were held ("use the scroll 3 held as
-                 # initial trigger ... no more dynamic how many scroll you have with a count"): the same answer on every
-                 # PC, no stock count; at 0 held the first unit paid for a whole slot and good single scrolls were left
+STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of it were held; kept for the research code)
+
+# THE BUY TRIGGER for two money accounts (owner, 2026-10-14; research/two_accounts/: the replay of the real traded deals
+# with one 18-slot store at a time, swaps and an optional extra scraper; the owner dropped the sale-speed term as
+# over-fitting): a unit is bought when what it nets at our store pays a fixed charge for its store slot plus a return
+# on the mesos it ties up:
+#     margin = 0.97 x store_price(fair) - price  >=  A + k x price,   and price <= cap x fair (0.75)
+#     A = A_PIECE (an NX piece) or A_SCROLL_UNIT (each stat-scroll unit);  k = K_REF x (M_REF / M) ^ M_POWER, never below
+#     K_REF (a looser k at more mesos was not shown to pay: re-test before letting it fall).
+# Best single fixed rule in the replay over both periods, with and without the extra scraper. Same answer on every PC.
+K_REF = 0.20
+M_REF = 1_000_000
+M_POWER = 0.6
+A_PIECE = 9_000
+A_SCROLL_UNIT = 2_000
+
+
+def k_of(M):
+    """The minimum return per mesos paid at trading mesos M (higher when mesos are short; never below K_REF)."""
+    M = max(float(M or M_REF), 1.0)
+    return max(K_REF, K_REF * (M_REF / M) ** M_POWER)
+
+
+def is_buy(mf, stackable, fair, price, M):
+    """True if one unit at this price is a buy (the trigger above)."""
+    if not fair or fair <= 0 or price <= 0 or price > mf["cap"] * fair:
+        return False
+    return margin(mf, fair, price) >= (A_SCROLL_UNIT if stackable else A_PIECE) + k_of(M) * price
+
+
+def limit_price(mf, stackable, fair, M):
+    """The highest price per unit the trigger buys at (0: never)."""
+    a = A_SCROLL_UNIT if stackable else A_PIECE
+    return max(0.0, min(mf["cap"] * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
 def units_trigger(mf, stackable, qty, fair, price, M):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
-    A stat scroll: one unit decided as if STACK_HELD of it were held; when it's a buy, the WHOLE offer (owner,
-    2026-10-12: "there should be no limit": scrolls stack to 100; only our mesos limit it, buyer.on_page). An NX piece
-    as before."""
-    if not stackable:
-        return units(mf, False, qty, fair, price, 0, M)
-    return int(qty) if units(mf, True, 1, fair, price, STACK_HELD, M) >= 1 else 0
+    An NX piece: 1 if it's a buy. A stat scroll: the WHOLE offer if one unit is a buy (owner, 2026-10-12: "there should be
+    no limit"; only our mesos limit it, buyer.on_page)."""
+    if not is_buy(mf, stackable, fair, price, M):
+        return 0
+    return int(qty) if stackable else 1
 
 
 def units_any_stack(mf, stackable, qty, fair, price, M):
@@ -89,6 +119,5 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 
 def describe(mf, M):
-    """One line for logs: MU, NU at M."""
-    mu, nu = mu_nu(M, mf)
-    return f"M {M:,.0f}: MU {mu:,.0f}/slot-h, NU {nu:.4f}/mesos-h"
+    """One line for logs: the trigger's numbers at M."""
+    return f"M {M:,.0f}: k {k_of(M):.3f}, A {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"

@@ -107,3 +107,11 @@
    logic we currently have so either both scrape or one is now a new shop" (`money_swap._order_for_us`). A buy order from
    the Mac the buyer can't afford: the swap with the order, as before (the shop closes, buys it, then the swap). The
    hourly check counts from the store's opening, so a runner restart doesn't put it off.
+
+9. **The buy trigger for two accounts (2026-10-14)**: a unit is bought when 0.97 x our store price (fair - 6%, rounded
+   down) - price >= A + k x price, with A = 9,000 for an NX piece and 2,000 per stat-scroll unit, k = 0.20 at trading
+   mesos M = 1,000,000 (owner: "set mesos = 1M"; k rises with less mesos as 0.20 x (1M / M)^0.6, never below 0.20), never
+   above 0.75 x fair; NX 1 unit, scrolls the whole offer; 10 known sales and NX tradable as before (`buy_rule.py`). No
+   sale-speed term (owner: "fast and slow days is over parameterization ... theoretically all days are same speed").
+   Replaces the MU/NU rule and STACK_HELD = 3. Evidence: `research/two_accounts/` (the best single fixed rule in the
+   replay over both periods, with and without the extra scraper).

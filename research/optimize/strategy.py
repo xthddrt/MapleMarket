@@ -97,7 +97,7 @@ TRADED_ONLY = True                 # owner, 2026-10-11 evening: the backtest buy
 # 0.94 x fair, fair - 6%); it replaces the buy limit and the slot / ROI filters for the traded items. "limit" = the rule
 # before (buy_limit + the BUY_FILTER_* filters). The feed carries the rule's parameters (meta mesos_filter).
 BUY_RULE = "mesos"
-TRADING_MESOS = 500_000            # M: the mesos we trade with (cash + stock at cost; owner 2026-10-12: 500k, was 400k); the owner sets it (a PC's
+TRADING_MESOS = 1_000_000          # M: the mesos we trade with (cash + stock at cost; owner 2026-10-14: 1M, was 500k); the owner sets it (a PC's
                                    #   config.local.json "trading_mesos" overrides it on that PC)
 PRICING = dict(buy_rule="threshold_only", ask_cap=False, cap=CAP, delay_min=0, min_edge=MIN_EDGE, reprice_min=REPRICE_MIN,
                equip_stats=True,   # owner, 2026-10-11: equipment copies bought, asked and filled by their stats (engine)

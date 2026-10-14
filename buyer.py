@@ -17,12 +17,11 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-THE RULE BY TRADING MESOS (owner, 2026-10-12; buy_rule.py, research/optimize/mesos_filter.py): when the feed's meta
-mesos_filter says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: whether
-to buy and how many units, from the margin at our store's price (0.94 x fair after the fee), the store's slot time and the
-mesos tied up, priced by MU(M) and NU(M) for the trading mesos M (config.local.json "trading_mesos", else the feed's).
-Every stat scroll is decided as if buy_rule.STACK_HELD (3) of it were held (owner, 2026-10-12: no stock count in the
-decision), on every PC: the PCs that send orders and the money account give the same answer.
+THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
+says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
+0.97 x our store price (fair - 6%, rounded down) - price >= A + k x price, A = 9,000 an NX piece / 2,000 a scroll unit,
+k = 0.20 at the trading mesos M = 1M (config.local.json "trading_mesos", else the feed's; higher with less, never lower),
+never above 0.75 x fair. An NX piece: 1; a stat scroll: the whole offer. The same answer on every PC.
 
 The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
 >= buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
@@ -489,9 +488,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
-            mu_, nu_ = buy_rule.mu_nu(M, mf)
-            rec.update(rule="mesos", rule_M=M, rule_mu=round(mu_, 1), rule_nu=round(nu_, 5),
-                       rule_s0=buy_rule.STACK_HELD if row["kind"] == "stackable" else 0,
+            rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
+                       rule_A=buy_rule.A_SCROLL_UNIT if row["kind"] == "stackable" else buy_rule.A_PIECE,
+                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
         # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE

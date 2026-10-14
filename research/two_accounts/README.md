@@ -1,6 +1,14 @@
-> Proposal from the multi-agent analysis of 2026-10-13/14 (10 agents: 3 to understand, 3 designers, a replay, 2 skeptics, a synthesis), on the items we trade only. **Not adopted**: saved to revisit later (owner, 2026-10-14). The scripts and result tables are in `work/` (copied from the run's scratch folder; large data files and log copies left out). Run them with `.venv/bin/python` from the repo root; paths inside them may point at the old scratch folder.
+> Proposal from the multi-agent analysis of 2026-10-13/14 (10 agents: 3 to understand, 3 designers, a replay, 2 skeptics, a synthesis), on the items we trade only. **Adopted 2026-10-14 in a simplified form** (see the box below): saved to revisit, then the owner chose it. The scripts and result tables are in `work/` (copied from the run's scratch folder; large data files and log copies left out). Run them with `.venv/bin/python` from the repo root; paths inside them may point at the old scratch folder.
 
 # Buying strategy for two accounts: final proposal
+
+> **ADOPTED (2026-10-14), simplified by the owner:** no sale-speed term ("fast and slow days is over parameterization ...
+> theoretically all days are same speed"), M = 1,000,000. The live rule (`buy_rule.py`): buy if 0.97 x store price -
+> price >= A + k x price, A = 9,000 an NX piece / 2,000 a scroll unit, **k = 0.20** (the replay's best single fixed rule
+> over both periods, with and without the extra scraper: `work/evaluate/bench_grid.out`), k = 0.20 x (1M / M)^0.6 below
+> 1M and never under 0.20, cap 0.75 x fair. At 1M: scrolls 43% at 5k, 59% at 10k, 64% at 20k, 73% at 50k, 74% at
+> 100k-250k, the 75% cap from ~400k; NX never under ~10k, 35% at 20k, 61% at 50k, 68% at 100k, 71% at 250k, 74% at 500k.
+> The cap binds only from ~400k (scrolls) / ~1M (NX) fair, by 1 point. The sections below describe the analysis as run.
 
 **For the owner.** Every number below was computed only on the items we trade:
 
