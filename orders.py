@@ -45,10 +45,10 @@ def sends_orders():
 
 
 def max_age_s():
-    """Orders seen longer ago than this aren't served: config order_max_age_min, 30 by default (owner, 2026-10-13: "stale
-    after 30 min" - was 3, 2026-10-12: "ignore all the old ones ... more than 3 min old"). The newest are served first
-    (the server's claim)."""
-    return 60.0 * float(_cfg().get("order_max_age_min") or 30)
+    """Orders seen longer ago than this aren't served: config order_max_age_min, 60 by default (owner, 2026-10-14: 1 h,
+    was 30 min; 2026-10-13: "stale after 30 min"; 2026-10-12: 3 min). The newest are served first (the server's
+    claim)."""
+    return 60.0 * float(_cfg().get("order_max_age_min") or 60)
 
 
 def age_s(order):
