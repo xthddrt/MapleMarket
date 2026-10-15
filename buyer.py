@@ -454,6 +454,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             stackable = row["kind"] == "stackable"
             want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M)
             if want <= 0 or (stackable and want < it["bundle_size"]):
+                near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue
         elif each > row["buy_limit"]:
             continue
@@ -595,6 +596,24 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
               f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f})", flush=True)
     return attempts if live else 0
+
+
+NEAR_MISS = 1.10   # an offer priced under this x the trigger's limit that isn't a buy: logged (near_miss)
+
+
+def near_miss(it, first_slot, row, mf, stackable, each, M):
+    """An offer close to the trigger that it didn't buy: a line with the numbers that decided it (owner, 2026-10-15:
+    "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
+    so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
+    try:
+        lim = buy_rule.limit_price(mf, stackable, row["fair"], M)
+        if not lim or each > NEAR_MISS * lim:
+            return
+        age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000
+        print(f"      buy check: not a buy: {it['item_name']} slot {first_slot + it['position'] + 1}: 1 x {each:,.0f} "
+              f"(limit {lim:,.0f}, fair {row['fair']:,.0f}, feed {age:.0f} min old)", flush=True)
+    except Exception:   # noqa: BLE001  (a log line only: never in the way of buying)
+        pass
 
 
 def for_shop(rec, it, row, room, seller, units):

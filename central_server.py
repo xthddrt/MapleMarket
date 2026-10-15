@@ -1099,6 +1099,7 @@ def money_shop(body):
 
 # ---------- the PCs' logs, failure screenshots and notes (pc_share.py) ----------
 PC_LOG_KEEP = 50_000          # lines kept per machine
+KEEP_LINES_SQL = " OR ".join(f"ltrim(line) LIKE '{p}%'" for p in ("BUY ", "WOULD BUY", "buy skipped:", "buy check:"))
 PC_SHOTS = os.path.join(ROOT, "pcshots")
 PC_SHOT_MAX = 5 * 1024 * 1024
 
@@ -1118,8 +1119,10 @@ def post_pclog(body):
     with write_lock:
         DB.executemany(f"INSERT INTO pc_log (machine, at, line) VALUES (?, {UTC_NOW}, ?)",
                        [(machine, str(l)[:2000]) for l in lines])
+        # (the buyers' decision lines are kept past the trim: a few hundred a day, and the only record of what each PC
+        # decided on each offer; owner, 2026-10-15: a morning's decisions were gone by evening, tools/missed_triggers.py)
         DB.execute("DELETE FROM pc_log WHERE machine = ? AND id <= (SELECT id FROM pc_log WHERE machine = ? "
-                   "ORDER BY id DESC LIMIT 1 OFFSET ?)", (machine, machine, PC_LOG_KEEP))
+                   "ORDER BY id DESC LIMIT 1 OFFSET ?) AND NOT (" + KEEP_LINES_SQL + ")", (machine, machine, PC_LOG_KEEP))
         DB.commit()
     return {"n": len(lines)}
 

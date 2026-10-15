@@ -5,7 +5,7 @@ Every live offer of a traded item (every stat scroll, tradeable NX) any PC read 
 it is now (buy_rule.is_buy, M from strategy) with the item's fair price at that reading (fair_simple, causal: only
 what was known before it, as the feed had it, give or take its 15 minutes). An offer is one seller's item at one price
 and bundle; it counts as acted on if any PC's log (the server's pc_log) has a decision line for it ("WOULD BUY",
-"BUY ORDER sent", "BUY <outcome>", "buy skipped: <reason>") under that seller's shop; on the Mac its own crawl logs
+"BUY ORDER sent", "BUY <outcome>", "buy skipped: <reason>") under that seller's shop; the PC it runs on, its own crawl logs
 too (the server keeps each PC's last 50,000 lines only). An offer read only by PCs whose log of that time is gone is
 "can't be checked", not a miss. Each miss gets the buyer's own reasons it would have passed it over (not read
 exactly, fewer than 10 sales known, our own store), else "?". Misses a few % under the limit are within the live
@@ -42,7 +42,9 @@ OUR_STORES = {"amwf", "thrifty"}
 MIN_SALES = 10
 MATCH_MIN = 20   # a decision line within this many minutes of one of the offer's readings
 HEADER = re.compile(r"^\s*\d\d:\d\d:\d\d (\S+) - ['\"]")
-DECISION = re.compile(r"^\s*(WOULD BUY|BUY |buy skipped:)")
+DECISION = re.compile(r"^\s*(WOULD BUY|BUY |buy skipped:|buy check: not a buy:)")
+SLOT = re.compile(r" slot (\d+): ")
+NOT_A_BUY = "buy check: not a buy:"
 
 
 def jd_of(text, db):
@@ -82,7 +84,7 @@ def decisions(db, names, since_jd, extra=()):
     """{(seller, item_id): [(jd, machine, line)]} from pc_log. A decision is printed while the shop's pages are read,
     BEFORE its "HH:MM:SS seller - 'title': n items" line: it's put under the next shop line of that PC (and the one
     before, in case the reading was left without one)."""
-    out = collections.defaultdict(list)
+    out, by_slot = collections.defaultdict(list), collections.defaultdict(list)
     prev, pending = {}, collections.defaultdict(list)
     by_len = sorted(names, key=len, reverse=True)
     rows = list(db.execute("SELECT machine, julianday(at), line FROM pc_log WHERE julianday(at) >= ? - 0.05 "
@@ -102,10 +104,13 @@ def decisions(db, names, since_jd, extra=()):
         name = next((n for n in by_len if f"{n} slot " in line), None)
         if name:
             rec = (at, machine, line.strip())
+            slot = SLOT.search(line[line.index(name):])
+            if slot:   # (also by PC, item and slot: the shop line before it may be gone from the server's log)
+                by_slot[(machine, names[name], int(slot.group(1)))].append(rec)
             pending[machine_key].append((names[name], rec))
             if machine_key in prev:
                 out[(prev[machine_key], names[name])].append(rec)
-    return out
+    return out, by_slot
 
 
 def main():
@@ -139,7 +144,7 @@ def main():
 
     rows = db.execute(
         "SELECT julianday(s.scanned_at), s.scanned_at, s.machine, s.channel, s.room, lower(s.seller), l.item_id, "
-        "l.item_name, l.price, l.bundle_size, l.quantity, l.name_checked, l.price_checked, l.item_id_checked "
+        "l.item_name, l.price, l.bundle_size, l.quantity, l.name_checked, l.price_checked, l.item_id_checked, l.position "
         "FROM scans s JOIN listings l ON l.scan_id = s.id "
         "WHERE julianday(s.scanned_at) >= ? AND l.sold = 0 AND l.price > 0 AND l.bundle_size > 0 "
         "AND l.item_id IS NOT NULL", (since,)).fetchall()
@@ -156,8 +161,12 @@ def main():
         ts = np.array(sorted(set(ts)))
         f, _ = model.predict(str(item), ts)
         fair_at.update({(item, t): 10 ** v if np.isfinite(v) else None for t, v in zip(ts, f)})
-    me = sys.platform == "darwin" and "mac"   # (this PC's own logs: the Mac's)
-    dec = decisions(db, names, since, local_lines(me, since) if me else ())
+    try:   # (this PC's own crawl logs, under its machine name: the whole day, not just the server's last lines)
+        import sync_client
+        me = sync_client.load_config().get("machine")
+    except Exception:   # noqa: BLE001
+        me = None
+    dec, by_slot = decisions(db, names, since, local_lines(me, since) if me else ())
     # where each PC's decisions can be checked from: its first line on the server (it keeps the last 50,000), or the
     # window's start for this PC (its own logs)
     covered = {m: t for m, t in db.execute("SELECT machine, min(julianday(at)) FROM pc_log GROUP BY machine")}
@@ -173,10 +182,12 @@ def main():
         first = hits[0]
         fair = fair_at[(item, first[0])]
         lim = buy_rule.limit_price(MF, str(item) in stack, fair, M)
-        lines = [d for d in dec.get((seller, item), [])
-                 if any(abs(d[0] - r[0]) * 1440 <= MATCH_MIN for r in reads)]
+        found = {d for d in dec.get((seller, item), []) if any(abs(d[0] - r[0]) * 1440 <= MATCH_MIN for r in reads)}
+        found |= {d for r in reads for d in by_slot.get((r[2], item, r[14] + 1), []) if abs(d[0] - r[0]) * 1440 <= 5}
+        lines = [d for d in sorted(found) if not d[2].startswith(NOT_A_BUY)]
+        said_no = [d for d in sorted(found) if d[2].startswith(NOT_A_BUY)]
         checkable = [r for r in hits if r[0] >= covered.get(r[2], float("inf"))]
-        why = []
+        why = [f"the live feed said not a buy ({d[1]}: {d[2][len(NOT_A_BUY):].strip()[:120]})" for d in said_no[:1]]
         if seller in OUR_STORES:
             why.append("our own store")
         if not any(r[11] and r[12] and r[13] for r in hits):
