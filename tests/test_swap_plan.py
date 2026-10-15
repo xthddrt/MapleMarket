@@ -1,4 +1,4 @@
-"""The swap plan (central_server.swap_plan / money_step, owner 2026-10-14: the shop gets the 20 most valuable items (18 listed, 2 spare) of
+"""The swap plan (central_server.swap_plan / money_step, owner 2026-10-14: the shop gets the 18 most valuable items of
 both accounts' stock, fair x units; everything else it holds goes to the scrape-buyer). Offline: a temp server folder,
 a feed file, no game."""
 import json
@@ -47,11 +47,11 @@ check("room for all: everything priced is listed, only the unpriced item leaves 
       ([r["name"] for r in p["receiver_gives"]], len(p["listings"])), (["???"], 5))
 check("a tie: the shop's own piece first (fewer moves)",
       cs.swap_plan([row("deco", 0, 3, "NX Hat", 1)], [row("deco", 0, 3, "NX Hat", 1)], FEED, slots=1)["giver_gives"], [])
-# The shop gets 20, not the store's 18: spares for a relist without another swap (owner, 2026-10-14)
+# The shop gets the top 18 (owner, 2026-10-15; 2026-10-14 briefly 20)
 hats = [row("deco", i, 3, "NX Hat", 1) for i in range(25)]
 p = cs.swap_plan([], hats, FEED)
-check("25 hats, the default plan: the shop gets 20 (SWAP_KEEP), 2 over the store's 18 slots; the giver keeps 5",
-      (cs.SWAP_KEEP, cs.STORE_SLOTS, len(p["listings"]), len(p["giver_gives"])), (20, 18, 20, 20))
+check("25 hats, the default plan: the shop gets the top 18 (SWAP_KEEP, owner 2026-10-15); the giver keeps 7",
+      (cs.SWAP_KEEP, cs.STORE_SLOTS, len(p["listings"]), len(p["giver_gives"])), (18, 18, 18, 18))
 
 # money_step: the plan is added once both sides have posted their stock; no feed -> an error, the old swap
 os.makedirs(os.path.join(TMP, "feed_web"), exist_ok=True)

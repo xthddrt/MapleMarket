@@ -161,3 +161,19 @@ room (store.AVOID_*). "when both are in shop mode, both accounts can be called f
 shop and gets the buy order is the one with more mesos. And so would close shop, buy the buy order, then open shop again
 as long as there is 18 items for sale. So yes this does go against the earlier min 1 h logic. but i also don't want to
 miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to scraping and buying.)
+
+10. **Shops by total mesos (2026-10-15; replaces decision 8's swap triggers and the 2026-10-14 two-shops numbers)**:
+   "1. we have 1 shop at all times if total mesos is less than 600k 2. swap lowest meso account to be shop. shop only
+   open for 1 hour. after that 1 hour, another account is chosen for shop. 3. shop account gets traded top 18 items.
+   4. if we have less than 200k mesos, we do 2 shops. with top 18 and next top 18. unless there is less than 36 in
+   total. in which case you only do two shops if total mesos between two account less than 50k. 5. if we have more
+   than 600k between both accounts, then we do 3 scrapers and no shop." With the owner's answers: total mesos = both
+   accounts' heartbeat mesos (not decided while one isn't known); at the hour mark the next shop is whoever has fewer
+   mesos (the shop stays another hour if it still has); two shops: the one with more mesos takes the top 18, the other
+   opens with the next; a line crossed opens a shop at once (a swap, or the second store), a shop closes only at its
+   hour mark; two shops down to one: the one with more mesos goes back to buying. "36 in total" = the listings both
+   stocks make together (the server's worth `listings`, from each account's last stock record: low when a buyer bought
+   since; then one shop). The store's own 12-listing minimum stays. `money_swap.target_shops / _policy_buyer /
+   _hour_decision`, NO_SHOP_AT 600k, TWO_SHOPS_UNDER 200k, TWO_SHOPS_LISTINGS 36, TWO_SHOPS_FEW_UNDER 50k, SHOP_HOLD_S
+   1 h; central_server.SWAP_KEEP 18 (was 20 for a few hours on 2026-10-14). Removed: the buyer's 100k swap trigger,
+   both-low (from between rooms), the 300k / 5% / 10% of net worth rules.

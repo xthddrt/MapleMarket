@@ -865,8 +865,9 @@ def _feed_fair():
         return {}
     if _FEED_CACHE["mtime"] != m:
         with open(p, encoding="utf-8") as fh:
-            _FEED_CACHE["fair"] = {int(r["item_id"]): float(r.get("fair") or 0.0) for r in json.load(fh)["items"]
-                                   if r.get("item_id") is not None}
+            _FEED_CACHE["items"] = json.load(fh)["items"]
+        _FEED_CACHE["fair"] = {int(r["item_id"]): float(r.get("fair") or 0.0) for r in _FEED_CACHE["items"]
+                               if r.get("item_id") is not None}
         _FEED_CACHE["mtime"] = m
     return _FEED_CACHE["fair"]
 
@@ -896,6 +897,14 @@ def money_worth(accounts):
                                   "net_worth": round(stock + int(mesos or 0))}
         for k in ("mesos", "stock_value", "net_worth"):
             out[k] = sum(x[k] for x in out["accounts"].values())
+        try:   # the listings both stocks make together (the swap plan's count; owner, 2026-10-15: "unless there is less
+            # than 36 in total"): None if the feed's items can't be read
+            feed_items = _FEED_CACHE.get("items") or []   # (read with the fair above)
+            rows = [[dict(r, where=None) for r in inv.get(v.get("machine"), (None, []))[1]] for v in accounts.values()]
+            out["listings"] = (len(swap_plan(rows[0] if rows else [], sum(rows[1:], []), feed_items, slots=10 ** 6)["listings"])
+                               if feed_items and len(rows) >= 2 else None)   # (both accounts)
+        except Exception:   # noqa: BLE001
+            out["listings"] = None
         return out
     except Exception:   # noqa: BLE001  (no feed / inventory table yet: no worth)
         return None
@@ -943,8 +952,8 @@ def money_swap(body):
 
 
 STORE_SLOTS = 18   # a store's listing slots
-SWAP_KEEP = 20     # the items a swap gives the shop: 2 over the store's slots, so a relist after sales has spares without
-                   # another swap (owner, 2026-10-14: "make it 20 so relisting is easily done without another swap")
+SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
+                   # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
 
 
 def swap_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):

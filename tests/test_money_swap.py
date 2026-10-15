@@ -254,15 +254,25 @@ cs.MONEY.commit()
 got = ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
 check("no heartbeat from the partner: no swap now (asked again later), an alert of its own kind",
       (got, len(alerts), alert_kinds[-1:]), (None, 1, ["partner_not_running"]))
-cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
+# The shop policy (owner, 2026-10-15): one shop under 600k together, the account with fewer mesos; none at 600k or more
+cs.money_shop({"account": None, "why": "test: no shop"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})
 ms._last["beat"] = 0
-sw = ms.between_rooms(20000, log=lambda *a: None)
-check("between rooms at 20,000 mesos (<= 100,000): a swap with us as the receiver",
-      (sw is not None and sw["receiver"], sw and sw["giver"]), ("AMWF", "Thrifty"))
+sw = ms.between_rooms(100000, log=lambda *a: None)
+check("no shop, 400,000 together (under 600,000): a swap, AMWF (fewer mesos) the receiver, Thrifty the giver",
+      (sw is not None and sw["receiver"], sw and sw["giver"], sw and sw["both_shops"]), ("AMWF", "Thrifty", False))
 check("between rooms with a swap open: that swap again", ms.between_rooms(500000, log=lambda *a: None)["id"], sw["id"])
 cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE id = ?", (sw["id"],))
+cs.MONEY.commit()
 ms._last["beat"] = 0
-check("between rooms with 130,000 mesos (over 100,000): no swap", ms.between_rooms(130000, log=lambda *a: None), None)
+check("no shop, 700,000 together (600,000 or more): no swap, both scrape",
+      (ms.between_rooms(400000, log=lambda *a: None), cs.money_state(cs.MONEY)["swap"]), (None, None))
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
+cs.money_shop({"account": "Thrifty", "why": "test"})
+ms._last["beat"] = 0
+check("one shop (Thrifty), AMWF at 20,000: no swap from the scraper (the shop hands over at its hour mark)",
+      ms.between_rooms(20000, log=lambda *a: None), None)
 
 # the giver that has given everything scrapes on (no store reopened, no swap done twice) until the receiver closes it
 cs.money_shop({"account": "AMWF", "why": "test"})
@@ -283,10 +293,13 @@ cs.money_shop({"account": "AMWF", "why": "test"})
 cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 15000})
 ms._cfg = lambda: {"account": "Thrifty"}
 ms._last["beat"], ms._last["state"] = 0, None
-n_alerts = len(alerts)
-check("our mesos low, the partner's low too: no swap, an alert", (ms.between_rooms(20000, log=lambda *a: None),
-                                                                   len(alerts) == n_alerts + 1), (None, True))
-check("...its own kind (one shown hides the next of its kind for 30 min)", alert_kinds[-1], "money_accounts_low")
+try:
+    ms.between_rooms(20000, log=lambda *a: None)
+    got = "no ShopTime"
+except ms.ShopTime:
+    got = "ShopTime"
+check("35,000 together (under 50,000), AMWF the shop: Thrifty opens its store too (two shops)",
+      (got, sorted(cs.money_state(cs.MONEY)["shops"])), ("ShopTime", ["AMWF", "Thrifty"]))
 cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "shop", "mesos": 900000})
 
 # an order we can't afford: the swap asked for with it (room_mover._serve_orders), as AMWF the buyer, Thrifty the shop
@@ -365,17 +378,17 @@ cs.ROOT = saved_root
 os.remove(os.path.join(TMP, "feed_web", "items.json"))   # (the later swaps: no plan, the old one-way way)
 last = cs.money_state(cs.MONEY)["last_swap"]
 plan = (last["info"] or {}).get("plan") or {}
-check("the plan: 22 candidates, the 20 most valuable kept (18 listed, 2 spare: owner 2026-10-14); the giver gives "
-      "its 12, the receiver its 2 cheapest",
+check("the plan: 22 candidates, the 18 most valuable kept (owner 2026-10-15: top 18); the giver gives its 12, the "
+      "receiver its 4 cheapest",
       (len(plan.get("listings") or []), len(plan.get("giver_gives") or []), len(plan.get("receiver_gives") or [])),
-      (20, 12, 2))
+      (18, 12, 4))
 check("two-way rounds: both sides done, the swap done, Thrifty the shop",
       (res["giver"], res["receiver"], last["status"], cs.money_state(cs.MONEY)["shop"]),
       ("RESULT ok", "RESULT ok", "done", "Thrifty"))
 new_t = [json.loads(x) for x in open(lp_t).readlines()[n_t:]]
 new_a = [json.loads(x) for x in open(lp_a).readlines()[n_a:]] if os.path.exists(lp_a) else []
-check("each buy log has what it got: the receiver the giver's 12 items, the giver the receiver's 2 (from Thrifty)",
-      (len(new_t), len(new_a), {r.get("from") for r in new_a}), (12, 2, {"Thrifty"}))
+check("each buy log has what it got: the receiver the giver's 12 items, the giver the receiver's 4 (from Thrifty)",
+      (len(new_t), len(new_a), {r.get("from") for r in new_a}), (12, 4, {"Thrifty"}))
 check("...in the same rounds: round 1 nine and four, round 2 three and none",
       ("round 1: gave" in outs["giver"] and "; got Cheap" in outs["giver"], "round 2: gave" in outs["giver"]),
       (True, True))
@@ -526,7 +539,8 @@ def _relist(path, run_name=None):
 runpy.run_path = _relist
 store.count_listable = lambda hwnd: 99
 lines = []
-ms._last["beat"], ms._last["state"] = 0, None
+cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "buyer", "mesos": 300000})   # (301,000 together, Thrifty
+ms._last["beat"], ms._last["state"] = 0, None                                               #  fewer: it stays the shop)
 sw = ms.shop_loop(None, log=lines.append)
 check("hourly check: 3 sold out kept, then 5 sold out relisted (closed and opened again here), then the swap",
       (any("3 rows sold out" in x for x in lines), len(marks), len(relists), sw is not None and sw["giver"]),
@@ -597,8 +611,8 @@ try:
 except ms.ShopTime:
     got = "ShopTime"
 st = cs.money_state(cs.MONEY)
-check("(1) Thrifty passed it already (both failed): reported done, AMWF (120,000 < 500,000) made the shop",
-      (list(reported), got, st["shop"], ms.BOTH_LOW in st["shop_why"]), ([(True, [77]), (False, [77])], "ShopTime", "AMWF", False))
+check("(1) Thrifty passed it already (both failed): reported done; 620,000 together (600k+, owner 2026-10-15): no shop made",
+      (list(reported), got, st["shop"]), ([(True, [77]), (False, [77])], "no ShopTime", None))
 cs.money_shop({"account": None, "why": "test: no shop"})
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 50000})
 ms._last["state"] = None
@@ -607,23 +621,19 @@ room_mover.pass_on(None, [order], log=lambda *a: None)
 check("(1) ...Thrifty with fewer (50,000): Thrifty made the shop, AMWF buys on", cs.money_state(cs.MONEY)["shop"], "Thrifty")
 orders._cfg, orders.report = saved_cfg, saved_report
 
+# (3) under 50,000 together, no shop: two shops at once, the one with more mesos takes the top 18 (owner, 2026-10-15)
 cs.money_shop({"account": None, "why": "test: no shop"})
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 15000})
 ms._last["beat"], ms._last["state"] = 0, None
-got = ms.between_rooms(20000, log=lambda *a: None)
+sw = ms.between_rooms(20000, log=lambda *a: None)
+check("(3) 35,000 together, no shop: the both_shops swap, AMWF (more mesos) takes the top 18, Thrifty opens with the next",
+      (sw and sw["receiver"], sw and sw["giver"], sw and sw["both_shops"]), ("AMWF", "Thrifty", True))
+cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours')")
+cs.MONEY.commit()
+# (a shop made because both were low (room_mover.pass_on -> designate_lower): any number of listings its first hour)
+cs.money_shop({"account": "AMWF", "why": f"test: both low {ms.BOTH_LOW}"})
 st = cs.money_state(cs.MONEY)
-check("(3) both low, no shop: Thrifty (15,000 < 20,000) made the shop, marked both low; AMWF buys on",
-      (got, st["shop"], ms.BOTH_LOW in st["shop_why"]), (None, "Thrifty", True))
-cs.money_shop({"account": None, "why": "test: no shop"})
-cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 22000})
-ms._last["beat"], ms._last["state"] = 0, None
-try:
-    ms.between_rooms(20000, log=lambda *a: None)
-    got = "no ShopTime"
-except ms.ShopTime:
-    got = "ShopTime"
-st = cs.money_state(cs.MONEY)
-check("(3) ...AMWF with fewer: AMWF made the shop (ShopTime: to the store)", (got, st["shop"]), ("ShopTime", "AMWF"))
 check("(3) ...its first hour: any number of listings", ms._both_low_first_hour(st), True)
 store_watch.own_store_state = lambda: None
 store.count_listable = lambda hwnd: 5
@@ -651,10 +661,25 @@ got = ms.shop_loop(None, log=lambda *a: None)
 check("(3) ...after its first hour: the 12-listing rule again (5: no store, shop none)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 
+# (2) the shop's hour mark (owner, 2026-10-15): the partner has fewer mesos -> it's the shop next (we give); we have
+# fewer -> another hour (then the relist check); 600,000 or more together -> no shop
+uncool = lambda: (cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')"),
+                  cs.MONEY.commit())
+uncool()
 cs.money_shop({"account": "AMWF", "why": "test"})
 store_watch.own_store_state = lambda: "opened"
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 250000
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 15000})
+ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
+ms._last["beat"], ms._last["state"] = 0, None
+got = ms.shop_loop(None, log=lambda *a: None)
+check("(2) hour mark, 265,000 together, Thrifty fewer (15,000 vs 250,000): a swap, Thrifty the shop next, we give",
+      (got and got["receiver"], got and got["giver"], got and got["reason"][:12]), ("Thrifty", "AMWF", "hourly check"))
+cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+uncool()
+cs.money_shop({"account": "AMWF", "why": "test"})
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})
 
 
 def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: the store kept; the loop ends on a swap)
@@ -665,18 +690,16 @@ def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: t
 ms.sold_out_rows = _kept
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) the shop's hourly check with 250,000 mesos (under 300,000, owner 2026-10-14): the store kept",
-      (got is not None, cs.money_state(cs.MONEY)["shop"]), (True, "AMWF"))
-cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over",
-               "status": "failed"})
-cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
-cs.MONEY.commit()
+check("(2) ...we have fewer (250,000 vs 300,000): the store kept another hour (on to the relist check)",
+      (got is not None and got["reason"], cs.money_state(cs.MONEY)["shop"]), ("test: the loop ends", "AMWF"))
+cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+uncool()
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 410000
 ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) the shop's hourly check with 410,000 mesos (>= 300,000): shop none, back to buying, alerted",
-      (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_rich"))
+check("(2) ...710,000 together (600,000 or more): no shop, back to buying, alerted",
+      (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_policy"))
 # A deal the buyer can't pay for -> a buy order for the shop only (owner, 2026-10-14): the shop closes its store and buys
 # it if its mesos cover it.
 cs.MONEY.execute("UPDATE swaps SET status = 'failed' WHERE status = 'open'")
@@ -737,52 +760,57 @@ store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 450000
 cs.money_shop({"account": "AMWF", "why": "test"})
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("a restart with the store open 2 h: the hourly check at once (450,000 >= 300,000: back to buying)",
+check("a restart with the store open 2 h: the hour mark at once (750,000 together: no shop, back to buying)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 ms._opened_at = saved_opened
-# Two shops (owner, 2026-10-14): the 5% rule, the first hour held, the hourly checks (10% both, 300k or 5% alone)
 W = lambda am, tm, stock=10_000_000: {"accounts": {"AMWF": {"mesos": am, "mesos_known": True},
                                                    "Thrifty": {"mesos": tm, "mesos_known": True}},
                                       "mesos": am + tm, "stock_value": stock, "net_worth": am + tm + stock}
 ms._cfg = lambda: {"account": "AMWF"}
 check("worth: an account's mesos unknown -> not decided on", ms.worth({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})}), None)
-check("hourly, lone shop: 300k -> buy; 5% of the net worth -> buy (290k of 5M); 4% -> stay; under both -> stay",
-      (bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(0, 0, 100_000_000)}, 300_000)),
-       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(290_000, 0, 4_710_000)}, 290_000))
-       and not ms.hourly_back({"shops": ["AMWF"], "worth": W(200_000, 0, 4_800_000)}, 200_000),
-       ms.hourly_back({"shops": ["AMWF"], "worth": W(200_000, 0, 100_000_000)}, 200_000)), (True, True, None))
-check("hourly, both shops: total >= 10% and we have more -> buy; we have less -> stay; under 10% -> stay",
-      (bool(ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(800_000, 400_000)}, 800_000)),
-       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(400_000, 800_000)}, 400_000),
-       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(500_000, 400_000)}, 500_000)), (True, None, None))
-ms.SHOP_HOLD_S = 3600
-check("a shop 10 min old holds (no swap from it); 61 min old doesn't",
-      (ms.partner_holding({"shops": ["Thrifty"], "shops_at": {"Thrifty": "2026-10-14T10:00:00Z"},
-                           "now": "2026-10-14T10:10:00Z"}),
-       ms.partner_holding({"shops": ["Thrifty"], "shops_at": {"Thrifty": "2026-10-14T10:00:00Z"},
-                           "now": "2026-10-14T11:01:00Z"})), (True, False))
+# The shop policy (owner, 2026-10-15): shops by total mesos; the hour mark; the scraper's side
 posted = []
 saved_post = ms._post
 ms._post = lambda path, body, retry=True: posted.append((path, body)) or {"swap": {"id": 99, "receiver": body.get(
-    "account"), "giver": body.get("giver"), "both_shops": True}}
-st_one = {"shops": ["Thrifty"], "worth": W(50_000, 40_000), "accounts": {"Thrifty": {"age_s": 5}}, "cooldown_s": 0}
+    "account"), "giver": body.get("giver"), "both_shops": body.get("both_shops")}}
+S = lambda am, tm, shops=(), listings=None, age=5: {"shops": list(shops), "accounts": {"Thrifty": {"age_s": age}},
+                                                    "worth": dict(W(am, tm), listings=listings), "cooldown_s": 0}
+check("target: 600k+ none; 200k-600k one; under 200k two (36+ listings); under 200k, few listings: two only under 50k",
+      [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((400_000, 200_000, 99), (599_999, 0, 99), (100_000, 100_000, 99),
+                                                               (100_000, 99_999, 36), (100_000, 99_999, 35),
+                                                               (30_000, 19_999, 10), (100_000, 99_999, None))],
+      [0, 1, 1, 2, 1, 2, 1])
+check("target: an account's mesos unknown -> not decided", ms.target_shops({"worth": dict(W(1, 2), accounts={
+    "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})})[0], None)
+check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> stay; 600k+ -> close; Thrifty not running -> stay",
+      [ms._hour_decision(x)[0] for x in (S(300_000, 100_000, ["AMWF"]), S(100_000, 300_000, ["AMWF"]),
+                                          S(500_000, 200_000, ["AMWF"]), S(300_000, 100_000, ["AMWF"], age=900))],
+      ["swap", None, "close", None])
+check("hour mark, two shops: still under 200k -> stay; one wanted: the one with more mesos closes, the other stays",
+      [ms._hour_decision(x)[0] for x in (S(100_000, 50_000, ["AMWF", "Thrifty"], 40), S(300_000, 100_000, ["AMWF", "Thrifty"]),
+                                          S(100_000, 300_000, ["AMWF", "Thrifty"]))], [None, "close", None])
+posted.clear()
+check("scraper, no shop, 400k together: swap, AMWF (fewer) the receiver, not both_shops",
+      (ms._policy_buyer(S(100_000, 300_000), lambda *a: None)["id"], posted[-1][1]["account"], posted[-1][1]["giver"],
+       posted[-1][1]["both_shops"]), (99, "AMWF", "Thrifty", False))
+posted.clear()
+check("scraper, no shop, under 200k with 40 listings: the both_shops swap, Thrifty (more) takes the top 18",
+      (ms._policy_buyer(S(50_000, 100_000, listings=40), lambda *a: None)["id"], posted[-1][1]["account"],
+       posted[-1][1]["giver"], posted[-1][1]["both_shops"]), (99, "Thrifty", "AMWF", True))
+posted.clear()
 try:
-    ms._both_shops_rule(st_one, lambda *a: None)
+    ms._policy_buyer(S(50_000, 100_000, ["Thrifty"], listings=40), lambda *a: None)
     got = "no ShopTime"
 except ms.ShopTime:
     got = "ShopTime"
-check("5% rule, Thrifty a shop already: AMWF added as a shop (no swap), to its store",
+check("scraper, Thrifty the shop, two wanted: AMWF added as a shop (no swap), to its store",
       (got, posted[-1][0], posted[-1][1].get("op")), ("ShopTime", "/api/money/shop", "add"))
 posted.clear()
-sw = ms._both_shops_rule({"shops": [], "worth": W(60_000, 30_000), "accounts": {"Thrifty": {"age_s": 5}},
-                          "cooldown_s": 0}, lambda *a: None)
-check("5% rule, no shop: the both_shops swap, AMWF (more mesos) takes the top 18",
-      (posted[-1][0], posted[-1][1]["account"], posted[-1][1]["giver"], posted[-1][1]["both_shops"], sw["id"]),
-      ("/api/money/swap", "AMWF", "Thrifty", True, 99))
-posted.clear()
-check("...over 5%: nothing", (ms._both_shops_rule({"shops": [], "worth": W(2_000_000, 0), "accounts": {"Thrifty": {
-    "age_s": 5}}, "cooldown_s": 0}, lambda *a: None), posted), (None, []))
+check("scraper: 600k+ together, or one shop wanted and one open, or a swap open: nothing",
+      (ms._policy_buyer(S(400_000, 300_000), lambda *a: None), ms._policy_buyer(S(100_000, 300_000, ["Thrifty"]),
+       lambda *a: None), ms._policy_buyer(dict(S(100_000, 300_000), swap={"id": 5}), lambda *a: None), posted),
+      (None, None, None, []))
 ms._post = saved_post
 ms.SHOP_HOLD_S = 0
 # Two shops never share a channel or a room; the one with more mesos serves the buy orders (owner, 2026-10-14)
