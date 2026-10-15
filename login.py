@@ -101,11 +101,55 @@ class GameRestarted(Exception):
     starts its next turn (task_runner) instead of going on with the old window."""
 
 
+TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
+WAIT_AFTER_TRIES_S = 30 * 60   # tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
+BETWEEN_TRIES_S = 30
+
+
 def ensure_in_game(hwnd, log=print):
-    """If the game is on its login screens, go through them into the game. True when in the game. The game's "This
-    account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login from the
-    new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks behind the
-    box)."""
+    """In the game, logging in if needed, and never giving up (owner, 2026-10-15, the 9 AM maintenance: "after 5 tries
+    if it doesn't log in to wait 0.5 hour then try again. This should allow us to get back in when maintenance is over
+    asap"): a try is _login_try (the login screens for up to LOAD_TIMEOUT_S; the first try of each round may also
+    restart the client, account_recover, at most once per its 30-minute guard); after TRIES_BEFORE_WAIT failed tries
+    in a row, alerted and WAIT_AFTER_TRIES_S, then the next round. True once in the game (GameRestarted when the client
+    was started again on the way)."""
+    fails = 0
+    while True:
+        try:
+            if hwnd is None or sr.grab(hwnd) is None:
+                hwnd = sr.find_game_window() or hwnd
+            if hwnd is not None and _login_try(hwnd, log, may_restart=fails % TRIES_BEFORE_WAIT == 0):
+                if fails:
+                    log(f"  login: in the game after {fails} failed tries")
+                return True
+        except GameRestarted:
+            raise
+        except Exception as e:   # noqa: BLE001  (the window gone, a read failing: another try)
+            log(f"  login: try failed ({type(e).__name__}: {e})")
+            hwnd = None
+        fails += 1
+        if fails % TRIES_BEFORE_WAIT:
+            log(f"  login: not in the game (try {fails % TRIES_BEFORE_WAIT} of {TRIES_BEFORE_WAIT}); trying again in "
+                f"{BETWEEN_TRIES_S} s")
+            time.sleep(BETWEEN_TRIES_S)
+            continue
+        msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row (maintenance?): waiting "
+               f"{WAIT_AFTER_TRIES_S // 60} min, then trying again")
+        log(f"=== login: {msg}")
+        try:
+            import money_swap
+            money_swap._alert(f"{money_swap.account() or 'this PC'}: {msg}", kind="login_waiting")
+        except Exception:   # noqa: BLE001
+            pass
+        time.sleep(WAIT_AFTER_TRIES_S)
+        hwnd = sr.find_game_window() or hwnd
+
+
+def _login_try(hwnd, log=print, may_restart=True):
+    """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
+    "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
+    from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
+    behind the box). may_restart: stuck at the login, the client restarted once (else just False)."""
     deadline, last, restarted = time.time() + LOAD_TIMEOUT_S, None, False
     while time.time() < deadline:
         frame = sr.grab(hwnd)
@@ -172,10 +216,10 @@ def ensure_in_game(hwnd, log=print):
     path = sr.capture_path("failed", what="login")
     cv2.imwrite(path, sr.grab(hwnd))
     log(f"  login: not in the game after {LOAD_TIMEOUT_S} s (last screen: {last}); screenshot: {path}")
-    if not restarted:   # (stuck at the login: the client restarted once, owner 2026-10-14)
+    if not restarted and may_restart:   # (stuck at the login: the client restarted once, owner 2026-10-14)
         new = restart_client(f"not in the game after {LOAD_TIMEOUT_S} s at the login (last screen: {last})", log)
         if new is not None:
-            return ensure_in_game(new, log) and _restarted()
+            return _login_try(new, log, may_restart=False) and _restarted()
     return False
 
 
