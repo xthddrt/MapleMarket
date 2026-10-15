@@ -1468,6 +1468,10 @@ def _serve_as_shop(hwnd, st, cash, log):
     import store
     log(f"  {n} buy order(s) waiting and both accounts are shops: we have more mesos ({cash:,}): closing our store "
         "to buy, then opening it again")
+    try:   # (the heartbeat note during the trip: the store closed, not "store open: channel C room R"; the background
+        beat("shop", cash, "store closed: buying a buy order", force=True)   # heartbeat repeats the latest; owner,
+    except Exception:   # noqa: BLE001                                     #   2026-10-14)
+        pass
     if not store.close_store(hwnd):
         log("  our store didn't close: the orders left to wait")
         return False

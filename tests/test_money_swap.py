@@ -800,9 +800,14 @@ saved_open, saved_count = ms.open_store, store.count_listable
 ms.open_store = lambda hwnd, log=print, min_listings=None: reopened.append(1)
 store.count_listable = lambda hwnd: 18
 two = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 100_000}}}
+saved_beat, beats = ms.beat, []
+ms.beat = lambda role, mesos=None, note=None, force=False, retry=True: beats.append(note) or {}
 ms._orders_looked2[0] = 0
 check("both shops, orders waiting, we have more mesos: our store closed, the orders bought, the store open again",
       (ms._serve_as_shop(None, two, 200_000, lambda *a: None), len(served), len(reopened)), (True, 1, 1))
+check("...the heartbeat note during the trip: the store closed (not its old channel and room; owner 2026-10-14)",
+      (beats[:1], ms.partner_store({"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"note": beats[0]}}})),
+      (["store closed: buying a buy order"], None))
 ms._orders_looked2[0] = 0
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
 ms._orders_looked2[0] = 0
@@ -822,6 +827,7 @@ except ms.TooFew:
 check("...17 listings left after them (under 18): no store, back to buying", (got, len(gave)), ("TooFew", 1))
 sc2.get, rm2.serve_orders, store.close_store = saved_get, saved_serve, saved_close
 ms.open_store, store.count_listable, ms.give_up_shop = saved_open, saved_count, saved_give
+ms.beat = saved_beat
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved
