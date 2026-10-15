@@ -184,10 +184,62 @@ def start_heartbeat():
     threading.Thread(target=run, daemon=True).start()
 
 
+# Two shops (owner, 2026-10-14): "if total mesos of both accounts together are less than 10% of total net worth then
+# both accounts are shops. And if one account is already in shop then leave shop account with shop open. But if not
+# then do the 18 most valuable vs rest swap ... and both accounts then set up shop with their 18 most valuable ...
+# both will hold shop open for 1 hour no matter what. so it ignore buy orders during that time. And at the 1 hour mark,
+# if both accounts are shops, then if total mesos >= net worth * 0.2, then you convert the account with higher total
+# mesos to go buy. and if one account is a shop at the check time and total mesos of that account >= net worth * 0.05
+# or [400k] then you go buy." The account with the higher mesos takes the top 18; net worth = both accounts together;
+# the 12-listing minimum kept.
+BOTH_SHOPS_AT = 0.10   # total mesos under this share of the net worth: both accounts are shops
+BOTH_BACK_AT = 0.20    # both shops, total mesos at or over this share: the one with more mesos goes to buy
+LONE_BACK_AT = 0.05    # a lone shop with this share of the net worth (or SCRAPE_AT_MESOS) goes to buy
+SHOP_HOLD_S = 60 * 60  # a store stays open this long whatever happens: no buy orders served, no swap given
+
+
+def shops(st):
+    """The accounts that are shops now (the server's "shops"; an older server: its one "shop")."""
+    sh = st.get("shops")
+    if sh is None:
+        sh = [st["shop"]] if st.get("shop") else []
+    return list(sh)
+
+
+def worth(st):
+    """The server's net worth {"accounts", "mesos", "stock_value", "net_worth"}, or None when it can't be decided on:
+    an account's mesos not known (desk1: "treat mesos_known false as don't decide"), or no stock value or net worth."""
+    w = st.get("worth") or {}
+    accts = w.get("accounts") or {}
+    if not w.get("net_worth") or not w.get("stock_value") or not all((accts.get(a) or {}).get("mesos_known")
+                                                                       for a in ACCOUNTS):
+        return None   # (no stock value known yet either: not decided on)
+    return w
+
+
+def shop_since_s(st, who):
+    """Seconds since `who` became a shop (the server's shops_at), or None."""
+    from datetime import datetime
+    try:
+        at = datetime.fromisoformat(str((st.get("shops_at") or {})[who]).replace("Z", "+00:00"))
+        now = datetime.fromisoformat(str(st["now"]).replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (now - at).total_seconds()
+
+
+def partner_holding(st):
+    """True if the partner is a shop in its first SHOP_HOLD_S: it gives no swap then."""
+    if partner() not in shops(st):
+        return False
+    since = shop_since_s(st, partner())
+    return since is not None and since < SHOP_HOLD_S
+
+
 def role(st=None):
-    """"shop" if this account holds the stock now, else "buyer"."""
+    """"shop" if this account is a shop now (one of two, maybe), else "buyer"."""
     st = st or state()
-    return "shop" if st.get("shop") == account() else "buyer"
+    return "shop" if account() in shops(st) else "buyer"
 
 
 def serves_orders():
@@ -206,7 +258,7 @@ def races_orders():
     2026-10-13: "lets actually have the logic to be both go for it. so its a race to see who gets it first. this is
     assuming neither are in shop mode"; was: AMWF only, PRIORITY)."""
     st = _last["state"]
-    return dual() and st is not None and st.get("shop") is None
+    return dual() and st is not None and not shops(st)
 
 
 def my_swap(st=None):
@@ -385,10 +437,19 @@ def between_rooms(mesos, log=print):
     sw = my_swap(st)
     if sw and not gave_all(sw):
         return sw
-    if sw is None and st.get("shop") == account():
+    if sw is None and account() in shops(st):
         # (we hold the stock but we're scraping: a store that ended, a swap that failed, or set by hand) -> the store
         log("  we hold the stock (the shop): back to the store")
         raise ShopTime()
+    if sw is None:
+        sw = _both_shops_rule(st, log)
+        if sw is not None:
+            return sw
+    if sw is None and mesos is not None and mesos <= SWAP_AT_MESOS and partner_holding(st):
+        if time.time() - _last.get("said_hold", 0) > 600:
+            _last["said_hold"] = time.time()
+            log(f"  {mesos:,} mesos, but {partner()}'s store is in its first hour: no swap")
+        return None
     if sw is None and mesos is not None and mesos <= SWAP_AT_MESOS:
         import buyer
         if not buyer.mesos_confirmed():   # (one low reading isn't enough: a 10x misread was seen; review M7)
@@ -399,7 +460,7 @@ def between_rooms(mesos, log=print):
                 log(f"  {mesos:,} mesos, but no swap for {st['cooldown_s'] / 60:.0f} min more (an hour between switches)")
             return None
         theirs = ((st.get("accounts") or {}).get(partner()) or {}).get("mesos")
-        if theirs is not None and theirs <= SWAP_AT_MESOS and st.get("shop") is None and partner_running(st):
+        if theirs is not None and theirs <= SWAP_AT_MESOS and not shops(st) and partner_running(st):
             # (owner, 2026-10-13: "both are low on mesos trying to be shop. then you pick the one with less meso, that
             # one is shop. gets all the items. and then is now listed even with less than 12 items as shop for atleast
             # 1 hour")
@@ -415,6 +476,37 @@ def between_rooms(mesos, log=print):
     return None
 
 
+def _both_shops_rule(st, log):
+    """Total mesos under BOTH_SHOPS_AT of the net worth (both accounts' mesos known): both accounts shops. The partner a
+    shop already: we become a shop too (ShopTime: our store with our own stock, no swap). No shop: the both_shops swap,
+    the account with more mesos taking the top 18 (returned: our side of it), then both open stores. None otherwise
+    (or not now: the hour after the last switch, the partner not running)."""
+    w = worth(st)
+    if w is None or w["mesos"] >= BOTH_SHOPS_AT * w["net_worth"] or not partner_running(st):
+        return None
+    why = (f"total mesos {w['mesos']:,.0f} under {BOTH_SHOPS_AT:.0%} of the net worth {w['net_worth']:,.0f}: both "
+           "accounts are shops")
+    if partner() in shops(st):
+        log(f"  {why}: {partner()} is a shop already, {account()} opens its store too")
+        _post("/api/money/shop", {"account": account(), "op": "add", "why": why})
+        _last["state"] = None
+        _alert(f"{account()}: {why} ({partner()} is one already)", kind="both_shops")
+        raise ShopTime()
+    if st.get("cooldown_s"):
+        return None
+    accts = w["accounts"]
+    richer = max(ACCOUNTS, key=lambda a: ((accts.get(a) or {}).get("mesos") or 0, a == account()))
+    other = partner() if richer == account() else account()
+    got = _post("/api/money/swap", {"account": richer, "giver": other, "both_shops": True,
+                                    "reason": f"{why}: {richer} (more mesos) takes the 18 most valuable"})
+    _last["state"] = None
+    sw = got.get("swap")
+    if sw:
+        log(f"  {why}: swap {sw['id']}, {richer} takes the 18 most valuable, then both open stores")
+        _alert(f"{why}: swap {sw['id']} ({richer} takes the 18 most valuable)", kind="both_shops")
+    return sw if sw and account() in (sw["receiver"], sw["giver"]) else None
+
+
 def ask_for_order(order, cost, mesos, log=print):
     """A buy order we can't afford (room_mover._serve_orders): (the swap with it: the shop buys it if still fresh, None)
     or (None, why not: within the hour after the last switch; the partner can't afford it either (its last mesos);
@@ -422,6 +514,8 @@ def ask_for_order(order, cost, mesos, log=print):
     if NO_SWAPS:
         return None, "no swaps in orders-only mode"
     st = state(max_age_s=0)
+    if partner_holding(st):
+        return None, f"{partner()}'s store is in its first hour (no swap then)"
     if st.get("cooldown_s"):
         return None, f"no swap for {st['cooldown_s'] / 60:.0f} min more (an hour between switches)"
     theirs = ((st.get("accounts") or {}).get(partner()) or {}).get("mesos")
@@ -448,7 +542,7 @@ def designate_lower(mesos, why, both_low, log=print):
     partner's: its heartbeat (unknown: us). Raises ShopTime if it's us; returns the account made the shop, or None (a
     shop is set already, a swap is open, or within the hour after the last switch: the stock couldn't move)."""
     st = state(max_age_s=0)
-    if st.get("shop") is not None or st.get("swap"):
+    if shops(st) or st.get("swap"):
         return None
     if st.get("cooldown_s"):
         log(f"  {why}: the shop is picked when the hour after the last switch is over "
@@ -474,7 +568,7 @@ def designate_lower(mesos, why, both_low, log=print):
 def _both_low_first_hour(st):
     """True if we were made the shop because both accounts were low, under BOTH_LOW_FIRST_S ago: any number of
     listings."""
-    if st.get("shop") != account() or BOTH_LOW not in (st.get("shop_why") or ""):
+    if account() not in shops(st) or BOTH_LOW not in (st.get("shop_why") or ""):
         return False
     from datetime import datetime
     try:
@@ -1216,9 +1310,9 @@ def shop_loop(hwnd, log=print):
             if sw["giver"] != account():
                 fail(sw, "the swap names the shop as the receiver", log)
             return sw
-        if st.get("shop") != account():
+        if account() not in shops(st):
             stop(f"the server says {st.get('shop')} is the shop now, but our store is open", log)
-        if _order_for_us(hwnd, cash, log):
+        if time.time() - listed_at >= SHOP_HOLD_S and _order_for_us(hwnd, cash, log):   # (the first hour: held)
             return None
         if time.time() - looked > STORE_LOOK_S:
             looked = time.time()
@@ -1239,11 +1333,10 @@ def shop_loop(hwnd, log=print):
                     cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, cash, log)
                 except Exception:   # noqa: BLE001
                     pass
-                if cash is not None and cash >= SCRAPE_AT_MESOS:
-                    # (owner, 2026-10-13: "as a shop account actively designated as a shop, when you check every 1
-                    # hour for update, if you have mesos>=250k then you go back to scrape and buy"; 400k since 2026-10-14)
-                    give_up_shop(hwnd, f"hourly check: {cash:,} mesos (at or over {SCRAPE_AT_MESOS:,})", log,
-                                 kind="shop_rich", alert=f"back to scraping and buying with {cash:,} mesos")
+                back = hourly_back(st, cash)
+                if back:
+                    give_up_shop(hwnd, f"hourly check: {back}", log, kind="shop_rich",
+                                 alert=f"back to scraping and buying with {cash:,} mesos")
                     return None
                 sold = sold_out_rows(hwnd, log)
                 if sold is not None and sold > RELIST_SOLD:
@@ -1263,6 +1356,28 @@ def shop_loop(hwnd, log=print):
                 except Exception:   # noqa: BLE001
                     pass
         time.sleep(3)
+
+
+def hourly_back(st, cash):
+    """At the hourly check: why this shop goes back to buying, or None. Both shops: total mesos at or over BOTH_BACK_AT of
+    the net worth, and we have the more mesos of the two. A lone shop: SCRAPE_AT_MESOS (400k) or LONE_BACK_AT of the
+    net worth (owner, 2026-10-14; 'as a shop ... if you have mesos>=250k then you go back to scrape and buy', 400k since
+    then)."""
+    w = worth(st)
+    if len(shops(st)) >= 2:
+        if w is None or w["mesos"] < BOTH_BACK_AT * w["net_worth"]:
+            return None
+        accts = w["accounts"]
+        mine, theirs = ((accts.get(a) or {}).get("mesos") or 0 for a in (account(), partner()))
+        if mine >= theirs:
+            return (f"both shops, total mesos {w['mesos']:,.0f} at or over {BOTH_BACK_AT:.0%} of the net worth "
+                    f"{w['net_worth']:,.0f}, and we have the more ({mine:,.0f} vs {theirs:,.0f})")
+        return None
+    if cash is not None and cash >= SCRAPE_AT_MESOS:
+        return f"{cash:,} mesos (at or over {SCRAPE_AT_MESOS:,})"
+    if cash is not None and w is not None and cash >= LONE_BACK_AT * w["net_worth"]:
+        return f"{cash:,} mesos (at or over {LONE_BACK_AT:.0%} of the net worth {w['net_worth']:,.0f})"
+    return None
 
 
 def _opened_at():
@@ -1339,7 +1454,8 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)
-    _post("/api/money/shop", {"account": None, "why": f"{account()}: {why}"})
+    _post("/api/money/shop", {"account": account(), "op": "remove", "why": f"{account()}: {why}"})   # (only us: the
+    #   other may be a shop too, owner 2026-10-14)
     _last["state"] = None
     _alert(f"{account()}: {why}: {alert}", kind=kind)
 
@@ -1364,7 +1480,7 @@ def run_turn(hwnd, log=print):
         return
     if sw is None and role(st) == "shop":
         import store_watch
-        if store_watch.own_store_state() is None and partner_running(st):
+        if store_watch.own_store_state() is None and partner_running(st) and partner() not in shops(st):
             # (owner, 2026-10-13: "whenever any account is designated as shop. it gets all inventory then open shop.
             # regardless if other account was shop or not": the other's stock first, then the store)
             sw = request(f"{account()} is the shop: taking all the stock first", log=log)
@@ -1395,6 +1511,13 @@ def handle(sw, hwnd, log=print):
     """The runner caught SwapTime(sw): give or receive; after receiving, the shop until the next swap."""
     if sw["giver"] == account():
         give(hwnd, sw, log)
+        if sw.get("both_shops"):   # (both accounts shops: ours with what the plan left us, once the server says so)
+            end = time.time() + 5 * 60
+            while time.time() < end and account() not in shops(state(max_age_s=0)):
+                time.sleep(3)
+            log("=== both accounts are shops: opening our store with what we hold")
+            shop_turn(hwnd, log)
+            return
         log("=== the stock is with the other account: scraping and buying")
     else:
         receive(hwnd, sw, log)

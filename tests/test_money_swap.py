@@ -224,6 +224,7 @@ json.dump({"machine": "desk1", "server": BASE, "token": "t0ken"}, open(cfgp, "w"
 import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import money_swap as ms  # noqa: E402
+ms.SHOP_HOLD_S = 0   # (the store's first hour held: off for the older checks; its own checks at the end)
 import buyer  # noqa: E402
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 20000, True   # (a low value counts only once confirmed: buyer.set_mesos)
 alerts, alert_kinds = [], []
@@ -738,6 +739,50 @@ got = ms.shop_loop(None, log=lambda *a: None)
 check("a restart with the store open 2 h: the hourly check at once (450,000 >= 400,000: back to buying)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 ms._opened_at = saved_opened
+# Two shops (owner, 2026-10-14): the 10% rule, the first hour held, the hourly checks (20% both, 400k or 5% alone)
+W = lambda am, tm, stock=10_000_000: {"accounts": {"AMWF": {"mesos": am, "mesos_known": True},
+                                                   "Thrifty": {"mesos": tm, "mesos_known": True}},
+                                      "mesos": am + tm, "stock_value": stock, "net_worth": am + tm + stock}
+ms._cfg = lambda: {"account": "AMWF"}
+check("worth: an account's mesos unknown -> not decided on", ms.worth({"worth": dict(W(1, 2), accounts={
+    "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})}), None)
+check("hourly, lone shop: 400k -> buy; 5% of the net worth -> buy; under both -> stay",
+      (bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(0, 0, 100_000_000)}, 400_000)),
+       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(600_000, 0)}, 600_000)),
+       ms.hourly_back({"shops": ["AMWF"], "worth": W(300_000, 0, 100_000_000)}, 300_000)), (True, True, None))
+check("hourly, both shops: total >= 20% and we have more -> buy; we have less -> stay; under 20% -> stay",
+      (bool(ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(2_000_000, 1_000_000)}, 2_000_000)),
+       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(1_000_000, 2_000_000)}, 1_000_000),
+       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(500_000, 400_000)}, 500_000)), (True, None, None))
+ms.SHOP_HOLD_S = 3600
+check("a shop 10 min old holds (no swap from it); 61 min old doesn't",
+      (ms.partner_holding({"shops": ["Thrifty"], "shops_at": {"Thrifty": "2026-10-14T10:00:00Z"},
+                           "now": "2026-10-14T10:10:00Z"}),
+       ms.partner_holding({"shops": ["Thrifty"], "shops_at": {"Thrifty": "2026-10-14T10:00:00Z"},
+                           "now": "2026-10-14T11:01:00Z"})), (True, False))
+posted = []
+saved_post = ms._post
+ms._post = lambda path, body, retry=True: posted.append((path, body)) or {"swap": {"id": 99, "receiver": body.get(
+    "account"), "giver": body.get("giver"), "both_shops": True}}
+st_one = {"shops": ["Thrifty"], "worth": W(50_000, 40_000), "accounts": {"Thrifty": {"age_s": 5}}, "cooldown_s": 0}
+try:
+    ms._both_shops_rule(st_one, lambda *a: None)
+    got = "no ShopTime"
+except ms.ShopTime:
+    got = "ShopTime"
+check("10% rule, Thrifty a shop already: AMWF added as a shop (no swap), to its store",
+      (got, posted[-1][0], posted[-1][1].get("op")), ("ShopTime", "/api/money/shop", "add"))
+posted.clear()
+sw = ms._both_shops_rule({"shops": [], "worth": W(60_000, 30_000), "accounts": {"Thrifty": {"age_s": 5}},
+                          "cooldown_s": 0}, lambda *a: None)
+check("10% rule, no shop: the both_shops swap, AMWF (more mesos) takes the top 18",
+      (posted[-1][0], posted[-1][1]["account"], posted[-1][1]["giver"], posted[-1][1]["both_shops"], sw["id"]),
+      ("/api/money/swap", "AMWF", "Thrifty", True, 99))
+posted.clear()
+check("...over 10%: nothing", (ms._both_shops_rule({"shops": [], "worth": W(2_000_000, 0), "accounts": {"Thrifty": {
+    "age_s": 5}}, "cooldown_s": 0}, lambda *a: None), posted), (None, []))
+ms._post = saved_post
+ms.SHOP_HOLD_S = 0
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved

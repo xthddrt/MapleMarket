@@ -137,3 +137,15 @@ in a row ending within 2 minutes, 3 errors in a row in the two-account turn. The
 or it's closed and opened again, up to 3 tries ("in this stage you should only wait up to 10 seconds. if its not there
 restart launcher"); the client closed in up to 3 tries ("try to close the client 2 more times"); short waits between the
 steps. Live: 5 full runs back in the game in 47-76 s (the last two 47 and 53 s).
+
+**Two shops (2026-10-14)**: "if total mesos of both accounts together are less than 10% of total net worth then both
+accounts are shops. And if one account is already in shop then leave shop account with shop open. But if not then do
+the 18 most valuable vs rest swap ... and both accounts then set up shop with their 18 most valuable ... both will hold
+shop open for 1 hour no matter what. so it ignore buy orders during that time. And at the 1 hour mark, if both accounts
+are shops, then if total mesos >= net worth * 0.2, then you convert the account with higher total mesos to go buy. and
+if one account is a shop at the check time and total mesos of that account >= net worth * 0.05 or [400k] then you go
+buy." The account with the higher mesos takes the top 18; net worth = both accounts together (all mesos + all stock at
+fair: the server's `worth`, desk1); the 12-listing minimum kept; not decided while an account's mesos or the stock
+value isn't known. `money_swap`: BOTH_SHOPS_AT 0.10, BOTH_BACK_AT 0.20, LONE_BACK_AT 0.05 (with SCRAPE_AT_MESOS 400k),
+SHOP_HOLD_S 1 h. **Store order (2026-10-14)**: NX first, then the scrolls by price each, the dearest first ("list it in
+the order of most expensive per scroll cost").
