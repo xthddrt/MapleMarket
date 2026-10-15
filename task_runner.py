@@ -193,6 +193,8 @@ try:
                     break
                 except money_swap.SwapFailed as e2:
                     print(f"=== {e2}: going on in our role (alert shown)", flush=True)
+                except login.GameRestarted:   # (the shop's 12-hour client restart: the next turn opens the store again)
+                    pass
                 except Exception:   # (after the swap: the shop's store or loop; the next turn sorts it out)
                     traceback.print_exc()
                     money_swap._alert(f"{money_swap.account()}: an error after swap {e.swap['id']} (see crawler.log); "

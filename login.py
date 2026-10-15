@@ -65,22 +65,23 @@ def recover_module():
     return account_recover
 
 
-def restart_client(why, log=print):
+def restart_client(why, log=print, pause_s=0):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
-    new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac."""
+    new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
+    closing and starting again (client_refresh's 12-hour restart: 2 minutes)."""
     try:
         account_recover = recover_module()
     except ImportError as e:
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None
-    return account_recover.run(log, why)
+    return account_recover.run(log, why, pause_s=pause_s)
 
 
-def restart_or_stop(why, log=print):
+def restart_or_stop(why, log=print, pause_s=0):
     """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
     is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
     couldn't (alerted): the caller stops as before."""
-    hwnd = restart_client(why, log)
+    hwnd = restart_client(why, log, pause_s)
     if hwnd is None:
         return False
     if ensure_in_game(hwnd, log):

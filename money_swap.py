@@ -1407,6 +1407,17 @@ def shop_loop(hwnd, log=print):
                     listed_at = time.time() - RELIST_EVERY_S + 5 * 60
                     looked = 0.0
                     continue
+                import client_refresh
+                if client_refresh.due():
+                    # (every 12 h of the game client, owner 2026-10-15: "at its next hourly check": the store closed,
+                    # the client restarted; GameRestarted -> the next turn opens the store again, as the shop)
+                    import store
+                    if store_watch.own_store_open() and not store.close_store(hwnd):
+                        log("  the game client is due its 12-hour restart, but the store didn't close: next hour")
+                    else:
+                        log(f"  the game client has run {client_refresh.age_h():.1f} h: store closed, restarting it")
+                        client_refresh.refresh(log)   # (returns only if it couldn't: alerted)
+                        raise Stop("the 12-hour client restart couldn't be done after closing the store (alerted)")
                 sold = sold_out_rows(hwnd, log)
                 if sold is not None and sold > RELIST_SOLD:
                     log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")

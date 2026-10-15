@@ -1247,6 +1247,11 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
+        import client_refresh
+        if client_refresh.due():   # (every 12 h of the game client, owner 2026-10-15: between rooms, after any orders)
+            client_refresh.refresh(log)   # (login.GameRestarted: the runner's next turn; returns only if it couldn't)
+            log("  the 12-hour client restart couldn't be done (alerted): stopping this channel")
+            return None
         if money and swap_on:
             # (two money accounts, money_swap.py: the heartbeat; a swap with us in it, or one asked for when our mesos
             # are at or under money_swap.SWAP_AT_MESOS; store_policy's timing doesn't apply)

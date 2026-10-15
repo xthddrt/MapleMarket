@@ -14,7 +14,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-ITEMS = [{"tab": "use" if i < 9 else ("deco" if i < 11 else "cash"), "slot": i, "name": f"Item {i}", "item_id": 2040001 + i, "units": i + 1}
+import client_refresh  # noqa: E402
+client_refresh.due = lambda: False   # (the real game client's age must not restart anything from a test: desk1's was 12.8 h)
+ITEMS =[{"tab": "use" if i < 9 else ("deco" if i < 11 else "cash"), "slot": i, "name": f"Item {i}", "item_id": 2040001 + i, "units": i + 1}
          for i in range(12)]
 # (the receiver's own stock in the "plan" scenario: 10 cheap scrolls; with the giver's 12, 22 candidates for 18 slots)
 RECV_ITEMS = [{"tab": "use", "slot": 20 + i, "name": f"Cheap {i}", "item_id": 2040100 + i, "units": 1} for i in range(10)]

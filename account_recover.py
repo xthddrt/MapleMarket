@@ -394,7 +394,7 @@ def _last_restart():
         return 0.0
 
 
-def run(log=print, why="the account isn't verified"):
+def run(log=print, why="the account isn't verified", pause_s=0):
     """The whole fix: the owner's client restart (owner, 2026-10-14: for the unverified box, and "run this protocol
     anytime you just get stuck and nothing is fixing it"). Returns the new game window, or None (alerted; the owner's
     to finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
@@ -415,6 +415,9 @@ def run(log=print, why="the account isn't verified"):
     try:
         close_game(log)
         close_launcher(log)
+        if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
+            log(f"  waiting {pause_s:g} s before starting the game again")
+            time.sleep(pause_s)
         for attempt in range(1, LAUNCH_TRIES + 1):
             try:
                 launcher = open_launcher(log)
