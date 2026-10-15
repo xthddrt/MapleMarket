@@ -55,6 +55,29 @@ def channel_lit(frame, x, y):
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
+def restart_client(why, log=print):
+    """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
+    new game window, or None (it couldn't: alerted; Windows only, the Mac's isn't recorded yet)."""
+    try:
+        import account_recover
+    except ImportError as e:
+        log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
+        return None
+    return account_recover.run(log, why)
+
+
+def restart_or_stop(why, log=print):
+    """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
+    is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
+    couldn't (alerted): the caller stops as before."""
+    hwnd = restart_client(why, log)
+    if hwnd is None:
+        return False
+    if ensure_in_game(hwnd, log):
+        raise GameRestarted(f"the game was started again ({why})")
+    return False
+
+
 def says_unverified(words_text):
     """The game's "This account has not been verified. Please follow the instructions in your email to complete
     verification before playing MapleStory." box (2026-10-14, AMWF after a disconnect)."""
@@ -78,12 +101,7 @@ def ensure_in_game(hwnd, log=print):
         ws = words(frame)
         if says_unverified(" ".join(w for w, _, _ in ws)):
             log("  login: the game says this account has not been verified")
-            try:
-                import account_recover   # (Windows only: the Mac's fix isn't recorded yet)
-            except ImportError as e:
-                log(f"  login: the fix can't run on this PC ({e}): stopping for the owner")
-                return False
-            new = account_recover.run(log)
+            new = restart_client("the account isn't verified", log)
             if new is None:
                 return False
             hwnd, restarted, last = new, True, None
@@ -143,4 +161,12 @@ def ensure_in_game(hwnd, log=print):
     path = sr.capture_path("failed", what="login")
     cv2.imwrite(path, sr.grab(hwnd))
     log(f"  login: not in the game after {LOAD_TIMEOUT_S} s (last screen: {last}); screenshot: {path}")
+    if not restarted:   # (stuck at the login: the client restarted once, owner 2026-10-14)
+        new = restart_client(f"not in the game after {LOAD_TIMEOUT_S} s at the login (last screen: {last})", log)
+        if new is not None:
+            return ensure_in_game(new, log) and _restarted()
     return False
+
+
+def _restarted():
+    raise GameRestarted("the game was started again (stuck at the login)")

@@ -127,4 +127,10 @@ close the MapleStory client (X, then OK), close the Nexon launcher, open it agai
 starts without Windows' "allow this app" prompt), "Continue with Google", the PC's Google account in "Choose an account"
 (config.local.json `google_account`: desk2 richardzhangg@gmail.com; desk1 and the Mac their own), close "What's New",
 PLAY, then the usual login. Nothing is ever typed: a password, a code or a Windows prompt stops it with an alert. At most
-once per 30 min.
+once per 30 min (logs/client_restart.json, kept across runner restarts). The same restart whenever the runner is stuck
+and nothing else fixes it ("run this protocol anytime you just get stuck and nothing is fixing it"): not in the game
+after the login's 120 s, 3 channels in a row it couldn't change to, the Entrance or the channel not readable, 3 passes
+in a row ending within 2 minutes, 3 errors in a row in the two-account turn. The launcher's window and page within 10 s
+or it's closed and opened again, up to 3 tries ("in this stage you should only wait up to 10 seconds. if its not there
+restart launcher"); the client closed in up to 3 tries ("try to close the client 2 more times"); short waits between the
+steps. Live: 5 full runs back in the game in 47-76 s (the last two 47 and 53 s).

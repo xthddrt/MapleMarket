@@ -162,6 +162,11 @@ try:
                 except Exception:   # (the server down for minutes, an unexpected error: wait, try the turn again)
                     traceback.print_exc()
                     turn_errors += 1
+                    if turn_errors == 3:   # (stuck: the client restarted before giving up, owner 2026-10-14)
+                        try:
+                            login.restart_or_stop("the two-account runner failed 3 times in a row", print)
+                        except login.GameRestarted:
+                            continue
                     if turn_errors >= 5:
                         money_swap._alert(f"{money_swap.account()}: the two-account runner failed 5 times in a row "
                                           "(see crawler.log); stopping", kind="money_account_stopped")
@@ -234,6 +239,13 @@ try:
                 break
             quick_failures = quick_failures + 1 if time.time() - started < 120 else 0
             if quick_failures >= 3:
+                # (stuck: the client restarted first, owner 2026-10-14: "run this protocol anytime you just get stuck
+                # and nothing is fixing it"; stopped only if that can't be done)
+                try:
+                    login.restart_or_stop("three passes in a row ended within 2 minutes", print)
+                except login.GameRestarted:
+                    quick_failures, hwnd = 0, None
+                    continue
                 print("three passes in a row ended within 2 minutes: something's wrong (see above); stopping")
                 break
             print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)

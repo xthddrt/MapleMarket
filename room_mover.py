@@ -50,6 +50,7 @@ TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pi
 PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
 if sys.platform == "darwin":   # each PC learns its own (one shared file would get conflicting counts from three PCs)
     PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots_mac.json")   # (started as a copy of the shared one)
+STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
 JUMP_ROOMS = range(7, 12)   # upstairs rooms: jump (Shift) on arrival to see the top row of shops
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
 
@@ -1505,6 +1506,7 @@ def _main(argv=None):
         raise SystemExit("--next oldest needs crawls to order by: not with --no-crawl")
     swept = set()     # (oldest: channels swept this pass, not picked again in it)
     pass_start = time.time()
+    failed_in_a_row = 0   # channels in a row we couldn't change to: STUCK_CHANNELS -> the client restarted
     if oldest:
         queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
     n = 0
@@ -1532,6 +1534,8 @@ def _main(argv=None):
             if not to_entrance(hwnd):
                 print("Couldn't get to the Entrance; stopping")
                 problems.append(f"channel {ch}: stopped (couldn't get to the Entrance)")
+                import login   # (stuck: the client restarted, owner 2026-10-14; GameRestarted ends the pass)
+                login.restart_or_stop("couldn't get to the Entrance", print)
                 break
             changed = channel.change_channel(hwnd, ch)
             if not changed and not channel.MISMATCHES:
@@ -1541,6 +1545,14 @@ def _main(argv=None):
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
                 break
+            failed_in_a_row = 0 if changed else failed_in_a_row + 1
+            if failed_in_a_row >= STUCK_CHANNELS:
+                # (stuck, owner 2026-10-14: "run this protocol anytime you just get stuck and nothing is fixing it";
+                # 14:31 four channels in a row failed on a menu the cursor hid)
+                import login
+                print(f"Couldn't change channel {failed_in_a_row} times in a row: restarting the game")
+                login.restart_or_stop(f"couldn't change channel {failed_in_a_row} times in a row", print)
+                failed_in_a_row = 0
             if not changed and ch not in retried:
                 # Refused twice ("cannot move to the requested channel at this time": full or busy): tried once
                 # more at the end of this pass, after the other channels (owner, 2026-10-11: every channel in
@@ -1559,6 +1571,8 @@ def _main(argv=None):
         elif channel.current_channel(hwnd) is None:
             print("Couldn't read the channel from the game; stopping")
             problems.append("stopped: couldn't read the channel")
+            import login   # (stuck: the client restarted; GameRestarted ends the pass)
+            login.restart_or_stop("couldn't read the channel from the game", print)
             break
         # Every crawl is labelled with the channel the game was read on or changed to (channel.STATE),
         # and confirmed by the next read of the game's window (the next change, or the end of the run).
