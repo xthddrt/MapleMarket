@@ -115,7 +115,9 @@
 9. **The buy trigger for two accounts (2026-10-14)**: a unit is bought when 0.97 x our store price (fair - 6%, rounded
    down) - price >= A + k x price, with A = 9,000 for an NX piece and 2,000 per stat-scroll unit, k = 0.20 at trading
    mesos M = 2,000,000 (owner, 2026-10-14: 2M, was "set mesos = 1M"; k rises with less mesos as 0.20 x (1M / M)^0.6,
-   never below 0.20, so at 2M k is still 0.20: the same limits as at 1M), never
+   never below 0.20, so at 2M k is still 0.20: the same limits as at 1M; kept on purpose, owner 2026-10-14 after the
+   replay at 2M: k 0.132 (no floor) earned 3.6% less than 0.20 over both periods, more in the fast one, less in the
+   slow one where the buyer ran out of cash), never
    above 0.80 x fair (2026-10-14: was 0.75, so the trigger's own ~76% limit for dear scrolls isn't cut off); NX 1 unit,
    scrolls the whole offer; 10 known sales and NX tradable as before (`buy_rule.py`). No
    sale-speed term (owner: "fast and slow days is over parameterization ... theoretically all days are same speed").
