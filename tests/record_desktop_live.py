@@ -23,6 +23,7 @@ DURATION_S = 30 * 60
 FRAME_S = 0.5
 CHANGE_FRAC = 0.003
 STOP = os.path.join(ROOT, "logs", "record_stop.txt")
+grab_failed = [False]
 out = os.path.join(ROOT, "captures", "desktop_" + time.strftime("%Y%m%d_%H%M%S"))
 os.makedirs(out, exist_ok=True)
 if os.path.exists(STOP):
@@ -86,13 +87,21 @@ while time.time() - t0 < DURATION_S and not os.path.exists(STOP):
         log("window", window=w)
     if now >= next_frame:
         next_frame = now + FRAME_S
-        img = cv2.cvtColor(np.array(ImageGrab.grab(all_screens=True)), cv2.COLOR_RGB2BGR)
-        small = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
-        if small.shape != last.shape or float((np.abs(small.astype(np.int16) - last).max(axis=2) > 25).mean()) > CHANGE_FRAC:
-            name = f"{now - t0:07.1f}_frame.jpg"
-            cv2.imwrite(os.path.join(out, name), small, [cv2.IMWRITE_JPEG_QUALITY, 80])
-            last = small
-            log("frame", frame=name, window=w)
+        try:   # (a Windows security prompt (UAC) blocks screen grabs: noted, the recording goes on)
+            img = cv2.cvtColor(np.array(ImageGrab.grab(all_screens=True)), cv2.COLOR_RGB2BGR)
+        except OSError:
+            img = None
+            if not grab_failed[0]:
+                log("grab_failed", note="screen grab refused (a Windows security prompt is up?)", window=w)
+            grab_failed[0] = True
+        if img is not None:
+            grab_failed[0] = False
+            small = cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+            if small.shape != last.shape or float((np.abs(small.astype(np.int16) - last).max(axis=2) > 25).mean()) > CHANGE_FRAC:
+                name = f"{now - t0:07.1f}_frame.jpg"
+                cv2.imwrite(os.path.join(out, name), small, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                last = small
+                log("frame", frame=name, window=w)
     time.sleep(0.02)
 log("end", typed_keys=typed)
 events.close()

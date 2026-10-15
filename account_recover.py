@@ -368,13 +368,45 @@ def play(launcher, log):
         except Exception:   # noqa: BLE001
             pass
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
+    # After PLAY (owner, 2026-10-15, shown after the maintenance: PLAY downloaded the patch first, the launcher showing
+    # its progress, 0% .. 61% of 212 MB; then PLAY came back and a second PLAY started the game): the launcher read
+    # every UPDATE_LOOK_S while we wait: "under maintenance" -> Stuck at once (PLAY is greyed then; the login loop tries
+    # again next round); a download or install in progress -> waited for, up to UPDATE_MAX_S; PLAY back -> PLAY again.
     end = time.time() + GAME_START_S
+    hard_end = time.time() + UPDATE_MAX_S
+    plays, said_pct, looked = 1, None, 0.0
     while time.time() < end:
         hs = _windows(lambda t: t == GAME_TITLE)
         if hs:
             log("  account fix: the game is starting")
             time.sleep(5)   # (then the login waits for its screens)
             return hs[0]
+        if time.time() - looked >= UPDATE_LOOK_S:
+            looked = time.time()
+            try:
+                launcher = (_windows(lambda t: t in LAUNCHER_TITLES) or [launcher])[0]
+                img, l, t = _grab(launcher)
+                ws = _words(img)
+            except Exception:   # noqa: BLE001  (the launcher hidden by the starting game, a prompt: look again)
+                ws = []
+            text = " ".join(w for w, _, _ in ws).lower()
+            if "under maintenance" in text:
+                _shot(img, "maintenance")
+                raise Stuck("the game is under maintenance (the launcher's PLAY is greyed)")
+            pct = next((w for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
+            if pct is not None or "downloaded" in text or "installed" in text:
+                end = min(hard_end, time.time() + GAME_START_S)   # (an update: as long as it goes on)
+                if pct != said_pct and pct is not None:
+                    log(f"  account fix: the launcher is updating the game ({pct})")
+                    said_pct = pct
+            else:
+                p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
+                if p and plays < PLAY_TRIES:
+                    _shot(img, "play_again")
+                    log("  account fix: PLAY again (the update is done)")
+                    _click(l + p[0], t + p[1])
+                    plays += 1
+                    end = min(hard_end, time.time() + GAME_START_S)
         time.sleep(1)
     try:
         _shot(cv2.cvtColor(np.array(ImageGrab.grab(all_screens=True)), cv2.COLOR_RGB2BGR), "no_game")
@@ -383,8 +415,13 @@ def play(launcher, log):
     raise OwnersTurn(f"the game didn't start in {GAME_START_S} s (a Windows prompt? the owner's to answer)")
 
 
+UPDATE_LOOK_S = 2         # how often the launcher is read while waiting for the game after PLAY
+UPDATE_MAX_S = 30 * 60    # a patch download after PLAY waited for at most this long
+PLAY_TRIES = 3            # PLAY clicked at most this many times in one start (the 2nd: after the update)
+
+
 GUARD_S = 30 * 60
-GUARD_FILE = os.path.join(ROOT, "logs", "client_restart.json")   # (the last restart, kept across runner restarts)
+GUARD_FILE =os.path.join(ROOT, "logs", "client_restart.json")   # (the last restart, kept across runner restarts)
 
 
 def _last_restart():
