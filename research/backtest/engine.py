@@ -442,6 +442,9 @@ def _hard_valid_until(ev):
     ss = ev[["scan_id", "t", "who", "channel", "room"]].drop_duplicates("scan_id")
     st = {s: sup(t, w, c, r) for s, t, w, c, r in zip(ss.scan_id, ss.t, ss.who, ss.channel, ss.room)}
     nt = np.where(ev.next_t.isna(), np.inf, ev.next_t.values.astype(float))
+    # (a next look at the same moment says nothing: scan 134374, fiya ch2 r1, was saved twice with one scanned_at and
+    # its 12 readings' next_t equalled t, which failed the assert below and the hourly item stats with it, 2026-10-14)
+    nt = np.where(nt > ev.t.values, nt, np.inf)
     vu = np.minimum(nt, ev.scan_id.map(st).values.astype(float))
     assert (vu > ev.t.values).all()
     return np.where(np.isinf(vu), np.nan, vu)
