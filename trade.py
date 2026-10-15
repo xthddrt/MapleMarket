@@ -247,10 +247,13 @@ def notice_name(frame, at, partner):
     one (exact), else its OCR (the first line must read "Trade request from")."""
     mask = text_mask(frame, _box(at, NOTICE_NAME), thr=200)
     ref = _known("notice", partner)
-    if ref is not None:
-        return same_text(mask, ref), "picture " + ("matches" if same_text(mask, ref) else "differs")
+    if ref is not None and same_text(mask, ref):
+        return True, "picture matches"
+    # (a picture that differs isn't enough to decline: read the text too; swap 38, 2026-10-15: Thrifty's own request was
+    # declined as "picture differs" with AMWF's cursor over the notice, and the swap failed)
     text = read_name(frame, _box(at, NOTICE_TEXT))
-    return _close(text, _norm(f"Trade request from {partner}")), text
+    ok = _close(text, _norm(f"Trade request from {partner}"))
+    return ok, (("picture differs, " if ref is not None else "") + f"text {text!r}")
 
 
 def charinfo_name(frame, ci, partner):
@@ -561,6 +564,7 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
             raise TradeError("the swap isn't open any more")
         if not got:
             break
+        park(hwnd)   # (the cursor off the notice before it's read: hovering it changes how it looks; owner, swap 38)
         time.sleep(1.0)   # (it fades in for ~1 s: read and click it fully drawn)
         f = sr.grab(hwnd)
         at = notice(f)
@@ -570,6 +574,7 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         if not ok:
             log(f"    a trade request not from {partner} ({said}): declined")
             _click_rel(hwnd, at, NOTICE_DECLINE, jitter_x=1, jitter_y=1)
+            park(hwnd)   # (not left where the next notice comes up)
             time.sleep(1.0)
             continue
         mask = text_mask(f, _box(at, NOTICE_NAME), thr=200)
