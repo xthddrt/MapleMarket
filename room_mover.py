@@ -1208,12 +1208,26 @@ FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
 ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
 
 
-def recently_crawled(db, ch, minutes):
+def recently_crawled(db, ch, minutes, log=print):
     """The rooms of channel ch with a complete crawl (every shop found tried, channel not shown wrong) in the last
-    `minutes`, from this PC's database."""
-    return {r for (r,) in db.execute(
+    `minutes`: this PC's database and every PC's (the server's /api/coverage: 2026-10-14, a channel another PC had just
+    crawled was crawled again, 21 rooms in 12 h within 15-30 min of the other PC's crawl, e.g. channel 5 by desk1 then
+    the Mac; channel 14 by desk2 then desk1)."""
+    rooms = {r for (r,) in db.execute(
         f"SELECT DISTINCT room FROM crawls WHERE channel = ? AND finished_all = 1 AND {FRESH_SQL} AND channel_confirmed IS NOT 0 "
         "AND julianday(finished_at) >= julianday('now') - ? / 1440.0", (ch, minutes))}
+    try:
+        import sync_client
+        if sync_client.configured():
+            cov = sync_client.get(sync_client.load_config(), "/api/coverage", timeout=15)
+            since = time.time() - minutes * 60
+            for c, room, at, _machine in cov.get("rooms", []):
+                t = _jd(at)
+                if int(c) == int(ch) and t is not None and t >= since:
+                    rooms.add(int(room))
+    except (Exception, SystemExit) as e:   # noqa: BLE001  (the server out of reach: this PC's own crawls only)
+        log(f"  (the other PCs' recent crawls couldn't be read: {type(e).__name__}: {e})")
+    return rooms
 
 
 def sweep(hwnd, rooms, crawl=None, log=print):
