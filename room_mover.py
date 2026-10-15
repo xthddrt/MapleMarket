@@ -546,6 +546,9 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
             log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
         else:
             log(f"  rush to the room's portal missed (map: {here}); the careful way")
+            if here in ("entrance", None) and not set_minimap(hwnd, "compact"):   # (reading the map's name collapsed
+                log("  couldn't open the minimap")                                 #  it: the careful way needs the dot;
+                return False                                                        #  order 420, 2026-10-15)
             if here not in ("entrance", None) or not go_through_portal(
                     hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
                 log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
