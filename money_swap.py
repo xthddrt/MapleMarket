@@ -1396,7 +1396,7 @@ def shop_loop(hwnd, log=print):
                 log(f"  hourly check: {why}")
                 if act == "close":
                     give_up_shop(hwnd, f"hourly check: {why}", log, kind="shop_policy",
-                                 alert=f"back to scraping and buying with {cash} mesos")
+                                 alert=f"back to scraping and buying with {cash} mesos", mesos=cash)
                     return None
                 if act == "swap":
                     got = _post("/api/money/swap", {"account": partner(), "giver": account(), "reason": f"hourly check: {why}"})
@@ -1611,7 +1611,7 @@ def _order_for_us(hwnd, cash, log=print):
         orders.report([o], {o["id"]: f"not bought: neither account can afford it (the shop has {cash} mesos)"})
         return False
     give_up_shop(hwnd, f"{what}: the buyer couldn't pay for it, our {cash:,} mesos do", log, kind="shop_closed_for_order",
-                 alert="the store is closed to buy it; then both scrape and buy as usual")
+                 alert="the store is closed to buy it; then both scrape and buy as usual", mesos=cash)
     return True
 
 
@@ -1631,11 +1631,23 @@ def sold_out_rows(hwnd, log=print):
     return sum(1 for r in rows if r.get("sold")) if a is not None else None
 
 
-def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is closed, both accounts scrape and buy"):
+def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is closed, both accounts scrape and buy",
+                 mesos=None):
     """Too few to list (TooFew), or mesos enough at the hourly check: our store closed if one is up, the server's shop
     set to none (both accounts scrape and buy, racing for orders; whoever becomes the shop next takes all the stock),
-    alerted."""
+    alerted. mesos: the store window's last reading (read_cash: two looks alike), the buyer's mesos from now on."""
     import store
+    try:
+        import buyer
+        # (the buyer's own reading is from before we were the shop: 2026-10-15 04:39 Thrifty kept 158,736 for its real
+        # 644,339 and the next policy check made a swap on a total of 245,001 for ~730,000. The store's reading, else
+        # not known until read again, as give() does)
+        if mesos is not None:
+            buyer.set_mesos(int(mesos), "confirmed")
+        else:
+            buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+    except Exception:   # noqa: BLE001
+        pass
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)

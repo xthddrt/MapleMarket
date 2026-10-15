@@ -883,7 +883,7 @@ store.count_listable = lambda hwnd: 17
 ms._orders_looked2[0] = 0
 saved_give = ms.give_up_shop
 gave = []
-ms.give_up_shop = lambda hwnd, why, log=print, kind="", alert="": gave.append(why)
+ms.give_up_shop = lambda hwnd, why, log=print, kind="", alert="", mesos=None: gave.append(why)
 try:
     ms._serve_as_shop(None, two, 200_000, lambda *a: None)
     got = "opened again"
@@ -927,6 +927,24 @@ check("meet: still on the upper floor at the spot's x: not at the spot", ms.meet
 (ms.meet, login.ensure_in_game, rmv.back_to_entrance, rmv.set_location, rmv.set_minimap, rmv.find_dot,
  rmv.change_floor, rmv.walk_to_dot, rmv.my_dot, ms._ledge, sr.grab, ms._shot, channel.STATE["channel"]) = saved_meet
 srv.shutdown()
+
+# Closing our store hands the store window's mesos to the buyer (2026-10-15 04:39: Thrifty closed with 644,339 but the
+# buyer kept its 158,736 from before it was the shop; the next policy check made a swap on a total of 245,001)
+import buyer  # noqa: E402
+saved_gu = (sr.grab, sr.find_anchor, ms._post, ms._alert, buyer.LAST_MESOS[0], buyer._MESOS_OK[0])
+sr.grab = lambda hwnd: None
+sr.find_anchor = lambda img: None   # (no store window up: nothing to close)
+ms._post = lambda path, body: {}
+ms._alert = lambda *a, **k: None
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 158_736, True
+ms.give_up_shop(None, "hourly check: test", log=lambda *a: None, kind="shop_policy", mesos=644_339)
+check("store closed with the store's reading: the buyer's mesos are it, confirmed",
+      (buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (644_339, True))
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 158_736, True
+ms.give_up_shop(None, "too few: test", log=lambda *a: None)
+check("store closed without a reading: the buyer's mesos not known (not the old 158,736)",
+      (buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (None, False))
+(sr.grab, sr.find_anchor, ms._post, ms._alert, buyer.LAST_MESOS[0], buyer._MESOS_OK[0]) = saved_gu
 
 bad = 0
 for name, got, want in checks:
