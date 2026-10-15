@@ -171,7 +171,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    accounts' heartbeat mesos (not decided while one isn't known); at the hour mark the next shop is whoever has fewer
    mesos (the shop stays another hour if it still has); two shops: the one with more mesos takes the top 18, the other
    opens with the next; a line crossed opens a shop at once (a swap, or the second store), a shop closes only at its
-   hour mark; two shops down to one: the one with more mesos goes back to buying. "36 in total" = the listings both
+   hour mark; two shops down to one: the one with more mesos goes back to buying. **The Mac off (2026-10-15): at most
+   one shop** ("yes add the mac off cap"): two shops only while the Mac scrapes (the server's money state "scraping":
+   a room crawl in the last 10 min; not known = off), so a desk always scrapes when the Mac doesn't. "36 in total" = the listings both
    stocks make together (the server's worth `listings`, from each account's last stock record: low when a buyer bought
    since; then one shop). The store's own 12-listing minimum stays. `money_swap.target_shops / _policy_buyer /
    _hour_decision`, NO_SHOP_AT 600k, TWO_SHOPS_UNDER 200k, TWO_SHOPS_LISTINGS 36, TWO_SHOPS_FEW_UNDER 50k, SHOP_HOLD_S

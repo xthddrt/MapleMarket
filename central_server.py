@@ -836,7 +836,7 @@ def _shop_follows_stock(db, sid):
 def money_state(db):
     """{"now", "shop": the account holding the stock (None: none), "shop_at", "shop_why", "accounts": {account:
     {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap,
-    "cooldown_s": seconds until a new swap may start}."""
+    "cooldown_s": seconds until a new swap may start, "scraping": the machines scraping now (scraping_now)}."""
     shop = db.execute("SELECT account, at, why FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
     shops = _shops_now(db)
     accounts = {a: {"machine": m, "role": ro, "mesos": me, "note": n, "at": at, "age_s": round(age, 1)}
@@ -850,7 +850,27 @@ def money_state(db):
     return {"now": now, "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
             "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": _swap(open_) if open_ else None,
             "last_swap": _swap(last) if last else None, "cooldown_s": _cooldown_s(db),
-            "shops": sorted(shops, key=lambda a: (shops[a], a)), "shops_at": shops, "worth": money_worth(accounts)}
+            "shops": sorted(shops, key=lambda a: (shops[a], a)), "shops_at": shops, "worth": money_worth(accounts),
+            "scraping": scraping_now()}
+
+
+SCRAPING_S = 10 * 60   # a machine with a room crawl started this recently is scraping (owner, 2026-10-15: the Mac off,
+                       # at most one shop: money_swap.target_shops)
+
+
+def scraping_now():
+    """The machines that started a room crawl in the last SCRAPING_S (sorted); None if it can't be read."""
+    try:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            return sorted(m for (m,) in db.execute(
+                "SELECT DISTINCT o.machine FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+                "WHERE c.id > (SELECT MAX(id) - 400 FROM crawls) AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
+                (SCRAPING_S,)) if m)
+        finally:
+            db.close()
+    except Exception:   # noqa: BLE001
+        return None
 
 
 _FEED_CACHE = {"mtime": None, "fair": {}}

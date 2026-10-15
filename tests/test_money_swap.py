@@ -255,6 +255,7 @@ got = ms.request("AMWF has 10,000 mesos", log=lambda *a: None)
 check("no heartbeat from the partner: no swap now (asked again later), an alert of its own kind",
       (got, len(alerts), alert_kinds[-1:]), (None, 1, ["partner_not_running"]))
 # The shop policy (owner, 2026-10-15): one shop under 600k together, the account with fewer mesos; none at 600k or more
+cs.scraping_now = lambda: ["desk1", "mac"]   # (the Mac scraping: two shops allowed)
 cs.money_shop({"account": None, "why": "test: no shop"})
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})
 ms._last["beat"] = 0
@@ -774,13 +775,18 @@ posted = []
 saved_post = ms._post
 ms._post = lambda path, body, retry=True: posted.append((path, body)) or {"swap": {"id": 99, "receiver": body.get(
     "account"), "giver": body.get("giver"), "both_shops": body.get("both_shops")}}
-S = lambda am, tm, shops=(), listings=None, age=5: {"shops": list(shops), "accounts": {"Thrifty": {"age_s": age}},
-                                                    "worth": dict(W(am, tm), listings=listings), "cooldown_s": 0}
+S = lambda am, tm, shops=(), listings=None, age=5, scraping=("mac",): {
+    "shops": list(shops), "accounts": {"Thrifty": {"age_s": age}}, "worth": dict(W(am, tm), listings=listings),
+    "cooldown_s": 0, "scraping": list(scraping)}
 check("target: 600k+ none; 200k-600k one; under 200k two (36+ listings); under 200k, few listings: two only under 50k",
       [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((400_000, 200_000, 99), (599_999, 0, 99), (100_000, 100_000, 99),
                                                                (100_000, 99_999, 36), (100_000, 99_999, 35),
                                                                (30_000, 19_999, 10), (100_000, 99_999, None))],
       [0, 1, 1, 2, 1, 2, 1])
+check("target, the Mac not scraping (or not known): at most one shop, even under 50k (owner 2026-10-15: the Mac-off cap)",
+      [ms.target_shops(S(100_000, 99_999, listings=99, scraping=sc))[0] for sc in (("desk1",), ())]
+      + [ms.target_shops(S(10_000, 9_999, listings=0, scraping=()))[0], ms.target_shops(dict(S(1, 1), scraping=None))[0]],
+      [1, 1, 1, 1])
 check("target: an account's mesos unknown -> not decided", ms.target_shops({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})})[0], None)
 check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> stay; 600k+ -> close; Thrifty not running -> stay",

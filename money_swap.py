@@ -196,6 +196,8 @@ NO_SHOP_AT = 600_000         # total mesos at or over this: no shop (both desks 
 TWO_SHOPS_UNDER = 200_000    # under this: two shops ...
 TWO_SHOPS_LISTINGS = 36      #   ... if both stocks make this many listings together (the server's worth "listings")
 TWO_SHOPS_FEW_UNDER = 50_000  #   ... else only under this
+MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
+                             # mac off cap"; else nobody would scrape); the server's "scraping" (a crawl in the last 10 min)
 SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15: "shop only open for 1 hour"), then the choice
                        # is made again (_hour_decision); a lone shop's for_account orders wait it out (_order_for_us)
 
@@ -221,6 +223,8 @@ def target_shops(st):
         return 1, f"total mesos {total:,} (under {NO_SHOP_AT:,}): one shop"
     n = (st.get("worth") or {}).get("listings")   # (from each account's last stock record: a buyer's buys since then
     #   aren't in it, so it can be low; then one shop, the safe side)
+    if MAC not in (st.get("scraping") or ()):   # (not known: as off)
+        return 1, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), but the Mac isn't scraping: one shop (at most)"
     if n is not None and n >= TWO_SHOPS_LISTINGS:
         return 2, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), {n} listings: two shops"
     if total < TWO_SHOPS_FEW_UNDER:
