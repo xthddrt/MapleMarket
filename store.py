@@ -1714,11 +1714,11 @@ CHANNEL_ORDER = tuple(range(10, 21)) + tuple(range(1, 10))   # the channels in o
 
 
 # After a search found no spot, the next ones (and every one after, until a spot is found: the runner never stops for
-# want of a spot): channels 1 to 20 (18 before 2026-10-14), rooms 7-11, then 6 down to 2 (room 1 skipped since 2026-10-15) (owner, 2026-10-13: "you never turn a runner off.
-# if you can't find a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2.
-# you keep looking for shop location"). money_swap.open_store sets SEARCH_LATER for them.
-LATER_CHANNEL_ORDER = tuple(range(1, 21))   # (20 channels since 2026-10-14)
-LATER_ROOMS = (7, 8, 9, 10, 11, 6, 5, 4, 3, 2)   # (room 1 skipped here too since 2026-10-15)
+# want of a spot, owner 2026-10-13): the same search again, channels 10-20 then 1-9, rooms 7-11 (owner, 2026-10-15:
+# "if after all channel 7 to 11 no spot, try it again. lets just drop 6 to 2 or channel 1 fall back"; was channels
+# 1-20, rooms 1, 7-11, 6-2). money_swap.open_store sets SEARCH_LATER for them.
+LATER_CHANNEL_ORDER = CHANNEL_ORDER
+LATER_ROOMS = SWEEP_ROOMS
 SEARCH_LATER = False
 
 
