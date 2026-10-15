@@ -1,0 +1,451 @@
+"""account_recover_mac.py: the client restart (account_recover.py) on the Mac (owner, 2026-10-14: "the only differnce
+on the mac is you choose the sallyliu168@gmail.com account"), as the owner did it on the Mac (recorded,
+captures/desktop_20261014_031501/, local only):
+
+    1. close the game: its window's red close button, then OK on "Are you ready to exit?"
+    2. quit the MapleStory Launcher app (the owner: the Dock's Quit)
+    3. open it again (/Applications/MapleStory Launcher.app; it starts in about 12 s under its Windows layer)
+    4. "Continue with Google": the launcher says "Please log in on your browser" and Chrome opens Google's
+       "Choose an account"
+    5. the Mac's account there (config.local.json "google_account"); Chrome's page then says "Returning to the
+       Launcher"
+    6. back in the launcher: PLAY (on the Mac its "What's New" popup shows after PLAY: closed)
+    7. wait for the game's window, bring it in front; login.ensure_in_game goes on from its login screen
+
+Same rules as account_recover.py (its STOP_WORDS, the 30-minute guard in the same file, LAUNCH_TRIES): nothing is
+ever typed; a page that wants a password or a code stops it for the owner. Every step's screen is saved
+(captures/<day>/account_fix/). Needs the input permission (a Terminal tab's), like the scraper.
+"""
+import difflib
+import json
+import os
+import subprocess
+import time
+
+import cv2
+import mss
+import numpy as np
+
+import game_io as gio
+import shop_reader as sr
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+LAUNCHER_APP = "MapleStory Launcher"
+LAUNCHER_PATH = "/Applications/MapleStory Launcher.app"
+LAUNCHER_PROCESSES = ("nexon_launcher", "nexon_client", "nexon_runtime")   # (its Windows-layer processes, by name)
+GAME_TITLE = "MapleStory"
+STEP_TIMEOUT_S = 90
+BROWSER_TOP = 140   # the browser's tabs, address bar and bookmarks bar: above this (window points), never clicked
+GAME_START_S = 240
+STOP_WORDS = ("password", "verification code", "2-step", "verify it", "confirm it", "enter the code", "try another way")
+LAUNCH_TRIES = 3
+LAUNCHER_WAIT_S = 30   # the window and its page (Windows: 10 s); the Mac's launcher took 12 s to show its page
+POLL_S = 0.3
+CLOSE_TRIES = 3
+CLOSE_WAIT_S = 30
+GUARD_S = 30 * 60
+GUARD_FILE = os.path.join(ROOT, "logs", "client_restart.json")
+_state = {"last": 0.0}
+
+
+class Stuck(Exception):
+    """A step that didn't happen: the launcher quit and opened again, up to LAUNCH_TRIES; then alerted."""
+
+
+class OwnersTurn(Stuck):
+    """Something only the owner may answer (a password, a code): stopped at once, alerted."""
+
+
+def _cfg():
+    try:
+        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _letters(text):
+    return "".join(c for c in (text or "").lower() if c.isalnum())
+
+
+def is_google_button(w):
+    t = _letters(w)
+    return "continue" in t and "goog" in t
+
+
+def is_account(w, account):
+    t, a = _letters(w), _letters(account)
+    local = _letters(account.split("@")[0])
+    return bool(t) and (local in t or difflib.SequenceMatcher(None, t, a).ratio() >= 0.8)
+
+
+def _alert(msg, log):
+    log(f"  account fix: {msg}")
+    try:
+        import alerts
+        alerts.record("account_fix_stuck", msg)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def _shot(img, what):
+    folder = os.path.join(sr.CAPTURE_DIR, time.strftime("%Y-%m-%d"), "account_fix")
+    os.makedirs(folder, exist_ok=True)
+    cv2.imwrite(os.path.join(folder, f"{time.strftime('%H%M%S')}_{what}.png"), img)
+
+
+# ---------- windows, screen, clicks ----------
+
+def _windows(owner_test, title_test=lambda t: True, min_size=100):
+    """On-screen windows (front to back) whose app name and title pass the tests."""
+    return [w for w in gio.list_windows(True) if owner_test(w["owner"]) and title_test(w["title"])
+            and w["w"] >= min_size and w["h"] >= min_size and 0 <= w["layer"] < 1000]
+
+
+def _launcher_windows():
+    return _windows(lambda o: o == LAUNCHER_APP)
+
+
+def _chrome_signin():
+    return _windows(lambda o: "chrome" in o.lower(),
+                    lambda t: "google" in t.lower() and ("sign in" in t.lower() or "choose" in t.lower()))
+
+
+_grabber = {"s": None}
+
+
+def _grab(wins):
+    """(the picture of the area the windows cover, in points, its screen left, top): the screen as it is there, so
+    the window must be in front."""
+    l, t = min(w["x"] for w in wins), min(w["y"] for w in wins)
+    r, b = max(w["x"] + w["w"] for w in wins), max(w["y"] + w["h"] for w in wins)
+    l, t, r, b = int(max(0, l)), int(max(0, t)), int(r), int(b)
+    if _grabber["s"] is None:
+        _grabber["s"] = mss.mss()
+    shot = np.array(_grabber["s"].grab({"left": l, "top": t, "width": r - l, "height": b - t}))
+    img = cv2.cvtColor(shot, cv2.COLOR_BGRA2BGR)
+    if img.shape[1] != r - l:   # (a Retina screen: pixels -> points, so clicks land where the text is)
+        img = cv2.resize(img, (r - l, b - t), interpolation=cv2.INTER_AREA)
+    return img, l, t
+
+
+def _words(img):
+    res, _ = sr.ocr(img)
+    return [(txt.strip(), int((b[0][0] + b[2][0]) / 2), int((b[0][1] + b[2][1]) / 2)) for b, txt, _ in res or []]
+
+
+def _front(win):
+    try:
+        gio.activate(win["id"])
+    except Exception:   # noqa: BLE001  (the click still lands on what's there)
+        pass
+    time.sleep(0.2)
+
+
+def _click(x, y):
+    gio.set_cursor_pos(int(x), int(y))
+    time.sleep(0.1)
+    gio.mouse_down()
+    time.sleep(0.08)
+    gio.mouse_up()
+
+
+def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0):
+    """Click the first text that test() accepts on the windows get_wins() returns (brought in front); waits up to
+    timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
+    account_recover: desk1's bookmark matched the account while the page loaded). Raises Stuck (screen saved) if it
+    never shows, or OwnersTurn if a stop word shows."""
+    end, img = time.time() + timeout, None
+    while time.time() < end:
+        wins = get_wins()
+        if not wins:
+            time.sleep(POLL_S)
+            continue
+        _front(wins[0])
+        img, l, t = _grab(wins)
+        ws = _words(img)
+        joined = " ".join(w for w, _, _ in ws).lower()
+        bad = next((s for s in stop_words if s in joined), None)
+        if bad:
+            _shot(img, f"stuck_{what.replace(' ', '_')}")
+            raise OwnersTurn(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
+                             "typed")
+        if ready and _letters(ready) not in _letters(joined):   # (OCR drops spaces: 'Chooseanaccount')
+            time.sleep(POLL_S)
+            continue
+        hit = next(((x, y) for w, x, y in ws if y >= min_y and test(w.lower())), None)
+        if hit:
+            _shot(img, what.replace(" ", "_").replace("@", "_at_"))
+            log(f"  account fix: {what}")
+            _click(l + hit[0], t + hit[1])
+            return True
+        time.sleep(POLL_S)
+    if img is not None:
+        _shot(img, f"missing_{what.replace(' ', '_').replace('@', '_at_')}")
+    raise Stuck(f"{what}: not seen in {timeout} s")
+
+
+# ---------- the steps ----------
+
+def _press_close_button(hwnd):
+    """The game window's red close button, by Accessibility (as the owner clicked it); else a click where it is."""
+    info = gio.window_info(hwnd)
+    if info is None:
+        return
+    try:
+        import HIServices as H
+        app = H.AXUIElementCreateApplication(info["pid"])
+        err, wins = H.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+        for w in (wins or []) if err == 0 else []:
+            e, btn = H.AXUIElementCopyAttributeValue(w, "AXCloseButton", None)
+            if e == 0 and btn is not None and H.AXUIElementPerformAction(btn, "AXPress") == 0:
+                return
+    except Exception:   # noqa: BLE001
+        pass
+    _click(info["x"] + 16, info["y"] + 14)   # (recorded: the button 16, 14 points in from the window's corner)
+
+
+def _game_open(hwnd):
+    return gio.window_info(hwnd) is not None
+
+
+def _close_once(hwnd, log):
+    """One try: the game in front, its close button, OK on its box ("Are you ready to exit?" on its login screens,
+    "Are you sure you want to quit?" in the game), read and clicked with the game's own capture and clicks. True once
+    its window is gone."""
+    sr.GAME_HWND = hwnd
+    try:
+        sr.bring_to_front(hwnd)
+    except Exception:   # noqa: BLE001
+        pass
+    _press_close_button(hwnd)
+    end, clicked = time.time() + CLOSE_WAIT_S, 0
+    while time.time() < end and _game_open(hwnd):
+        try:
+            f = sr.grab(hwnd)
+            ws = _words(f)
+            if any("quit" in w.lower() or "exit" in w.lower() for w, _, _ in ws):
+                ok = next(((x, y) for w, x, y in ws if w.replace(" ", "").replace(".", "").upper() in ("OK", "0K")),
+                          None)
+                if ok and clicked < 3:
+                    _shot(f, "game_quit_box")
+                    sr.click(hwnd, ok[0], ok[1], jitter_x=0, jitter_y=0)
+                    clicked += 1
+        except Exception:   # noqa: BLE001  (the window went away under us)
+            pass
+        time.sleep(POLL_S)
+    return not _game_open(hwnd)
+
+
+def close_game(log):
+    hwnd = gio.find_window(GAME_TITLE)
+    if hwnd is None:
+        log("  account fix: the game isn't open")
+        return
+    for attempt in range(1, CLOSE_TRIES + 1):
+        log("  account fix: closing the game (its close button, then OK)" + (f": try {attempt} of {CLOSE_TRIES}"
+                                                                             if attempt > 1 else ""))
+        if _close_once(hwnd, log):
+            log("  account fix: the game is closed")
+            return
+        try:
+            _shot(sr.grab(hwnd), f"game_didnt_close_{attempt}")
+        except Exception:   # noqa: BLE001
+            pass
+    raise Stuck(f"the game didn't close ({CLOSE_TRIES} tries, {CLOSE_WAIT_S} s each)")
+
+
+def _launcher_running():
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    return [line.split(None, 1)[0] for line in out.splitlines()
+            if any(p in line.lower() for p in LAUNCHER_PROCESSES) or f"{LAUNCHER_APP}.app/Contents/MacOS/" in line]
+
+
+def close_launcher(log):
+    """The app quit (as the owner did: the Dock's Quit); whatever of it keeps running ended, so it opens fresh."""
+    if _launcher_windows() or _launcher_running():
+        log("  account fix: quitting the MapleStory Launcher")
+        subprocess.run(["osascript", "-e", f'tell application "{LAUNCHER_APP}" to quit'], capture_output=True,
+                       timeout=20)
+    end = time.time() + 10
+    while time.time() < end and (_launcher_windows() or _launcher_running()):
+        time.sleep(POLL_S)
+    left = _launcher_running()
+    if left:
+        log(f"  account fix: the launcher is still running ({len(left)} processes): ended")
+        subprocess.run(["kill", "-9"] + left, capture_output=True)
+        time.sleep(1)
+
+
+def open_launcher(log):
+    if not os.path.exists(LAUNCHER_PATH):
+        raise Stuck(f"the launcher isn't at {LAUNCHER_PATH}")
+    log("  account fix: opening the MapleStory Launcher")
+    subprocess.run(["open", "-a", LAUNCHER_PATH], capture_output=True, timeout=20)
+    end = time.time() + LAUNCHER_WAIT_S
+    while time.time() < end:
+        if _launcher_windows():
+            return
+        time.sleep(POLL_S)
+    raise Stuck(f"the launcher's window didn't show in {LAUNCHER_WAIT_S} s")
+
+
+def _launcher_shows_play():
+    wins = _launcher_windows()
+    if not wins:
+        return False
+    img, _, _ = _grab(wins)
+    return any(w.strip().upper() == "PLAY" for w, _, _ in _words(img))
+
+
+def sign_in_with_google(account, log):
+    """The launcher's "Continue with Google", then the account in Chrome's "Choose an account". Skipped when the
+    launcher already shows PLAY (signed in)."""
+    end = time.time() + LAUNCHER_WAIT_S
+    while time.time() < end:   # (its page: the sign-in or, signed in already, PLAY)
+        wins = _launcher_windows()
+        if wins:
+            _front(wins[0])
+            img, _, _ = _grab(wins)
+            ws = _words(img)
+            if any(w.strip().upper() == "PLAY" for w, _, _ in ws):
+                log("  account fix: the launcher is signed in already")
+                return
+            if any(is_google_button(w) for w, _, _ in ws):
+                break
+        time.sleep(POLL_S)
+    _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log, timeout=5)
+    end = time.time() + STEP_TIMEOUT_S
+    while time.time() < end and not _chrome_signin():
+        if _launcher_shows_play():   # (Google may sign in without asking)
+            log("  account fix: signed in (Google didn't ask for the account)")
+            return
+        time.sleep(1)
+    if not _chrome_signin():
+        raise Stuck("Google's sign-in page didn't open in the browser")
+    _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
+                    stop_words=STOP_WORDS, ready="choose an account", min_y=BROWSER_TOP)
+    end = time.time() + 20
+    while time.time() < end:   # (anything after the account choice that wants input: the owner's)
+        wins = _windows(lambda o: "chrome" in o.lower(), lambda t: "google" in t.lower() or "nexon" in t.lower())
+        if not wins:
+            break
+        img, _, _ = _grab(wins[:1])
+        joined = " ".join(w for w, _, _ in _words(img)).lower()
+        if any(s in joined for s in STOP_WORDS):
+            _shot(img, "stuck_google")
+            raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
+        if "returning" in joined or "launcher" in joined or "nexon" in wins[0]["title"].lower():
+            log("  account fix: the browser says it's returning to the launcher")
+            break
+        time.sleep(1)
+
+
+def _whats_new_close(ws):
+    if any("whatsnew" in _letters(w) for w, _, _ in ws):   # (read as "What'sNew")
+        return next(((x, y) for w, x, y in ws if w.strip().lower() == "close"), None)
+    return None
+
+
+def play(log):
+    """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window."""
+    end = time.time() + LAUNCHER_WAIT_S
+    while time.time() < end:
+        wins = _launcher_windows()
+        if not wins:
+            time.sleep(POLL_S)
+            continue
+        _front(wins[0])
+        img, l, t = _grab(wins)
+        ws = _words(img)
+        close = _whats_new_close(ws)
+        if close:
+            log("  account fix: closing the What's New popup")
+            _click(l + close[0], t + close[1])
+            time.sleep(0.5)
+            continue
+        p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
+        if p:
+            _shot(img, "play")
+            log("  account fix: PLAY")
+            _click(l + p[0], t + p[1])
+            break
+        time.sleep(POLL_S)
+    else:
+        wins = _launcher_windows()
+        if wins:
+            _shot(_grab(wins)[0], "no_play")
+        raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
+    end, looked = time.time() + GAME_START_S, 0.0
+    while time.time() < end:
+        hwnd = gio.find_window(GAME_TITLE)
+        if hwnd:
+            log("  account fix: the game is starting")
+            time.sleep(5)   # (then the login waits for its screens)
+            gio.activate(hwnd)   # (it opens behind: the owner clicked its Dock icon)
+            return hwnd
+        if time.time() - looked > 3:   # (the What's New popup, shown after PLAY on the Mac)
+            looked = time.time()
+            wins = _launcher_windows()
+            if wins:
+                img, l, t = _grab(wins)
+                close = _whats_new_close(_words(img))
+                if close:
+                    log("  account fix: closing the What's New popup")
+                    _click(l + close[0], t + close[1])
+        time.sleep(1)
+    with mss.mss() as s:
+        _shot(cv2.cvtColor(np.array(s.grab(s.monitors[1])), cv2.COLOR_BGRA2BGR), "no_game")
+    raise Stuck(f"the game didn't start in {GAME_START_S} s")
+
+
+def _last_restart():
+    try:
+        return float(json.load(open(GUARD_FILE, encoding="utf-8"))["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def run(log=print, why="the account isn't verified"):
+    """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
+    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
+    account = _cfg().get("google_account")
+    if not account:
+        _alert(f"{why}, and there's no google_account in config.local.json: can't restart the game by myself", log)
+        return None
+    if time.time() - max(_state["last"], _last_restart()) < GUARD_S:
+        _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
+        return None
+    warning = gio.input_permission_warning()
+    if warning:
+        _alert(f"{why}, but {warning}", log)
+        return None
+    _state["last"] = time.time()
+    try:
+        os.makedirs(os.path.dirname(GUARD_FILE), exist_ok=True)
+        json.dump({"at": _state["last"], "why": why}, open(GUARD_FILE, "w", encoding="utf-8"))
+    except OSError:
+        pass
+    log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account}, PLAY)")
+    try:
+        close_game(log)
+        close_launcher(log)
+        for attempt in range(1, LAUNCH_TRIES + 1):
+            try:
+                open_launcher(log)
+                sign_in_with_google(account, log)
+                hwnd = play(log)
+                break
+            except OwnersTurn:
+                raise
+            except Stuck as e:
+                if attempt == LAUNCH_TRIES:
+                    raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")
+                log(f"  account fix: {e}: quitting the launcher and starting again from opening it "
+                    f"(try {attempt + 1} of {LAUNCH_TRIES})")
+                close_launcher(log)
+    except Stuck as e:
+        _alert(str(e), log)
+        return None
+    sr.GAME_HWND = hwnd
+    log("  account fix: done; logging in from the game's login screen")
+    return hwnd

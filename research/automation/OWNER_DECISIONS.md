@@ -126,7 +126,9 @@ fix, done by the runner by itself whenever the box shows (`account_recover.py`, 
 close the MapleStory client (X, then OK), close the Nexon launcher, open it again (with the runner's rights, so the game
 starts without Windows' "allow this app" prompt), "Continue with Google", the PC's Google account in "Choose an account"
 (config.local.json `google_account`: desk2 richardzhangg@gmail.com; desk1 and the Mac their own), close "What's New",
-PLAY, then the usual login. Nothing is ever typed: a password, a code or a Windows prompt stops it with an alert. At most
+PLAY, then the usual login. The Mac: `account_recover_mac.py` (chosen by `login.recover_module`), the owner's recorded Mac steps
+(the game's red close button then OK, the launcher app quit and opened again, Chrome's chooser: sallyliu168@gmail.com,
+What's New closed after PLAY); the launcher gets 30 s to show its page there (it took 12 s); live-tested 2026-10-14. Nothing is ever typed: a password, a code or a Windows prompt stops it with an alert. At most
 once per 30 min (logs/client_restart.json, kept across runner restarts). The same restart whenever the runner is stuck
 and nothing else fixes it ("run this protocol anytime you just get stuck and nothing is fixing it"): not in the game
 after the login's 120 s, 3 channels in a row it couldn't change to, the Entrance or the channel not readable, 3 passes

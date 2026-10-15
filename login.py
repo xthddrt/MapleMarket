@@ -55,11 +55,21 @@ def channel_lit(frame, x, y):
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
+def recover_module():
+    """account_recover (Windows) or account_recover_mac (the Mac): the same run(log, why)."""
+    import sys
+    if sys.platform == "darwin":
+        import account_recover_mac
+        return account_recover_mac
+    import account_recover
+    return account_recover
+
+
 def restart_client(why, log=print):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
-    new game window, or None (it couldn't: alerted; Windows only, the Mac's isn't recorded yet)."""
+    new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac."""
     try:
-        import account_recover
+        account_recover = recover_module()
     except ImportError as e:
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None

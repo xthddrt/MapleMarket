@@ -7,9 +7,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import account_recover
 import login
 import shop_reader as sr
+
+account_recover = login.recover_module()   # (the Mac: account_recover_mac)
 
 t0 = time.time()
 account_recover._state["last"] = 0.0
