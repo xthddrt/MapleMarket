@@ -1612,14 +1612,11 @@ def clean_start(hwnd, log=print):
 
 def shop_turn(hwnd, log=print):
     sw = shop_loop(hwnd, log)
-    if sw is not None and sw["receiver"] == account():   # (we take the stock, then our store again)
-        handle(sw, hwnd, log)
-        return
     if sw is None:
         log("=== the store is closed (too few to list, enough mesos, or an order to buy): scraping and buying")
         return
-    give(hwnd, sw, log)
-    log("=== the stock is with the other account: scraping and buying")
+    handle(sw, hwnd, log)   # (we take the stock, then our store again; or we give it: a both_shops swap, our store
+    #   reopens once the other's stands, apart from it; swap 31 skipped that wait when the shop gave)
 
 
 def handle(sw, hwnd, log=print):
