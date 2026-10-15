@@ -248,8 +248,13 @@ try:
                 except login.GameRestarted:
                     quick_failures, hwnd = 0, None
                     continue
-                print("three passes in a row ended within 2 minutes: something's wrong (see above); stopping")
-                break
+                # (never stopping for it: a maintenance can last hours; owner, 2026-10-15: "after 5 tries ... try again
+                # in half hour another 5 tries")
+                print(f"three passes in a row ended within 2 minutes and the client couldn't be restarted (see above): "
+                      f"waiting {login.WAIT_AFTER_TRIES_S // 60} min, then trying again", flush=True)
+                time.sleep(login.WAIT_AFTER_TRIES_S)
+                quick_failures, hwnd = 0, None
+                continue
             print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)
             time.sleep(30 if quick_failures else 5)
     elif args[:1] == ["--orders-only"]:

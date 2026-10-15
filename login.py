@@ -115,10 +115,18 @@ def ensure_in_game(hwnd, log=print):
     was started again on the way)."""
     fails = 0
     while True:
+        first = fails % TRIES_BEFORE_WAIT == 0
         try:
             if hwnd is None or sr.grab(hwnd) is None:
-                hwnd = sr.find_game_window() or hwnd
-            if hwnd is not None and _login_try(hwnd, log, may_restart=fails % TRIES_BEFORE_WAIT == 0):
+                hwnd = _game_window()
+            if hwnd is None and first:
+                # (no game at all: closed, or a restart in a maintenance couldn't start it again; the Mac, 2026-10-15:
+                # nothing started it then, every try failed on the missing window): started through the launcher, once
+                # a round (account_recover's own 30-minute guard)
+                new = restart_client("the game isn't open", log)
+                if new is not None:
+                    return _login_try(new, log, may_restart=False) and _restarted()
+            if hwnd is not None and _login_try(hwnd, log, may_restart=first):
                 if fails:
                     log(f"  login: in the game after {fails} failed tries")
                 return True
@@ -142,7 +150,15 @@ def ensure_in_game(hwnd, log=print):
         except Exception:   # noqa: BLE001
             pass
         time.sleep(WAIT_AFTER_TRIES_S)
-        hwnd = sr.find_game_window() or hwnd
+        hwnd = _game_window() or hwnd
+
+
+def _game_window():
+    """The game's window, or None (sr.find_game_window raises when there's none)."""
+    try:
+        return sr.find_game_window()
+    except Exception:   # noqa: BLE001
+        return None
 
 
 def _login_try(hwnd, log=print, may_restart=True):

@@ -17,7 +17,9 @@ def check(name, got, want):
 
 import money_swap  # noqa: E402
 money_swap._alert = lambda *a, **k: None   # (a test: no alert to the server)
-saved = (login._login_try, login.time.sleep, sr.grab, sr.find_game_window)
+saved = (login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client)
+restarts = []
+login.restart_client = lambda why, log=print, pause_s=0: restarts.append(why) and None   # (never the real one here)
 sleeps, tries = [], []
 login.time.sleep = lambda s: sleeps.append(s)
 sr.grab = lambda hwnd: "frame"
@@ -60,7 +62,42 @@ sr.grab = lambda hwnd: None if hwnd is None else "frame"
 check("no game window at first: tried again until one is found", login.ensure_in_game(None, log=lambda *a: None), True)
 check("...then logged in on the new window", list(calls), [7])
 
-login._login_try, login.time.sleep, sr.grab, sr.find_game_window = saved
+check("...the game started through the launcher on that first try (the window missing)", len(restarts), 1)
+
+# No game at all and the launcher can't start it (a maintenance): a restart on the 1st try of each round, 30 min
+# between rounds, a window search that raises never ends it; in once the game is back
+sleeps.clear()
+restarts.clear()
+calls.clear()
+state["n"] = 0
+
+
+def missing():
+    state["n"] += 1
+    if state["n"] < 12:
+        raise RuntimeError("No window titled 'MapleStory' found")
+    return 9
+
+
+sr.find_game_window = missing
+login._login_try = lambda hwnd, log=print, may_restart=True: calls.append(hwnd) or True
+check("maintenance: in the game once a window is back", login.ensure_in_game(None, log=lambda *a: None), True)
+check("maintenance: the launcher tried on the 1st try of rounds 1 and 2 (back before round 3 needs it)", len(restarts), 2)
+check("maintenance: 30 min after each round of 5", sleeps.count(1800), 2)
+
+# No game, and the launcher starts it: logged in on the new window, then GameRestarted (the runner's next turn)
+restarts.clear()
+sr.find_game_window = lambda: None
+login.restart_client = lambda why, log=print, pause_s=0: restarts.append(why) or 11
+login._login_try = lambda hwnd, log=print, may_restart=True: calls.append(("new", hwnd, may_restart)) or True
+try:
+    login.ensure_in_game(None, log=lambda *a: None)
+    check("game started by the launcher: GameRestarted", False, True)
+except login.GameRestarted:
+    check("game started by the launcher: GameRestarted", True, True)
+check("...logged in on the new window, no second restart", calls[-1], ("new", 11, False))
+
+login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client = saved
 bad = 0
 for name, got, want in checks:
     ok = got == want

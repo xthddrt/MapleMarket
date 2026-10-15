@@ -1542,15 +1542,22 @@ def _main(argv=None):
     earlier = channel.confirm_from_earlier_reads()   # crawls of a run stopped before its last channel read
     if earlier:
         print(f"{earlier} crawls of a stopped run: channel confirmed by the read before them")
-    hwnd = sr.find_game_window()
-    sr.bring_to_front(hwnd)
-    time.sleep(0.5)
-    # Disconnected (the game is on its login screens): log back in (saved ID; the owner's steps).
     import login
-    if not login.ensure_in_game(hwnd):
+    hwnd = login._game_window()   # (None: no game open: login.ensure_in_game starts it, and waits out a maintenance)
+    if hwnd is not None:
+        sr.bring_to_front(hwnd)
+        time.sleep(0.5)
+    # Disconnected (the game is on its login screens): log back in (saved ID; the owner's steps).
+    try:
+        in_game = login.ensure_in_game(hwnd)
+    except login.GameRestarted:   # (the game was started on the way: its new window)
+        in_game, hwnd = True, sr.find_game_window()
+        sr.bring_to_front(hwnd)
+    if not in_game:
         print("Not in the game (and couldn't log back in); stopping this pass")
         print("Run summary: stopped: not in the game")
         return
+    hwnd = login._game_window() or hwnd
     channels = []
     for part in (args.channel or "").split(","):
         if part:
