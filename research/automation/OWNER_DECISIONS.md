@@ -179,3 +179,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    _hour_decision`, NO_SHOP_AT 600k, TWO_SHOPS_UNDER 200k, TWO_SHOPS_LISTINGS 36, TWO_SHOPS_FEW_UNDER 50k, SHOP_HOLD_S
    1 h; central_server.SWAP_KEEP 18 (was 20 for a few hours on 2026-10-14). Removed: the buyer's 100k swap trigger,
    both-low (from between rooms), the 300k / 5% / 10% of net worth rules.
+
+11. **Every buy order has a path (2026-10-15)**: "make sure there is always a path for all accounts who can go get it
+   in a prompt time ... we will do everything to try to get it"; "that should also only happen if it has enough meso.
+   so if it doesn't don't quit shop". An order a money account can't afford is handed to the other account, shop or
+   buyer (`room_mover.pass_on`, server `order_results` `to_account`: open again, for it only; passed back: "neither
+   can afford"); was a swap request the shop's first hour always refused. A shop (alone or one of two) serves orders
+   handed to it at once, and when the other account isn't running; otherwise after 15 s unclaimed it goes too (76% of
+   orders are claimed within 15 s, the rest wait 12 min or more). It claims first, goes only for what its store's
+   mesos cover (the rest back, the store untouched), then reopens and stays the shop (`money_swap._serve_as_shop`;
+   `_order_for_us`, which gave the shop up, removed).

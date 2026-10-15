@@ -1072,7 +1072,7 @@ def order_trip(hwnd, batch, log=print, db=None):
     return results
 
 
-def serve_orders(hwnd, log=print):
+def serve_orders(hwnd, log=print, first=None):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
     and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
     read; what that can't get to, the old way: the room looked at and the shop read, buyer.py deciding), report, and back
@@ -1081,14 +1081,16 @@ def serve_orders(hwnd, log=print):
     2026-10-12: "speed up every single aspect from the moment we have a buy notice to the buy")."""
     sr.FAST = True
     try:
-        return _serve_orders(hwnd, log)
+        return _serve_orders(hwnd, log, first)
     finally:
         sr.FAST = False
 
 
 def pass_on(hwnd, cant, log=print):
-    """Two buyers, neither the shop: orders we can't afford are passed to the other buyer (they stay open for it). One
-    the other has passed already (both failed): reported not bought, and the account with fewer mesos made the shop
+    """Orders we can't afford are handed to the other money account, shop or buyer (owner, 2026-10-15: "always a path
+    for all accounts who can go get it"; was: two buyers only, else a swap that the shop's first hour always refused):
+    open again for it only (central_server.order_results' to_account), so its poll counts it at once. One the other has
+    passed already (both failed): reported not bought; with no shop, the account with fewer mesos made the shop
     (money_swap.designate_lower; ShopTime if it's us, after walking back to the Entrance)."""
     import buyer
     import money_swap
@@ -1096,15 +1098,16 @@ def pass_on(hwnd, cant, log=print):
     me = orders._cfg().get("machine")
     mesos = buyer.LAST_MESOS[0]
     note = f"{mesos:,} mesos" if mesos is not None else "mesos unknown"
-    passed = orders.report(cant, {o["id"]: f"not bought: {money_swap.account()} can't afford it ({note}): left to "
-                                         "the other buyer" for o in cant}, passing=True)
+    passed = orders.report(cant, {o["id"]: f"not bought: {money_swap.account()} can't afford it ({note}): handed to "
+                                         f"{money_swap.partner()}" for o in cant}, passing=True,
+                           to_account=money_swap.partner())
     both = [o for o in cant if any(m != me for m in passed.get(str(o["id"]), []))]
     for o in cant:
         log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it ({note}): "
-            + ("the other buyer couldn't either" if o in both else "left to the other buyer"))
+            + (f"{money_swap.partner()} couldn't either" if o in both else f"handed to {money_swap.partner()}"))
     if not both:
         return
-    orders.report(both, {o["id"]: f"not bought: neither buyer can afford it ({money_swap.account()} {note})"
+    orders.report(both, {o["id"]: f"not bought: neither account can afford it ({money_swap.account()} {note})"
                          for o in both})
     o = both[0]
     theirs = ((money_swap.state().get("accounts") or {}).get(money_swap.partner()) or {}).get("mesos")
@@ -1117,7 +1120,7 @@ def pass_on(hwnd, cant, log=print):
         raise
 
 
-def _serve_orders(hwnd, log=print):
+def _serve_orders(hwnd, log=print, first=None):
     import channel
     import orders
     import room_crawler
@@ -1126,8 +1129,9 @@ def _serve_orders(hwnd, log=print):
     db = sr.open_db()
     served = 0
     import buyer
+    queue = [list(first)] if first else []   # (first: a batch claimed already, e.g. by a shop before closing its store)
     while True:
-        batch = orders.claim()
+        batch = queue.pop(0) if queue else orders.claim()
         if not batch:
             break
         # The buy rule with our own stack first: an order it leaves isn't worth the trip (reported why)
@@ -1162,30 +1166,16 @@ def _serve_orders(hwnd, log=print):
         for o in batch:
             log(f"  order {o['id']}: {results.get(o['id'])}")
         served += len(batch)
-        if cant and money_swap.races_orders():
-            # (two buyers, neither the shop: an order we can't afford is left to the other buyer (owner, 2026-10-13:
-            # "that becomes a buy trigger for the other buyer account to try to buy. if both fails, one with less meso
-            # is now designated as shop")
+        if cant and money_swap.dual():
+            # (owner, 2026-10-15: every order goes to an account that can buy it: the other account, shop or buyer, gets
+            # it at once (its shop closes for it: money_swap._serve_as_shop). Was: two buyers only, else a swap asked
+            # for with the order, which the shop's first hour always refused, and the order was lost)
             pass_on(hwnd, cant, log)
             cant = []
         if cant:
-            # (an order we can't afford: a swap with it, the shop buys it if still fresh; or why not, reported. Every
-            # order here is reported whatever happens: one left claimed is never sent again; the review, 2026-10-12)
-            first = cant[0]
-            sw, why = None, "the swap couldn't be asked for"
-            try:
-                sw, why = money_swap.ask_for_order(first, order_cost(first), buyer.LAST_MESOS[0], log)
-            finally:
-                if sw is None:
-                    orders.report(cant, {o["id"]: f"not bought: the money account can't afford it ({why})" for o in cant})
-                    for o in cant:
-                        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it ({why})")
-                elif cant[1:]:
-                    orders.report(cant[1:], {o["id"]: "not bought: the money account can't afford it (a swap is asked "
-                                                      f"for order {first['id']})" for o in cant[1:]})
-            if sw is not None:
-                back_to_entrance(hwnd, log)
-                raise money_swap.SwapTime(sw)
+            orders.report(cant, {o["id"]: "not bought: the money account can't afford it" for o in cant})
+            for o in cant:
+                log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it")
     if not back_to_entrance(hwnd, log):
         return False
     if served and home is not None and channel.STATE["channel"] != home:

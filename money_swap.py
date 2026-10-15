@@ -199,7 +199,7 @@ TWO_SHOPS_FEW_UNDER = 50_000  #   ... else only under this
 MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
                              # mac off cap"; else nobody would scrape); the server's "scraping" (a crawl in the last 10 min)
 SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15: "shop only open for 1 hour"), then the choice
-                       # is made again (_hour_decision); a lone shop's for_account orders wait it out (_order_for_us)
+                       # is made again (_hour_decision); buy orders don't wait for it (_serve_as_shop)
 
 
 def _mesos_of(st):
@@ -1370,8 +1370,6 @@ def shop_loop(hwnd, log=print):
             return None
         if account() not in shops(st):
             stop(f"the server says {st.get('shop')} is the shop now, but our store is open", log)
-        if time.time() - listed_at >= SHOP_HOLD_S and _order_for_us(hwnd, cash, log):   # (the first hour: held)
-            return None
         if time.time() - looked > STORE_LOOK_S or time.time() - listed_at >= RELIST_EVERY_S:   # (the hour mark on time)
             looked = time.time()
             import chat_box
@@ -1473,47 +1471,88 @@ REOPEN_MIN = 18   # owner, 2026-10-14: the shop that closed for a buy order open
 
 
 def _serve_as_shop(hwnd, st, cash, log):
-    """Both accounts shops, buy orders waiting: the one with more mesos closes its store, buys them and opens it again
+    """A shop and buy orders (owner, 2026-10-15: "always a path for all accounts who can go get it in a prompt time ...
+    we will do everything to try to get it"): orders handed to us (for_account: the other account couldn't pay) or the
+    other account not running -> ours at once; two shops -> the one with more mesos; else (a lone shop: the scraper
+    first; two shops: the richer first) after BACKUP_AFTER_S unclaimed we go too. Only what our store's mesos cover:
+    the rest is handed back (pass_on). Was (2026-10-14, two shops only):
+    Both accounts shops, buy orders waiting: the one with more mesos closes its store, buys them and opens it again
     (owner, 2026-10-14: "when both are in shop mode, both accounts can be called for buy order. And the one that closes
     shop and gets the buy order is the one with more mesos. And so would close shop, buy the buy order, then open shop
     again as long as there is 18 items for sale. So yes this does go against the earlier min 1 h logic. but i also
     don't want to miss any buy orders."). True if it did (the store opened again, or the shop given up: fewer than
     REOPEN_MIN listings)."""
-    if len(shops(st)) < 2 or time.time() - _orders_looked2[0] < ORDER_LOOK_S:
+    if time.time() - _orders_looked2[0] < ORDER_LOOK_S:
         return False
     _orders_looked2[0] = time.time()
+    two = len(shops(st)) >= 2
     accts = st.get("accounts") or {}
     theirs = (accts.get(partner()) or {}).get("mesos")
-    ours = cash is not None and not (partner_running(st) and (theirs is None or theirs > cash))
-    # (not ours: the partner has more, or either's mesos not read yet; the partner not running (no heartbeat for
-    #   PARTNER_FRESH_S, e.g. Thrifty stopped stuck on order 389): ours, owner 2026-10-14 "AMWF buys it")
     import orders
     import sync_client
     from urllib.parse import quote
-    race = "" if ours else f"&race=1&machine={quote(str(sync_client.load_config().get('machine') or ''))}"
-    try:   # (not ours: the orders the partner claimed count too, BACKUP_AFTER_S on we race it for them)
-        n = int(sync_client.get(sync_client.load_config(), f"/api/orders/pending?max_age_s={orders.max_age_s():.0f}"
-                                f"&account={quote(account())}{race}", timeout=10).get("open") or 0)
+    cfg = sync_client.load_config()
+    age = f"max_age_s={orders.max_age_s():.0f}"
+    try:   # (orders handed to us: the other account couldn't pay, or our own deal for us: buyer.for_shop / pass_on)
+        for_us = sync_client.get(cfg, f"/api/orders/pending?for={quote(account())}&{age}", timeout=10).get("orders") or []
     except Exception:   # noqa: BLE001
         return False
-    if not n or (not ours and _partner_moving(st)):
+    if two:   # (two shops: the one with more mesos; the partner not running: ours)
+        ours = bool(for_us) or (cash is not None and not (partner_running(st) and (theirs is None or theirs > cash)))
+    else:     # (a lone shop, owner 2026-10-15: "always a path for all accounts who can go get it": the scraper first; ours
+        ours = bool(for_us) or not partner_running(st)   # when handed to us or the scraper isn't running)
+    # (not ours: two shops count the orders the partner claimed too (raced after BACKUP_AFTER_S); a lone shop only the
+    #   orders nobody has claimed: claimed, the scraper is on its way (76% within 15 s, the rest after 12 min or more))
+    race = f"&race=1&machine={quote(str(cfg.get('machine') or ''))}" if two and not ours else ""
+    try:
+        n = int(sync_client.get(cfg, f"/api/orders/pending?{age}&account={quote(account())}{race}",
+                                timeout=10).get("open") or 0)
+    except Exception:   # noqa: BLE001
+        return False
+    if not n or (two and not ours and _partner_moving(st)):
         _backup["since"] = None
         return False
     if not ours:   # (owner, 2026-10-14: "if there is a buy order and the designated buy account doesnt move within 15
-        #   seconds, the other account automatically moves for it too")
+        #   seconds, the other account automatically moves for it too"; a lone shop too since 2026-10-15)
         if _backup["since"] is None:
             _backup["since"] = time.time()
         if time.time() - _backup["since"] < BACKUP_AFTER_S:
             return False
     _backup["since"] = None
+    if cash is None:   # (our store's mesos not read yet: can't tell what we can pay for; the next look)
+        return False
+    import buyer
     import room_mover
     import store
-    if ours:
-        log(f"  {n} buy order(s) waiting and both accounts are shops: we have more mesos ({cash:,}): closing our store "
-            "to buy, then opening it again")
-    else:
-        log(f"  {n} buy order(s) waiting and {partner()} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: "
-            "closing our store to go for them too (the first there gets them), then opening it again")
+    # Claimed before the store closes (desk1, 2026-10-15: never close the store for an order we can't pay): what our
+    # store's mesos don't cover goes back to the other account (or "neither can afford"), the rest we go and buy
+    global NO_SWAPS
+    saved = NO_SWAPS
+    NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = True, True, two and not ours
+    try:
+        batch = orders.claim()
+    finally:
+        orders.FORCE_SERVE[0], RACE[0] = False, False
+        NO_SWAPS = saved
+    if not batch:
+        return False
+    cant = [o for o in batch if room_mover.order_cost(o) > cash]
+    batch = [o for o in batch if o not in cant]
+    if cant:
+        log(f"  {len(cant)} buy order(s) cost more than our store's {cash:,} mesos: back to {partner()}")
+        buyer.set_mesos(cash, "confirmed")   # (pass_on's note gives our store's mesos)
+        try:
+            room_mover.pass_on(hwnd, cant, log)
+        except ShopTime:   # (no: we're a shop already)
+            pass
+    if not batch:
+        return False
+    buyer.set_mesos(cash, "confirmed")   # (the trip's own checks go by our store's reading)
+    why = ("handed to us" if for_us else f"{partner()} isn't running" if not partner_running(st)
+           else "we have more mesos" if two and ours
+           else f"{partner()} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: we go for them too (the first "
+                "there gets them)")
+    log(f"  {len(batch)} buy order(s) for us ({why}; {cash:,} mesos): closing our store to buy, then opening it again")
     try:   # (the heartbeat note during the trip: the store closed, not "store open: channel C room R"; the background
         beat("shop", cash, "store closed: buying a buy order", force=True)   # heartbeat repeats the latest; owner,
     except Exception:   # noqa: BLE001                                     #   2026-10-14)
@@ -1525,19 +1564,22 @@ def _serve_as_shop(hwnd, st, cash, log):
     sr.bring_to_front(hwnd)
     time.sleep(0.3)
     if not store.close_store(hwnd) or store_watch.own_store_state() is not None:
-        log("  our store didn't close: the orders left to wait")
+        log("  our store didn't close: the orders claimed go back to the other account")
+        try:
+            room_mover.pass_on(hwnd, batch, log)   # (claimed by us: not left stuck)
+        except ShopTime:
+            pass
         try:
             beat("shop", cash, _store_note(), force=True)   # (still open: the note back to where it stands)
         except Exception:   # noqa: BLE001
             pass
         return False
-    global NO_SWAPS
     saved = NO_SWAPS
-    NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = True, True, not ours
+    NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = True, True, two and not ours
     try:
         orders.start_polling()
         orders._state["open"] = n
-        room_mover.serve_orders(hwnd, log)
+        room_mover.serve_orders(hwnd, log, first=batch)
     finally:
         NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = saved, False, False
     try:
@@ -1576,43 +1618,6 @@ def _opened_at():
 
 ORDER_LOOK_S = 5   # how often the shop asks the server for buy orders meant for it
 _orders_looked = [0.0]
-
-
-def _order_for_us(hwnd, cash, log=print):
-    """A buy order for us (buyer.for_shop: the buyer found a deal it can't pay for; owner, 2026-10-14: "it should make the
-    shop if they have enough mesos to go close the store and buy it ... we just follow logic we currently have so either
-    both scrape or one is now a new shop"): our mesos (the store window's, read now) cover it -> the store closed and the
-    shop set to none (give_up_shop), True: we buy it as a buyer (room_mover serves it: only we can claim it). Not
-    covered: reported not bought, False."""
-    if time.time() - _orders_looked[0] < ORDER_LOOK_S:
-        return False
-    _orders_looked[0] = time.time()
-    import orders
-    import room_mover
-    import store_watch
-    import sync_client
-    from urllib.parse import quote
-    try:
-        got = sync_client.get(sync_client.load_config(), f"/api/orders/pending?for={quote(account())}&max_age_s="
-                              f"{orders.max_age_s():.0f}", timeout=10).get("orders") or []
-    except Exception:   # noqa: BLE001  (the server out of reach: next time)
-        return False
-    if not got:
-        return False
-    try:
-        cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)), cash, log)
-    except Exception:   # noqa: BLE001
-        pass
-    o = got[0]
-    cost = room_mover.order_cost(o)
-    what = f"order {o['id']} ({o['item_name']} at {o['price']:,}, cost {cost:,}, from {o['machine']})"
-    if cash is None or cash < cost:
-        log(f"  {what}: the buyer couldn't pay for it and our mesos ({cash}) don't cover it either: store kept")
-        orders.report([o], {o["id"]: f"not bought: neither account can afford it (the shop has {cash} mesos)"})
-        return False
-    give_up_shop(hwnd, f"{what}: the buyer couldn't pay for it, our {cash:,} mesos do", log, kind="shop_closed_for_order",
-                 alert="the store is closed to buy it; then both scrape and buy as usual", mesos=cash)
-    return True
 
 
 def _mark_reprice():

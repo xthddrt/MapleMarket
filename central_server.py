@@ -710,7 +710,8 @@ def order_results(body):
     result is never replaced by a later one that isn't (two money accounts racing for an order: the one that got it
     counts). "pass": this account couldn't afford it and leaves it to the other buyer (owner, 2026-10-13: "if there are
     2 buyers and one tries to buy something ... and does not have enough mesos, that becomes a buy trigger for the other
-    buyer account"): the order stays claimed (the other can still take it), the account added to its passed_by.
+    buyer account"): the order stays claimed (the other can still take it), the account added to its passed_by; with
+    "to_account" (the first pass): open again for that account only (for_account), shop or buyer (owner, 2026-10-15).
     -> {"done": n, "passed": {order id: [machines that passed it]}}."""
     passed = {}
     machine = str(body.get("machine") or "")
@@ -723,10 +724,18 @@ def order_results(body):
                 continue
             if r.get("pass") and not (old and old[0] == "done"):
                 who = json.loads((old[2] if old else None) or "[]")
+                first = not [m for m in who if m != machine]   # (nobody else has passed it yet)
                 if machine and machine not in who:
                     who.append(machine)
-                db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
-                           (new, json.dumps(who), int(r["id"])))
+                if r.get("to_account") and first:
+                    # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
+                    # it at once, shop or not; owner, 2026-10-15: "always a path for all accounts who can go get it")
+                    db.execute("UPDATE buy_orders SET status = 'open', for_account = ?, claimed_by = NULL, claimed_at = "
+                               "NULL, result = ?, passed_by = ? WHERE id = ?",
+                               (str(r["to_account"]), new, json.dumps(who), int(r["id"])))
+                else:
+                    db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
+                               (new, json.dumps(who), int(r["id"])))
                 passed[str(r["id"])] = who
                 continue
             db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "

@@ -315,11 +315,13 @@ order = {"id": 77, "machine": "mac", "seen_at": "2026-10-12T20:00:00-06:00", "ch
          "slot": 1, "item_id": 1002186, "item_name": "Dollish Pink", "price": 400000, "bundle_size": 1, "units": 1,
          "sign_x": 1, "sign_y": 2}
 claims = [[order], []]
+real_claim = orders.claim
 orders.claim = lambda: claims.pop(0) if claims else []
-reported = []
-orders.report = lambda batch, results: reported.append(results)
+reported, handed = [], []
+orders.report = lambda batch, results, passing=False, to_account=None: (reported.append(results), handed.append(
+    (passing, to_account)), {})[-1]
 buyer.order_units = lambda o: (None, "the rule can't be applied here")
-buyer.LAST_MESOS[0] = 120000
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 120000, True
 room_mover.back_to_entrance = lambda hwnd, log=print: True
 room_mover.order_trip = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no trip for an order we can't afford"))
 try:
@@ -327,10 +329,8 @@ try:
     raised = None
 except ms.SwapTime as e:
     raised = e.swap
-check("an order costing more than our mesos: no trip, a swap asked for with it",
-      (raised is not None, raised and raised["order"]["id"], raised and raised["receiver"]), (True, 77, "AMWF"))
-check("that order isn't reported (the shop will buy it or say why)", reported, [])
-cs.money_step({"swap_id": raised["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+check("an order costing more than our mesos, Thrifty the shop (owner 2026-10-15): no trip, no swap, handed to Thrifty",
+      (raised, handed[:1], list(reported[0])), (None, [(True, "Thrifty")], [77]))
 
 
 # ---- whole swaps, two processes: AMWF (the shop) gives everything to Thrifty
@@ -589,7 +589,7 @@ orders._cfg = lambda: {"machine": "desk2"}
 answers, reported = [], []
 
 
-def _report(batch, results, passing=False):
+def _report(batch, results, passing=False, to_account=None):
     reported.append((passing, sorted(results)))
     return answers.pop(0) if passing else {}
 
@@ -728,31 +728,65 @@ reported.clear()
 saved_report2 = orders.report
 
 
-def _report_ends(batch, results, passing=False):
+def _report_ends(batch, results, passing=False, to_account=None):
     reported.append(results)
     cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
     return {}
 
 
 orders.report = _report_ends
+orders.claim = real_claim   # (the shop claims through the server, before its store closes)
+cs.MONEY.execute("UPDATE swaps SET status = 'failed' WHERE status = 'open'")
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')"); cs.MONEY.commit()
+cs.ops().execute("UPDATE buy_orders SET status = 'done' WHERE id != ?", (oid,)); cs.ops().commit()   # (only this order)
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})   # (Thrifty running)
+saved_close, saved_open2 = store.close_store, ms.open_store
+closed = []
+store.close_store = lambda hwnd: closed.append(1) or True
 ms._last["beat"], ms._last["state"] = 0, None
 lines = []
 sw = ms.shop_loop(None, log=lines.append)
-check("for-shop order costing 200,000, the shop has 150,000: reported not bought, the store kept",
-      (list(reported[0].values())[0][:44] if reported else None, sw is not None, cs.money_state(cs.MONEY)["shop"]),
-      ("not bought: neither account can afford it (t", True, "AMWF"))
+check("for-shop order costing 200,000, the shop has 150,000 (owner 2026-10-15): handed back, the store NOT closed, "
+      "AMWF still the shop",
+      (list(reported[0].values())[0][:30] if reported else None, list(closed), sw is not None, cs.money_state(cs.MONEY)["shop"]),
+      ("not bought: AMWF can't afford ", [], True, "AMWF"))
 cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')"); cs.MONEY.commit()
 orders.report = saved_report2
 oid2 = cs.post_orders({"orders": [dict(order, id=None, machine="desk1", seen_at=None, slot=4, price=200000,
                                        for_account="AMWF")]})["ids"][0]
+cs.ops().execute("UPDATE buy_orders SET status = 'done' WHERE id != ?", (oid2,)); cs.ops().commit()
+cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 300000
+state_now = ["opened"]
+store.close_store = lambda hwnd: closed.append(1) or state_now.__setitem__(0, None) or True
+store_watch.own_store_state = lambda: state_now[0]
+sr.bring_to_front = lambda hwnd: None
+served_batches, reopened2 = [], []
+import room_mover as _rm  # noqa: E402
+saved_serve2 = _rm.serve_orders
+_rm.serve_orders = lambda hwnd, log=print, first=None: served_batches.append([o["id"] for o in first or []]) or True
+
+
+def _reopen(hwnd, log=print, min_listings=None):
+    reopened2.append(1)
+    state_now[0] = "opened"
+    cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
+
+
+ms.open_store = _reopen
+saved_count2 = store.count_listable
+store.count_listable = lambda hwnd: 18
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
+store.count_listable = saved_count2
 st = cs.money_state(cs.MONEY)
-check("...the shop has 300,000: the store closed, shop none, alerted; back to buying",
-      (got, st["shop"], alert_kinds[-1]), (None, None, "shop_closed_for_order"))
-got = cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 1800, "account": "AMWF"})["orders"]
-check("...and AMWF's claim takes the order", oid2 in [x["id"] for x in got], True)
+check("...the shop has 300,000: claimed first, store closed, the order bought, the store open again, AMWF still the shop",
+      (list(served_batches), len(closed) - 0, list(reopened2), got is not None, st["shop"]), ([[oid2]], 1, [1], True, "AMWF"))
+cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')"); cs.MONEY.commit()
+store.close_store, ms.open_store, _rm.serve_orders = saved_close, saved_open2, saved_serve2
+store_watch.own_store_state = lambda: "opened"
 
 saved_opened = ms._opened_at
 ms._opened_at = lambda: time.time() - 2 * 3600
@@ -829,8 +863,11 @@ import sync_client as sc2  # noqa: E402
 saved_get, saved_serve, saved_close = sc2.get, rm2.serve_orders, store.close_store
 served, reopened = [], []
 sc2.get = lambda cfg, path, timeout=10: {"open": 2}
-rm2.serve_orders = lambda hwnd, log=print: served.append(1) or True
+rm2.serve_orders = lambda hwnd, log=print, first=None: served.append(1) or True
 store.close_store = lambda hwnd: True
+saved_claim2 = orders.claim   # (the shop claims before closing its store: one affordable order each time)
+orders.claim = lambda: [{"id": 501, "item_name": "Test Scroll", "price": 10_000, "bundle_size": 1, "units": 1,
+                         "channel": 1, "room": 1}]
 saved_front, saved_state = sr.bring_to_front, store_watch.own_store_state
 sr.bring_to_front = lambda hwnd: None
 store_watch.own_store_state = lambda: None
@@ -856,7 +893,7 @@ store_watch.own_store_state = lambda: None
 ms._orders_looked2[0] = 0
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
 raced = []
-rm2.serve_orders = lambda hwnd, log=print: raced.append(ms.RACE[0]) or True
+rm2.serve_orders = lambda hwnd, log=print, first=None: raced.append(ms.RACE[0]) or True
 ms._backup["since"] = None
 ms._orders_looked2[0] = 0
 first = ms._serve_as_shop(None, two, 50_000, lambda *a: None)
@@ -870,7 +907,7 @@ ms._backup["since"] = time.time() - 60
 ms._orders_looked2[0] = 0
 check("...the partner has more and has moved (its note: store closed, buying): we don't",
       ms._serve_as_shop(None, moving, 50_000, lambda *a: None), False)
-rm2.serve_orders = lambda hwnd, log=print: served.append(1) or True
+rm2.serve_orders = lambda hwnd, log=print, first=None: served.append(1) or True
 ms._orders_looked2[0] = 0
 check("...the partner has more but isn't running (no heartbeat for 10 min): we serve",
       ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 900_000, "age_s": 600}}},
@@ -892,6 +929,7 @@ except ms.TooFew:
 check("...17 listings left after them (under 18): no store, back to buying", (got, len(gave)), ("TooFew", 1))
 sc2.get, rm2.serve_orders, store.close_store = saved_get, saved_serve, saved_close
 sr.bring_to_front, store_watch.own_store_state = saved_front, saved_state
+orders.claim = saved_claim2
 ms.open_store, store.count_listable, ms.give_up_shop = saved_open, saved_count, saved_give
 ms.beat = saved_beat
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,

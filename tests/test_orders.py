@@ -202,6 +202,22 @@ on = buyer.accepts_test_orders()
 buyer.ROOT = root
 checks.append(("test orders: off without the config key, on only with \"accept_test_orders\": true", (off, on), (False, True)))
 
+# A pass with to_account (owner, 2026-10-15: "always a path for all accounts who can go get it"): the first pass hands
+# the order to that account (open again, for it only); the partner passing it back doesn't bounce it again
+h = cs.post_orders({"orders": [order(channel=15, room=2, seller="Hal")]})["ids"][0]
+cs.claim_orders({"machine": "desk2", "account": "AMWF", "max_age_s": 3600})
+p1 = cs.order_results({"machine": "desk2", "results": [{"id": h, "result": "not bought: AMWF can't afford it",
+                                                         "pass": True, "to_account": "Thrifty"}]})
+row1 = cs.ops().execute("SELECT status, for_account, claimed_by FROM buy_orders WHERE id = ?", (h,)).fetchone()
+n_thrifty = cs.claim_orders({"machine": "desk1", "account": "Thrifty", "max_age_s": 3600})["orders"]
+p2 = cs.order_results({"machine": "desk1", "results": [{"id": h, "result": "not bought: Thrifty can't afford it",
+                                                         "pass": True, "to_account": "AMWF"}]})
+row2 = cs.ops().execute("SELECT status, for_account FROM buy_orders WHERE id = ?", (h,)).fetchone()
+checks.append(("pass to_account: handed to Thrifty (open, for it, unclaimed), its claim takes it; passed back: not "
+               "bounced (claimed, both in passed_by)",
+               (row1, [o["id"] for o in n_thrifty], p2["passed"][str(h)], row2[0]),
+               (("open", "Thrifty", None), [h], ["desk2", "desk1"], "claimed")))
+
 # ops.db (owner and desk1, 2026-10-15): the orders and channel claims in their own database, copied from the main one the
 # first time (the main one's tables left as they were); a second open copies nothing again
 import sqlite3 as _sq  # noqa: E402
