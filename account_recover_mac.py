@@ -106,8 +106,15 @@ def _windows(owner_test, title_test=lambda t: True, min_size=100):
             and w["w"] >= min_size and w["h"] >= min_size and 0 <= w["layer"] < 1000]
 
 
+HIDDEN_LAUNCHER_WINDOW = "NexonLauncher"   # (800 x 300, nothing drawn: what shows there is the app behind it)
+
+
 def _launcher_windows():
-    return _windows(lambda o: o == LAUNCHER_APP)
+    """The launcher's windows that draw something (its page, its What's New popup). Not its invisible helper window:
+    read as part of the launcher, the app behind it was read too (2026-10-15: the Claude window's text, its 'PLAY'
+    could have been clicked)."""
+    return [w for w in _windows(lambda o: o == LAUNCHER_APP)
+            if w["title"] != HIDDEN_LAUNCHER_WINDOW and not (not w["title"] and (w["w"], w["h"]) == (800, 300))]
 
 
 def _chrome_signin():
@@ -382,8 +389,14 @@ def play(log):
         if wins:
             _shot(_grab(wins)[0], "no_play")
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
-    end, looked = time.time() + GAME_START_S, 0.0
+    # After PLAY (as account_recover.play, desk1 ab84277; owner, 2026-10-15, after the maintenance: PLAY first
+    # downloaded the patch, the launcher showing its %, then PLAY came back and a second PLAY started the game): the
+    # launcher read every UPDATE_LOOK_S while we wait: its What's New popup closed (on the Mac it shows after PLAY);
+    # "under maintenance" -> Maintenance at once (the login's next round in half an hour); a download or install in
+    # progress -> waited for, up to UPDATE_MAX_S; PLAY back after an update (or PLAY_AGAIN_S without one) -> PLAY again.
     import maintenance
+    end, hard_end = time.time() + GAME_START_S, time.time() + UPDATE_MAX_S
+    plays, said_pct, looked, last_play, updating = 1, None, 0.0, time.time(), False
     while time.time() < end:
         if maintenance.close(log):
             raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again in half an hour")
@@ -393,19 +406,51 @@ def play(log):
             time.sleep(5)   # (then the login waits for its screens)
             gio.activate(hwnd)   # (it opens behind: the owner clicked its Dock icon)
             return hwnd
-        if time.time() - looked > 3:   # (the What's New popup, shown after PLAY on the Mac)
+        if time.time() - looked >= UPDATE_LOOK_S:
             looked = time.time()
             wins = _launcher_windows()
+            ws, img, l, t = [], None, 0, 0
             if wins:
-                img, l, t = _grab(wins)
-                close = _whats_new_close(_words(img))
-                if close:
-                    log("  account fix: closing the What's New popup")
-                    _click(l + close[0], t + close[1])
+                try:
+                    _front(wins[0])   # (read in front: never the app behind it)
+                    img, l, t = _grab(wins)
+                    ws = _words(img)
+                except Exception:   # noqa: BLE001  (gone meanwhile: look again)
+                    ws = []
+            text = " ".join(w for w, _, _ in ws)
+            close = _whats_new_close(ws)
+            if close:
+                log("  account fix: closing the What's New popup")
+                _click(l + close[0], t + close[1])
+                continue
+            if "undermaintenance" in _letters(text):
+                _shot(img, "maintenance")
+                raise Maintenance("the game is under maintenance (the launcher says so): trying again in half an hour")
+            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
+            if pct is not None or "downloaded" in text.lower() or "installed" in text.lower():
+                updating = True
+                end = min(hard_end, time.time() + GAME_START_S)   # (an update: as long as it goes on)
+                if pct is not None and pct != said_pct:
+                    log(f"  account fix: the launcher is updating the game ({pct})")
+                    said_pct = pct
+            else:
+                p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
+                if p and plays < PLAY_TRIES and (updating or time.time() - last_play >= PLAY_AGAIN_S):
+                    _shot(img, "play_again")
+                    log("  account fix: PLAY again" + (" (the update is done)" if updating else " (the game didn't start)"))
+                    _click(l + p[0], t + p[1])
+                    plays, last_play, updating = plays + 1, time.time(), False
+                    end = min(hard_end, time.time() + GAME_START_S)
         time.sleep(1)
     with mss.mss() as s:
         _shot(cv2.cvtColor(np.array(s.grab(s.monitors[1])), cv2.COLOR_BGRA2BGR), "no_game")
     raise Stuck(f"the game didn't start in {GAME_START_S} s")
+
+
+UPDATE_LOOK_S = 2         # how often the launcher is read while waiting for the game after PLAY
+UPDATE_MAX_S = 30 * 60    # a patch download after PLAY waited for at most this long
+PLAY_TRIES = 3            # PLAY clicked at most this many times in one start (the 2nd: after the update)
+PLAY_AGAIN_S = 45         # PLAY seen again this long after a click, with no update seen: clicked again
 
 
 def _last_restart():

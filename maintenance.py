@@ -44,7 +44,8 @@ def find():
     import account_recover_mac as arm
     import game_io as gio
     for w in gio.list_windows(True):
-        if w["title"] != "MapleStory" or "launcher" in w["owner"].lower():
+        title_ok = w["title"] == "MapleStory" or (not w["title"] and "maplestory" in w["owner"].lower())
+        if not title_ok or "launcher" in w["owner"].lower():   # (no title: macOS hides them without its permission)
             continue
         if not (100 < w["w"] < MAX_W and 60 < w["h"] < MAX_H):
             continue
