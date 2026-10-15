@@ -9,8 +9,10 @@ central/central.db, taken as a consistent snapshot on the server first. Needs th
 Open central/central.db with any SQLite tool, or run the review page on it locally:
     PowerShell: $env:MARKET_ROOT="central"; python central_server.py --port 8765
 """
+import gzip
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -38,12 +40,22 @@ def main():
                                    stdout=subprocess.PIPE)
             subprocess.run(["tar", "-C", images, "-xf", "-"], stdin=ssh.stdout, check=True)
             ssh.wait()
-    subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}",
-                    "sudo sqlite3 /srv/market/data/central.db '.backup /tmp/central_copy.db' && sudo chmod 644 /tmp/central_copy.db"],
-                   check=True)
+    # The snapshot in ONE backup step (owner, 2026-10-15, the feed as fast as possible): the sqlite3 shell's .backup
+    # copies a few pages at a time and starts again whenever the live database is written, 80-350 s; one step reads it
+    # in one transaction (WAL: the server's writers aren't blocked), ~11 s. Sent gzipped (-1: 706 -> 222 MB) as it's
+    # made, unpacked here as it comes: ~25 s, was a 76 s scp.
     tmp = DEST + ".download"
-    subprocess.run(["scp", "-q", *SSH, f"ubuntu@{HOST}:/tmp/central_copy.db", tmp], check=True)
-    subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", "sudo rm -f /tmp/central_copy.db"], check=True)
+    remote = ("sudo python3 -c \"import sqlite3; s = sqlite3.connect('file:/srv/market/data/central.db?mode=ro', "
+              "uri=True); d = sqlite3.connect('/tmp/central_copy.db'); s.backup(d); d.close()\" "
+              "&& sudo gzip -1 -c /tmp/central_copy.db; rc=$?; sudo rm -f /tmp/central_copy.db; exit $rc")
+    ssh = subprocess.Popen(["ssh", *SSH, f"ubuntu@{HOST}", remote], stdout=subprocess.PIPE)
+    try:
+        with gzip.GzipFile(fileobj=ssh.stdout) as src, open(tmp, "wb") as out:
+            shutil.copyfileobj(src, out, 1 << 20)   # (a cut-off stream raises EOFError: the old copy stays)
+    finally:
+        ssh.stdout.close()
+        if ssh.wait() != 0:
+            raise RuntimeError(f"the server's copy failed (ssh exit {ssh.returncode})")
     for side in (DEST + "-wal", DEST + "-shm"):   # the old copy's: applied to the new one they corrupt it
         if os.path.exists(side):
             os.remove(side)

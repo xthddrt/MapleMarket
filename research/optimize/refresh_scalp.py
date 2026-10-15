@@ -282,6 +282,19 @@ class Locked(Exception):
     pass
 
 
+def normal_priority():
+    """Windows: this process and the steps it starts at normal priority. Task Scheduler starts its tasks at priority 7,
+    below normal: beside the game and the runner every step took about twice as long (owner, 2026-10-15: the feed as
+    fast as possible; quote_events 212 s in the task, 131 s at normal). The steps inherit it."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x20)   # (this process, NORMAL_PRIORITY_CLASS)
+    except Exception:   # noqa: BLE001  (slower, not wrong)
+        pass
+
+
 def take_lock():
     """The refresh's lock: an exclusive flock on a file kept open for the whole run (the kernel releases it however
     the process ends; the file is never deleted, so there is no stale lock to take over). Returns the open file."""
@@ -369,6 +382,7 @@ def main(argv=None):
               else os.path.join(os.path.dirname(out), "backtest_web") if out else None)
     _to_file = not server
     os.makedirs(WORK, exist_ok=True)
+    normal_priority()
     wait_end = time.time() + 60 * max(0.0, args.wait_lock)
     while True:
         try:
