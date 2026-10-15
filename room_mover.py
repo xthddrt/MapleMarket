@@ -258,6 +258,8 @@ def walk_to_dot(hwnd, target, log=print):
                     time.sleep(min(0.1, max(0.0, end - time.time())))
                     if WALK_INTERRUPT():
                         raise WalkInterrupted()
+                    if sr.GAME_HWND is not None and not sr._game_is_in_front(sr.GAME_HWND):
+                        break   # (another window in front: let go now, not after the hold; sr.key_up releases in the game)
             finally:
                 sr.key_up(key)
         last = diff
@@ -1224,6 +1226,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     """Visit the rooms in order: enter, crawl (if given a function), leave. A room that goes wrong is
     skipped: back to the Entrance and on to the next room. Returns the rooms skipped, or None if we
     couldn't get back to the Entrance (then nothing more can be done safely: stop)."""
+    sr.release_keys()   # (a key left held in the game, e.g. by a run stopped mid-walk or a release lost to another window)
     if not back_to_entrance(hwnd, log):
         log("  stopping")
         return None

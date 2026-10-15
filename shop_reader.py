@@ -270,6 +270,7 @@ def require_game_in_front():
     else:
         raise RuntimeError(f"The game stayed in the background for {PAUSE_LIMIT_S // 60} minutes; stopped")
     print(f"  resumed after {time.time() - start:.0f}s", flush=True)
+    release_keys()   # (a key held when the pause came: its release may have gone to the other window)
     time.sleep(0.5)
 
 
@@ -383,14 +384,39 @@ def key_down(key):
 
 
 def key_up(key):
+    """Let a key go, in the game: keys go to the window in front, so if another one came to the front meanwhile (someone
+    clicked it mid-walk), the game is brought back for the release (owner, 2026-10-15: AMWF walked to the Entrance's
+    left end and stayed there: its Left's release went to the Claude window, the game kept Left held)."""
+    hwnd = GAME_HWND
+    if hwnd is not None and not _game_is_in_front(hwnd):
+        try:
+            bring_to_front(hwnd)
+        except Exception:   # noqa: BLE001
+            pass
     gio.key_up(key)
 
 
+MOVE_KEYS = ("left", "right", "up", "down", "shift", "alt", "ctrl")
+
+
+def release_keys():
+    """Every key a walk or a jump holds let go, in the game (only with the game in front: never into another window)."""
+    hwnd = GAME_HWND
+    if hwnd is None or not _game_is_in_front(hwnd):
+        return
+    for k in MOVE_KEYS:
+        gio.key_up(k)
+
+
 def hold_key(key, seconds):
-    """Hold a key down for a while (walking: hold an arrow key)."""
+    """Hold a key down for a while (walking: hold an arrow key); let go early if the game stops being in front."""
     key_down(key)
     try:
-        time.sleep(seconds)
+        end = time.time() + seconds
+        while time.time() < end:
+            time.sleep(min(0.1, max(0.0, end - time.time())))
+            if GAME_HWND is not None and not _game_is_in_front(GAME_HWND):
+                break
     finally:
         key_up(key)
 
