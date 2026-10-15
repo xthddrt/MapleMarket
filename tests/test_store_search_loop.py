@@ -59,18 +59,18 @@ got = run_with(["none", "none", "none"])
 checks.append(("a swap naming us after the 2nd search: returns to give the stock", (got, len(calls)), ("returned", 2)))
 swap_after[0] = None
 
-# The later order: channels 1-20, in each rooms 1, 7-11, 6-2
+# The later order: channels 1-20, in each rooms 7-11, 6-2 (room 1 skipped since 2026-10-15)
 places = {(c, r) for c in range(1, 21) for r in range(1, 12)}
 seq = []
 left = set(places)
-for _ in range(13):
+for _ in range(12):
     p = store.next_place(None, 1, left, {q: 0.5 for q in places}, store.LATER_CHANNEL_ORDER, store.LATER_ROOMS)
     seq.append(p)
     left.discard(p)
-checks.append(("later order: channel 1 rooms 1, 7-11, 6-2, then channel 2 room 1, 7", seq,
-               [(1, 1), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11), (1, 6), (1, 5), (1, 4), (1, 3), (1, 2), (2, 1), (2, 7)]))
+checks.append(("later order: channel 1 rooms 7-11, 6-2, then channel 2 room 7 (never room 1)", seq,
+               [(1, 7), (1, 8), (1, 9), (1, 10), (1, 11), (1, 6), (1, 5), (1, 4), (1, 3), (1, 2), (2, 7), (2, 8)]))
 first = store.next_place(None, 1, set(places), {q: 0.5 for q in places})
-checks.append(("the first search's order unchanged: channel 10 room 1 first", first, (10, 1)))
+checks.append(("the first search: channel 10 room 7 first (room 1 skipped, owner 2026-10-15)", first, (10, 7)))
 
 bad = 0
 for name, got, want in checks:

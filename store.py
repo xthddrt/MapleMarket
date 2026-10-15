@@ -1705,20 +1705,20 @@ LANDING = [(560, 3)]   # where a channel change puts us in the Entrance (its gro
                        # by "to the upper floor", 2026-10-12 00:38; measured again after each change)
 
 
-SWEEP_ROOMS = (1, 7, 8, 9, 10, 11)   # a channel's rooms: room 1 by the up portal, then 7-11 along the upper floor; rooms
-                                     # 2-6 not searched (owner, 2026-10-13: "instead of 7 to 11. we do 1, then 7 to 11",
-                                     # "1, then 7-11 only")
+SWEEP_ROOMS = (7, 8, 9, 10, 11)   # a channel's rooms: 7-11 along the upper floor; rooms 1-6 not searched (owner,
+                                  # 2026-10-15: "for the shop finding protocol lets skip room1. just 7 to 11"; was 1,
+                                  # then 7-11 from 2026-10-13)
 CHANNEL_ORDER = tuple(range(10, 21)) + tuple(range(1, 10))   # the channels in order (owner, 2026-10-13: "the new
                                                              # order is channel 10 to 18 the 1 to 9"; 10 to 20 since
                                                              # the game has 20 channels, 2026-10-14)
 
 
 # After a search found no spot, the next ones (and every one after, until a spot is found: the runner never stops for
-# want of a spot): channels 1 to 20 (18 before 2026-10-14), rooms 1, 7-11, then 6 down to 2 (owner, 2026-10-13: "you never turn a runner off.
+# want of a spot): channels 1 to 20 (18 before 2026-10-14), rooms 7-11, then 6 down to 2 (room 1 skipped since 2026-10-15) (owner, 2026-10-13: "you never turn a runner off.
 # if you can't find a shop spot from the first iteration then literarily do channel 1 to 18, rooms 1, 7 to 11, 6 to 2.
 # you keep looking for shop location"). money_swap.open_store sets SEARCH_LATER for them.
 LATER_CHANNEL_ORDER = tuple(range(1, 21))   # (20 channels since 2026-10-14)
-LATER_ROOMS = (1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2)
+LATER_ROOMS = (7, 8, 9, 10, 11, 6, 5, 4, 3, 2)   # (room 1 skipped here too since 2026-10-15)
 SEARCH_LATER = False
 
 
