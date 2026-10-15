@@ -1260,7 +1260,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if money and swap_on:
             # (two money accounts, money_swap.py: the heartbeat; a swap with us in it, or one asked for when our mesos
             # are at or under money_swap.SWAP_AT_MESOS; store_policy's timing doesn't apply)
-            sw = money_swap.between_rooms(buyer.LAST_MESOS[0], log)
+            sw = money_swap.between_rooms(buyer.LAST_MESOS[0] if buyer.mesos_confirmed() else None, log)   # (only a confirmed reading decides shops: swap 36, 2026-10-15)
             if sw is not None:
                 log(f"  swap {sw['id']} ({sw['giver']} -> {sw['receiver']}): stopping the scrape for it")
                 raise money_swap.SwapTime(sw)
