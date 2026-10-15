@@ -1024,11 +1024,15 @@ def split_affordable(batch, mesos):
     WHOLE BUNDLES ... never part of a bundle"): each order cut to the whole bundles still affordable (go: the order with
     its units cut, when cut); none affordable -> cant (handed on whole); rest {order id: units left, whole bundles}."""
     go, cant, rest, left = [], [], {}, mesos
+    spent = {}   # ({(seller, slot): mesos set aside}: orders for one listing (e.g. the seller repriced it: orders 427 and
+    #   428, a 428k Black Cat Beanie, 2026-10-15) share one budget: only one of them can be bought)
     for o in batch:
         bundle = o.get("bundle_size") or 1
         price = o.get("price") or 0
         bundles = max(1, int(o.get("units") or bundle) // bundle)
-        k = bundles if price <= 0 else min(bundles, int(left // price))
+        key = (o.get("seller"), o.get("slot"))
+        avail = left + spent.get(key, 0)
+        k = bundles if price <= 0 else min(bundles, int(avail // price))
         if k <= 0:
             cant.append(o)
             continue
@@ -1036,7 +1040,8 @@ def split_affordable(batch, mesos):
             rest[o["id"]] = (bundles - k) * bundle
             o = dict(o, units=k * bundle)
         go.append(o)
-        left -= k * price
+        spent[key] = max(spent.get(key, 0), k * price)
+        left = avail - spent[key]
     return go, cant, rest
 
 

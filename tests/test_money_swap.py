@@ -344,6 +344,10 @@ check("partial: bundle 10 at 50k, 40k mesos -> not one bundle: handed on whole",
 go, cant, rest = room_mover.split_affordable([O(3, 3, 1, 40_000), O(4, 1, 1, 10_000)], 100_000)
 check("partial: 3 units at 40k, 100k -> 2 go, 1 handed on; the next order paid from what's left (20k: its 10k unit)",
       ([(o["id"], o["units"]) for o in go], rest), ([(3, 2), (4, 1)], {3: 1}))
+go, cant, rest = room_mover.split_affordable([dict(O(5, 1, 1, 428_000), seller="Situation", slot=4),
+                                              dict(O(6, 1, 1, 427_000), seller="Situation", slot=4)], 795_401)
+check("one listing ordered twice (repriced: orders 427/428, 2026-10-15): one budget, both go, nothing handed on",
+      ([o["id"] for o in go], cant), ([5, 6], []))
 reported.clear(); handed.clear()
 claims[:] = [[dict(order, id=78, units=3, bundle_size=1, price=40_000)], []]
 room_mover.order_trip = lambda hwnd, batch, log=print, db=None: {o["id"]: f"bought {o['units']} at 40000" for o in batch}
