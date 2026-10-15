@@ -120,3 +120,11 @@
    sale-speed term (owner: "fast and slow days is over parameterization ... theoretically all days are same speed").
    Replaces the MU/NU rule and STACK_HELD = 3. Evidence: `research/two_accounts/` (the best single fixed rule in the
    replay over both periods, with and without the extra scraper).
+
+**"This account has not been verified" at the game's login (2026-10-14, AMWF 15:11 after a disconnect)**: the owner's
+fix, done by the runner by itself whenever the box shows (`account_recover.py`, called from `login.ensure_in_game`):
+close the MapleStory client (X, then OK), close the Nexon launcher, open it again (with the runner's rights, so the game
+starts without Windows' "allow this app" prompt), "Continue with Google", the PC's Google account in "Choose an account"
+(config.local.json `google_account`: desk2 richardzhangg@gmail.com; desk1 and the Mac their own), close "What's New",
+PLAY, then the usual login. Nothing is ever typed: a password, a code or a Windows prompt stops it with an alert. At most
+once per 30 min.

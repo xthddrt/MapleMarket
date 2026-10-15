@@ -112,6 +112,7 @@ try:
         # (removed when seen) or passes keep failing straight away.
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
         quick_failures, n, stop_file_seen = 0, 0, False
+        import login
         import orders
         import money_swap
         dual = orders.is_money() and money_swap.dual()   # two money accounts, one shop at a time (money_swap.py)
@@ -145,10 +146,12 @@ try:
             if dual:
                 # (the shop holds the stock: its store until a swap makes it the giver; then it scrapes and buys)
                 import shop_reader as sr
-                hwnd = hwnd or sr.find_game_window()
+                hwnd = sr.find_game_window()   # (each turn: the game may have been started again, a new window)
                 try:
                     money_swap.run_turn(hwnd, print)
                     turn_errors = 0
+                except login.GameRestarted:
+                    continue
                 except money_swap.Stop as e:
                     print(f"=== {e}: stopping (alert shown)", flush=True)
                     break
@@ -177,7 +180,7 @@ try:
             except money_swap.SwapTime as e:
                 # (two money accounts: a swap with us in it: give or take the stock; after taking it, the store)
                 import shop_reader as sr
-                hwnd = hwnd or sr.find_game_window()
+                hwnd = sr.find_game_window()
                 try:
                     money_swap.handle(e.swap, hwnd, print)   # (give/receive fail their own swap on any error)
                 except money_swap.Stop as e2:
@@ -193,6 +196,9 @@ try:
                 continue
             except money_swap.ShopTime:
                 continue   # (we hold the stock: the next turn goes to the store)
+            except login.GameRestarted:
+                hwnd = None
+                continue   # (the game was started again: the next turn with its new window)
             except money_swap.Stop as e:
                 print(f"=== {e}: stopping (alert shown)", flush=True)
                 break

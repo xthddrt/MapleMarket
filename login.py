@@ -55,12 +55,29 @@ def channel_lit(frame, x, y):
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
+class GameRestarted(Exception):
+    """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
+    starts its next turn (task_runner) instead of going on with the old window."""
+
+
 def ensure_in_game(hwnd, log=print):
-    """If the game is on its login screens, go through them into the game. True when in the game."""
-    deadline, last = time.time() + LOAD_TIMEOUT_S, None
+    """If the game is on its login screens, go through them into the game. True when in the game. The game's "This
+    account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login from the
+    new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks behind the
+    box)."""
+    deadline, last, restarted = time.time() + LOAD_TIMEOUT_S, None, False
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
+        import account_recover
+        if account_recover.says_unverified(" ".join(w for w, _, _ in ws)):
+            log("  login: the game says this account has not been verified")
+            new = account_recover.run(log)
+            if new is None:
+                return False
+            hwnd, restarted, last = new, True, None
+            deadline = time.time() + LOAD_TIMEOUT_S
+            continue
         now = screen(ws)
         if now is None:
             if in_game(frame):
@@ -68,6 +85,8 @@ def ensure_in_game(hwnd, log=print):
                     log("  login: back in the game")
                 import chat_box
                 chat_box.keep_minimized(hwnd, log)   # (a login opens it; owner, 2026-10-13: always minimized)
+                if restarted:
+                    raise GameRestarted("the game was started again (account_recover)")
                 return True
             time.sleep(1.0)   # loading
             continue
