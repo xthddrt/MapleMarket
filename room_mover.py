@@ -1199,7 +1199,10 @@ def _serve_orders(hwnd, log=print):
 # A crawl refreshes its room only when it read most of the room's shops (owner, 2026-10-14: rooms left part way, for a
 # buy order, a disconnect or a stop, were counted fresh and stayed stale unseen; 107 finished crawls in 2 days had read
 # under 60% of their shops, e.g. 0 of 20 when left for an order). The same rule in central_server's /api/coverage.
-FRESH_SHARE = 0.8
+FRESH_SHARE = 0.75   # (owner, 2026-10-14: "a stale room is if less than 75% of its store scraped"; was 0.8)
+STALE_ROOMS = 3      # a channel's age for --next oldest is its 3rd-stalest room's (owner, 2026-10-14: "a channel is stale
+                     # if it has 3 or more rooms that are stale"; was the stalest room's: a channel left with one stale
+                     # room was picked again and again, channel 17 three times in 4 h, 11 rooms each to refresh one)
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) >= {FRESH_SHARE} * shops_found)")
 ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
@@ -1345,7 +1348,8 @@ def _jd(text):
 
 
 def channel_ages(channels, rooms, db=None, log=print):
-    """{channel: (when its stalest room of `rooms` was last crawled by any PC, busy)} for the --next oldest order:
+    """{channel: (when its STALE_ROOMS-th stalest room of `rooms` was last crawled by any PC, busy)} for the --next
+    oldest order (a channel is as stale as its 3rd-stalest room: 3 or more stale rooms make it stale):
     the server's /api/coverage (every PC's crawls; a channel another PC started a crawl in within BUSY_S is busy)
     merged with this PC's own crawls (its last minutes may not be uploaded yet). A room never crawled counts as 0."""
     import sync_client
@@ -1380,7 +1384,8 @@ def channel_ages(channels, rooms, db=None, log=print):
         t = _jd(at)
         if t is not None:
             last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
-    return {ch: (min(last.get((ch, r), 0.0) for r in rooms), ch in busy) for ch in channels}
+    nth = lambda ts: sorted(ts)[min(STALE_ROOMS, len(ts)) - 1]   # (the STALE_ROOMS-th oldest room's last fresh crawl)
+    return {ch: (nth([last.get((ch, r), 0.0) for r in rooms]), ch in busy) for ch in channels}
 
 
 def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
@@ -1403,7 +1408,7 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     now = time.time()
     shown = ", ".join(f"{c}: {('%.1f h' % ((now - a[0]) / 3600)) if a[0] else 'never'}{' (busy)' if a[1] else ''}"
                       for c, a in sorted(ages.items(), key=lambda kv: kv[1][0]))
-    log(f"  channel order: oldest first; stalest room per channel: {shown}; next: channel {pick}"
+    log(f"  channel order: oldest first; {STALE_ROOMS}rd-stalest room per channel: {shown}; next: channel {pick}"
         + (" (claimed on the server)" if claimed is not None else f" (NOT claimed on the server: {why}; another PC may take it too)"))
     return pick
 

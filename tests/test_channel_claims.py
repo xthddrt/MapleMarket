@@ -76,7 +76,25 @@ srv.shutdown()
 
 # the mover: uses the server's channel; falls back to its own pick (logged) when the server can't answer
 import room_mover as rm   # noqa: E402
-rm.channel_ages = lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
+# A channel is as stale as its 3rd-stalest room (owner, 2026-10-14: "a channel is stale if it has 3 or more rooms that
+# are stale"); a room is fresh after a crawl that read 75% of its shops
+import sqlite3  # noqa: E402
+import sync_client  # noqa: E402
+own = sqlite3.connect(":memory:")
+own.execute("CREATE TABLE crawls (channel, room, started_at, finished_at, shops_found, shops_logged, channel_confirmed)")
+T = lambda h: f"2026-10-14T{h:02d}:00:00Z"
+rows = [(1, r, T(10), T(10), 20, 20, 1) for r in (1, 2, 3, 4)] + [(1, 5, T(2), T(2), 20, 20, 1)]   # ch1: one stale room
+rows += [(2, r, T(10), T(10), 20, 20, 1) for r in (1, 2)] + [(2, r, T(h), T(h), 20, 20, 1) for r, h in ((3, 4), (4, 5), (5, 6))]
+rows += [(3, r, T(10), T(10), 20, 15, 1) for r in (1, 2, 3, 4, 5)]   # ch3: 15 of 20 shops read (75%): fresh
+own.executemany("INSERT INTO crawls VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+saved_conf = sync_client.configured
+sync_client.configured = lambda: False
+ages = rm.channel_ages([1, 2, 3], [1, 2, 3, 4, 5], db=own, log=lambda *a: None)
+sync_client.configured = saved_conf
+jd = lambda h: rm._jd(T(h))
+checks.append(("channel ages: ch1 one stale room -> its 3rd-stalest (10:00); ch2 three stale -> 06:00; ch3 75% read: fresh",
+               {c: round(a[0], 4) for c, a in ages.items()}, {1: round(jd(10), 4), 2: round(jd(6), 4), 3: round(jd(10), 4)}))
+rm.channel_ages =lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
 logs = []
 rm.claim_channel = lambda order: (2, None) if order[:1] == [3] else (None, "?")
 checks.append(("the mover takes the server's channel (2, though 3 is stalest: 3 is another PC's)",
