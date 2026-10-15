@@ -184,10 +184,17 @@ def main():
         n_sales = int(np.searchsorted(sales_t.get(item, np.array([])), first[0]))
         if n_sales < MIN_SALES:
             why.append(f"fewer than {MIN_SALES} sales known ({n_sales})")
+        sold = db.execute(
+            "SELECT datetime(seen_at, '-6 hours'), kind, quantity FROM sales WHERE lower(seller) = ? AND item_id = ? "
+            "AND abs(1.0 * unit_price / bundle_size - ?) < 0.01 AND julianday(seen_at) BETWEEN ? AND ? + 1 "
+            "ORDER BY julianday(seen_at) LIMIT 1", (seller, item, each, first[0] - 1 / 1440, first[0])).fetchone()
         rec = dict(first_seen=first[1], machines=",".join(sorted({r[2] for r in hits})), reads=len(hits),
                    channel=first[3], room=first[4], item=first[7], item_id=item, price_each=each, bundle=bundle,
                    qty=first[10], fair=round(fair), limit=round(lim), below_limit_pct=round(100 * (1 - each / lim), 1),
-                   acted=bool(lines), checkable=bool(checkable), action=lines[0][2][:90] if lines else "", reasons="; ".join(why))
+                   acted=bool(lines), checkable=bool(checkable), action=lines[0][2][:90] if lines else "", reasons="; ".join(why),
+                   n_sales=n_sales, last_seen=max(r[1] for r in reads), read_by=",".join(sorted({r[2] for r in reads})),
+                   sold_seen=f"{sold[0]} ({sold[1]}, {sold[2]})" if sold else "",
+                   actions=" | ".join(f"{d[1]}: {d[2][:110]}" for d in sorted(set(lines))))
         qualifying.append(rec)
         if not lines and checkable:
             missed.append(rec)
