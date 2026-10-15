@@ -334,6 +334,9 @@ def main(argv=None):
                                                          "research/fairprice/export_fair.py; with --push: copied to the "
                                                          "server): what refresh_tabs.cmd runs")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
+    ap.add_argument("--wait-lock", type=float, default=0, metavar="MIN",
+                    help="another refresh running: wait up to MIN minutes for it to finish (default: stop at once); "
+                         "the 6-hourly Fair tab task waits for the 15-minute feed run (deploy/setup_fair_task.cmd)")
     args = ap.parse_args(argv)
     if not (args.fair or args.feed or args.freeze_only):
         # (the Scalp and Backtest tabs are retired, owner 2026-10-13: "you can just retire backtest and scalp update
@@ -366,11 +369,17 @@ def main(argv=None):
               else os.path.join(os.path.dirname(out), "backtest_web") if out else None)
     _to_file = not server
     os.makedirs(WORK, exist_ok=True)
-    try:
-        lock = take_lock()
-    except Locked as e:
-        log(f"another refresh is running (pid {e}); stopping")
-        return 2
+    wait_end = time.time() + 60 * max(0.0, args.wait_lock)
+    while True:
+        try:
+            lock = take_lock()
+            break
+        except Locked as e:
+            if time.time() >= wait_end:
+                log(f"another refresh is running (pid {e}); stopping"
+                    + (f" (waited {args.wait_lock:g} min)" if args.wait_lock else ""))
+                return 2
+            time.sleep(30)   # (the feed run ends within ~10-20 min; the Fair tab's run waits its turn, owner 2026-10-15)
     signal.signal(signal.SIGTERM, _sigterm)
     t0 = time.time()
     log("=== refresh_scalp start" + (" (--push)" if args.push else "") + (" (--no-fetch)" if args.no_fetch else "")
