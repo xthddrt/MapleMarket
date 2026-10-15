@@ -250,6 +250,46 @@ try:
                 break
             print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)
             time.sleep(30 if quick_failures else 5)
+    elif args[:1] == ["--orders-only"]:
+        # Buy orders only, no scraping (owner, 2026-10-14: "until the server is built, AMWF can take buy orders. have
+        # that running. but no scraping"): waiting in the Entrance, the heartbeat kept, every buy order served as it
+        # comes (room_mover.serve_orders), no channel claimed and no swap asked for (one we can't afford is reported).
+        import login
+        import money_swap
+        import orders
+        import room_mover
+        import shop_reader as sr
+        money_swap.NO_SWAPS = True
+        hwnd = sr.find_game_window()
+        sr.GAME_HWND = hwnd
+        money_swap.start_heartbeat()
+        orders.start_polling()
+        print("=== buy orders only (no scraping): waiting in the Entrance", flush=True)
+        last_beat = 0.0
+        while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
+            try:
+                if time.time() - last_beat >= money_swap.BEAT_EVERY_S:
+                    import buyer
+                    money_swap.beat("buyer", buyer.LAST_MESOS[0], "buy orders only", force=True)
+                    last_beat = time.time()
+                if orders.pending():
+                    if not login.ensure_in_game(hwnd, print):
+                        print("=== not in the game: waiting a minute", flush=True)
+                        time.sleep(60)
+                        continue
+                    room_mover.serve_orders(hwnd, print)
+                    print("=== back to waiting for buy orders", flush=True)
+                time.sleep(0.3)
+            except login.GameRestarted:
+                hwnd = sr.find_game_window()
+                sr.GAME_HWND = hwnd
+            except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
+                print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)
+                time.sleep(5)
+            except Exception:   # (the server out of reach, an error on a trip: logged, waiting on)
+                traceback.print_exc()
+                time.sleep(30)
+        print("stop_after_pass.txt found: stopping", flush=True)
     elif args[:1] == ["--script"]:
         # A one-off script to run with the same rights (e.g. testing the room mover's controls).
         import runpy

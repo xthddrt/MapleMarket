@@ -34,6 +34,7 @@ from datetime import datetime
 import shop_reader as sr
 
 ACCOUNTS = ("AMWF", "Thrifty")
+NO_SWAPS = False   # (task_runner --orders-only: buy orders served, no swap asked for)
 PRIORITY = "AMWF"                 # (was: with no shop, this one took the buy orders; now both race)
 SWAP_AT_MESOS = 100_000           # owner: the buyer at or under this asks for a swap (becomes the shop; both at or under:
                                   #   the one with fewer); 2026-10-14: "set 100k or less is also a trigger for an account
@@ -418,6 +419,8 @@ def ask_for_order(order, cost, mesos, log=print):
     """A buy order we can't afford (room_mover._serve_orders): (the swap with it: the shop buys it if still fresh, None)
     or (None, why not: within the hour after the last switch; the partner can't afford it either (its last mesos);
     the partner not running)."""
+    if NO_SWAPS:
+        return None, "no swaps in orders-only mode"
     st = state(max_age_s=0)
     if st.get("cooldown_s"):
         return None, f"no swap for {st['cooldown_s'] / 60:.0f} min more (an hour between switches)"
