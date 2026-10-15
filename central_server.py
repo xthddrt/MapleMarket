@@ -718,13 +718,14 @@ def claim_channel(body):
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
 UTC_NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SWAP_COLS = ("id", "created_at", "receiver", "giver", "reason", "order_json", "status", "receiver_step", "receiver_at",
-             "giver_step", "giver_at", "info", "result", "done_at")
+             "giver_step", "giver_at", "info", "result", "done_at", "both_shops")
 
 
 def _swap(r):
     d = dict(zip(SWAP_COLS, r))
     d["order"] = json.loads(d.pop("order_json")) if d.get("order_json") else None
     d["info"] = json.loads(d["info"]) if d.get("info") else {}
+    d["both_shops"] = bool(d.get("both_shops"))
     return d
 
 
@@ -750,6 +751,9 @@ def open_money_db(main=None):
             reason TEXT, order_json TEXT, status TEXT NOT NULL DEFAULT 'open',
             receiver_step TEXT, receiver_at TEXT, giver_step TEXT, giver_at TEXT, info TEXT, result TEXT, done_at TEXT);
     """)
+    for table, col, typ in (("money_shop", "shops", "TEXT"), ("swaps", "both_shops", "INTEGER")):
+        if col not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     if main is not None and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in MONEY_TABLES):
         for t in MONEY_TABLES:
             try:
@@ -757,7 +761,8 @@ def open_money_db(main=None):
             except sqlite3.OperationalError:
                 continue
             if rows:
-                db.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+                cols = [d[0] for d in main.execute(f"SELECT * FROM {t} LIMIT 0").description]
+                db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
     db.commit()
     return db
 
@@ -785,6 +790,28 @@ def _expire_stale(db):
     db.commit()
 
 
+def _shops_now(db):
+    """The current shops: {account: since} (owner, 2026-10-14: both accounts can be shops at once), from the latest
+    money_shop row (an older row without shops: its account alone)."""
+    row = db.execute("SELECT account, at, shops FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None:
+        return {}
+    if row[2]:
+        return json.loads(row[2])
+    return {row[0]: row[1]} if row[0] else {}
+
+
+def _set_shops(db, shops, why):
+    """A new money_shop row: shops {account: since} (account: the first of them, for older clients)."""
+    first = min(shops, key=lambda a: (shops[a], a)) if shops else None
+    db.execute(f"INSERT INTO money_shop (account, at, why, shops) VALUES (?, {UTC_NOW}, ?, ?)",
+               (first, why, json.dumps(shops)))
+
+
+def _now(db):
+    return db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
+
+
 def _shop_follows_stock(db, sid):
     """A swap that failed after the giver had given everything: the receiver holds the stock now (call with money_lock
     held). (Failed earlier, the giver still holds the rest and stays the shop; what the receiver got is in its buy log
@@ -796,8 +823,10 @@ def _shop_follows_stock(db, sid):
     g = (json.loads(info) if info else {}).get("giver") or {}
     manifest, given = g.get("manifest") or [], g.get("given") or []
     if re.match(r"^given \d+ all$", giver_step or "") or (manifest and len(given) >= len(manifest)):
-        db.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
-                   (receiver, f"swap {sid} failed after the giver gave everything"))
+        both = db.execute("SELECT giver, both_shops FROM swaps WHERE id = ?", (sid,)).fetchone()
+        now = _now(db)
+        _set_shops(db, {receiver: now, **({both[0]: now} if both[1] else {})},
+                   f"swap {sid} failed after the giver gave everything")
 
 
 def money_state(db):
@@ -805,6 +834,7 @@ def money_state(db):
     {machine, role, mesos, note, at, age_s}}, "swap": the open swap or None, "last_swap": the latest swap,
     "cooldown_s": seconds until a new swap may start}."""
     shop = db.execute("SELECT account, at, why FROM money_shop ORDER BY id DESC LIMIT 1").fetchone()
+    shops = _shops_now(db)
     accounts = {a: {"machine": m, "role": ro, "mesos": me, "note": n, "at": at, "age_s": round(age, 1)}
                 for a, m, ro, me, n, at, age in db.execute(
                     "SELECT account, machine, role, mesos, note, at, (julianday('now') - julianday(at)) * 86400.0 "
@@ -815,7 +845,56 @@ def money_state(db):
     now = db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
     return {"now": now, "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
             "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": _swap(open_) if open_ else None,
-            "last_swap": _swap(last) if last else None, "cooldown_s": _cooldown_s(db)}
+            "last_swap": _swap(last) if last else None, "cooldown_s": _cooldown_s(db),
+            "shops": sorted(shops, key=lambda a: (shops[a], a)), "shops_at": shops, "worth": money_worth(accounts)}
+
+
+_FEED_CACHE = {"mtime": None, "fair": {}}
+
+
+def _feed_fair():
+    """{item_id: fair} from the published feed (cached until the file changes); {} without one."""
+    p = os.path.join(ROOT, "feed_web", "items.json")
+    try:
+        m = os.path.getmtime(p)
+    except OSError:
+        return {}
+    if _FEED_CACHE["mtime"] != m:
+        with open(p, encoding="utf-8") as fh:
+            _FEED_CACHE["fair"] = {int(r["item_id"]): float(r.get("fair") or 0.0) for r in json.load(fh)["items"]
+                                   if r.get("item_id") is not None}
+        _FEED_CACHE["mtime"] = m
+    return _FEED_CACHE["fair"]
+
+
+def money_worth(accounts):
+    """Each money account's net worth and both together (owner, 2026-10-14: "total stock, total mesos of each account
+    and thus with fair price total net worth"): mesos = its heartbeat's (None: 0, flagged), stock = its machine's latest
+    inventory record (store rows included) x the feed's fair. {"accounts": {A: {mesos, mesos_known, stock_value,
+    stock_at, net_worth}}, "mesos", "stock_value", "net_worth"}; None if it can't be worked out."""
+    try:
+        fair = _feed_fair()
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            inv = {m: (t, json.loads(it)) for m, t, it in db.execute(
+                "SELECT machine, taken_at, items FROM inventory i WHERE id = (SELECT MAX(id) FROM inventory j "
+                "WHERE j.machine = i.machine)")}
+        finally:
+            db.close()
+        out = {"accounts": {}}
+        for a, v in accounts.items():
+            taken, items = inv.get(v.get("machine"), (None, []))
+            stock = sum(int(r.get("units") or 0) * fair.get(int(r["item_id"]), 0.0) for r in items
+                        if r.get("item_id") is not None)
+            mesos = v.get("mesos")
+            out["accounts"][a] = {"mesos": int(mesos or 0), "mesos_known": mesos is not None,
+                                  "stock_value": round(stock), "stock_at": taken,
+                                  "net_worth": round(stock + int(mesos or 0))}
+        for k in ("mesos", "stock_value", "net_worth"):
+            out[k] = sum(x[k] for x in out["accounts"].values())
+        return out
+    except Exception:   # noqa: BLE001  (no feed / inventory table yet: no worth)
+        return None
 
 
 def money_beat(body):
@@ -850,9 +929,10 @@ def money_swap(body):
         wait = 0 if body.get("reason") == "live test" or body.get("owner") else _cooldown_s(MONEY)
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
-        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at) "
-                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW})",
-                         (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None))
+        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops) "
+                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?)",
+                         (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,
+                          1 if body.get("both_shops") else 0))
         MONEY.commit()
         return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
                 "created": True}
@@ -949,8 +1029,10 @@ def money_step(body):
             MONEY.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
                        (status, str(body.get("result") or step)[:500], sid))
             if status == "done":
-                MONEY.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
-                           (sw["receiver"], f"swap {sid}"))
+                # (the receiver holds the stock now; a both_shops swap: the giver opens a store too, owner 2026-10-14)
+                now = _now(MONEY)
+                _set_shops(MONEY, {sw["receiver"]: now, **({sw["giver"]: now} if sw["both_shops"] else {})},
+                           f"swap {sid}" + (" (both shops)" if sw["both_shops"] else ""))
             else:
                 _shop_follows_stock(MONEY, sid)
         MONEY.commit()
@@ -958,13 +1040,24 @@ def money_step(body):
 
 
 def money_shop(body):
-    """Set who holds the stock by hand (the owner; also how it starts): {"account" (None: nobody), "why"} ->
-    money_state. Refused while a swap is open."""
+    """Who runs a store: {"account", "why", "op"} -> money_state. op "set" (the default, as before: that account the
+    only shop; account None: no shop), "add" (that account a shop too: two shops at once, owner 2026-10-14), "remove"
+    (that account no longer a shop). "set" is refused while a swap is open (it decides who holds the stock)."""
+    op = body.get("op") or "set"
+    account = body.get("account") or None
+    if op not in ("set", "add", "remove") or (op != "set" and not account):
+        raise ValueError(f"bad op {op!r} (add and remove need the account)")
     with money_lock:
-        if MONEY.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
+        if op == "set" and MONEY.execute("SELECT 1 FROM swaps WHERE status = 'open'").fetchone():
             raise ValueError("a swap is open")
-        MONEY.execute(f"INSERT INTO money_shop (account, at, why) VALUES (?, {UTC_NOW}, ?)",
-                   (body.get("account") or None, body.get("why") or "set by hand"))
+        shops, now = _shops_now(MONEY), _now(MONEY)
+        if op == "set":
+            shops = {account: now} if account else {}
+        elif op == "add":
+            shops.setdefault(account, now)
+        else:
+            shops.pop(account, None)
+        _set_shops(MONEY, shops, body.get("why") or f"{op} by hand")
         MONEY.commit()
         return money_state(MONEY)
 
