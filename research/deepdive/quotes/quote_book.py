@@ -637,7 +637,11 @@ def quote_events_incremental(workers=1, log=print):
         redo = [s for s in by_scan.ids if t_of[s] >= cut or s not in succ or t_of[succ[s]] >= cut]
         prev = pd.read_pickle(path)
         derived = [c for c in ("quote_id", "lineage_id", "obs_n", "gap_h", "in_test") if c in prev.columns]
-        keep = prev[~prev.scan_id.isin(set(redo))].drop(columns=derived)
+        # (only the readings of usable scans before the cutoff that aren't built again: a scan from the cutoff on that
+        # was usable last time and isn't now, excluded since, has no readings any more; 10-15 02:42)
+        redo_set = set(redo)
+        keep_ids = {s for s in by_scan.ids if s not in redo_set}
+        keep = prev[prev.scan_id.isin(keep_ids)].drop(columns=derived)
         if "seller" in keep.columns:   # (the spelling as it is now: see _part_fp)
             now = dict(zip(scans.scan_id.tolist(), scans.seller.tolist()))
             keep["seller"] = [now[i] for i in keep.scan_id.tolist()]
