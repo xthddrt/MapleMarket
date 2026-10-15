@@ -302,11 +302,49 @@ def sign_in_with_google(launcher, account, log):
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
 
 
+WHATS_NEW_X = (13, 13)   # its X: this far in from the popup window's upper-right corner (desk1, 2026-10-14: the popup at
+                         # (537, 231)-(1339, 757), its X at (1326, 244))
+
+
+def close_whats_new(launcher, log):
+    """The launcher's "What's New" popup is a window of its own with the launcher's title (desk1, 2026-10-14: a second
+    "Nexon Global Launcher" window, 802 x 526; inside the launcher's own picture it never shows, so PLAY was clicked
+    with it open and nothing happened): any such window other than the launcher that shows "What's New" is closed by
+    its upper-right X (the owner: "you have to click close on it. the upper right box"). True if one was closed."""
+    closed = False
+    for h in _windows(lambda t: t in LAUNCHER_TITLES):
+        if h == launcher:
+            continue
+        try:
+            img, l, t = _grab(h)
+        except Exception:   # noqa: BLE001  (gone meanwhile)
+            continue
+        if not any("what's new" in w.lower() or "whats new" in w.lower() for w, _, _ in _words(img)):
+            continue
+        r = _rect(h)[2]
+        log("  account fix: closing the What's New popup (its X)")
+        _shot(img, "whats_new")
+        _front(h)
+        _click(r - WHATS_NEW_X[0], t + WHATS_NEW_X[1])
+        for _ in range(20):
+            time.sleep(0.25)
+            if not win32gui.IsWindow(h) or not win32gui.IsWindowVisible(h):
+                break
+        else:
+            log("  account fix: the X didn't close it: closing it by its window")
+            win32gui.PostMessage(h, win32con.WM_CLOSE, 0, 0)
+            time.sleep(1)
+        closed = True
+    return closed
+
+
 def play(launcher, log):
     """Close the "What's New" popup if it's up, then PLAY; wait for the game's window. PLAY not shown within
     LAUNCHER_WAIT_S (the launcher's page blank after the sign-in: live test 4, 18:20): Stuck."""
     end = time.time() + LAUNCHER_WAIT_S
     while time.time() < end:
+        if close_whats_new(launcher, log):
+            time.sleep(0.5)
         _front(launcher)
         img, l, t = _grab(launcher)
         ws = _words(img)
