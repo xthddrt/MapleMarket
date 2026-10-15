@@ -288,12 +288,25 @@ def is_blank(frame):
     return frame.max() < 16
 
 
+MOVED_WAIT_S = 10.0   # a game window moving under a screenshot: grabbed again for this long, then used as it is
+
+
 def grab(hwnd):
     require_game_in_front()   # a screenshot of another window would be read as the game
     rect = client_rect(hwnd)
     end = time.time() + BLANK_WAIT_S
+    moved_end = time.time() + MOVED_WAIT_S
     while True:
         frame = gio.capture(hwnd, rect)
+        # (The window moved or was resized while the picture was taken: it shows another part of the screen, and
+        # everything read from it is off: 2026-10-14 23:30, a room's 29 'shops' all shifted ~(95, 25) px, every
+        # click on a neighbour. Read the window again and grab again until it holds still.)
+        now = client_rect(hwnd)
+        if now != rect and time.time() < moved_end:
+            print(f"  the game window moved while a screenshot was taken ({rect} -> {now}): taking it again", flush=True)
+            time.sleep(0.3)
+            rect = now
+            continue
         # (Map changes fade to black on purpose, and the mover watches for that: only crawls skip it.)
         if not SKIP_BLANK or not is_blank(frame) or time.time() > end:
             return frame
