@@ -656,6 +656,49 @@ def _record(hwnd, reason, log):
     return store.record_inventory(inv, reason, log=log)
 
 
+# ---------- the swap plan (owner, 2026-10-14) ----------
+# "when we initiate a swap. both desk1 and desk2 assess their entire stock and quantity. and scrolls are stackable. so
+# from there the server decides what are the 18 most liquidatble asset in total mesos that it wuold list based on fair*
+# total stock, then trade all those to the shop. and shop trade everything else it doesn't need to the scrape buyer."
+# Both sides post their whole stock at the meeting spot (info "stock"); the server adds info "plan" = {"receiver_gives",
+# "giver_gives", "listings", "made_at", "error"}; each round is ONE trade with both sides' items in the window at once
+# ("as long as in a trade both sides simultaneously put their stock in"): up to SLOTS_PER_ROUND of giver_gives from the
+# giver and of receiver_gives from the receiver. No plan (an older server, or "error"): the old way, all to the receiver.
+PLAN_WAIT_S = 90
+
+
+def _stock_rows(items):
+    """read_stock's items as the server wants them (store.record_inventory's rows)."""
+    return [{"where": it["tab"], "slot": it["slot"], "name": it["name"], "item_id": it["item_id"], "units": it["units"]}
+            for it in items]
+
+
+def _plan_items(rows, costs):
+    return [{"tab": r.get("where") or r.get("tab"), "slot": r["slot"], "name": r["name"], "item_id": r["item_id"],
+             "units": r["units"], "cost_each": costs.get(r["item_id"])} for r in rows or []]
+
+
+def wait_plan(sw, log=print):
+    """The server's plan for this swap once both stocks are in, or None (none in PLAN_WAIT_S, or its "error")."""
+    try:
+        cur = wait_partner(sw, lambda s: (s.get("info") or {}).get("plan"), PLAN_WAIT_S, "the swap plan", log)
+    except Late:
+        log(f"  no swap plan from the server in {PLAN_WAIT_S} s: the old way (all the stock to the receiver)")
+        return None
+    plan = cur["info"]["plan"]
+    if plan.get("error"):
+        log(f"  no swap plan ({plan['error']}): the old way (all the stock to the receiver)")
+        return None
+    return plan
+
+
+def rounds_of(gives, takes):
+    """[(round k, our batch, their batch)]: both lists cut in SLOTS_PER_ROUND, as many rounds as the longer one needs."""
+    n = max(-(-len(gives) // SLOTS_PER_ROUND), -(-len(takes) // SLOTS_PER_ROUND))
+    return [(k + 1, gives[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND], takes[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND])
+            for k in range(n)]
+
+
 # ---------- the giver ----------
 
 def _cleanup(hwnd):
@@ -742,19 +785,30 @@ def _give(hwnd, sw, log):
         + (f"; not identified, kept: {unknown}" if unknown else ""))
     if unknown:
         _alert(f"swap {sw['id']}: {me} has items it can't identify, not given: {unknown}", kind="swap_items_unknown")
-    step(sw, "at the spot", info={"manifest": items, "tabs": tabs, "unknown": unknown})
-    given, k = [], 0
-    while len(given) < len(items):
-        k += 1
-        batch = items[len(given):len(given) + SLOTS_PER_ROUND]
-        _give_round(hwnd, sw, k, batch, log)
+    step(sw, "at the spot", info={"manifest": items, "tabs": tabs, "unknown": unknown, "stock": _stock_rows(items)})
+    plan = wait_plan(sw, log)
+    takes = []
+    if plan is not None:
+        items = _plan_items(plan.get("giver_gives"), costs)
+        takes = _plan_items(plan.get("receiver_gives"), {})
+        log(f"  the plan: we give {len(items)} items (the store's 18 listings' stock), {other} gives us {len(takes)} "
+            f"(what its store won't list)")
+        step(sw, "at the spot", info={"manifest": items, "takes": takes})
+    given, got, k = [], [], 0
+    for k, batch, take in (rounds_of(items, takes) if plan is not None else
+                           [(j + 1, items[j * SLOTS_PER_ROUND:(j + 1) * SLOTS_PER_ROUND], [])
+                            for j in range(-(-len(items) // SLOTS_PER_ROUND))]):
+        _give_round(hwnd, sw, k, batch, log, take=take)
+        if take:
+            _ledger(sw, take, frm=other)   # (what the receiver gave us: ours now, at its cost)
+            got += take
         given += batch
-        done = len(given) >= len(items)
-        step(sw, f"given {k}" + (" all" if done else ""), info={"given": given})
-    if not items:
+        done = k == -(-max(len(items), len(takes)) // SLOTS_PER_ROUND)
+        step(sw, f"given {k}" + (" all" if done else ""), info={"given": given, "got": len(got)})
+    if not items and not takes:
         step(sw, "given 0 all", info={"given": []})
     store.close_inventory(hwnd)
-    log(f"  all given to {other}: {len(given)} items in {k} rounds")
+    log(f"  all given to {other}: {len(given)} items in {k} rounds" + (f"; {len(got)} items from {other}" if got else ""))
     try:
         _record(hwnd, f"swap {sw['id']}: gave everything to {other}", log)
     except Exception as e:   # noqa: BLE001
@@ -763,10 +817,11 @@ def _give(hwnd, sw, log):
     return given
 
 
-def _give_round(hwnd, sw, k, batch, log):
+def _give_round(hwnd, sw, k, batch, log, take=()):
     """Round k: the receiver's request accepted, its PC's confirmation of the window, the batch put in, TRADE, OK,
-    "Trade successful". An attempt that fails on either side is posted as "retry k.a" (the receiver then asks again,
-    attempt a+1; the attempt numbers follow its requests); ROUND_ATTEMPTS in all, then the swap fails."""
+    "Trade successful". take: the receiver's items in the same window (the plan): we wait for its "placed k.a" and count
+    them on its side before TRADE. An attempt that fails on either side is posted as "retry k.a" (the receiver then
+    asks again, attempt a+1; the attempt numbers follow its requests); ROUND_ATTEMPTS in all, then the swap fails."""
     import store
     import trade
     me, other = account(), sw["receiver"]
@@ -778,7 +833,7 @@ def _give_round(hwnd, sw, k, batch, log):
 
             def confirmed(s):   # (the receiver's PC sees this window: "window k.b" for its attempt b >= ours)
                 kind, j, b = round_step(s.get("receiver_step"))
-                return j == k and b >= a and kind in ("window", "retry")
+                return j == k and b >= a and kind in ("window", "placed", "retry")
             cur = wait_partner(sw, confirmed, WAIT_CONFIRM_S, f"window {k}.{a}", log)
             kind, _, a = round_step(cur.get("receiver_step"))
             if kind == "retry":
@@ -791,19 +846,31 @@ def _give_round(hwnd, sw, k, batch, log):
             for j, it in enumerate(batch):
                 if not trade.put_item(hwnd, inv, it["tab"], it["slot"], win, j, log):
                     raise trade.TradeError(f"{it['name']} ({it['tab']} slot {it['slot']}) didn't go in")
-            win, f = trade.verify_window(hwnd, other, me, partner_side_empty=True)
+            if take:   # (the receiver's items in this window too: its "placed", then counted on its side)
+                step(sw, f"placed {k}.{a}", info={"placed": batch})
+                cur = wait_partner(sw, lambda s: round_step(s.get("receiver_step"))[0] in ("placed", "retry")
+                                   and round_step(s.get("receiver_step"))[1:] >= (k, a), WAIT_PLACED_S,
+                                   f"{other}'s items in round {k}", log)
+                if round_step(cur.get("receiver_step"))[0] == "retry":
+                    raise trade.TradeError(f"{other} gave up attempt {a}")
+            win, f = trade.verify_window(hwnd, other, me, partner_side_empty=not take)
             n = len(trade.filled(f, win, "R"))
             if n != len(batch):
                 raise trade.TradeError(f"{n} items on our side, {len(batch)} put in")
+            m = len(trade.filled(f, win, "L"))
+            if take and m != len(take):
+                raise trade.TradeError(f"{m} items on {other}'s side, {len(take)} expected")
             time.sleep(SETTLE_S)
             trade.press_trade(hwnd, other, me, log)
-            step(sw, f"placed {k}.{a}", info={"placed": batch})
+            if not take:
+                step(sw, f"placed {k}.{a}", info={"placed": batch})
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
                 # (the box missed, or the partner gave up: did the items go anyway? only then did they leave our slots)
                 if not _batch_gone(hwnd, batch, log):
                     raise trade.TradeError("no \"Trade successful\"")
                 log("    \"Trade successful\" not seen, but the batch has left our inventory: given")
-            log("  round %d: gave %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch)))
+            log("  round %d: gave %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch) or "nothing")
+                + ("; got " + ", ".join(f"{it['name']} x{it['units']}" for it in take) if take else ""))
             return
         except (trade.TradeError, Late) as e:
             _cleanup(hwnd)
@@ -853,7 +920,7 @@ def _receive(hwnd, sw, log):
     free = free_slots(hwnd)
     before, _ = read_stock(hwnd, log)   # (what we hold now: what arrived is checked against it at the end)
     store.close_inventory(hwnd)
-    step(sw, "at the spot", info={"free": free})
+    step(sw, "at the spot", info={"free": free, "stock": _stock_rows(before)})
     try:
         cur = wait_partner(sw, lambda s: (s.get("giver_step") or "").startswith(("at the spot", "given")),
                            WAIT_AT_SPOT_S, "the meeting spot", log)
@@ -861,7 +928,16 @@ def _receive(hwnd, sw, log):
         fail(sw, str(e), log)
     g = (cur.get("info") or {}).get("giver") or {}
     manifest, tabs = g.get("manifest") or [], g.get("tabs") or {}
-    short = {t: n for t, n in tabs.items() if n > free.get(t, 0)}
+    plan = wait_plan(sw, log)
+    mine = []
+    if plan is not None:
+        costs = _costs()
+        manifest = _plan_items(plan.get("giver_gives"), {})
+        mine = _plan_items(plan.get("receiver_gives"), costs)
+        tabs = {t: sum(1 for it in manifest if it["tab"] == t) for t in ("use", "deco", "cash")}
+        log(f"  the plan: {other} gives us {len(manifest)} items (the store's 18 listings' stock), we give it "
+            f"{len(mine)} (what our store won't list)")
+    short = {t: n for t, n in tabs.items() if n > free.get(t, 0)} if not mine else {}
     if short:
         # (owner, 2026-10-14: "you should not be cancelling a swap because slots free ... just log as a concern ... there
         # are overlapping scrolls so run the swap regardless": swap 19 failed here with use 8 free for 9, two of them
@@ -876,14 +952,15 @@ def _receive(hwnd, sw, log):
         _alert(f"swap {sw['id']}: {me} has room for {free}, {other} gives {tabs} (new slots after stacking: {new_slots}): "
                "trading anyway", kind="swap_room_concern")
     log(f"  {other} gives {len(manifest)} items ({tabs}); room here {free}")
-    received, k = [], 0
-    while len(received) < len(manifest):
-        k += 1
-        batch = manifest[len(received):len(received) + SLOTS_PER_ROUND]
-        _receive_round(hwnd, sw, k, batch, log)
+    received, gave, k = [], [], 0
+    for k, batch, ours in (rounds_of(manifest, mine) if plan is not None else
+                           [(j + 1, manifest[j * SLOTS_PER_ROUND:(j + 1) * SLOTS_PER_ROUND], [])
+                            for j in range(-(-len(manifest) // SLOTS_PER_ROUND))]):
+        _receive_round(hwnd, sw, k, batch, log, mine=ours)
         _ledger(sw, batch)   # (now: a later round failing leaves these on record; the review, 2026-10-12)
         received += batch
-        step(sw, f"received {k}", info={"received": len(received)})
+        gave += ours
+        step(sw, f"received {k}", info={"received": len(received), "gave": gave})
         try:
             wait_partner(sw, lambda s: done_round(s.get("giver_step"), k), 60, f"given {k}", log)
         except Late as e:
@@ -891,18 +968,20 @@ def _receive(hwnd, sw, log):
     rc.close_character_info(hwnd)
     try:
         rec = _record(hwnd, f"swap {sw['id']}: received from {other}", log)
-        _check_arrival(sw, before, rec, received, log)
+        _check_arrival(sw, before, rec, received, log, gave=gave)
     except Exception as e:   # noqa: BLE001
         log(f"  (stock not recorded or checked after receiving: {e})")
     step(sw, "received all", info={"received": len(received)}, status="done",
-         result=f"{other} gave {me} {len(received)} items")
+         result=f"{other} gave {me} {len(received)} items" + (f", {me} gave {other} {len(gave)}" if gave else ""))
     log(f"  SWAP {sw['id']} done: {len(received)} items from {other}; {me} holds the stock now")
     return received
 
 
-def _receive_round(hwnd, sw, k, batch, log):
-    """Round k from our side: REQUEST TRADE (attempt a), our window confirmed to the giver ("window k.a"), its items
-    counted, TRADE, OK, "Trade successful". A failed attempt: "retry k.a" and ask again; ROUND_ATTEMPTS in all."""
+def _receive_round(hwnd, sw, k, batch, log, mine=()):
+    """Round k from our side: REQUEST TRADE (attempt a), our window confirmed to the giver ("window k.a"), our own items
+    put in (mine: the plan's receiver_gives for this round; "placed k.a"), the giver's items counted, TRADE, OK,
+    "Trade successful". A failed attempt: "retry k.a" and ask again; ROUND_ATTEMPTS in all."""
+    import store
     import trade
     me, other = account(), sw["giver"]
     a = 1
@@ -910,8 +989,18 @@ def _receive_round(hwnd, sw, k, batch, log):
         try:
             if a > 1 and done_round(_other_step(state(max_age_s=0).get("swap") or {}), k):
                 return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
-            trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
+            win = trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
             step(sw, f"window {k}.{a}")
+            if mine:   # (our items in the same window: the plan)
+                inv = store.ensure_open(hwnd)
+                if inv is None:
+                    raise trade.TradeError("the inventory won't open")
+                if win is not None and trade.overlaps_window(win, inv):
+                    raise trade.TradeError("the inventory window is over the trade window")
+                for j, it in enumerate(mine):
+                    if not trade.put_item(hwnd, inv, it["tab"], it["slot"], win, j, log):
+                        raise trade.TradeError(f"{it['name']} ({it['tab']} slot {it['slot']}) didn't go in")
+                step(sw, f"placed {k}.{a}", info={"placed": list(mine)})
             cur = wait_partner(sw, lambda s: s.get("giver_step") == f"placed {k}.{a}" or retried(s.get("giver_step"), k, a)
                                or done_round(s.get("giver_step"), k), WAIT_PLACED_S, f"placed {k}.{a}", log)
             if done_round(cur.get("giver_step"), k):
@@ -920,11 +1009,14 @@ def _receive_round(hwnd, sw, k, batch, log):
                 return
             if retried(cur.get("giver_step"), k, a):
                 raise trade.TradeError(f"{other} gave up attempt {a}")
-            win, f = trade.verify_window(hwnd, other, me, my_side_empty=True)
+            win, f = trade.verify_window(hwnd, other, me, my_side_empty=not mine)
             n = len(trade.filled(f, win, "L"))
             if n != len(batch):
                 _shot(hwnd, f"count_L_{n}_of_{len(batch)}")
                 raise trade.TradeError(f"{n} items on {other}'s side, {len(batch)} expected")
+            m = len(trade.filled(f, win, "R"))
+            if mine and m != len(mine):
+                raise trade.TradeError(f"{m} items on our side, {len(mine)} put in")
             time.sleep(SETTLE_S)
             trade.press_trade(hwnd, other, me, log)
             if not trade.wait_success(hwnd, WAIT_SUCCESS_S, log, abort=_partner_retries(sw, k, a)):
@@ -935,7 +1027,8 @@ def _receive_round(hwnd, sw, k, batch, log):
                 if not done_round(cur.get("giver_step"), k):
                     raise trade.TradeError("no \"Trade successful\"")
                 log(f"    \"Trade successful\" not seen, but {other} says the batch left it: received")
-            log("  round %d: received %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch)))
+            log("  round %d: received %s" % (k, ", ".join(f"{it['name']} x{it['units']}" for it in batch) or "nothing")
+                + ("; gave " + ", ".join(f"{it['name']} x{it['units']}" for it in mine) if mine else ""))
             return
         except (trade.TradeError, Late) as e:
             _cleanup(hwnd)
@@ -947,12 +1040,14 @@ def _receive_round(hwnd, sw, k, batch, log):
             time.sleep(3)
 
 
-def _check_arrival(sw, before, rec, received, log):
-    """What our inventory gained against what the giver said it gave (units per item): a difference is alerted (the buy
-    log has the giver's manifest: check it by hand)."""
+def _check_arrival(sw, before, rec, received, log, gave=()):
+    """What our inventory gained against what the giver said it gave (units per item), less what we gave it (the
+    plan): a difference is alerted (the buy log has the giver's manifest: check it by hand)."""
     was, now, want = {}, {}, {}
     for r in before:
         was[r["item_id"]] = was.get(r["item_id"], 0) + r["units"]
+    for r in gave:
+        was[r["item_id"]] = was.get(r["item_id"], 0) - r["units"]
     for r in rec["items"]:
         if r.get("item_id") is not None and r.get("where") in ("use", "deco", "cash"):
             now[r["item_id"]] = now.get(r["item_id"], 0) + r["units"]
@@ -969,9 +1064,9 @@ def _check_arrival(sw, before, rec, received, log):
         log(f"  arrival check: every item and unit arrived ({sum(want.values())} units)")
 
 
-def _ledger(sw, items):
+def _ledger(sw, items, frm=None):
     """The received items as "bought" lines in our buy log (via "swap", at their cost): the store lists them
-    (store.plan: what the buyer bought) and stock_held counts them."""
+    (store.plan: what the buyer bought) and stock_held counts them. frm: who gave them (default the swap's giver)."""
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     here = _costs()   # (what we paid for the same items, if we ever bought them)
     try:
@@ -985,7 +1080,7 @@ def _ledger(sw, items):
             # fair (store.py's fallback); never 0, which would pull the item's average cost down (desk2's review)
             cost = (it.get("cost_each") or here.get(it["item_id"])
                     or 0.6 * ((feed.get(it["item_id"]) or {}).get("fair") or 0))
-            f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": sw["giver"],
+            f.write(json.dumps({"at": now, "outcome": "bought", "via": "swap", "swap_id": sw["id"], "from": frm or sw["giver"],
                                 "item_id": it["item_id"], "name": it["name"], "units": it["units"],
                                 "price_each": round(cost, 2), "cost": round(cost * it["units"])}) + "\n")
     try:
