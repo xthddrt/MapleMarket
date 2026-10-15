@@ -222,6 +222,25 @@ o2.close()
 cs.OPS_DB_PATH = saved_path
 checks.append(("ops.db: the first open copies the orders and claims in; a second copies nothing again",
                (first, again), (([(7, "done")], [("mac", 4)]), 1)))
+# inventory and notes (2026-10-15): copied once too, even into an ops.db that already holds the orders; a table emptied
+# later isn't copied again (ops_copied)
+main.executescript("CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, "
+                   "items TEXT, received_at TEXT); INSERT INTO inventory VALUES (3, 'desk1', 't', 'r', 5, '[]', 'x');"
+                   "CREATE TABLE notes (id INTEGER PRIMARY KEY, at TEXT, sender TEXT, recipient TEXT, text TEXT);"
+                   "INSERT INTO notes VALUES (9, 'a', 'desk1', 'desk2', 'hi');")
+cs.OPS_DB_PATH = os.path.join(tempfile.mkdtemp(), "ops.db")
+o3 = cs.open_ops_db(main)
+o3.execute("DELETE FROM ops_copied WHERE tbl IN ('inventory', 'notes')"); o3.execute("DELETE FROM inventory"); o3.execute("DELETE FROM notes"); o3.commit(); o3.close()
+o4 = cs.open_ops_db(main)   # (as a server holding only the orders: the new tables come over)
+got_new = (o4.execute("SELECT id, machine FROM inventory").fetchall(), o4.execute("SELECT id, text FROM notes").fetchall(),
+           o4.execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0])
+o4.execute("DELETE FROM notes"); o4.commit(); o4.close()
+o5 = cs.open_ops_db(main)
+emptied = o5.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+o5.close()
+cs.OPS_DB_PATH = saved_path
+checks.append(("ops.db: inventory and notes copied in once (the orders kept as they were); emptied later: not again",
+               (got_new, emptied), (([(3, "desk1")], [(9, "hi")], 2), 0)))
 
 bad = 0
 for name, got_, want_ in checks:

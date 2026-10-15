@@ -562,7 +562,8 @@ def cleanup_images():
 # order or a channel claim waited behind it (AMWF stood 90 s on a claim). Copied from central.db the first time; the
 # old tables there are left as they were (history for old readers).
 OPS_DB_PATH = os.environ.get("MARKET_OPS_DB") or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "ops.db")
-OPS_TABLES = ("buy_orders", "channel_claims")
+OPS_TABLES = ("buy_orders", "channel_claims", "inventory", "notes")   # (inventory and notes since 2026-10-15 too:
+#   owner and desk1; pc_log stays in central.db: big, trimmed, read from the fetched copy by tools/missed_triggers.py)
 ops_lock = threading.Lock()
 _ops_open_lock = threading.Lock()
 OPS = None
@@ -582,17 +583,29 @@ def open_ops_db(main=None):
             claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT, raced_by TEXT, passed_by TEXT, for_account TEXT);
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inventory (
+            id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
+            mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ops_copied (tbl TEXT PRIMARY KEY, at TEXT NOT NULL);   -- each table copied once
     """)
-    if main is not None and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in OPS_TABLES):
-        for t in OPS_TABLES:
+    copied = {t for (t,) in db.execute("SELECT tbl FROM ops_copied")}
+    for t in OPS_TABLES:   # (each table copied from the main database once, when ops.db first has it and it's empty)
+        if t in copied:
+            continue
+        if main is not None and db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() is None:
             try:
                 cur = main.execute(f"SELECT * FROM {t}")
             except sqlite3.OperationalError:
-                continue
-            cols = [d[0] for d in cur.description]
-            rows = cur.fetchall()
-            if rows:
-                db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
+                cur = None
+            if cur is not None:
+                cols = [d[0] for d in cur.description]
+                rows = cur.fetchall()
+                if rows:
+                    db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
+        if main is not None:
+            db.execute(f"INSERT INTO ops_copied (tbl, at) VALUES (?, {UTC_NOW})", (t,))
     db.commit()
     return db
 
@@ -762,11 +775,12 @@ def post_inventory(body):
     items = body.get("items")
     if not machine or not isinstance(items, list) or not body.get("taken_at"):
         raise ValueError("an inventory needs the machine, taken_at and its items")
-    with write_lock:
-        cur = DB.execute("INSERT INTO inventory (machine, taken_at, reason, mesos, items, received_at) VALUES "
+    with ops_lock:   # (ops.db: never behind the sales worker)
+        db = ops()
+        cur = db.execute("INSERT INTO inventory (machine, taken_at, reason, mesos, items, received_at) VALUES "
                          "(?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
                          (machine, body["taken_at"], body.get("reason"), body.get("mesos"), json.dumps(items)))
-        DB.commit()
+        db.commit()
     return {"id": cur.lastrowid}
 
 
@@ -980,7 +994,7 @@ def money_worth(accounts):
     stock_at, net_worth}}, "mesos", "stock_value", "net_worth"}; None if it can't be worked out."""
     try:
         fair = _feed_fair()
-        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        db = _ops_ro()   # (the stock records live in ops.db)
         try:
             inv = {m: (t, json.loads(it)) for m, t, it in db.execute(
                 "SELECT machine, taken_at, items FROM inventory i WHERE id = (SELECT MAX(id) FROM inventory j "
@@ -1226,10 +1240,11 @@ def post_note(body):
     text = str(body.get("text") or "")
     if not text:
         raise ValueError("a note needs its text")
-    with write_lock:
-        cur = DB.execute(f"INSERT INTO notes (at, sender, recipient, text) VALUES ({UTC_NOW}, ?, ?, ?)",
+    with ops_lock:   # (ops.db: never behind the sales worker)
+        db = ops()
+        cur = db.execute(f"INSERT INTO notes (at, sender, recipient, text) VALUES ({UTC_NOW}, ?, ?, ?)",
                          (body.get("sender"), body.get("recipient") or "all", text[:20000]))
-        DB.commit()
+        db.commit()
     return {"id": cur.lastrowid}
 
 
@@ -1451,6 +1466,8 @@ class Handler(review_server.Handler):
                                               "LIMIT ?", (machine, limit)).fetchall()[::-1]
                         return self.send({"lines": rows})
                     rec, after = one("recipient"), int(one("after", 0))
+                    db.close()
+                    db = _ops_ro()   # (the notes live in ops.db)
                     rows = db.execute("SELECT id, at, sender, recipient, text FROM notes WHERE id > ? AND "
                                       "(? IS NULL OR recipient IN (?, 'all')) ORDER BY id LIMIT 200",
                                       (after, rec, rec)).fetchall()
@@ -1480,7 +1497,7 @@ class Handler(review_server.Handler):
         if url.path == "/api/inventory":   # for the PCs: each machine's latest stock record (post_inventory)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
-            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            db = _ops_ro()   # (the stock records live in ops.db)
             try:
                 rows = db.execute("SELECT machine, taken_at, reason, mesos, items, received_at FROM inventory i WHERE id = "
                                   "(SELECT MAX(id) FROM inventory j WHERE j.machine = i.machine)").fetchall()

@@ -71,9 +71,9 @@ for machine, at, items in (("desk1", "2026-10-14T10:00:00-06:00", [{"where": "us
                                                                     {"where": "store", "item_id": 2, "units": 4},
                                                                     {"where": "use", "item_id": None, "units": 9}]),
                            ("desk2", "2026-10-14T19:00:00-06:00", [{"where": "deco", "item_id": 2, "units": 10}])):
-    cs.DB.execute("INSERT INTO inventory (machine, taken_at, reason, mesos, items, received_at) VALUES (?, ?, 't', NULL, ?, ?)",
+    cs.ops().execute("INSERT INTO inventory (machine, taken_at, reason, mesos, items, received_at) VALUES (?, ?, 't', NULL, ?, ?)",
                   (machine, at, json.dumps(items), at))
-cs.DB.commit()
+cs.ops().commit()   # (the stock records live in ops.db, 2026-10-15)
 w = cs.money_state(cs.MONEY)["worth"]
 check("Thrifty: 50,000 mesos + its latest record (3 x 10,000 + 4 x 500 in its store; an unknown item 0)",
       {k: w["accounts"]["Thrifty"][k] for k in ("mesos", "stock_value", "net_worth")},
