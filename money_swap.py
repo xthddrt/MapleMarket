@@ -261,7 +261,7 @@ def races_orders():
     2026-10-13: "lets actually have the logic to be both go for it. so its a race to see who gets it first. this is
     assuming neither are in shop mode"; was: AMWF only, PRIORITY)."""
     st = _last["state"]
-    return dual() and st is not None and not shops(st)
+    return RACE[0] or (dual() and st is not None and not shops(st))
 
 
 def my_swap(st=None):
@@ -1452,24 +1452,36 @@ def _serve_as_shop(hwnd, st, cash, log):
     _orders_looked2[0] = time.time()
     accts = st.get("accounts") or {}
     theirs = (accts.get(partner()) or {}).get("mesos")
-    if cash is None or (partner_running(st) and (theirs is None or theirs > cash)):
-        return False   # (the partner has more: it serves them; either's mesos not read yet: not decided on a guess; the
-        #   partner not running (no heartbeat for PARTNER_FRESH_S, e.g. Thrifty stopped stuck on order 389): we serve,
-        #   owner 2026-10-14: "AMWF buys it")
+    ours = cash is not None and not (partner_running(st) and (theirs is None or theirs > cash))
+    # (not ours: the partner has more, or either's mesos not read yet; the partner not running (no heartbeat for
+    #   PARTNER_FRESH_S, e.g. Thrifty stopped stuck on order 389): ours, owner 2026-10-14 "AMWF buys it")
     import orders
     import sync_client
     from urllib.parse import quote
-    try:
+    race = "" if ours else f"&race=1&machine={quote(str(sync_client.load_config().get('machine') or ''))}"
+    try:   # (not ours: the orders the partner claimed count too, BACKUP_AFTER_S on we race it for them)
         n = int(sync_client.get(sync_client.load_config(), f"/api/orders/pending?max_age_s={orders.max_age_s():.0f}"
-                                f"&account={quote(account())}", timeout=10).get("open") or 0)
+                                f"&account={quote(account())}{race}", timeout=10).get("open") or 0)
     except Exception:   # noqa: BLE001
         return False
-    if not n:
+    if not n or (not ours and _partner_moving(st)):
+        _backup["since"] = None
         return False
+    if not ours:   # (owner, 2026-10-14: "if there is a buy order and the designated buy account doesnt move within 15
+        #   seconds, the other account automatically moves for it too")
+        if _backup["since"] is None:
+            _backup["since"] = time.time()
+        if time.time() - _backup["since"] < BACKUP_AFTER_S:
+            return False
+    _backup["since"] = None
     import room_mover
     import store
-    log(f"  {n} buy order(s) waiting and both accounts are shops: we have more mesos ({cash:,}): closing our store "
-        "to buy, then opening it again")
+    if ours:
+        log(f"  {n} buy order(s) waiting and both accounts are shops: we have more mesos ({cash:,}): closing our store "
+            "to buy, then opening it again")
+    else:
+        log(f"  {n} buy order(s) waiting and {partner()} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: "
+            "closing our store to go for them too (the first there gets them), then opening it again")
     try:   # (the heartbeat note during the trip: the store closed, not "store open: channel C room R"; the background
         beat("shop", cash, "store closed: buying a buy order", force=True)   # heartbeat repeats the latest; owner,
     except Exception:   # noqa: BLE001                                     #   2026-10-14)
@@ -1489,13 +1501,13 @@ def _serve_as_shop(hwnd, st, cash, log):
         return False
     global NO_SWAPS
     saved = NO_SWAPS
-    NO_SWAPS, orders.FORCE_SERVE[0] = True, True
+    NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = True, True, not ours
     try:
         orders.start_polling()
         orders._state["open"] = n
         room_mover.serve_orders(hwnd, log)
     finally:
-        NO_SWAPS, orders.FORCE_SERVE[0] = saved, False
+        NO_SWAPS, orders.FORCE_SERVE[0], RACE[0] = saved, False, False
     try:
         listable = store.count_listable(hwnd)
     except Exception as e:   # noqa: BLE001
@@ -1511,6 +1523,14 @@ def _serve_as_shop(hwnd, st, cash, log):
 
 
 _orders_looked2 = [0.0]
+BACKUP_AFTER_S = 15     # both shops: the one not meant to buy an order goes for it too when the other hasn't moved by then
+_backup = {"since": None}   # (when the backup shop first saw orders the other should take)
+RACE = [False]          # (the backup shop's trip: its claims race the other's, races_orders)
+
+
+def _partner_moving(st):
+    """True if the partner's heartbeat says it closed its store to buy the orders (_serve_as_shop's note)."""
+    return (((st.get("accounts") or {}).get(partner()) or {}).get("note") or "").startswith("store closed: buying")
 
 
 def _opened_at():

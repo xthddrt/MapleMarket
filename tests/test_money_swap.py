@@ -820,6 +820,22 @@ check("...the close said done but our store is still open (the game covered): no
 store_watch.own_store_state = lambda: None
 ms._orders_looked2[0] = 0
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
+raced = []
+rm2.serve_orders = lambda hwnd, log=print: raced.append(ms.RACE[0]) or True
+ms._backup["since"] = None
+ms._orders_looked2[0] = 0
+first = ms._serve_as_shop(None, two, 50_000, lambda *a: None)
+ms._backup["since"] = time.time() - 16
+ms._orders_looked2[0] = 0
+check("...the partner has more but hasn't moved for 15 s (owner 2026-10-14): we go for the orders too, racing it",
+      (first, ms._serve_as_shop(None, two, 50_000, lambda *a: None), raced, ms.RACE[0]), (False, True, [True], False))
+moving = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 900_000, "age_s": 5,
+                                                                  "note": "store closed: buying a buy order"}}}
+ms._backup["since"] = time.time() - 60
+ms._orders_looked2[0] = 0
+check("...the partner has more and has moved (its note: store closed, buying): we don't",
+      ms._serve_as_shop(None, moving, 50_000, lambda *a: None), False)
+rm2.serve_orders = lambda hwnd, log=print: served.append(1) or True
 ms._orders_looked2[0] = 0
 check("...the partner has more but isn't running (no heartbeat for 10 min): we serve",
       ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 900_000, "age_s": 600}}},
