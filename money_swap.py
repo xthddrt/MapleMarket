@@ -501,12 +501,12 @@ def _both_shops_rule(st, log):
     richer = max(ACCOUNTS, key=lambda a: ((accts.get(a) or {}).get("mesos") or 0, a == account()))
     other = partner() if richer == account() else account()
     got = _post("/api/money/swap", {"account": richer, "giver": other, "both_shops": True,
-                                    "reason": f"{why}: {richer} (more mesos) takes the 18 most valuable"})
+                                    "reason": f"{why}: {richer} (more mesos) takes the 20 most valuable"})
     _last["state"] = None
     sw = got.get("swap")
     if sw:
-        log(f"  {why}: swap {sw['id']}, {richer} takes the 18 most valuable, then both open stores")
-        _alert(f"{why}: swap {sw['id']} ({richer} takes the 18 most valuable)", kind="both_shops")
+        log(f"  {why}: swap {sw['id']}, {richer} takes the 20 most valuable, then both open stores")
+        _alert(f"{why}: swap {sw['id']} ({richer} takes the 20 most valuable)", kind="both_shops")
     return sw if sw and account() in (sw["receiver"], sw["giver"]) else None
 
 
@@ -906,7 +906,7 @@ def _give(hwnd, sw, log):
     if plan is not None:
         items = _plan_items(plan.get("giver_gives"), costs)
         takes = _plan_items(plan.get("receiver_gives"), {})
-        log(f"  the plan: we give {len(items)} items (the store's 18 listings' stock), {other} gives us {len(takes)} "
+        log(f"  the plan: we give {len(items)} items (the shop's 20 most valuable: 18 listed, 2 spare), {other} gives us {len(takes)} "
             f"(what its store won't list)")
         step(sw, "at the spot", info={"manifest": items, "takes": takes})
     given, got, k = [], [], 0
@@ -1053,7 +1053,7 @@ def _receive(hwnd, sw, log):
         manifest = _plan_items(plan.get("giver_gives"), {})
         mine = _plan_items(plan.get("receiver_gives"), costs)
         tabs = {t: sum(1 for it in manifest if it["tab"] == t) for t in ("use", "deco", "cash")}
-        log(f"  the plan: {other} gives us {len(manifest)} items (the store's 18 listings' stock), we give it "
+        log(f"  the plan: {other} gives us {len(manifest)} items (the shop's 20 most valuable: 18 listed, 2 spare), we give it "
             f"{len(mine)} (what our store won't list)")
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)} if not mine else {}
     if short:

@@ -943,9 +943,11 @@ def money_swap(body):
 
 
 STORE_SLOTS = 18   # a store's listing slots
+SWAP_KEEP = 20     # the items a swap gives the shop: 2 over the store's slots, so a relist after sales has spares without
+                   # another swap (owner, 2026-10-14: "make it 20 so relisting is easily done without another swap")
 
 
-def swap_plan(receiver_stock, giver_stock, feed_items, slots=STORE_SLOTS):
+def swap_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
     """Who gives what in a swap (owner, 2026-10-14: "both desk1 and desk2 assess their entire stock and quantity ... the
     server decides what are the 18 most liquidatable asset in total mesos that it would list based on fair * total
     stock, then trade all those to the shop. and shop trade everything else it doesn't need to the scrape buyer";

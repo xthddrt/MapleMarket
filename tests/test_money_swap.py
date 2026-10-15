@@ -365,16 +365,17 @@ cs.ROOT = saved_root
 os.remove(os.path.join(TMP, "feed_web", "items.json"))   # (the later swaps: no plan, the old one-way way)
 last = cs.money_state(cs.MONEY)["last_swap"]
 plan = (last["info"] or {}).get("plan") or {}
-check("the plan: 22 candidates, the 18 most valuable listed; the giver gives its 12, the receiver its 4 cheapest",
+check("the plan: 22 candidates, the 20 most valuable kept (18 listed, 2 spare: owner 2026-10-14); the giver gives "
+      "its 12, the receiver its 2 cheapest",
       (len(plan.get("listings") or []), len(plan.get("giver_gives") or []), len(plan.get("receiver_gives") or [])),
-      (18, 12, 4))
+      (20, 12, 2))
 check("two-way rounds: both sides done, the swap done, Thrifty the shop",
       (res["giver"], res["receiver"], last["status"], cs.money_state(cs.MONEY)["shop"]),
       ("RESULT ok", "RESULT ok", "done", "Thrifty"))
 new_t = [json.loads(x) for x in open(lp_t).readlines()[n_t:]]
 new_a = [json.loads(x) for x in open(lp_a).readlines()[n_a:]] if os.path.exists(lp_a) else []
-check("each buy log has what it got: the receiver the giver's 12 items, the giver the receiver's 4 (from Thrifty)",
-      (len(new_t), len(new_a), {r.get("from") for r in new_a}), (12, 4, {"Thrifty"}))
+check("each buy log has what it got: the receiver the giver's 12 items, the giver the receiver's 2 (from Thrifty)",
+      (len(new_t), len(new_a), {r.get("from") for r in new_a}), (12, 2, {"Thrifty"}))
 check("...in the same rounds: round 1 nine and four, round 2 three and none",
       ("round 1: gave" in outs["giver"] and "; got Cheap" in outs["giver"], "round 2: gave" in outs["giver"]),
       (True, True))
