@@ -189,3 +189,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    orders are claimed within 15 s, the rest wait 12 min or more). It claims first, goes only for what its store's
    mesos cover (the rest back, the store untouched), then reopens and stays the shop (`money_swap._serve_as_shop`;
    `_order_for_us`, which gave the shop up, removed).
+
+12. **Partial buys of buy orders (2026-10-15)**, in whole bundles only: an account that can't pay for a whole order
+   buys as many whole bundles as its (confirmed) mesos cover, in the trip's order, and the remaining whole bundles are
+   handed to the other account on the same order (open again for it with its units cut); not one bundle affordable ->
+   handed on whole as before; the other had passed it already -> "neither can afford the rest". A non-bundle stack
+   (bundle_size 1): any number of units. A shop stepping in does the same (`room_mover.split_affordable`, `hand_rest`;
+   server `order_results` `units`). Example: order 404 (3 x 40k, AMWF ~100k) would have bought 2.

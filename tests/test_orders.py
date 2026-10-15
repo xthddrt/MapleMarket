@@ -218,6 +218,15 @@ checks.append(("pass to_account: handed to Thrifty (open, for it, unclaimed), it
                (row1, [o["id"] for o in n_thrifty], p2["passed"][str(h)], row2[0]),
                (("open", "Thrifty", None), [h], ["desk2", "desk1"], "claimed")))
 
+# partial buys: the remainder handed on with its units (whole bundles), on the same order
+q = cs.post_orders({"orders": [order(channel=16, room=3, seller="Quin", units=3)]})["ids"][0]
+cs.claim_orders({"machine": "desk2", "account": "AMWF", "max_age_s": 3600})
+cs.order_results({"machine": "desk2", "results": [{"id": q, "result": "bought 2 at 5000; 1 more handed to Thrifty",
+                                                    "pass": True, "to_account": "Thrifty", "units": 1}]})
+checks.append(("partial buy: the order reopened for Thrifty with units 1",
+               cs.ops().execute("SELECT status, for_account, units FROM buy_orders WHERE id = ?", (q,)).fetchone(),
+               ("open", "Thrifty", 1)))
+
 # ops.db (owner and desk1, 2026-10-15): the orders and channel claims in their own database, copied from the main one the
 # first time (the main one's tables left as they were); a second open copies nothing again
 import sqlite3 as _sq  # noqa: E402

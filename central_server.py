@@ -730,9 +730,11 @@ def order_results(body):
                 if r.get("to_account") and first:
                     # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
                     # it at once, shop or not; owner, 2026-10-15: "always a path for all accounts who can go get it")
+                    # ("units": what's left of a partly bought order, whole bundles; owner, 2026-10-15, partial buys)
                     db.execute("UPDATE buy_orders SET status = 'open', for_account = ?, claimed_by = NULL, claimed_at = "
-                               "NULL, result = ?, passed_by = ? WHERE id = ?",
-                               (str(r["to_account"]), new, json.dumps(who), int(r["id"])))
+                               "NULL, result = ?, passed_by = ?, units = COALESCE(?, units) WHERE id = ?",
+                               (str(r["to_account"]), new, json.dumps(who),
+                                int(r["units"]) if r.get("units") else None, int(r["id"])))
                 else:
                     db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
                                (new, json.dumps(who), int(r["id"])))

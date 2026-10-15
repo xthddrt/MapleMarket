@@ -1547,8 +1547,8 @@ def _serve_as_shop(hwnd, st, cash, log):
         NO_SWAPS = saved
     if not batch:
         return False
-    cant = [o for o in batch if room_mover.order_cost(o) > cash]
-    batch = [o for o in batch if o not in cant]
+    _go, cant, _rest = room_mover.split_affordable(batch, cash)   # (partial buys, 2026-10-15: whole bundles; the trip
+    batch = [o for o in batch if o not in cant]                   #   cuts and hands on the rest itself: _serve_orders)
     if cant:
         log(f"  {len(cant)} buy order(s) cost more than our store's {cash:,} mesos: back to {partner()}")
         buyer.set_mesos(cash, "confirmed")   # (pass_on's note gives our store's mesos)

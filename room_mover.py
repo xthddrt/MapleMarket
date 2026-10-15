@@ -1016,6 +1016,47 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True):
         time.sleep(3)
 
 
+def split_affordable(batch, mesos):
+    """(go, cant, rest) for a trip's orders with `mesos` to spend, in turn (owner, 2026-10-15, partial buys: "only in
+    WHOLE BUNDLES ... never part of a bundle"): each order cut to the whole bundles still affordable (go: the order with
+    its units cut, when cut); none affordable -> cant (handed on whole); rest {order id: units left, whole bundles}."""
+    go, cant, rest, left = [], [], {}, mesos
+    for o in batch:
+        bundle = o.get("bundle_size") or 1
+        price = o.get("price") or 0
+        bundles = max(1, int(o.get("units") or bundle) // bundle)
+        k = bundles if price <= 0 else min(bundles, int(left // price))
+        if k <= 0:
+            cant.append(o)
+            continue
+        if k < bundles:
+            rest[o["id"]] = (bundles - k) * bundle
+            o = dict(o, units=k * bundle)
+        go.append(o)
+        left -= k * price
+    return go, cant, rest
+
+
+def hand_rest(done, results, rest, log=print):
+    """Partly bought orders (bought k bundles of n): the remaining whole bundles handed to the other account on the same
+    order (open again for it, with its units cut: central_server.order_results' units); the other has passed it already
+    -> done ("neither can afford the rest")."""
+    import money_swap
+    import orders
+    me = orders._cfg().get("machine")
+    partner = money_swap.partner()
+    passed = orders.report(done, {o["id"]: f"{results.get(o['id'])}; {rest[o['id']]} more handed to {partner}"
+                                  for o in done}, passing=True, to_account=partner, units={o["id"]: rest[o["id"]] for o in done})
+    both = [o for o in done if any(m != me for m in passed.get(str(o["id"]), []))]
+    for o in done:
+        log(f"  order {o['id']} ({o['item_name']}): {results.get(o['id'])}; "
+            + (f"the other {rest[o['id']]}: {partner} couldn't afford them either" if o in both
+               else f"the other {rest[o['id']]} handed to {partner}"))
+    if both:
+        orders.report(both, {o["id"]: f"{results.get(o['id'])}; the other {rest[o['id']]}: neither account can afford them"
+                             for o in both})
+
+
 def order_cost(o):
     """What buying a buy order costs (its whole bundles at its price per bundle)."""
     bundle = o.get("bundle_size") or 1
@@ -1153,20 +1194,26 @@ def _serve_orders(hwnd, log=print, first=None):
             if not batch:
                 continue
         # (two money accounts, money_swap.py: an order we can't afford goes to the swap: the shop buys it if still fresh)
-        cant = []
+        cant, rest = [], {}
         import money_swap
         if money_swap.dual() and buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
-            cant = [o for o in batch if not buyer.is_test_order(o) and order_cost(o) > buyer.LAST_MESOS[0]]
-            batch = [o for o in batch if o not in cant]
+            # (owner, 2026-10-15: partial buys: as many whole bundles as our mesos cover, the rest handed on)
+            tests = [o for o in batch if buyer.is_test_order(o)]
+            go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
+            batch = go + tests
         results = order_trip(hwnd, batch, log, db) if batch else {}
         if money_swap.dual():   # (the game said "not enough mesos": that order to the swap too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
             cant += short
             batch = [o for o in batch if o not in short]
-        if batch:
-            orders.report(batch, results)
-        for o in batch:
+        part = [o for o in batch if o["id"] in rest and (results.get(o["id"]) or "").startswith("bought")]
+        whole = [o for o in batch if o not in part]
+        if whole:
+            orders.report(whole, results)
+        for o in whole:
             log(f"  order {o['id']}: {results.get(o['id'])}")
+        if part:
+            hand_rest(part, results, rest, log)
         served += len(batch)
         if cant and money_swap.dual():
             # (owner, 2026-10-15: every order goes to an account that can buy it: the other account, shop or buyer, gets

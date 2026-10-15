@@ -180,12 +180,14 @@ def claim():
             return fresh
 
 
-def report(batch, results, passing=False, to_account=None):
+def report(batch, results, passing=False, to_account=None, units=None):
     """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
     buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
     [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told)."""
     extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {})}
-    body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra) for o in batch],
+    units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on, 2026-10-15)
+    body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
+                             **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],
             "machine": _cfg().get("machine")}   # (to_account: handed to that account, open for it only)
     _log({"results": body["results"]})
     for _ in range(3):

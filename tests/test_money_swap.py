@@ -333,6 +333,28 @@ except ms.SwapTime as e:
     raised = e.swap
 check("an order costing more than our mesos, Thrifty the shop (owner 2026-10-15): no trip, no swap, handed to Thrifty",
       (raised, handed[:1], list(reported[0])), (None, [(True, "Thrifty")], [77]))
+# Partial buys (owner, 2026-10-15): whole bundles only, the rest handed on (desk1's cases, #306)
+O = lambda i, units, bundle, price: {"id": i, "item_name": "X", "units": units, "bundle_size": bundle, "price": price}
+go, cant, rest = room_mover.split_affordable([O(1, 30, 10, 50_000)], 120_000)
+check("partial: bundle 10, 3 bundles at 50k, 120k mesos -> 2 bundles (20 units) go, 10 units handed on",
+      ([o["units"] for o in go], cant, rest), ([20], [], {1: 10}))
+go, cant, rest = room_mover.split_affordable([O(2, 10, 10, 50_000)], 40_000)
+check("partial: bundle 10 at 50k, 40k mesos -> not one bundle: handed on whole", ([o["id"] for o in cant], go, rest),
+      ([2], [], {}))
+go, cant, rest = room_mover.split_affordable([O(3, 3, 1, 40_000), O(4, 1, 1, 10_000)], 100_000)
+check("partial: 3 units at 40k, 100k -> 2 go, 1 handed on; the next order paid from what's left (20k: its 10k unit)",
+      ([(o["id"], o["units"]) for o in go], rest), ([(3, 2), (4, 1)], {3: 1}))
+reported.clear(); handed.clear()
+claims[:] = [[dict(order, id=78, units=3, bundle_size=1, price=40_000)], []]
+room_mover.order_trip = lambda hwnd, batch, log=print, db=None: {o["id"]: f"bought {o['units']} at 40000" for o in batch}
+buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = 100_000, True
+units_sent = []
+orders.report = lambda batch, results, passing=False, to_account=None, units=None: (
+    reported.append(results), handed.append((passing, to_account)), units_sent.append(units), {})[-1]
+room_mover._serve_orders(None, log=lambda *a: None)
+check("partial trip: 3 x 40k with 100k: 'bought 2 ...', the other 1 handed to Thrifty on the same order (units 1)",
+      (list(reported[0].values())[0][:30], handed[0], units_sent[0]), ("bought 2 at 40000; 1 more hand", (True, "Thrifty"),
+                                                                       {78: 1}))
 
 
 # ---- whole swaps, two processes: AMWF (the shop) gives everything to Thrifty
