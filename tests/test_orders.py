@@ -33,7 +33,7 @@ checks.append(("three different offers: three orders", len({a[0], c[0], d[0]}), 
 got = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("claim: the oldest order and the other one in its channel and room (one trip)",
                sorted((o["channel"], o["room"], o["seller"]) for o in got), [(7, 3, "Ann"), (7, 3, "Bob")]))
-checks.append(("claimed by the money account", {tuple(o) for o in cs.DB.execute(
+checks.append(("claimed by the money account", {tuple(o) for o in cs.ops().execute(
     "SELECT status FROM buy_orders WHERE id IN (?, ?)", (a[0], c[0])).fetchall()}, {("claimed",)}))
 e = cs.post_orders({"orders": [order()]})["ids"]
 checks.append(("the same offer posted while its order is claimed: not ordered again", e, a))
@@ -64,7 +64,7 @@ checks.append(("not racing: an order another account took isn't given out again"
 cs.order_results({"results": [{"id": g[0], "result": "bought 1 at 5000"}]})
 cs.order_results({"results": [{"id": g[0], "result": "not bought: gone"}]})
 checks.append(("race: the one that bought it counts, the other's 'not bought' doesn't replace it",
-               cs.DB.execute("SELECT status, result FROM buy_orders WHERE id = ?", (g[0],)).fetchone(),
+               cs.ops().execute("SELECT status, result FROM buy_orders WHERE id = ?", (g[0],)).fetchone(),
                ("done", "bought 1 at 5000")))
 h = cs.post_orders({"orders": [order(channel=6, room=2, seller="Hal")]})["ids"]
 cs.claim_orders({"machine": "desk2", "race": True})
@@ -201,6 +201,27 @@ json.dump({"accept_test_orders": True}, open(os.path.join(TMP, "config.local.jso
 on = buyer.accepts_test_orders()
 buyer.ROOT = root
 checks.append(("test orders: off without the config key, on only with \"accept_test_orders\": true", (off, on), (False, True)))
+
+# ops.db (owner and desk1, 2026-10-15): the orders and channel claims in their own database, copied from the main one the
+# first time (the main one's tables left as they were); a second open copies nothing again
+import sqlite3 as _sq  # noqa: E402
+main = _sq.connect(":memory:")
+main.executescript("CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT, channel INTEGER, room INTEGER, "
+                   "status TEXT, for_account TEXT); INSERT INTO buy_orders VALUES (7, 'x', 1, 2, 'done', NULL);"
+                   "CREATE TABLE channel_claims (machine TEXT, channel INTEGER, claimed_at TEXT);"
+                   "INSERT INTO channel_claims VALUES ('mac', 4, 'y');")
+saved_path = cs.OPS_DB_PATH
+cs.OPS_DB_PATH = os.path.join(tempfile.mkdtemp(), "ops.db")
+o1 = cs.open_ops_db(main)
+first = (o1.execute("SELECT id, status FROM buy_orders").fetchall(), o1.execute("SELECT machine, channel FROM channel_claims").fetchall())
+o1.close()
+main.execute("INSERT INTO buy_orders VALUES (8, 'x', 1, 2, 'open', NULL)")
+o2 = cs.open_ops_db(main)
+again = o2.execute("SELECT COUNT(*) FROM buy_orders").fetchone()[0]
+o2.close()
+cs.OPS_DB_PATH = saved_path
+checks.append(("ops.db: the first open copies the orders and claims in; a second copies nothing again",
+               (first, again), (([(7, "done")], [("mac", 4)]), 1)))
 
 bad = 0
 for name, got_, want_ in checks:

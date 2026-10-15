@@ -569,7 +569,7 @@ ms.handle = saved_handle
 o9 = cs.post_orders({"orders": [dict(order, id=None, machine="mac", seen_at=None)]})["ids"][0]
 cs.claim_orders({"machine": "desk2", "race": True, "max_age_s": 1800})
 r1 = cs.order_results({"machine": "desk2", "results": [{"id": o9, "result": "not bought: can't afford", "pass": True}]})
-row = lambda: cs.DB.execute("SELECT status, passed_by FROM buy_orders WHERE id = ?", (o9,)).fetchone()
+row = lambda: cs.ops().execute("SELECT status, passed_by FROM buy_orders WHERE id = ?", (o9,)).fetchone()
 check("(1) server: a pass keeps the order open for the other buyer, the passer listed", (r1["passed"], row()[0]),
       ({str(o9): ["desk2"]}, "claimed"))
 got = cs.claim_orders({"machine": "desk1", "race": True, "max_age_s": 1800})["orders"]

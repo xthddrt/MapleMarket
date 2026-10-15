@@ -557,6 +557,61 @@ def cleanup_images():
                 shutil.rmtree(path, ignore_errors=True)
 
 
+# The trader's latency-critical tables live in their own database (ops.db) with their own lock (owner and desk1,
+# 2026-10-15): the sales worker's redo holds write_lock (and SQLite's one writer of central.db) for minutes, and a buy
+# order or a channel claim waited behind it (AMWF stood 90 s on a claim). Copied from central.db the first time; the
+# old tables there are left as they were (history for old readers).
+OPS_DB_PATH = os.environ.get("MARKET_OPS_DB") or os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "ops.db")
+OPS_TABLES = ("buy_orders", "channel_claims")
+ops_lock = threading.Lock()
+_ops_open_lock = threading.Lock()
+OPS = None
+
+
+def open_ops_db(main=None):
+    """The ops database (buy_orders, channel_claims; created with its tables, the first time what the main database
+    holds of them copied in)."""
+    db = sqlite3.connect(OPS_DB_PATH, timeout=10, check_same_thread=False)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS buy_orders (
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT,
+            channel INTEGER NOT NULL, room INTEGER NOT NULL, seller TEXT, title TEXT, sign_x INTEGER, sign_y INTEGER,
+            slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER, bundle_size INTEGER, units INTEGER,
+            buy_limit REAL, fair REAL, expected_profit REAL, status TEXT NOT NULL DEFAULT 'open',
+            claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT, raced_by TEXT, passed_by TEXT, for_account TEXT);
+        CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
+        CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
+    """)
+    if main is not None and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in OPS_TABLES):
+        for t in OPS_TABLES:
+            try:
+                cur = main.execute(f"SELECT * FROM {t}")
+            except sqlite3.OperationalError:
+                continue
+            cols = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            if rows:
+                db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
+    db.commit()
+    return db
+
+
+def ops():
+    """The ops database connection (opened the first time it's needed)."""
+    global OPS
+    if OPS is None:
+        with _ops_open_lock:   # (not ops_lock: the callers already hold that one)
+            if OPS is None:
+                OPS = open_ops_db(DB)
+    return OPS
+
+
+def _central_ro():
+    """A read-only connection to the main database (crawls, origin: never waits for the sales worker in WAL)."""
+    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+
+
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
               "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account")
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
@@ -571,8 +626,8 @@ def post_orders(body):
     skipped) doesn't stop a new one: the offer seen again is gone for again (owner, 2026-10-14: "if its a buy order. we
     must go check it. unless its past the 1 hour staleness"). Returns {"ids": [the order id of each, new or existing]}."""
     ids = []
-    with write_lock:
-        db = DB
+    with ops_lock:
+        db = ops()
         for o in body["orders"]:
             row = {c: o.get(c) for c in ORDER_COLS}
             if row["channel"] is None or row["room"] is None:
@@ -604,8 +659,8 @@ def claim_orders(body):
     race = bool(body.get("race"))
     account = body.get("account")   # (an order for one account, for_account, goes only to a claim naming it)
     mine = lambda r: r["for_account"] is None or r["for_account"] == account
-    with write_lock:
-        db = DB
+    with ops_lock:
+        db = ops()
         db.row_factory = sqlite3.Row
         try:
             if race:
@@ -646,23 +701,24 @@ def order_results(body):
     -> {"done": n, "passed": {order id: [machines that passed it]}}."""
     passed = {}
     machine = str(body.get("machine") or "")
-    with write_lock:
+    with ops_lock:
+        db = ops()
         for r in body["results"]:
             new = str(r["result"])[:500]
-            old = DB.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
+            old = db.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
             if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
                 continue
             if r.get("pass") and not (old and old[0] == "done"):
                 who = json.loads((old[2] if old else None) or "[]")
                 if machine and machine not in who:
                     who.append(machine)
-                DB.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
+                db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
                            (new, json.dumps(who), int(r["id"])))
                 passed[str(r["id"])] = who
                 continue
-            DB.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
+            db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
                        "'now') WHERE id = ?", (new, int(r["id"])))
-        DB.commit()
+        db.commit()
     return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
@@ -671,10 +727,32 @@ CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~
 ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
 CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
                          # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
-# (a claim still in force: young, or its PC crawling there since; SQL on channel_claims k)
-LIVE_CLAIM = ("(julianday(k.claimed_at) >= julianday('now') - {idle} / 86400.0 OR EXISTS (SELECT 1 FROM crawls c "
-              "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id WHERE o.machine = k.machine AND c.channel = "
-              "k.channel AND julianday(c.started_at) >= julianday(k.claimed_at) - 60 / 86400.0))")
+# (a claim still in force: young, or its PC crawling there since: live_claims)
+def _ops_ro():
+    """A read-only connection to the ops database (for the readers; created first if it isn't there yet)."""
+    ops()
+    return sqlite3.connect(f"file:{OPS_DB_PATH}?mode=ro", uri=True)
+
+
+def live_claims(db):
+    """The claims still in force [(channel, machine, claimed_at)]: within CLAIM_S, and young (CLAIM_IDLE_S) or their PC
+    has started a crawl in that channel since (the claims from ops.db, the crawls from the main database)."""
+    rows = db.execute("SELECT channel, machine, claimed_at, (julianday('now') - julianday(claimed_at)) * 86400.0 "
+                         "FROM channel_claims WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0",
+                         (CLAIM_S,)).fetchall()
+    old = [r for r in rows if r[3] > CLAIM_IDLE_S]
+    out = [r[:3] for r in rows if r[3] <= CLAIM_IDLE_S]
+    if old:
+        central = _central_ro()
+        try:
+            for ch, m, at, _ in old:
+                if central.execute("SELECT 1 FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+                                   "WHERE o.machine = ? AND c.channel = ? AND julianday(c.started_at) >= "
+                                   "julianday(?) - 60 / 86400.0 LIMIT 1", (m, ch, at)).fetchone():
+                    out.append((ch, m, at))
+        finally:
+            central.close()
+    return out
 
 
 def post_inventory(body):
@@ -702,15 +780,18 @@ def claim_channel(body):
     cands = [int(c) for c in body.get("candidates") or []]
     if not machine or not cands:
         raise ValueError("a claim needs the machine and its candidate channels")
-    with write_lock:
-        db = DB
+    with ops_lock:
+        db = ops()
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
-        taken = {r[0] for r in db.execute("SELECT k.channel FROM channel_claims k WHERE k.machine != ? AND "
-                                          + LIVE_CLAIM.format(idle=CLAIM_IDLE_S), (machine,))}
-        taken |= {r[0] for r in db.execute(
-            "SELECT DISTINCT c.channel FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-            "WHERE o.machine != ? AND c.channel IS NOT NULL AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
-            (machine, ACTIVE_S))}
+        taken = {ch for ch, m, _ in live_claims(db) if m != machine}
+        central = _central_ro()
+        try:
+            taken |= {r[0] for r in central.execute(
+                "SELECT DISTINCT c.channel FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
+                "WHERE o.machine != ? AND c.channel IS NOT NULL AND julianday(c.started_at) >= julianday('now') - ? / 86400.0",
+                (machine, ACTIVE_S))}
+        finally:
+            central.close()
         pick = next((c for c in cands if c not in taken), None)
         if pick is not None:
             db.execute("INSERT OR REPLACE INTO channel_claims (machine, channel, claimed_at) VALUES "
@@ -1292,10 +1373,12 @@ class Handler(review_server.Handler):
                     "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                     "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
-                try:   # each PC's claimed channel (claim_channel) counts as active too
-                    active += db.execute("SELECT k.channel, k.machine, k.claimed_at FROM channel_claims k "
-                                         "WHERE julianday(k.claimed_at) >= julianday('now') - ? / 86400.0 AND "
-                                         + LIVE_CLAIM.format(idle=CLAIM_IDLE_S), (CLAIM_S,)).fetchall()
+                try:   # each PC's claimed channel (claim_channel) counts as active too (claims in ops.db)
+                    odb = _ops_ro()
+                    try:
+                        active += [list(r) for r in live_claims(odb)]
+                    finally:
+                        odb.close()
                 except sqlite3.OperationalError:
                     pass
             finally:
@@ -1311,7 +1394,7 @@ class Handler(review_server.Handler):
             # ?account=A: A's own orders (for_account) count too; ?for=A: only those, listed (the shop: money_swap)
             account = (parse_qs(url.query).get("account") or [None])[0]
             only = (parse_qs(url.query).get("for") or [None])[0]
-            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            db = _ops_ro()   # (the orders live in ops.db)
             try:
                 if only:
                     db.row_factory = sqlite3.Row
@@ -1471,8 +1554,9 @@ def main():
     os.makedirs(IMAGES, exist_ok=True)
     DB = open_db()
     start_state(DB)
-    global MONEY
+    global MONEY, OPS
     MONEY = open_money_db(DB)
+    OPS = open_ops_db(DB)   # (buy_orders, channel_claims: ops.db, copied from here the first time)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()

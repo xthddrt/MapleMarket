@@ -31,18 +31,18 @@ def ask(m):
     ch = claim(m, list(range(1, 19)))
     with lock:
         results.append(ch)
-cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 ts = [threading.Thread(target=ask, args=(f"pc{i}",)) for i in range(12)]
 for t in ts: t.start()
 for t in ts: t.join()
 checks.append(("12 PCs asking at the same moment: 12 different channels", (len(results), len(set(results))), (12, 12)))
 # a claim older than CLAIM_S no longer holds
-cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 claim("desk1", [4])
-cs.DB.execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')"); cs.DB.commit()
+cs.ops().execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')"); cs.ops().commit()
 checks.append(("a claim older than 30 min (a PC that stopped) no longer holds its channel", claim("desk2", [4, 5]), 4))
 # a room crawl started in a channel by another PC (a PC on older code, or desk2's buy trip) makes it taken
-cs.DB.execute("DELETE FROM channel_claims"); cs.DB.commit()
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10)")
 cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('mac', 'crawls', 1, ?)", (cur.lastrowid,)); cs.DB.commit()
 checks.append(("a channel another PC started a room crawl in 1 min ago: taken", claim("desk1", [9, 10]), 10))
