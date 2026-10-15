@@ -617,15 +617,24 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
 
 
 def for_shop(rec, it, row, room, seller, units):
-    """A deal this buyer can't pay for, while the other money account is the shop: a buy order for the shop only (owner,
-    2026-10-14: "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop
-    closes the store and buys it if its mesos cover it, then both scrape as usual). Returns True if one was sent."""
+    """A deal this buyer can't pay for: a buy order for the other money account only, shop or not (owner, 2026-10-14:
+    "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop closes
+    the store and buys it if its mesos cover it. 2026-10-15: also when the other is a buyer too, no shop: on 10-14 12:56
+    to 17:32 Thrifty, at 2,341 mesos, skipped 14 deals while AMWF had mesos; the other buyer's order poll counts the
+    orders for it). Not sent while the other isn't running, or when its last mesos reading says it can't pay either.
+    Returns True if one was sent."""
     import money_swap
     import orders
     st = money_swap._last["state"]
-    shop = (st or {}).get("shop")
-    if not money_swap.dual() or not shop or shop == money_swap.account() or not units or sr.CURRENT_SIGN is None:
+    if not money_swap.dual() or st is None or not units or sr.CURRENT_SIGN is None:
         return False
+    me, shop = money_swap.account(), money_swap.partner()
+    if me in money_swap.shops(st) or not money_swap.partner_running(st):
+        return False
+    theirs = ((st.get("accounts") or {}).get(shop) or {}).get("mesos")
+    if theirs is not None and theirs < units // it["bundle_size"] * it["price"]:
+        return False
+    whom = "the shop" if shop in money_swap.shops(st) else "the other buyer"
     sign = sr.CURRENT_SIGN
     orders.send({"machine": sync_client.load_config().get("machine"),
                  "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
@@ -634,7 +643,7 @@ def for_shop(rec, it, row, room, seller, units):
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": row["buy_limit"], "fair": row["fair"],
                  "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop})
-    print(f"      BUY ORDER for the shop ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
+    print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
     return True
 
