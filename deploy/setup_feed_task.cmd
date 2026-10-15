@@ -11,3 +11,6 @@ if /i "%~1"=="remove" (
   exit /b
 )
 schtasks /create /f /tn MapleMarketFeed /sc minute /mo 15 /tr "wscript.exe \"%CD%\deploy\feed_task.vbs\""
+rem Normal priority (owner, 2026-10-15: the feed as fast as possible): schtasks makes tasks priority 7, below normal in
+rem CPU, disk and memory, and beside the game every step took about twice as long.
+powershell -NoProfile -Command "$t = Get-ScheduledTask -TaskName MapleMarketFeed; $t.Settings.Priority = 4; Set-ScheduledTask -InputObject $t | Out-Null"

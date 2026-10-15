@@ -546,7 +546,9 @@ def _finish(ev):
 # readings, every column and dtype the same (37 s, the whole build 139 s).
 OVERLAP_H = 4.0      # (no scan arrived more than 2 h after newer ones on 10-13..15; 44 of 81,138 1-2 h late)
 INC_VERSION = 1
-_SCAN_FP_SKIP = ("image_path", "title_image", "seller_image")   # (where its screenshots are: not read here)
+_SCAN_FP_SKIP = ("image_path", "title_image", "seller_image",   # (where its screenshots are: not read here)
+                 "session_note")   # (the server's sales redo writes it on old scans, 13 in 15 min on 10-15; read only by
+                                   # sales.py's recording, not by the readings nor previous_scan; session_id is checked)
 _ROW_FP = ("id", "scan_id", "position", "item_name", "item_id", "item_id_checked", "name_checked", "price_checked",
            "quantity", "bundle_size", "price", "sold", "stats", "stats_checked")   # (ROWS_SQL's listing columns)
 
