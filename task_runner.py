@@ -121,7 +121,17 @@ try:
         if dual:
             # (our heartbeat kept fresh in the background, whatever the runner is doing; no trade window left over)
             import shop_reader as sr
-            hwnd = sr.find_game_window()
+            try:
+                hwnd = sr.find_game_window()
+            except RuntimeError:
+                # (no game open, e.g. the runner started during a maintenance: the login loop starts it through the
+                # launcher and keeps trying; was: the runner ended at once, 2026-10-15 12:03)
+                print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
+                try:
+                    login.ensure_in_game(None, print)
+                except login.GameRestarted:
+                    pass
+                hwnd = sr.find_game_window()
             money_swap.start_heartbeat()
             try:
                 money_swap.clean_start(hwnd, print)
