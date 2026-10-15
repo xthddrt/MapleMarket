@@ -34,6 +34,7 @@ LAUNCHER = r"C:\Program Files (x86)\Nexon\Nexon Launcher\nexon_launcher.exe"
 LAUNCHER_TITLES = ("Nexon Global Launcher", "NEXON")
 GAME_TITLE = "MapleStory"
 STEP_TIMEOUT_S = 90
+BROWSER_TOP = 140   # a browser window's tabs, address bar and bookmarks bar: above this (window pixels; Chrome's ~125)
 GAME_START_S = 240
 STOP_WORDS = ("password", "verification code", "2-step", "verify it", "confirm it", "enter the code", "try another way")
 _state = {"last": 0.0}
@@ -146,9 +147,10 @@ def _click(x, y):
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
 
 
-def _find_and_click(h, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=()):
-    """Click the first text on window h that test() accepts; waits up to timeout. Raises Stuck (screen saved) if it never
-    shows, or if any of stop_words shows (a page that wants typing)."""
+def _find_and_click(h, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0):
+    """Click the first text on window h that test() accepts; waits up to timeout. ready: a phrase the window must show
+    first (its page loaded); min_y: text above this (window pixels) is never clicked (a browser's tabs, address bar and
+    bookmarks). Raises Stuck (screen saved) if it never shows, or if any of stop_words shows (a page that wants typing)."""
     end = time.time() + timeout
     img = None
     while time.time() < end:
@@ -161,7 +163,10 @@ def _find_and_click(h, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=()):
             _shot(img, f"stuck_{what.replace(' ', '_')}")
             raise OwnersTurn(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
                              "typed")
-        hit = next(((x, y) for w, x, y in ws if test(w.lower())), None)
+        if ready and ready not in joined:
+            time.sleep(POLL_S)
+            continue
+        hit = next(((x, y) for w, x, y in ws if y >= min_y and test(w.lower())), None)
         if hit:
             _shot(img, what.replace(" ", "_"))
             log(f"  account fix: {what}")
@@ -282,7 +287,11 @@ def sign_in_with_google(launcher, account, log):
         time.sleep(POLL_S)
     if chooser is None:
         raise Stuck("the Google sign-in window didn't open")
-    _find_and_click(chooser, lambda w: is_account(w, account), f"the account {account}", log, stop_words=STOP_WORDS)
+    # (only on the loaded "Choose an account" page, never in the browser's toolbar: desk1's Chrome has a bookmark
+    # "Inbox - reception@..." that matched the account while the new tab was still loading, 2026-10-14 18:36; the
+    # owner's recording, captures/desktop_20261014_183832: the account's row on the loaded chooser)
+    _find_and_click(chooser, lambda w: is_account(w, account), f"the account {account}", log, stop_words=STOP_WORDS,
+                    ready="choose an account", min_y=BROWSER_TOP)
     time.sleep(1)
     # (anything after the account choice that wants input: the owner's)
     for h in _windows(lambda t: "Google Accounts" in t):
