@@ -805,6 +805,10 @@ check("both shops, orders waiting, we have more mesos: our store closed, the ord
       (ms._serve_as_shop(None, two, 200_000, lambda *a: None), len(served), len(reopened)), (True, 1, 1))
 ms._orders_looked2[0] = 0
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
+ms._orders_looked2[0] = 0
+check("...the partner's mesos not read yet (the meso tracker, owner 2026-10-14): not decided on a guess, we don't serve",
+      ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": None}}}, 200_000,
+                        lambda *a: None), False)
 store.count_listable = lambda hwnd: 17
 ms._orders_looked2[0] = 0
 saved_give = ms.give_up_shop

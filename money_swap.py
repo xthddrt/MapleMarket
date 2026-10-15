@@ -1211,7 +1211,10 @@ def _ledger(sw, items, frm=None):
 
 # ---------- the shop ----------
 
-STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open? the mesos in its window)
+STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open?)
+CASH_LOOK_S = 30         # how often the shop reads the mesos in its store window for the heartbeat (owner, 2026-10-14:
+                         #   "your meso tracker is stale": Thrifty had 226,349, the server said 159,421; read every 10
+                         #   min and never below the last reading, so a buy order's spending never showed)
 RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
 RELIST_SOLD = 4           #   then you should relist" (closed and opened again on the same spot, the stock listed anew)
 SCRAPE_AT_MESOS = 300_000  # owner: the shop with this much at its hourly check goes back to scraping and buying
@@ -1324,7 +1327,7 @@ def shop_loop(hwnd, log=print):
         give_up_shop(hwnd, str(e), log)
         return None
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
-    cash, looked = None, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them; review C1)
+    cash, looked, cash_at = None, 0.0, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them)
     while True:
         try:
             st = beat("shop", cash, _store_note(), force=True)
@@ -1342,6 +1345,7 @@ def shop_loop(hwnd, log=print):
         try:
             if _serve_as_shop(hwnd, st, cash, log):
                 listed_at = time.time()
+                cash, cash_at = None, 0.0   # (we spent mesos: read afresh, a lower reading taken)
                 continue
         except TooFew:
             return None
@@ -1385,11 +1389,12 @@ def shop_loop(hwnd, log=print):
                     listed_at = time.time()
                 elif sold is not None:
                     log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
-            else:
-                try:
-                    cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, cash, log)
-                except Exception:   # noqa: BLE001
-                    pass
+        if time.time() - cash_at > CASH_LOOK_S:
+            cash_at = time.time()
+            try:
+                cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)), cash, log)
+            except Exception:   # noqa: BLE001
+                pass
         time.sleep(3)
 
 
@@ -1447,8 +1452,8 @@ def _serve_as_shop(hwnd, st, cash, log):
     _orders_looked2[0] = time.time()
     accts = st.get("accounts") or {}
     theirs = (accts.get(partner()) or {}).get("mesos")
-    if cash is None or (theirs is not None and theirs > cash):
-        return False   # (the partner has more: it serves them)
+    if cash is None or theirs is None or theirs > cash:
+        return False   # (the partner has more: it serves them; either's mesos not read yet: not decided on a guess)
     import orders
     import sync_client
     from urllib.parse import quote
