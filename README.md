@@ -426,7 +426,7 @@ not complete), goes to the order's channel (**trying again until it gets in**, u
 default 30) and room, opens the shop at the order's sign point (or with its title), buys by **its own** reading and
 rules (row re-checked, total checked: nothing is bought on another PC's reading), reports the result, goes back to
 the channel it was scraping and does the interrupted room again. Orders don't expire (owner: "immediate"); the same
-offer isn't ordered twice (open, claimed, or done in the last 30 min). All the orders in one room are one trip.
+offer isn't ordered twice while its order is open or claimed, or for 30 min after an order BOUGHT it; an order that ended without a buy doesn't block it (owner, 2026-10-14: the offer seen again is gone for again). All the orders in one room are one trip.
 - Per PC, in `config.local.json` (never print it): the money account `"money_account": true` and `"buy_live": true`;
   each other scraping PC `"send_buy_orders": true` and `"buy_live": false`. No restart needed for buy_live; the
   money account's order watching starts with its next room sweep.

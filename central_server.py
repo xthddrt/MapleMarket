@@ -561,12 +561,15 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
               "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account")
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
-ORDER_SAME_MIN = 30   # the same offer (shop, slot, item, price) ordered again within this after its order was done: dropped
+ORDER_SAME_MIN = 30   # the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
+                      # dropped (an order that ended without a buy doesn't block it: owner, 2026-10-14)
 
 
 def post_orders(body):
-    """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed, or done in
-    the last ORDER_SAME_MIN minutes, isn't ordered twice. Returns {"ids": [the order id of each, new or existing]}."""
+    """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed, or BOUGHT in
+    the last ORDER_SAME_MIN minutes, isn't ordered twice. An order that ended without a buy (failed, not bought,
+    skipped) doesn't stop a new one: the offer seen again is gone for again (owner, 2026-10-14: "if its a buy order. we
+    must go check it. unless its past the 1 hour staleness"). Returns {"ids": [the order id of each, new or existing]}."""
     ids = []
     with write_lock:
         db = DB
@@ -576,7 +579,8 @@ def post_orders(body):
                 raise ValueError("an order needs its channel and room")
             same = db.execute(
                 "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
-                "AND price IS ? AND (status != 'done' OR julianday(done_at) >= julianday('now') - ? / 1440.0) "
+                "AND price IS ? AND (status != 'done' OR (result LIKE 'bought%' AND julianday(done_at) >= "
+                "julianday('now') - ? / 1440.0)) "
                 "ORDER BY id DESC LIMIT 1",
                 (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"],
                  ORDER_SAME_MIN)).fetchone()

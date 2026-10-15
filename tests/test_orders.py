@@ -39,10 +39,18 @@ e = cs.post_orders({"orders": [order()]})["ids"]
 checks.append(("the same offer posted while its order is claimed: not ordered again", e, a))
 cs.order_results({"results": [{"id": a[0], "result": "bought 1 at 5000"}, {"id": c[0], "result": "not seen"}]})
 f = cs.post_orders({"orders": [order()]})["ids"]
-checks.append(("the same offer right after its order was done: not ordered again (within 30 min)", f, a))
+checks.append(("the same offer right after its order BOUGHT it: not ordered again (within 30 min)", f, a))
 got2 = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("next claim: the channel 12 room 9 order", [(o["channel"], o["room"]) for o in got2], [(12, 9)]))
 checks.append(("then nothing left", cs.claim_orders({"machine": "desk2"})["orders"], []))
+# an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14: "if its a buy order. we
+# must go check it"): Ann's slot-5 order ended 'not seen' above, so the same offer again is a NEW order
+h = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
+checks.append(("the same offer after its order ended WITHOUT a buy: a new order (gone for again)", h != c, True))
+cs.order_results({"results": [{"id": h[0], "result": "failed: couldn't get into room 3"}]})
+h2 = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
+checks.append(("...and after a failed one: a new order again", h2 not in (h, c), True))
+cs.order_results({"results": [{"id": h2[0], "result": "not seen"}]})
 # two money accounts, neither the shop: both go for an order (a race); each takes it once; the bought result stays
 cs.order_results({"results": [{"id": d[0], "result": "not seen"}]})   # (every earlier order done)
 g = cs.post_orders({"orders": [order(channel=5, room=2, seller="Gus")]})["ids"]
