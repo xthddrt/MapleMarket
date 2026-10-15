@@ -653,7 +653,7 @@ check("(3) ...after its first hour: the 12-listing rule again (5: no store, shop
 cs.money_shop({"account": "AMWF", "why": "test"})
 store_watch.own_store_state = lambda: "opened"
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
-store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 300000
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 250000
 
 
 def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: the store kept; the loop ends on a swap)
@@ -664,7 +664,7 @@ def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: t
 ms.sold_out_rows = _kept
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) the shop's hourly check with 300,000 mesos (under 400,000, owner 2026-10-14): the store kept",
+check("(2) the shop's hourly check with 250,000 mesos (under 300,000, owner 2026-10-14): the store kept",
       (got is not None, cs.money_state(cs.MONEY)["shop"]), (True, "AMWF"))
 cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over",
                "status": "failed"})
@@ -674,7 +674,7 @@ store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 410000
 ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) the shop's hourly check with 410,000 mesos (>= 400,000): shop none, back to buying, alerted",
+check("(2) the shop's hourly check with 410,000 mesos (>= 300,000): shop none, back to buying, alerted",
       (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_rich"))
 # A deal the buyer can't pay for -> a buy order for the shop only (owner, 2026-10-14): the shop closes its store and buys
 # it if its mesos cover it.
@@ -736,24 +736,24 @@ store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 450000
 cs.money_shop({"account": "AMWF", "why": "test"})
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("a restart with the store open 2 h: the hourly check at once (450,000 >= 400,000: back to buying)",
+check("a restart with the store open 2 h: the hourly check at once (450,000 >= 300,000: back to buying)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 ms._opened_at = saved_opened
-# Two shops (owner, 2026-10-14): the 10% rule, the first hour held, the hourly checks (20% both, 400k or 5% alone)
+# Two shops (owner, 2026-10-14): the 5% rule, the first hour held, the hourly checks (10% both, 300k or 5% alone)
 W = lambda am, tm, stock=10_000_000: {"accounts": {"AMWF": {"mesos": am, "mesos_known": True},
                                                    "Thrifty": {"mesos": tm, "mesos_known": True}},
                                       "mesos": am + tm, "stock_value": stock, "net_worth": am + tm + stock}
 ms._cfg = lambda: {"account": "AMWF"}
 check("worth: an account's mesos unknown -> not decided on", ms.worth({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})}), None)
-check("hourly, lone shop: 400k -> buy; 10% of the net worth -> buy; 5% -> stay; under both -> stay",
-      (bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(0, 0, 100_000_000)}, 400_000)),
-       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(1_200_000, 0)}, 1_200_000))
-       and not ms.hourly_back({"shops": ["AMWF"], "worth": W(390_000, 0, 7_000_000)}, 390_000),
-       ms.hourly_back({"shops": ["AMWF"], "worth": W(300_000, 0, 100_000_000)}, 300_000)), (True, True, None))
-check("hourly, both shops: total >= 20% and we have more -> buy; we have less -> stay; under 20% -> stay",
-      (bool(ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(2_000_000, 1_000_000)}, 2_000_000)),
-       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(1_000_000, 2_000_000)}, 1_000_000),
+check("hourly, lone shop: 300k -> buy; 5% of the net worth -> buy (290k of 5M); 4% -> stay; under both -> stay",
+      (bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(0, 0, 100_000_000)}, 300_000)),
+       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(290_000, 0, 4_710_000)}, 290_000))
+       and not ms.hourly_back({"shops": ["AMWF"], "worth": W(200_000, 0, 4_800_000)}, 200_000),
+       ms.hourly_back({"shops": ["AMWF"], "worth": W(200_000, 0, 100_000_000)}, 200_000)), (True, True, None))
+check("hourly, both shops: total >= 10% and we have more -> buy; we have less -> stay; under 10% -> stay",
+      (bool(ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(800_000, 400_000)}, 800_000)),
+       ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(400_000, 800_000)}, 400_000),
        ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(500_000, 400_000)}, 500_000)), (True, None, None))
 ms.SHOP_HOLD_S = 3600
 check("a shop 10 min old holds (no swap from it); 61 min old doesn't",
@@ -771,16 +771,16 @@ try:
     got = "no ShopTime"
 except ms.ShopTime:
     got = "ShopTime"
-check("10% rule, Thrifty a shop already: AMWF added as a shop (no swap), to its store",
+check("5% rule, Thrifty a shop already: AMWF added as a shop (no swap), to its store",
       (got, posted[-1][0], posted[-1][1].get("op")), ("ShopTime", "/api/money/shop", "add"))
 posted.clear()
 sw = ms._both_shops_rule({"shops": [], "worth": W(60_000, 30_000), "accounts": {"Thrifty": {"age_s": 5}},
                           "cooldown_s": 0}, lambda *a: None)
-check("10% rule, no shop: the both_shops swap, AMWF (more mesos) takes the top 18",
+check("5% rule, no shop: the both_shops swap, AMWF (more mesos) takes the top 18",
       (posted[-1][0], posted[-1][1]["account"], posted[-1][1]["giver"], posted[-1][1]["both_shops"], sw["id"]),
       ("/api/money/swap", "AMWF", "Thrifty", True, 99))
 posted.clear()
-check("...over 10%: nothing", (ms._both_shops_rule({"shops": [], "worth": W(2_000_000, 0), "accounts": {"Thrifty": {
+check("...over 5%: nothing", (ms._both_shops_rule({"shops": [], "worth": W(2_000_000, 0), "accounts": {"Thrifty": {
     "age_s": 5}}, "cooldown_s": 0}, lambda *a: None), posted), (None, []))
 ms._post = saved_post
 ms.SHOP_HOLD_S = 0

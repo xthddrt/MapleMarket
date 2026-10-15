@@ -192,10 +192,12 @@ def start_heartbeat():
 # mesos to go buy. and if one account is a shop at the check time and total mesos of that account >= net worth * 0.05
 # or [400k] then you go buy." The account with the higher mesos takes the top 18; net worth = both accounts together;
 # the 12-listing minimum kept.
-BOTH_SHOPS_AT = 0.10   # total mesos under this share of the net worth: both accounts are shops
-BOTH_BACK_AT = 0.20    # both shops, total mesos at or over this share: the one with more mesos goes to buy
-LONE_BACK_AT = 0.10    # a lone shop with this share of the net worth (or SCRAPE_AT_MESOS) goes to buy (owner,
-                       # 2026-10-14: "updated that from 5 to 10%")
+BOTH_SHOPS_AT = 0.05   # total mesos under this share of the net worth: both accounts are shops (owner, 2026-10-14:
+                       # 10% -> 5%)
+BOTH_BACK_AT = 0.10    # both shops, total mesos at or over this share: the one with more mesos goes to buy (owner,
+                       # 2026-10-14: 20% -> 10%)
+LONE_BACK_AT = 0.05    # a lone shop with this share of the net worth (or SCRAPE_AT_MESOS) goes to buy (owner,
+                       # 2026-10-14: 5% -> 10% -> 5%)
 SHOP_HOLD_S = 60 * 60  # a store stays open this long whatever happens: no buy orders served, no swap given
 
 
@@ -1212,8 +1214,8 @@ def _ledger(sw, items, frm=None):
 STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open? the mesos in its window)
 RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
 RELIST_SOLD = 4           #   then you should relist" (closed and opened again on the same spot, the stock listed anew)
-SCRAPE_AT_MESOS = 400_000  # owner: the shop with this much at its hourly check goes back to scraping and buying
-                           #   (2026-10-14: "update the shop close to scrape and buy amount up to 400k"; was 250,000)
+SCRAPE_AT_MESOS = 300_000  # owner: the shop with this much at its hourly check goes back to scraping and buying
+                           #   (2026-10-14: 400,000 -> 300,000; 250,000 -> 400,000 earlier that day)
 MIN_LISTINGS = 12         # owner, 2026-10-13: "if you can only list in total 12 items or less, then you should go back to
                           #   scrape and buy" (store.MIN_LISTINGS while the runner opens its store)
 

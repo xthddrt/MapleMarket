@@ -151,3 +151,6 @@ fair: the server's `worth`, desk1); the 12-listing minimum kept; not decided whi
 value isn't known. `money_swap`: BOTH_SHOPS_AT 0.10, BOTH_BACK_AT 0.20, LONE_BACK_AT 0.10 (with SCRAPE_AT_MESOS 400k; owner, 2026-10-14: "updated that from 5 to 10%"),
 SHOP_HOLD_S 1 h. **Store order (2026-10-14)**: NX first, then the scrolls by price each, the dearest first ("list it in
 the order of most expensive per scroll cost").
+**Two shops' numbers changed (2026-10-14, later)**: both shops when total mesos < 5% of the net worth (was 10%); both
+shops -> the richer back to buying at total mesos >= 10% (was 20%); a lone shop back to buying at 5% of the net worth
+(was 10%) or 300,000 (was 400,000).
