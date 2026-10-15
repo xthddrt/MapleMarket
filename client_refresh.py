@@ -49,14 +49,19 @@ def _started_windows():
 
 
 def _started_mac():
-    """The MapleStory process's elapsed time from ps (etime: [[dd-]hh:]mm:ss), the oldest if several."""
-    out = subprocess.run(["ps", "-axo", "etime=,comm="], capture_output=True, text=True, timeout=10).stdout
-    ages = []
-    for line in out.splitlines():
-        parts = line.strip().split(None, 1)
-        if len(parts) == 2 and "maplestory" in parts[1].lower():
-            ages.append(_etime_s(parts[0]))
-    return time.time() - max(ages) if ages else None
+    """The game window's own process (the MapleStory Classic World app), its elapsed time from ps (etime:
+    [[dd-]hh:]mm:ss). Not by process name: the launcher's Wine processes (wineserver, winewrapper, ...) have
+    'maplestory' in their path and outlive the game by days (the Mac, 2026-10-15: a 35 h wineserver read as the
+    client's age, which was 12.4 h)."""
+    import game_io as gio
+    import shop_reader as sr
+    hwnd = gio.find_window(sr.WINDOW_TITLE)
+    info = gio.window_info(hwnd) if hwnd else None
+    if not info or not info.get("pid"):
+        return None
+    out = subprocess.run(["ps", "-o", "etime=", "-p", str(info["pid"])], capture_output=True, text=True,
+                         timeout=10).stdout.strip()
+    return time.time() - _etime_s(out) if out else None
 
 
 def _etime_s(text):
