@@ -1296,6 +1296,12 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     import buyer
     while queue:
         room = queue.pop(0)
+        stop_now = os.path.join(sr.ROOT, "stop_now.txt")   # (a stop between rooms, keys let go: a runner ended from
+        if os.path.exists(stop_now):                       #  outside mid-walk kept Left held, 2026-10-15 08:46)
+            os.remove(stop_now)
+            sr.release_keys()
+            log("stop_now.txt found: stopping between rooms")
+            raise SystemExit("stop_now.txt")
         if money and orders.pending():
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
