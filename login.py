@@ -55,6 +55,13 @@ def channel_lit(frame, x, y):
     return float(cv2.cvtColor(gauge, cv2.COLOR_BGR2HSV)[..., 1].mean()) > CHANNEL_LIT_SATURATION
 
 
+def says_unverified(words_text):
+    """The game's "This account has not been verified. Please follow the instructions in your email to complete
+    verification before playing MapleStory." box (2026-10-14, AMWF after a disconnect)."""
+    t = (words_text or "").lower().replace(" ", "")
+    return "notbeenverified" in t or ("verification" in t and "email" in t)
+
+
 class GameRestarted(Exception):
     """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
     starts its next turn (task_runner) instead of going on with the old window."""
@@ -69,9 +76,13 @@ def ensure_in_game(hwnd, log=print):
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
-        import account_recover
-        if account_recover.says_unverified(" ".join(w for w, _, _ in ws)):
+        if says_unverified(" ".join(w for w, _, _ in ws)):
             log("  login: the game says this account has not been verified")
+            try:
+                import account_recover   # (Windows only: the Mac's fix isn't recorded yet)
+            except ImportError as e:
+                log(f"  login: the fix can't run on this PC ({e}): stopping for the owner")
+                return False
             new = account_recover.run(log)
             if new is None:
                 return False

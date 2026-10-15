@@ -70,8 +70,8 @@ def is_account(w, account):
 
 
 def says_unverified(words_text):
-    t = words_text.lower().replace(" ", "")
-    return "notbeenverified" in t or ("verification" in t and "email" in t)
+    import login
+    return login.says_unverified(words_text)
 
 
 def _alert(msg, log):
