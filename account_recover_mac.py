@@ -56,6 +56,11 @@ class OwnersTurn(Stuck):
     """Something only the owner may answer (a password, a code): stopped at once, alerted."""
 
 
+class Maintenance(OwnersTurn):
+    """The game started but showed its "down for maintenance" popup (maintenance.py): this restart stops (closed), the
+    login's next round tries again in half an hour (owner, 2026-10-15: "try every half hour until you get in")."""
+
+
 def _cfg():
     try:
         return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
@@ -237,6 +242,8 @@ def _close_once(hwnd, log):
 
 
 def close_game(log):
+    import maintenance
+    maintenance.close(log)   # (its popup in place of the game: closing it ends the game's process)
     hwnd = gio.find_window(GAME_TITLE)
     if hwnd is None:
         log("  account fix: the game isn't open")
@@ -376,7 +383,10 @@ def play(log):
             _shot(_grab(wins)[0], "no_play")
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
     end, looked = time.time() + GAME_START_S, 0.0
+    import maintenance
     while time.time() < end:
+        if maintenance.close(log):
+            raise Maintenance("the game is down for maintenance (its popup after PLAY): trying again in half an hour")
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:
             log("  account fix: the game is starting")

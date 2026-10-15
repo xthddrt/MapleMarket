@@ -259,6 +259,10 @@ def require_game_in_front():
     while time.time() - start < PAUSE_LIMIT_S:
         if _game_is_in_front(GAME_HWND):
             break
+        if _window_gone(GAME_HWND):
+            # (no game window to wait for: closed, or replaced by the game's maintenance popup, 2026-10-15 09:00:
+            # the pass ends now and the next one's login, login.ensure_in_game, takes it from there; was: paused 30 min)
+            raise RuntimeError("the game window is gone (closed, or the game's maintenance popup)")
         if _seconds_since_input() >= RESUME_IDLE_S:
             try:
                 bring_to_front(GAME_HWND)
@@ -272,6 +276,14 @@ def require_game_in_front():
     print(f"  resumed after {time.time() - start:.0f}s", flush=True)
     release_keys()   # (a key held when the pause came: its release may have gone to the other window)
     time.sleep(0.5)
+
+
+def _window_gone(hwnd):
+    try:
+        client_rect(hwnd)
+        return False
+    except Exception:   # noqa: BLE001  (its rectangle can't be read: no such window)
+        return True
 
 
 def client_rect(hwnd):

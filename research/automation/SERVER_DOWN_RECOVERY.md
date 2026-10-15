@@ -14,6 +14,26 @@ A recording of the owner doing it (whole screen, every click, keys only while th
 Mac only, not in git (it shows the Google sign-in): `captures/desktop_20261014_031501/` (frames + events.jsonl; 175
 frames, 26 clicks; paused part way by the owner). Made with `tests/record_desktop_mac_live.py`.
 
-Status: saved for review later; nothing is automated yet. Until then a login error is left to the owner (the
-scraper stops and says so). Before automating steps 1-5, the owner decides which of them may run unattended
-(step 4 completes a Google sign-in and an account choice).
+Status (2026-10-14): automated with the owner's go-ahead: `account_recover.py` (Windows) and `account_recover_mac.py`
+(the Mac, the sallyliu168 account), live-tested; used when stuck, every 12 h of play (client_refresh.py), and by the
+login when the game won't let us in.
+
+## The maintenance popup (2026-10-15 09:00, the Mac)
+
+At the game's maintenance the game's window is replaced by a small window of the game app (on the Mac: app
+"MapleStory Classic World", title "MapleStory", 344 x 175 points), picture `templates/maintenance_popup_mac.png`:
+
+    You cannot access the game for one of the following reasons:
+    1)The game world is down for maintenance
+    2)You are accessing the game from a banned IP
+    3)Your internet connection is not stable
+    Please refer to the homepage for more information.
+                    [ website ]   [ close ]
+
+What the runner does (owner, 2026-10-15: "try every half hour until you get in", not waiting for the owner):
+`maintenance.py` recognizes it (OCR: "down for maintenance" / "cannot access the game"), saves its picture
+(`captures/<day>/maintenance/`), alerts ("maintenance") and clicks "close" (never "website"). The scraper's pause ends
+at once when the game window is gone (shop_reader); `login.ensure_in_game` closes the popup on every try, starts the
+game through the launcher on each round's first try (5 tries, then 30 minutes, for as long as it takes); a restart
+whose game shows the popup again stops for that round (account_recover_mac.Maintenance). The Mac's window finder
+never takes a window under 500 x 300 for the game. Windows: not handled by maintenance.py yet (find() is Mac-only).

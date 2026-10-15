@@ -179,7 +179,8 @@ def _is_game(w, title):
 
 def find_window(title):
     for onscreen in (True, False):
-        found = [w for w in list_windows(onscreen) if _is_game(w, title) and w["w"] > 50 and w["h"] > 50]
+        # (not a small window of the game's: its maintenance popup, 344 x 175, has the game's title; maintenance.py)
+        found = [w for w in list_windows(onscreen) if _is_game(w, title) and w["w"] > 500 and w["h"] > 300]
         if found:
             return max(found, key=lambda w: w["w"] * w["h"])["id"]
     return None

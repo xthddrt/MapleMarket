@@ -18,6 +18,8 @@ def check(name, got, want):
 import money_swap  # noqa: E402
 money_swap._alert = lambda *a, **k: None   # (a test: no alert to the server)
 saved = (login._login_try, login.time.sleep, sr.grab, sr.find_game_window, login.restart_client)
+import maintenance  # noqa: E402
+maintenance.close = lambda log=print: False   # (never the real popup here: it may be up while the tests run)
 restarts = []
 login.restart_client = lambda why, log=print, pause_s=0: restarts.append(why) and None   # (never the real one here)
 sleeps, tries = [], []

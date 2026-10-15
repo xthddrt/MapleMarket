@@ -117,6 +117,9 @@ def ensure_in_game(hwnd, log=print):
     while True:
         first = fails % TRIES_BEFORE_WAIT == 0
         try:
+            import maintenance   # (the game's "down for maintenance" popup: closed, then on as below; 2026-10-15)
+            if maintenance.close(log):
+                hwnd = None
             if hwnd is None or sr.grab(hwnd) is None:
                 hwnd = _game_window()
             if hwnd is None and first:
