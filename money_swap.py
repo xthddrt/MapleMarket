@@ -1212,7 +1212,8 @@ def _ledger(sw, items, frm=None):
 # ---------- the shop ----------
 
 STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open?)
-CASH_LOOK_S = 30         # how often the shop reads the mesos in its store window for the heartbeat (owner, 2026-10-14:
+CASH_LOOK_S = 150        # how often the shop reads the mesos in its store window for the heartbeat (owner, 2026-10-14:
+                         #   "meso update on each account right now its 30 seconds, lets do every 2.5minutes"; first
                          #   "your meso tracker is stale": Thrifty had 226,349, the server said 159,421; read every 10
                          #   min and never below the last reading, so a buy order's spending never showed)
 RELIST_EVERY_S = 60 * 60  # owner, 2026-10-13: "at the 1h mark check, if you have more than 4 items sold out (greyed)
