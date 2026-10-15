@@ -71,6 +71,31 @@ def costs():
     return {i: c / u for i, (u, c) in tot.items() if u}
 
 
+def lot_costs(held, buys=None):
+    """{item_id: average cost per unit of the units we hold}: held = {item_id: units held}. Each item's newest bought
+    units, as many as we hold (the oldest sold first: our store sells them and nothing records which units), each at
+    what its own buy cost (owner, 2026-10-14: "some scrolls have been bought at multiple different shops with different
+    unit price points. is that properly factored in": costs() averages every unit ever bought, sold ones too).
+    An item with fewer units in the log than held: the average of those it has."""
+    buys = list(_buys()) if buys is None else buys
+    lots = {}
+    for b in buys:
+        if b.get("outcome") == "bought" and b.get("units"):
+            lots.setdefault(b["item_id"], []).append((str(b.get("at") or ""), b["units"], b["cost"] / b["units"]))
+    out = {}
+    for iid, need in held.items():
+        n, c = 0, 0.0
+        for _, u, each in sorted(lots.get(iid, []), reverse=True):
+            take = min(u, need - n)
+            c += take * each
+            n += take
+            if n >= need:
+                break
+        if n:
+            out[iid] = c / n
+    return out
+
+
 _TRADED = []
 
 

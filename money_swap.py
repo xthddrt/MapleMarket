@@ -745,6 +745,21 @@ def _costs():
         return {}
 
 
+def _held_costs(items):
+    """{item_id: cost per unit} of the stock we hold (read_stock's items): each item's own newest buys, as many units as
+    we hold (store_policy.lot_costs; owner, 2026-10-14), so a swap passes what those units cost, not the all-time
+    average."""
+    held = {}
+    for it in items:
+        if it.get("item_id") is not None:
+            held[it["item_id"]] = held.get(it["item_id"], 0) + (it.get("units") or 0)
+    try:
+        import store_policy
+        return store_policy.lot_costs(held)
+    except Exception:   # noqa: BLE001
+        return _costs()
+
+
 def _record(hwnd, reason, log):
     import store
     inv = {}
@@ -767,13 +782,13 @@ PLAN_WAIT_S = 90
 
 def _stock_rows(items):
     """read_stock's items as the server wants them (store.record_inventory's rows)."""
-    return [{"where": it["tab"], "slot": it["slot"], "name": it["name"], "item_id": it["item_id"], "units": it["units"]}
-            for it in items]
+    return [{"where": it["tab"], "slot": it["slot"], "name": it["name"], "item_id": it["item_id"], "units": it["units"],
+             "cost_each": it.get("cost_each")} for it in items]   # (the cost rides along: the other side's buy log)
 
 
 def _plan_items(rows, costs):
     return [{"tab": r.get("where") or r.get("tab"), "slot": r["slot"], "name": r["name"], "item_id": r["item_id"],
-             "units": r["units"], "cost_each": costs.get(r["item_id"])} for r in rows or []]
+             "units": r["units"], "cost_each": costs.get(r["item_id"]) or r.get("cost_each")} for r in rows or []]
 
 
 def wait_plan(sw, log=print):
@@ -875,7 +890,7 @@ def _give(hwnd, sw, log):
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
     items, unknown = read_stock(hwnd, log)
-    costs = _costs()
+    costs = _held_costs(items)
     for it in items:
         it["cost_each"] = costs.get(it["item_id"])
     tabs = {t: sum(1 for it in items if it["tab"] == t) for t in ("use", "deco", "cash")}
@@ -1017,6 +1032,9 @@ def _receive(hwnd, sw, log):
     _meet_twice(hwnd, sw, log)
     free = free_slots(hwnd)
     before, _ = read_stock(hwnd, log)   # (what we hold now: what arrived is checked against it at the end)
+    held_costs = _held_costs(before)
+    for it in before:
+        it["cost_each"] = held_costs.get(it["item_id"])
     store.close_inventory(hwnd)
     step(sw, "at the spot", info={"free": free, "stock": _stock_rows(before)})
     try:
@@ -1029,7 +1047,7 @@ def _receive(hwnd, sw, log):
     plan = wait_plan(sw, log)
     mine = []
     if plan is not None:
-        costs = _costs()
+        costs = _held_costs(before)
         manifest = _plan_items(plan.get("giver_gives"), {})
         mine = _plan_items(plan.get("receiver_gives"), costs)
         tabs = {t: sum(1 for it in manifest if it["tab"] == t) for t in ("use", "deco", "cash")}

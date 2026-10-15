@@ -38,6 +38,25 @@ checks.append(("store order: NX first, then the scrolls by price each, the deare
                [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
 store.SLOTS = real
 
+# The cost of what we hold: each item's newest buys, as many units as held (owner, 2026-10-14: "some scrolls have been
+# bought at multiple different shops with different unit price points"; the all-time average counted sold units too)
+import store_policy  # noqa: E402
+lots = [{"outcome": "bought", "item_id": 9, "units": 1, "cost": 8_000, "at": "2026-10-13T10:17:00-06:00"},
+        {"outcome": "bought", "item_id": 9, "units": 1, "cost": 25_000, "at": "2026-10-14T07:39:00-06:00"},
+        {"outcome": "bought", "item_id": 9, "units": 2, "cost": 80_000, "at": "2026-10-14T09:21:00-06:00"},
+        {"outcome": "skipped", "item_id": 9, "units": 5, "cost": 1, "at": "2026-10-14T11:00:00-06:00"}]
+checks.append(("held 3 of 4 bought (8k, 25k, 2 x 40k): the newest 3, 35,000 each (the all-time average said 28,250)",
+               round(store_policy.lot_costs({9: 3}, lots)[9]), 35_000))
+checks.append(("...held 1: the newest (40,000); held more than bought: the average of all 4",
+               (round(store_policy.lot_costs({9: 1}, lots)[9]), round(store_policy.lot_costs({9: 9}, lots)[9])),
+               (40_000, 28_250)))
+store.traded_names = lambda: {"Lot Scroll": 9}
+chosen, _ = store.plan({"use": [{"slot": 0, "name": "Lot Scroll", "count": 3, "why": "ok"}]},
+                       {9: {"item_id": 9, "fair": 60_000}}, lots)
+checks.append(("store.plan: the 3 held at their own buys' cost, 35,000 each", (chosen[0]["count"], chosen[0]["cost_each"]),
+               (3, 35_000)))
+store.traded_names = lambda: NAMES
+
 # Priced by where the store stands (owner, 2026-10-13: the NX + scrolls location table): fair x the factor, rounded
 # down to ...999; not known: fair - 6%
 checks.append(("location not known: fair x 0.94", (store.location_factor(), store.sell_price(47_682)), (0.94, 43_999)))

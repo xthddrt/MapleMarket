@@ -532,6 +532,20 @@ def plan(inventory, feed, buys, listed=()):
         units = r["quantity"] or 1
         b[1] -= b[1] / b[0] * units   # (the average cost stays)
         b[0] -= units
+    import store_policy
+    held = {}   # (each item's units held: in the inventory and already listed: their own lots' cost, lot_costs)
+    for tab, slots in inventory.items():
+        for s in slots:
+            iid = names.get(s["name"]) if s["name"] else None
+            if iid is not None:
+                held[iid] = held.get(iid, 0) + (s["count"] or 0)
+    for r in listed:
+        shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
+        for n, iid in names.items():
+            if iid in held and (n == r["item_name"] or n.startswith(shown)):
+                held[iid] += r["quantity"] or 1
+                break
+    lot = store_policy.lot_costs(held, buys)
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -549,7 +563,7 @@ def plan(inventory, feed, buys, listed=()):
                 continue
             units_bought, cost = bought[iid]
             count = min(s["count"], units_bought)
-            cost_each = cost / units_bought
+            cost_each = lot.get(iid) or cost / units_bought   # (the held units' own buys; owner, 2026-10-14)
             price = sell_price(row["fair"])
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
