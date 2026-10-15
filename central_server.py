@@ -858,6 +858,68 @@ def money_swap(body):
                 "created": True}
 
 
+STORE_SLOTS = 18   # a store's listing slots
+
+
+def swap_plan(receiver_stock, giver_stock, feed_items, slots=STORE_SLOTS):
+    """Who gives what in a swap (owner, 2026-10-14: "both desk1 and desk2 assess their entire stock and quantity ... the
+    server decides what are the 18 most liquidatable asset in total mesos that it would list based on fair * total
+    stock, then trade all those to the shop. and shop trade everything else it doesn't need to the scrape buyer";
+    swaps 24-27 failed on the shop's full Use tab). The two stocks (store.record_inventory rows: where, slot, name,
+    item_id, units) merged: a stackable item is one candidate (all its units, both sides', fair x units: whole stacks
+    move, never split), a piece (NX, equipment) one candidate per unit (fair each). The top `slots` by value are the
+    store's listings: the giver gives its rows of them; the receiver (the new shop) gives every other row it holds.
+    An item the feed doesn't price is worth 0 (never listed). -> {"receiver_gives", "giver_gives", "listings"}."""
+    feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
+    fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
+    stackable = lambda iid: (feed.get(iid) or {}).get("kind") == "stackable"
+    rows = [("receiver", r) for r in receiver_stock] + [("giver", r) for r in giver_stock]
+    rows = [(side, r) for side, r in rows if r.get("where") != "store" and int(r.get("units") or 0) > 0]
+    cands = []   # (value, item_id, [(side, row), ...]): the rows a candidate takes
+    by_item = {}
+    for side, r in rows:
+        if r.get("item_id") is not None and stackable(int(r["item_id"])):
+            by_item.setdefault(int(r["item_id"]), []).append((side, r))
+    for iid, rs in by_item.items():
+        cands.append((fair(iid) * sum(int(r["units"]) for _, r in rs), iid, rs))
+    for side, r in rows:   # pieces: each row (one unit each; units > 1 counted as that many) its own candidate
+        iid = int(r["item_id"]) if r.get("item_id") is not None else None
+        if iid is not None and iid in by_item:
+            continue
+        for _ in range(int(r["units"])):
+            cands.append((fair(iid) if iid is not None else 0.0, iid if iid is not None else -1, [(side, r)]))
+    # (the most mesos first; a tie: the receiver's own rows first, so fewer items move; then by item id)
+    cands.sort(key=lambda c: (-c[0], 0 if all(sd == "receiver" for sd, _ in c[2]) else 1, c[1]))
+    chosen = [c for c in cands[:slots] if c[0] > 0]
+    taken = {id(r) for c in chosen for _, r in c[2]}
+    plan = {"receiver_gives": [r for side, r in rows if side == "receiver" and id(r) not in taken],
+            "giver_gives": [], "listings": []}
+    seen = set()
+    for c in chosen:
+        for side, r in c[2]:
+            if side == "giver" and id(r) not in seen:
+                plan["giver_gives"].append(r)
+                seen.add(id(r))
+        plan["listings"].append({"item_id": c[1], "name": c[2][0][1].get("name"),
+                                 "units": sum(int(r["units"]) for _, r in c[2]) if c[1] in by_item else 1,
+                                 "value": round(c[0])})
+    return plan
+
+
+def _add_plan(info):
+    """Once both sides of a swap have posted their stock (info[side]["stock"]): info["plan"] (swap_plan, with the
+    feed's fair), or {"error": why} (then the sides use the old one-way swap)."""
+    rs, gs = (info.get(side, {}).get("stock") for side in ("receiver", "giver"))
+    if rs is None or gs is None or "plan" in info:
+        return
+    try:
+        with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:
+            feed_items = json.load(fh)["items"]
+        info["plan"] = {**swap_plan(rs, gs, feed_items), "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    except Exception as e:   # noqa: BLE001  (no plan: the old one-way swap)
+        info["plan"] = {"error": f"{type(e).__name__}: {e}"}
+
+
 def money_step(body):
     """A swap side's step: {"swap_id", "account", "step", "info": {...} (kept as that side's), "status": "done" |
     "failed" (closes it; done: the receiver now holds the stock), "result"} -> {"swap"}. A closed swap is returned as
@@ -880,6 +942,7 @@ def money_step(body):
         info = sw["info"]
         if isinstance(body.get("info"), dict):
             info[side] = {**info.get(side, {}), **body["info"]}
+            _add_plan(info)   # (both stocks in: who gives what, the owner's two-way swap)
         MONEY.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
                    (step, json.dumps(info), sid))
         if status:
