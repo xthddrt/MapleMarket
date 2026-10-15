@@ -194,7 +194,8 @@ def start_heartbeat():
 # the 12-listing minimum kept.
 BOTH_SHOPS_AT = 0.10   # total mesos under this share of the net worth: both accounts are shops
 BOTH_BACK_AT = 0.20    # both shops, total mesos at or over this share: the one with more mesos goes to buy
-LONE_BACK_AT = 0.05    # a lone shop with this share of the net worth (or SCRAPE_AT_MESOS) goes to buy
+LONE_BACK_AT = 0.10    # a lone shop with this share of the net worth (or SCRAPE_AT_MESOS) goes to buy (owner,
+                       # 2026-10-14: "updated that from 5 to 10%")
 SHOP_HOLD_S = 60 * 60  # a store stays open this long whatever happens: no buy orders served, no swap given
 
 
@@ -1360,7 +1361,7 @@ def shop_loop(hwnd, log=print):
 
 def hourly_back(st, cash):
     """At the hourly check: why this shop goes back to buying, or None. Both shops: total mesos at or over BOTH_BACK_AT of
-    the net worth, and we have the more mesos of the two. A lone shop: SCRAPE_AT_MESOS (400k) or LONE_BACK_AT of the
+    the net worth, and we have the more mesos of the two. A lone shop: SCRAPE_AT_MESOS (400k) or LONE_BACK_AT (10%) of the
     net worth (owner, 2026-10-14; 'as a shop ... if you have mesos>=250k then you go back to scrape and buy', 400k since
     then)."""
     w = worth(st)

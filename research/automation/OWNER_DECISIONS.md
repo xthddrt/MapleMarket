@@ -146,6 +146,6 @@ are shops, then if total mesos >= net worth * 0.2, then you convert the account 
 if one account is a shop at the check time and total mesos of that account >= net worth * 0.05 or [400k] then you go
 buy." The account with the higher mesos takes the top 18; net worth = both accounts together (all mesos + all stock at
 fair: the server's `worth`, desk1); the 12-listing minimum kept; not decided while an account's mesos or the stock
-value isn't known. `money_swap`: BOTH_SHOPS_AT 0.10, BOTH_BACK_AT 0.20, LONE_BACK_AT 0.05 (with SCRAPE_AT_MESOS 400k),
+value isn't known. `money_swap`: BOTH_SHOPS_AT 0.10, BOTH_BACK_AT 0.20, LONE_BACK_AT 0.10 (with SCRAPE_AT_MESOS 400k; owner, 2026-10-14: "updated that from 5 to 10%"),
 SHOP_HOLD_S 1 h. **Store order (2026-10-14)**: NX first, then the scrolls by price each, the dearest first ("list it in
 the order of most expensive per scroll cost").

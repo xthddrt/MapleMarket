@@ -746,9 +746,10 @@ W = lambda am, tm, stock=10_000_000: {"accounts": {"AMWF": {"mesos": am, "mesos_
 ms._cfg = lambda: {"account": "AMWF"}
 check("worth: an account's mesos unknown -> not decided on", ms.worth({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})}), None)
-check("hourly, lone shop: 400k -> buy; 5% of the net worth -> buy; under both -> stay",
+check("hourly, lone shop: 400k -> buy; 10% of the net worth -> buy; 5% -> stay; under both -> stay",
       (bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(0, 0, 100_000_000)}, 400_000)),
-       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(600_000, 0)}, 600_000)),
+       bool(ms.hourly_back({"shops": ["AMWF"], "worth": W(1_200_000, 0)}, 1_200_000))
+       and not ms.hourly_back({"shops": ["AMWF"], "worth": W(390_000, 0, 7_000_000)}, 390_000),
        ms.hourly_back({"shops": ["AMWF"], "worth": W(300_000, 0, 100_000_000)}, 300_000)), (True, True, None))
 check("hourly, both shops: total >= 20% and we have more -> buy; we have less -> stay; under 20% -> stay",
       (bool(ms.hourly_back({"shops": ["AMWF", "Thrifty"], "worth": W(2_000_000, 1_000_000)}, 2_000_000)),
