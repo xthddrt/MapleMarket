@@ -809,10 +809,15 @@ check("...the heartbeat note during the trip: the store closed (not its old chan
       (beats[:1], ms.partner_store({"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"note": beats[0]}}})),
       (["store closed: buying a buy order"], None))
 ms._orders_looked2[0] = 0
+two["accounts"]["Thrifty"]["age_s"] = 5
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
 ms._orders_looked2[0] = 0
+check("...the partner has more but isn't running (no heartbeat for 10 min): we serve",
+      ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 900_000, "age_s": 600}}},
+                        50_000, lambda *a: None), True)
+ms._orders_looked2[0] = 0
 check("...the partner's mesos not read yet (the meso tracker, owner 2026-10-14): not decided on a guess, we don't serve",
-      ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": None}}}, 200_000,
+      ms._serve_as_shop(None, {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": None, "age_s": 5}}}, 200_000,
                         lambda *a: None), False)
 store.count_listable = lambda hwnd: 17
 ms._orders_looked2[0] = 0

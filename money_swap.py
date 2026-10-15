@@ -1452,8 +1452,10 @@ def _serve_as_shop(hwnd, st, cash, log):
     _orders_looked2[0] = time.time()
     accts = st.get("accounts") or {}
     theirs = (accts.get(partner()) or {}).get("mesos")
-    if cash is None or theirs is None or theirs > cash:
-        return False   # (the partner has more: it serves them; either's mesos not read yet: not decided on a guess)
+    if cash is None or (partner_running(st) and (theirs is None or theirs > cash)):
+        return False   # (the partner has more: it serves them; either's mesos not read yet: not decided on a guess; the
+        #   partner not running (no heartbeat for PARTNER_FRESH_S, e.g. Thrifty stopped stuck on order 389): we serve,
+        #   owner 2026-10-14: "AMWF buys it")
     import orders
     import sync_client
     from urllib.parse import quote
