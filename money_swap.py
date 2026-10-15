@@ -925,7 +925,7 @@ def _give(hwnd, sw, log):
     if plan is not None:
         items = _plan_items(plan.get("giver_gives"), costs)
         takes = _plan_items(plan.get("receiver_gives"), {})
-        log(f"  the plan: we give {len(items)} items (the shop's 20 most valuable: 18 listed, 2 spare), {other} gives us {len(takes)} "
+        log(f"  the plan: we give {len(items)} items (the shop's 18 most valuable), {other} gives us {len(takes)} "
             f"(what its store won't list)")
         step(sw, "at the spot", info={"manifest": items, "takes": takes})
     given, got, k = [], [], 0
@@ -1072,7 +1072,7 @@ def _receive(hwnd, sw, log):
         manifest = _plan_items(plan.get("giver_gives"), {})
         mine = _plan_items(plan.get("receiver_gives"), costs)
         tabs = {t: sum(1 for it in manifest if it["tab"] == t) for t in ("use", "deco", "cash")}
-        log(f"  the plan: {other} gives us {len(manifest)} items (the shop's 20 most valuable: 18 listed, 2 spare), we give it "
+        log(f"  the plan: {other} gives us {len(manifest)} items (the shop's 18 most valuable), we give it "
             f"{len(mine)} (what our store won't list)")
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)} if not mine else {}
     if short:
