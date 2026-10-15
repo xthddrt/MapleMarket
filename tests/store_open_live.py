@@ -20,6 +20,8 @@ import shop_reader as sr
 import store
 import sync_client
 
+LISTING_RETRIES = 2   # a listing that didn't go in is tried again this many times, after the others
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T0 = [time.time(), time.time()]
 
@@ -118,13 +120,22 @@ if not already_open:
     store.LAST_TAB[0] = None
     added = []
     todo = list(listings)
+    tries = {}   # name -> failed tries so far
     while todo:
         e = todo.pop(0)
         ok, why = store.add_listing(hwnd, e)
         lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
         if ok:
             added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)
-        elif todo:
+        else:
+            # (tried again at the end, up to LISTING_RETRIES more times: 2026-10-14 the Gloves Crit. Rate Scroll's TO
+            # SELL box didn't open once and it was left out of the store for good; owner: "why did Thrifty miss 1
+            # scroll?")
+            tries[e["name"]] = tries.get(e["name"], 0) + 1
+            if tries[e["name"]] <= LISTING_RETRIES:
+                todo.append(e)
+                print(f"   {e['name']}: tried again after the others ({tries[e['name']]} of {LISTING_RETRIES})", flush=True)
+        if not ok and todo:
             # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
             # again and find the rest by name
             now = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
