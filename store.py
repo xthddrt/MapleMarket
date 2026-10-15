@@ -509,7 +509,8 @@ def plan(inventory, feed, buys, listed=()):
     what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS
     that bring the most mesos back if all sell (count x price less the fee; owner, 2026-10-13: "what maximizes liquidity
     at sale first ... that way we can use meso to buy more items. profit is good but not the best"; was: the most
-    profit), profit breaking a tie; then NX items first, scrolls second (owner, 2026-10-11 night). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
+    profit), profit breaking a tie; then NX items first, scrolls second (owner, 2026-10-11 night), each by its price, the
+    dearest first (owner, 2026-10-14). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
     names = traded_names()
@@ -560,7 +561,10 @@ def plan(inventory, feed, buys, listed=()):
     for e in out[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
     chosen = out[:slots]
-    chosen.sort(key=lambda e: (e["kind"] != "NX", -e["proceeds"], -e["profit"]))
+    # (the store's order: NX first, then the scrolls by their price each, the dearest first (owner, 2026-10-14: "you
+    # list it in the order of most expensive per scroll cost. so highest unit cost. this is for buyers to easily go
+    # through the scroll list"); the choice of the slots above is unchanged)
+    chosen.sort(key=lambda e: (e["kind"] != "NX", -e["price"], -e["proceeds"]))
     return chosen, notes
 
 

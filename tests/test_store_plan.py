@@ -33,8 +33,8 @@ checks.append(("3 slots: then the big margin (29k back) over the NX hat (19k bac
                sorted(e["name"] for e in chosen), ["Big Margin", "Cheap Bulk", "Dear Single"]))
 store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
-checks.append(("store order: NX first, then the most mesos back", [e["name"] for e in chosen],
-               ["Hat NX", "Cheap Bulk", "Dear Single", "Big Margin"]))
+checks.append(("store order: NX first, then the scrolls by price each, the dearest first (owner, 2026-10-14)",
+               [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
 store.SLOTS = real
 
 # Priced by where the store stands (owner, 2026-10-13: the NX + scrolls location table): fair x the factor, rounded
