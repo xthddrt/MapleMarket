@@ -796,6 +796,9 @@ served, reopened = [], []
 sc2.get = lambda cfg, path, timeout=10: {"open": 2}
 rm2.serve_orders = lambda hwnd, log=print: served.append(1) or True
 store.close_store = lambda hwnd: True
+saved_front, saved_state = sr.bring_to_front, store_watch.own_store_state
+sr.bring_to_front = lambda hwnd: None
+store_watch.own_store_state = lambda: None
 saved_open, saved_count = ms.open_store, store.count_listable
 ms.open_store = lambda hwnd, log=print, min_listings=None: reopened.append(1)
 store.count_listable = lambda hwnd: 18
@@ -810,6 +813,12 @@ check("...the heartbeat note during the trip: the store closed (not its old chan
       (["store closed: buying a buy order"], None))
 ms._orders_looked2[0] = 0
 two["accounts"]["Thrifty"]["age_s"] = 5
+store_watch.own_store_state = lambda: "opened"   # (2026-10-14 22:19: close_store said yes, the store was still open)
+served.clear()
+check("...the close said done but our store is still open (the game covered): no trip, the orders left to wait",
+      (ms._serve_as_shop(None, two, 200_000, lambda *a: None), len(served)), (False, 0))
+store_watch.own_store_state = lambda: None
+ms._orders_looked2[0] = 0
 check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
 ms._orders_looked2[0] = 0
 check("...the partner has more but isn't running (no heartbeat for 10 min): we serve",
@@ -831,6 +840,7 @@ except ms.TooFew:
     got = "TooFew"
 check("...17 listings left after them (under 18): no store, back to buying", (got, len(gave)), ("TooFew", 1))
 sc2.get, rm2.serve_orders, store.close_store = saved_get, saved_serve, saved_close
+sr.bring_to_front, store_watch.own_store_state = saved_front, saved_state
 ms.open_store, store.count_listable, ms.give_up_shop = saved_open, saved_count, saved_give
 ms.beat = saved_beat
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,

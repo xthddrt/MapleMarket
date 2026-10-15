@@ -1474,8 +1474,18 @@ def _serve_as_shop(hwnd, st, cash, log):
         beat("shop", cash, "store closed: buying a buy order", force=True)   # heartbeat repeats the latest; owner,
     except Exception:   # noqa: BLE001                                     #   2026-10-14)
         pass
-    if not store.close_store(hwnd):
+    # (the game in front first, and the store checked gone after: 2026-10-14 22:19 the Claude window covered the game,
+    # close_store saw no store window and said "closed", and Thrifty tried to walk with its store open: stuck on room
+    # 10's middle floor for its orders 389 and 390)
+    import store_watch
+    sr.bring_to_front(hwnd)
+    time.sleep(0.3)
+    if not store.close_store(hwnd) or store_watch.own_store_state() is not None:
         log("  our store didn't close: the orders left to wait")
+        try:
+            beat("shop", cash, _store_note(), force=True)   # (still open: the note back to where it stands)
+        except Exception:   # noqa: BLE001
+            pass
         return False
     global NO_SWAPS
     saved = NO_SWAPS
