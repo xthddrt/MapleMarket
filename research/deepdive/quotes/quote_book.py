@@ -448,6 +448,11 @@ def quote_events(db=None, pred=None, workers=1):
     """One row per unsold listing row in a usable scan (see module docstring for columns' meaning). workers > 1: the
     predecessors and the per-scan loop in that many processes, each with its own read-only connection to the same
     snapshot (DB_URI; only when db is None or DB_URI's: the result is the same, row for row)."""
+    return _quote_events(db, pred, workers)[0]
+
+
+def _quote_events(db=None, pred=None, workers=1):
+    """quote_events, and what an incremental build next time starts from: (ev, pred, the rows' float columns)."""
     own = db is None
     db = db or connect()
     scans = load_scans(db)
@@ -473,14 +478,27 @@ def quote_events(db=None, pred=None, workers=1):
         done = _events_parallel(by_scan, scans, succ, workers)
     else:
         done = _events_of(by_scan.ids, by_scan, S, succ, unusable, room_visits, failed_spots)
+    num = by_scan.num
     del by_scan
+    ev = _frame(done)
+    if own:
+        db.close()
+    return _finish(ev), pred, num
+
+
+def _frame(done):
+    """_events_of's chunks as one table, column by column, typed as pd.DataFrame(recs) would type them."""
     if not done:
-        ev = pd.DataFrame.from_records([])
-    else:                           # column by column, typed as pd.DataFrame(recs) would type them
-        n = sum(len(a) for a in done["listing_id"])
-        ev = pd.DataFrame(index=pd.RangeIndex(n))
-        for k in list(done):
-            ev[k] = _combine(done.pop(k))
+        return pd.DataFrame.from_records([])
+    n = sum(len(a) for a in done["listing_id"])
+    ev = pd.DataFrame(index=pd.RangeIndex(n))
+    for k in list(done):
+        ev[k] = _combine(done.pop(k))
+    return ev
+
+
+def _finish(ev):
+    """The columns made from the whole table: quote_id, the (quote_id, t) order, obs_n / gap_h / in_test, lineage_id."""
     pool = {}                       # (one string per quote, shared by its readings: memory)
     ev["quote_id"] = [pool.setdefault(q, q) for q in (f"{a}:{b}" for a, b in zip(ev.session_id.tolist(),
                                                                                     ev.position.tolist()))]
@@ -513,9 +531,154 @@ def quote_events(db=None, pred=None, workers=1):
             q = parent[q]
         return q
     ev["lineage_id"] = [root(q) for q in ev.quote_id]
-    if own:
-        db.close()
     return ev
+
+
+# ---------------------------------------------------------------- the incremental build (the 15-minute feed)
+# Owner, 2026-10-15: "it should just continue from where it left off - 4 hours vs recalculating everything ... we only
+# need to calculate what previously wasn't. and maybe a little overlap to be safe". A scan's readings depend only on
+# the scan, its next look (succ) and, with no next look, the later crawls of its room; its predecessor only on what was
+# scanned before it (sales.previous_scan). So with the data before a cutoff C (the last build's snapshot less
+# OVERLAP_H) unchanged, a scan before C whose next look is also before C keeps its readings, and its predecessor; the
+# rest (every scan from C on, every seller's last look, every scan whose next look is from C on) is built again. Any
+# change before C (a late upload, a review correction, an exclusion: _part_fp) or anything else that doesn't match
+# builds it all, as before. Checked equal to the whole build: the 00:55 build then the 01:32 snapshot of 10-15, 1,759,691
+# readings, every column and dtype the same (37 s, the whole build 139 s).
+OVERLAP_H = 4.0      # (no scan arrived more than 2 h after newer ones on 10-13..15; 44 of 81,138 1-2 h late)
+INC_VERSION = 1
+_SCAN_FP_SKIP = ("image_path", "title_image", "seller_image")   # (where its screenshots are: not read here)
+_ROW_FP = ("id", "scan_id", "position", "item_name", "item_id", "item_id_checked", "name_checked", "price_checked",
+           "quantity", "bundle_size", "price", "sold", "stats", "stats_checked")   # (ROWS_SQL's listing columns)
+
+
+def state_path():
+    return quote_events_path() + ".state"
+
+
+def _crc(text):
+    import zlib
+    return zlib.crc32(text.encode("utf-8", "surrogatepass"))
+
+
+def _part_fp(db, cut):
+    """A checksum of everything before cut that the readings and predecessors read: each scan's columns (with its
+    crawl's channel_confirmed / finished_all), each listing row of those scans, the game items' categories. Sums of a
+    CRC of each row: any row added, removed or changed changes it."""
+    db.create_function("crc", 1, _crc, deterministic=True)
+    scols = [r[1] for r in db.execute("PRAGMA table_info(scans)") if r[1] not in _SCAN_FP_SKIP]
+    # (the seller's name in any letter case: the server rewrites old scans' names to the shop's usual spelling,
+    # 'CHINATOWN' -> 'Chinatown', 10 in 37 minutes on 10-15; every match ignores case, and quote_events_incremental
+    # copies the current spelling onto the readings it keeps)
+    s_expr = " || '|' || ".join([f"quote(lower(s.{c}))" if c == "seller" else f"quote(s.{c})" for c in scols]
+                                + ["quote(c.channel_confirmed)", "quote(c.finished_all)"])
+    l_expr = " || '|' || ".join(f"quote(l.{c})" for c in _ROW_FP)
+    return (list(db.execute(f"SELECT COUNT(*), SUM(crc({s_expr})) FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id "
+                            "WHERE julianday(s.scanned_at) < ?", (cut,)).fetchone())
+            + list(db.execute(f"SELECT COUNT(*), SUM(crc({l_expr})) FROM listings l JOIN scans s ON s.id = l.scan_id "
+                              "WHERE julianday(s.scanned_at) < ?", (cut,)).fetchone())
+            + list(db.execute("SELECT COUNT(*), SUM(crc(quote(item_id) || '|' || quote(category) || '|' || "
+                              "quote(is_cash))) FROM game_items").fetchone()))
+
+
+def save_state(pred, num, db=None):
+    """What the next incremental build starts from, next to quote_events.pkl (written after it)."""
+    import pickle
+    own = db is None
+    db = db or connect()
+    try:
+        cut = T_END - OVERLAP_H / 24
+        st = {"version": INC_VERSION, "lean": mm_paths.LEAN, "db": os.path.realpath(mm_paths.DB), "t_end": T_END,
+              "cut": cut, "fp": _part_fp(db, cut), "pred": pred, "num": num}
+    finally:
+        if own:
+            db.close()
+    tmp = f"{state_path()}.tmp{os.getpid()}"
+    with open(tmp, "wb") as fh:
+        pickle.dump(st, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, state_path())
+
+
+def quote_events_incremental(workers=1, log=print):
+    """(ev, pred, num) as _quote_events would make them, from the last build (quote_events.pkl and its state) and only
+    what's new since its cutoff; (None, why) when it can't be done that way (then build it all)."""
+    import pickle
+    path, sp = quote_events_path(), state_path()
+    if not (os.path.exists(path) and os.path.exists(sp)):
+        return None, "no previous build"
+    with open(sp, "rb") as fh:
+        st = pickle.load(fh)
+    if (st.get("version"), st.get("lean"), st.get("db")) != (INC_VERSION, mm_paths.LEAN, os.path.realpath(mm_paths.DB)):
+        return None, "the previous build is of another kind"
+    cut = st["cut"]
+    if not cut <= T_END:
+        return None, "the snapshot ends before the previous build's"
+    db = connect()
+    db.row_factory = None
+    try:
+        if _part_fp(db, cut) != st["fp"]:
+            return None, "the data before the cutoff changed (a late upload or a correction)"
+        scans = load_scans(db)
+        usable = scans[scans.usable == 1]
+        by_scan = _ScanRows(db, usable.scan_id.tolist())
+        if by_scan.num != st["num"]:
+            return None, "the rows' column types changed"
+        old = usable.t.values < cut
+        pred_old = st["pred"]
+        if not all(s in pred_old for s in usable.scan_id.values[old]):
+            return None, "a scan before the cutoff isn't in the previous build"
+        new_ids = usable.scan_id.values[~old].tolist()
+        pred_new = _pred_parallel(new_ids, workers) if workers > 1 and len(new_ids) >= 4 * workers else \
+            _pred_of(db, new_ids)
+        pred = {s: (pred_old[s] if o else pred_new[s]) for s, o in zip(usable.scan_id.tolist(), old.tolist())}
+        succ = successors(scans, pred)
+        t_of = dict(zip(scans.scan_id.tolist(), scans.t.tolist()))
+        redo = [s for s in by_scan.ids if t_of[s] >= cut or s not in succ or t_of[succ[s]] >= cut]
+        prev = pd.read_pickle(path)
+        derived = [c for c in ("quote_id", "lineage_id", "obs_n", "gap_h", "in_test") if c in prev.columns]
+        keep = prev[~prev.scan_id.isin(set(redo))].drop(columns=derived)
+        if "seller" in keep.columns:   # (the spelling as it is now: see _part_fp)
+            now = dict(zip(scans.scan_id.tolist(), scans.seller.tolist()))
+            keep["seller"] = [now[i] for i in keep.scan_id.tolist()]
+        if len(keep) and keep.t.max() >= cut:
+            return None, "the previous build has readings after its cutoff it should not keep"
+        by_scan.ids = redo
+        if workers > 1 and len(redo) >= 4 * workers:
+            done = _events_parallel(by_scan, scans, succ, workers)
+        else:
+            S = {r.scan_id: r for r in scans.itertuples(index=False)}
+            unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
+            cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, "
+                             "c.room FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
+            done = _events_of(redo, by_scan, S, succ, unusable, _later_room_visit(db),
+                              {k: g for k, g in cs.groupby(["channel", "room"])})
+        new = _frame(done)
+        log(f"incremental: kept {len(keep):,} readings of {len(prev):,}; built {len(new):,} again from {len(redo):,} "
+            f"scans ({len(new_ids):,} from the cutoff on, {len(pred_new):,} predecessors)")
+        if len(new) and list(new.columns) != list(keep.columns):
+            return None, "the columns changed"
+        for c in keep.columns:   # (as the whole build types the column: a part's own typing can differ, e.g. None)
+            if len(new) and new[c].dtype != keep[c].dtype:
+                if keep[c].dtype.kind == "f" and new[c].dtype.kind in "iO":
+                    new[c] = pd.to_numeric(new[c], errors="raise").astype(keep[c].dtype)
+                elif keep[c].dtype.kind == "O":
+                    new[c] = new[c].astype(object)
+                else:
+                    return None, f"column {c}: {new[c].dtype} here, {keep[c].dtype} before"
+        ev = pd.concat([keep, new], ignore_index=True) if len(new) else keep.reset_index(drop=True)
+        return (_finish(ev), pred, by_scan.num), ""
+    finally:
+        db.close()
+
+
+def _pred_parallel(ids, workers):
+    from concurrent.futures import ProcessPoolExecutor
+    n = 4 * workers
+    with ProcessPoolExecutor(workers) as ex:
+        parts = list(ex.map(_pred_part, [ids[j::n] for j in range(n)]))
+    got = {}
+    for part in parts:
+        got.update(part)
+    return {sid: got[sid] for sid in ids}
 
 
 def quotes(ev):
@@ -596,7 +759,15 @@ if __name__ == "__main__":
     fp = mm_paths.fingerprint(mm_paths.DB)      # the snapshot this table is built from (MM_LEAN included)
     db = connect()
     # (MM_WORKERS processes, default 4: the same table; ~3.3 GB was free beside the game on desk1, 2026-10-13)
-    ev = quote_events(None, workers=int(os.environ.get("MM_WORKERS", "4")))
+    workers = int(os.environ.get("MM_WORKERS", "4"))
+    built = None
+    if "--incremental" in sys.argv:   # (the 15-minute feed: from the last build, only what's new; see OVERLAP_H)
+        built, why = quote_events_incremental(workers)
+        if built is None:
+            print(f"incremental build not possible ({why}): building it all", flush=True)
+    if built is None:
+        built = _quote_events(None, workers=workers)
+    ev, pred, num = built
     print(f"quote observations: {len(ev):,} in {time.time() - t0:.0f} s")
     if mm_paths.fingerprint(mm_paths.DB) != fp:
         raise RuntimeError(f"{mm_paths.DB} changed while quote_events was built")
@@ -605,6 +776,7 @@ if __name__ == "__main__":
     ev.to_pickle(tmp)
     os.replace(tmp, path)                       # a reader never sees half a file
     mm_paths.stamp_pickle(path, fp)
+    save_state(pred, num, db)
     print("saved", path, "(stamped)")
     if "--pkl-only" not in sys.argv:   # (the server's refresh: the csv exports are for reading by eye only)
         # (for reading by eye; no seller names in them; MM_TAG: <name>_<tag>.csv.gz, not the current snapshot's)
