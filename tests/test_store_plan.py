@@ -1,6 +1,7 @@
 """store.plan's choice of the store's slots (owner, 2026-10-13: "what maximizes liquidity at sale first. so if all sold
 then we get most mesos back"): the SLOTS that bring the most mesos back if all sell, not the most profit; NX first in
 store order. Made-up stock, feed and buy log. Prints each case and ends with "FAILURES: n"."""
+import json
 import os
 import sys
 
@@ -40,11 +41,18 @@ store.SLOTS = real
 # Priced by where the store stands (owner, 2026-10-13: the NX + scrolls location table): fair x the factor, rounded
 # down to ...999; not known: fair - 6%
 checks.append(("location not known: fair x 0.94", (store.location_factor(), store.sell_price(47_682)), (0.94, 43_999)))
+# (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
+# checked here: the table, the ...999 rounding)
+TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
 store.set_store_location(1, 1, "test", log=lambda *a: None)
-checks.append(("channel 1 room 1: x1.2231 (fair 47,682 -> 58,320 -> 57,999; the 2026-10-14 table, 20 channels)",
-               (store.location_factor(), store.sell_price(47_682)), (1.2231, 57_999)))
+f11 = TABLE["1"]["1"]
+checks.append((f"channel 1 room 1: the table's x{f11} (fair 47,682 -> {47_682 * f11:,.0f} -> ...999)",
+               (store.location_factor(), store.sell_price(47_682)), (f11, int(47_682 * f11 // 1000) * 1000 - 1)))
 store.set_store_location(10, 9, "test", log=lambda *a: None)
-checks.append(("channel 10 room 9: x0.9452", (store.location_factor(), store.sell_price(47_682)), (0.9452, 44_999)))
+f109 = TABLE["10"]["9"]
+checks.append((f"channel 10 room 9: the table's x{f109}", (store.location_factor(), store.sell_price(47_682)),
+               (f109, int(47_682 * f109 // 1000) * 1000 - 1)))
+checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
 checks.append(("a place given beats where the store stands", store.sell_price(47_682, (1, 1)), 57_999))
 store.set_store_location(None, None, "test", log=lambda *a: None)
 checks.append(("location cleared: fair x 0.94 again", store.sell_price(47_682), 43_999))
