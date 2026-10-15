@@ -486,6 +486,8 @@ SLOTS = 18
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 
 
+AVOID_CHANNELS = set()   # set by the money accounts' runner while the other account's store stands (owner,
+AVOID_ROOMS = set()      #   2026-10-14: two shops "can't overlap in terms of channel or room"): never searched
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
                       # or fewer isn't opened (tests/store_open_live.py); None: any number (a store opened by hand)
 
@@ -1914,8 +1916,13 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     later = SEARCH_LATER if later is None else later
     order, rooms_order = (LATER_CHANNEL_ORDER, LATER_ROOMS) if later else (CHANNEL_ORDER, SWEEP_ROOMS)
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
-    left = {p for p in chances if p[1] in rooms_order} - set(skip)
-    if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
+    left = {p for p in chances if p[1] in rooms_order and p[0] not in AVOID_CHANNELS
+            and p[1] not in AVOID_ROOMS} - set(skip)
+    if AVOID_CHANNELS or AVOID_ROOMS:
+        log(f"  the other store's channel {sorted(AVOID_CHANNELS)} and room {sorted(AVOID_ROOMS)}: not searched (two shops "
+            "don't share a channel or a room)")
+    if not SPACE_ONLY and not (AVOID_CHANNELS or AVOID_ROOMS):   # (a space test only tries free spots: these two
+        #   would open a store for real; with the other store's channel and room to avoid: the search only)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {here_room}, where we stood")

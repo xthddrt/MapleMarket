@@ -1267,6 +1267,11 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS):
             store.SEARCH_LATER = later
             store.MIN_LISTINGS = min_listings
             try:
+                theirs = partner_store(state(max_age_s=0))
+            except Exception:   # noqa: BLE001
+                theirs = None
+            store.AVOID_CHANNELS, store.AVOID_ROOMS = ({theirs[0]}, {theirs[1]}) if theirs else (set(), set())
+            try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
             except SystemExit as e:
@@ -1281,6 +1286,7 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS):
             finally:
                 store.SEARCH_LATER = False
                 store.MIN_LISTINGS = None
+                store.AVOID_CHANNELS, store.AVOID_ROOMS = set(), set()
         if other >= 2:
             stop("the store didn't open (twice, not for want of a spot)", log)
         if no_spot:
@@ -1321,16 +1327,24 @@ def shop_loop(hwnd, log=print):
     cash, looked = None, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them; review C1)
     while True:
         try:
-            st = beat("shop", cash, "store open", force=True)
+            st = beat("shop", cash, _store_note(), force=True)
         except Exception as e:   # noqa: BLE001  (the server out of reach: keep the store, try again)
             log(f"  (heartbeat failed: {e})")
             time.sleep(10)
             continue
         sw = my_swap(st)
         if sw:
-            if sw["giver"] != account():
-                fail(sw, "the swap names the shop as the receiver", log)
+            if sw["giver"] != account():   # (we take the stock: a both_shops swap, the owner's; our store closed first)
+                import store
+                if store_watch.own_store_open() and not store.close_store(hwnd):
+                    fail(sw, "the shop's store didn't close to receive", log)
             return sw
+        try:
+            if _serve_as_shop(hwnd, st, cash, log):
+                listed_at = time.time()
+                continue
+        except TooFew:
+            return None
         if account() not in shops(st):
             stop(f"the server says {st.get('shop')} is the shop now, but our store is open", log)
         if time.time() - listed_at >= SHOP_HOLD_S and _order_for_us(hwnd, cash, log):   # (the first hour: held)
@@ -1399,6 +1413,83 @@ def hourly_back(st, cash):
     if cash is not None and w is not None and cash >= LONE_BACK_AT * w["net_worth"]:
         return f"{cash:,} mesos (at or over {LONE_BACK_AT:.0%} of the net worth {w['net_worth']:,.0f})"
     return None
+
+
+def _store_note():
+    """The shop's heartbeat note: "store open: channel C room R" (the other account reads where our store stands)."""
+    import store
+    loc = store.store_location()
+    return f"store open: channel {loc[0]} room {loc[1]}" if loc else "store open"
+
+
+def partner_store(st):
+    """(channel, room) of the partner's store while it's a shop (its heartbeat note), or None."""
+    import re
+    if partner() not in shops(st):
+        return None
+    m = re.search(r"channel (\d+) room (\d+)", ((st.get("accounts") or {}).get(partner()) or {}).get("note") or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+REOPEN_MIN = 18   # owner, 2026-10-14: the shop that closed for a buy order opens again "as long as there is 18 items
+                  #   for sale"; fewer: back to scraping and buying
+
+
+def _serve_as_shop(hwnd, st, cash, log):
+    """Both accounts shops, buy orders waiting: the one with more mesos closes its store, buys them and opens it again
+    (owner, 2026-10-14: "when both are in shop mode, both accounts can be called for buy order. And the one that closes
+    shop and gets the buy order is the one with more mesos. And so would close shop, buy the buy order, then open shop
+    again as long as there is 18 items for sale. So yes this does go against the earlier min 1 h logic. but i also
+    don't want to miss any buy orders."). True if it did (the store opened again, or the shop given up: fewer than
+    REOPEN_MIN listings)."""
+    if len(shops(st)) < 2 or time.time() - _orders_looked2[0] < ORDER_LOOK_S:
+        return False
+    _orders_looked2[0] = time.time()
+    accts = st.get("accounts") or {}
+    theirs = (accts.get(partner()) or {}).get("mesos")
+    if cash is None or (theirs is not None and theirs > cash):
+        return False   # (the partner has more: it serves them)
+    import orders
+    import sync_client
+    from urllib.parse import quote
+    try:
+        n = int(sync_client.get(sync_client.load_config(), f"/api/orders/pending?max_age_s={orders.max_age_s():.0f}"
+                                f"&account={quote(account())}", timeout=10).get("open") or 0)
+    except Exception:   # noqa: BLE001
+        return False
+    if not n:
+        return False
+    import room_mover
+    import store
+    log(f"  {n} buy order(s) waiting and both accounts are shops: we have more mesos ({cash:,}): closing our store "
+        "to buy, then opening it again")
+    if not store.close_store(hwnd):
+        log("  our store didn't close: the orders left to wait")
+        return False
+    global NO_SWAPS
+    saved = NO_SWAPS
+    NO_SWAPS, orders.FORCE_SERVE[0] = True, True
+    try:
+        orders.start_polling()
+        orders._state["open"] = n
+        room_mover.serve_orders(hwnd, log)
+    finally:
+        NO_SWAPS, orders.FORCE_SERVE[0] = saved, False
+    try:
+        listable = store.count_listable(hwnd)
+    except Exception as e:   # noqa: BLE001
+        listable = None
+        log(f"  (the listings couldn't be counted: {e})")
+    if listable is not None and listable < REOPEN_MIN:
+        give_up_shop(hwnd, f"after the buy orders only {listable} listings (under {REOPEN_MIN})", log,
+                     kind="store_too_few", alert="back to scraping and buying")
+        raise TooFew(f"{listable} listings after the buy orders")
+    log("  the buy orders done: opening our store again")
+    open_store(hwnd, log)
+    return True
+
+
+_orders_looked2 = [0.0]
 
 
 def _opened_at():
@@ -1521,6 +1612,9 @@ def clean_start(hwnd, log=print):
 
 def shop_turn(hwnd, log=print):
     sw = shop_loop(hwnd, log)
+    if sw is not None and sw["receiver"] == account():   # (we take the stock, then our store again)
+        handle(sw, hwnd, log)
+        return
     if sw is None:
         log("=== the store is closed (too few to list, enough mesos, or an order to buy): scraping and buying")
         return
@@ -1536,6 +1630,9 @@ def handle(sw, hwnd, log=print):
             end = time.time() + 5 * 60
             while time.time() < end and account() not in shops(state(max_age_s=0)):
                 time.sleep(3)
+            end = time.time() + 15 * 60   # (the receiver's store first: ours then avoids its channel and room)
+            while time.time() < end and partner_store(state(max_age_s=0)) is None:
+                time.sleep(5)
             log("=== both accounts are shops: opening our store with what we hold")
             shop_turn(hwnd, log)
             return

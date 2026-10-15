@@ -154,3 +154,10 @@ the order of most expensive per scroll cost").
 **Two shops' numbers changed (2026-10-14, later)**: both shops when total mesos < 5% of the net worth (was 10%); both
 shops -> the richer back to buying at total mesos >= 10% (was 20%); a lone shop back to buying at 5% of the net worth
 (was 10%) or 300,000 (was 400,000).
+**Two shops: apart, and the buy orders served (2026-10-14)**: the two stores never share a channel nor a room ("we can't
+overlap in terms of channel or room. so whatever the first shop's channel or room is, we have to have a different one";
+both different): each shop's heartbeat note says where its store stands, the other's search skips that channel and that
+room (store.AVOID_*). "when both are in shop mode, both accounts can be called for buy order. And the one that closes
+shop and gets the buy order is the one with more mesos. And so would close shop, buy the buy order, then open shop again
+as long as there is 18 items for sale. So yes this does go against the earlier min 1 h logic. but i also don't want to
+miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to scraping and buying.)

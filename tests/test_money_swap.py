@@ -784,6 +784,40 @@ check("...over 5%: nothing", (ms._both_shops_rule({"shops": [], "worth": W(2_000
     "age_s": 5}}, "cooldown_s": 0}, lambda *a: None), posted), (None, []))
 ms._post = saved_post
 ms.SHOP_HOLD_S = 0
+# Two shops never share a channel or a room; the one with more mesos serves the buy orders (owner, 2026-10-14)
+check("the partner's store from its heartbeat note; not a shop: none",
+      (ms.partner_store({"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"note": "store open: channel 10 room 7"}}}),
+       ms.partner_store({"shops": ["AMWF"], "accounts": {"Thrifty": {"note": "store open: channel 10 room 7"}}})),
+      ((10, 7), None))
+import room_mover as rm2  # noqa: E402
+import sync_client as sc2  # noqa: E402
+saved_get, saved_serve, saved_close = sc2.get, rm2.serve_orders, store.close_store
+served, reopened = [], []
+sc2.get = lambda cfg, path, timeout=10: {"open": 2}
+rm2.serve_orders = lambda hwnd, log=print: served.append(1) or True
+store.close_store = lambda hwnd: True
+saved_open, saved_count = ms.open_store, store.count_listable
+ms.open_store = lambda hwnd, log=print, min_listings=None: reopened.append(1)
+store.count_listable = lambda hwnd: 18
+two = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 100_000}}}
+ms._orders_looked2[0] = 0
+check("both shops, orders waiting, we have more mesos: our store closed, the orders bought, the store open again",
+      (ms._serve_as_shop(None, two, 200_000, lambda *a: None), len(served), len(reopened)), (True, 1, 1))
+ms._orders_looked2[0] = 0
+check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
+store.count_listable = lambda hwnd: 17
+ms._orders_looked2[0] = 0
+saved_give = ms.give_up_shop
+gave = []
+ms.give_up_shop = lambda hwnd, why, log=print, kind="", alert="": gave.append(why)
+try:
+    ms._serve_as_shop(None, two, 200_000, lambda *a: None)
+    got = "opened again"
+except ms.TooFew:
+    got = "TooFew"
+check("...17 listings left after them (under 18): no store, back to buying", (got, len(gave)), ("TooFew", 1))
+sc2.get, rm2.serve_orders, store.close_store = saved_get, saved_serve, saved_close
+ms.open_store, store.count_listable, ms.give_up_shop = saved_open, saved_count, saved_give
 (sr.grab, sr.find_anchor, store_watch.own_store_state, store.count_listable, login.ensure_in_game, runpy.run_path,
  store.close_store, store_watch.still_own_store, store_watch.read_cash, chat_box.keep_minimized, ms.sold_out_rows,
  ms._mark_reprice, ms.STORE_LOOK_S, ms.RELIST_EVERY_S) = saved

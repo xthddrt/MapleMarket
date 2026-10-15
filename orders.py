@@ -136,9 +136,12 @@ def pending():
     return _state["open"] > 0 and is_money() and _serves()
 
 
+FORCE_SERVE = [False]   # (money_swap: both accounts shops, the richer serves the buy orders: its store closed meanwhile)
+
+
 def _serves():
     import money_swap
-    return money_swap.serves_orders()
+    return FORCE_SERVE[0] or money_swap.serves_orders()
 
 
 def noticed_note():
