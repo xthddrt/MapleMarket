@@ -546,16 +546,32 @@ MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTIN
                       # or fewer isn't opened (tests/store_open_live.py); None: any number (a store opened by hand)
 
 
+PREREAD_MAX_S = 10 * 60   # a stock read (logs/store_preread.json) this fresh is used again, not read anew
+
+
 def count_listable(hwnd):
     """How many listings plan() would make from the stock held now (the stock tabs read, the feed fetched): a store
     with too few isn't looked for at all (money_swap.open_store)."""
     import sync_client
-    inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
+    inventory = None
+    try:   # (read once: a shop searching for a spot neither buys nor trades, so a fresh read is still right; owner,
+        #    2026-10-16: "why are you double checking inventory again now. nothing has changed")
+        with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), encoding="utf-8") as fh:
+            pre = json.load(fh)
+        if time.time() - float(pre["at"]) < PREREAD_MAX_S:
+            inventory = {tab: pre["inventory"][tab] for tab in STOCK_TABS}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    fresh = inventory is None
+    if fresh:
+        inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
     import store_policy
     buys = store_policy._buys()
     listings, _ = plan(inventory, feed, buys, split=partner_held_ids())
     note_plan(listings)
+    if not fresh:
+        return len(listings)
     close_inventory(hwnd)
     try:   # (tests/store_open_live.py takes it, under its PREREAD_MAX_S: the tabs aren't read again after the store
         with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:   # window opens;
@@ -2221,15 +2237,11 @@ def try_last_spot(hwnd, ch, log=print):
     if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
         log(f"  couldn't get back onto it ({got} for {dot})")
         return "refused", ch, room
-    here_m, frame = measure_here(hwnd, fy)
-    near = spot_model.near_stores((here_m or {}).get("stores_near_dx_dy", []))   # (v2's learned spacing)
-    if near:
-        log(f"  a shop stands near it now {near}: not tried")
-        return "refused", ch, room
-    slot = permit(hwnd)
-    if slot is None:
-        return "skip", ch, room
-    got, at = try_open_here(hwnd, slot)
+    # (the permit at once, no look round or permit lookup first: owner, 2026-10-16; looked at only if refused)
+    here_m, frame = None, sr.grab(hwnd)
+    got, at = try_open_here(hwnd, None, ready=ready_permit(hwnd))
+    if got in ("refused", "nothing"):
+        here_m, frame = measure_here(hwnd, fy)
     if got == "named":
         got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
     elif got == "window":   # (the Mac: the store window at once: its title typed in it)
