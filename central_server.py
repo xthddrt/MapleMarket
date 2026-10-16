@@ -540,11 +540,14 @@ def worker():
         time.sleep(5)
         try:
             record_sales()
-            if time.time() - last_cleanup > 3600:
-                cleanup_images()
-                last_cleanup = time.time()
         except Exception as e:   # keep serving; the next round tries again
             print(f"worker error: {type(e).__name__}: {e}", flush=True)
+        if time.time() - last_cleanup > 3600:
+            try:
+                cleanup_images()
+            except Exception as e:   # noqa: BLE001
+                print(f"cleanup error: {type(e).__name__}: {e}", flush=True)
+            last_cleanup = time.time()
 
 
 def cleanup_images():
@@ -586,6 +589,7 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS inventory (
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_inventory_machine ON inventory(machine, id);
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ops_copied (tbl TEXT PRIMARY KEY, at TEXT NOT NULL);   -- each table copied once
@@ -641,26 +645,30 @@ def post_orders(body):
     ids = []
     with ops_lock:
         db = ops()
-        for o in body["orders"]:
-            row = {c: o.get(c) for c in ORDER_COLS}
-            if row["channel"] is None or row["room"] is None:
-                raise ValueError("an order needs its channel and room")
-            # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
-            # Owner, 2026-10-15: "never skipped. always check": an offer bought in the last 30 min is ordered again (was:
-            # skipped for ORDER_SAME_MIN); a wrong order is a data point to fix the sending PC's logic)
-            same = db.execute(
-                "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
-                "AND price IS ? AND status != 'done' "
-                "ORDER BY id DESC LIMIT 1",
-                (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"])).fetchone()
-            if same:
-                ids.append(same[0])
-                continue
-            cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}) VALUES "
-                             f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {', '.join('?' * len(ORDER_COLS))})",
-                             [row[c] for c in ORDER_COLS])
-            ids.append(cur.lastrowid)
-        db.commit()
+        try:
+            for o in body["orders"]:
+                row = {c: o.get(c) for c in ORDER_COLS}
+                if row["channel"] is None or row["room"] is None:
+                    raise ValueError("an order needs its channel and room")
+                # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
+                # Owner, 2026-10-15: "never skipped. always check": an offer bought in the last 30 min is ordered again (was:
+                # skipped for ORDER_SAME_MIN); a wrong order is a data point to fix the sending PC's logic)
+                same = db.execute(
+                    "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
+                    "AND price IS ? AND status != 'done' "
+                    "ORDER BY id DESC LIMIT 1",
+                    (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"])).fetchone()
+                if same:
+                    ids.append(same[0])
+                    continue
+                cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}) VALUES "
+                                 f"(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), {', '.join('?' * len(ORDER_COLS))})",
+                                 [row[c] for c in ORDER_COLS])
+                ids.append(cur.lastrowid)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
     return {"ids": ids}
 
 
@@ -718,32 +726,36 @@ def order_results(body):
     machine = str(body.get("machine") or "")
     with ops_lock:
         db = ops()
-        for r in body["results"]:
-            new = str(r["result"])[:500]
-            old = db.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
-            if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
-                continue
-            if r.get("pass") and not (old and old[0] == "done"):
-                who = json.loads((old[2] if old else None) or "[]")
-                first = not [m for m in who if m != machine]   # (nobody else has passed it yet)
-                if machine and machine not in who:
-                    who.append(machine)
-                if r.get("to_account") and first:
-                    # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
-                    # it at once, shop or not; owner, 2026-10-15: "always a path for all accounts who can go get it")
-                    # ("units": what's left of a partly bought order, whole bundles; owner, 2026-10-15, partial buys)
-                    db.execute("UPDATE buy_orders SET status = 'open', for_account = ?, claimed_by = NULL, claimed_at = "
-                               "NULL, result = ?, passed_by = ?, units = COALESCE(?, units) WHERE id = ?",
-                               (str(r["to_account"]), new, json.dumps(who),
-                                int(r["units"]) if r.get("units") else None, int(r["id"])))
-                else:
-                    db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
-                               (new, json.dumps(who), int(r["id"])))
-                passed[str(r["id"])] = who
-                continue
-            db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
-                       "'now') WHERE id = ?", (new, int(r["id"])))
-        db.commit()
+        try:
+            for r in body["results"]:
+                new = str(r["result"])[:500]
+                old = db.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
+                if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
+                    continue
+                if r.get("pass") and not (old and old[0] == "done"):
+                    who = json.loads((old[2] if old else None) or "[]")
+                    first = not [m for m in who if m != machine]   # (nobody else has passed it yet)
+                    if machine and machine not in who:
+                        who.append(machine)
+                    if r.get("to_account") and first:
+                        # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
+                        # it at once, shop or not; owner, 2026-10-15: "always a path for all accounts who can go get it")
+                        # ("units": what's left of a partly bought order, whole bundles; owner, 2026-10-15, partial buys)
+                        db.execute("UPDATE buy_orders SET status = 'open', for_account = ?, claimed_by = NULL, claimed_at = "
+                                   "NULL, result = ?, passed_by = ?, units = COALESCE(?, units) WHERE id = ?",
+                                   (str(r["to_account"]), new, json.dumps(who),
+                                    int(r["units"]) if r.get("units") else None, int(r["id"])))
+                    else:
+                        db.execute("UPDATE buy_orders SET status = 'claimed', result = ?, passed_by = ? WHERE id = ?",
+                                   (new, json.dumps(who), int(r["id"])))
+                    passed[str(r["id"])] = who
+                    continue
+                db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
+                           "'now') WHERE id = ?", (new, int(r["id"])))
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
     return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
@@ -865,7 +877,11 @@ def open_money_db(main=None):
     for table, col, typ in (("money_shop", "shops", "TEXT"), ("swaps", "both_shops", "INTEGER")):
         if col not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
-    if main is not None and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in MONEY_TABLES):
+    db.execute("CREATE TABLE IF NOT EXISTS money_copied (at TEXT NOT NULL)")   # (the copy below: once)
+    first = main is not None and db.execute("SELECT 1 FROM money_copied").fetchone() is None
+    if first:
+        db.execute(f"INSERT INTO money_copied (at) VALUES ({UTC_NOW})")
+    if first and not any(db.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in MONEY_TABLES):
         for t in MONEY_TABLES:
             try:
                 rows = main.execute(f"SELECT * FROM {t}").fetchall()
@@ -1343,6 +1359,7 @@ def money_shop(body):
 
 # ---------- the PCs' logs, failure screenshots and notes (pc_share.py) ----------
 PC_LOG_KEEP = 50_000          # lines kept per machine
+_pc_log_cut = {}              # machine -> the last trim's cutoff id (0 after a restart: the first trim looks at all)
 KEEP_LINES_SQL = " OR ".join(f"ltrim(line) LIKE '{p}%'" for p in ("BUY ", "WOULD BUY", "buy skipped:", "buy check:"))
 PC_SHOTS = os.path.join(ROOT, "pcshots")
 PC_SHOT_MAX = 5 * 1024 * 1024
@@ -1365,9 +1382,14 @@ def post_pclog(body):
                        [(machine, str(l)[:2000]) for l in lines])
         # (the buyers' decision lines are kept past the trim: a few hundred a day, and the only record of what each PC
         # decided on each offer; owner, 2026-10-15: a morning's decisions were gone by evening, tools/missed_triggers.py)
-        DB.execute("DELETE FROM pc_log WHERE machine = ? AND id <= (SELECT id FROM pc_log WHERE machine = ? "
-                   "ORDER BY id DESC LIMIT 1 OFFSET ?) AND NOT (" + KEEP_LINES_SQL + ")", (machine, machine, PC_LOG_KEEP))
+        cut = DB.execute("SELECT id FROM pc_log WHERE machine = ? ORDER BY id DESC LIMIT 1 OFFSET ?",
+                         (machine, PC_LOG_KEEP)).fetchone()
+        if cut is not None:
+            DB.execute("DELETE FROM pc_log WHERE machine = ? AND id > ? AND id <= ? AND NOT (" + KEEP_LINES_SQL + ")",
+                       (machine, _pc_log_cut.get(machine, 0), cut[0]))
         DB.commit()
+        if cut is not None:
+            _pc_log_cut[machine] = cut[0]
     return {"n": len(lines)}
 
 
@@ -1679,11 +1701,16 @@ class Handler(review_server.Handler):
                 finally:
                     dst.close()
                     src.close()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.sqlite3")
+                self.send_header("Content-Length", str(os.path.getsize(path)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
                 with open(path, "rb") as f:
-                    data = f.read()
+                    shutil.copyfileobj(f, self.wfile, 1 << 20)
             finally:
                 os.remove(path)
-            return self.send(data, "application/vnd.sqlite3")
+            return
         if url.path == "/api/crawls":   # for the PCs: every room visit in a time window, from every machine
             # (?since=ISO&until=ISO, by visit time; default the last 24 h). Read-only, with the PCs' token: a
             # scraping PC can compare machines and check the shared data without the website PC's SSH key.

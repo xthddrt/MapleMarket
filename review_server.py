@@ -19,6 +19,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -37,9 +38,6 @@ PASSWORD = os.environ.get("REVIEW_PASSWORD")   # set: every page asks for it (HT
 # (research/backtest/export_web.py and research/optimize/export_scalp.py write them to MARKET_ROOT/backtest_web
 # and MARKET_ROOT/scalp_web; deploy/push_backtest.py copies them to the server).
 BACKTEST = os.path.join(ROOT, "backtest_web")
-BACKTEST_PAGE = os.path.join(CODE, "review", "backtest.html")
-SCALP = os.path.join(ROOT, "scalp_web")
-SCALP_PAGE = os.path.join(CODE, "review", "scalp.html")
 CHART_JS = os.path.join(CODE, "review", "chart.js")   # the two tabs' shared chart code
 COLFILTER_JS = os.path.join(CODE, "review", "colfilter.js")   # the tabs' Excel-style column filters
 FAIR = os.path.join(ROOT, "fair_web")   # the Fair price tab (research/fairprice/export_fair.py)
@@ -366,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         body["saved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        tmp = target + ".tmp"
+        tmp = f"{target}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f, indent=1, ensure_ascii=False)
         os.replace(tmp, target)

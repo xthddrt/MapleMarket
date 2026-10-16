@@ -117,9 +117,10 @@ def same_listing(db, l, slots_of):
     this visit in every slot both read (see the module's description)."""
     mine = slots_of(l["scan_id"])
     out = []
-    for s in db.execute("SELECT id, seller, seller_checked, shop_title, title_checked, scanned_at FROM scans WHERE id != ? AND channel = ? "
+    for s in db.execute("SELECT id, seller, seller_checked, shop_title, title_checked, scanned_at, "
+                        "julianday(scanned_at) > julianday(?) AS later FROM scans WHERE id != ? AND channel = ? "
                         "AND room = ? AND abs(julianday(scanned_at) - julianday(?)) <= 1 AND excluded IS NULL",
-                        (l["scan_id"], l["channel"], l["room"], l["scanned_at"])).fetchall():
+                        (l["scanned_at"], l["scan_id"], l["channel"], l["room"], l["scanned_at"])).fetchall():
         # (the seller's name misread on one visit, flagged: 'VePyAlone' for 'VeryAlone')
         if s["seller"].lower() != l["seller"].lower() and (
                 (s["seller_checked"] and l["seller_checked"]) or difflib.SequenceMatcher(None, s["seller"].lower(), l["seller"].lower()).ratio() < 0.75):
@@ -130,7 +131,7 @@ def same_listing(db, l, slots_of):
         n = min(len(mine), len(theirs))
         if n <= l["position"]:
             continue
-        later = s["scanned_at"] > l["scanned_at"]
+        later = bool(s["later"])
         if all((unchanged(a, b) if later else unchanged(b, a))
                and (a["item_name"] == b["item_name"] or not (a["name_checked"] and b["name_checked"]))
                for a, b in zip(mine[:n], theirs[:n])):

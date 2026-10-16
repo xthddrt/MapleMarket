@@ -22,6 +22,7 @@ Settings in config.local.json (not in git):
 """
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -335,8 +336,9 @@ def send_reference(cfg, db, st):
 
 def new_screenshots(st):
     """Screenshots from the last IMAGE_DAYS days not yet sent (or changed since): [(path, size, mtime)]."""
-    sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files")}
     first_day = (datetime.now() - timedelta(days=IMAGE_DAYS)).strftime("%Y-%m-%d")
+    sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files WHERE path >= ?",
+                                                 ("captures/" + first_day,))}
     out, now = [], time.time()
     captures = os.path.join(ROOT, "captures")
     for day in sorted(os.listdir(captures)) if os.path.isdir(captures) else []:
@@ -441,7 +443,7 @@ def run(once=False, accept_deletions=False):
                 "they're deleted on the server too): that round runs without the id checks and lifts the refusal.")
             if once:
                 return 2
-        except (urllib.error.URLError, OSError, sqlite3.Error, ValueError) as e:
+        except (urllib.error.URLError, OSError, sqlite3.Error, ValueError, http.client.HTTPException) as e:
             say(f"sync failed ({type(e).__name__}: {e}); trying again next round")
             if once:
                 return 1
