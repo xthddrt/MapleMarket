@@ -207,8 +207,10 @@ def feed():
     if age > MAX_AGE_MIN:
         note(f"the pricing feed is {age:.0f} min old (over {MAX_AGE_MIN}): buy check skipped")
         import alerts   # (owner, 2026-10-12: nothing is bought while the feed is stale: flagged at once)
-        alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
-                                    "(desk1's MapleMarketFeed task, research/optimize/refresh_scalp.log)")
+        if now - _feed.get("alerted", 0.0) >= 60:
+            _feed["alerted"] = now
+            alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
+                                        "(desk1's MapleMarketFeed task, research/optimize/refresh_scalp.log)")
         return None
     return _feed["items"]
 
@@ -316,12 +318,6 @@ def nx_ready(hwnd, anchor, row, item_id, name):
     if st:
         return False, "an NX item untradable after a transaction (its tooltip): never bought"
     return True, None
-
-
-def nx_why(item_id):
-    import nx_trade
-    return ("an NX item untradable after a transaction (its tooltip): never bought" if nx_trade.status(item_id)
-            else "an NX item whose tooltip this PC hasn't read yet (untradable after a transaction or not): not bought")
 
 
 def traded(item_id):
@@ -515,16 +511,15 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif not units:
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
-        elif mf is not None:
-            pass   # (the rule by trading mesos replaces the filters below)
-        elif f_net is not None and item_net is None:
+        # (mf: the rule by trading mesos replaces the next four filters, not the mesos checks after them)
+        elif mf is None and f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
-        elif f_net is not None and item_net < f_net:
+        elif mf is None and f_net is not None and item_net < f_net:
             rec["skipped"] = f"filter: item NET 24 h {item_net:,.0f} < {f_net:,}"
-        elif f_slot is not None and slot_gain < f_slot:
+        elif mf is None and f_slot is not None and slot_gain < f_slot:
             rec["skipped"] = (f"filter: a full slot ({row.get('slot_units') or 1:g}) at this edge makes {slot_gain:,.0f} "
                               f"< {f_slot:,}")
-        elif f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
+        elif mf is None and f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
             rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and not keep_trying and mesos is not None and it["price"] > mesos:
             rec["skipped"] = short
@@ -596,6 +591,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             rec["mesos_after"] = mesos
             if mesos is not None:
                 set_mesos(mesos, "spent")
+            elif LAST_MESOS[0] is not None:
+                set_mesos(max(0, LAST_MESOS[0] - bundles * it["price"]), "spent")
         elif out_of_mesos(rec["outcome"]):
             # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
             # until the next page's reading)
@@ -698,7 +695,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         bundles = min(bundles, max(1, (TEST_MAX_MESOS - 1) // max(1, order["price"])))
     units = bundles * bundle
     each = order["price"] / bundle
-    row_feed = (feed() or {}).get(order["item_id"]) or {}
+    row_feed = ((_feed["items"] or feed()) or {}).get(order["item_id"]) or {}
     rec = {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL, "room": room,
            "seller": order["seller"], "slot": order["slot"], "item_id": order["item_id"], "name": order["item_name"],
            "kind": row_feed.get("kind"), "price_each": round(each, 2), "bundle_size": bundle, "available": available,
@@ -1274,6 +1271,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     ok, f = nxt
     frames.append(("second_box", f))
     STEPS.append(("second box", time.time()))
+    second_box = (f, ok)
     second = settled(ok, _box_crop(f, ok))
     outcome, after = enter_until_gone(second)
     if outcome:
@@ -1290,6 +1288,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             text = _box_text(after[1], after[0])
             _cancel(hwnd)
             return f"message: {text}"
+    text = _box_text(*second_box)
+    if rc.INFO_BOX.search(text) and not rc.PURCHASE_BOX.search(text):   # (the "second box" was the game's answer)
+        return f"message: {text}"
     return "not bought"
 
 

@@ -185,11 +185,12 @@ def claim():
         _state["open"] = max(0, _state["open"] - len(got))
         _log({"claimed": got})
         limit = max_age_s()
-        stale = [o for o in got if age_s(o) > limit]
+        age = {o["id"]: age_s(o) for o in got}   # (once: the report below can take minutes)
+        stale = [o for o in got if age[o["id"]] > limit]
         if stale:
-            report(stale, {o["id"]: f"skipped: seen {age_s(o) / 60:.0f} min before the money account got to it "
+            report(stale, {o["id"]: f"skipped: seen {age[o['id']] / 60:.0f} min before the money account got to it "
                                     f"(over {limit / 60:.0f} min old)" for o in stale})
-        fresh = [o for o in got if age_s(o) <= limit]
+        fresh = [o for o in got if age[o["id"]] <= limit]
         if fresh:
             return fresh
 

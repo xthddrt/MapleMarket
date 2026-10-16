@@ -101,8 +101,9 @@ def minimap_state(frame, ocr=True):
     """"compact" (map only), "full" (map under a header with the map's name), "collapsed"
     (title bar with the map's name only) or None. ocr=False: the picture checks only (milliseconds), without
     the OCR of the title strip (0.5-1.3 s) that settles a collapsed bar the button picture didn't match."""
-    if minimap_panel(frame) is not None:
-        return "compact" if minimap_picture(frame) is not None else "full"
+    panel = minimap_panel(frame)
+    if panel is not None:
+        return "full" if _has_header(frame, *panel) else "compact"
     # Collapsed: the title bar's buttons (" -  +  WORLD") show with no panel under them (a picture
     # match, ~1 ms; reading the bar's text with OCR took ~0.5 s and it's checked often).
     # (The open panel's title bar has the same buttons, but right after "MINI MAP"; the collapsed bar
@@ -1097,12 +1098,6 @@ def hand_rest(done, results, rest, log=print):
                              for o in both})
 
 
-def order_cost(o):
-    """What buying a buy order costs (its whole bundles at its price per bundle)."""
-    bundle = o.get("bundle_size") or 1
-    return (o.get("price") or 0) * max(1, (o.get("units") or bundle) // bundle)
-
-
 def order_trip(hwnd, batch, log=print, db=None):
     """One trip for a batch of buy orders in one channel and room: there, buy (room_crawler.fast_order_visit; what it
     can't get to, the room read the old way), back out to the Entrance. {order id: what happened} (orders.outcomes)."""
@@ -1144,6 +1139,7 @@ def order_trip(hwnd, batch, log=print, db=None):
                     here = map_name_now(hwnd, expect=room, log=log)
                     if here == room:
                         set_location(room)
+                        buyer.TEST_ORDERS[:] = [o for o in buyer.TEST_ORDERS if o in left]
                         room_crawler.crawl_room(hwnd, db, room, targets=left)
                         break
                     # The wrong room (owner, 2026-10-15: order 470, the rush into room 5 for room 10, closed as "not
@@ -1289,7 +1285,7 @@ def _serve_orders(hwnd, log=print, first=None):
                 log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it")
     if not back_to_entrance(hwnd, log):
         return False
-    if served and home is not None and channel.STATE["channel"] != home:
+    if home is not None and channel.STATE["channel"] != home:
         log(f"  back to channel {home}")
         if not change_channel_persistently(hwnd, home, log):
             return False
@@ -1623,7 +1619,8 @@ def _main(argv=None):
     for part in (args.channel or "").split(","):
         if part:
             a, _, b = part.partition("-")
-            channels += list(range(int(a), int(b or a) + 1))
+            a, b = int(a), int(b or a)
+            channels += list(range(a, b + 1)) if a <= b else list(range(a, b - 1, -1))
     channels = rotated(channels, args.rotate)
     crawl = None
     if not args.no_crawl:

@@ -295,13 +295,6 @@ def dismiss_popup(hwnd, allow_ok=True):
     raise BoxLeftOpen(f"a message box couldn't be closed ({text!r})")
 
 
-def purchase_box_open(hwnd):
-    """True if a purchase box (see dismiss_popup) is open now."""
-    frame = sr.grab(hwnd)
-    ok = popup_ok_button(frame)
-    return ok is not None and bool(PURCHASE_BOX.search(popup_text(frame, ok)))
-
-
 def on_minimap_bar(x, y):
     """True if a click at (x, y) would land on the collapsed minimap's title bar instead of the game."""
     return x < MINIMAP_BAR[0] and y < MINIMAP_BAR[1]
