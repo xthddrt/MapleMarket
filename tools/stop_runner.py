@@ -1,0 +1,51 @@
+"""Stop this PC's runner NOW (owner, 2026-10-15: "i need the runner script to stop asap when i request stop in the chat.
+there was way too long of a delay earlier"): the scheduled task ended at once (not stop_now.txt, which waits for the
+room or the buy-order trip in hand to finish: ~20 min on 10-15 17:40), then every movement key let go in the game (a
+runner ended mid-walk otherwise leaves an arrow held: AMWF 08:46), and the task's state shown. Windows only; the Mac
+stops its own runner its own way.
+
+    .venv\\Scripts\\python.exe tools\\stop_runner.py
+"""
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+TASK = "MapleMarketCrawler"
+
+
+def task_status():
+    out = subprocess.run(["schtasks", "/Query", "/TN", TASK, "/FO", "LIST"], capture_output=True, text=True).stdout
+    return next((l.split(":", 1)[1].strip() for l in out.splitlines() if l.lower().startswith("status")), "?")
+
+
+def main():
+    t0 = time.time()
+    subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True, text=True)
+    for _ in range(20):   # (the task ends within a second or two)
+        if task_status() != "Running":
+            break
+        time.sleep(0.25)
+    released = "no game window"
+    try:
+        import shop_reader as sr
+        h = sr.find_game_window()
+        sr.GAME_HWND = h
+        sr.bring_to_front(h)
+        time.sleep(0.3)
+        sr.release_keys()
+        released = "keys released"
+    except Exception as e:   # noqa: BLE001  (no game open: nothing to let go)
+        released = f"keys not released ({type(e).__name__}: {e})"
+    for f in ("stop_now.txt", "stop_after_pass.txt"):   # (a stop asked for earlier isn't left for the next start)
+        try:
+            os.remove(os.path.join(ROOT, f))
+        except OSError:
+            pass
+    print(f"runner stopped in {time.time() - t0:.1f} s: task {task_status()}; {released}")
+
+
+if __name__ == "__main__":
+    main()
