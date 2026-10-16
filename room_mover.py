@@ -408,11 +408,18 @@ def up_into_new_map(hwnd, wait=3.0, log=print):
     return darkest < FADE_DARK   # went dark and is still loading, or never changed
 
 
-def change_floor(hwnd, to_floor, log=print):
+def change_floor(hwnd, to_floor, log=print, rush=True):
     """Use the Entrance's up portal (ground floor, left end) or down portal (upper floor, right
-    end). Same map, so the minimap stays open and the dot shows which floor we're on."""
+    end). Same map, so the minimap stays open and the dot shows which floor we're on. Rushed first (as a buy order's
+    trip: straight at it, Up on every look near it; owner, 2026-10-16: "i hate this shuffle in front of portal"), the
+    careful way (go_through_portal: onto the learned spot, then Up) only if that missed."""
     key = "up" if to_floor == UPPER_Y else "down"
     log(f"  to the {'upper' if to_floor == UPPER_Y else 'ground'} floor")
+    if rush:
+        start = GROUND_Y if to_floor == UPPER_Y else UPPER_Y
+        if rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(to_floor), log, floor=start):
+            return True
+        log("  rush to the floor portal missed; the careful way")
 
     def went_through():
         sr.press_key("up")
@@ -442,8 +449,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False):
     if pos[1] != floor and not change_floor(hwnd, floor, log):
         log("  couldn't change floor")
         return False
-    if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
-        log("  Up at the portal didn't take us anywhere")
+    if not _rush_into_room(hwnd, room, floor, log):
         return False
     t_in = time.time()
     record_entrance(hwnd, room, log)   # where we arrive = the exit portal (for walking back here later)
@@ -469,6 +475,42 @@ def enter_room(hwnd, room, log=print, keep_minimap=False):
     return True
 
 
+def _rush_into_room(hwnd, room, floor, log=print):
+    """Into the room by its Entrance portal (we're on its floor, the compact minimap open): rushed (rush_through_portal;
+    owner, 2026-10-16: every entry as fast as a buy order's, no shuffle in front of the portal), the new map awaited
+    as up_into_new_map does. Missed: the map's name read (the fade can be missed while the portal was taken), then the
+    careful way from the Entrance. True if in the room (the location to be set by the caller)."""
+    set_location(None)
+    if rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log, floor=floor):
+        end = time.time() + 3.0
+        while time.time() < end and _went_dark(sr.grab(hwnd)):
+            time.sleep(0.02)
+        time.sleep(0.4)   # (let it finish fading in, as up_into_new_map)
+        return True
+    here = where_am_i(hwnd, fresh=True, log=log)   # (collapses the minimap: opened again below)
+    if here == room:
+        log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
+        if not set_minimap(hwnd, "compact"):
+            log("  couldn't open the minimap")
+            return False
+        return True
+    if here not in ("entrance", None):
+        log(f"  in room {here}, not room {room}: not pressing Up here")
+        return False
+    log(f"  rush to the room's portal missed (map: {here}); the careful way")
+    if not set_minimap(hwnd, "compact"):
+        log("  couldn't open the minimap")
+        return False
+    now = find_dot(hwnd, tries=4)
+    if now is not None and now[1] != floor and not change_floor(hwnd, floor, log):
+        log("  couldn't change floor")
+        return False
+    if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+        log("  Up at the portal didn't take us anywhere")
+        return False
+    return True
+
+
 # ---- the rush to a buy order (owner, 2026-10-12: "walk to rooms is slow ... it should be direct no shuffling ... if you
 # keep pressing up leading up to the portal theres a chance you will get in sooner"; only for the buy order trip) ----
 RUSH_UP_WITHIN = 1.5    # minimap pixels before the portal's spot: from here Up is pressed on every look while walking on
@@ -478,16 +520,25 @@ SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around th
 SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
 
 
-def rush_through_portal(hwnd, target, arrived, log=print, floor=None):
+def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=None, on_floor=None):
     """Walk straight at a portal's spot holding the arrow key (no stop, no taps) and press Up on every look from
     RUSH_UP_WITHIN before it: the moment we're on it, Up takes us through. arrived(frame) says we went through.
     True if it did; False with every key let go (the caller then goes the careful way: walk_to_dot, then Up).
     floor: the portal's floor: Up only while the dot is on it (order 470, 2026-10-15: on the ground floor, taken for
-    the upper one, the rush to room 10's spot pressed Up into room 5's portal just past it)."""
-    pos = find_dot(hwnd, tries=4)
+    the upper one, the rush to room 10's spot pressed Up into room 5's portal just past it). dot_of (a frame -> our dot)
+    and on_floor (a dot -> on the portal's floor) for a room's own minimap (take_portal); else the Entrance's (my_dot,
+    floor)."""
+    dot_of = dot_of or my_dot
+    ok_floor = on_floor or ((lambda d: d[1] == floor) if floor is not None else None)
+    pos = None
+    for _ in range(4):
+        pos = dot_of(sr.grab(hwnd))
+        if pos is not None:
+            break
+        time.sleep(0.2)
     if pos is None:
         return False
-    if floor is not None and pos[1] != floor:
+    if ok_floor is not None and not ok_floor(pos):
         log("  not on the portal's floor: no rush")
         return False
     if abs(target - pos[0]) < 0.25:   # (on it already)
@@ -507,13 +558,13 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None):
             f = sr.grab(hwnd)
             if arrived(f):
                 return True
-            d = my_dot(f)
+            d = dot_of(f)
             if d is None:
                 continue
             to_go = (target - d[0]) * sign
             if to_go < -RUSH_PASS:
                 break
-            if floor is not None and d[1] != floor:
+            if ok_floor is not None and not ok_floor(d):
                 log("  not on the portal's floor: the rush stopped")
                 break
             if to_go <= RUSH_UP_WITHIN:
@@ -561,7 +612,7 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         key = "up" if floor == UPPER_Y else "down"
         if not rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(floor), log):
             log("  rush to the floor portal missed; the careful way")
-            if not change_floor(hwnd, floor, log):
+            if not change_floor(hwnd, floor, log, rush=False):
                 log("  couldn't change floor")
                 return False
     t_floor = time.time()
@@ -867,8 +918,17 @@ def _jump_right():
 
 def take_portal(hwnd, room, at_x, to_floor, log=print):
     """Walk to the portal at dot x at_x on the floor we're on and press Up until it takes us to to_floor (nudged a pixel
-    or two each way if not). Our dot there, or None."""
+    or two each way if not). Our dot there, or None. Rushed first (straight at it, Up on every look near it, as a buy
+    order's trip; owner, 2026-10-16: "i hate this shuffle in front of portal"); the careful way only if that missed."""
     start = floor_of(room, find_room_dot(hwnd))
+    if start is not None and rush_through_portal(
+            hwnd, at_x, lambda f: floor_of(room, room_dot(f)) == to_floor, log, dot_of=room_dot,
+            on_floor=lambda d: floor_of(room, d) == start):
+        pos = _settled_dot(hwnd, room)
+        if floor_of(room, pos) == to_floor:
+            return pos
+    if start is not None:
+        log(f"  rush to the portal at {at_x} missed; the careful way")
     for d in PORTAL_NUDGES:
         if walk_to_x(hwnd, at_x + d, log) is None:
             return None

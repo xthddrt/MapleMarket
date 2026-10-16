@@ -51,6 +51,68 @@ ok, careful, lines = run(7)
 check("another room: not entered", ok, False)
 check("another room: no Up pressed there", careful, 0)
 
+# Every room entry rushed (owner, 2026-10-16: "i hate this shuffle in front of portal"): enter_room's portal, the
+# Entrance's floor portal (change_floor) and a room's own floor portals (take_portal), the careful way only on a miss.
+import importlib  # noqa: E402
+import time  # noqa: E402
+rm = importlib.reload(rm)
+sr.press_key = lambda k: None
+time_sleep = time.sleep
+time.sleep = lambda s: None
+
+
+def run_enter(rush_ok, where=None, room=2):
+    importlib.reload(rm)
+    calls = {"careful": 0, "rush": []}
+    rm.set_minimap = lambda h, want: True
+    floor = rm.GROUND_Y if rm.ENTRANCE_PORTALS[room][1] > -100 else rm.UPPER_Y
+    rm.find_dot = lambda h, tries=12: (60.0, floor)
+    rm.record_entrance = lambda h, r, log=print: None
+    rm.map_name_now = lambda h, expect=None, log=print: room
+    rm.sr.grab = lambda h: None
+    rm._went_dark = lambda f: False
+    rm.where_am_i = lambda h, fresh=False, log=print: where
+    rm.rush_through_portal = lambda h, target, arrived, log=print, **k: calls["rush"].append(target) or rush_ok
+
+    def careful(h, key, went_through, log=print):
+        calls["careful"] += 1
+        return True
+    rm.go_through_portal = careful
+    lines = []
+    return rm.enter_room(None, room, log=lines.append, keep_minimap=True), calls, lines
+
+
+ok, calls, _ = run_enter(True)
+check("enter_room: rushed in", (ok, len(calls["rush"]), calls["careful"]), (True, 1, 0))
+ok, calls, _ = run_enter(False, where="entrance")
+check("enter_room: rush missed in the Entrance -> the careful way", (ok, calls["careful"]), (True, 1))
+ok, calls, _ = run_enter(False, where=2)
+check("enter_room: rush's fade missed but in the room -> on, no Up", (ok, calls["careful"]), (True, 0))
+ok, calls, _ = run_enter(False, where=5)
+check("enter_room: another room -> not entered, no Up", (ok, calls["careful"]), (False, 0))
+
+importlib.reload(rm)
+got = {"careful": 0}
+rm.rush_through_portal = lambda h, target, arrived, log=print, floor=None, **k: floor == rm.GROUND_Y
+rm.go_through_portal = lambda h, key, wt, log=print: got.__setitem__("careful", got["careful"] + 1) or True
+check("change_floor: rushed from the ground floor up, no careful way",
+      (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["careful"]), (True, 0))
+rm.rush_through_portal = lambda *a, **k: False
+check("change_floor: rush missed -> the careful way", (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["careful"]),
+      (True, 1))
+check("change_floor(rush=False): no rush", (rm.change_floor(None, rm.UPPER_Y, lambda m: None, rush=False), got["careful"]),
+      (True, 2))
+
+importlib.reload(rm)
+dots = iter([(40.0, 78.5), (41.5, 57.5)])
+rm.find_room_dot = lambda h, tries=6: next(dots)
+rm.rush_through_portal = lambda h, target, arrived, log=print, **k: True
+walked = []
+rm.walk_to_x = lambda h, x, log=print: walked.append(x)
+check("take_portal: rushed up a floor, no careful walk", (rm.take_portal(None, 8, 39.5, "middle", lambda m: None), walked),
+      ((41.5, 57.5), []))
+time.sleep = time_sleep
+
 bad = 0
 for name, got, want in checks:
     good = got == want
