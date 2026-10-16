@@ -20,6 +20,9 @@ ITEMS =[{"tab": "use" if i < 9 else ("deco" if i < 11 else "cash"), "slot": i, "
          for i in range(12)]
 # (the receiver's own stock in the "plan" scenario: 10 cheap scrolls; with the giver's 12, 22 candidates for 18 slots)
 RECV_ITEMS = [{"tab": "use", "slot": 20 + i, "name": f"Cheap {i}", "item_id": 2040100 + i, "units": 1} for i in range(10)]
+# (the "notrade" / "handover" scenarios: the receiver already holds 20 of the most valuable: no trade, owner 2026-10-16)
+RICH_ITEMS = [{"tab": "use", "slot": 40 + i, "name": f"Rich {i}", "item_id": 2040200 + i, "units": 1} for i in range(20)]
+SPOT = {"channel": 7, "room": 9, "sign_y": 548, "dot": [60.5, 78.5], "at": 0}
 
 
 def side(account, role, base, scenario, tmp):
@@ -44,7 +47,14 @@ def side(account, role, base, scenario, tmp):
     ms._alert = lambda msg, kind="swap_failed": open(alerts_file, "a").write(msg + "\n")
     ms.meet = lambda hwnd, log=print: True
     ms.read_stock = lambda hwnd, log=print: ([dict(it) for it in ITEMS] if role == "giver" else
-                                             [dict(it) for it in RECV_ITEMS] if scenario == "plan" else [], [])
+                                             [dict(it) for it in RECV_ITEMS] if scenario == "plan" else
+                                             [dict(it) for it in RICH_ITEMS] if scenario in ("notrade", "handover") else
+                                             [], [])
+    store.store_all_rows = lambda hwnd: ([], None)   # (the giver's store: nothing listed in it)
+    ms._my_spot = lambda: dict(SPOT) if scenario == "handover" else None
+    store.go_to_spot = lambda hwnd, spot, ch, log=print: (open(os.path.join(tmp, "went.txt"), "w").write(
+        json.dumps(spot)) and True, spot["channel"])
+    ms._open_here = lambda hwnd, log, tries=3: open(os.path.join(tmp, "opened_here.txt"), "w").write("1") and True
     ms._batch_gone = lambda hwnd, batch, log: scenario in ("missed_success", "both_missed")
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30, "cash": 29}
     ms._record = lambda hwnd, reason, log: None
@@ -407,22 +417,46 @@ cs.ROOT = saved_root
 os.remove(os.path.join(TMP, "feed_web", "items.json"))   # (the later swaps: no plan, the old one-way way)
 last = cs.money_state(cs.MONEY)["last_swap"]
 plan = (last["info"] or {}).get("plan") or {}
-check("the plan: 22 candidates, the 18 most valuable kept (owner 2026-10-15: top 18); the giver gives its 12, the "
-      "receiver its 4 cheapest",
-      (len(plan.get("listings") or []), len(plan.get("giver_gives") or []), len(plan.get("receiver_gives") or [])),
-      (18, 12, 4))
+check("the plan (one store, owner 2026-10-16): the shop holds 10 of the top 22; the giver gives its 8 best, no more",
+      (len(plan.get("listings") or []), len(plan.get("giver_gives") or []), len(plan.get("receiver_gives") or []),
+       plan.get("trade")), (18, 8, 0, True))
 check("two-way rounds: both sides done, the swap done, Thrifty the shop",
       (res["giver"], res["receiver"], last["status"], cs.money_state(cs.MONEY)["shop"]),
       ("RESULT ok", "RESULT ok", "done", "Thrifty"))
 new_t = [json.loads(x) for x in open(lp_t).readlines()[n_t:]]
 new_a = [json.loads(x) for x in open(lp_a).readlines()[n_a:]] if os.path.exists(lp_a) else []
-check("each buy log has what it got: the receiver the giver's 12 items, the giver the receiver's 4 (from Thrifty)",
-      (len(new_t), len(new_a), {r.get("from") for r in new_a}), (12, 4, {"Thrifty"}))
-check("...in the same rounds: round 1 nine and four, round 2 three and none",
-      ("round 1: gave" in outs["giver"] and "; got Cheap" in outs["giver"], "round 2: gave" in outs["giver"]),
-      (True, True))
+check("each buy log has what it got: the receiver the giver's 8 items, the giver nothing",
+      (len(new_t), len(new_a)), (8, 0))
+check("...in one round", ("round 1: gave" in outs["giver"], "round 2: gave" in outs["giver"]), (True, False))
 if res["giver"] != "RESULT ok" or res["receiver"] != "RESULT ok":
     print(outs["giver"][-3000:], "-----", outs["receiver"][-3000:])
+
+# No trade (owner, 2026-10-16: the new shop already holds 18 of the top 36): no meeting; a handover when the old
+# store's spot isn't on the top floor
+json.dump({"items": [{"item_id": it["item_id"], "fair": 1000.0 * (i + 1), "kind": "stackable"} for i, it in enumerate(ITEMS)]
+           + [{"item_id": it["item_id"], "fair": 100_000.0, "kind": "stackable"} for it in RICH_ITEMS]},
+          open(os.path.join(TMP, "feed_web", "items.json"), "w"))
+cs.ROOT = TMP
+for scenario in ("notrade", "handover"):
+    for f in ("went.txt", "opened_here.txt"):
+        if os.path.exists(os.path.join(TMP, f)):
+            os.remove(os.path.join(TMP, f))
+    n_t = len(open(lp_t).readlines()) if os.path.exists(lp_t) else 0
+    sid, res, outs = run_swap(scenario)
+    last = cs.money_state(cs.MONEY)["last_swap"]
+    went = os.path.exists(os.path.join(TMP, "went.txt"))
+    check(f"{scenario}: both done, no trade, nothing received, Thrifty the shop",
+          (res["giver"], res["receiver"], last["status"], (last["info"].get("plan") or {}).get("trade"),
+           last["giver_step"], last["receiver_step"], len(open(lp_t).readlines()) - n_t if os.path.exists(lp_t) else 0,
+           cs.money_state(cs.MONEY)["shop"]),
+          ("RESULT ok", "RESULT ok", "done", False, "given 0 all", "no trade", 0, "Thrifty"))
+    check(f"{scenario}: " + ("to the old store's spot, opened there" if scenario == "handover" else "no handover"),
+          (went, os.path.exists(os.path.join(TMP, "opened_here.txt")), "took the store spot" in (last["result"] or "")),
+          (True, True, True) if scenario == "handover" else (False, False, False))
+    if res["giver"] != "RESULT ok" or res["receiver"] != "RESULT ok":
+        print(outs["giver"][-3000:], "-----", outs["receiver"][-3000:])
+cs.ROOT = saved_root
+os.remove(os.path.join(TMP, "feed_web", "items.json"))
 
 sid, res, outs = run_swap("put_fails", giver="Thrifty", receiver="AMWF")
 last = cs.money_state(cs.MONEY)["last_swap"]

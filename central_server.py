@@ -1091,17 +1091,18 @@ SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop a
 TOP_ACCOUNT = "AMWF"   # holds the 1st 18 (ranks 1-18), the other money account the 2nd 18 (19-36); owner, 2026-10-16
 
 
-def _swap_candidates(receiver_stock, giver_stock, feed_items, first_side="receiver"):
+def _swap_candidates(receiver_stock, giver_stock, feed_items, first_side="receiver", with_store=False):
     """The two stocks (store.record_inventory rows: where, slot, name, item_id, units) merged into candidates, the most
     mesos first: a stackable item is one candidate (all its units, both sides', fair x units: whole stacks move, never
     split), a piece (NX, equipment) one candidate per unit (fair each). Held items (HOLD_IDS) are no candidates. An item
-    the feed doesn't price is worth 0. A tie: first_side's own rows first (picked first, so they needn't move). -> (feed, cands [(value, item_id, [(side, row), ...])], stackables {item_id:
+    the feed doesn't price is worth 0. A tie: first_side's own rows first (picked first, so they needn't move).
+    with_store: a store's listed rows (where "store") count too (fill_plan: a shop's listings are its stock). -> (feed, cands [(value, item_id, [(side, row), ...])], stackables {item_id:
     [(side, row), ...]})."""
     feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
     fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
     stackable = lambda iid: (feed.get(iid) or {}).get("kind") == "stackable"
     rows = [("receiver", r) for r in receiver_stock] + [("giver", r) for r in giver_stock]
-    rows = [(side, r) for side, r in rows if r.get("where") != "store" and int(r.get("units") or 0) > 0]
+    rows = [(side, r) for side, r in rows if (with_store or r.get("where") != "store") and int(r.get("units") or 0) > 0]
     cands = []
     by_item = {}
     for side, r in rows:
@@ -1187,21 +1188,72 @@ def swap_plan(receiver_stock, giver_stock, feed_items, receiver, slots=SWAP_KEEP
                 move(side, r)
     mine = first if top_side == "receiver" else second
     return {"receiver_gives": moving["receiver"], "giver_gives": moving["giver"],
+            "trade": bool(moving["receiver"] or moving["giver"]),
             "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
                           "units": sum(int(r["units"]) for _, r in c[2]) if c[1] in by_item else 1,
                           "value": round(c[0])} for c in mine]}
 
 
-def _add_plan(info, receiver):
-    """Once both sides of a swap have posted their stock (info[side]["stock"]): info["plan"] (swap_plan, with the
-    feed's fair; receiver: the receiver's account), or {"error": why} (then the sides use the old one-way swap)."""
+TOP_N = 36   # the stock's most valuable items two stores would list (owner, 2026-10-16: "the top 36 items")
+
+
+def fill_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
+    """A one-store swap (owner, 2026-10-16, to swap as little as possible: "if the store account has atleast 18 of the
+    top 36 items, then they go and sell it directly. if there is a scroll that has split in quantity between the two
+    accounts, it doesn't count as of the 18 unless fully traded from one to another"; a trade "just enough to reach
+    18"). Both stocks ranked (_swap_candidates, the stores' listed rows counted); the top TOP_N (an NX item at most
+    twice: one a store). The receiver's own: those wholly on its side (a stackable split between the two isn't), one of
+    each NX item. `slots` of them: no trade. Fewer: the next of the top TOP_N, in order, until it has `slots` (the
+    giver's rows of each: a split stackable's part, a piece). -> {"receiver_gives": [], "giver_gives", "listings",
+    "trade": anything to move}."""
+    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver", with_store=True)
+    top, copies = [], {}
+    for c in cands:
+        if len(top) >= TOP_N or c[0] <= 0:
+            break
+        if (feed.get(c[1]) or {}).get("kind") == "NX piece":
+            if copies.get(c[1], 0) >= 2:
+                continue
+            copies[c[1]] = copies.get(c[1], 0) + 1
+        top.append(c)
+    nx = lambda c: (feed.get(c[1]) or {}).get("kind") == "NX piece"
+    have, nx_have = [], set()
+    for c in top:
+        if all(side == "receiver" for side, _ in c[2]) and not (nx(c) and c[1] in nx_have):
+            have.append(c)
+            nx_have.add(c[1]) if nx(c) else None
+    chosen = list(have[:slots])
+    gives = []
+    if len(chosen) < slots:
+        taken = {id(c) for c in chosen}
+        for c in top:
+            if len(chosen) >= slots:
+                break
+            if id(c) in taken or (nx(c) and c[1] in nx_have):
+                continue
+            chosen.append(c)
+            nx_have.add(c[1]) if nx(c) else None
+            gives += [r for side, r in c[2] if side == "giver"]
+    rank = {id(c): k for k, c in enumerate(top)}
+    chosen.sort(key=lambda c: rank[id(c)])
+    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
+                          "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in chosen]}
+
+
+def _add_plan(info, sw):
+    """Once both sides of a swap have posted their stock (info[side]["stock"]): info["plan"], with the feed's fair, or
+    {"error": why} (then the sides use the old one-way swap). Two stores (sw "both_shops"): swap_plan, the tiers;
+    else fill_plan (owner, 2026-10-16: "When there are 2 store, no logic changes"; one or no store: the new shop's 18 of
+    the top 36, traded only as far as it lacks them)."""
     rs, gs = (info.get(side, {}).get("stock") for side in ("receiver", "giver"))
     if rs is None or gs is None or "plan" in info:
         return
     try:
         with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:
             feed_items = json.load(fh)["items"]
-        info["plan"] = {**swap_plan(rs, gs, feed_items, receiver), "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        plan = (swap_plan(rs, gs, feed_items, sw["receiver"]) if sw.get("both_shops") else fill_plan(rs, gs, feed_items))
+        info["plan"] = {**plan, "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     except Exception as e:   # noqa: BLE001  (no plan: the old one-way swap)
         info["plan"] = {"error": f"{type(e).__name__}: {e}"}
 
@@ -1228,7 +1280,7 @@ def money_step(body):
         info = sw["info"]
         if isinstance(body.get("info"), dict):
             info[side] = {**info.get(side, {}), **body["info"]}
-            _add_plan(info, sw["receiver"])   # (both stocks in: who gives what, the owner's two-way swap)
+            _add_plan(info, sw)   # (both stocks in: who gives what, the owner's two-way swap)
         MONEY.execute(f"UPDATE swaps SET {side}_step = ?, {side}_at = {UTC_NOW}, info = ? WHERE id = ?",
                    (step, json.dumps(info), sid))
         if status:

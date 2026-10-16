@@ -814,12 +814,12 @@ def _plan_items(rows, costs):
              "units": r["units"], "cost_each": costs.get(r["item_id"]) or r.get("cost_each")} for r in rows or []]
 
 
-def wait_plan(sw, log=print):
-    """The server's plan for this swap once both stocks are in, or None (none in PLAN_WAIT_S, or its "error")."""
+def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
+    """The server's plan for this swap once both stocks are in, or None (none in `timeout` s, or its "error")."""
     try:
-        cur = wait_partner(sw, lambda s: (s.get("info") or {}).get("plan"), PLAN_WAIT_S, "the swap plan", log)
+        cur = wait_partner(sw, lambda s: (s.get("info") or {}).get("plan"), timeout, "the swap plan", log)
     except Late:
-        log(f"  no swap plan from the server in {PLAN_WAIT_S} s: the old way (all the stock to the receiver)")
+        log(f"  no swap plan from the server in {timeout:.0f} s: the old way (all the stock to the receiver)")
         return None
     plan = cur["info"]["plan"]
     if plan.get("error"):
@@ -833,6 +833,213 @@ def rounds_of(gives, takes):
     n = max(-(-len(gives) // SLOTS_PER_ROUND), -(-len(takes) // SLOTS_PER_ROUND))
     return [(k + 1, gives[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND], takes[k * SLOTS_PER_ROUND:(k + 1) * SLOTS_PER_ROUND])
             for k in range(n)]
+
+
+# ---------- as few swaps as possible (owner, 2026-10-16) ----------
+# "When there are no stores, the accounts each check their inventory when a swap is triggered, aggregate all stock in
+# both accounts. now if the store account has atleast 18 of the top 36 items, then they go and sell it directly ...
+# When there is 1 store. Exact same logic, except the store account checks the inventory left while store is open ...
+# Then if there is no need for a trade, you should coordinate if you have a spot ... then the non shop account will go
+# to that location where your shop is, wait right under you, when you close shop, they open asap and then list their 18
+# within top 36 items. if you need to make a trade then do so." Both sides post their stock where they are (_post_stock:
+# a shop's store rows too); the server's plan says whether anything moves (central_server.fill_plan; two stores:
+# the tiers as before). No trade: no meeting (_give_nothing / _take_over), the new shop under the old store when that's
+# on any floor but the top ("everything except the top 3rd floor"; not after a trade, owner). A trade: the meeting as
+# before, each side's plan rows found in its inventory by item id (_ours_by_plan).
+HANDOVER_WAIT_S = 10 * 60   # the shop keeps its store open this long for the new shop to come under it
+_after_refresh = [False]    # (a refresh swap with no trade: the store stays; the hour starts again with the relist check)
+
+
+def _my_spot():
+    """Our open store's spot (store.LAST_SPOT: channel, room, sign_y, dot) if it's where our store stands now, or None."""
+    import store
+    try:
+        spot = json.load(open(store.LAST_SPOT, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    loc = store.store_location()
+    return spot if loc and (spot.get("channel"), spot.get("room")) == tuple(loc) else None
+
+
+def _handover(spot):
+    """True if the new shop takes the old one's spot: any floor but the top (store.TOP_FLOORS; owner, 2026-10-16)."""
+    import store
+    return bool(spot) and spot.get("dot") is not None and spot.get("sign_y") not in store.TOP_FLOORS
+
+
+def _post_stock(hwnd, sw, log):
+    """Our stock posted at once, wherever we are: the inventory's tabs (read_stock), and our open store's listed rows
+    (where "store": its list scrolled and read as any store's; each row's item by its name and price), with our store's
+    spot when one is open (a handover). Returns our inventory's items."""
+    import buyer
+    import store
+    import store_watch
+    items, unknown = read_stock(hwnd, log)
+    costs = _held_costs(items)
+    for it in items:
+        it["cost_each"] = costs.get(it["item_id"])
+    rows, spot = _stock_rows(items), None
+    store.close_inventory(hwnd)   # (the store's list read with nothing over it)
+    if store_watch.own_store_open():
+        listed, _ = store.store_all_rows(hwnd)
+        feed, held = buyer.feed() or {}, set(_costs())
+        for r in listed:
+            if not r.get("sold"):
+                rows.append({"where": "store", "slot": None, "name": r["item_name"], "units": r["quantity"] or 1,
+                             "item_id": store.item_id_of_row(r["item_name"], r["price"], feed, held)})
+        spot = _my_spot()
+    if unknown:
+        log(f"  not identified, not counted: {unknown}")
+    n_store = sum(1 for r in rows if r["where"] == "store")
+    log(f"  our stock posted: {len(items)} inventory rows" + (f", {n_store} listed in our store" if n_store else "")
+        + (f"; our store's spot: channel {spot['channel']} room {spot['room']}" if spot else ""))
+    step(sw, "stock", info={"stock": rows, "spot": spot})
+    return items
+
+
+def _ours_by_plan(plan_rows, items):
+    """Our inventory rows (items: read now) for the plan's rows of our side, by item id: the plan was made from the
+    stock posted before (our store's rows are back in the inventory since, stacks may have joined). A stackable item:
+    every row of it; a piece: one row for each of the plan's."""
+    import buyer
+    feed = buyer.feed() or {}
+    want = {}
+    for r in plan_rows or []:
+        want[r["item_id"]] = want.get(r["item_id"], 0) + 1
+    out = []
+    for iid, n in want.items():
+        mine = [it for it in items if it["item_id"] == iid]
+        out += mine if (feed.get(iid) or {}).get("kind") == "stackable" else mine[:n]
+    return out
+
+
+def _buy_swap_order(hwnd, sw, log):
+    """The buy order the receiver couldn't afford (ask_for_order): bought now if still fresh, else reported skipped."""
+    import orders
+    order, other = sw.get("order"), sw["receiver"]
+    if not order:
+        return
+    if orders.age_s(order) <= orders.max_age_s():
+        import room_mover
+        log(f"  the order {other} couldn't afford: {order['item_name']} at {order['price']:,} "
+            f"(seen {orders.age_s(order):.0f} s ago): buying it")
+        sr.FAST = True   # (as every buy order trip: room_mover.serve_orders)
+        retry_s = orders.channel_retry_s
+        orders.channel_retry_s = lambda: 120.0   # (the receiver waits at the spot: no half hour on one channel)
+        try:
+            results = room_mover.order_trip(hwnd, [order], log)
+        finally:
+            sr.FAST = False
+            orders.channel_retry_s = retry_s
+        orders.report([order], results)
+        log(f"  order {order['id']}: {results.get(order['id'])}")
+    else:
+        orders.report([order], {order["id"]: f"skipped: {orders.age_s(order) / 60:.1f} min old when the shop "
+                                              f"could go for it (swap {sw['id']})"})
+        log(f"  the order {other} couldn't afford is {orders.age_s(order) / 60:.1f} min old: skipped")
+
+
+def _close_ours(hwnd, sw, log):
+    import store
+    for _ in range(2):
+        if store.close_store(hwnd):
+            return
+        log("  the store didn't close: once more")
+    fail(sw, "our store won't close", log)
+
+
+def _give_nothing(hwnd, sw, plan, log):
+    """No trade (the new shop holds its 18 of the top 36): our store, if one is open, closed: once the new shop stands
+    under it for a handover (it opens there at once), else now (on the top floor: the new shop finds its own spot). A
+    both-shops swap keeps our store."""
+    import store_watch
+    other = sw["receiver"]
+    log(f"  the plan: no trade: {other} holds its {len(plan.get('listings') or [])} listings itself")
+    if store_watch.own_store_open() and not sw.get("both_shops"):
+        if _handover(_my_spot()):
+            log(f"  handover: our store stays open until {other} stands under it")
+            try:
+                wait_partner(sw, lambda s: (s.get("receiver_step") or "") in ("under the store", "no handover"),
+                             HANDOVER_WAIT_S, "under our store", log)
+            except Late as e:
+                log(f"  {e}: closing it anyway")
+        _close_ours(hwnd, sw, log)
+        log("  our store closed")
+    step(sw, "given 0 all", info={"given": []})   # (at once: the new shop opens on it; any order bought after)
+    _buy_swap_order(hwnd, sw, log)
+    return []
+
+
+def _wait_given(sw, given, log, timeout=5 * 60):
+    """Wait for the giver's "given 0 all" (its store closed first, if one was open) before we close the swap: True, or
+    False after `timeout` (logged; we go on)."""
+    try:
+        wait_partner(sw, given, timeout, "given 0 all", log)
+        return True
+    except Late as e:
+        log(f"  {e}")
+        return False
+
+
+def _open_here(hwnd, log, tries=3):
+    """Our store opened where we stand (tests/store_open_live.py with store_here_only.txt: the permit here, then the
+    listings): the old shop's character may stand here a moment more, so a few tries a few seconds apart. True if
+    opened; False if the game wouldn't take the spot or too few to list (the usual opening follows)."""
+    import runpy
+    import store
+    for k in range(tries):
+        if k:
+            time.sleep(4)
+        open(os.path.join(sr.ROOT, "store_here_only.txt"), "w").close()
+        store.MIN_LISTINGS = MIN_LISTINGS
+        try:
+            if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
+                return True
+            return False
+        except SystemExit as e:
+            log(f"  store here: {e}")
+            if not str(e).startswith("STOPPED: no store window"):
+                return False
+        finally:
+            store.MIN_LISTINGS = None
+    return False
+
+
+def _take_over(hwnd, sw, plan, log):
+    """No trade: we hold our 18 of the top 36 ("they go and sell it directly"). The shop already (an hourly refresh):
+    our store stays, the usual relist check next. The other's store open, not on the top floor: a handover (we go
+    under it; it closes; ours opens there at once). Else our store opened the usual way (a spot searched). The swap
+    closed (done) either way: we're the shop."""
+    import channel as chan
+    import store
+    import store_watch
+    other, n = sw["giver"], len(plan.get("listings") or [])
+    log(f"  the plan: no trade: we hold our {n} listings ourselves")
+    given = lambda s: (s.get("giver_step") or "").startswith("given")   # (its store closed, if one was open)
+    if store_watch.own_store_open():
+        _after_refresh[0] = True
+        _wait_given(sw, given, log)
+        step(sw, "no trade", status="done", result=f"no trade: {account()} holds its {n} listings; its store stays")
+        return []
+    cur = state(max_age_s=0).get("swap") or sw
+    spot = ((cur.get("info") or {}).get("giver") or {}).get("spot")
+    opened = False
+    if _handover(spot) and not sw.get("both_shops"):
+        log(f"  handover: to {other}'s store (channel {spot['channel']} room {spot['room']}, minimap x {spot['dot'][0]})")
+        ok, _ = store.go_to_spot(hwnd, spot, chan.STATE.get("channel"), log)
+        if ok:
+            step(sw, "under the store")
+            if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60):
+                opened = _open_here(hwnd, log)
+            log("  handover: " + ("our store is open on its spot" if opened else "the spot didn't take ours: a search"))
+        else:
+            step(sw, "no handover")
+            log("  couldn't get under its store: ours opens the usual way")
+    if not opened:
+        _wait_given(sw, given, log)
+    step(sw, "no trade", status="done",
+         result=f"no trade: {account()} holds its {n} listings" + ("; it took the store spot" if opened else ""))
+    return []
 
 
 # ---------- the giver ----------
@@ -878,63 +1085,40 @@ def give(hwnd, sw, log=print):
 
 
 def _give(hwnd, sw, log):
-    import orders
     import store
     import store_watch
     me, other = account(), sw["receiver"]
     log(f"=== SWAP {sw['id']}: giving the stock to {other} ({sw.get('reason')})")
+    _post_stock(hwnd, sw, log)
+    plan = wait_plan(sw, log, WAIT_AT_SPOT_S)
+    if plan is not None and not plan.get("trade"):
+        return _give_nothing(hwnd, sw, plan, log)
     step(sw, "closing the store")
     if store_watch.own_store_open():
-        for attempt in range(2):
-            if store.close_store(hwnd):
-                break
-            log("  the store didn't close: once more")
-        else:
-            fail(sw, "our store won't close", log)
-    order = sw.get("order")
-    if order:
-        if orders.age_s(order) <= orders.max_age_s():
-            import room_mover
-            log(f"  the order {other} couldn't afford: {order['item_name']} at {order['price']:,} "
-                f"(seen {orders.age_s(order):.0f} s ago): buying it")
-            sr.FAST = True   # (as every buy order trip: room_mover.serve_orders)
-            retry_s = orders.channel_retry_s
-            orders.channel_retry_s = lambda: 120.0   # (the receiver waits at the spot: no half hour on one channel)
-            try:
-                results = room_mover.order_trip(hwnd, [order], log)
-            finally:
-                sr.FAST = False
-                orders.channel_retry_s = retry_s
-            orders.report([order], results)
-            log(f"  order {order['id']}: {results.get(order['id'])}")
-        else:
-            orders.report([order], {order["id"]: f"skipped: {orders.age_s(order) / 60:.1f} min old when the shop "
-                                                  f"could go for it (swap {sw['id']})"})
-            log(f"  the order {other} couldn't afford is {orders.age_s(order) / 60:.1f} min old: skipped")
+        _close_ours(hwnd, sw, log)
+    _buy_swap_order(hwnd, sw, log)
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
     items, unknown = read_stock(hwnd, log)
     costs = _held_costs(items)
     for it in items:
         it["cost_each"] = costs.get(it["item_id"])
-    tabs = {t: sum(1 for it in items if it["tab"] == t) for t in ("use", "deco", "cash")}
-    log(f"  stock to give: {len(items)} items, {sum(it['units'] for it in items)} units ({tabs})"
-        + (f"; not identified, kept: {unknown}" if unknown else ""))
-    if unknown:
-        _alert(f"swap {sw['id']}: {me} has items it can't identify, not given: {unknown}", kind="swap_items_unknown")
-    step(sw, "at the spot", info={"manifest": items, "tabs": tabs, "unknown": unknown, "stock": _stock_rows(items)})
-    plan = wait_plan(sw, log)
-    takes = []
     if plan is not None:
-        items = _plan_items(plan.get("giver_gives"), costs)
-        takes = _plan_items(plan.get("receiver_gives"), {})
-        log(f"  the plan: we give {len(items)} items (the shop's 18 most valuable), {other} gives us {len(takes)} "
-            f"(what its store won't list)")
-        step(sw, "at the spot", info={"manifest": items, "takes": takes})
+        items = _ours_by_plan(plan.get("giver_gives"), items)
+    elif unknown:
+        _alert(f"swap {sw['id']}: {me} has items it can't identify, not given: {unknown}", kind="swap_items_unknown")
+    tabs = {t: sum(1 for it in items if it["tab"] == t) for t in ("use", "deco", "cash")}
+    log(f"  to give: {len(items)} items, {sum(it['units'] for it in items)} units ({tabs})")
+    step(sw, "at the spot", info={"manifest": items, "tabs": tabs, "final": True})
+    try:
+        cur = wait_partner(sw, lambda s: ((s.get("info") or {}).get("receiver") or {}).get("final"), WAIT_AT_SPOT_S,
+                           "the meeting spot", log)
+    except Late as e:
+        fail(sw, str(e), log)
+    takes = ((cur.get("info") or {}).get("receiver") or {}).get("mine") or []
+    log(f"  the plan: we give {len(items)} items, {other} gives us {len(takes)}")
     given, got, k = [], [], 0
-    for k, batch, take in (rounds_of(items, takes) if plan is not None else
-                           [(j + 1, items[j * SLOTS_PER_ROUND:(j + 1) * SLOTS_PER_ROUND], [])
-                            for j in range(-(-len(items) // SLOTS_PER_ROUND))]):
+    for k, batch, take in rounds_of(items, takes):
         _give_round(hwnd, sw, k, batch, log, take=take)
         if take:
             _ledger(sw, take, frm=other)   # (what the receiver gave us: ours now, at its cost)
@@ -1051,8 +1235,15 @@ def receive(hwnd, sw, log=print):
 def _receive(hwnd, sw, log):
     import room_crawler as rc
     import store
+    import store_watch
     me, other = account(), sw["giver"]
     log(f"=== SWAP {sw['id']}: taking the stock from {other} ({sw.get('reason')})")
+    _post_stock(hwnd, sw, log)
+    plan = wait_plan(sw, log, WAIT_AT_SPOT_S)
+    if plan is not None and not plan.get("trade"):
+        return _take_over(hwnd, sw, plan, log)
+    if store_watch.own_store_open():   # (a trade: our store closed first; it opens again after, as any store)
+        _close_ours(hwnd, sw, log)
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
     free = free_slots(hwnd)
@@ -1060,24 +1251,17 @@ def _receive(hwnd, sw, log):
     held_costs = _held_costs(before)
     for it in before:
         it["cost_each"] = held_costs.get(it["item_id"])
+    mine = _ours_by_plan(plan.get("receiver_gives"), before) if plan is not None else []
     store.close_inventory(hwnd)
-    step(sw, "at the spot", info={"free": free, "stock": _stock_rows(before)})
+    step(sw, "at the spot", info={"free": free, "mine": mine, "final": True})
     try:
-        cur = wait_partner(sw, lambda s: (s.get("giver_step") or "").startswith(("at the spot", "given")),
-                           WAIT_AT_SPOT_S, "the meeting spot", log)
+        cur = wait_partner(sw, lambda s: ((s.get("info") or {}).get("giver") or {}).get("final"), WAIT_AT_SPOT_S,
+                           "the meeting spot", log)
     except Late as e:
         fail(sw, str(e), log)
     g = (cur.get("info") or {}).get("giver") or {}
     manifest, tabs = g.get("manifest") or [], g.get("tabs") or {}
-    plan = wait_plan(sw, log)
-    mine = []
-    if plan is not None:
-        costs = _held_costs(before)
-        manifest = _plan_items(plan.get("giver_gives"), {})
-        mine = _plan_items(plan.get("receiver_gives"), costs)
-        tabs = {t: sum(1 for it in manifest if it["tab"] == t) for t in ("use", "deco", "cash")}
-        log(f"  the plan: {other} gives us {len(manifest)} items (the shop's 18 most valuable), we give it "
-            f"{len(mine)} (what our store won't list)")
+    log(f"  the plan: {other} gives us {len(manifest)} items, we give it {len(mine)}")
     short = {t: n for t, n in tabs.items() if n > free.get(t, 0)} if not mine else {}
     if short:
         # (owner, 2026-10-14: "you should not be cancelling a swap because slots free ... just log as a concern ... there
@@ -1094,9 +1278,7 @@ def _receive(hwnd, sw, log):
                "trading anyway", kind="swap_room_concern")
     log(f"  {other} gives {len(manifest)} items ({tabs}); room here {free}")
     received, gave, k = [], [], 0
-    for k, batch, ours in (rounds_of(manifest, mine) if plan is not None else
-                           [(j + 1, manifest[j * SLOTS_PER_ROUND:(j + 1) * SLOTS_PER_ROUND], [])
-                            for j in range(-(-len(manifest) // SLOTS_PER_ROUND))]):
+    for k, batch, ours in rounds_of(manifest, mine):
         _receive_round(hwnd, sw, k, batch, log, mine=ours)
         _ledger(sw, batch)   # (now: a later round failing leaves these on record; the review, 2026-10-12)
         received += batch
@@ -1349,6 +1531,11 @@ def shop_loop(hwnd, log=print):
     except TooFew as e:
         give_up_shop(hwnd, str(e), log)
         return None
+    if _after_refresh[0]:   # (a refresh swap with no trade: the hour starts again, after the usual relist check)
+        _after_refresh[0] = False
+        if not _relist_check(hwnd, log, least):
+            return None
+        listed_at = time.time()
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
     cash, looked, cash_at = None, 0.0, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them)
     while True:
@@ -1360,11 +1547,7 @@ def shop_loop(hwnd, log=print):
             continue
         sw = my_swap(st)
         if sw:
-            if sw["giver"] != account():   # (we take the stock: a both_shops swap, the owner's; our store closed first)
-                import store
-                if store_watch.own_store_open() and not store.close_store(hwnd):
-                    fail(sw, "the shop's store didn't close to receive", log)
-            return sw
+            return sw   # (we give, or we receive: a trade closes our store first, no trade keeps it; _receive)
         try:
             if _serve_as_shop(hwnd, st, cash, log):
                 listed_at = time.time()
@@ -1432,18 +1615,9 @@ def shop_loop(hwnd, log=print):
                         log(f"  the game client has run {client_refresh.age_h():.1f} h: store closed, restarting it")
                         client_refresh.refresh(log)   # (returns only if it couldn't: alerted)
                         raise Stop("the 12-hour client restart couldn't be done after closing the store (alerted)")
-                sold = sold_out_rows(hwnd, log)
-                if sold is not None and sold > RELIST_SOLD:
-                    log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
-                    _mark_reprice()
-                    try:
-                        open_store(hwnd, log, least())
-                    except TooFew as e:
-                        give_up_shop(hwnd, str(e), log)
-                        return None
-                    listed_at = time.time()
-                elif sold is not None:
-                    log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
+                if not _relist_check(hwnd, log, least):
+                    return None
+                listed_at = time.time()
         if time.time() - cash_at > CASH_LOOK_S:
             cash_at = time.time()
             try:
@@ -1451,6 +1625,23 @@ def shop_loop(hwnd, log=print):
             except Exception:   # noqa: BLE001
                 pass
         time.sleep(3)
+
+
+def _relist_check(hwnd, log, least):
+    """The hour mark's relist check: more than RELIST_SOLD rows sold out -> closed and opened again on the same spot.
+    False if the store then had too few to list (the shop given up)."""
+    sold = sold_out_rows(hwnd, log)
+    if sold is not None and sold > RELIST_SOLD:
+        log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
+        _mark_reprice()
+        try:
+            open_store(hwnd, log, least())
+        except TooFew as e:
+            give_up_shop(hwnd, str(e), log)
+            return False
+    elif sold is not None:
+        log(f"  hourly check: {sold} rows sold out ({RELIST_SOLD} or fewer): kept as it is")
+    return True
 
 
 def _hour_decision(st):

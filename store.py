@@ -1906,6 +1906,35 @@ def try_last_spot(hwnd, ch, log=print):
     return "refused", ch, room
 
 
+def go_to_spot(hwnd, spot, ch, log=print):
+    """To a store spot ({"channel", "room", "sign_y", "dot"}: save_last_spot's, e.g. the other money account's store
+    for a handover, owner 2026-10-16) from anywhere in the Free Market: its channel, room, floor and minimap x, as
+    try_last_spot goes back to ours. (True | False, the channel now)."""
+    import room_mover as rm
+    lc, room, dot = spot["channel"], spot["room"], spot["dot"]
+    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    if not (here == room and ch == lc):
+        if here != "entrance" and not rm.back_to_entrance(hwnd, log):
+            return False, ch
+        if ch != lc:
+            if not rm.change_channel_persistently(hwnd, lc, log):
+                return False, ch
+            import channel as chan
+            ch = sr.CHANNEL = chan.STATE.get("channel") or lc
+        if not rm.enter_room(hwnd, room, log, keep_minimap=True):
+            return False, ch
+    rm.show_room_minimap(hwnd)
+    floor = rm.floor_of(room, dot)
+    if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
+        log(f"  couldn't get to its floor ({floor})")
+        return False, ch
+    got = rm.walk_to_x(hwnd, dot[0], log)
+    if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
+        log(f"  couldn't get onto it ({got} for {dot})")
+        return False, ch
+    return True, ch
+
+
 def try_here(hwnd, ch, log=print):
     """Where we stand, first (owner, 2026-10-12: "assess the map you are in right now for if theres a shop ... first":
     the owner had put us on a free spot and the search walked off to the last spot instead): in a room, the store opened

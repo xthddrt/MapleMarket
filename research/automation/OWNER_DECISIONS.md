@@ -255,3 +255,17 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    traded as an NX piece: the feed's kind, the buy rule's piece charge, one per store) and "lets remove all scrolls from
    the held items list" (HOLD_IDS: the 9 NX items only).
 
+19. **As few swaps as possible: the new shop's 18 of the top 36, a spot handover (2026-10-16)**, replacing 17's tiers
+   for one or no store: "When there are 2 store, no logic changes. When there are no stores, the accounts each check
+   their inventory when a swap is triggered, aggregate all stock in both accounts. now if the store account has atleast
+   18 of the top 36 items, then they go and sell it directly. if there is a scroll that has split in quantity between
+   the two accounts, it doesn't count as of the 18 unless fully traded from one to another ... When there is 1 store.
+   Exact same logic, except the store account checks the inventory left while store is open ... Then if there is no
+   need for a trade, you should coordinate if you have a spot ... the non shop account will go to that location where
+   your shop is, wait right under you, when you close shop, they open asap and then list their 18 within top 36 items.
+   if you need to make a trade then do so." Answers: a trade moves just enough to reach 18; the AMWF/Thrifty tiers are
+   replaced; the handover on every floor but the top (3rd); no handover after a trade. Server: `central_server.fill_plan`
+   (two stores: `swap_plan`'s tiers). PCs: `money_swap._post_stock` (both sides, at once, a shop's store rows too),
+   `_give_nothing` / `_take_over` (no trade; the handover: `store.go_to_spot`, `_open_here`), the trade by item id
+   (`_ours_by_plan`).
+
