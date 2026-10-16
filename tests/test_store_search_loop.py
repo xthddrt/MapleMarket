@@ -72,6 +72,18 @@ checks.append(("later searches: channel 10 rooms 7-11, then channel 11, 12 ... (
 first = store.next_place(None, 1, set(places), {q: 0.5 for q in places})
 checks.append(("the first search: channel 10 room 7 first (room 1 skipped, owner 2026-10-15)", first, (10, 7)))
 
+# The 2nd of two stores searches the other way round (owner, 2026-10-15): channels 9..1 then 20..10, rooms 7-11
+check_seq = []
+left2 = set(places)
+for _ in range(6):
+    p2 = store.next_place(None, 1, left2, {q: 0.5 for q in places}, store.SECOND_CHANNEL_ORDER, store.SWEEP_ROOMS)
+    check_seq.append(p2)
+    left2.discard(p2)
+checks.append(("the 2nd store: channel 9 rooms 7-11 first, then channel 8", check_seq,
+               [(9, 7), (9, 8), (9, 9), (9, 10), (9, 11), (8, 7)]))
+checks.append(("the 2nd store's channels: 9 down to 1, then 20 down to 10", store.SECOND_CHANNEL_ORDER,
+               tuple(range(9, 0, -1)) + tuple(range(20, 9, -1))))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

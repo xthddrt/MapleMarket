@@ -862,6 +862,7 @@ def _guarded(fn, hwnd, sw, log):
 def give(hwnd, sw, log=print):
     """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade every stock
     item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
+    _not_second_store()
     beat("swap", None, f"swap {sw['id']}: giving", force=True)
     given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
     try:
@@ -1040,6 +1041,7 @@ def _batch_gone(hwnd, batch, log):
 def receive(hwnd, sw, log=print):
     """We'll be the shop: meet the giver, take every stock item it has (rounds of up to 9; each round's items into our
     buy log as soon as they're here), check what arrived, record it. Returns the items received. Raises SwapFailed."""
+    _not_second_store()
     beat("swap", None, f"swap {sw['id']}: receiving", force=True)
     return _guarded(lambda: _receive(hwnd, sw, log), hwnd, sw, log)
 
@@ -1647,11 +1649,21 @@ def sold_out_rows(hwnd, log=print):
     return sum(1 for r in rows if r.get("sold")) if a is not None else None
 
 
+def _not_second_store():
+    """We're not the 2nd of two stores (any more): the store search back to its usual order (store.SECOND_STORE)."""
+    try:
+        import store
+        store.SECOND_STORE = False
+    except Exception:   # noqa: BLE001
+        pass
+
+
 def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is closed, both accounts scrape and buy",
                  mesos=None):
     """Too few to list (TooFew), or mesos enough at the hourly check: our store closed if one is up, the server's shop
     set to none (both accounts scrape and buy, racing for orders; whoever becomes the shop next takes all the stock),
     alerted. mesos: the store window's last reading (read_cash: two looks alike), the buyer's mesos from now on."""
+    _not_second_store()
     import store
     try:
         import buyer
@@ -1728,10 +1740,12 @@ def handle(sw, hwnd, log=print):
             end = time.time() + 5 * 60
             while time.time() < end and account() not in shops(state(max_age_s=0)):
                 time.sleep(3)
-            end = time.time() + 15 * 60   # (the receiver's store first: ours then avoids its channel and room)
-            while time.time() < end and partner_store(state(max_age_s=0)) is None:
-                time.sleep(5)
-            log("=== both accounts are shops: opening our store with what we hold")
+            # (the 2nd store: no wait for the receiver's store any more; it searches the other way round, channels 9..1
+            # then 20..10, while the 1st searches 10..20, 1..9: owner 2026-10-15, store.SECOND_STORE)
+            import store
+            store.SECOND_STORE = True
+            log("=== both accounts are shops: opening our store with what we hold (the 2nd store: channels 9 to 1, "
+                "then 20 to 10)")
             shop_turn(hwnd, log)
             return
         log("=== the stock is with the other account: scraping and buying")

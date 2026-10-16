@@ -1061,6 +1061,8 @@ def close_store(hwnd):
         return True
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
+    stamp = time.strftime("%m%d_%H%M%S")
+    _closed_shot(f, stamp, "open")   # (our store up, at its spot: what a spot that worked looks like)
     sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=4, jitter_y=2)
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
@@ -1069,8 +1071,42 @@ def close_store(hwnd):
     for _ in range(30):
         time.sleep(0.1)
         if sr.find_anchor(sr.grab(hwnd)) is None:
+            time.sleep(0.4)   # (the booth gone from the view)
+            _closed_shot(sr.grab(hwnd), stamp, "closed", record=True)
             return True
     return False
+
+
+CLOSED_DIR = os.path.join(sr.ROOT, "captures", "store_closed")   # every store closed: the view before and after
+CLOSED_LOG = os.path.join(sr.ROOT, "logs", "store_closed.jsonl")
+
+
+def _closed_shot(frame, stamp, what, record=False):
+    """A store we close (owner, 2026-10-15: "each time you close a shop, save a screenshot of that. that atleast tells
+    you what a successful spot looks like"): the view with our store up ("open") and just after it's gone ("closed": the
+    character on the spot, the stores around it), in CLOSED_DIR; with record, a line in CLOSED_LOG (where it stood,
+    when it opened, the shots), for the spot finding to learn from. Never in the way of closing."""
+    try:
+        where = store_location()
+        os.makedirs(CLOSED_DIR, exist_ok=True)
+        tag = f"ch{where[0]}_fm{where[1]}" if where else "unknown"
+        path = os.path.join(CLOSED_DIR, f"{stamp}_{tag}_{what}.png")
+        cv2.imwrite(path, frame)
+        if record:
+            opened = None
+            try:
+                import store_watch
+                ts = store_watch.opened_since()
+                opened = datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else None
+            except Exception:   # noqa: BLE001
+                pass
+            rec = {"closed_at": datetime.now().isoformat(timespec="seconds"), "opened_at": opened,
+                   "channel": where[0] if where else None, "room": where[1] if where else None,
+                   "shot_open": os.path.join(CLOSED_DIR, f"{stamp}_{tag}_open.png"), "shot_closed": path}
+            with open(CLOSED_LOG, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec) + "\n")
+    except Exception:   # noqa: BLE001
+        pass
 
 
 def name_store(hwnd, at, log=print):
@@ -1724,6 +1760,11 @@ CHANNEL_ORDER = tuple(range(10, 21)) + tuple(range(1, 10))   # the channels in o
 # 1-20, rooms 1, 7-11, 6-2). money_swap.open_store sets SEARCH_LATER for them.
 LATER_CHANNEL_ORDER = CHANNEL_ORDER
 LATER_ROOMS = SWEEP_ROOMS
+# Two stores at once (both_shops): the 2nd searches the other way round, channels 9 down to 1 then 20 down to 10, and
+# doesn't wait for the 1st to stand (owner, 2026-10-15: "double store logic shouldnt stall the 2nd store ... first store
+# is channel 10 to 20 to 1 to 10 in that order, shop 2 should just be 9 to 1 to 20 to 10"). money_swap sets SECOND_STORE.
+SECOND_CHANNEL_ORDER = tuple(range(9, 0, -1)) + tuple(range(20, 9, -1))
+SECOND_STORE = False
 SEARCH_LATER = False
 
 
@@ -1920,6 +1961,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     sr.CHANNEL = ch
     later = SEARCH_LATER if later is None else later
     order, rooms_order = (LATER_CHANNEL_ORDER, LATER_ROOMS) if later else (CHANNEL_ORDER, SWEEP_ROOMS)
+    if SECOND_STORE:   # (the 2nd of two stores: the other way round, at the same time as the 1st; owner 2026-10-15)
+        order = SECOND_CHANNEL_ORDER
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
     left = {p for p in chances if p[1] in rooms_order and p[0] not in AVOID_CHANNELS
             and p[1] not in AVOID_ROOMS} - set(skip)
