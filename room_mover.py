@@ -1115,15 +1115,30 @@ def order_trip(hwnd, batch, log=print, db=None):
             import buyer
             # (test orders bought as they are only on a PC whose config allows it; else ordinary orders: buyer.py)
             buyer.TEST_ORDERS[:] = ([o for o in batch if buyer.is_test_order(o)] if buyer.accepts_test_orders() else [])
+            wrong = None   # (the room we found ourselves in instead, if the second try went wrong too)
             try:
                 left = room_crawler.fast_order_visit(hwnd, room, batch)
-                if left:   # the old way for these: the room confirmed (minimap collapsed, its name read), looked at
+                for attempt in (1, 2):
+                    if not left:
+                        break
+                    # the old way for these: the room confirmed (minimap collapsed, its name read), looked at
                     if not set_minimap(hwnd, "collapsed"):
                         raise RuntimeError("couldn't collapse the minimap")
-                    if map_name_now(hwnd, expect=room, log=log) != room:
-                        raise RuntimeError(f"not in room {room}")
-                    set_location(room)
-                    room_crawler.crawl_room(hwnd, db, room, targets=left)
+                    here = map_name_now(hwnd, expect=room, log=log)
+                    if here == room:
+                        set_location(room)
+                        room_crawler.crawl_room(hwnd, db, room, targets=left)
+                        break
+                    # The wrong room (owner, 2026-10-15: order 470, the rush into room 5 for room 10, closed as "not
+                    # seen" with no second try): out, and into the order's room once more
+                    if attempt == 2 or not isinstance(here, int):
+                        wrong = here
+                        raise RuntimeError(f"not in room {room}" + (f" (in room {here})" if isinstance(here, int) else ""))
+                    log(f"  in room {here}, not room {room}: out, and into room {room} again")
+                    room_crawler.leave_shop(hwnd)
+                    if not leave_room(hwnd, log) or not enter_room_rush(hwnd, room, sign, log):
+                        raise RuntimeError(f"couldn't get from room {here} into room {room}")
+                    left = room_crawler.fast_order_visit(hwnd, room, left)
             except Exception as e:
                 log(f"  buy order visit failed: {e}")
                 room_crawler.dismiss_popup(hwnd)
@@ -1131,6 +1146,10 @@ def order_trip(hwnd, batch, log=print, db=None):
             finally:
                 buyer.TEST_ORDERS.clear()
             results = orders.outcomes(batch, since)
+            if isinstance(wrong, int):   # (not "not seen": the offer was never looked at)
+                for o in batch:
+                    if (results.get(o["id"]) or "").startswith("not seen"):
+                        results[o["id"]] = f"failed: went into room {wrong}, not room {room}, twice"
         # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
         if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
             room_crawler.dismiss_popup(hwnd)
