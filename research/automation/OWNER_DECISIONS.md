@@ -307,8 +307,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    owner's answers on desk1. Not live until the Mac says Brahma's game steps work (trade, store, buying); then Brahma
    goes into `money_swap.ACCOUNTS` everywhere at once (THREE_ACCOUNTS_MAP.md, "the single-account trap").
    - Normally exactly 1 shop + 2 scraper-buyers. Shop count by the total mesos of ALL 3 accounts (store tills
-     included): 1.2M or more: no shop, all 3 scrape and buy ("keep a no-shop line", 1.2M); 400k-1.2M: 1 shop; under
-     400k: 2 shops + 1 scraper; under 150k: all 3 shops. Going back uses the same lines (3 -> 2 at 150k, 2 -> 1 at 400k).
+     included), the owner's table (2026-10-16, replacing 1.2M / 400k / 150k said earlier that day): 1M or more: no
+     shop, all 3 scrape and buy; 500k-1M: 1 shop + 2 buyers; under 500k: 2 shops + 1 buyer; under 200k: all 3 shops.
+     Going back uses the same lines (3 -> 2 at 200k, 2 -> 1 at 500k, 1 -> 0 at 1M).
    - Rotation by mesos and stock only, no hourly forced rotation: a scraper-buyer whose mesos fall under 100k starts a
      shop swap with the current shop, only if the shop's till holds more mesos than it does (no ping-pong). First it
      gets, by item-only trade swaps, every item of the other buyer account(s) that makes up the top 18 of the buyers'
