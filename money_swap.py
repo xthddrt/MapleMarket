@@ -275,10 +275,18 @@ def target_shops(st):
         return None, "an account's mesos not known"
     total = sum(m.values())
     if three():   # (owner, 2026-10-16: all three accounts' mesos, their stores' included)
-        for n, line in ((0, THREE_NO_SHOP_AT), (1, THREE_ONE_SHOP_AT), (2, THREE_TWO_SHOPS_AT)):
-            if total >= line:
-                return n, f"total mesos {total:,} (at or over {line:,}): {('no', 'one', 'two')[n]} shop{'s' * (n > 1)}"
-        return 3, f"total mesos {total:,} (under {THREE_TWO_SHOPS_AT:,}): three shops"
+        if total >= THREE_NO_SHOP_AT:
+            return 0, f"total mesos {total:,} (at or over {THREE_NO_SHOP_AT:,}): no shop"
+        if total >= THREE_ONE_SHOP_AT:
+            return 1, f"total mesos {total:,} (at or over {THREE_ONE_SHOP_AT:,}): one shop"
+        if total < THREE_TWO_SHOPS_AT:   # (owner: "3rd store no guard"; nobody scraping then is accepted)
+            return 3, f"total mesos {total:,} (under {THREE_TWO_SHOPS_AT:,}): three shops"
+        # (a 2nd store only with the stock for it, owner 2026-10-16: "2nd store yes": the stocks make ~18 x 2 listings
+        # together; not known (the server's worth): one shop, the safe side)
+        n = (st.get("worth") or {}).get("listings")
+        if n is not None and n >= TWO_SHOPS_LISTINGS:
+            return 2, f"total mesos {total:,} (under {THREE_ONE_SHOP_AT:,}), {n} listings: two shops"
+        return 1, f"total mesos {total:,} (under {THREE_ONE_SHOP_AT:,}), but {n} listings (under {TWO_SHOPS_LISTINGS}): one shop"
     if total >= NO_SHOP_AT:
         return 0, f"total mesos {total:,} (at or over {NO_SHOP_AT:,}): no shop"
     if total >= TWO_SHOPS_UNDER:

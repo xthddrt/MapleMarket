@@ -114,9 +114,9 @@ ms._post = lambda path, body, retry=True: posted.append((path, body)) or (
     if path == "/api/money/swap" else {})
 
 
-def S3(m, shops=(), last=None, run=("AMWF", "Thrifty", "Brahma")):
+def S3(m, shops=(), last=None, run=("AMWF", "Thrifty", "Brahma"), listings=99):
     return {"shops": list(shops), "accounts": {a: {"age_s": 5 if a in run else 9999} for a in m},
-            "worth": {"accounts": {a: {"mesos": v, "mesos_known": True} for a, v in m.items()}},
+            "worth": {"accounts": {a: {"mesos": v, "mesos_known": True} for a, v in m.items()}, "listings": listings},
             "cooldown_s": 0, "last_swap": last, "now": "2026-10-16T20:30:00Z"}
 
 
@@ -137,6 +137,9 @@ as_("Brahma")
 check("three: the shop count by all three's mesos: 1.35M+ none, 450k+ one, 150k+ two, under three",
       [ms.target_shops(S3({"AMWF": t, "Thrifty": 0, "Brahma": 0}))[0]
        for t in (1_350_000, 1_349_999, 450_000, 449_999, 150_000, 149_999)], [0, 1, 1, 2, 2, 3])
+check("three: a 2nd store only with ~36 listings in the stocks (unknown: one); the 3rd store no guard",
+      [ms.target_shops(S3({"AMWF": t, "Thrifty": 0, "Brahma": 0}, listings=n))[0]
+       for t, n in ((300_000, 36), (300_000, 35), (300_000, None), (100_000, 5))], [2, 1, 1, 3])
 TOP18 = {"receiver": "Brahma", "status": "done", "info": {"mode": "top18"}, "done_at": "2026-10-16T20:20:00Z"}
 check("one shop (AMWF 400k), Brahma 0, Thrifty 128k: Brahma asks the top 18 from Thrifty first",
       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
