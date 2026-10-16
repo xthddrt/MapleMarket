@@ -467,7 +467,11 @@ def run(log=print, why="the account isn't verified", pause_s=0):
     if not account:
         _alert(f"{why}, and there's no google_account in config.local.json: can't restart the game by myself", log)
         return None
-    if time.time() - max(_state["last"], _last_restart()) < GUARD_S:
+    # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
+    # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
+    # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
+    game_open = gio.find_window(GAME_TITLE) is not None
+    if game_open and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
         _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
         return None
     warning = gio.input_permission_warning()

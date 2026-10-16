@@ -24,7 +24,7 @@ def run(where, careful_ok=True, room=4):
     rm.set_minimap = lambda h, want: True
     floor = rm.GROUND_Y if rm.ENTRANCE_PORTALS[room][1] > -100 else rm.UPPER_Y
     rm.find_dot = lambda h, tries=4: (60.0, floor)
-    rm.rush_through_portal = lambda h, target, arrived, log=print: False   # (the fade not seen)
+    rm.rush_through_portal = lambda h, target, arrived, log=print, **k: False   # (the fade not seen)
     rm.where_am_i = lambda h, fresh=False, log=print: where
 
     def careful(h, key, went_through, log=print):
