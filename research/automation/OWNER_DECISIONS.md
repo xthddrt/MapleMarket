@@ -218,6 +218,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    them in the hold items. so don't sell those scrolls"): Gloves Attack Intermediate + Greater; Cape STR/DEX/INT/LUK
    Intermediate; Gloves Magic Attack Greater + Intermediate; Gloves Crit. Rate Intermediate + Greater; Shoes Speed
    Intermediate (supply only from Lv 36-48 quests or field bosses, demand from every class).
+   **Then 3 taken off (same day)**: "yes remove those 3": Cape STR/DEX/INT/LUK Intermediate and Shoes Speed Intermediate
+   (a cheap Lesser gives nearly the same expected stat per slot) and Gloves Crit. Rate Intermediate (one sale ever).
+   Held scrolls now: Gloves Attack Int + Greater, Gloves Magic Attack Int + Greater, Gloves Crit. Rate Greater.
 
 15. **The buy trigger's slot charge grows with mesos; trading mesos 3M (2026-10-16)**: "the relationship of discount
    needed decreasing as fair increasing makes sense. BUT the relationship that discounts needed increase as total meso

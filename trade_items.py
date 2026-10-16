@@ -26,18 +26,13 @@ HOLD_IDS = {
     1007146: "Sky Blue Cat Beanie",   # (owner, 2026-10-15: "add sky blue cat beanie to the hold list")
     # Scrolls held for the official launch (owner, 2026-10-15, after the supply/demand review: "for priority core and
     # strong. lets put them in the hold items. so don't sell those scrolls"): supply only from mid-level quests (Lv 36-48)
-    # or field bosses, demand from every class
+    # or field bosses, demand from every class. Same day: Cape stat Int, Shoes Speed Int and Gloves Crit. Rate Int taken off
+    # again ("yes remove those 3": a cheap Lesser substitute / illiquid)
     2040801: "Gloves Attack Scroll: Intermediate",
     2040802: "Gloves Attack Scroll: Greater",
-    2041009: "Cape STR Scroll: Intermediate",
-    2041013: "Cape DEX Scroll: Intermediate",
-    2041017: "Cape INT Scroll: Intermediate",
-    2041021: "Cape LUK Scroll: Intermediate",
     2040806: "Gloves Magic Attack Scroll: Greater",
     2040805: "Gloves Magic Attack Scroll: Intermediate",
-    2040813: "Gloves Crit. Rate Scroll: Intermediate",
     2040814: "Gloves Crit. Rate Scroll: Greater",
-    2040705: "Shoes Speed Scroll: Intermediate",
 }
 
 
