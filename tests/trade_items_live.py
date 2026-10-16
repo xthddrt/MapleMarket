@@ -191,6 +191,14 @@ try:
         tell("TRADE DONE (Trade successful)")
     else:
         log("TRADE NOT CONFIRMED: no \"Trade successful\" (check both inventories)")
+        try:   # (the screen then: the Mac's "Trade successful" box isn't recognised yet (its picture is Windows'): cut from this)
+            import cv2
+            p = sr.capture_path("failed", what="trade_not_confirmed")
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            cv2.imwrite(p, sr.grab(hwnd))
+            log(f"  screen saved: {p}")
+        except Exception:   # noqa: BLE001
+            pass
         tell("TRADE NOT CONFIRMED: no 'Trade successful' (check both inventories)")
 except trade.TradeError as e:
     log(f"TRADE STOPPED: {e}: cancelling, nothing more goes in")

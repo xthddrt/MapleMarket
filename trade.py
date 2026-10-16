@@ -32,7 +32,17 @@ T = os.path.join(sr.ROOT, "templates")
 LEARNED = os.path.join(sr.ROOT, "logs", "trade_names")   # name pictures learned live (CHARACTER INFO / notice)
 
 
+# This PC's own pictures first (<name>_mac.png on the Mac): the game's names and boxes are drawn differently there
+# (2026-10-16, Brahma's trade tests: Thrifty's trade-window name 31x10 on Windows, 30x10 on the Mac; "Are you sure you
+# want to trade?" scored 0.567 with the Windows picture). MM_PICTURES=windows (set before importing: the tests of
+# Windows recordings) uses Windows' everywhere.
+PICTURE_SUFFIX = "" if os.environ.get("MM_PICTURES") == "windows" else ("_mac" if sys.platform == "darwin" else "")
+
+
 def _tpl(name, gray=False):
+    mine = name.replace(".png", f"{PICTURE_SUFFIX}.png") if PICTURE_SUFFIX else None
+    if mine and os.path.exists(os.path.join(T, mine)):
+        name = mine
     img = cv2.imread(os.path.join(T, name), cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR)
     if img is None:
         raise FileNotFoundError(os.path.join(T, name))
@@ -136,10 +146,6 @@ def text_mask(frame, rect, thr=170):
     if not len(xs):
         return None
     return m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-
-
-PICTURE_SUFFIX = "_mac" if sys.platform == "darwin" else ""   # this PC's own name pictures (a test of Windows
-                                                               # recordings sets it to "")
 
 
 def _known(kind, name):

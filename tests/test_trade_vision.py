@@ -10,8 +10,8 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+os.environ["MM_PICTURES"] = "windows"   # (these are Windows recordings: Windows' pictures, on any PC)
 import trade  # noqa: E402
-trade.PICTURE_SUFFIX = ""   # (these are Windows recordings: Windows' name pictures, on any PC)
 
 FIX = os.path.join(ROOT, "tests", "fixtures", "trade")
 INDEX = json.load(open(os.path.join(FIX, "index.json"), encoding="utf-8"))
