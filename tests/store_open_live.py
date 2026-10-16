@@ -77,6 +77,23 @@ elif store_window is not None:
         _age = None
     if not (reopened or _owner_said) and _age is not None and _age > 30 * 60 and store.store_location() is not None:
         store.set_store_location(None, None, "a store window found up; the location recorded is older than 30 min")
+    if store.store_location() is None:   # (a store set up by hand: its channel and room read in the game, by clicks
+        import channel                   #  only; owner 2026-10-16: "you need to record that anytime you set up shop so
+        import room_mover                #  other shop swap is done automatically without me")
+        _room = room_mover.room_by_clicks(hwnd)
+        _ch = channel.read_by_clicks(hwnd)
+        if isinstance(_room, int) and _ch is not None:
+            store.set_store_location(_ch, _room, "read in the game (a store set up by hand)")
+        else:
+            print(f"the store's location couldn't be read (channel {_ch}, room {_room}): tell me '<channel> <room>' in "
+                  "store_location.txt", flush=True)
+            try:
+                import money_swap
+                money_swap._alert(f"{money_swap.account()}: the store's location couldn't be read (channel {_ch}, room "
+                                  f"{_room}): it prices at fair - 6% and a handover can't find it",
+                                  kind="store_location_unknown")
+            except Exception:   # noqa: BLE001  (an alert only)
+                pass
     store.store_box(hwnd)                                # (a box or an item on the cursor left from a stopped fill)
     inv_now = store.ensure_open(hwnd)
     if inv_now is not None:
