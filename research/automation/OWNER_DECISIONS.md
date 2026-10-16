@@ -221,4 +221,6 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    3M". A unit is bought when 0.97 x store_price(fair) - price >= A x sqrt(M / 2M) + 0.20 x price (price <= 0.80 x
    fair): A = 2,000 a scroll unit / 9,000 an NX piece (the slot charge, as before at 2M), k = 0.20 at any M (was
    0.20 x (1M / M)^0.6, never below 0.20). `buy_rule.slot_charge / is_buy / limit_price`; `strategy.TRADING_MESOS`
-   3,000,000 (was 2M): slot charge 2,449 a scroll unit / 11,023 an NX piece.
+   3,000,000 (was 2M): slot charge 2,449 a scroll unit. **The NX piece's charge stays 9,000 at any M** (same day: a
+   Choco Candy Cookie at 242,000, fair ~330,000, cut by ~600 mesos at 3M: "we can't miss that. adjust the formula so
+   that one passes").

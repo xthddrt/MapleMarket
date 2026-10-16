@@ -69,8 +69,9 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 
 # THE BUY TRIGGER (owner, 2026-10-16; was 2026-10-14's, see below): a unit is bought when what it nets at our store pays
 # for the store slot it will hold plus a return on the mesos it ties up:
-#     margin = 0.97 x store_price(fair) - price  >=  A x sqrt(M / M_ANCHOR) + K_REF x price,   and price <= CAP x fair
-#     A = A_PIECE (an NX piece) or A_SCROLL_UNIT (each stat-scroll unit) at M_ANCHOR; M = the trading mesos.
+#     margin = 0.97 x store_price(fair) - price  >=  slot charge + K_REF x price,   and price <= CAP x fair
+#     slot charge = A_SCROLL_UNIT x sqrt(M / M_ANCHOR) a stat-scroll unit, A_PIECE an NX piece (at any M); M = the
+#     trading mesos.
 # First principles (owner: "the relationship that discounts needed increase as total meso goes up should be a result of
 # the formulation. in no way does it make sense for you to be more incentivize to buy low fair price scrolls as you have
 # more mesos to allocate"): two scarce things. Capital: every mesos paid must earn K_REF, whatever M. Store slots: a
@@ -93,9 +94,14 @@ def k_of(M):
 
 
 def slot_charge(stackable, M):
-    """The slot charge per unit at trading mesos M: A x sqrt(M / M_ANCHOR) (owner, 2026-10-16)."""
+    """The slot charge per unit at trading mesos M: a stat-scroll unit A_SCROLL_UNIT x sqrt(M / M_ANCHOR) (owner,
+    2026-10-16); an NX piece A_PIECE at any M (owner, 2026-10-16: a Choco Candy Cookie at 242,000, fair ~330,000, "we
+    can't miss that": its 11,023 charge at 3M cut it by ~600 mesos; a piece takes one slot alone, the units of a stack
+    wait behind each other)."""
+    if not stackable:
+        return float(A_PIECE)
     M = max(float(M or M_ANCHOR), 1.0)
-    return (A_SCROLL_UNIT if stackable else A_PIECE) * (M / M_ANCHOR) ** SLOT_POWER
+    return A_SCROLL_UNIT * (M / M_ANCHOR) ** SLOT_POWER
 
 
 def is_buy(mf, stackable, fair, price, M):
