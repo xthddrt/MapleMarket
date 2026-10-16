@@ -22,7 +22,7 @@ if sr.find_anchor(sr.grab(hwnd)) is not None:
     if not store.close_store(hwnd):
         raise SystemExit("STOPPED: the store didn't close")
     print("store closed", flush=True)
-inventory = {tab: store.read_tab(hwnd, tab) for tab in ("deco", "use")}
+inventory = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
 store.close_inventory(hwnd)
 feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
 rec = store.record_inventory(inventory, "store closed", feed=feed)

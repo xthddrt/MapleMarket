@@ -39,10 +39,6 @@ def floor_index(room, sign_y):
     return b if abs(ys[b] - sign_y) <= FLOOR_TOL else None
 
 
-def censored(room, b):
-    return f"{layout(room)}{b}" in model()["censored_floors"]
-
-
 def exclusion(dy):
     """The learned sideways spacing for two stores |dy| apart in height."""
     ex = model()["exclusion_dx_by_dy_10px"]

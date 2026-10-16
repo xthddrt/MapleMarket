@@ -449,7 +449,7 @@ def item_id_of_row(name, price=None, feed=None, held=None):
     ids = {iid for n, iids in traded_name_ids().items() if n == name or n.startswith(shown) for iid in iids}
     if held and len(ids) > 1 and ids & set(held):
         ids &= set(held)
-    if len(ids) > 1 and feed and price is not None:
+    if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
         near = sorted((abs(sell_price(feed[i]["fair"]) - price) / price, i) for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
@@ -969,7 +969,8 @@ def verify_listings(hwnd, listings, listed=()):
         else:
             left.remove(hit)
     for r in left:
-        problems.append(f"the store shows {r['item_name']!r} x{r['quantity'] or 1} at {r['price']:,}, not planned")
+        problems.append(f"the store shows {r['item_name']!r} x{r['quantity'] or 1} at "
+                        f"{'?' if r['price'] is None else format(r['price'], ',')}, not planned")
     return not problems, problems
 
 
@@ -981,6 +982,8 @@ def permit_slot(hwnd):
     """The Cash tab slot holding the store permit: by its icon (the tooltip's OCR missed "permit" once, 2026-10-12
     01:05: "no store permit found"), else the slot whose tooltip's title says permit; or None."""
     inv = ensure_open(hwnd)
+    if inv is None:
+        raise RuntimeError("the ITEM INVENTORY didn't open")
     click_tab(hwnd, inv, "cash")
     tab_to_top(hwnd, inv)
     park(hwnd)
@@ -1052,6 +1055,8 @@ def try_open_here(hwnd, slot=None):
     it (owner, 2026-10-13: no separate look at the permit before each room's tries: wasted time); slot (or permit())
     only when the icon isn't seen."""
     inv = ensure_open(hwnd)
+    if inv is None:
+        raise RuntimeError("the ITEM INVENTORY didn't open")
     click_tab(hwnd, inv, "cash")
     tab_to_top(hwnd, inv)
     park(hwnd)
@@ -1065,6 +1070,8 @@ def try_open_here(hwnd, slot=None):
         if slot is None:
             return "nothing", None
         inv = ensure_open(hwnd)
+        if inv is None:
+            raise RuntimeError("the ITEM INVENTORY didn't open")
         click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
@@ -1157,7 +1164,7 @@ def _closed_shot(frame, stamp, what, record=False):
             opened = None
             try:
                 import store_watch
-                ts = store_watch.opened_since()
+                ts = store_watch.opened_since(now_if_unknown=False)
                 opened = datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else None
             except Exception:   # noqa: BLE001
                 pass
@@ -1195,7 +1202,7 @@ def name_store(hwnd, at, log=print):
 def open_store(hwnd):
     """OPEN STORE and its confirmation: True once the confirmation was answered, or the store is open already (OPEN
     STORE greyed: clicking it gives no confirmation)."""
-    _, a = store_rows(hwnd)
+    a = sr.find_anchor(sr.grab(hwnd))
     if a is None:
         return False
     if store_opened(sr.grab(hwnd), a):
@@ -1354,6 +1361,12 @@ def _nearest_player(t):
     return min(d) if d else None
 
 
+def _player_dx(t):
+    """_nearest_player, "none seen" as farther than any gap."""
+    d = _nearest_player(t)
+    return 10 ** 6 if d is None else d
+
+
 def learn_rule(log=print):
     """The player gap from the tries so far: of 0, 10, ... 400 px, the one that explains most refusals no shop explains
     (a player nearer than it) while blocking fewest opened tries (a player nearer than it), the smallest on a tie;
@@ -1363,8 +1376,8 @@ def learn_rule(log=print):
     unexplained = [t for t in tries if t["result"] != "taken" and not _shop_explains(t)]
 
     def errors(g):
-        missed = sum(1 for t in unexplained if (_nearest_player(t) or 10 ** 6) >= g)
-        wrong = sum(1 for t in taken if (_nearest_player(t) or 10 ** 6) < g)
+        missed = sum(1 for t in unexplained if _player_dx(t) >= g)
+        wrong = sum(1 for t in taken if _player_dx(t) < g)
         return missed + 2 * wrong, missed, wrong
     best = min(range(0, 401, 10), key=lambda g: (errors(g)[0], g))
     _, missed, wrong = errors(best)
@@ -1413,8 +1426,15 @@ def measure_here(hwnd, fy):
 
 def spot_tries(room=None):
     """The saved permit tries (SPOT_LOG), of one room or all."""
+    rows = []
     try:
-        rows = [json.loads(l) for l in open(SPOT_LOG, encoding="utf-8") if l.strip()]
+        with open(SPOT_LOG, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    if line.strip():
+                        rows.append(json.loads(line))
+                except ValueError:   # (a line cut short by a kill)
+                    continue
     except OSError:
         return []
     return [r for r in rows if room is None or r["room"] == room]
@@ -1426,7 +1446,7 @@ def bad_places(room, sign_y):
     tries = [r for r in spot_tries(room) if r.get("sign_x") is not None and abs(r["sign_y"] - sign_y) <= BAND_TOL]
     taken = [r["sign_x"] for r in tries if r["result"] == "taken"]
     gap = player_gap()
-    explained = lambda r: _shop_explains(r) or (_nearest_player(r) or 10 ** 6) < gap
+    explained = lambda r: _shop_explains(r) or _player_dx(r) < gap
     # ("nothing": the permit brought neither the name box nor a refusal: 3 of 3 at the middle floor's east end past
     # the down portal, rooms 10-11, channels 11-12, 2026-10-13: the game doesn't take a store there)
     return [r["sign_x"] for r in tries if ((r["result"].startswith("refused") and not explained(r))
@@ -1475,9 +1495,8 @@ def save_try(room, sign_x, sign_y, signs, result, here=None, frame=None, log=pri
 
 # Players: the owner (2026-10-11 night): "a lot of time when you are rejected ... is if there is a player near you or
 # another shop or it's too close to ... a portal or ladder". The crawls only saw shops, so players are told by their
-# name tags (white letters on a see-through dark box; a pet's too) on our row that aren't ours or a shop owner's. A
-# spot with one within PLAYER_GAP is tried last; every try saves the players near it, to learn the game's distance.
-PLAYER_GAP = 80
+# name tags (white letters on a see-through dark box; a pet's too) on our row that aren't ours or a shop owner's.
+# Every try saves the players near it, to learn the game's distance.
 
 
 def name_tags(frame):
@@ -1618,8 +1637,6 @@ def open_at_free_spot(hwnd, room, db, log=print):
     if dot is None:
         log("  can't see our dot on the room's minimap")
         return "error"
-    if not free:
-        return "full"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
     # (a spot at a floor's very end: from just inside the end, which the walk can't overshoot: room 11's middle-floor
     # spot right of the down portal fell off at 102.6; one well past the end isn't on that floor)
@@ -1660,6 +1677,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
                 got2 = room_mover.walk_to_x(hwnd, got[0] + step, log)
                 if got2 is not None:
                     stood += round((got2[0] - got[0]) * room_mover.MINIMAP_SCALE)
+                    stood_dot = got2
                     here, frame = measure_here(hwnd, fy)
                     near = spot_model.near_stores((here or {}).get("stores_near_dx_dy", []))
                     log(f"  {where}: a shop {abs(dx)} px aside: stepped {abs(step) * room_mover.MINIMAP_SCALE:.0f} px away")
@@ -1788,13 +1806,9 @@ def cached_space_chances():
     fresh working-out started in the background when they're older than CHANCES_FRESH_S; only when there are none yet
     (or one is being worked out right now) is it waited for. Fills CHANNEL_RATE."""
     prefetch_space_chances()
-    while _chances["value"] is None:
-        if not _chances["busy"]:
-            _chances["busy"] = True
-            _work_out_chances()
-        else:
-            time.sleep(0.5)
     with _chances_lock:
+        if _chances["value"] is None:   # (none worked out yet: the search doesn't wait; only its log lines use them)
+            return None, None
         value, rates = _chances["value"], dict(_chances["channel_rate"])
     CHANNEL_RATE.clear()
     CHANNEL_RATE.update(rates)
@@ -1804,7 +1818,6 @@ def cached_space_chances():
 ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 455 for r in range(7, 12)}}   # the floor we arrive on's
 # signs (rooms 7-11: the top of the central rock, 2026-10-11 crawl pictures; it was 545, the bottom floor, by mistake)
 GROUND_SIGN_Y = 548   # rooms 7-11: the bottom floor below the rock (a drop, no ladder)
-GROUND_DOT_Y = 78.5   # its height on the room's minimap (room_mover.UPSTAIRS_LADDER: the ladder's foot)
 
 
 # Every floor's signs from the entrance view (crawls' sign heights, 2026-10-13: rooms 7-11 top 0-10, middle 200-215,
@@ -2090,9 +2103,10 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
         f"within ~150 px up-down, each room's no-store zones), players {gap} px (from "
         f"{len(spot_tries())} tries), places refused for no seen reason skipped ({RULE_FILE})")
     chances, rate = cached_space_chances()
-    log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
-    log("  by channel (rooms 7-11): " + ", ".join(f"{c} {CHANNEL_RATE[c]:.0%}" for c in
-                                                  sorted(CHANNEL_RATE, key=lambda c: -CHANNEL_RATE[c])))
+    if chances is not None:
+        log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
+        log("  by channel (rooms 7-11): " + ", ".join(f"{c} {CHANNEL_RATE[c]:.0%}" for c in
+                                                      sorted(CHANNEL_RATE, key=lambda c: -CHANNEL_RATE[c])))
     ch = chan.STATE.get("channel") or chan.current_channel(hwnd, log)
     if ch is None:
         log("  couldn't read the channel")
@@ -2103,8 +2117,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     if SECOND_STORE:   # (the 2nd of two stores: the other way round, at the same time as the 1st; owner 2026-10-15)
         order = SECOND_CHANNEL_ORDER
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
-    left = {p for p in chances if p[1] in rooms_order and p[0] not in AVOID_CHANNELS
-            and p[1] not in AVOID_ROOMS} - set(skip)
+    left = {(c, r) for c in order for r in rooms_order if c not in AVOID_CHANNELS
+            and r not in AVOID_ROOMS} - set(skip)
     if AVOID_CHANNELS or AVOID_ROOMS:
         log(f"  the other store's channel {sorted(AVOID_CHANNELS)} and room {sorted(AVOID_ROOMS)}: not searched (two shops "
             "don't share a channel or a room)")
@@ -2147,7 +2161,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
                 log("  can't see our dot on the Entrance's minimap")
                 return False
             nch, room = next_place(at, ch, left, chances, order, rooms_order)
-            log(f"Ch {nch} room {room}: {chances[(nch, room)]:.0%} chance of space"
+            log(f"Ch {nch} room {room}" + (f": {chances[(nch, room)]:.0%} chance of space" if chances else "")
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:
                 if not rm.change_channel_persistently(hwnd, nch, log):

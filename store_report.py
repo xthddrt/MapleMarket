@@ -42,7 +42,7 @@ def main(argv=None):
         print(f"  per hour of store: {real / hours:,.0f} profit realized ({hours:.1f} h)")
     print(f"  real / predicted so far: {real:,} / {pred:,}; the store speed used (k_S, with its prior): {P.k_store():.2f}")
 
-    r, c = P.buy_rates()
+    r, c = P.buy_rates(t)
     print(f"\nNOW: buying is worth r = {r:,.0f}/h with enough cash (c = {c:,.0f} mesos/h); "
           f"switching costs {P.T_OPEN_H} h to open a store, {P.T_CLOSE_H} h to close one")
     try:

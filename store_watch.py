@@ -25,11 +25,6 @@ def own_store_state():
     return "opened" if store.store_opened(f, a) else "set up"
 
 
-def own_store_opened():
-    """True if our store is up AND opened (not only set up)."""
-    return own_store_state() == "opened"
-
-
 def own_store_open():
     """True if our own store window is on screen (its CLOSE STORE button: a visitor's view of another shop has none)."""
     hwnd = sr.find_game_window()
@@ -38,9 +33,9 @@ def own_store_open():
     return a is not None and store.is_own_store(f, a)
 
 
-def opened_since():
+def opened_since(now_if_unknown=True):
     """When the store opened: the last stock record's time when it was taken at the opening (store_open_live.py), else
-    now."""
+    now (or None, now_if_unknown False)."""
     import json
     try:
         rec = json.load(open(store.INVENTORY_FILE, encoding="utf-8"))
@@ -48,7 +43,7 @@ def opened_since():
             return datetime.fromisoformat(rec["taken_at"]).timestamp()
     except (OSError, ValueError, KeyError):
         pass
-    return time.time()
+    return time.time() if now_if_unknown else None
 
 
 def still_own_store(hwnd, a, looks=4):

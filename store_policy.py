@@ -26,7 +26,7 @@ the mesos in its window. Every decision is logged to DECISIONS with its numbers.
 import json
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DECISIONS = os.path.join(ROOT, "logs", "store_policy.jsonl")
@@ -131,16 +131,18 @@ def buy_totals():
     if not buys:
         return {"hours": 0.0, "deals": 0, "units": 0, "spent": 0.0, "margin": 0.0, "since": None}
     since = buys[0]["at"]
+    import buy_rule
+    f = store.location_factor()
     return {"hours": active_buy_hours(since=datetime.fromisoformat(since).timestamp()), "deals": len(buys),
             "units": sum(b["units"] for b in buys), "spent": sum(b["cost"] for b in buys),
-            "margin": sum(b["units"] * (0.97 * store.sell_price(b["fair"]) - b["price_each"]) for b in buys),
+            "margin": sum(b["units"] * (0.97 * buy_rule.store_price(b["fair"], f) - b["price_each"]) for b in buys),
             "since": since}
 
 
-def buy_rates(active_hours=None):
+def buy_rates(t=None):
     """(r, c): margin bought (at our store's price) and mesos spent per hour of buying, over ALL the buying so far
-    (buy_totals); the defaults until there's an hour of it."""
-    t = buy_totals()
+    (buy_totals, or t: its result already worked out); the defaults until there's an hour of it."""
+    t = t or buy_totals()
     if t["hours"] < 1.0:
         return DEFAULT_R, DEFAULT_C
     return t["margin"] / t["hours"], t["spent"] / t["hours"]
@@ -158,10 +160,17 @@ K_PRIOR_PRED = 20_000   # the prior: as if one session had sold exactly as predi
 def k_store(real_now=0.0, pred_now=0.0):
     """Our store's real profit / the predicted one, over the recorded store sessions and the one open now (real_now,
     pred_now), with a prior worth K_PRIOR_PRED at k = 1 (one short session can't swing it far); 0.2 .. 5."""
+    s = []
     try:
-        s = [json.loads(l) for l in open(SESSIONS, encoding="utf-8") if l.strip()]
+        with open(SESSIONS, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    if line.strip():
+                        s.append(json.loads(line))
+                except ValueError:   # (a line cut short by a kill)
+                    continue
     except OSError:
-        s = []
+        pass
     real = sum(x["realized_profit"] for x in s) + real_now + K_PRIOR_PRED
     pred = sum(x["predicted_profit"] for x in s) + pred_now + K_PRIOR_PRED
     return max(0.2, min(5.0, real / pred))
@@ -201,10 +210,15 @@ def active_buy_hours(since=None):
         text = open(p, encoding="utf-8", errors="ignore").read()
         if "WOULD BUY (dry run)" in text:
             continue   # (a run with buying off isn't buying time: 3 such runs on 2026-10-11 cut r by a third)
+        d, last = datetime.fromisoformat(day), None
         for m in re.finditer(r"^Room \d+: (\d\d:\d\d:\d\d)|^=== buy order trip, (\d\d:\d\d:\d\d)", text, re.M):
-            t = datetime.fromisoformat(f"{day}T{m.group(1) or m.group(2)}").timestamp()
-            if t >= cut_ts:
-                stamps.append(t)
+            t = datetime.combine(d.date(), datetime.strptime(m.group(1) or m.group(2), "%H:%M:%S").time())
+            if last is not None and (last - t).total_seconds() >= 12 * 3600:   # (past midnight)
+                d += timedelta(days=1)
+                t += timedelta(days=1)
+            last = t
+            if t.timestamp() >= cut_ts:
+                stamps.append(t.timestamp())
     stamps.sort()
     return sum(min(b - a, 600) for a, b in zip(stamps, stamps[1:]) if b - a <= 600) / 3600
 
@@ -222,7 +236,7 @@ def check_buying(cash, stock, feed, feed_meta):
     mf = mf_params(feed_meta)
     t = buy_totals()
     hours = t["hours"]
-    r, c = buy_rates()
+    r, c = buy_rates(t)
     k = k_store()
     listings = best_listings(stock, feed, mf)
     vs, vb = store_value(listings, mf, k), buy_value(cash, r, c)
@@ -255,10 +269,15 @@ def sold_units(opened, current, feed):
     """[{item_id, name, units, price, cost_each, profit}]: what sold since opening, row by row (a stack partly sold
     counts its units: opened with minus left; a sold row, all of it)."""
     cost = costs()
-    now = {(r["item_name"], r["price"]): r for r in current}
+    now = {}
+    for r in current:
+        now.setdefault((r["item_name"], r["price"]), []).append(r)
     out = []
     for r in opened:
-        c = now.get((r["item_name"], r["price"]))
+        if r["price"] is None:   # (F7: a price not read can't be valued)
+            continue
+        same = now.get((r["item_name"], r["price"]))
+        c = same.pop(0) if same else None
         units = (r["quantity"] or 1) - (0 if c is None or c.get("sold") else (c["quantity"] or 1))
         if units <= 0:
             continue
@@ -286,7 +305,7 @@ def check_store(cash, rows, feed_meta, feed, opened_ts, opened=None):
     mf = mf_params(feed_meta)
     t = buy_totals()
     hours = t["hours"]
-    r, c = buy_rates()
+    r, c = buy_rates(t)
     real, pred, _ = session_so_far(rows, mf, feed, opened_ts, opened)
     k = k_store(real, pred)
     unsold = store_listings(rows, feed)
@@ -304,7 +323,7 @@ def store_listings(rows, feed=None):
     cost = costs()
     out = []
     for x in rows:
-        if x.get("sold"):
+        if x.get("sold") or x["price"] is None:
             continue
         iid = store.item_id_of_row(x["item_name"], x["price"], feed, cost)
         if iid is None:

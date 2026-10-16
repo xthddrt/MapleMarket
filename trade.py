@@ -57,7 +57,6 @@ SLOT_ROWS = (61, 98, 135)                # y of each row's cells
 SLOT_SIZE = 34
 MESOS_L = (-107, 175, -14, 188)          # inside the partner's mesos box
 MESOS_R = (72, 175, 162, 188)            # inside ours
-EMPTY_BGR = np.array((213, 222, 225))    # an empty slot (the inventory's too)
 
 # Dialogs, from the top-left of their text
 DIALOG_OK = {"sure": (133, 48), "success": (144, 64), "qty": (167, 74)}

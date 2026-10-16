@@ -42,7 +42,7 @@ def keep_minimized(hwnd, log=print):
             if now != "expanded":
                 return now
             log("  the chat box is expanded: minimizing it")
-            sr.click(hwnd, at[0] + PLUS.shape[1] // 2, at[1] + PLUS.shape[0] // 2, jitter_x=1, jitter_y=1)
+            sr.click(hwnd, at[0] + MINUS.shape[1] // 2, at[1] + MINUS.shape[0] // 2, jitter_x=1, jitter_y=1)
             time.sleep(0.5)
         store.park(hwnd)
         time.sleep(0.2)

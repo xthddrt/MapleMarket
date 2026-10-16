@@ -81,7 +81,8 @@ elif store_window is not None:
     if inv_now is not None:
         store.clear_cursor(hwnd, inv_now)
     for r in listed:
-        print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at {r['price']:,}", flush=True)
+        print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at "
+              f"{'?' if r['price'] is None else format(r['price'], ',')}", flush=True)
 elif not plan_only:
     # The spot first, the items after (owner, 2026-10-12: "you shouldn't even really assess the selling items ... if you
     # already decided to open shop": the inventory read once, with the store window up)
