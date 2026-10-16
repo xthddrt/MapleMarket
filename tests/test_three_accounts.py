@@ -176,6 +176,46 @@ check("the richest shop has no more than us: no swap",
       policy(S3({"AMWF": 50_000, "Thrifty": 420_000, "Brahma": 60_000}, ["AMWF"])), ("swap", None, None))
 check("two shops (AMWF 300k, Thrifty 90k): Brahma swaps in for the richer one (AMWF), no other buyer, no top 18",
       policy(S3({"AMWF": 300_000, "Thrifty": 90_000, "Brahma": 10_000}, ["AMWF", "Thrifty"])), ("swap", "handover", "AMWF"))
+def with_notes(st, notes):
+    for a, n in notes.items():
+        st["accounts"][a]["note"] = n
+    return st
+
+
+check("spot rank: the rock (by the portal) 1, bottom/middle 2, top or not known 3; then room, then channel",
+      [ms.spot_rank({"accounts": {"A": {"note": n}}}, "A") for n in (
+          "store open: channel 15 room 9 floor rock", "store open: channel 3 room 8 floor middle",
+          "store open: channel 14 room 7 floor top", "store open: channel 14 room 7", "store open")],
+      [(1, 9, 15), (2, 8, 3), (3, 7, 14), (3, 7, 14), (9, 99, 99)])
+two = {"AMWF": 200_000, "Thrifty": 190_000, "Brahma": 10_000}   # (400k: two shops wanted, two open)
+check("two shops richer than us: the better spot wins (Thrifty on the rock beats AMWF on the top floor, though AMWF "
+      "has more mesos)", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
+          "AMWF": "store open: channel 14 room 7 floor top", "Thrifty": "store open: channel 15 room 9 floor rock"})),
+      ("swap", "handover", "Thrifty"))
+check("same tier: the smaller room wins (room 8 over room 10)", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
+          "AMWF": "store open: channel 3 room 10 floor middle", "Thrifty": "store open: channel 18 room 8 floor bottom"})),
+      ("swap", "handover", "Thrifty"))
+check("same tier and room: the lower channel wins", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
+          "AMWF": "store open: channel 3 room 9 floor rock", "Thrifty": "store open: channel 15 room 9 floor rock"})),
+      ("swap", "handover", "AMWF"))
+check("the better spot's shop has no more mesos than us: only richer shops count (AMWF's top floor then)",
+      policy(with_notes(S3({"AMWF": 300_000, "Thrifty": 5_000, "Brahma": 10_000}, ["AMWF", "Thrifty"]), {
+          "AMWF": "store open: channel 14 room 7 floor top", "Thrifty": "store open: channel 15 room 9 floor rock"})),
+      ("swap", "handover", "AMWF"))
+import store  # noqa: E402
+spot_file = os.path.join(TMP, "last_spot.json")
+store.LAST_SPOT = spot_file
+store.store_location = lambda: (15, 9)
+json.dump({"channel": 15, "room": 9, "sign_y": 455, "dot": [65.5, 72.5]}, open(spot_file, "w"))
+n1 = ms._store_note()
+json.dump({"channel": 14, "room": 7, "sign_y": None, "dot": [65.5, 44.5]}, open(spot_file, "w"))
+store.store_location = lambda: (14, 7)
+n2 = ms._store_note()
+json.dump({"channel": 3, "room": 7, "sign_y": 455, "dot": [65.5, 72.5]}, open(spot_file, "w"))
+n3 = ms._store_note()
+check("the shop's note carries its floor (the spot it opened on; from the dot when the floor isn't saved; another "
+      "store's spot: no floor)", (n1, n2, n3), ("store open: channel 15 room 9 floor rock",
+                                                 "store open: channel 14 room 7 floor top", "store open: channel 14 room 7"))
 check("our mesos 100k or more: nothing",
       policy(S3({"AMWF": 400_000, "Thrifty": 0, "Brahma": 100_000}, ["AMWF"])), ("swap", None, None))
 check("more shops wanted (318k: two), Brahma the poorest buyer: the top 18 from Thrifty first",

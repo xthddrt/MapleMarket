@@ -324,6 +324,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      price stay where they are. Then it goes to the shop's EXACT spot for the spot
      handover: the old shop closes, the new one opens on the same spot, the old shop becomes a scraper-buyer with its
      store's mesos.
+   - Which shop a buyer takes over (owner, 2026-10-16, with a room 8 picture): of the running shops with more mesos
+     than the buyer, the one on the most valuable spot: the two spots right next to the room's portal (the rock,
+     rooms 7-11) first; then the first two levels (bottom, middle); then all the rest (the top floor); within one
+     tier the smaller room (7 > 8 > ... > 11), then the lower channel. Each shop's heartbeat note says its floor
+     (money_swap.spot_rank). (Replaces "the shop with the most mesos" for this choice; the richest shop still closes
+     when fewer shops are wanted.)
    - The handover spot: always the exact previous spot. If the game refuses it, the new shop searches for a spot (and
      alerts). "If done correctly this should never happen": minimise the gap between the old store closing and the new
      one opening, standing exactly where the old shop stood: type the store name faster and don't re-scan the

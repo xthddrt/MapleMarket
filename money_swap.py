@@ -688,8 +688,9 @@ def _policy_three(st, log):
     """The buyer's moves with three money accounts (owner, 2026-10-16, OWNER_DECISIONS 19), between rooms:
     - more shops wanted than open (target_shops): the poorest buyer opens a store (after a top-18 trade from the other
       buyer, if there's one running): ShopTime;
-    - shops open, our mesos under ROTATE_UNDER, the richest shop (its mesos, its store's included) has more than us:
-      a top-18 trade from the other buyer first (if one runs), then the spot handover with that shop;
+    - shops open, our mesos under ROTATE_UNDER: of the shops with more mesos than us (theirs, their stores'
+      included), the one on the most valuable spot (spot_rank): a top-18 trade from the other buyer first (if one
+      runs), then the spot handover with that shop;
     - fewer shops wanted: nothing here (the richest shop closes at its hourly check).
     Returns our side of a swap made, or None."""
     if st.get("swap"):
@@ -730,18 +731,19 @@ def _policy_three(st, log):
         raise ShopTime()
     if not cur or m[me] >= ROTATE_UNDER or n < len(cur):
         return None
-    live = [a for a in cur if running(st, a)]   # (a stopped shop can't hand over: the richest running one; review)
+    # (which shop: of the running shops with more mesos than us (no ping-pong), the one on the most valuable spot
+    # (owner, 2026-10-16: "the shop location if there is more than 1 shop to choose is the more valuable one": the
+    # portal spots, then the first two levels, then the rest; a smaller room; a lower channel; spot_rank)
+    live = [a for a in cur if running(st, a) and m[a] > m[me]]   # (a stopped shop can't hand over; review)
     if not live:
         return None
-    richest = max(live, key=lambda a: (m[a], -ACCOUNTS.index(a)))
-    if m[richest] <= m[me]:
-        return None
+    best = min(live, key=lambda a: (spot_rank(st, a), ACCOUNTS.index(a)))
     if need_top18:
         return _swap_with(other_buyers[0], "top18", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): the top 18 of "
-                                                   f"the buyers' stock from {other_buyers[0]}, then {richest}'s spot", log,
-                          then=f"handover:{richest}")
-    return _swap_with(richest, "handover", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): it takes over "
-                                           f"{richest}'s store spot ({richest}: {m[richest]:,})", log)
+                                                   f"the buyers' stock from {other_buyers[0]}, then {best}'s spot", log,
+                          then=f"handover:{best}")
+    return _swap_with(best, "handover", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): it takes over {best}'s "
+                                        f"store spot ({best}: {m[best]:,}; spot {spot_rank(st, best)})", log)
 
 
 def ask_for_order(order, cost, mesos, log=print):
@@ -1953,10 +1955,41 @@ def _hour_decision(st):
 
 
 def _store_note():
-    """The shop's heartbeat note: "store open: channel C room R" (the other account reads where our store stands)."""
+    """The shop's heartbeat note: "store open: channel C room R [floor F]" (the other accounts read where our store
+    stands; the floor, from the spot it opened on, ranks it for a handover: spot_rank)."""
     import store
     loc = store.store_location()
-    return f"store open: channel {loc[0]} room {loc[1]}" if loc else "store open"
+    if not loc:
+        return "store open"
+    floor = None
+    try:
+        with open(store.LAST_SPOT, encoding="utf-8") as fh:
+            sp = json.load(fh)
+        if (sp.get("channel"), sp.get("room")) == tuple(loc):
+            floor = store.FLOOR_NAME.get(sp.get("sign_y"))
+            if floor is None and sp.get("dot"):
+                import room_mover
+                floor = room_mover.floor_of(loc[1], sp["dot"])
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return f"store open: channel {loc[0]} room {loc[1]}" + (f" floor {floor}" if floor else "")
+
+
+SPOT_TIERS = {"rock": 1, "bottom": 2, "middle": 2, "ground": 2, "second": 2}   # anything else (the top floors, not
+# known): 3. Owner, 2026-10-16 (a room 8 picture): "right next to the portal the 2 spots there. Those are highest
+# priority. Then within the first two levels is second priority. Then rest is all other spaces including 3rd level"
+
+
+def spot_rank(st, a):
+    """How valuable account a's store spot is, for picking the shop a buyer takes over (owner, 2026-10-16: "if you
+    have two shops within same shop spot circle, then you prioritize a smaller room more ... and if it is same circle
+    and room, then you pick the lower channel"): (tier, room, channel), lower = more valuable; its heartbeat note."""
+    import re
+    note = ((st.get("accounts") or {}).get(a) or {}).get("note") or ""
+    m = re.search(r"channel (\d+) room (\d+)(?: floor (\w+))?", note)
+    if not m:
+        return (9, 99, 99)
+    return (SPOT_TIERS.get(m.group(3), 3), int(m.group(2)), int(m.group(1)))
 
 
 def partner_store(st):
