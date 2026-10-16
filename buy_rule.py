@@ -67,40 +67,47 @@ def units(mf, stackable, qty, fair, price, s0, M):
 
 STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of it were held; kept for the research code)
 
-# THE BUY TRIGGER for two money accounts (owner, 2026-10-14; research/two_accounts/: the replay of the real traded deals
-# with one 18-slot store at a time, swaps and an optional extra scraper; the owner dropped the sale-speed term as
-# over-fitting): a unit is bought when what it nets at our store pays a fixed charge for its store slot plus a return
-# on the mesos it ties up:
-#     margin = 0.97 x store_price(fair) - price  >=  A + k x price,   and price <= cap x fair (0.75)
-#     (price <= CAP x fair, 0.80 since 2026-10-14)
-#     A = A_PIECE (an NX piece) or A_SCROLL_UNIT (each stat-scroll unit);  k = K_REF x (M_REF / M) ^ M_POWER, never below
-#     K_REF (a looser k at more mesos was not shown to pay: re-test before letting it fall).
-# Best single fixed rule in the replay over both periods, with and without the extra scraper. Same answer on every PC.
+# THE BUY TRIGGER (owner, 2026-10-16; was 2026-10-14's, see below): a unit is bought when what it nets at our store pays
+# for the store slot it will hold plus a return on the mesos it ties up:
+#     margin = 0.97 x store_price(fair) - price  >=  A x sqrt(M / M_ANCHOR) + K_REF x price,   and price <= CAP x fair
+#     A = A_PIECE (an NX piece) or A_SCROLL_UNIT (each stat-scroll unit) at M_ANCHOR; M = the trading mesos.
+# First principles (owner: "the relationship that discounts needed increase as total meso goes up should be a result of
+# the formulation. in no way does it make sense for you to be more incentivize to buy low fair price scrolls as you have
+# more mesos to allocate"): two scarce things. Capital: every mesos paid must earn K_REF, whatever M. Store slots: a
+# unit holds a slot for hours whatever its price (our stores and the market sell about the same units per slot-hour at
+# any price), a fixed charge per unit, so cheap items need deep discounts; more mesos -> more stock for the same 36
+# slots -> a slot-hour is worth more -> the charge grows with M (as its square root: more stock mostly displaces the
+# weakest listings). So the discount needed falls as fair rises and rises as M rises, most for cheap items.
+# Was (2026-10-14): A fixed, k = 0.20 x (1M / M)^0.6, never below 0.20 (looser with more mesos).
 K_REF = 0.20
-M_REF = 1_000_000
-M_POWER = 0.6
+M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
+SLOT_POWER = 0.5
 A_PIECE = 9_000
 A_SCROLL_UNIT = 2_000
-CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75, so the trigger's own limit, up to ~76% of fair
-               # for dear scrolls at 1M, isn't cut off; the feed's mesos_filter cap is the older rule's)
+CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
 
 
 def k_of(M):
-    """The minimum return per mesos paid at trading mesos M (higher when mesos are short; never below K_REF)."""
-    M = max(float(M or M_REF), 1.0)
-    return max(K_REF, K_REF * (M_REF / M) ** M_POWER)
+    """The return demanded per mesos paid: K_REF at any trading mesos (owner, 2026-10-16)."""
+    return K_REF
+
+
+def slot_charge(stackable, M):
+    """The slot charge per unit at trading mesos M: A x sqrt(M / M_ANCHOR) (owner, 2026-10-16)."""
+    M = max(float(M or M_ANCHOR), 1.0)
+    return (A_SCROLL_UNIT if stackable else A_PIECE) * (M / M_ANCHOR) ** SLOT_POWER
 
 
 def is_buy(mf, stackable, fair, price, M):
     """True if one unit at this price is a buy (the trigger above)."""
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
-    return margin(mf, fair, price) >= (A_SCROLL_UNIT if stackable else A_PIECE) + k_of(M) * price
+    return margin(mf, fair, price) >= slot_charge(stackable, M) + k_of(M) * price
 
 
 def limit_price(mf, stackable, fair, M):
     """The highest price per unit the trigger buys at (0: never)."""
-    a = A_SCROLL_UNIT if stackable else A_PIECE
+    a = slot_charge(stackable, M)
     return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
@@ -123,4 +130,5 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 def describe(mf, M):
     """One line for logs: the trigger's numbers at M."""
-    return f"M {M:,.0f}: k {k_of(M):.3f}, A {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"
+    return (f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {slot_charge(False, M):,.0f} a piece / "
+            f"{slot_charge(True, M):,.0f} a scroll unit")

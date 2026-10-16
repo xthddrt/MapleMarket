@@ -19,9 +19,10 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 
 THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
-0.97 x our store price (fair - 6%, rounded down) - price >= A + k x price, A = 9,000 an NX piece / 2,000 a scroll unit,
-k = 0.20 at the trading mesos M = 1M (config.local.json "trading_mesos", else the feed's; higher with less, never lower),
-never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The same answer on every PC.
+0.97 x our store price (fair - 6%, rounded down) - price >= A x sqrt(M / 2M) + 0.20 x price, A = 9,000 an NX piece /
+2,000 a scroll unit (the slot charge, growing with the trading mesos M: config.local.json "trading_mesos", else the
+feed's; owner 2026-10-16), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
+same answer on every PC.
 
 The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
 >= buy_filter_net, a full store slot at this offer's edge >= buy_filter_slot_gain, this trade's ROI >= buy_filter_roi.
@@ -490,7 +491,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
             rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
-                       rule_A=buy_rule.A_SCROLL_UNIT if row["kind"] == "stackable" else buy_rule.A_PIECE,
+                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M)),
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))

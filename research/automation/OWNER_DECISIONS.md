@@ -213,3 +213,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    They're bought by the buy rule as before and held: never listed (`trade_items.HOLD_IDS`, `store.plan`), never among
    a swap's listings (`central_server.HOLD_IDS`, the same ids; the shop gives them away with the rest of its stock).
    Everything else NX is listed again (`store.SELL_NX = True`, `central_server.SWAP_NX = True`).
+
+15. **The buy trigger's slot charge grows with mesos; trading mesos 3M (2026-10-16)**: "the relationship of discount
+   needed decreasing as fair increasing makes sense. BUT the relationship that discounts needed increase as total meso
+   goes up should be a result of the formulation. in no way does it make sense for you to be more incentivize to buy
+   low fair price scrolls as you have more mesos to allocate", then "lets do the new formulation and have it set at
+   3M". A unit is bought when 0.97 x store_price(fair) - price >= A x sqrt(M / 2M) + 0.20 x price (price <= 0.80 x
+   fair): A = 2,000 a scroll unit / 9,000 an NX piece (the slot charge, as before at 2M), k = 0.20 at any M (was
+   0.20 x (1M / M)^0.6, never below 0.20). `buy_rule.slot_charge / is_buy / limit_price`; `strategy.TRADING_MESOS`
+   3,000,000 (was 2M): slot charge 2,449 a scroll unit / 11,023 an NX piece.
