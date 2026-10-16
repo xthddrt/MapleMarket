@@ -1802,12 +1802,6 @@ def look_for_space(hwnd, room, db, log=print):
     if look is None:
         return [], None, []
     tag = name_tag(look["frame"])
-    if tag is None:   # (another player standing on the portal with us: their name tag drawn over ours (the Mac, ch10
-        sr.hold_key("right", 0.15)   # r11, 2026-10-16): a small step off it, one more look)
-        time.sleep(0.4)
-        again = room_crawler.look_round(hwnd)
-        if again is not None and name_tag(again["frame"]) is not None:
-            look, tag = again, name_tag(again["frame"])
     if tag is None:
         log("  space: our name tag isn't in view")
         try:   # (the view kept: why the tag wasn't seen, e.g. the Mac in ch10 r11 three times, 2026-10-16)
