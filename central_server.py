@@ -1194,48 +1194,51 @@ def swap_plan(receiver_stock, giver_stock, feed_items, receiver, slots=SWAP_KEEP
                           "value": round(c[0])} for c in mine]}
 
 
-TOP_N = 36   # the stock's most valuable items two stores would list (owner, 2026-10-16: "the top 36 items")
+NX_BIG = 100_000   # NX at or over this fair: listed only to save a swap while a store is open (owner, 2026-10-16)
 
 
 def fill_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
-    """A one-store swap (owner, 2026-10-16, to swap as little as possible: "if the store account has atleast 18 of the
-    top 36 items, then they go and sell it directly. if there is a scroll that has split in quantity between the two
-    accounts, it doesn't count as of the 18 unless fully traded from one to another"; a trade "just enough to reach
-    18"). Both stocks ranked (_swap_candidates, the stores' listed rows counted); the top TOP_N (an NX item at most
-    twice: one a store). The receiver's own: those wholly on its side (a stackable split between the two isn't), one of
-    each NX item. `slots` of them: no trade. Fewer: the next of the top TOP_N, in order, until it has `slots` (the
-    giver's rows of each: a split stackable's part, a piece). -> {"receiver_gives": [], "giver_gives", "listings",
+    """A one-store swap: what the new shop lists and what (little) moves to it (owner, 2026-10-16: "if the store
+    account has atleast 18 ... they go and sell it directly"; then the listing order: "1. scrolls. if we can sell
+    scrolls we sell scrolls first. just not split between the accounts. don't even need to be in top 36. just not
+    split. 2. nx under 100k. not even [in the top 36]. 3. nx above 100k only if that can save a swap when there is an
+    active shop. else we just do the swap and try to get all scrolls listed"). The receiver's own (wholly on its side:
+    a scroll split between the two isn't; one of each NX item), in that order, each group by mesos (fair x units):
+    scrolls (stackables), then NX under NX_BIG. `slots` of them: no trade. Else, a store open now (either side lists:
+    its rows in the stock) and its NX at NX_BIG or more make up the rest: no trade either. Else a trade: the giver's
+    scrolls (a split one's part too), then its NX under NX_BIG, until the receiver has `slots`. Held items never count
+    or move. -> {"receiver_gives": [], "giver_gives", "listings" (the receiver's, in the order above, its big NX last),
     "trade": anything to move}."""
     feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver", with_store=True)
-    top, copies = [], {}
-    for c in cands:
-        if len(top) >= TOP_N or c[0] <= 0:
-            break
-        if (feed.get(c[1]) or {}).get("kind") == "NX piece":
-            if copies.get(c[1], 0) >= 2:
-                continue
-            copies[c[1]] = copies.get(c[1], 0) + 1
-        top.append(c)
-    nx = lambda c: (feed.get(c[1]) or {}).get("kind") == "NX piece"
-    have, nx_have = [], set()
-    for c in top:
-        if all(side == "receiver" for side, _ in c[2]) and not (nx(c) and c[1] in nx_have):
-            have.append(c)
-            nx_have.add(c[1]) if nx(c) else None
-    chosen = list(have[:slots])
-    gives = []
-    if len(chosen) < slots:
-        taken = {id(c) for c in chosen}
-        for c in top:
-            if len(chosen) >= slots:
+    cands = [c for c in cands if c[0] > 0]
+    scroll = lambda c: (feed.get(c[1]) or {}).get("kind") == "stackable"
+    big = lambda c: not scroll(c) and float((feed.get(c[1]) or {}).get("fair") or 0) >= NX_BIG
+    own = lambda c: all(side == "receiver" for side, _ in c[2])
+    active = any(r.get("where") == "store" for r in list(receiver_stock) + list(giver_stock))
+    nx_seen = set()
+
+    def pick(test, limit, out):
+        for c in cands:
+            if len(out) >= limit:
                 break
-            if id(c) in taken or (nx(c) and c[1] in nx_have):
+            if not test(c) or c in out:
                 continue
-            chosen.append(c)
-            nx_have.add(c[1]) if nx(c) else None
-            gives += [r for side, r in c[2] if side == "giver"]
-    rank = {id(c): k for k, c in enumerate(top)}
-    chosen.sort(key=lambda c: rank[id(c)])
+            if not scroll(c):
+                if c[1] in nx_seen:
+                    continue
+                nx_seen.add(c[1])
+            out.append(c)
+        return out
+    base = pick(lambda c: own(c) and scroll(c), slots, [])
+    base = pick(lambda c: own(c) and not scroll(c) and not big(c), slots, base)
+    big_own = pick(lambda c: own(c) and big(c), slots, [])
+    gives, added = [], []
+    if len(base) < slots and not (active and len(base) + len(big_own) >= slots):
+        added = pick(lambda c: not own(c) and scroll(c), slots - len(base), [])
+        added = pick(lambda c: not own(c) and not scroll(c) and not big(c), slots - len(base), added)
+        gives = [r for c in added for side, r in c[2] if side == "giver"]
+    chosen = (base + added)[:slots]
+    chosen += big_own[:slots - len(chosen)]
     return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
             "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
                           "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in chosen]}

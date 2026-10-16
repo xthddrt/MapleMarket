@@ -485,6 +485,7 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
 
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
+NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
@@ -582,7 +583,11 @@ def plan(inventory, feed, buys, listed=()):
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
                         "kind": "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"})
-    out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
+    # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
+    # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
+    group = lambda e: (0 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
+                       else 1 if e["fair"] < NX_BIG else 2)
+    out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
     # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx
     # items even if they would each individually fall into the top 18, we can only list 1 per shop. i think when buyers

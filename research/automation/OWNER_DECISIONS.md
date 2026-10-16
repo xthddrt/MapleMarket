@@ -269,3 +269,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    `_give_nothing` / `_take_over` (no trade; the handover: `store.go_to_spot`, `_open_here`), the trade by item id
    (`_ours_by_plan`).
 
+20. **The store's 18: scrolls first, then NX under 100k (2026-10-16)** (via desk2, confirmed with me): "1. scrolls. if
+   we can sell scrolls we sell scrolls first. just not split between the accounts. don't even need to be in top 36.
+   just not split. 2. nx under 100k. not even [in the top 36]. 3. nx above 100k only if that can save a swap when there
+   is an active shop. else we just do the swap and try to get all scrolls listed." `central_server.fill_plan`: the new
+   shop's own scrolls (not split) then its NX under `NX_BIG` (100k); 18 of them: no trade; a store open and its NX at
+   100k+ make up the rest: no trade; else the other gives scrolls first, then NX under 100k, until 18.
+   `store.plan`'s slots in the same order (each group by mesos back).
+
