@@ -215,6 +215,9 @@ GAME_HWND = None   # the game window, once found
 MOUSE_MARGIN = 3   # the cursor never goes closer than this to the game window's edges
 RESUME_IDLE_S = 10   # paused (another window in front): resume after this long without keyboard/mouse use
 PAUSE_LIMIT_S = 30 * 60
+FORCE_FRONT = [0]   # > 0 (a swap or trade is on: money_swap.give/receive): the game brought to the front at once
+                    # when another window is in front, no idle wait (owner, 2026-10-16: "for a swap you should be able to
+                    # bring the maplestory client to the front even if im in claude")
 PAUSES = 0   # how many times a run has paused (someone used the PC): what we knew about the game may be stale
 
 
@@ -251,6 +254,19 @@ def require_game_in_front():
         time.sleep(0.1)
         if _game_is_in_front(GAME_HWND):
             return
+    if FORCE_FRONT[0]:   # (a swap or trade: no waiting for the PC to be idle)
+        for _ in range(5):
+            try:
+                bring_to_front(GAME_HWND)
+            except RuntimeError:
+                pass
+            time.sleep(0.3)
+            if _game_is_in_front(GAME_HWND):
+                print(f"  the game brought to the front (a swap or trade is on; {gio.foreground_title()!r} was)",
+                      flush=True)
+                release_keys()
+                time.sleep(0.3)
+                return
     global PAUSES
     PAUSES += 1
     print(f"  paused: {gio.foreground_title()!r} is in front; resuming after "

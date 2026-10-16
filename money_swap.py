@@ -1097,7 +1097,11 @@ def give(hwnd, sw, log=print):
     item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
     _not_second_store()
     beat("swap", None, f"swap {sw['id']}: giving", force=True)
-    given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
+    sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
+    try:
+        given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
+    finally:
+        sr.FORCE_FRONT[0] -= 1
     try:
         import buyer
         # (our mesos as last read are from before we were the shop: not known until read again; a stale low value
@@ -1253,7 +1257,11 @@ def receive(hwnd, sw, log=print):
     buy log as soon as they're here), check what arrived, record it. Returns the items received. Raises SwapFailed."""
     _not_second_store()
     beat("swap", None, f"swap {sw['id']}: receiving", force=True)
-    return _guarded(lambda: _receive(hwnd, sw, log), hwnd, sw, log)
+    sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
+    try:
+        return _guarded(lambda: _receive(hwnd, sw, log), hwnd, sw, log)
+    finally:
+        sr.FORCE_FRONT[0] -= 1
 
 
 def _receive(hwnd, sw, log):

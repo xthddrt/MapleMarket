@@ -590,8 +590,17 @@ def accept_request(hwnd, partner, me, timeout, log=print, abort=None):
         log(f"    {partner}'s trade request accepted")
         got, f = wait(hwnd, trade_window, 5.0, step=0.3)
         if not got:
+            # (a stale notice: an earlier request the partner already gave up on stays on screen, and accepting it opens
+            # nothing; 2026-10-16 Brahma test: accepted at once, the fresh request came later): cleared, wait on
             _shot(hwnd, "no_window_after_accept")
-            raise TradeError("accepting the request didn't open a trade window")
+            f = sr.grab(hwnd)
+            at = notice(f)
+            if at is not None:
+                _click_rel(hwnd, at, NOTICE_DECLINE, jitter_x=1, jitter_y=1)
+            park(hwnd)
+            log(f"    accepting it opened no trade window (an old request): waiting for a fresh one from {partner}")
+            time.sleep(1.0)
+            continue
         a, f = verify_window(hwnd, partner, me, my_side_empty=True, partner_side_empty=True)
         learn("notice", partner, mask)
         return a

@@ -31,6 +31,43 @@ role, me, partner, spot_x = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.arg
 assert role in ("receive", "give"), "role: receive or give"
 log = lambda m: print(m, flush=True)
 SETTLE_S, WAIT_ITEMS_S, WAIT_SUCCESS_S = 1.5, 240, 90
+GIVE_WAIT_S, READY_WAIT_S, REQUEST_TRIES = 10 * 60, 15 * 60, 4
+
+# The two scripts line up by themselves through the server's notes (owner, 2026-10-16: "the two claudes should
+# automatically coordinate instead of relying on me to relay the message"): the giver says READY once it waits for the
+# request; the receiver requests only then (a READY from the last READY_WAIT_S counts: either can start first); both
+# post the result. Each PC's Claude sees these notes too (pc_share listen).
+import pc_share
+MACHINES = {"Thrifty": "desk1", "AMWF": "desk2", "Brahma": "mac"}
+TAG = "[auto trade test]"
+
+
+def tell(text):
+    try:
+        pc_share._post("/api/notes", {"sender": pc_share._cfg()["machine"], "recipient": MACHINES[partner],
+                                      "text": f"{TAG} {me} -> {partner}: {text}"})
+    except Exception as e:   # noqa: BLE001  (the server out of reach: the other side's timeout decides)
+        log(f"(couldn't post the note: {e})")
+
+
+def ready_seen():
+    """True if the partner's PC said READY (to this PC) within the last READY_WAIT_S."""
+    from datetime import datetime, timezone
+    mine = pc_share._cfg()["machine"]
+    try:
+        notes = pc_share.all_notes(mine)
+    except Exception:   # noqa: BLE001
+        return False
+    now = datetime.now(timezone.utc)
+    for n in notes:
+        if n["sender"] == MACHINES[partner] and n["text"].startswith(f"{TAG} {partner} -> {me}: READY"):
+            at = datetime.fromisoformat(n["at"].replace("Z", "+00:00"))
+            if (now - at).total_seconds() < READY_WAIT_S:
+                return True
+    return False
+
+
+sr.FORCE_FRONT[0] += 1   # (the game to the front at once while this runs, even with someone at the PC)
 
 hwnd = sr.find_game_window()
 sr.GAME_HWND = hwnd
@@ -80,10 +117,26 @@ def partner_hint(timeout=180):
 try:
     if role == "receive":
         n_items = int(sys.argv[5])
-        hint = partner_hint()
-        if hint is None:
-            raise trade.TradeError(f"{partner} isn't on screen")
-        win = trade.request_trade(hwnd, partner, me, hint, 60.0, log)   # (checked: names, mesos 0, our side empty)
+        log(f"waiting for {partner}'s READY (up to {READY_WAIT_S // 60} min)")
+        end = time.time() + READY_WAIT_S
+        while not ready_seen():
+            if time.time() > end:
+                raise trade.TradeError(f"no READY from {partner}'s PC in {READY_WAIT_S // 60} min")
+            time.sleep(3)
+        log(f"{partner} is READY: requesting")
+        win = None
+        for k in range(REQUEST_TRIES):   # (a request not taken in time: asked again)
+            hint = partner_hint()
+            if hint is None:
+                raise trade.TradeError(f"{partner} isn't on screen")
+            try:
+                win = trade.request_trade(hwnd, partner, me, hint, 60.0, log)   # (checked: names, mesos 0, our side empty)
+                break
+            except trade.TradeError as e:
+                if k == REQUEST_TRIES - 1 or trade.trade_window(sr.grab(hwnd)) is not None:
+                    raise
+                log(f"  request {k + 1}: {e}: asking again")
+                time.sleep(3)
         log(f"trade window open with {partner}; waiting for {n_items} item(s) on their side")
         end, steady, last = time.time() + WAIT_ITEMS_S, 0, -1
         while time.time() < end:
@@ -115,7 +168,10 @@ try:
             batch.append({"tab": "use", "slot": hit["slot"], "name": want, "units": hit["count"]})
         log("to give: " + ", ".join(f"{b['name']} x{b['units']} (use slot {b['slot']})" for b in batch))
         store.close_inventory(hwnd)
-        win = trade.accept_request(hwnd, partner, me, 300, log)   # (checked: the notice's name, the window's names)
+        tell(f"READY: waiting for {partner}'s trade request ({GIVE_WAIT_S // 60} min) to give "
+             + ", ".join(f"{b['name']} x{b['units']}" for b in batch))
+        log(f"READY sent to {MACHINES[partner]}: waiting for {partner}'s request")
+        win = trade.accept_request(hwnd, partner, me, GIVE_WAIT_S, log)   # (checked: the notice's name, the window's names)
         inv = store.ensure_open(hwnd)
         if inv is None:
             raise trade.TradeError("the inventory won't open")
@@ -132,10 +188,13 @@ try:
         trade.press_trade(hwnd, partner, me, log)
     if trade.wait_success(hwnd, WAIT_SUCCESS_S, log):
         log("TRADE DONE: \"Trade successful\"")
+        tell("TRADE DONE (Trade successful)")
     else:
         log("TRADE NOT CONFIRMED: no \"Trade successful\" (check both inventories)")
+        tell("TRADE NOT CONFIRMED: no 'Trade successful' (check both inventories)")
 except trade.TradeError as e:
     log(f"TRADE STOPPED: {e}: cancelling, nothing more goes in")
+    tell(f"TRADE STOPPED: {e}")
     try:
         trade.cancel(hwnd, log)
     except Exception:   # noqa: BLE001
