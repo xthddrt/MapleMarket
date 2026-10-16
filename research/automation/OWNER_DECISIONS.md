@@ -323,7 +323,16 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      one opening, standing exactly where the old shop stood: type the store name faster and don't re-scan the
      inventory for the permit (its slot known beforehand).
    - With 2 or 3 shops, the shop with the most mesos takes the top 18 (ranks 1-18), the next 19-36, the third 37-54.
-   - Mesos are never traded between accounts (the 5% fee); only items. At least 1 hour between swaps, as before.
+   - Mesos are never traded between accounts (the 5% fee); only items. At least 1 hour between swaps, as before; a
+     top-18 trade and the handover right after it count as one rotation (the hour starts after the handover).
+   - The owner's answers on desk1 for the shared code (2026-10-16): more shops wanted than open: the POOREST buyer opens
+     the new store (at a new spot), after a top-18 trade from the other buyer if there is one; fewer wanted: the
+     RICHEST shop closes at its next hourly check (back to scraping and buying with its stock); "the shop has more
+     mesos than the buyer" counts the shop account's total (its mesos + its store's till).
+   - First live run (2026-10-16 ~14:00 MDT, the owner: "treat this as actively running"): Thrifty gave Brahma the top
+     18 of the two buyers' stock in two trades (5 NX + 13 scrolls), then the handover with AMWF at channel 14 room 7
+     ("handover with AMWF anyway": the total, ~318k, would have called for 2 shops); AMWF and Thrifty parked until
+     the shared 3-account code is in.
 
 20. **The store's 18, split scrolls allowed (2026-10-16 evening)**: "You just list the top 18 that you have. Of course
    held items are off the list. and if you can list the nx under 100k you do have ... top 18 only means top for remaining
