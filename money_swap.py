@@ -1189,6 +1189,15 @@ def _take_over(hwnd, sw, plan, log):
         log(f"  handover: to {other}'s store (channel {spot['channel']} room {spot['room']}, minimap x {spot['dot'][0]})")
         ok, _ = store.go_to_spot(hwnd, spot, chan.STATE.get("channel"), log)
         if ok:
+            try:   # (our stock read now, while the old store still stands: tests/store_open_live.py takes it from
+                #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left; owner,
+                #   2026-10-16: the handover ~40 s faster, "no inventory re-scan")
+                pre = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
+                store.close_inventory(hwnd)
+                with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
+                    json.dump({"at": time.time(), "inventory": pre}, fh)
+            except Exception as e:   # noqa: BLE001  (not read: the opening reads it, as before)
+                log(f"  (stock not read before the handover: {type(e).__name__}: {e})")
             step(sw, "under the store")
             if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60):
                 opened = _open_here(hwnd, log)
