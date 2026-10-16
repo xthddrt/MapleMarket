@@ -488,7 +488,21 @@ SLOTS = 18
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
-STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
+STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night): the name when what it will list isn't known
+PLANNED_KINDS = [None]   # the kinds ("NX", "scroll") of the last plan made in this runner: the store's name from them
+
+
+def store_name():
+    """The name typed for our store (owner, 2026-10-16): "Scrolls" when all it lists is scrolls, "NX" when just NX,
+    "NX and Scrolls" when both, or when the plan isn't known yet (the name is typed before the items are listed: the
+    last plan made, by count_listable before a search or by the last opening, a reprice's)."""
+    kinds = PLANNED_KINDS[0]
+    return {frozenset({"scroll"}): "Scrolls", frozenset({"NX"}): "NX"}.get(frozenset(kinds or ()), STORE_NAME)
+
+
+def note_plan(listings):
+    """The plan's kinds kept for store_name."""
+    PLANNED_KINDS[0] = {e["kind"] for e in listings} or None
 
 
 AVOID_CHANNELS = set()   # set by the money accounts' runner while the other account's store stands (owner,
@@ -506,6 +520,7 @@ def count_listable(hwnd):
     import store_policy
     buys = store_policy._buys()
     listings, _ = plan(inventory, feed, buys, split=partner_held_ids())
+    note_plan(listings)
     close_inventory(hwnd)
     return len(listings)
 
@@ -1178,11 +1193,13 @@ def _closed_shot(frame, stamp, what, record=False):
 
 
 def name_store(hwnd, at, log=print):
-    """The name box is up (at: its prompt): type STORE_NAME, Enter. "open" once the store window shows; "refused" when
+    """The name box is up (at: its prompt): type store_name(), Enter. "open" once the store window shows; "refused" when
     the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
     refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
     sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
-    type_text(STORE_NAME)
+    name = store_name()
+    log(f"  the store's name: {name}")
+    type_text(name)
     sr.press_key("enter")
     for _ in range(40):
         time.sleep(0.1)

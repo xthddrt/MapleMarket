@@ -5,7 +5,7 @@ r"""Live (owner watching): set up and open our store on this PC's account (store
 
 1. reads the inventory (Use, Deco) and plans the listings: only what the buyer bought, at fair - 3% rounded down to
    ...999, the 18 with the most mesos back if sold, NX first; 2. finds a free spot from the crawls' room data (store.open_somewhere; the minimap
-   kept open), walks there, the store permit, names it "NX and Scrolls"
+   kept open), walks there, the store permit, names it (store.store_name: "Scrolls", "NX" or "NX and Scrolls")
    (space test: create store_space_only.txt: walk to the first free spot and stop; on a spot the owner chose: create
    store_here_only.txt: the permit tried where we stand only, no walking); 3. adds each listing, reading the TO SELL box back before OK and
    the store's row after it; 4. any mismatch: stops WITHOUT opening (the store stays unopened, to check by hand);
@@ -102,6 +102,7 @@ if not already_open:
     buys = store_policy._buys()
     store.record_inventory(inventory, "store opening (before listing)", listed, feed)
     listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids())
+    store.note_plan(listings)
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
