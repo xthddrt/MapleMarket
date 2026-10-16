@@ -221,8 +221,16 @@ def start_heartbeat():
         import sync_client
         while True:
             time.sleep(5)
-            hb = dict(_hb)
-            if hb["role"] and time.time() - _last["beat"] >= BEAT_EVERY_S:
+            hb, fresh = dict(_hb), False
+            if hb["role"] == "buyer":   # (a buyer's mesos sent as soon as confirmed, not at the next room: the 3-account
+                try:                    #   decisions need every account's; 2026-10-16, AMWF's None held Thrifty's store)
+                    import buyer
+                    if buyer.mesos_confirmed() and buyer.LAST_MESOS[0] != hb["mesos"]:
+                        hb["mesos"] = _hb["mesos"] = buyer.LAST_MESOS[0]
+                        fresh = True
+                except Exception:   # noqa: BLE001
+                    pass
+            if hb["role"] and (fresh or time.time() - _last["beat"] >= BEAT_EVERY_S):
                 try:
                     _post("/api/money/beat", {"account": account(), "machine": sync_client.load_config().get("machine"),
                                               "role": hb["role"], "mesos": hb["mesos"], "note": hb["note"]}, retry=False)
@@ -1260,6 +1268,10 @@ def give(hwnd, sw, log=print):
     """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade every stock
     item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
     _not_second_store()
+    try:   # (a buyer that gives, e.g. a top-18 trade: an item trade moves no mesos, its reading stays good)
+        was_shop = account() in shops(state())
+    except Exception:   # noqa: BLE001
+        was_shop = True
     beat("swap", None, f"swap {sw['id']}: giving", force=True)
     sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
     try:
@@ -1269,8 +1281,10 @@ def give(hwnd, sw, log=print):
     try:
         import buyer
         # (our mesos as last read are from before we were the shop: not known until read again; a stale low value
-        # asked for a swap straight back: the review, 2026-10-12)
-        buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+        # asked for a swap straight back: the review, 2026-10-12. A buyer that gave keeps its reading: swap 53,
+        # 2026-10-16, AMWF's mesos forgotten after its top-18 trade, and Thrifty's store waited on them)
+        if was_shop:
+            buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
     except Exception:   # noqa: BLE001
         pass
     return given
