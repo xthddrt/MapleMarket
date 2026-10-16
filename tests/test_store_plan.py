@@ -23,6 +23,7 @@ cost = {1: 9_500, 2: 50_000, 3: 5_000, 4: 10_000}
 units = {1: 10, 2: 1, 3: 1, 4: 1}
 buys = [{"outcome": "bought", "item_id": i, "units": units[i], "cost": cost[i] * units[i]} for i in fair]
 checks = []
+store.SELL_NX = True   # (the checks below test the plan with NX listed; scrolls only since 2026-10-15: checked after)
 real = store.SLOTS
 store.SLOTS = 2
 chosen, notes = store.plan(inventory, feed, buys)
@@ -36,6 +37,10 @@ store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("store order: NX first, then the scrolls by price each, the dearest first (owner, 2026-10-14)",
                [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
+store.SELL_NX = False
+chosen, notes = store.plan(inventory, feed, buys)
+checks.append(("scrolls only (owner, 2026-10-15: no more NX sold): the NX hat not listed, noted as held",
+               ("Hat NX" in [e["name"] for e in chosen], any(n.startswith("NX: Hat NX") for n in notes)), (False, True)))
 store.SLOTS = real
 
 # The cost of what we hold: each item's newest buys, as many units as held (owner, 2026-10-14: "some scrolls have been

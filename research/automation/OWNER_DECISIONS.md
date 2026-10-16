@@ -196,3 +196,7 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    handed on whole as before; the other had passed it already -> "neither can afford the rest". A non-bundle stack
    (bundle_size 1): any number of units. A shop stepping in does the same (`room_mover.split_affordable`, `hand_rest`;
    server `order_results` `units`). Example: order 404 (3 x 40k, AMWF ~100k) would have bought 2.
+
+13. **Stores sell scrolls only (2026-10-15)**: "we only sell scrolls in shop now. no more NX items are sold only bought
+   with edge." NX items are still bought by the buy rule and held; they're never listed (`store.SELL_NX = False`), and
+   a swap's top 18 are scrolls only (`central_server.SWAP_NX = False`: NX stays with the other account).

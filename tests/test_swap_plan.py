@@ -11,6 +11,8 @@ sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="swap_plan_")
 os.environ["MARKET_ROOT"] = TMP
 import central_server as cs  # noqa: E402
+cs.SWAP_NX = True   # (the checks below test the plan with NX among the shop's items; scrolls only since 2026-10-15:
+                    #  checked at the end)
 
 checks = []
 
@@ -76,6 +78,12 @@ check("both stocks in: the plan with the feed's fair (5 listings, the giver give
       (len(plan.get("listings", [])), len(plan.get("giver_gives", [])), "made_at" in plan), (5, 4, True))
 sw = cs.money_step({"swap_id": sid, "account": "AMWF", "step": "round 1", "info": {"stock": []}})["swap"]
 check("the plan is made once: a later post doesn't change it", sw["info"]["plan"]["made_at"], plan["made_at"])
+
+cs.SWAP_NX = False
+p = cs.swap_plan(shop, giver, FEED, slots=3)
+check("scrolls only (owner, 2026-10-15): no NX hat among the shop's items; the giver keeps its hats",
+      ([l["name"] for l in p["listings"]], sorted(r["name"] for r in p["giver_gives"])),
+      (["Scroll A", "Scroll B", "Cheap Scroll"], ["Scroll A", "Scroll B"]))
 
 bad = 0
 for name, got, want in checks:

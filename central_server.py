@@ -1078,6 +1078,7 @@ def money_swap(body):
 
 
 STORE_SLOTS = 18   # a store's listing slots
+SWAP_NX = False    # NX pieces never among the shop's items (owner, 2026-10-15: "we only sell scrolls in shop now")
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
                    # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
 
@@ -1107,6 +1108,8 @@ def swap_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
         iid = int(r["item_id"]) if r.get("item_id") is not None else None
         if iid is not None and iid in by_item:
             continue
+        if iid is not None and (feed.get(iid) or {}).get("kind") == "NX piece" and not SWAP_NX:
+            continue   # (owner, 2026-10-15: "we only sell scrolls in shop now": NX stays with the other account)
         for _ in range(int(r["units"])):
             cands.append((fair(iid) if iid is not None else 0.0, iid if iid is not None else -1, [(side, r)]))
     # (the most mesos first; a tie: the receiver's own rows first, so fewer items move; then by item id)

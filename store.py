@@ -483,6 +483,8 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
 
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
+SELL_NX = False   # (owner, 2026-10-15: "we only sell scrolls in shop now. no more NX items are sold only bought with edge":
+                  #  NX items are bought by the buy rule as before and held, never listed)
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 
 
@@ -554,6 +556,9 @@ def plan(inventory, feed, buys, listed=()):
             iid = names.get(s["name"]) if s["name"] else None
             if iid is None:
                 notes.append(f"{tab} slot {s['slot']}: {s['name'] or 'unknown'} ({s['why']}): not listed")
+                continue
+            if tab in ("deco", "cash") and not SELL_NX:   # (owner, 2026-10-15: "we only sell scrolls in shop now. no
+                notes.append(f"NX: {s['name']}: held, not sold (scrolls only)")   #  more NX items are sold only bought")
                 continue
             if iid not in bought or bought[iid][0] <= 0:
                 notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")
