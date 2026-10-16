@@ -1,0 +1,142 @@
+"""Live item trade between two of our characters (owner, 2026-10-16: Brahma, the Mac's character, joins the money
+accounts; trade test phase B, the owner watching): the giver hands over the named items (whole stacks, as trade.put_item
+always does) through the real checked steps; no mesos ever (the owner: a 5% fee, never). The two PCs coordinate through
+the trade window itself, in the swap's order: the receiver requests, the giver accepts and puts its items in, checks
+the window and presses TRADE; the receiver waits until the giver's side holds that many items (steady), checks the
+window and presses TRADE; both wait for "Trade successful".
+
+Checks (trade.py, as in a swap): the CHARACTER INFO name (receiver) / the notice's name (giver); both names on the
+trade window pixel for pixel against the recorded pictures (the Mac's own: *_mac.png); both mesos boxes 0; our side
+empty (receiver) / the counts; any doubt: CANCEL, nothing moves.
+
+    python tests/trade_items_live.py receive <me> <partner> <spot_x> <n_items>
+    python tests/trade_items_live.py give    <me> <partner> <spot_x> "<item name>" ["<item name>" ...]
+e.g. the Mac:  receive Brahma Thrifty 125.5 2
+     desk1:    give Thrifty Brahma 130.5 "Earring Evasion Scroll: Greater" "Topwear HP Scroll: Intermediate"
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import channel
+import login
+import money_swap as ms
+import room_mover as rm
+import shop_reader as sr
+import store
+import trade
+
+role, me, partner, spot_x = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+assert role in ("receive", "give"), "role: receive or give"
+log = lambda m: print(m, flush=True)
+SETTLE_S, WAIT_ITEMS_S, WAIT_SUCCESS_S = 1.5, 240, 90
+
+hwnd = sr.find_game_window()
+sr.GAME_HWND = hwnd
+sr.bring_to_front(hwnd)
+time.sleep(0.5)
+
+# to the meeting place (as money_swap.meet, at spot_x)
+if not login.ensure_in_game(hwnd, log) or not rm.back_to_entrance(hwnd, log):
+    raise SystemExit("not in the game / not at the Entrance")
+for _ in range(10):
+    if channel.STATE.get("channel") == ms.MEET_CHANNEL or channel.change_channel(hwnd, ms.MEET_CHANNEL, log, confirm=False):
+        break
+    time.sleep(3)
+    rm.to_entrance(hwnd, log)
+if channel.STATE.get("channel") != ms.MEET_CHANNEL:
+    raise SystemExit(f"couldn't get into channel {ms.MEET_CHANNEL}")
+sr.CHANNEL = ms.MEET_CHANNEL
+rm.set_location("entrance")
+rm.set_minimap(hwnd, "compact")
+pos = rm.find_dot(hwnd)
+if pos is not None and pos[1] == rm.UPPER_Y:
+    rm.change_floor(hwnd, rm.GROUND_Y, log)
+rm.walk_to_dot(hwnd, spot_x, lambda m: None)
+time.sleep(0.8)
+log(f"at channel {ms.MEET_CHANNEL}'s Entrance, minimap {rm.my_dot(sr.grab(hwnd))} (wanted x {spot_x})")
+
+
+def partner_hint(timeout=180):
+    """A point on the partner (above their name tag), from the recorded name-tag picture or, failing that, the name
+    tags read by OCR; waits for them to arrive."""
+    want = trade._norm(partner)
+    end = time.time() + timeout
+    while time.time() < end:
+        f = sr.grab(hwnd)
+        tag = trade.name_tag_at(f, partner)
+        if tag is None:
+            for (x, y) in store.name_tags(f):
+                if trade._close(trade._norm(sr.ocr_text(f[max(0, y - 9):y + 10, max(0, x - 60):x + 61])), want):
+                    tag = (x, y)
+                    break
+        if tag is not None:
+            return (tag[0] + trade.TAG_TO_BODY[0], tag[1] + trade.TAG_TO_BODY[1])
+        time.sleep(2)
+    return None
+
+
+try:
+    if role == "receive":
+        n_items = int(sys.argv[5])
+        hint = partner_hint()
+        if hint is None:
+            raise trade.TradeError(f"{partner} isn't on screen")
+        win = trade.request_trade(hwnd, partner, me, hint, 60.0, log)   # (checked: names, mesos 0, our side empty)
+        log(f"trade window open with {partner}; waiting for {n_items} item(s) on their side")
+        end, steady, last = time.time() + WAIT_ITEMS_S, 0, -1
+        while time.time() < end:
+            f = sr.grab(hwnd)
+            if trade.trade_window(f) != win:
+                raise trade.TradeError("the trade window closed before the items came")
+            n = len(trade.filled(f, win, "L"))
+            steady = steady + 1 if n == last else 0
+            last = n
+            if n == n_items and steady >= 4:   # (the same count over ~2 s: the giver has finished putting them in)
+                break
+            time.sleep(0.5)
+        else:
+            raise trade.TradeError(f"{last} item(s) on {partner}'s side after {WAIT_ITEMS_S} s, {n_items} expected")
+        win, f = trade.verify_window(hwnd, partner, me, my_side_empty=True)
+        if len(trade.filled(f, win, "L")) != n_items:
+            raise trade.TradeError("the count on their side changed")
+        time.sleep(SETTLE_S)
+        trade.press_trade(hwnd, partner, me, log)
+    else:
+        names = sys.argv[5:]
+        # (our items' slots first, the inventory open: the Use tab read by hovering, as a swap's stock read)
+        tab_items = store.read_tab(hwnd, "use")
+        batch = []
+        for want in names:
+            hit = next((s for s in tab_items if s["name"] == want and s["slot"] not in [b["slot"] for b in batch]), None)
+            if hit is None:
+                raise SystemExit(f"{want!r} isn't in our Use tab: {[s['name'] for s in tab_items]}")
+            batch.append({"tab": "use", "slot": hit["slot"], "name": want, "units": hit["count"]})
+        log("to give: " + ", ".join(f"{b['name']} x{b['units']} (use slot {b['slot']})" for b in batch))
+        store.close_inventory(hwnd)
+        win = trade.accept_request(hwnd, partner, me, 300, log)   # (checked: the notice's name, the window's names)
+        inv = store.ensure_open(hwnd)
+        if inv is None:
+            raise trade.TradeError("the inventory won't open")
+        if trade.overlaps_window(win, inv):
+            raise trade.TradeError("the inventory window is over the trade window")
+        for j, it in enumerate(batch):
+            if not trade.put_item(hwnd, inv, it["tab"], it["slot"], win, j, log):
+                raise trade.TradeError(f"{it['name']} ({it['tab']} slot {it['slot']}) didn't go in")
+        win, f = trade.verify_window(hwnd, partner, me, partner_side_empty=True)
+        n = len(trade.filled(f, win, "R"))
+        if n != len(batch):
+            raise trade.TradeError(f"{n} items on our side, {len(batch)} put in")
+        time.sleep(SETTLE_S)
+        trade.press_trade(hwnd, partner, me, log)
+    if trade.wait_success(hwnd, WAIT_SUCCESS_S, log):
+        log("TRADE DONE: \"Trade successful\"")
+    else:
+        log("TRADE NOT CONFIRMED: no \"Trade successful\" (check both inventories)")
+except trade.TradeError as e:
+    log(f"TRADE STOPPED: {e}: cancelling, nothing more goes in")
+    try:
+        trade.cancel(hwnd, log)
+    except Exception:   # noqa: BLE001
+        pass

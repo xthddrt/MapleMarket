@@ -18,6 +18,7 @@ both show 0 (we never trade mesos: OWNER_DECISIONS 4).
 """
 import os
 import re
+import sys
 import time
 
 import cv2
@@ -137,12 +138,20 @@ def text_mask(frame, rect, thr=170):
     return m[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
+PICTURE_SUFFIX = "_mac" if sys.platform == "darwin" else ""   # this PC's own name pictures (a test of Windows
+                                                               # recordings sets it to "")
+
+
 def _known(kind, name):
-    """The recorded picture of name in kind ("trade", "charinfo", "notice"), or one learned live; None if neither."""
-    for d in (T, LEARNED):
-        p = os.path.join(d, f"{kind}_name_{name}.png")
-        if os.path.exists(p):
-            return cv2.imread(p, cv2.IMREAD_GRAYSCALE) > 127
+    """The recorded picture of name in kind ("trade", "charinfo", "notice"), or one learned live; None if neither. On the
+    Mac its own picture first (<kind>_name_<name>_mac.png): the trade window draws names differently there (Thrifty
+    31x10 on Windows, 30x10 on the Mac; 2026-10-16), and the check is pixel for pixel."""
+    names = ([f"{kind}_name_{name}{PICTURE_SUFFIX}.png"] if PICTURE_SUFFIX else []) + [f"{kind}_name_{name}.png"]
+    for fname in names:
+        for d in (T, LEARNED):
+            p = os.path.join(d, fname)
+            if os.path.exists(p):
+                return cv2.imread(p, cv2.IMREAD_GRAYSCALE) > 127
     return None
 
 
