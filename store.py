@@ -1240,7 +1240,11 @@ def close_store(hwnd):
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
         return False
-    sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
+    if sys.platform == "darwin":   # (the Mac: OK hovered then pressed, as the open box's; its picture the Mac's own,
+        import trade               #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
+        trade._click_rel(hwnd, at, CLOSE_OK, jitter_x=2, jitter_y=1)
+    else:
+        sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
     for _ in range(30):
         time.sleep(0.1)
         if sr.find_anchor(sr.grab(hwnd)) is None:
