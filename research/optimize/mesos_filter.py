@@ -185,7 +185,7 @@ def rates(rd, n_boot=200, seed=1):
     lids = np.array(list(groups))
     boots = [est(near.loc[np.concatenate([groups[x] for x in rng.choice(lids, len(lids))])]) for _ in range(n_boot)]
     B = pd.DataFrame(boots)
-    ci = {k: (float(B[k].quantile(0.05)), float(B[k].quantile(0.95))) for k in B}
+    ci = {k: (float(B[k].quantile(0.05)), float(B[k].quantile(0.95))) for k in B} if n_boot else {}
     w = np.array([near[(near.stackable) & (near.qty_items >= lo) & (near.qty_items <= hi)].hours.sum() for lo, hi in STACK_BUCKETS])
 
     def rfit(o):
@@ -195,9 +195,11 @@ def rates(rd, n_boot=200, seed=1):
         return float(np.exp(a)), float(g)
 
     R1, gm = rfit(base)
-    rb = np.array([rfit(b) for b in boots])
-    fit = {"R1": R1, "gamma": gm, "R1_ci": tuple(np.quantile(rb[:, 0], [0.05, 0.95]).tolist()),
-           "gamma_ci": tuple(np.quantile(rb[:, 1], [0.05, 0.95]).tolist())}
+    fit = {"R1": R1, "gamma": gm, "R1_ci": None, "gamma_ci": None}
+    if n_boot:
+        rb = np.array([rfit(b) for b in boots])
+        fit.update(R1_ci=tuple(np.quantile(rb[:, 0], [0.05, 0.95]).tolist()),
+                   gamma_ci=tuple(np.quantile(rb[:, 1], [0.05, 0.95]).tolist()))
     n = {"readings_near_fair": int(len(near)), "listings": int(len(lids)), "piece_readings": int((~near.stackable).sum()),
          "stack_bucket_readings": {f"{lo}-{hi}": int(((near.stackable) & (near.qty_items >= lo) & (near.qty_items <= hi)).sum())
                                    for lo, hi in STACK_BUCKETS}}
@@ -521,7 +523,7 @@ def write_params(path):
     """Measure the sale rates on the current snapshot and write the parameters to path; refuse (keep the old file) if a
     rate is outside SANE. Returns the parameters, or None when refused."""
     rd, _ = build()
-    rt = rates(rd, n_boot=20)
+    rt = rates(rd, n_boot=0)   # (the written parameters use base and fit only)
     h = 1.0 / rt["base"]["piece_rate"]
     checks = {"h_piece": h, "R1": rt["fit"]["R1"], "gamma": rt["fit"]["gamma"]}
     bad = {k: v for k, v in checks.items() if not SANE[k][0] <= v <= SANE[k][1]}

@@ -169,6 +169,17 @@ def num(row, col, sig=6):
 
 # ------------------------------------------------------------------ publishing (shared with export_scalp.py)
 def _alive(pid):
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5        # access denied: it runs (another user's); else: no such process
+        try:
+            code = ctypes.c_ulong()
+            return not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value == 259   # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -206,7 +217,12 @@ def swap_in(tmp, out, how):
         old = out + f".old{os.getpid()}"
         if os.path.exists(out):
             os.replace(out, old)
-        os.replace(tmp, out)
+        try:
+            os.replace(tmp, out)
+        except OSError:
+            if os.path.exists(old) and not os.path.exists(out):
+                os.replace(old, out)
+            raise
         shutil.rmtree(old, ignore_errors=True)
         return
     parent, base = os.path.split(os.path.abspath(out))
@@ -272,7 +288,11 @@ def publish(out, how, write):
     except BaseException:   # leave no half-written folder behind (the old out stays as it was)
         shutil.rmtree(tmp, ignore_errors=True)
         raise
-    swap_in(tmp, out, how)
+    try:
+        swap_in(tmp, out, how)
+    except BaseException:   # (not swapped in: no temporary folder left behind either)
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
     return result
 
 

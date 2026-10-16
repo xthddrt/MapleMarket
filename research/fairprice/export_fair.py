@@ -149,7 +149,7 @@ def main(argv=None):
     ev = fair_v3.item_events(raw, equip_stats=False)
     # stat scrolls and NX by fair_simple (their sales and asks are never stat-adjusted), the rest by fair_v3 on the
     # prices as they were; constants from all the data (history, not a backtest)
-    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, equip_stats=False, events=raw)
+    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev)   # (ev: item_events(raw, False))
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)

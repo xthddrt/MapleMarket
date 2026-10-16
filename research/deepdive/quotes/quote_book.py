@@ -595,9 +595,14 @@ def save_state(pred, num, db=None):
         if own:
             db.close()
     tmp = f"{state_path()}.tmp{os.getpid()}"
-    with open(tmp, "wb") as fh:
-        pickle.dump(st, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp, state_path())
+    try:
+        with open(tmp, "wb") as fh:
+            pickle.dump(st, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(tmp, state_path())
+    except BaseException:   # (no <state>.tmp<pid> left behind)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
 
 
 def quote_events_incremental(workers=1, log=print):
@@ -779,8 +784,13 @@ if __name__ == "__main__":
         raise RuntimeError(f"{mm_paths.DB} changed while quote_events was built")
     path = quote_events_path()                  # MM_TAG: quote_events.pkl.<tag> (was always the untagged file)
     tmp = f"{path}.tmp{os.getpid()}"
-    ev.to_pickle(tmp)
-    os.replace(tmp, path)                       # a reader never sees half a file
+    try:
+        ev.to_pickle(tmp)
+        os.replace(tmp, path)                   # a reader never sees half a file
+    except BaseException:                       # (no <path>.tmp<pid> left behind)
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     mm_paths.stamp_pickle(path, fp)
     save_state(pred, num, db)
     print("saved", path, "(stamped)")

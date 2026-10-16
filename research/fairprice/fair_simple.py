@@ -111,11 +111,13 @@ class FairModel:
         item_events: fair_v3.item_events of those, already made by the caller (export_feed.py: not made twice)."""
         ev = item_events if item_events is not None else fair_v3.item_events(
             events if events is not None else load_events(index=False), equip_stats=equip_stats)
+        known = ev.truncate(t_fit)   # (once: fit would truncate again, item_events carry no t_known_max)
         base = fair_v3.FairModel()
-        base.fit(ev.truncate(t_fit), t_fit)
+        base.fit(known, t_fit)
         base.prepare(ev)
         m = cls(traded_groups() if groups is None else groups, base)
-        return m.fit(ev, t_fit)
+        m.fit(known, t_fit)
+        return m.prepare(ev)
 
     def fit(self, events, t_cutoff):
         """sigma_group: mesos-weighted 84th percentile miss of each group's sales in [t_cutoff - GROUP_DAYS, t_cutoff),

@@ -48,6 +48,7 @@ real path, last scan, row counts, content sums, MM_LEAN, keying) plus the cache'
 <cache>.stamp.json. A cache whose stamp is missing or differs is rebuilt (cached() below; the reason goes
 to stderr), so a cache from another snapshot, a lean/full mix-up or a half-finished refresh never loads.
 """
+import bisect
 import os
 import pickle
 import sys
@@ -98,20 +99,28 @@ def _running_fat_finger(keys, t, lp):
         end = start
         while end < n and k_s[end] == k_s[start]:
             end += 1
-        hist = []
+        hist, n_hist, nan_seen = [], 0, False   # (sorted; NaN kept out of it but counted, as np.median would)
         i = start
         while i < end:
             j = i
             while j < end and t_s[j] == t_s[i]:
                 j += 1
-            med = np.median(hist) if len(hist) >= 3 else None
+            med = None
+            if n_hist >= 3:
+                h = len(hist)
+                med = np.nan if nan_seen else (hist[h // 2] if h % 2 else (hist[h // 2 - 1] + hist[h // 2]) / 2)
             add = []
             for m in range(i, j):
                 if med is not None and abs(lp_s[m] - med) > 1:
                     flag[order[m]] = True
                 else:
                     add.append(lp_s[m])
-            hist.extend(add)
+            for v in add:
+                n_hist += 1
+                if v != v:
+                    nan_seen = True
+                else:
+                    bisect.insort(hist, float(v))
             i = j
         start = end
     return flag
@@ -141,8 +150,13 @@ def cached(path, what, build, rebuild=False, load=pd.read_pickle, dump=None):
     obj = build()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f'{path}.tmp{os.getpid()}'
-    (dump or (lambda o, p: pd.to_pickle(o, p)))(obj, tmp)
-    os.replace(tmp, path)
+    try:
+        (dump or (lambda o, p: pd.to_pickle(o, p)))(obj, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     mm_paths.stamp_pickle(path, fp)
     return obj
 
@@ -380,7 +394,7 @@ def load_events(rebuild=False, index=True):
 
 
 if __name__ == '__main__':
-    ev = load_events(rebuild='--rebuild' in sys.argv)
+    ev = load_events(rebuild='--rebuild' in sys.argv, index=False)
     s, q = ev.sales, ev.quotes
     print(f'sales {len(s):,} ({(s.t_known < T_START).sum():,} pre-test), quote observations {len(q):,} '
           f'({(q.t < T_START).sum():,} pre-test), keys {len(ev.keys):,}')

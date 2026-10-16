@@ -125,8 +125,6 @@ def _equip_adjust(s, q):
     import quote_book
     qe = pd.read_pickle(quote_book.quote_events_path())[['quote_id', 'listing_id']]
     q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))
-    s = s.copy()
-    q = q.copy()
     s['lp_raw'], s['price_raw'] = s.lp, s.price_each
     q['lp_raw'], q['price_raw'] = q.lp, q.price_each
     eq_s = s.item_id.isin(slots).values

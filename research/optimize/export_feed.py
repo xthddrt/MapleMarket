@@ -112,7 +112,11 @@ def write(tmp, ev, model, gen, n_sales=None):
     import sqlite3
     sys.path.insert(0, mm_paths.REPO)
     import equip_value as EV
-    typical = EV.typical_scores(sqlite3.connect(f"file:{mm_paths.DB}?mode=ro", uri=True))
+    _db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
+    try:
+        typical = EV.typical_scores(_db)
+    finally:
+        _db.close()
     rows = []
     for key in keys:
         fl, sg = model.predict(key, np.array([t_now]))

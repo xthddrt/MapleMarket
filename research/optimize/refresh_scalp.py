@@ -407,6 +407,7 @@ def main(argv=None):
             env.pop("MM_LEAN", None)
         else:
             env["MM_LEAN"] = "1"
+    extras = None
     try:
         check_versions(env)
         if server:
@@ -431,7 +432,8 @@ def main(argv=None):
         run("quote_events", [PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
             + (["--pkl-only"] if server or args.feed or args.fair else [])
             + (["--incremental"] if args.feed and not server else []), env)
-        run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
+        if not args.fair:
+            run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)
             stats = os.path.join(CENTRAL, "item_stats.json")
             extras, failed = None, []
@@ -528,6 +530,8 @@ def main(argv=None):
             pass
         return 1
     finally:
+        if extras is not None:   # (a failure after they started: they finish under the lock, as on success)
+            extras.join()
         lock.close()
 
 
