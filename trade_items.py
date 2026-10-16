@@ -11,6 +11,9 @@ market activity: trade_items_2026-10-11.csv.
 """
 STAT_SCROLL_IDS = (2040000, 2049999)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
+# Traded as NX pieces though the game data doesn't mark them NX (owner, 2026-10-16: "we should add Mystery Palette
+# Exchange Coupon 2430045 as one of the items we trade"; a Use item, one a slot, from the Cash Shop's palettes)
+NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
 # (central_server.HOLD_IDS, the same ids: tests/test_swap_plan.py checks they match).
@@ -24,15 +27,8 @@ HOLD_IDS = {
     1702048: "Soft Chocolate Fondue Scepter",
     1112223: "Ink-and-Wash Painting Name Tag Ring",
     1007146: "Sky Blue Cat Beanie",   # (owner, 2026-10-15: "add sky blue cat beanie to the hold list")
-    # Scrolls held for the official launch (owner, 2026-10-15, after the supply/demand review: "for priority core and
-    # strong. lets put them in the hold items. so don't sell those scrolls"): supply only from mid-level quests (Lv 36-48)
-    # or field bosses, demand from every class. Same day: Cape stat Int, Shoes Speed Int and Gloves Crit. Rate Int taken off
-    # again ("yes remove those 3": a cheap Lesser substitute / illiquid)
-    2040801: "Gloves Attack Scroll: Intermediate",
-    2040802: "Gloves Attack Scroll: Greater",
-    2040806: "Gloves Magic Attack Scroll: Greater",
-    2040805: "Gloves Magic Attack Scroll: Intermediate",
-    2040814: "Gloves Crit. Rate Scroll: Greater",
+    # (2026-10-15/16: 5 gloves scrolls held for the official launch; all taken off again 2026-10-16, owner: "lets
+    # remove all scrolls from the held items list")
 }
 
 
@@ -43,6 +39,8 @@ def tradeable_ids(db):
             "SELECT item_id, is_cash, sub_category, untradeable FROM game_items"):
         if STAT_SCROLL_IDS[0] <= item_id <= STAT_SCROLL_IDS[1]:
             out[item_id] = "stat scroll"
+        elif item_id in NX_LIKE:
+            out[item_id] = "NX"
         elif is_cash and (sub or "") not in NOT_ITEMS and not untradeable:
             out[item_id] = "NX"
     return out

@@ -250,3 +250,8 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    owner's own copy, so nothing moves needlessly. Was (2026-10-14): the new shop got the top 18 and gave everything
    else to the other account.
 
+18. **Mystery Palette Exchange Coupon traded; no scrolls held (2026-10-16)**: "we should add Mystery Palette Exchange
+   Coupon 2430045 as one of the items we trade" (a Use item the game data doesn't mark NX: `trade_items.NX_LIKE`,
+   traded as an NX piece: the feed's kind, the buy rule's piece charge, one per store) and "lets remove all scrolls from
+   the held items list" (HOLD_IDS: the 9 NX items only).
+

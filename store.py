@@ -580,7 +580,7 @@ def plan(inventory, feed, buys, listed=()):
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
-                        "kind": "NX" if tab in ("deco", "cash") else "scroll"})
+                        "kind": "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"})
     out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
     # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx
