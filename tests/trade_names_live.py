@@ -3,9 +3,9 @@ trade window between two of our characters only to capture how THIS PC draws bot
 ever put in the window.
 
 Why: the trade checks both names on the trade window pixel for pixel against recorded pictures before any item moves
-(trade.check_parties), and the Mac draws names smaller than Windows (Brahma's status-bar name 41x9 on the Mac, AMWF's
-Windows tag 35x11). So each PC needs its own picture of each name; a new character has none, and the trade refuses
-without them. This captures them, the owner watching; they're saved for checking only, not used until copied into
+(trade.check_parties), and the trade window's name bars differ by platform (Thrifty 31x10 on Windows, 30x10 on the
+Mac; name tags over characters are drawn the same). So each PC needs its own trade-window picture of each name; a new
+character has none, and the trade refuses without them. This captures them, the owner watching; they're saved for checking only, not used until copied into
 templates/ by hand (Windows: trade_name_<Name>.png / name_tag_<Name>.png; the Mac: the same with _mac).
 
     python tests/trade_names_live.py request <me> <partner> <spot_x>    (Brahma on the Mac: request Brahma Thrifty 125.5)
@@ -97,9 +97,23 @@ def save_tag(frame, xy):
     x, y = xy
     crop = frame[max(0, y - 9):y + 10, max(0, x - 60):x + 61]
     b = ((crop.min(axis=2) > 190).astype(np.uint8) * 255)
-    ys, xs = np.nonzero(b)
-    if len(xs):
-        tag = b[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    cols = np.nonzero(b.any(axis=0))[0]
+    if len(cols):
+        # (only the word in the middle: a neighbour's tag or a white blob beside it was caught too, 2026-10-16)
+        groups, s0, p0 = [], cols[0], cols[0]
+        for c in cols[1:]:
+            if c - p0 > 3:
+                groups.append((s0, p0))
+                s0 = c
+            p0 = c
+        groups.append((s0, p0))
+        mid = b.shape[1] // 2
+        g0, g1 = min(groups, key=lambda g: 0 if g[0] <= mid <= g[1] else min(abs(g[0] - mid), abs(g[1] - mid)))
+        w = b[:, g0:g1 + 1]
+        first = next(i for i in range(w.shape[0]) if (w[i] > 0).sum() >= 3)
+        w = w[first:]
+        ys, xs = np.nonzero(w)
+        tag = w[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
         p = save(f"name_tag_{partner}{SUFFIX}.png", tag)
         log(f"  {partner}'s name tag as this PC draws it: {tag.shape[1]}x{tag.shape[0]} -> {p}")
 

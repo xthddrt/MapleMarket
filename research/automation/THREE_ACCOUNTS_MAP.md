@@ -3,7 +3,10 @@
 Made on the Mac, 2026-10-16, for the owner's plan (OWNER: Brahma, the Mac's character, becomes the 3rd money account;
 rules in pc_share note #386). A read of the code at origin/main of 2026-10-16 ~12:00 MDT; line numbers drift. Brahma's
 facts (live probe, tests/brahma_probe_mac_live.py): level 2 Beginner, 0 mesos, a store permit (Cash slot 0), Use and
-Deco tabs empty; the Mac draws names smaller than Windows (Brahma 41x9, AMWF's Windows tag 35x11).
+Deco tabs empty. Phase A (2026-10-16 13:10, tests/trade_names_live.py): name tags over characters are drawn the same
+on the Mac and Windows (Thrifty's Mac tag identical to templates/name_tag_Thrifty.png), but the trade window's name
+bars differ (Thrifty 31x10 on Windows, 30x10 on the Mac): trade_name_ pictures per platform; the Mac's
+trade_mesos_zero check passes as it is.
 
 ## 1. The two-account lifecycle today
 - Roles shop / buyer / swap (money_swap.py:156 `beat`; server `shops` {account: since}, `money_accounts`, one open swap).
@@ -88,6 +91,8 @@ Server (central_server.py):
   branch). The Mac wheel is 1.2 s a notch: `store.tab_to_top` fixed on the Mac 2026-10-16 (stops at the top: 0.7 s).
 - Mac variants that exist: character_info_left_mac.png, remaining_enhancements_mac.png, maintenance_popup_mac.png,
   shop_font_mac.json, room_dots_mac.json, portal_dots_mac.json, name_tag_Brahma_mac.png. No store or trade picture.
+- Checked live on the Mac (phase A): the trade request, the trade window (anchor), both name bars (OCR 'THRIFTY',
+  'BRAHMA'), `mesos_zero` both sides True, CANCEL.
 - Inventory (store.py:26-33, 98-158, 291-405): inventory_title.png matches 0.999 on the Mac (probe 2026-10-16); TABS,
   SLOT0, SLOT_PITCH geometry held; the permit icon recognised (store_permit_icon.png). Hovered names untested on the Mac
   (Brahma's tabs empty).
@@ -98,7 +103,7 @@ Server (central_server.py):
   all Windows-rendered text templates (0.8-0.9), untested on the Mac.
 - Trade (trade.py:41-75): trade_cancel_button.png, trade_mesos_row.png, trade_dialog_sure/success/qty.png,
   trade_notice_buttons.png (O/X in (400,450,1366,740)); `trade_mesos_zero.png` matched exactly (tolerance 0): likely to
-  fail on the Mac's rendering; trade_name_<name>.png needed per platform for every name (no OCR fallback; `_known` looks
+  fail on the Mac's rendering (it passed live, 2026-10-16); trade_name_<name>.png needed per platform for every name (no OCR fallback; `_known` looks
   in templates/ and logs/trade_names/ only, no platform suffix); charinfo/notice names fall back to OCR and are learned
   per PC; name_tag_<name>.png per platform (`name_tag_at`, `TAG_TO_BODY`).
 - Movement used by money steps: Mac-checked by scraping (back_to_entrance, set_minimap, find_dot, walk_to_dot,
