@@ -302,3 +302,22 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    k 0.20 and the 0.80 x fair cap as before (`buy_rule.slot_charge(stackable, M, fair)`, `FAIR_TAPER`).
    `strategy.TRADING_MESOS` 4,000,000. At 4M: a 10k scroll 47% off, 50k 28%, 100k+ 26%; NX 20k 77%, 50k 42%, 100k+
    unchanged (32% at 100k, 25% at 1M).
+
+19. **A third money account: Brahma, the Mac's character (2026-10-16)**, through the Mac's Claude (note #386) and the
+   owner's answers on desk1. Not live until the Mac says Brahma's game steps work (trade, store, buying); then Brahma
+   goes into `money_swap.ACCOUNTS` everywhere at once (THREE_ACCOUNTS_MAP.md, "the single-account trap").
+   - Normally exactly 1 shop + 2 scraper-buyers. Shop count by the total mesos of ALL 3 accounts (store tills
+     included): 1.2M or more: no shop, all 3 scrape and buy ("keep a no-shop line", 1.2M); 400k-1.2M: 1 shop; under
+     400k: 2 shops + 1 scraper; under 150k: all 3 shops. Going back uses the same lines (3 -> 2 at 150k, 2 -> 1 at 400k).
+   - Rotation by mesos and stock only, no hourly forced rotation: a scraper-buyer whose mesos fall under 100k starts a
+     shop swap with the current shop, only if the shop's till holds more mesos than it does (no ping-pong). First it
+     gets, by item-only trade swaps, every item of the other buyer account(s) that makes up the top 18 of the buyers'
+     stock (the old shop's unsold stock stays with the old shop). Then it goes to the shop's EXACT spot for the spot
+     handover: the old shop closes, the new one opens on the same spot, the old shop becomes a scraper-buyer with its
+     store's mesos.
+   - The handover spot: always the exact previous spot. If the game refuses it, the new shop searches for a spot (and
+     alerts). "If done correctly this should never happen": minimise the gap between the old store closing and the new
+     one opening, standing exactly where the old shop stood: type the store name faster and don't re-scan the
+     inventory for the permit (its slot known beforehand).
+   - With 2 or 3 shops, the shop with the most mesos takes the top 18 (ranks 1-18), the next 19-36, the third 37-54.
+   - Mesos are never traded between accounts (the 5% fee); only items. At least 1 hour between swaps, as before.
