@@ -205,7 +205,9 @@ def portal_dots(key):
                    key=lambda e: (-(e[1] - 3 * e[2]), e[0]))
     x = ENTRANCE_PORTALS[key][0] if isinstance(key, int) else (UP_PORTAL if key == "up" else DOWN_PORTAL)
     from_map = round((x + MINIMAP_CENTER[0]) / MINIMAP_SCALE * 2) / 2
-    return list(dict.fromkeys([d for d, _, _ in tried] + [from_map]))
+    best = tried[0][0] if tried else from_map   # (then a step either side of the best: room 3 had only 81.5, where Up
+    #  failed 25 of 477 times with nothing else to try, e.g. order 420; other rooms' second spots let us in 11 of 14)
+    return list(dict.fromkeys([d for d, _, _ in tried] + [from_map, best + 1.0, best - 1.0]))
 
 
 def record_portal(key, dot, entered):
