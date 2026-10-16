@@ -176,9 +176,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    a room crawl in the last 10 min; not known = off), so a desk always scrapes when the Mac doesn't. "36 in total" = the listings both
    stocks make together (the server's worth `listings`, from each account's last stock record: low when a buyer bought
    since; then one shop). The store's own 12-listing minimum stays. `money_swap.target_shops / _policy_buyer /
-   _hour_decision`, NO_SHOP_AT 600k, TWO_SHOPS_UNDER 200k, TWO_SHOPS_LISTINGS 36, TWO_SHOPS_FEW_UNDER 50k, SHOP_HOLD_S
+   _hour_decision`, NO_SHOP_AT 600k, TWO_SHOPS_UNDER 300k (200k until the evening of 2026-10-15, see below), TWO_SHOPS_LISTINGS 36, TWO_SHOPS_FEW_UNDER 50k, SHOP_HOLD_S
    1 h; central_server.SWAP_KEEP 18 (was 20 for a few hours on 2026-10-14). Removed: the buyer's 100k swap trigger,
    both-low (from between rooms), the 300k / 5% / 10% of net worth rules.
+   **Two-shop line raised to 300k (2026-10-15 evening)**: the owner, with 297,714 together: "you should set up shop for
+   AMWF now too and have it where if there is a buy order one of the two accounts go get it. mesos look low" (owner
+   swap 44, both_shops), then chose "Raise line to 300k": two shops under 300k (36+ listings, the Mac scraping), one
+   from 300k to 600k.
 
 11. **Every buy order has a path (2026-10-15)**: "make sure there is always a path for all accounts who can go get it
    in a prompt time ... we will do everything to try to get it"; "that should also only happen if it has enough meso.

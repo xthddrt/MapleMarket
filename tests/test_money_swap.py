@@ -840,8 +840,8 @@ ms._post = lambda path, body, retry=True: posted.append((path, body)) or {"swap"
 S = lambda am, tm, shops=(), listings=None, age=5, scraping=("mac",): {
     "shops": list(shops), "accounts": {"Thrifty": {"age_s": age}}, "worth": dict(W(am, tm), listings=listings),
     "cooldown_s": 0, "scraping": list(scraping)}
-check("target: 600k+ none; 200k-600k one; under 200k two (36+ listings); under 200k, few listings: two only under 50k",
-      [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((400_000, 200_000, 99), (599_999, 0, 99), (100_000, 100_000, 99),
+check("target: 600k+ none; 300k-600k one; under 300k two (36+ listings); under 300k, few listings: two only under 50k",
+      [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((400_000, 200_000, 99), (599_999, 0, 99), (150_000, 150_000, 99),
                                                                (100_000, 99_999, 36), (100_000, 99_999, 35),
                                                                (30_000, 19_999, 10), (100_000, 99_999, None))],
       [0, 1, 1, 2, 1, 2, 1])
@@ -855,7 +855,7 @@ check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> stay; 600
       [ms._hour_decision(x)[0] for x in (S(300_000, 100_000, ["AMWF"]), S(100_000, 300_000, ["AMWF"]),
                                           S(500_000, 200_000, ["AMWF"]), S(300_000, 100_000, ["AMWF"], age=900))],
       ["swap", None, "close", None])
-check("hour mark, two shops: still under 200k -> stay; one wanted: the one with more mesos closes, the other stays",
+check("hour mark, two shops: still under 300k -> stay; one wanted: the one with more mesos closes, the other stays",
       [ms._hour_decision(x)[0] for x in (S(100_000, 50_000, ["AMWF", "Thrifty"], 40), S(300_000, 100_000, ["AMWF", "Thrifty"]),
                                           S(100_000, 300_000, ["AMWF", "Thrifty"]))], [None, "close", None])
 posted.clear()
@@ -863,7 +863,7 @@ check("scraper, no shop, 400k together: swap, AMWF (fewer) the receiver, not bot
       (ms._policy_buyer(S(100_000, 300_000), lambda *a: None)["id"], posted[-1][1]["account"], posted[-1][1]["giver"],
        posted[-1][1]["both_shops"]), (99, "AMWF", "Thrifty", False))
 posted.clear()
-check("scraper, no shop, under 200k with 40 listings: the both_shops swap, Thrifty (more) takes the top 18",
+check("scraper, no shop, under 300k with 40 listings: the both_shops swap, Thrifty (more) takes the top 18",
       (ms._policy_buyer(S(50_000, 100_000, listings=40), lambda *a: None)["id"], posted[-1][1]["account"],
        posted[-1][1]["giver"], posted[-1][1]["both_shops"]), (99, "Thrifty", "AMWF", True))
 posted.clear()

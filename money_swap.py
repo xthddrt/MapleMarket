@@ -193,7 +193,7 @@ def start_heartbeat():
 # owner's answers: the next shop at the hour mark is whoever has fewer mesos (the shop stays if it still has); two
 # shops: the one with more mesos takes the top 18; a line crossed opens a shop at once, a shop closes at its hour mark.
 NO_SHOP_AT = 600_000         # total mesos at or over this: no shop (both desks scrape)
-TWO_SHOPS_UNDER = 200_000    # under this: two shops ...
+TWO_SHOPS_UNDER = 300_000    # under this: two shops ... (owner, 2026-10-15 evening: 200k -> 300k, "mesos look low")
 TWO_SHOPS_LISTINGS = 36      #   ... if both stocks make this many listings together (the server's worth "listings")
 TWO_SHOPS_FEW_UNDER = 50_000  #   ... else only under this
 MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
