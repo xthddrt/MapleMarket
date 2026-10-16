@@ -351,6 +351,7 @@ try:
     elif args[:1] == ["--script"]:
         # A one-off script to run with the same rights (e.g. testing the room mover's controls).
         import runpy
+        sys.argv = args[1:]   # (the script's own arguments, after its path: tests/trade_names_live.py accept ...)
         runpy.run_path(args[1], run_name="__main__")
     else:
         room_crawler.main(args)
