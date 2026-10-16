@@ -24,6 +24,9 @@ import sync_client
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 POLL_S = 0.5               # the money account asks the server for waiting orders this often (in the background)
+POLL_TIMEOUT_S = 3        # one poll request's limit (was 10: a hung request held the poll 10 s)
+POLL_TRIES = 4            # a failed poll tried again at once, this many tries in all
+POLL_RETRY_S = 0.5        # the pause between tries (a server restart is back within ~1 s)
 ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
 _state = {"open": 0, "polling": False, "warned": None}
 
@@ -99,14 +102,25 @@ def start_polling():
     cfg = sync_client.load_config()
 
     def ask():
-        try:
-            n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}" + _for_me(),
-                                    timeout=10).get("open") or 0)   # (fresh ones only; ours for this account too)
+        # (owner, 2026-10-15: "we need order polls to always work": a short timeout and quick tries again, so one slow
+        # request or a server restart (a 502 for ~1 s while desk1 deploys) costs a second, not a 10 s poll)
+        last = None
+        for attempt in range(POLL_TRIES):
+            try:
+                n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}" + _for_me(),
+                                        timeout=POLL_TIMEOUT_S).get("open") or 0)   # (fresh ones only; ours too)
+            except Exception as e:
+                last = e
+                time.sleep(POLL_RETRY_S)
+                continue
             if n and not _state["open"]:
                 _state["since"] = time.time()   # (when the poll first saw an order: the reaction is measured from it)
             _state["open"] = n
-        except Exception as e:
-            _warn(f"couldn't ask the server for orders ({type(e).__name__}: {e})")
+            if attempt:
+                print(f"      orders: the poll answered on try {attempt + 1} ({type(last).__name__}: {last})", flush=True)
+            _state["warned"] = None
+            return
+        _warn(f"couldn't ask the server for orders, {POLL_TRIES} tries ({type(last).__name__}: {last})")
 
     ask()   # (the first answer now: the 2026-10-12 test order waited a whole walk to room 1, 59 s, for the thread's)
 
