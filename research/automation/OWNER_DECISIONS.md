@@ -309,7 +309,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    - Normally exactly 1 shop + 2 scraper-buyers. Shop count by the total mesos of ALL 3 accounts (store tills
      included), the owner's table (2026-10-16, the last of three that day: 1.2M/400k/150k, then 1M/500k/200k): 1.35M
      or more: no shop, all 3 scrape and buy; 450k-1.35M: 1 shop + 2 buyers; under 450k: 2 shops + 1 buyer; under 150k:
-     all 3 shops. Going back uses the same lines (3 -> 2 at 150k, 2 -> 1 at 450k, 1 -> 0 at 1.35M).
+     all 3 shops. Going back uses the same lines (3 -> 2 at 150k, 2 -> 1 at 450k, 1 -> 0 at 1.35M). Through desk2
+     (owner, 2026-10-16): three shops under 150k stays (nobody scraping then is accepted); a 2nd store only when the
+     stocks make ~36 listings together (18 x 2; not known: one shop); the 3rd store no guard.
    - Rotation by mesos and stock only, no hourly forced rotation: with shops already open, a scraper-buyer whose mesos
      are under 100k finds the shop with the most mesos and does a shop swap with it (owner, 2026-10-16: "find the shop
      with the highest mesos and do a shop swap with them", the trigger "lets keep it at 100k"; 150k said for a moment),
