@@ -1267,13 +1267,9 @@ TITLE_FIELD = (-72, -48)   # (from the store window's anchor) the title field ab
 
 
 def set_title(hwnd, anchor, log=print):
-    """The Mac: the store window's title field (the permit opens the window straight away, no name box): cleared and
-    store_name() typed."""
-    sr.click(hwnd, anchor[0] + TITLE_FIELD[0], anchor[1] + TITLE_FIELD[1], jitter_x=3, jitter_y=1)
-    time.sleep(0.2)
-    for _ in range(30):
-        sr.press_key("backspace")
-        time.sleep(0.02)
+    """The Mac: the permit opens the store window straight away (no name box) with the keys in its title field: the
+    name typed at once, nothing clicked first (2026-10-16: the stray I's went into it then; a click on the field
+    and typing later changed nothing: the title is set when the store is made)."""
     name = store_name()
     type_text(name)
     log(f"  the store's title: {name}")
@@ -1291,9 +1287,16 @@ def open_store(hwnd):
     k, at = wait_for(hwnd, [OPEN_CONFIRM])
     if at is None:
         return False
-    sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
-    time.sleep(0.6)
-    return find(sr.grab(hwnd), OPEN_CONFIRM) is None
+    for _ in range(3):
+        if sys.platform == "darwin":   # (the Mac: a plain click on the box's OK didn't take, Brahma 2026-10-16 14:20;
+            import trade               #  hovered until lit, then pressed and held, as the trade's buttons: it did)
+            trade._click_rel(hwnd, at, CONFIRM_OK, jitter_x=2, jitter_y=1)
+        else:
+            sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
+        time.sleep(0.6)
+        if find(sr.grab(hwnd), OPEN_CONFIRM) is None:
+            return True
+    return False
 
 
 # ---------- stage 4b: a free spot, from what the crawls saw (owner, 2026-10-11 night: "you have a crap ton of saved

@@ -70,8 +70,6 @@ if already_open:
     opened = True
 elif store_window is not None:
     print(f"STORE WINDOW UP: {len(listed)} listed already; carrying on", flush=True)
-    if sys.platform == "darwin" and not listed:   # (the Mac: a window just set up: its title (cleared and typed))
-        store.set_title(hwnd, store_window)
     try:
         _age = time.time() - os.path.getmtime(store.STORE_LOCATION)
     except OSError:
