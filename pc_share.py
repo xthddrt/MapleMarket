@@ -17,6 +17,12 @@ From any PC (the server's token in config.local.json):
     python pc_share.py notes [desk1]             the notes for desk1 (default: this PC) and for all
     python pc_share.py wait [desk1] [after_id]   wait for the next note to this PC from another one, print it, end
                                                  (a Claude session runs this in the background: the note wakes it)
+    python pc_share.py listen [desk1]            every new note to this PC (and to all) from another PC, one line each,
+                                                 as it comes; never ends. A Claude session streams it (its Monitor
+                                                 tool), so each note wakes it with nothing missed: the last id seen is
+                                                 kept in logs/notes_seen_<pc>.json across restarts (the one-shot wait
+                                                 starts at the newest id, so notes between two waits were missed:
+                                                 the Mac, 2026-10-16, #392-394)
 
 How the PCs' Claude sessions work together: each one runs `wait` in the background; a note from the other ends it, the
 session reads it, acts on its own PC, answers with `note`, and runs `wait` again. Each acts only on its own PC.
@@ -197,6 +203,27 @@ def main(argv):
         after = int(rest[1]) if len(rest) > 1 else max((n["id"] for n in all_notes(who)), default=0)
         for n in wait_notes(who, after):
             print(f"#{n['id']} {n['at']} {n['sender']} -> {n['recipient']}: {n['text']}")
+    elif cmd == "listen":
+        who = rest[0] if rest else _cfg()["machine"]
+        seen_file = os.path.join(ROOT, "logs", f"notes_seen_{who}.json")
+        try:
+            after = int(json.load(open(seen_file, encoding="utf-8"))["after"])
+        except (OSError, ValueError, KeyError, TypeError):
+            after = max((n["id"] for n in all_notes(who)), default=0)
+        print(f"(listening for notes to {who} after #{after})", flush=True)
+        while True:
+            try:
+                new = wait_notes(who, after, timeout=300)
+            except Exception as e:   # noqa: BLE001  (the server restarting, no network: on as soon as it answers)
+                print(f"(notes: the server didn't answer: {type(e).__name__}; trying again)", flush=True)
+                time.sleep(15)
+                continue
+            for n in new:
+                print(f"#{n['id']} {n['at']} {n['sender']} -> {n['recipient']}: {n['text']}", flush=True)
+                after = max(after, n["id"])
+            if new:
+                os.makedirs(os.path.dirname(seen_file), exist_ok=True)
+                json.dump({"after": after}, open(seen_file, "w", encoding="utf-8"))
     else:
         print(__doc__)
 
