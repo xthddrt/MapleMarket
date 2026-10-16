@@ -51,6 +51,8 @@ def side(account, role, base, scenario, tmp):
                                              [dict(it) for it in RICH_ITEMS] if scenario in ("notrade", "handover") else
                                              [], [])
     store.store_all_rows = lambda hwnd: ([], None)   # (the giver's store: nothing listed in it)
+    store.LAST_SPOT = os.path.join(tmp, f"store_last_spot_{account}.json")   # (a handover saves the old shop's spot as
+    #   ours: never this PC's real logs/store_last_spot.json; 2026-10-16 it overwrote AMWF's open store's ch15 r9)
     ms._my_spot = lambda: dict(SPOT) if scenario == "handover" else None
     store.go_to_spot = lambda hwnd, spot, ch, log=print: (open(os.path.join(tmp, "went.txt"), "w").write(
         json.dumps(spot)) and True, spot["channel"])
