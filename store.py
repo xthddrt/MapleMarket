@@ -622,11 +622,9 @@ def plan(inventory, feed, buys, listed=(), split=()):
             if iid in trade_items.HOLD_IDS:   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
                 notes.append(f"{s['name']}: held, not sold (the owner's hold list)")
                 continue
-            if iid in split and trade_items.STAT_SCROLL_IDS[0] <= iid <= trade_items.STAT_SCROLL_IDS[1]:
-                # (owner, 2026-10-16: "scrolls ... just not split between the accounts"; asked: "it wont list scrolls if
-                # its split between accounts right": right. split: the ids the other money account holds)
-                notes.append(f"{s['name']}: the other account holds some too (split): not listed")
-                continue
+            # (a scroll the other money account holds some of too (split) is listed like any other: owner, 2026-10-16
+            # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
+            # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if iid not in bought or bought[iid][0] <= 0:
                 notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")
                              + ": not listed")
@@ -646,8 +644,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
                         "kind": "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"})
     # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
     # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
-    group = lambda e: (0 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
-                       else 1 if e["fair"] < NX_BIG else 2)
+    # (owner, 2026-10-16 evening: "if you can list the nx under 100k you do have ... top 18 only means top for remaining
+    # scrolls"; NX at 100k+: "Only if slots are left". So: NX under NX_BIG first, then the scrolls, then NX at NX_BIG+)
+    group = lambda e: (1 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
+                       else 0 if e["fair"] < NX_BIG else 2)
     out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
     # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx

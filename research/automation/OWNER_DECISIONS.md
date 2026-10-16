@@ -324,3 +324,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      inventory for the permit (its slot known beforehand).
    - With 2 or 3 shops, the shop with the most mesos takes the top 18 (ranks 1-18), the next 19-36, the third 37-54.
    - Mesos are never traded between accounts (the 5% fee); only items. At least 1 hour between swaps, as before.
+
+20. **The store's 18, split scrolls allowed (2026-10-16 evening)**: "You just list the top 18 that you have. Of course
+   held items are off the list. and if you can list the nx under 100k you do have ... top 18 only means top for remaining
+   scrolls. now earlier i had a rule that you can't list anything that is split between accounts. that rules is now
+   gone ... these split scrolls should naturally converge" (with the buyers' automatic swaps); NX at 100k+: "Only if
+   slots are left". `store.plan`: NX under 100k first (one each), then the scrolls by mesos back (split ones too),
+   then NX at 100k+ in slots left; held items never. Replaces the listing order of the same morning (scrolls first,
+   split scrolls not listed).

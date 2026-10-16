@@ -61,19 +61,26 @@ chosen, notes = store.plan(two_hats, feed, two_buys,
                            listed=[{"item_name": "Hat NX", "price": store.sell_price(fair[4]), "quantity": 1}])
 checks.append(("one hat already in the store (filled again): the other isn't listed",
                [e["name"] for e in chosen].count("Hat NX"), 0))
-# Which items get the slots (owner, 2026-10-16): scrolls first, then NX under 100k, then NX at 100k+ (each by mesos back)
-store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040555}
-inv2 = {"use": [{"slot": 0, "name": "Low Scroll", "count": 1, "why": "ok"}],
+# Which items get the slots (owner, 2026-10-16 evening): NX under 100k first, then the scrolls, then NX at 100k+ only in
+# slots left; a scroll split with the other account is listed like any other
+store.traded_names = lambda: {"Dear NX": 10, "Cheap NX": 11, "Low Scroll": 2040555, "Mid Scroll": 2040556}
+inv2 = {"use": [{"slot": 0, "name": "Low Scroll", "count": 1, "why": "ok"}, {"slot": 1, "name": "Mid Scroll", "count": 1, "why": "ok"}],
         "deco": [{"slot": 0, "name": "Dear NX", "count": 1, "why": "ok"}, {"slot": 1, "name": "Cheap NX", "count": 1, "why": "ok"}]}
-feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040555: {"item_id": 2040555, "fair": 9_000}}
+feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040555: {"item_id": 2040555, "fair": 9_000},
+         2040556: {"item_id": 2040556, "fair": 30_000}}
 buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in feed2]
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("2 slots: the scroll (9k) and the NX under 100k, not the 400k NX", sorted(e["name"] for e in chosen),
-               ["Cheap NX", "Low Scroll"]))
-chosen, notes = store.plan(inv2, feed2, buys2, split={2040555})
-checks.append(("a scroll the other account holds some of too (split): not listed (owner, 2026-10-16), the NX instead",
-               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Dear NX"], True)))
+checks.append(("2 slots: the NX under 100k (50k) first, then the best scroll (30k); not the 400k NX nor the 9k scroll",
+               sorted(e["name"] for e in chosen), ["Cheap NX", "Mid Scroll"]))
+store.SLOTS = 4
+chosen, notes = store.plan(inv2, feed2, buys2)
+checks.append(("4 slots: every scroll before the 400k NX; it gets the slot left", sorted(e["name"] for e in chosen),
+               ["Cheap NX", "Dear NX", "Low Scroll", "Mid Scroll"]))
+store.SLOTS = 2
+chosen, notes = store.plan(inv2, feed2, buys2, split={2040556})
+checks.append(("a scroll the other account holds some of too (split) is listed all the same (owner, 2026-10-16 evening)",
+               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Mid Scroll"], False)))
 store.traded_names = lambda: NAMES
 store.SLOTS = real
 
