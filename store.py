@@ -557,6 +557,11 @@ def count_listable(hwnd):
     listings, _ = plan(inventory, feed, buys, split=partner_held_ids())
     note_plan(listings)
     close_inventory(hwnd)
+    try:   # (tests/store_open_live.py takes it, under its PREREAD_MAX_S: the tabs aren't read again after the store
+        with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:   # window opens;
+            json.dump({"at": time.time(), "inventory": inventory}, fh)   # owner, 2026-10-16: "tremendous rechecks")
+    except OSError:
+        pass
     return len(listings)
 
 
@@ -1143,6 +1148,44 @@ def _still_ready(hwnd, ready):
     return a
 
 
+def _box_by_text(hwnd, wait_s=2.0):
+    """After the permit, when no known picture showed (the Mac: its boxes are drawn a little differently): our store
+    window ("window", anchor); a message box read by OCR: the name box ("named", None: the name is typed with no click,
+    the field has the keys) or the refusal ("refused", its OK pressed); None (nothing yet). Owner, 2026-10-16: a good
+    spot lost, the name box unrecognised (Windows' picture) and closed as unknown, no name typed."""
+    import room_crawler
+    end = time.time() + wait_s
+    while True:
+        f = sr.grab(hwnd)
+        a = sr.find_anchor(f)
+        if a is not None and is_own_store(f, a):
+            return "window", a
+        ok = room_crawler.popup_ok_button(f)
+        if ok is not None:
+            text = re.sub(r"\s+", " ", room_crawler.popup_text(f, ok)).lower()
+            try:   # (the box kept: its own picture can be cut from it)
+                p = sr.capture_path("store_boxes", what="box_" + re.sub(r"[^a-z]+", "_", text)[:40])
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                cv2.imwrite(p, f)
+            except Exception:   # noqa: BLE001
+                pass
+            if "name" in text:
+                return "named", None
+            if "open a store" in text or "can't" in text or "cannot" in text or "cant" in text:
+                import trade
+                trade._click_rel(hwnd, (ok[0] - CANT_OPEN_OK[0], ok[1] - CANT_OPEN_OK[1]), CANT_OPEN_OK, jitter_x=2,
+                                 jitter_y=1)
+                time.sleep(0.3)
+                return "refused", None
+            return None   # (another box: try_open_here closes it)
+        if time.time() > end:
+            # (no OK button found: the text where the game's boxes come up, the screen's middle)
+            h_, w_ = f.shape[:2]
+            mid = re.sub(r"\s+", " ", sr.ocr_text(f[h_ // 2 - 60:h_ // 2 + 40, w_ // 2 - 160:w_ // 2 + 160])).lower()
+            return ("named", None) if "name of your store" in mid or "enter the name" in mid else None
+        time.sleep(0.1)
+
+
 def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
     "You can't open a store here", or ("nothing", None). The permit is found by its icon on the Cash tab opened to use
@@ -1174,12 +1217,13 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
             click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
-    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN])
-    if k is None:   # (the Mac: no name box; the permit opens the store window at once, its title field in it)
-        f = sr.grab(hwnd)
-        a = sr.find_anchor(f)
-        if a is not None and is_own_store(f, a):
-            return "window", a
+    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sys.platform == "darwin" else BOX_WAIT_S)
+    if k is None:   # (the Mac: the store window at once, or a box its pictures don't know: read by its text)
+        got = _box_by_text(hwnd)
+        if got is not None:
+            if got[0] == "refused" and not keep_inventory:
+                close_inventory(hwnd)
+            return got
     if k == 0:
         return "named", at
     if k == 1:
@@ -1300,7 +1344,8 @@ def name_store(hwnd, at, log=print):
     """The name box is up (at: its prompt): type store_name(), Enter. "open" once the store window shows; "refused" when
     the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
     refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
-    sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
+    if at is not None:   # (found by its text: no click, the field has the keys already)
+        sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
     name = store_name()
     log(f"  the store's name: {name}")
     type_text(name, NAME_PACE)
@@ -1312,7 +1357,11 @@ def name_store(hwnd, at, log=print):
             return "open"
         box = find(f, CANT_OPEN)
         if box is not None:
-            sr.click(hwnd, box[0] + CANT_OPEN_OK[0], box[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
+            if sys.platform == "darwin":
+                import trade
+                trade._click_rel(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
+            else:
+                sr.click(hwnd, box[0] + CANT_OPEN_OK[0], box[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
             time.sleep(0.3)
             close_inventory(hwnd)
             return "refused"
@@ -1518,6 +1567,9 @@ def _player_dx(t):
     return 10 ** 6 if d is None else d
 
 
+RULE_MIN_TRIES = 8   # permit tries (taken or refused) before a player gap is learned from them
+
+
 def learn_rule(log=print):
     """The player gap from the tries so far: of 0, 10, ... 400 px, the one that explains most refusals no shop explains
     (a player nearer than it) while blocking fewest opened tries (a player nearer than it), the smallest on a tie;
@@ -1531,6 +1583,8 @@ def learn_rule(log=print):
         wrong = sum(1 for t in taken if _player_dx(t) < g)
         return missed + 2 * wrong, missed, wrong
     best = min(range(0, 401, 10), key=lambda g: (errors(g)[0], g))
+    if len(tries) < RULE_MIN_TRIES:   # (one refusal with a player 374 px off made a 380 px gap on the Mac, 2026-10-16:
+        best = 0                      #   nearly every spot blocked; no gap until there's something to learn from)
     _, missed, wrong = errors(best)
     _RULE["player_gap"] = best
     rule = {"updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -1784,6 +1838,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
     if not free:
         return "full"
     slot = None   # (the permit found by its icon when it's used: try_open_here)
+    ready = None  # (the inventory left open on the Cash tab with the permit found: ready_permit, kept from spot to spot)
     dot = room_mover.show_room_minimap(hwnd)
     if dot is None:
         log("  can't see our dot on the room's minimap")
@@ -1815,7 +1870,44 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         stood_dot = got
-        here, frame = measure_here(hwnd, fy)
+        if not spot_model.allowed(room, fy, stood):
+            log(f"  {where}: landed at sign x {stood}, where the v2 model has no store place (a no-store zone or past "
+                f"the floor's end): not tried")
+            save_view(hwnd, room, "not_tried_zone", None, log)
+            continue
+        here, frame = None, sr.grab(hwnd)
+        if not SPACE_ONLY:
+            # (owner, 2026-10-16: "the moment you get to the spot you think can work, immediately open inventory and
+            # double click the permit": the permit at once, the inventory kept open on it from spot to spot (found once:
+            # ready_permit); what stands around is measured only when the game says no, for the rule and a step away)
+            if _still_ready(hwnd, ready) is None:
+                ready = ready_permit(hwnd)
+            got, at = try_open_here(hwnd, slot, ready=ready, keep_inventory=True)
+            if got == "named":
+                got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+            elif got == "window":   # (the Mac: the permit opens the store window at once: its name typed now)
+                set_title(hwnd, at, log)
+                got = "taken"
+            if got not in ("refused", "nothing"):
+                log(f"  {where}: {got} (tried on arrival)")
+                save_try(room, stood, fy, signs, got, None, frame, log)
+                if got == "taken":
+                    close_inventory(hwnd)
+                    save_last_spot(room, fy, stood_dot)
+                    return "named"
+                return "error"
+            close_inventory(hwnd)   # (the view clear for the look round)
+            ready = None
+            here, frame = measure_here(hwnd, fy)
+            save_try(room, stood, fy, signs, got, here, frame, log)
+            log(f"  {where}: {got} on arrival; around us: shops (dx, dy) {(here or {}).get('stores_near_dx_dy', [])[:4]}, "
+                f"players {(here or {}).get('players_near', [])[:4]}")
+            near = spot_model.near_stores((here or {}).get("stores_near_dx_dy", []))
+            if not (near and len(near) == 1 and abs(near[0][0]) >= spot_model.exclusion(near[0][1]) - 40):
+                continue   # (nothing a step would fix: the next spot)
+            # a shop just inside the rule: a step away and the permit once more (below)
+        else:
+            here, frame = measure_here(hwnd, fy)
         # The rule from where we stand (the entrance view said free; walking lands +-16 px off: 2026-10-12 09:20, two
         # refusals with a shop 123 and 117 px aside), v2's learned spacing: a shop just inside it, a step away (not
         # into a no-store zone); still blocked, not tried.
@@ -1825,9 +1917,9 @@ def open_at_free_spot(hwnd, room, db, log=print):
             px = spot_model.exclusion(dy) - abs(dx) + 12
             if spot_model.allowed(room, fy, stood + (-px if dx > 0 else px)):
                 step = px / room_mover.MINIMAP_SCALE * (-1 if dx > 0 else 1)
-                got2 = room_mover.walk_to_x(hwnd, got[0] + step, log)
+                got2 = room_mover.walk_to_x(hwnd, stood_dot[0] + step, log)
                 if got2 is not None:
-                    stood += round((got2[0] - got[0]) * room_mover.MINIMAP_SCALE)
+                    stood += round((got2[0] - stood_dot[0]) * room_mover.MINIMAP_SCALE)
                     stood_dot = got2
                     here, frame = measure_here(hwnd, fy)
                     near = spot_model.near_stores((here or {}).get("stores_near_dx_dy", []))
@@ -1843,7 +1935,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         balloons = [d for d in (here or {}).get("players_near", []) if abs(d[0]) < spot_model.exclusion(0)
                     and abs(d[1]) < PLAYER_ROW]
-        if fy in TOP_FLOORS and balloons:
+        if SPACE_ONLY and fy in TOP_FLOORS and balloons:
             log(f"  {where}: a player stands near on the top floor {balloons} (a balloon store, its sign above): not tried")
             save_view(hwnd, room, "not_tried_balloon", frame, log)
             continue
@@ -1867,6 +1959,9 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         if got == "named":
             got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+        elif got == "window":   # (the Mac: the store window at once, its name typed now)
+            set_title(hwnd, at, log)
+            got = "taken"
         log(f"  {where}: {got}; around us: shops (dx, dy) {(here or {}).get('stores_near_dx_dy', [])[:4]}, "
             f"players {(here or {}).get('players_near', [])[:4]}")
         save_try(room, stood, fy, signs, got, here, frame, log)
