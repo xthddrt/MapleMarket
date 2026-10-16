@@ -1185,11 +1185,20 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     if k == 0:
         return "named", at
     if k == 1:
-        sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
+        if sys.platform == "darwin":   # (the Mac: OK hovered then pressed; its own picture, store_cant_open_here_mac.png:
+            import trade               #   Windows' scored 0.50 there, the box stayed up and every key after it was
+            trade._click_rel(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)   # lost, Brahma 2026-10-16 16:13)
+        else:
+            sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
         time.sleep(0.3)
         if not keep_inventory:
             close_inventory(hwnd)
         return "refused", None
+    import room_crawler   # (a message box we don't know: closed, or every key after it is lost: walking back, M, the
+    try:                  #   next room; Brahma 2026-10-16 16:13, the refusal unrecognised and left up)
+        room_crawler.dismiss_popup(hwnd)
+    except Exception:   # noqa: BLE001  (BoxLeftOpen: the next step finds it)
+        pass
     if not keep_inventory:
         close_inventory(hwnd)
     return "nothing", None
