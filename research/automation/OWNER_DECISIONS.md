@@ -238,3 +238,15 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    disincentivize them from buying it". `store.plan` lists at most one copy of each NX item (counting one already in
    the store); the next slot goes to the next item by mesos back. A swap's listings (`central_server.swap_plan`) take
    one copy of each NX piece; the other copies stay with the scraper. With two shops, each may list one.
+
+17. **Two fixed tiers in every swap (2026-10-16)**: "I want it updated so AMWF is the one that has top 18 items each
+   time it is designated as a shop. And Thrifty is the one with second top 18 items. Now regarding the items that
+   aren't in the top 36, just leave them, dont even trade them. The only exception being if there are scrolls that are
+   same id/name but split between the two accounts then trade all of it to Thrifty. This should minimize swap time and
+   items moved and is more efficient." Answers to my questions: the top 18 wait with AMWF while Thrifty is the shop;
+   each swap moves top-18 items Thrifty holds to AMWF and ranks 19-36 AMWF holds to Thrifty; the split-scroll rule is
+   for scrolls outside the 36 only; held items never move. `central_server.swap_plan(..., receiver)`:
+   `TOP_ACCOUNT = "AMWF"`, tiers by `_store_pick` (fair x units, one of each NX item per tier); a tie prefers the tier
+   owner's own copy, so nothing moves needlessly. Was (2026-10-14): the new shop got the top 18 and gave everything
+   else to the other account.
+
