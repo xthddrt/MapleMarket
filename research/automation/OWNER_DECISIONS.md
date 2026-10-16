@@ -311,9 +311,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      or more: no shop, all 3 scrape and buy; 450k-1.35M: 1 shop + 2 buyers; under 450k: 2 shops + 1 buyer; under 150k:
      all 3 shops. Going back uses the same lines (3 -> 2 at 150k, 2 -> 1 at 450k, 1 -> 0 at 1.35M).
    - Rotation by mesos and stock only, no hourly forced rotation: with shops already open, a scraper-buyer whose mesos
-     are 150k or less finds the shop with the most mesos and does a shop swap with it (owner, 2026-10-16: "if a buyer
-     has 150k or less mesos, then they find the shop with the highest mesos and do a shop swap with them"; was: under
-     100k with "the" shop), only if that shop's till holds more mesos than it does (no ping-pong). With 2 active buyers,
+     are under 100k finds the shop with the most mesos and does a shop swap with it (owner, 2026-10-16: "find the shop
+     with the highest mesos and do a shop swap with them", the trigger "lets keep it at 100k"; 150k said for a moment),
+     only if that shop's till holds more mesos than it does (no ping-pong). With 2 active buyers,
      first a top-18 trade: the other buyer gives the one becoming the new shop every item that makes up the top 18 of
      the two buyers' stock (item-only; the old shop's unsold stock stays with the old shop). Then it goes to the shop's EXACT spot for the spot
      handover: the old shop closes, the new one opens on the same spot, the old shop becomes a scraper-buyer with its
