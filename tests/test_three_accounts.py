@@ -109,6 +109,18 @@ cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 2 all"})
 cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "x", "status": "failed"})
 check("a top-18 trade failed after everything was given: the shops as they were", shops_now(), ["AMWF", "Brahma"])
 
+# review 2026-10-16: a handover only from a shop to a non-shop; a failed handover whose receiver never came (the
+# giver's receiver_came False) leaves the receiver out
+got = cs.money_swap({"account": "Brahma", "giver": "Thrifty", "reason": "Thrifty isn't a shop", "mode": "handover"})
+got2 = cs.money_swap({"account": "AMWF", "giver": "Brahma", "reason": "AMWF is a shop", "mode": "handover"})
+check("a handover from a non-shop, or to a shop: refused", (got["swap"], bool(got.get("refused")), got2["swap"],
+                                                           bool(got2.get("refused"))), (None, True, None, True))
+sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "never came", "mode": "handover"})["swap"]["id"]
+cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 0 all", "info": {"given": [], "receiver_came": False}})
+cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "stopped on the way", "status": "failed"})
+check("a handover failed, the receiver never came: the giver out, the receiver NOT in", shops_now(), ["Brahma"])
+cs.money_shop({"account": "AMWF", "op": "add", "why": "test"})
+
 # ---- the client's decisions (money_swap), three accounts: the server calls stubbed
 cfgp = os.path.join(TMP, "cfg.json")
 json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))
