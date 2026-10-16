@@ -347,3 +347,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    slots are left". `store.plan`: NX under 100k first (one each), then the scrolls by mesos back (split ones too),
    then NX at 100k+ in slots left; held items never. Replaces the listing order of the same morning (scrolls first,
    split scrolls not listed).
+
+21. **The store's location price grid from sales AND quotes (2026-10-16)**: "the location grid should be just based on
+   nx and scrolls data and include both quotes and sales", then "Sales + quotes". research/location/
+   location_by_group.py --with-asks (every NX and stat-scroll observation: sales seen, sold on first sight, and each
+   listing's first ask; 281,394 to 2026-10-16 20:56 UTC), smoothed by smooth_location_grid.py into
+   store_location_factors.json (store.location_factor: the store lists at fair x factor). Same pattern as the
+   sales-only grid, about half the spread: channel 1 +8.2% (was +13.0%), channels 5-20 -1.5% (was -2.6%), room 1
+   +4.1% (was +7.9%), room 11 -2.1% (was -4.2%); ch14 room 7 0.957 -> 0.973, ch15 room 9 0.949 -> 0.963.

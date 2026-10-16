@@ -8,7 +8,7 @@ half in time); out of sample on the group's second-half sales: no location, the 
 effects (all fitted on the first half). Doesn't write location_factors.json.
 
     MM_WORK=<frozen snapshot folder with its quote / harness caches> .venv-research/Scripts/python.exe \
-        research/location/location_by_group.py [--from-saved]
+        research/location/location_by_group.py [--from-saved] [--with-asks]
 """
 import json
 import os
@@ -58,7 +58,11 @@ def oos(s, ch_all, rm_all):
 
 if __name__ == "__main__":
     d = observations()
-    sales = d[d.src != "ask"]
+    # --with-asks (owner, 2026-10-16: "the location grid should be just based on nx and scrolls data and include both
+    # quotes and sales"): every observation, sales and asks (each listing's first reading), not the sales alone
+    sales = d if "--with-asks" in sys.argv else d[d.src != "ask"]
+    if "--with-asks" in sys.argv:
+        print(f"WITH ASKS: sales and asks together (by source {d.src.value_counts().to_dict()})")
     print(f"sales: {len(sales):,} ({pd.to_datetime((sales.t.min() - 2440587.5) * 864e5, unit='ms')} - "
           f"{pd.to_datetime((sales.t.max() - 2440587.5) * 864e5, unit='ms')} UTC); by group {sales.group.value_counts().to_dict()}")
     groups = {"all": sales, "scrolls+NX": sales[sales.group != "other"], "NX": sales[sales.group == "NX"],
