@@ -118,7 +118,9 @@ f109 = TABLE["10"]["9"]
 checks.append((f"channel 10 room 9: the table's x{f109}", (store.location_factor(), store.sell_price(47_682)),
                (f109, int(47_682 * f109 // 1000) * 1000 - 1)))
 checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
-checks.append(("a place given beats where the store stands", store.sell_price(47_682, (1, 1)), 57_999))
+import buy_rule  # noqa: E402
+checks.append(("a place given beats where the store stands (ch 1 room 1's factor, not ch 10 room 9's)",
+               store.sell_price(47_682, (1, 1)), buy_rule.store_price(47_682, f11)))
 store.set_store_location(None, None, "test", log=lambda *a: None)
 checks.append(("location cleared: fair x 0.94 again", store.sell_price(47_682), 43_999))
 
