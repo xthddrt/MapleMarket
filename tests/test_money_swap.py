@@ -40,6 +40,8 @@ def side(account, role, base, scenario, tmp):
     import room_mover
     ms._cfg = lambda: {"account": account, "money_account": True, "buy_live": True}
     ms.LEDGER = os.path.join(tmp, f"buys_{account}.jsonl")
+    store.LAST_SPOT = os.path.join(tmp, f"store_last_spot_{account}.json")   # (never the real logs/: it sent Brahma to
+    #   ch7 r9, 2026-10-16)
     ms.WAIT_AT_SPOT_S, ms.WAIT_REQUEST_S, ms.WAIT_PLACED_S, ms.WAIT_SUCCESS_S, ms.WAIT_CONFIRM_S = 60, 30, 30, 10, 15
     ms.SETTLE_S = 0
     ms.PLAN_WAIT_S = 0.5   # (the test server makes no plan: the old one-way swap)
