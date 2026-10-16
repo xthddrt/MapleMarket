@@ -693,7 +693,8 @@ WHEEL_SETTLE_S = 0.3   # the cursor rests on the scrollbar this long before and 
 def store_all_rows(hwnd):
     """(every listing in the store window, top to bottom; its anchor) or ([], None). The list shows 6 rows (the 7th
     listing "wasn't there", 2026-10-12 00:13): wheel up to the top, then down a page at a time until shop_reader's
-    scrollbar thumb is at the bottom; a row seen on two pages counts once (each item is listed once)."""
+    scrollbar thumb is at the bottom; the rows two pages share are counted once (_merge_page: by the scroll's overlap, so
+    two listings alike, e.g. two Sky Blue Cat Beanies at 259,999, 2026-10-15, are both counted)."""
     f = sr.grab(hwnd)
     a = sr.find_anchor(f)
     if a is None:
@@ -734,19 +735,30 @@ def store_all_rows(hwnd):
         if state == "none" or offset == 0:
             break
         wheel(sr.gio.wheel_up, (state, offset))
-    rows, seen = [], set()
+    rows = []
     for _ in range(30):
         time.sleep(PAGE_WAIT_S)
         f, state, offset = thumb()
-        for r in sr.parse_rows(sr.row_images(f, a)):
-            key = (r["item_name"], r["price"], r["quantity"])
-            if key not in seen:
-                seen.add(key)
-                rows.append(r)
+        rows = _merge_page(rows, sr.parse_rows(sr.row_images(f, a)))
         if state != "above":
             break
         wheel(sr.gio.wheel_down, (state, offset))
     return rows, a
+
+
+def _row_key(r):
+    return r["item_name"], r["price"], r["quantity"]
+
+
+def _merge_page(rows, page):
+    """rows (read so far, top to bottom) and the next page: the page's rows that aren't already in rows added. The
+    page's top rows that are the same as rows' last ones are the ones scrolled past (the longest such overlap; a page
+    that didn't scroll adds nothing). (Until 2026-10-15
+    any row seen before counted once: two listings alike, 2 Sky Blue Cat Beanies at 259,999, read as one, and the
+    opening check stopped with "16 listings, not 18".)"""
+    keys, new = [_row_key(r) for r in rows], [_row_key(r) for r in page]
+    k = next((k for k in range(min(len(keys), len(new)), 0, -1) if keys[-k:] == new[:k]), 0)
+    return rows + list(page[k:])
 
 
 LAST_TAB = [None]   # the inventory tab chosen last while filling (not clicked again for the next item on it)
