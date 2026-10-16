@@ -839,7 +839,7 @@ saved_serve2 = _rm.serve_orders
 _rm.serve_orders = lambda hwnd, log=print, first=None: served_batches.append([o["id"] for o in first or []]) or True
 
 
-def _reopen(hwnd, log=print, min_listings=None):
+def _reopen(hwnd, log=print, min_listings=None, listable=None):
     reopened2.append(1)
     state_now[0] = "opened"
     cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test: the loop ends"})
@@ -943,7 +943,7 @@ saved_front, saved_state = sr.bring_to_front, store_watch.own_store_state
 sr.bring_to_front = lambda hwnd: None
 store_watch.own_store_state = lambda: None
 saved_open, saved_count = ms.open_store, store.count_listable
-ms.open_store = lambda hwnd, log=print, min_listings=None: reopened.append(1)
+ms.open_store = lambda hwnd, log=print, min_listings=None, listable=None: reopened.append(1)
 store.count_listable = lambda hwnd: 18
 two = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 100_000}}}
 saved_beat, beats = ms.beat, []

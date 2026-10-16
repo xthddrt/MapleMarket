@@ -13,6 +13,7 @@ import json
 from datetime import datetime
 import os
 import re
+import threading
 import time
 
 import cv2
@@ -1693,12 +1694,13 @@ def crawl_db():
 CHANNEL_RATE = {}   # the channels' chance of a free spot in rooms 7-11 (space_chances fills it)
 
 
-def space_chances(db, prior_weight=5.0):
+def space_chances(db, prior_weight=5.0, into=None):
     """{(channel, room): chance one of its floors we try (floors()) has a free spot}: that channel-room's complete crawls,
     ALL of them (owner, 2026-10-12: "choose channels that have a real chance": over 1,810 crawls of rooms 7-11, channels
     1-4 had a free spot 0-3% of the time, 9-16 24-44%; one day's few visits per channel had looked like noise), pulled
-    toward the room's rate over every channel with prior_weight visits' worth. Also fills CHANNEL_RATE. Returns
-    (chances, the rooms' rates)."""
+    toward the room's rate over every channel with prior_weight visits' worth. Also fills CHANNEL_RATE (or `into`).
+    Returns (chances, the rooms' rates). Takes ~30 s: the store search uses cached_space_chances."""
+    into = CHANNEL_RATE if into is None else into
     seen = {}
     for room in range(1, 12):
         occ = occupancy(db, room)
@@ -1722,8 +1724,53 @@ def space_chances(db, prior_weight=5.0):
         h = sum(seen.get((ch, r), (0, 0))[0] for r in SWEEP_ROOMS)
         n = sum(seen.get((ch, r), (0, 0))[1] for r in SWEEP_ROOMS)
         base = sum(rate[r] for r in SWEEP_ROOMS) / len(SWEEP_ROOMS)
-        CHANNEL_RATE[ch] = (h + prior_weight * base) / (n + prior_weight)
+        into[ch] = (h + prior_weight * base) / (n + prior_weight)
     return chances, rate
+
+
+CHANCES_FRESH_S = 30 * 60   # the spot chances worked out again (in the background) when older than this
+_chances = {"at": 0.0, "value": None, "channel_rate": None, "busy": False}
+_chances_lock = threading.Lock()
+
+
+def _work_out_chances():
+    """space_chances on its own connection (a background thread may run it), the results kept in _chances."""
+    rates = {}
+    try:
+        value = space_chances(crawl_db(), into=rates)
+        with _chances_lock:
+            _chances.update(at=time.time(), value=value, channel_rate=rates)
+    finally:
+        _chances["busy"] = False
+
+
+def prefetch_space_chances():
+    """The spot chances worked out in the background now if they're missing or old (the next search then needn't
+    wait: money_swap.open_store calls it first, while it counts the listings)."""
+    with _chances_lock:
+        if _chances["busy"] or (_chances["value"] is not None and time.time() - _chances["at"] < CHANCES_FRESH_S):
+            return
+        _chances["busy"] = True
+    threading.Thread(target=_work_out_chances, daemon=True).start()
+
+
+def cached_space_chances():
+    """space_chances for a store search without standing still for it (owner, 2026-10-16: "after thrifty closed store
+    and made a buy, it just did nothing for a while": ~40 s of it before every search): the last ones worked out, a
+    fresh working-out started in the background when they're older than CHANCES_FRESH_S; only when there are none yet
+    (or one is being worked out right now) is it waited for. Fills CHANNEL_RATE."""
+    prefetch_space_chances()
+    while _chances["value"] is None:
+        if not _chances["busy"]:
+            _chances["busy"] = True
+            _work_out_chances()
+        else:
+            time.sleep(0.5)
+    with _chances_lock:
+        value, rates = _chances["value"], dict(_chances["channel_rate"])
+    CHANNEL_RATE.clear()
+    CHANNEL_RATE.update(rates)
+    return value
 
 
 ARRIVAL_SIGN_Y = {**{r: 490 for r in range(1, 7)}, **{r: 455 for r in range(7, 12)}}   # the floor we arrive on's
@@ -2014,7 +2061,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     log(f"  spot rule: the v2 model ({os.path.basename(spot_model.MODEL)}: shops {spot_model.exclusion(0):.0f} px aside "
         f"within ~150 px up-down, each room's no-store zones), players {gap} px (from "
         f"{len(spot_tries())} tries), places refused for no seen reason skipped ({RULE_FILE})")
-    chances, rate = space_chances(crawl_db())
+    chances, rate = cached_space_chances()
     log("  chance of space by room (every channel): " + ", ".join(f"{r} {rate[r]:.0%}" for r in range(1, 12)))
     log("  by channel (rooms 7-11): " + ", ".join(f"{c} {CHANNEL_RATE[c]:.0%}" for c in
                                                   sorted(CHANNEL_RATE, key=lambda c: -CHANNEL_RATE[c])))

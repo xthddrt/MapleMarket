@@ -1438,22 +1438,25 @@ def stop(why, log=print):
     raise Stop(why)
 
 
-def open_store(hwnd, log=print, min_listings=MIN_LISTINGS):
+def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
     """Our store, opened the usual way (tests/store_open_live.py; a store already open counts). No spot found is never
     the end (owner, 2026-10-13: "you never turn a runner off ... you keep looking for shop location"): the first search
     in the usual order, then search after search again in the same order (store.LATER_* = the first search's: channels 10-20, 1-9; rooms 7-11) until the
     store is up, the heartbeat going between them; returns early, store or not, when a swap names us (we give the
     stock: shop_loop sees it). Any other failure (nothing to list, a listing that doesn't check, an error) twice:
-    Raises Stop (those need the owner). min_listings None: any number of listings (both accounts low: the first hour)."""
+    Raises Stop (those need the owner). min_listings None: any number of listings (both accounts low: the first hour).
+    listable: the listings just counted (the caller did: not counted again)."""
     import login
     import runpy
     import store
     import store_watch
+    store.prefetch_space_chances()   # (the search's spot chances worked out meanwhile: no standing still for them)
     if min_listings is None:
         log("  both accounts were low: the store opens with any number of listings (its first hour)")
     try:   # (no store window up: the listings counted before any search; not known, the opening decides after its plan)
-        n = (store.count_listable(hwnd)
-             if store_watch.own_store_state() is None and sr.find_anchor(sr.grab(hwnd)) is None else None)
+        n = listable if listable is not None else (
+            store.count_listable(hwnd) if store_watch.own_store_state() is None and sr.find_anchor(sr.grab(hwnd)) is None
+            else None)
     except Exception as e:   # noqa: BLE001
         n = None
         log(f"  (the listings couldn't be counted first: {type(e).__name__}: {e})")
@@ -1815,7 +1818,7 @@ def _serve_as_shop(hwnd, st, cash, log):
                      kind="store_too_few", alert="back to scraping and buying")
         raise TooFew(f"{listable} listings after the buy orders")
     log("  the buy orders done: opening our store again")
-    open_store(hwnd, log)
+    open_store(hwnd, log, listable=listable)
     return True
 
 
