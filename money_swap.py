@@ -1751,6 +1751,8 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
         else:
             store.SEARCH_LATER = later
             store.MIN_LISTINGS = min_listings
+            sr.FAST = True   # (owner, 2026-10-16: "TOO FUCKING SLOW ... cut out all unnecessary pauses": the spot search and
+            #   the opening at a buy order trip's pace: the cursor straight to the point, no glide or random waits)
             try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
@@ -1766,6 +1768,7 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
             finally:
                 store.SEARCH_LATER = False
                 store.MIN_LISTINGS = None
+                sr.FAST = False
         if other >= 2:
             stop("the store didn't open (twice, not for want of a spot)", log)
         if no_spot:
