@@ -94,6 +94,12 @@ p = cs.swap_plan(shop, giver, FEED, slots=3)
 check("the owner's hold list (2026-10-16: never sold): the NX hat never among the shop's items, the giver keeps its hats",
       ([l["name"] for l in p["listings"]], any(r["name"] == "NX Hat" for r in p["giver_gives"])),
       (["Scroll A", "Scroll B", "Cheap Scroll"], False))
+cs.HOLD_IDS = cs.HOLD_IDS | {1}   # (as if Scroll A were held too: scrolls on the hold list, owner 2026-10-16)
+p = cs.swap_plan(shop, giver, FEED, slots=3)
+check("a held scroll (stackable) is never among the shop's items; the giver keeps its stack",
+      ("Scroll A" in [l["name"] for l in p["listings"]], any(r["name"] == "Scroll A" for r in p["giver_gives"])),
+      (False, False))
+cs.HOLD_IDS = cs.HOLD_IDS - {1}
 import trade_items  # noqa: E402
 check("the server's hold list is trade_items.HOLD_IDS", (cs.HOLD_IDS - {3}), set(trade_items.HOLD_IDS))
 

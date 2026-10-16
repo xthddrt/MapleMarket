@@ -214,6 +214,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    a swap's listings (`central_server.HOLD_IDS`, the same ids; the shop gives them away with the rest of its stock).
    Everything else NX is listed again (`store.SELL_NX = True`, `central_server.SWAP_NX = True`).
    **Sky Blue Cat Beanie added (2026-10-16)**: "add sky blue cat beanie to the hold list" (9 items now).
+   **11 scrolls added (2026-10-16)**, after the launch supply/demand review ("for priority core and strong. lets put
+   them in the hold items. so don't sell those scrolls"): Gloves Attack Intermediate + Greater; Cape STR/DEX/INT/LUK
+   Intermediate; Gloves Magic Attack Greater + Intermediate; Gloves Crit. Rate Intermediate + Greater; Shoes Speed
+   Intermediate (supply only from Lv 36-48 quests or field bosses, demand from every class).
 
 15. **The buy trigger's slot charge grows with mesos; trading mesos 3M (2026-10-16)**: "the relationship of discount
    needed decreasing as fair increasing makes sense. BUT the relationship that discounts needed increase as total meso
