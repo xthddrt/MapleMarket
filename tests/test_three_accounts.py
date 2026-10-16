@@ -228,6 +228,9 @@ store.store_location = lambda: (14, 7)
 n2 = ms._store_note()
 json.dump({"channel": 3, "room": 7, "sign_y": 455, "dot": [65.5, 72.5]}, open(spot_file, "w"))
 n3 = ms._store_note()
+json.dump({"channel": 14, "room": 7, "sign_y": 463, "dot": None}, open(spot_file, "w"))
+check("no dot, a sign height a few px off a floor's (the name tag's y): that floor",
+      ms._store_note(), "store open: channel 14 room 7 floor rock")
 check("the shop's note carries its floor (the spot it opened on; from the dot when the floor isn't saved; another "
       "store's spot: no floor)", (n1, n2, n3), ("store open: channel 15 room 9 floor rock",
                                                  "store open: channel 14 room 7 floor top", "store open: channel 14 room 7"))

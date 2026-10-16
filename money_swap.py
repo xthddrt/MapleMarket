@@ -1266,6 +1266,12 @@ def _take_over(hwnd, sw, plan, log):
             step(sw, "under the store")
             if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60):
                 opened = _open_here(hwnd, log)
+            if opened:   # (the old shop's spot is ours now: kept as our store's spot, so our heartbeat note says its floor
+                try:     #  (spot_rank) and a later handover from us knows it; 2026-10-16 swap 54: AMWF's note had none)
+                    with open(store.LAST_SPOT, "w", encoding="utf-8") as fh:
+                        json.dump({**{k: spot.get(k) for k in ("channel", "room", "sign_y", "dot")}, "at": time.time()}, fh)
+                except (OSError, TypeError) as e:
+                    log(f"  (the spot not saved as ours: {e})")
             log("  handover: " + ("our store is open on its spot" if opened else "the spot didn't take ours: a search"))
         else:
             step(sw, "no handover")
@@ -1967,10 +1973,12 @@ def _store_note():
         with open(store.LAST_SPOT, encoding="utf-8") as fh:
             sp = json.load(fh)
         if (sp.get("channel"), sp.get("room")) == tuple(loc):
-            floor = store.FLOOR_NAME.get(sp.get("sign_y"))
-            if floor is None and sp.get("dot"):
+            if sp.get("dot"):   # (the dot on the room's minimap: its floor)
                 import room_mover
                 floor = room_mover.floor_of(loc[1], sp["dot"])
+            if floor is None and sp.get("sign_y") is not None:   # (else the sign height: the nearest floor's, within
+                y = min(store.FLOOR_NAME, key=lambda f: abs(f - sp["sign_y"]))   # store.BAND_TOL; the name tag's
+                floor = store.FLOOR_NAME[y] if abs(y - sp["sign_y"]) <= store.BAND_TOL else None   # y is not exact)
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return f"store open: channel {loc[0]} room {loc[1]}" + (f" floor {floor}" if floor else "")
