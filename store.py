@@ -109,13 +109,23 @@ INVENTORY_HOME = (185, 175)   # where the ITEM INVENTORY window is kept (its tit
                               # "if inventory isn't at the correct location, you just move it there")
 
 
+def _store_window_up(frame):
+    """A store window is up (ours being set up, or a visitor's): a text field in it may have the keys, so no letter
+    key is pressed then (2026-10-16, Brahma's first store on the Mac: the inventory's I went into the new store's
+    title, 'iiii')."""
+    return sr.find_anchor(frame) is not None
+
+
 def ensure_open(hwnd):
     """The inventory's anchor, opening it with I if it isn't open and moving it to INVENTORY_HOME if it's elsewhere;
-    None if it won't open."""
+    None if it won't open (or a store window is up: no I pressed then)."""
     for _ in range(2):
-        a = find_inventory(sr.grab(hwnd))
+        f = sr.grab(hwnd)
+        a = find_inventory(f)
         if a is not None:
             return _to_home(hwnd, a)
+        if _store_window_up(f):
+            return None
         sr.press_key("i")
         time.sleep(0.5)
     a = find_inventory(sr.grab(hwnd))
@@ -152,8 +162,11 @@ def close_inventory(hwnd):
     """Close the inventory if it's open (I; owner, 2026-10-11 night: don't leave it open), checked: once more if the key
     didn't take (2026-10-12 swap tests on desk2: it stayed open through the receive, a press lost)."""
     for _ in range(2):
-        if find_inventory(sr.grab(hwnd)) is None:
+        f = sr.grab(hwnd)
+        if find_inventory(f) is None:
             return True
+        if _store_window_up(f):
+            return False   # (left open: an I now would be typed into the store window's text field)
         sr.press_key("i")
         time.sleep(0.3)
     return find_inventory(sr.grab(hwnd)) is None
@@ -678,6 +691,12 @@ def plan(inventory, feed, buys, listed=(), split=()):
 
 # ---------- stage 3: filling the store (before it's opened) ----------
 def _template(name):
+    # (on the Mac its own picture first, <name>_mac.png: the game's boxes are drawn differently there, as trade._tpl;
+    # MM_PICTURES=windows for tests of Windows recordings)
+    if sys.platform == "darwin" and os.environ.get("MM_PICTURES") != "windows":
+        mac = os.path.join(sr.ROOT, "templates", name.replace(".png", "_mac.png"))
+        if os.path.exists(mac):
+            return cv2.imread(mac)
     return cv2.imread(os.path.join(sr.ROOT, "templates", name))
 
 
@@ -1114,6 +1133,11 @@ def try_open_here(hwnd, slot=None):
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
     k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN])
+    if k is None:   # (the Mac: no name box; the permit opens the store window at once, its title field in it)
+        f = sr.grab(hwnd)
+        a = sr.find_anchor(f)
+        if a is not None and is_own_store(f, a):
+            return "window", a
     if k == 0:
         return "named", at
     if k == 1:
@@ -1237,6 +1261,22 @@ def name_store(hwnd, at, log=print):
             return "refused"
     log("  named, but neither the store window nor a refusal showed")
     return "error"
+
+
+TITLE_FIELD = (-72, -48)   # (from the store window's anchor) the title field above the window (the Mac, 2026-10-16)
+
+
+def set_title(hwnd, anchor, log=print):
+    """The Mac: the store window's title field (the permit opens the window straight away, no name box): cleared and
+    store_name() typed."""
+    sr.click(hwnd, anchor[0] + TITLE_FIELD[0], anchor[1] + TITLE_FIELD[1], jitter_x=3, jitter_y=1)
+    time.sleep(0.2)
+    for _ in range(30):
+        sr.press_key("backspace")
+        time.sleep(0.02)
+    name = store_name()
+    type_text(name)
+    log(f"  the store's title: {name}")
 
 
 def open_store(hwnd):
@@ -2026,6 +2066,9 @@ def try_last_spot(hwnd, ch, log=print):
     got, at = try_open_here(hwnd, slot)
     if got == "named":
         got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
+    elif got == "window":   # (the Mac: the store window at once: its title typed in it)
+        set_title(hwnd, at, log)
+        got = "taken"
     save_try(room, None, fy, [], got, here_m, frame, log)
     log(f"  the last spot: {got}")
     if got == "taken":
