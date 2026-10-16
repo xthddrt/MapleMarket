@@ -91,7 +91,7 @@ check("no feed on the server: a plan with an error (the sides use the old swap)"
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "test over", "status": "failed"})
 with open(os.path.join(TMP, "feed_web", "items.json"), "w", encoding="utf-8") as fh:
     json.dump({"meta": {}, "items": FEED}, fh)
-sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test 2"})["swap"]["id"]
+sid = plan_sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test 2"})["swap"]["id"]
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "at the spot", "info": {"stock": giver}})
 sw = cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "at the spot", "info": {"stock": shop}})["swap"]
 plan = sw["info"].get("plan", {})
@@ -136,6 +136,17 @@ check("a store open: its 8 NX at 100k+ make up the 18: no trade (a swap saved), 
 p = cs.fill_plan(nx_rows(range(10)) + bigs(range(8)), scrolls(range(5)) + nx_rows(range(20, 25)), big)
 check("no store open: the NX at 100k+ don't count; the other gives its 5 scrolls first, then 3 NX under 100k",
       (p["trade"], names(p["giver_gives"])), (True, sorted([f"Scroll {i}" for i in range(5)] + ["NX 24", "NX 23", "NX 22"])))
+# The owner's one-off "top scrolls" swap: the most valuable scrolls of both stocks, whole stacks, all to the receiver
+p = cs.top_scrolls_plan(shop, giver, FEED, slots=2)
+check("top scrolls: Scroll A (both sides, 50k) and Scroll B (5k) to the receiver, the hats stay",
+      ([l["name"] for l in p["listings"]], names(p["giver_gives"]), p["trade"]), (["Scroll A", "Scroll B"], ["Scroll A", "Scroll B"], True))
+cs.money_step({"swap_id": plan_sid, "account": "AMWF", "step": "test over", "status": "failed"})   # (one swap at a time)
+sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "top scrolls test", "owner": True, "mode": "top_scrolls"})["swap"]["id"]
+cs.money_step({"swap_id": sid, "account": "AMWF", "step": "stock", "info": {"stock": giver}})
+sw = cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "stock", "info": {"stock": shop}})["swap"]
+check("a swap made with mode top_scrolls gets that plan (all the scrolls here, no hat)",
+      (sw["info"].get("mode"), names(sw["info"]["plan"].get("giver_gives", []))), ("top_scrolls", ["Scroll A", "Scroll B"]))
+cs.money_step({"swap_id": sid, "account": "AMWF", "step": "test over", "status": "failed"})
 
 cs.SWAP_NX = False
 p = cs.swap_plan(shop, giver, FEED, "Thrifty", slots=3)

@@ -1069,10 +1069,11 @@ def money_swap(body):
         wait = 0 if body.get("reason") == "live test" or body.get("owner") else _cooldown_s(MONEY)
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
-        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops) "
-                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?)",
+        mode = body.get("mode") if body.get("mode") in SWAP_MODES else None   # (an owner's one-off plan: SWAP_MODES)
+        cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops, info) "
+                         f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?, ?)",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,
-                          1 if body.get("both_shops") else 0))
+                          1 if body.get("both_shops") else 0, json.dumps({"mode": mode}) if mode else None))
         MONEY.commit()
         return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
                 "created": True}
@@ -1244,6 +1245,21 @@ def fill_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
                           "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in chosen]}
 
 
+def top_scrolls_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
+    """An owner's one-off swap (2026-10-16: "initiate a swap where thrifty gets top 18 items (scrolls) and relist shop"):
+    the `slots` most valuable scrolls of both stocks (stackables, fair x units, whole stacks, listed rows counted) all to
+    the receiver; nothing else moves. Held items never count."""
+    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver", with_store=True)
+    top = [c for c in cands if c[0] > 0 and (feed.get(c[1]) or {}).get("kind") == "stackable"][:slots]
+    gives = [r for c in top for side, r in c[2] if side == "giver"]
+    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
+                          "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in top]}
+
+
+SWAP_MODES = {"top_scrolls": top_scrolls_plan}
+
+
 def _add_plan(info, sw):
     """Once both sides of a swap have posted their stock (info[side]["stock"]): info["plan"], with the feed's fair, or
     {"error": why} (then the sides use the old one-way swap). Two stores (sw "both_shops"): swap_plan, the tiers;
@@ -1255,7 +1271,9 @@ def _add_plan(info, sw):
     try:
         with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:
             feed_items = json.load(fh)["items"]
-        plan = (swap_plan(rs, gs, feed_items, sw["receiver"]) if sw.get("both_shops") else fill_plan(rs, gs, feed_items))
+        mode = SWAP_MODES.get(info.get("mode"))
+        plan = (mode(rs, gs, feed_items) if mode else swap_plan(rs, gs, feed_items, sw["receiver"]) if sw.get("both_shops")
+                else fill_plan(rs, gs, feed_items))
         info["plan"] = {**plan, "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     except Exception as e:   # noqa: BLE001  (no plan: the old one-way swap)
         info["plan"] = {"error": f"{type(e).__name__}: {e}"}
