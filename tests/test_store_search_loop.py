@@ -84,6 +84,16 @@ checks.append(("the 2nd store: channel 9 rooms 7-11 first, then channel 8", chec
 checks.append(("the 2nd store's channels: 9 down to 1, then 20 down to 10", store.SECOND_CHANNEL_ORDER,
                tuple(range(9, 0, -1)) + tuple(range(20, 9, -1))))
 
+# The top floor (owner, 2026-10-15): not in the first search over every channel; only in the searches after it
+saved_later = store.SEARCH_LATER
+store.SEARCH_LATER = False
+first_floors = store.floors(9)
+store.SEARCH_LATER = True
+later_floors = store.floors(9)
+store.SEARCH_LATER = saved_later
+checks.append(("room 9 floors: the first search without the top floor (sign y 5); the later ones with it",
+               (first_floors, later_floors), ([455, 548, 207], [455, 548, 207, 5])))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

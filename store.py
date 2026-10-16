@@ -1723,8 +1723,11 @@ TOP_FLOORS = (5, 35)   # the owner's balloon rule there: a player standing near 
 
 def floors(room):
     """The floors (sign heights) we try in a room, in order: the one we arrive on, then the others lowest first (rooms
-    7-11: bottom, middle, top; rooms 1-6: second, third)."""
-    return [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [430, 305, 247, 35])
+    7-11: bottom, middle, top; rooms 1-6: second, third). The top floor (TOP_FLOORS: 'top', 'third') only in the
+    searches after a whole one found no spot (SEARCH_LATER; owner, 2026-10-15: "i don't want you to consider 3rd floor
+    anymore. only exception is if we went through all 20 channels and rooms 7 to 11. then you can consider 3rd floor")."""
+    fl = [ARRIVAL_SIGN_Y[room]] + ([GROUND_SIGN_Y, 207, 5] if room >= 7 else [430, 305, 247, 35])
+    return fl if SEARCH_LATER else [f for f in fl if f not in TOP_FLOORS]
 
 
 ROOM_VISIT_S = 8.0   # entering a room, looking, leaving (2026-10-11 logs: entering ~4 s, looking ~1.5 s, leaving ~2.5 s)
