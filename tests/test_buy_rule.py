@@ -160,6 +160,7 @@ buyer._feed["meta"] = META
 # live (the money account): stack s0 from what it bought; clicks stubbed
 tries = []
 buyer.buy_row = lambda hwnd, anchor, pos, bundles=1, price=None, left=None, expect=None: tries.append((pos, bundles)) or "bought"
+buyer._buy_fast = buyer.buy_row   # (a buy trigger buys at a buy order's speed, owner 2026-10-16: the same stub)
 buyer.read_mesos = lambda frame, anchor: 5_000_000
 buyer.sr.grab = lambda hwnd: None
 buyer._stopped = lambda: None

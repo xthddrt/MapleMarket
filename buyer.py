@@ -568,7 +568,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(BUY_LOG, rec)
             break
         try:
-            rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units, expect=it)
+            rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units, expect=it)
         except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
             _cancel(hwnd)
             rec["outcome"] = f"error: {type(e).__name__}: {e}"
@@ -577,8 +577,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # (owner, 2026-10-15: a failed buy doesn't end it: the row read again by buy_row; still offered -> bought)
             print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: trying once more", flush=True)
             try:
-                rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units,
-                                         expect=it)
+                rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units,
+                                           expect=it)
             except Exception as e:   # noqa: BLE001
                 _cancel(hwnd)
                 rec["outcome"] = f"error: {type(e).__name__}: {e}"
@@ -960,6 +960,17 @@ def _confirm_bought(hwnd, anchor, before):
          + (f" (the game said: {said})" if said else "") + ": not bought (another buyer got it first)")
     return ("sold before the click: the row went grey but our mesos didn't change (another buyer got it first)"
             + (f"; the game said: {said}" if said else ""))
+
+
+def _buy_fast(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+    """A buy trigger's purchase at exactly a buy order's speed (owner, 2026-10-16: "when we have a buy trigger, the
+    speed of the inputs should be exactly as fast as the speed of purchase inputs as the buy order itself"):
+    buy_row_rush with shop_reader.FAST on (no humanized mouse or key gaps), FAST put back after."""
+    fast, sr.FAST = sr.FAST, True
+    try:
+        return buy_row_rush(hwnd, anchor, row, bundles, price, left, expect=expect)
+    finally:
+        sr.FAST = fast
 
 
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
