@@ -33,9 +33,9 @@ from datetime import datetime
 
 import shop_reader as sr
 
-ACCOUNTS = ("AMWF", "Thrifty")   # three money accounts (owner, 2026-10-16, OWNER_DECISIONS 19): ACCOUNTS_THREE, once
-#   Brahma's game steps work on the Mac; everything three-account below keys off len(ACCOUNTS) (three())
 ACCOUNTS_THREE = ("AMWF", "Thrifty", "Brahma")
+ACCOUNTS = ACCOUNTS_THREE   # three money accounts (owner, 2026-10-16, OWNER_DECISIONS 19: "Yes, switch on now", "let
+#   the rules run"); everything three-account keys off len(ACCOUNTS) (three()); two accounts: ("AMWF", "Thrifty")
 NO_SWAPS = False   # (task_runner --orders-only: buy orders served, no swap asked for)
 SWAP_AT_MESOS = 100_000           # owner: the buyer at or under this asks for a swap (becomes the shop; both at or under:
                                   #   the one with fewer); 2026-10-14: "set 100k or less is also a trigger for an account
