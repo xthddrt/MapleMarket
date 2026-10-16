@@ -236,6 +236,9 @@ json.dump({"machine": "desk1", "server": BASE, "token": "t0ken"}, open(cfgp, "w"
 import sync_client  # noqa: E402
 sync_client.CONFIG = cfgp
 import money_swap as ms  # noqa: E402
+import store as _store  # noqa: E402
+_store.LAST_SPOT = os.path.join(TMP, "store_last_spot.json")   # (never the real logs/: a test's spot sent Brahma to
+#   ch7 r9, 2026-10-16)
 ms.ACCOUNTS = ("AMWF", "Thrifty")   # (these are the two-account rules; three: tests/test_three_accounts.py)
 ms.SHOP_HOLD_S = 0   # (the store's first hour held: off for the older checks; its own checks at the end)
 import buyer  # noqa: E402

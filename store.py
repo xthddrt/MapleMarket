@@ -768,7 +768,7 @@ def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
             at = find(f, t)
             if at is not None:
                 return k, at
-        time.sleep(0.1)
+        time.sleep(0.03)   # (a look is ~20 ms: the box seen the moment it shows; owner, 2026-10-16, speed)
     return None, None
 
 
@@ -1377,14 +1377,14 @@ def name_store(hwnd, at, log=print):
     """The name box is up (at: its prompt): type store_name(), Enter. "open" once the store window shows; "refused" when
     the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
     refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
-    if at is not None:   # (found by its text: no click, the field has the keys already)
-        sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
+    if at is not None and sys.platform != "darwin":   # (the Mac, or found by its text: no click, the field has the
+        sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)   # keys already)
     name = store_name()
     log(f"  the store's name: {name}")
     type_text(name, NAME_PACE)
     sr.press_key("enter")
-    for _ in range(40):
-        time.sleep(0.1)
+    for _ in range(130):   # (~4 s, a look every ~30 ms: the store window or the refusal seen at once)
+        time.sleep(0.01)
         f = sr.grab(hwnd)
         if sr.find_anchor(f) is not None:
             return "open"
@@ -1919,6 +1919,9 @@ def open_at_free_spot(hwnd, room, db, log=print):
     for k, (x, fy, target) in enumerate(targets):
         where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
         floor = FLOOR_NAME[fy]
+        if not SPACE_ONLY and _still_ready(hwnd, ready) is None:   # (owner, 2026-10-16: "TOO FUCKING SLOW": the
+            ready = ready_permit(hwnd)   # inventory opened on the permit BEFORE the walk, kept open on it; on the spot
+            #   only the double-click is left)
         if room_mover.go_to_floor(hwnd, room, floor, log) is None:   # (its floor first: by the portals)
             log(f"  {where}: couldn't get to the {floor} floor")
             continue
