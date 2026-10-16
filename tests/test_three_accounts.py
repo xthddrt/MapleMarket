@@ -100,6 +100,80 @@ cs.money_step({"swap_id": sid, "account": "AMWF", "step": "given 2 all"})
 cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "x", "status": "failed"})
 check("a top-18 trade failed after everything was given: the shops as they were", shops_now(), ["AMWF", "Brahma"])
 
+# ---- the client's decisions (money_swap), three accounts: the server calls stubbed
+cfgp = os.path.join(TMP, "cfg.json")
+json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))
+import sync_client  # noqa: E402
+sync_client.CONFIG = cfgp
+import money_swap as ms  # noqa: E402
+ms.ACCOUNTS = ms.ACCOUNTS_THREE
+ms._alert = lambda msg, kind="": None
+posted = []
+ms._post = lambda path, body, retry=True: posted.append((path, body)) or (
+    {"swap": {"id": 7, "receiver": body.get("account"), "giver": body.get("giver"), "info": {"mode": body.get("mode")}}}
+    if path == "/api/money/swap" else {})
+
+
+def S3(m, shops=(), last=None, run=("AMWF", "Thrifty", "Brahma")):
+    return {"shops": list(shops), "accounts": {a: {"age_s": 5 if a in run else 9999} for a in m},
+            "worth": {"accounts": {a: {"mesos": v, "mesos_known": True} for a, v in m.items()}},
+            "cooldown_s": 0, "last_swap": last, "now": "2026-10-16T20:30:00Z"}
+
+
+def as_(acct):
+    ms._cfg = lambda: {"account": acct}
+
+
+def policy(st):
+    posted.clear()
+    try:
+        sw = ms._policy_three(st, lambda *a: None)
+        return ("swap", sw and sw["info"]["mode"], posted[-1][1].get("giver") if posted else None)
+    except ms.ShopTime:
+        return ("ShopTime", posted[-1][1].get("op") if posted else None, None)
+
+
+as_("Brahma")
+check("three: the shop count by all three's mesos: 1.35M+ none, 450k+ one, 150k+ two, under three",
+      [ms.target_shops(S3({"AMWF": t, "Thrifty": 0, "Brahma": 0}))[0]
+       for t in (1_350_000, 1_349_999, 450_000, 449_999, 150_000, 149_999)], [0, 1, 1, 2, 2, 3])
+TOP18 = {"receiver": "Brahma", "status": "done", "info": {"mode": "top18"}, "done_at": "2026-10-16T20:20:00Z"}
+check("one shop (AMWF 400k), Brahma 0, Thrifty 128k: Brahma asks the top 18 from Thrifty first",
+      policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
+check("... its top-18 trade just done: the handover with AMWF",
+      policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], TOP18)), ("swap", "handover", "AMWF"))
+check("... the top-18 trade over 30 min ago: the top 18 again",
+      policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"],
+                dict(TOP18, done_at="2026-10-16T19:50:00Z"))), ("swap", "top18", "Thrifty"))
+check("Thrifty not running: straight to the handover",
+      policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], run=("AMWF", "Brahma"))),
+      ("swap", "handover", "AMWF"))
+check("the richest shop has no more than us: no swap",
+      policy(S3({"AMWF": 50_000, "Thrifty": 420_000, "Brahma": 60_000}, ["AMWF"])), ("swap", None, None))
+check("two shops (AMWF 300k, Thrifty 90k): Brahma swaps in for the richer one (AMWF), no other buyer, no top 18",
+      policy(S3({"AMWF": 300_000, "Thrifty": 90_000, "Brahma": 10_000}, ["AMWF", "Thrifty"])), ("swap", "handover", "AMWF"))
+check("our mesos 100k or more: nothing",
+      policy(S3({"AMWF": 400_000, "Thrifty": 0, "Brahma": 100_000}, ["AMWF"])), ("swap", None, None))
+check("more shops wanted (318k: two), Brahma the poorest buyer: the top 18 from Thrifty first",
+      policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
+check("... then its own store (op add, ShopTime)",
+      policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], TOP18)), ("ShopTime", "add", None))
+as_("Thrifty")
+check("more shops wanted, Thrifty not the poorest buyer: nothing",
+      policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", None, None))
+check("fewer shops wanted than open: nothing for a buyer",
+      policy(S3({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 0}, ["AMWF", "Brahma"])), ("swap", None, None))
+st = S3({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 10_000}, ["AMWF", "Thrifty"])
+as_("AMWF")
+d_amwf = ms._hour_decision(st)[0]
+as_("Thrifty")
+check("hourly, fewer shops wanted: the richest shop closes (AMWF), the other stays; no rotation",
+      (d_amwf, ms._hour_decision(st)[0], ms._hour_decision(S3({"AMWF": 300_000, "Thrifty": 5_000, "Brahma": 0},
+                                                               ["Thrifty"]))[0]), ("close", None, None))
+st = {"shops": ["AMWF", "Brahma"], "accounts": {"AMWF": {"note": "store open: channel 14 room 7"},
+                                                "Brahma": {"note": "store open: channel 3 room 9"}}}
+check("the stores to avoid: every other shop's", sorted(ms.other_stores(st)), [(3, 9), (14, 7)])
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
