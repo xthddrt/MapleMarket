@@ -317,7 +317,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      with the highest mesos and do a shop swap with them", the trigger "lets keep it at 100k"; 150k said for a moment),
      only if that shop's till holds more mesos than it does (no ping-pong). With 2 active buyers,
      first a top-18 trade: the other buyer gives the one becoming the new shop every item that makes up the top 18 of
-     the two buyers' stock (item-only; the old shop's unsold stock stays with the old shop). Then it goes to the shop's EXACT spot for the spot
+     the two buyers' stock (item-only; the old shop's unsold stock stays with the old shop). In the same trade the
+     new shop gives the other buyer every other item it holds (owner, 2026-10-16: "other than the held nx items, the
+     other account will get traded all other items ... so when they either do swaps later or set up shop they have the
+     most selection to choose from"): the new shop holds just its 18; held NX, unknown items and ones the feed doesn't
+     price stay where they are. Then it goes to the shop's EXACT spot for the spot
      handover: the old shop closes, the new one opens on the same spot, the old shop becomes a scraper-buyer with its
      store's mesos.
    - The handover spot: always the exact previous spot. If the game refuses it, the new shop searches for a spot (and

@@ -39,8 +39,15 @@ p = cs.top18_plan(recv, giv, FEED)
 lst = [l["name"] for l in p["listings"]]
 check("top 18 of both: the 4 NX under 100k first (NX 1 the receiver's own copy, not moved), then 14 scrolls by value",
       (len(lst), lst[:4], lst[4:6], "Big 0" in lst), (18, ["NX 3", "NX 2", "NX 1", "NX 0"], ["Scroll 19", "Scroll 18"], False))
-check("the giver gives what it holds of those: 3 NX + 14 scrolls; the receiver's NX 1 and cheap Scroll 0 stay put",
-      (len(p["giver_gives"]), "NX 1" in names(p["giver_gives"]), p["trade"], p["receiver_gives"]), (17, False, True, []))
+check("the giver gives what it holds of those: 3 NX + 14 scrolls; the receiver keeps its NX 1 (in the 18) and gives "
+      "back its cheap Scroll 0 (owner: the scraping account gets all the rest)",
+      (len(p["giver_gives"]), "NX 1" in names(p["giver_gives"]), p["trade"], names(p["receiver_gives"])),
+      (17, False, True, ["Scroll 0"]))
+p = cs.top18_plan(recv + [row("deco", 1, 1112100, "Held", 1), row("use", 5, None, "???", 1),
+                          row("use", 6, 999999, "Not traded", 2), row("store", None, 401, "Scroll 1", 1),
+                          row("deco", 2, 101, "NX 1", 1)], giv, FEED)
+check("given back: not held, not unknown, not an item the feed doesn't price, not a store row; a 2nd copy of an NX "
+      "in the 18 goes back", names(p["receiver_gives"]), ["NX 1", "Scroll 0"])
 p = cs.top18_plan(recv, [row("deco", 0, 300, "Big 0", 1)], FEED)
 check("slots left: an NX at 100k+ comes in last", [l["name"] for l in p["listings"]], ["NX 1", "Scroll 0", "Big 0"])
 p = cs.top18_plan(recv + [row("deco", 1, 1112100, "Held", 1)], [row("deco", 0, 1112100, "Held", 1)], FEED)

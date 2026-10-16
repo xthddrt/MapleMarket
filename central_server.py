@@ -1305,7 +1305,11 @@ def top18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
     first do a top 18 trade for the one that will become the new shop"): every item of the giver's that makes up the
     top `slots` of the two stocks together, in the store's order (store.plan, OWNER_DECISIONS 20): NX under NX_BIG, one
     of each, by fair; then scrolls by fair x units (both sides' units of one scroll together, whole stacks); NX at
-    NX_BIG or more only in slots left. Held items never count or move; the receiver's own rows stay where they are."""
+    NX_BIG or more only in slots left. And the other way, in the same trade (owner, 2026-10-16: "other than the held
+    nx items, the other account will get traded all other items ... so when they either do swaps later or set up shop
+    they have the most selection"): every other item of the receiver's goes to the giver (the scraping account), so the
+    new shop holds just its 18. Held items never count or move; only items the feed prices move (an unknown item, or
+    one the feed doesn't trade, stays where it is)."""
     feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver")
     cands = [c for c in cands if c[0] > 0]
     scroll = lambda c: (feed.get(c[1]) or {}).get("kind") == "stackable"
@@ -1322,7 +1326,10 @@ def top18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
                 nx_seen.add(c[1])
             chosen.append(c)
     gives = [r for c in chosen for side, r in c[2] if side == "giver"]
-    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+    kept = {id(r) for c in chosen for side, r in c[2] if side == "receiver"}
+    back = [r for r in receiver_stock if id(r) not in kept and r.get("where") != "store" and int(r.get("units") or 0) > 0
+            and r.get("item_id") is not None and int(r["item_id"]) in feed and int(r["item_id"]) not in HOLD_IDS]
+    return {"receiver_gives": back, "giver_gives": gives, "trade": bool(gives or back),
             "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
                           "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in chosen]}
 
