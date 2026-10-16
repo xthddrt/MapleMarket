@@ -156,7 +156,17 @@ try:
             if dual:
                 # (the shop holds the stock: its store until a swap makes it the giver; then it scrapes and buys)
                 import shop_reader as sr
-                hwnd = sr.find_game_window()   # (each turn: the game may have been started again, a new window)
+                hwnd = login._game_window()   # (each turn: the game may have been started again, a new window)
+                if hwnd is None:
+                    # (no game open, e.g. a relaunch that broke half way, 2026-10-15 20:50: the login loop starts it
+                    # through the launcher, once a round, for as long as it takes; was: find_game_window raised and
+                    # the runner ended)
+                    print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
+                    try:
+                        login.ensure_in_game(None, print)
+                    except login.GameRestarted:
+                        pass
+                    continue
                 try:
                     money_swap.run_turn(hwnd, print)
                     turn_errors = 0

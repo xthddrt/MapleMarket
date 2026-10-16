@@ -114,7 +114,10 @@ def _windows(test):
 
 
 def _rect(h):
-    l, t, r, b = win32gui.GetWindowRect(h)
+    try:
+        l, t, r, b = win32gui.GetWindowRect(h)
+    except Exception as e:   # noqa: BLE001  (the window closed under us, 2026-10-15 20:50 at "Continue with Google": the
+        raise Stuck(f"a window went away ({e})")   # restart broke off with the game closed; now the launcher is tried again)
     return max(0, l), max(0, t), r, b
 
 
@@ -439,7 +442,13 @@ def run(log=print, why="the account isn't verified", pause_s=0):
     if not account:
         _alert(f"{why}, and there's no google_account in config.local.json: can't restart the game by myself", log)
         return None
-    if time.time() - max(_state["last"], _last_restart()) < GUARD_S:
+    try:
+        game_open = sr.find_game_window() is not None
+    except Exception:   # noqa: BLE001  (no game window)
+        game_open = False
+    # (no game open: always started again through the launcher, no guard; owner, 2026-10-15: "if you don't see game
+    # then you go to the step where you relaunch nexon launcher". The guard only stops a restart loop on an open game)
+    if game_open and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
         _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
         return None
     _state["last"] = time.time()
