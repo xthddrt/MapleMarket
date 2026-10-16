@@ -912,6 +912,7 @@ check("scraper, no shop, under 400k with 40 listings: the both_shops swap, Thrif
       (ms._policy_buyer(S(50_000, 100_000, listings=40), lambda *a: None)["id"], posted[-1][1]["account"],
        posted[-1][1]["giver"], posted[-1][1]["both_shops"]), (99, "Thrifty", "AMWF", True))
 posted.clear()
+ms._last.pop("too_few_at", None)   # (an earlier test's too-few store)
 try:
     ms._policy_buyer(S(50_000, 100_000, ["Thrifty"], listings=40), lambda *a: None)
     got = "no ShopTime"
@@ -919,6 +920,18 @@ except ms.ShopTime:
     got = "ShopTime"
 check("scraper, Thrifty the shop, two wanted: AMWF added as a shop (no swap), to its store",
       (got, posted[-1][0], posted[-1][1].get("op")), ("ShopTime", "/api/money/shop", "add"))
+posted.clear()
+ms._last["too_few_at"] = time.time() - 600   # (our store given up for too few listings 10 min ago)
+check("...but not within the hour after our store was given up for too few listings (no add/remove loop)",
+      (ms._policy_buyer(S(50_000, 100_000, ["Thrifty"], listings=40), lambda *a: None), posted), (None, []))
+ms._last["too_few_at"] = time.time() - ms.TOO_FEW_WAIT_S - 1
+try:
+    ms._policy_buyer(S(50_000, 100_000, ["Thrifty"], listings=40), lambda *a: None)
+    got = "no ShopTime"
+except ms.ShopTime:
+    got = "ShopTime"
+check("...and again after it", got, "ShopTime")
+ms._last.pop("too_few_at", None)
 posted.clear()
 check("scraper: 800k+ together, or one shop wanted and one open, or a swap open: nothing",
       (ms._policy_buyer(S(500_000, 300_000), lambda *a: None), ms._policy_buyer(S(100_000, 300_000, ["Thrifty"]),
@@ -1059,6 +1072,24 @@ check("store closed without a reading: the buyer's mesos not known (not the old 
 (sr.grab, sr.find_anchor, ms._post, ms._alert, buyer.LAST_MESOS[0], buyer._MESOS_OK[0]) = saved_gu
 
 bad = 0
+# no swap plan in time (the partner never posted its stock): the swap failed then, before any store is closed
+saved_wp, saved_fail = ms.wait_partner, ms.fail
+def _late(*a, **k):
+    raise ms.Late("no plan")
+failed = []
+def _fail(sw, why, log=print):
+    failed.append(why)
+    raise ms.SwapFailed(why)
+ms.wait_partner, ms.fail = _late, _fail
+try:
+    ms.wait_plan({"id": 7, "giver": "AMWF", "receiver": ms.account() or "Thrifty"}, lambda *a: None, 900)
+    got = "returned"
+except ms.SwapFailed:
+    got = "SwapFailed"
+ms.wait_partner, ms.fail = saved_wp, saved_fail
+check("no swap plan in 15 min: the swap failed (the partner posted no stock), not the old way",
+      (got, bool(failed) and "posted no stock in 15 min" in failed[0]), ("SwapFailed", True))
+
 for name, got, want in checks:
     ok = got == want
     bad += not ok

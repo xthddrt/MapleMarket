@@ -498,6 +498,9 @@ def between_rooms(mesos, log=print):
     return None
 
 
+TOO_FEW_WAIT_S = 60 * 60   # after our store was given up for too few listings: our own store not asked for this long
+
+
 def _policy_buyer(st, log):
     """Scraping: target_shops wants more shops than there are -> at once (owner, 2026-10-15: "act at once"). No shop,
     one wanted: a swap, the account with fewer mesos the receiver (it takes the top 18, the other everything else). No
@@ -510,6 +513,13 @@ def _policy_buyer(st, log):
         return None
     if cur:   # (one shop, two wanted: the partner's; ours opens with our own stock)
         if cur != [partner()]:
+            return None
+        since = time.time() - _last.get("too_few_at", 0)
+        if since < TOO_FEW_WAIT_S:   # (our stock made too few listings lately: not asked again every room; owner,
+            if time.time() - _last.get("said_too_few", 0) > 600:   # 2026-10-16, the review's add/remove loop)
+                _last["said_too_few"] = time.time()
+                log(f"  {why}, but our stock made too few listings {since / 60:.0f} min ago: our store not opened for "
+                    f"{(TOO_FEW_WAIT_S - since) / 60:.0f} min more")
             return None
         log(f"  {why}: {partner()} is a shop already, {account()} opens its store too")
         _post("/api/money/shop", {"account": account(), "op": "add", "why": why})
@@ -827,12 +837,14 @@ def _stock_rows(items):
 
 
 def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
-    """The server's plan for this swap once both stocks are in, or None (none in `timeout` s, or its "error")."""
+    """The server's plan for this swap once both stocks are in, or None (its "error": the old way). None in `timeout`
+    s: the swap failed (SwapFailed)."""
     try:
         cur = wait_partner(sw, lambda s: (s.get("info") or {}).get("plan"), timeout, "the swap plan", log)
-    except Late:
-        log(f"  no swap plan from the server in {timeout:.0f} s: the old way (all the stock to the receiver)")
-        return None
+    except Late:   # (the plan comes as soon as both stocks are in: none means the partner never posted its stock;
+        #            failed now, before either store is closed; owner, 2026-10-16: was the old way, then 15 min more)
+        other = sw["giver"] if account() == sw["receiver"] else sw["receiver"]
+        fail(sw, f"{other} posted no stock in {timeout / 60:.0f} min (no swap plan): no store closed", log)
     plan = cur["info"]["plan"]
     if plan.get("error"):
         log(f"  no swap plan ({plan['error']}): the old way (all the stock to the receiver)")
@@ -1911,6 +1923,8 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     except Exception:   # noqa: BLE001
         pass
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
+    if kind == "store_too_few":
+        _last["too_few_at"] = time.time()   # (_policy_buyer: no store of ours asked for again for TOO_FEW_WAIT_S)
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)
     _post("/api/money/shop", {"account": account(), "op": "remove", "why": f"{account()}: {why}"})   # (only us: the

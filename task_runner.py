@@ -19,6 +19,19 @@ run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%
                encoding="utf-8", buffering=1)                                             # kept per run
 
 
+def _server_down(e):
+    """The central server not answering (money_swap.ServerDown, after its own 90 s of retries): said, alerted (at most
+    every 30 min), a minute's wait; the runner goes on (owner, 2026-10-16: was 3 failures -> a client restart, 5 -> the
+    runner stopped on both PCs)."""
+    print(f"=== the server isn't answering ({e}): waiting a minute, then going on (not counted as a failure)", flush=True)
+    try:
+        import alerts
+        alerts.record("server_down", f"the central server isn't answering ({e}); the runner waits and goes on")
+    except Exception:   # noqa: BLE001
+        pass
+    time.sleep(60)
+
+
 HANG_S = 60   # nothing written for this long: every thread's stack goes to the log (once per quiet spell)
 _last_write = [time.time(), False]
 
@@ -111,7 +124,7 @@ try:
         # --repeat: pass after pass (the scraping PC's normal mode), until stop_after_pass.txt appears
         # (removed when seen) or passes keep failing straight away.
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
-        quick_failures, n, stop_file_seen = 0, 0, False
+        quick_failures, n, stop_file_seen, server_down = 0, 0, False, None
         import login
         import orders
         import money_swap
@@ -179,7 +192,12 @@ try:
                     # (the swap failed for good: alerted; each side goes on in its role, the next swap in an hour)
                     print(f"=== {e}: going on in our role (alert shown)", flush=True)
                     continue
-                except Exception:   # (the server down for minutes, an unexpected error: wait, try the turn again)
+                except money_swap.ServerDown as e:
+                    # (the server out of reach: nothing on this PC to fix, so no client restart and no stop; waited out,
+                    # not counted as a failure; owner, 2026-10-16: "ride out server outages")
+                    _server_down(e)
+                    continue
+                except Exception:   # (an unexpected error: wait, try the turn again)
                     traceback.print_exc()
                     turn_errors += 1
                     if turn_errors == 3:   # (stuck: the client restarted before giving up, owner 2026-10-14)
@@ -251,6 +269,8 @@ try:
                     break   # (no store window, or it didn't close: stop here, as before)
                 print("=== store closed and stock counted: back to scraping and buying", flush=True)
                 continue
+            except money_swap.ServerDown as e:   # (between rooms: waited out below, not a quick failure)
+                server_down = e
             except Exception:
                 # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
                 traceback.print_exc()
@@ -259,6 +279,10 @@ try:
                 os.remove(stop_file)
                 print(f"stop_after_pass.txt found: stopping after pass {n}")
                 break
+            if server_down is not None:
+                _server_down(server_down)
+                server_down = None
+                continue
             quick_failures = quick_failures + 1 if time.time() - started < 120 else 0
             if quick_failures >= 3:
                 # (stuck: the client restarted first, owner 2026-10-14: "run this protocol anytime you just get stuck
