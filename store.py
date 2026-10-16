@@ -14,6 +14,7 @@ from datetime import datetime
 import os
 import re
 import threading
+import sys
 import time
 
 import cv2
@@ -175,9 +176,31 @@ def tab_to_top(hwnd, anchor):
     sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
     time.sleep(0.25)   # (the game sees the cursor over the tab before the wheel turns)
     for _ in range(TAB_TOP_NOTCHES):
+        if sys.platform == "darwin" and tab_at_top(hwnd, anchor):
+            break   # (the Mac's wheel: 1.2 s a notch, so 15 took 17.5 s a tab, 2026-10-16: stopped once at the top)
         sr.gio.wheel_up()
         time.sleep(0.04)
     time.sleep(0.25)
+
+
+THUMB_AT_TOP = (190, 64)   # (from the inventory's anchor) the scrollbar's blue thumb when the tab shows its first rows
+UP_ARROW = (190, 50)       # the scrollbar's up arrow: grey when the tab has nothing to scroll (one page)
+
+
+def tab_at_top(hwnd, anchor):
+    """The open tab shows its first rows: its scrollbar's thumb right under the up arrow, or the scrollbar greyed out
+    (Brahma's probe, 2026-10-16: Cash and Deco tabs at the top, blue thumb at THUMB_AT_TOP; the one-page Use tab, a grey
+    arrow and no thumb)."""
+    f = sr.grab(hwnd).astype(int)
+
+    def bgr(p):
+        x, y = anchor[0] + p[0], anchor[1] + p[1]
+        return f[y - 1:y + 2, x - 1:x + 2].reshape(-1, 3).mean(axis=0)
+    b, _, r = bgr(THUMB_AT_TOP)
+    if b - r > 40:
+        return True
+    b, _, r = bgr(UP_ARROW)
+    return abs(b - r) < 10
 
 
 def slot_xy(anchor, i):
