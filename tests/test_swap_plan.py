@@ -95,9 +95,9 @@ sid = plan_sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason":
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "at the spot", "info": {"stock": giver}})
 sw = cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "at the spot", "info": {"stock": shop}})["swap"]
 plan = sw["info"].get("plan", {})
-check("both stocks in, one store (fill_plan): the shop has 1 of the top (cheap scroll): AMWF gives Scroll A, a hat, "
-      "Scroll B to reach 4", (len(plan.get("listings", [])), names(plan.get("giver_gives", [])), plan.get("trade"),
-                              "made_at" in plan), (4, ["NX Hat", "Scroll A", "Scroll B"], True, True))
+check("both stocks in, one store (fill_plan): the shop's 3 scrolls (its parts of split Scroll A and B count) + AMWF's "
+      "hat to reach 4", (len(plan.get("listings", [])), names(plan.get("giver_gives", [])), plan.get("trade"),
+                         "made_at" in plan), (4, ["NX Hat"], True, True))
 sw = cs.money_step({"swap_id": sid, "account": "AMWF", "step": "round 1", "info": {"stock": []}})["swap"]
 check("the plan is made once: a later post doesn't change it", sw["info"]["plan"]["made_at"], plan["made_at"])
 
@@ -112,8 +112,9 @@ p = cs.fill_plan(nx_rows(range(10)), nx_rows(range(10, 25)), nxf)
 check("the shop holds 10: the other gives the 8 best of the rest, no more",
       (p["trade"], names(p["giver_gives"])), (True, sorted(f"NX {i}" for i in range(17, 25))))
 p = cs.fill_plan(nx_rows(range(17)) + [row("use", 0, 1, "Scroll A", 2)], [row("use", 0, 1, "Scroll A", 3)], nxf)
-check("a scroll split between the two doesn't count until all of it is the shop's: the other gives its 3",
-      ([(r["name"], r["units"]) for r in p["giver_gives"]], len(p["listings"])), ([("Scroll A", 3)], 18))
+check("a scroll split between the two counts (owner, OWNER_DECISIONS 20): the shop's 2 of Scroll A make its 18th, "
+      "no trade", ([(r["name"], r["units"]) for r in p["giver_gives"]], len(p["listings"]),
+                   [(l["name"], l["units"]) for l in p["listings"] if l["name"] == "Scroll A"]), ([], 18, [("Scroll A", 2)]))
 p = cs.fill_plan(nx_rows(range(18), "store"), nx_rows(range(18, 30)), nxf)
 check("the shop's own store listings count: 18 listed, no trade", (p["trade"], len(p["listings"])), (False, 18))
 p = cs.fill_plan(nx_rows([0, 0]) + nx_rows(range(1, 17)), nx_rows(range(17, 25)), nxf)
@@ -122,20 +123,21 @@ check("two copies of one NX item count once: 17 of its own, 1 more from the othe
 p = cs.fill_plan(nx_rows(range(5)), nx_rows(range(5, 8)), nxf)
 check("too few in all (8): the other gives all of its top ones", (p["trade"], len(p["giver_gives"]), len(p["listings"])),
       (True, 3, 8))
-# The listing order (owner, 2026-10-16): scrolls held wholly first, then NX under 100k; NX at 100k+ only to save a swap
-# while a store is open; a swap brings scrolls first
+# The listing order (owner, 2026-10-16 evening, OWNER_DECISIONS 20; as store.plan): NX under 100k first, then scrolls
+# (split ones too); NX at 100k+ only in slots left (a store open: they save a swap); a swap brings NX under 100k first
 big = nxf + [{"item_id": 300 + i, "name": f"Big {i}", "kind": "NX piece", "fair": 150_000 + i} for i in range(10)] +     [{"item_id": 400 + i, "name": f"Scroll {i}", "kind": "stackable", "fair": 500 + i} for i in range(10)]
 bigs = lambda ids, where="deco": [row(where, k, 300 + i, f"Big {i}", 1) for k, i in enumerate(ids)]
 scrolls = lambda ids: [row("use", k, 400 + i, f"Scroll {i}", 1) for k, i in enumerate(ids)]
 p = cs.fill_plan(scrolls(range(3)) + nx_rows(range(15)), bigs(range(5)), big)
-check("scrolls first in the store's 18, even cheap ones; 3 scrolls + 15 NX under 100k: no trade",
-      (p["trade"], [l["name"] for l in p["listings"]][:3], len(p["listings"])), (False, ["Scroll 2", "Scroll 1", "Scroll 0"], 18))
+check("NX under 100k first in the store's 18, then the scrolls; 3 scrolls + 15 NX under 100k: no trade",
+      (p["trade"], [l["name"] for l in p["listings"]][:2], [l["name"] for l in p["listings"]][-3:], len(p["listings"])),
+      (False, ["NX 14", "NX 13"], ["Scroll 2", "Scroll 1", "Scroll 0"], 18))
 p = cs.fill_plan(nx_rows(range(10)) + bigs(range(8), "store"), scrolls(range(5)), big)
 check("a store open: its 8 NX at 100k+ make up the 18: no trade (a swap saved), the big ones listed last",
       (p["trade"], [l["name"] for l in p["listings"]][-1], len(p["listings"])), (False, "Big 0", 18))
 p = cs.fill_plan(nx_rows(range(10)) + bigs(range(8)), scrolls(range(5)) + nx_rows(range(20, 25)), big)
-check("no store open: the NX at 100k+ don't count; the other gives its 5 scrolls first, then 3 NX under 100k",
-      (p["trade"], names(p["giver_gives"])), (True, sorted([f"Scroll {i}" for i in range(5)] + ["NX 24", "NX 23", "NX 22"])))
+check("no store open: the NX at 100k+ don't count; the other gives its 5 NX under 100k first, then its 3 best scrolls",
+      (p["trade"], names(p["giver_gives"])), (True, sorted([f"NX {i}" for i in range(20, 25)] + ["Scroll 2", "Scroll 3", "Scroll 4"])))
 # The owner's one-off "top scrolls" swap: the most valuable scrolls of both stocks, whole stacks, all to the receiver
 p = cs.top_scrolls_plan(shop, giver, FEED, slots=2)
 check("top scrolls: Scroll A (both sides, 50k) and Scroll B (5k) to the receiver, the hats stay",
