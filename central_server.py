@@ -1081,8 +1081,8 @@ def money_swap(body):
 STORE_SLOTS = 18   # a store's listing slots
 SWAP_NX = True     # NX pieces among the shop's items again (owner, 2026-10-16: "we buy and sell nx and stat scrolls";
                    # 2026-10-15 for a day: scrolls only) ...
-HOLD_IDS = {1112100, 1007077, 1007145, 1007144, 1702046, 1112227, 1702048, 1112223}   # ... but never these: held,
-                   # never sold (owner, 2026-10-16; the same as trade_items.HOLD_IDS, which has the names)
+HOLD_IDS = {1112100, 1007077, 1007145, 1007144, 1702046, 1112227, 1702048, 1112223, 1007146}   # ... but never these:
+                   # held, never sold (owner, 2026-10-16; the same as trade_items.HOLD_IDS, which has the names)
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops
                    # rotate every hour now; 2026-10-14 briefly 20: "so relisting is easily done without another swap")
 
@@ -1122,7 +1122,15 @@ def swap_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
             cands.append((fair(iid) if iid is not None else 0.0, iid if iid is not None else -1, [(side, r)]))
     # (the most mesos first; a tie: the receiver's own rows first, so fewer items move; then by item id)
     cands.sort(key=lambda c: (-c[0], 0 if all(sd == "receiver" for sd, _ in c[2]) else 1, c[1]))
-    chosen = [c for c in cands[:slots] if c[0] > 0]
+    chosen, nx_seen = [], set()   # (one of each NX item per store (owner, 2026-10-15: "if we have multiple of nx items
+    for c in cands:               # ... we can only list 1 per shop"): its other copies stay with the scraper)
+        if len(chosen) >= slots or c[0] <= 0:
+            break
+        if (feed.get(c[1]) or {}).get("kind") == "NX piece":
+            if c[1] in nx_seen:
+                continue
+            nx_seen.add(c[1])
+        chosen.append(c)
     taken = {id(r) for c in chosen for _, r in c[2]}
     plan = {"receiver_gives": [r for side, r in rows if side == "receiver" and id(r) not in taken],
             "giver_gives": [], "listings": []}

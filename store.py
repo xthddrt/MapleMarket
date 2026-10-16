@@ -583,9 +583,25 @@ def plan(inventory, feed, buys, listed=()):
                         "kind": "NX" if tab in ("deco", "cash") else "scroll"})
     out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
-    for e in out[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
-    chosen = out[:slots]
+    # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx
+    # items even if they would each individually fall into the top 18, we can only list 1 per shop. i think when buyers
+    # see multiple for nx items it disincentivize them from buying it")
+    nx_listed = set()
+    for r in listed:
+        shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
+        nx_listed |= {e["item_id"] for e in out if e["kind"] == "NX" and
+                      (e["name"] == r["item_name"] or e["name"].startswith(shown))}
+    chosen = []
+    for e in out:
+        if e["kind"] == "NX" and e["item_id"] in nx_listed:
+            notes.append(f"{e['name']}: one already in the store (one of each NX item per store): not listed")
+            continue
+        if len(chosen) >= slots:
+            notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
+            continue
+        if e["kind"] == "NX":
+            nx_listed.add(e["item_id"])
+        chosen.append(e)
     # (the store's order: NX first, then the scrolls by their price each, the dearest first (owner, 2026-10-14: "you
     # list it in the order of most expensive per scroll cost. so highest unit cost. this is for buyers to easily go
     # through the scroll list"); the choice of the slots above is unchanged)

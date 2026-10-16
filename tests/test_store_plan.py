@@ -48,6 +48,19 @@ checks.append(("the owner's hold list (2026-10-16: bought, never sold): the hat 
                (sorted(e["name"] for e in chosen), any(n.startswith("Hat NX: held") for n in notes)),
                (["Big Margin", "Cheap Bulk", "Dear Single"], True)))
 del store.trade_items.HOLD_IDS[4]
+# One of each NX item per store (owner, 2026-10-15: "if we have multiple of nx items even if they would each
+# individually fall into the top 18, we can only list 1 per shop")
+two_hats = dict(inventory, deco=[{"slot": 0, "name": "Hat NX", "count": 1, "why": "ok"},
+                                 {"slot": 1, "name": "Hat NX", "count": 1, "why": "ok"}])
+two_buys = [b for b in buys if b["item_id"] != 4] + [{"outcome": "bought", "item_id": 4, "units": 2, "cost": 20_000}]
+chosen, notes = store.plan(two_hats, feed, two_buys)
+checks.append(("two of the same NX hat, room for both: one listed, the other noted",
+               ([e["name"] for e in chosen].count("Hat NX"), any("one already in the store" in n for n in notes)),
+               (1, True)))
+chosen, notes = store.plan(two_hats, feed, two_buys,
+                           listed=[{"item_name": "Hat NX", "price": store.sell_price(fair[4]), "quantity": 1}])
+checks.append(("one hat already in the store (filled again): the other isn't listed",
+               [e["name"] for e in chosen].count("Hat NX"), 0))
 store.SLOTS = real
 
 # The cost of what we hold: each item's newest buys, as many units as held (owner, 2026-10-14: "some scrolls have been

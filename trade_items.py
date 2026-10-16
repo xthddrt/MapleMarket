@@ -23,6 +23,7 @@ HOLD_IDS = {
     1112227: "Ink-and-Wash Thought Bubble Ring",
     1702048: "Soft Chocolate Fondue Scepter",
     1112223: "Ink-and-Wash Painting Name Tag Ring",
+    1007146: "Sky Blue Cat Beanie",   # (owner, 2026-10-15: "add sky blue cat beanie to the hold list")
 }
 
 

@@ -213,6 +213,7 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    They're bought by the buy rule as before and held: never listed (`trade_items.HOLD_IDS`, `store.plan`), never among
    a swap's listings (`central_server.HOLD_IDS`, the same ids; the shop gives them away with the rest of its stock).
    Everything else NX is listed again (`store.SELL_NX = True`, `central_server.SWAP_NX = True`).
+   **Sky Blue Cat Beanie added (2026-10-16)**: "add sky blue cat beanie to the hold list" (9 items now).
 
 15. **The buy trigger's slot charge grows with mesos; trading mesos 3M (2026-10-16)**: "the relationship of discount
    needed decreasing as fair increasing makes sense. BUT the relationship that discounts needed increase as total meso
@@ -224,3 +225,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    3,000,000 (was 2M): slot charge 2,449 a scroll unit. **The NX piece's charge stays 9,000 at any M** (same day: a
    Choco Candy Cookie at 242,000, fair ~330,000, cut by ~600 mesos at 3M: "we can't miss that. adjust the formula so
    that one passes").
+
+16. **One of each NX item per store (2026-10-16)**: "if we have multiple of nx items even if they would each
+   individually fall into the top 18, we can only list 1 per shop. i think when buyers see multiple for nx items it
+   disincentivize them from buying it". `store.plan` lists at most one copy of each NX item (counting one already in
+   the store); the next slot goes to the next item by mesos back. A swap's listings (`central_server.swap_plan`) take
+   one copy of each NX piece; the other copies stay with the scraper. With two shops, each may list one.

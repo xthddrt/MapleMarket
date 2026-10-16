@@ -37,23 +37,27 @@ shop = [row("use", 0, 1, "Scroll A", 2), row("use", 1, 4, "Cheap Scroll", 50), r
 giver = [row("use", 0, 1, "Scroll A", 3), row("use", 1, 2, "Scroll B", 5), row("deco", 0, 3, "NX Hat", 1),
          row("deco", 1, 3, "NX Hat", 1)]
 p = cs.swap_plan(shop, giver, FEED, slots=3)
-check("top 3: both NX hats (50k each) and Scroll A (5 x 10k), by value",
+check("top 3: Scroll A (5 x 10k), ONE NX hat (one of each NX item per store, owner 2026-10-15), then Scroll B",
       [(l["name"], l["units"], l["value"]) for l in p["listings"]],
-      [("Scroll A", 5, 50000), ("NX Hat", 1, 50000), ("NX Hat", 1, 50000)])
-check("the giver gives its Scroll A stack and both hats (not Scroll B)",
-      sorted((r["name"], r["slot"]) for r in p["giver_gives"]), [("NX Hat", 0), ("NX Hat", 1), ("Scroll A", 0)])
+      [("Scroll A", 5, 50000), ("NX Hat", 1, 50000), ("Scroll B", 5, 5000)])
+check("the giver gives its Scroll A stack, one hat and Scroll B (keeps the other hat)",
+      sorted((r["name"], r["slot"]) for r in p["giver_gives"]), [("NX Hat", 0), ("Scroll A", 0), ("Scroll B", 1)])
 check("the shop gives what isn't listed: the cheap scroll and the unpriced item (store rows aren't stock to trade)",
       sorted(r["name"] for r in p["receiver_gives"]), ["???", "Cheap Scroll"])
 p = cs.swap_plan(shop, giver, FEED, slots=18)
-check("room for all: everything priced is listed, only the unpriced item leaves the shop",
-      ([r["name"] for r in p["receiver_gives"]], len(p["listings"])), (["???"], 5))
+check("room for all: everything priced is listed (one hat), only the unpriced item leaves the shop",
+      ([r["name"] for r in p["receiver_gives"]], len(p["listings"])), (["???"], 4))
 check("a tie: the shop's own piece first (fewer moves)",
       cs.swap_plan([row("deco", 0, 3, "NX Hat", 1)], [row("deco", 0, 3, "NX Hat", 1)], FEED, slots=1)["giver_gives"], [])
 # The shop gets the top 18 (owner, 2026-10-15; 2026-10-14 briefly 20)
-hats = [row("deco", i, 3, "NX Hat", 1) for i in range(25)]
-p = cs.swap_plan([], hats, FEED)
-check("25 hats, the default plan: the shop gets the top 18 (SWAP_KEEP, owner 2026-10-15); the giver keeps 7",
-      (cs.SWAP_KEEP, cs.STORE_SLOTS, len(p["listings"]), len(p["giver_gives"])), (18, 18, 18, 18))
+many = FEED + [{"item_id": 100 + i, "name": f"NX {i}", "kind": "NX piece", "fair": 1_000 + i} for i in range(25)]
+hats = [row("deco", i, 100 + i, f"NX {i}", 1) for i in range(25)]
+p = cs.swap_plan([], hats, many)
+check("25 different NX items, the default plan: the shop gets the top 18 (SWAP_KEEP, owner 2026-10-15); the giver "
+      "keeps 7", (cs.SWAP_KEEP, cs.STORE_SLOTS, len(p["listings"]), len(p["giver_gives"])), (18, 18, 18, 18))
+p = cs.swap_plan([], [row("deco", i, 3, "NX Hat", 1) for i in range(25)], FEED)
+check("25 of the same NX hat: one listed (owner, 2026-10-15: 'we can only list 1 per shop'), the giver keeps 24",
+      (len(p["listings"]), len(p["giver_gives"])), (1, 1))
 
 # money_step: the plan is added once both sides have posted their stock; no feed -> an error, the old swap
 os.makedirs(os.path.join(TMP, "feed_web"), exist_ok=True)
@@ -74,8 +78,8 @@ sid = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "test 2"})
 cs.money_step({"swap_id": sid, "account": "AMWF", "step": "at the spot", "info": {"stock": giver}})
 sw = cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "at the spot", "info": {"stock": shop}})["swap"]
 plan = sw["info"].get("plan", {})
-check("both stocks in: the plan with the feed's fair (5 listings, the giver gives its 4 rows)",
-      (len(plan.get("listings", [])), len(plan.get("giver_gives", [])), "made_at" in plan), (5, 4, True))
+check("both stocks in: the plan with the feed's fair (4 listings, one hat; the giver gives 3 of its 4 rows)",
+      (len(plan.get("listings", [])), len(plan.get("giver_gives", [])), "made_at" in plan), (4, 3, True))
 sw = cs.money_step({"swap_id": sid, "account": "AMWF", "step": "round 1", "info": {"stock": []}})["swap"]
 check("the plan is made once: a later post doesn't change it", sw["info"]["plan"]["made_at"], plan["made_at"])
 
