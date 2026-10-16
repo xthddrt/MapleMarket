@@ -632,9 +632,12 @@ def _top18_done(st):
     return (now - done).total_seconds() < TOP18_FRESH_S
 
 
-def _swap_with(giver, mode, reason, log):
-    """Ask for a swap, this account the receiver, in `mode` ("top18" / "handover"): ours, or None (not now)."""
-    got = _post("/api/money/swap", {"account": account(), "giver": giver, "mode": mode, "reason": reason})
+def _swap_with(giver, mode, reason, log, then=None):
+    """Ask for a swap, this account the receiver, in `mode` ("top18" / "handover"; then: a top-18 trade's next step,
+    "store" / "handover:<shop>", kept on the swap so it's done right after even if a mesos reading is missing then):
+    ours, or None (not now)."""
+    got = _post("/api/money/swap", {"account": account(), "giver": giver, "mode": mode, "reason": reason,
+                                    **({"then": then} if then else {})})
     _last["state"] = None
     sw = got.get("swap")
     if sw is None:
@@ -655,8 +658,21 @@ def _policy_three(st, log):
       a top-18 trade from the other buyer first (if one runs), then the spot handover with that shop;
     - fewer shops wanted: nothing here (the richest shop closes at its hourly check).
     Returns our side of a swap made, or None."""
+    if st.get("swap"):
+        return None
+    if _top18_done(st):   # (our top-18 trade just done: its next step, decided when it was asked; the giver's mesos
+        then = ((st.get("last_swap") or {}).get("info") or {}).get("then") or ""   # aren't known right after it)
+        if then == "store" and account() not in shops(st):
+            log(f"  the top 18 is ours: {account()} opens its store")
+            _post("/api/money/shop", {"account": account(), "op": "add", "why": "after its top-18 trade"})
+            _last["state"] = None
+            _alert(f"{account()}: after its top-18 trade it opens a store", kind="shop_policy")
+            raise ShopTime()
+        if then.startswith("handover:") and then[9:] in shops(st) and running(st, then[9:]):
+            return _swap_with(then[9:], "handover", f"the top 18 is ours: {account()} takes over {then[9:]}'s store "
+                                                    "spot", log)
     n, why = target_shops(st)
-    if n is None or st.get("swap"):
+    if n is None:
         return None
     cur, me, m = shops(st), account(), _mesos_of(st)
     buyers = [a for a in ACCOUNTS if a not in cur and (a == me or running(st, a))]
@@ -668,7 +684,8 @@ def _policy_three(st, log):
             return None
         if need_top18:
             return _swap_with(other_buyers[0], "top18", f"{why}: {me} (the poorest buyer) opens a store; the top 18 "
-                                                       f"of the buyers' stock from {other_buyers[0]} first", log)
+                                                       f"of the buyers' stock from {other_buyers[0]} first", log,
+                              then="store")
         log(f"  {why}: {me} (the poorest buyer) opens a store")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
         _last["state"] = None
@@ -681,7 +698,8 @@ def _policy_three(st, log):
         return None
     if need_top18:
         return _swap_with(other_buyers[0], "top18", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): the top 18 of "
-                                                   f"the buyers' stock from {other_buyers[0]}, then {richest}'s spot", log)
+                                                   f"the buyers' stock from {other_buyers[0]}, then {richest}'s spot", log,
+                          then=f"handover:{richest}")
     return _swap_with(richest, "handover", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): it takes over "
                                            f"{richest}'s store spot ({richest}: {m[richest]:,})", log)
 

@@ -1109,7 +1109,9 @@ def money_swap(body):
         cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops, info) "
                          f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?, ?)",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,
-                          1 if body.get("both_shops") else 0, json.dumps({"mode": mode}) if mode else None))
+                          1 if body.get("both_shops") else 0,
+                          json.dumps({"mode": mode, **({"then": str(body["then"])[:60]} if body.get("then") else {})})
+                          if mode else None))   # ("then": a top-18 trade's next step, "store" / "handover:<shop>")
         MONEY.commit()
         return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (cur.lastrowid,)).fetchone()),
                 "created": True}

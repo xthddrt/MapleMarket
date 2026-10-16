@@ -65,10 +65,12 @@ cs.money_shop({"account": "AMWF", "op": "set", "why": "test"})
 cs.money_shop({"account": "Thrifty", "op": "add", "why": "test"})
 cs.SWAP_COOLDOWN_S = 3600
 
-sid = cs.money_swap({"account": "Brahma", "giver": "Thrifty", "reason": "top 18 first", "mode": "top18", "owner": True})["swap"]["id"]
+sid = cs.money_swap({"account": "Brahma", "giver": "Thrifty", "reason": "top 18 first", "mode": "top18", "owner": True,
+                     "then": "handover:AMWF"})["swap"]["id"]
 cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "stock", "info": {"stock": giv}})
 sw = cs.money_step({"swap_id": sid, "account": "Brahma", "step": "stock", "info": {"stock": recv}})["swap"]
-check("a top18 swap gets the top-18 plan", (sw["info"]["plan"]["trade"], len(sw["info"]["plan"]["giver_gives"])), (True, 17))
+check("a top18 swap gets the top-18 plan, its next step kept", (sw["info"]["plan"]["trade"],
+      len(sw["info"]["plan"]["giver_gives"]), sw["info"].get("then")), (True, 17, "handover:AMWF"))
 cs.money_step({"swap_id": sid, "account": "Brahma", "step": "received", "status": "done"})
 check("a top-18 trade done: the shops as they were", shops_now(), ["AMWF", "Thrifty"])
 
@@ -161,6 +163,19 @@ check("more shops wanted (318k: two), Brahma the poorest buyer: the top 18 from 
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
 check("... then its own store (op add, ShopTime)",
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], TOP18)), ("ShopTime", "add", None))
+unknown = S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])
+unknown["worth"]["accounts"]["Thrifty"]["mesos_known"] = False   # (a top-18 giver's mesos aren't known right after it)
+check("top-18 trade done with its next step 'store': the store at once, though a giver's mesos aren't known",
+      policy(dict(unknown, last_swap=dict(TOP18, info={"mode": "top18", "then": "store"}))), ("ShopTime", "add", None))
+check("... 'handover:AMWF': the handover with AMWF at once",
+      policy(dict(unknown, last_swap=dict(TOP18, info={"mode": "top18", "then": "handover:AMWF"}))),
+      ("swap", "handover", "AMWF"))
+check("... no next step kept (an older swap) and a mesos unknown: nothing yet", policy(dict(unknown, last_swap=TOP18)),
+      ("swap", None, None))
+check("the top-18 request carries its next step",
+      (policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), posted[-1][1].get("then"),
+       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), posted[-1][1].get("then")),
+      (("swap", "top18", "Thrifty"), "store", ("swap", "top18", "Thrifty"), "handover:AMWF"))
 as_("Thrifty")
 check("more shops wanted, Thrifty not the poorest buyer: nothing",
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", None, None))
