@@ -766,6 +766,16 @@ def crawl_room(hwnd, db, room=None, targets=None):
         sr.SCAN_INTERRUPT = None
 
 
+def retry_worth(outcome):
+    """A failed buy worth one more try in the same shop (owner, 2026-10-15): a game message, a box left open, a total
+    read wrong, no box, an error. Not: bought, the row sold (greyed: sold out), a skip by the rules ("not bought: ..."),
+    buying stopped, not enough mesos (the partner gets it: room_mover's hand-on)."""
+    import buyer
+    o = outcome or ""
+    return not (o == "bought" or o.startswith("not bought") or "sold before the click" in o or "buying stopped" in o
+                or buyer.out_of_mesos(o))
+
+
 def fast_order_visit(hwnd, room, batch):
     """Buy orders' offers the fastest way (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
     notice to the buy"): no look at the room: each order's shop is double-clicked at the sign point it was seen at (every
@@ -799,7 +809,13 @@ def fast_order_visit(hwnd, room, batch):
         f = sr.grab(hwnd)
         rows = sr.row_images(f, anchor)
         per_page, page = max(1, len(rows)), 0
-        for o in sorted(shop_orders, key=lambda o: o["slot"]):
+        todo = sorted(shop_orders, key=lambda o: o["slot"])
+        for i, o in enumerate(todo):
+            buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
+            if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
+                print(f"  fast buy: the shop window is gone; reading the room for {len(todo) - i} order(s)", flush=True)
+                left_over += todo[i:]
+                break
             want = (o["slot"] - 1) // per_page
             while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
                 before, prev = rows, None
@@ -828,6 +844,28 @@ def fast_order_visit(hwnd, room, batch):
             print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']}: {o['units']} x {o['price'] / o['bundle_size']:,.0f} "
                   f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s; buy steps: "
                   f"{buyer.steps_text()})", flush=True)
+            if retry_worth(outcome):
+                # (owner, 2026-10-15: a failed buy doesn't end the visit: the shop's list read again; any of the item
+                # left -> bought (as many as are there); then the other orders here; the shop closed only after all)
+                if buyer.clear_box(hwnd):
+                    f = sr.grab(hwnd)
+                    a = sr.find_anchor(f)
+                    rows = sr.row_images(f, a) if a is not None else []
+                    if a is not None and r < len(rows) and not sr.row_is_sold(rows[r]):
+                        anchor = a
+                        q = sr.read_quantity(rows[r])
+                        print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
+                              flush=True)
+                        outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room)
+                        print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']} (order {o['id']}, the second try)",
+                              flush=True)
+                        buyer.clear_box(hwnd)
+                    elif a is None:   # (the shop window closed with the message: the careful way reads the room)
+                        print(f"      the shop window closed: {o['item_name']} to the careful way (reading the room)",
+                              flush=True)
+                        left_over.append(o)
+                    else:
+                        print(f"      the shop read again: {o['item_name']} is sold out or gone", flush=True)
             f = sr.grab(hwnd)
             anchor = sr.find_anchor(f) or anchor
             rows = sr.row_images(f, anchor)

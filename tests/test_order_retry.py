@@ -1,0 +1,95 @@
+"""A failed buy doesn't end a buy-order visit (owner, 2026-10-15: "if a order failed ... we should still rescan the item
+list in the shop. assess if there are any of that item quantity left or fully sold out. if any left buy it. then check
+in the shop if theres any other items we have buy orders from then buy it ... only after all that we close shop"):
+room_crawler.fast_order_visit retries a failed buy once after clearing any box (Esc), skips a sold-out row, sends the
+orders to the careful way when the shop window closed, and buys the shop's other orders. Offline: the game stubbed."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import buyer  # noqa: E402
+import room_crawler as rc  # noqa: E402
+import shop_reader as sr  # noqa: E402
+
+checks = []
+
+
+def check(name, got, want):
+    checks.append((name, got, want))
+
+
+saved = {n: getattr(sr, n) for n in ("grab", "find_anchor", "row_images", "row_is_sold", "read_quantity", "click",
+                                      "park_cursor")}
+saved_rc = {n: getattr(rc, n) for n in ("wait_for_shop", "leave_shop", "close_character_info", "on_minimap_bar",
+                                         "dismiss_popup")}
+saved_b = {n: getattr(buyer, n) for n in ("row_matches", "buy_order_now", "clear_box", "is_test_order")}
+state = {"shop_open": True, "sold": set()}
+sr.grab = lambda hwnd: "frame"
+sr.find_anchor = lambda f: (10, 10) if state["shop_open"] else None
+sr.row_images = lambda f, a: ["row"] * 6
+sr.row_is_sold = lambda row: False
+sr.read_quantity = lambda row: 2
+sr.click = lambda *a, **k: None
+sr.park_cursor = lambda *a, **k: None
+rc.wait_for_shop = lambda hwnd, open_=True, timeout=3.0: (10, 10)
+rc.leave_shop = lambda hwnd: True
+rc.close_character_info = lambda hwnd: None
+rc.on_minimap_bar = lambda x, y: False
+buyer.row_matches = lambda row, expect: True
+buyer.is_test_order = lambda o: False
+clears = []
+buyer.clear_box = lambda hwnd: clears.append(1) or True
+script, bought = {}, []
+
+
+def buy(hwnd, anchor, o, r, q, room):
+    outs = script[o["id"]]
+    out = outs.pop(0) if outs else "bought"
+    if out == "CLOSE":
+        state["shop_open"] = False
+        out = "message: The room could not be found."
+    if out == "bought":
+        bought.append(o["id"])
+    return out
+
+
+buyer.buy_order_now = buy
+base = dict(sign_x=100, sign_y=200, seller="duckbill", bundle_size=1, units=2)
+batch = [dict(base, id=442, slot=1, item_name="Polearm Attack Scroll: Greater", price=20000),
+         dict(base, id=443, slot=2, item_name="Cape STR Scroll: Lesser", price=10000),
+         dict(base, id=444, slot=3, item_name="Bow Attack Scroll: Greater", price=30000)]
+script.update({442: ["message: The room could not be found."], 443: ["cancelled: the total read (20000) isn't 1 x 10000"],
+               444: ["bought"]})
+left = rc.fast_order_visit(None, 11, batch)
+check("the 442/443 case: each failed buy tried again and bought; the third bought too; nothing left over",
+      (sorted(bought), left), ([442, 443, 444], []))
+
+bought.clear()
+script.update({442: ["sold before the click"], 443: ["bought"], 444: ["bought"]})
+left = rc.fast_order_visit(None, 11, batch)
+check("sold before the click: not tried again; the shop's other orders still bought", (sorted(bought), left),
+      ([443, 444], []))
+
+bought.clear()
+state["shop_open"] = True
+script.update({442: ["CLOSE"], 443: ["bought"], 444: ["bought"]})
+left = rc.fast_order_visit(None, 11, batch)
+check("the message closed the shop window: that order and the rest to the careful way", [o["id"] for o in left],
+      [442, 443, 444])
+check("retry_worth: game message yes; sold before the click / skip / mesos no",
+      [rc.retry_worth(x) for x in ("message: The room could not be found.", "a message box is already open: not clicked",
+                                   "sold before the click", "not bought: test order", "bought")],
+      [True, True, False, False, False])
+
+for n, v in saved.items():
+    setattr(sr, n, v)
+for n, v in saved_rc.items():
+    setattr(rc, n, v)
+for n, v in saved_b.items():
+    setattr(buyer, n, v)
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

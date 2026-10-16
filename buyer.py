@@ -576,6 +576,17 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
             _cancel(hwnd)
             rec["outcome"] = f"error: {type(e).__name__}: {e}"
+        import room_crawler as _rc
+        if _rc.retry_worth(rec["outcome"]) and clear_box(hwnd):
+            # (owner, 2026-10-15: a failed buy doesn't end it: the row read again by buy_row; still offered -> bought)
+            print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: trying once more", flush=True)
+            try:
+                rec["outcome"] = buy_row(hwnd, anchor, it["position"], bundles, it["price"], available - units,
+                                         expect=it)
+            except Exception as e:   # noqa: BLE001
+                _cancel(hwnd)
+                rec["outcome"] = f"error: {type(e).__name__}: {e}"
+            clear_box(hwnd)
         attempts += 1
         if rec["outcome"] == "bought":
             _bought.append((time.time(), it["item_id"], units))
@@ -653,6 +664,19 @@ def own_store(seller):
     stock, buying it back pays the 3% fee for nothing (review L5, 2026-10-12)."""
     import money_swap
     return (seller or "").strip().lower() in {a.lower() for a in money_swap.ACCOUNTS}
+
+
+def clear_box(hwnd):
+    """A message box left open before a buy (a failed buy's own box, a game message such as "The room could not be
+    found."): closed with Esc only, never its OK (a purchase box's OK buys; Esc cancels it). True if none is open now.
+    Owner, 2026-10-15: orders 442/443 were lost because the first buy's box stayed open and every later buy in that
+    shop refused to click ("a message box is already open")."""
+    import room_crawler as rc
+    try:
+        rc.dismiss_popup(hwnd, allow_ok=False)
+    except Exception:   # noqa: BLE001  (BoxLeftOpen: still there after the Escs)
+        return False
+    return rc.popup_ok_button(sr.grab(hwnd)) is None
 
 
 def buy_order_now(hwnd, anchor, order, row, quantity, room):
@@ -984,7 +1008,9 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     if _stopped():
         return f"buying stopped: {_stopped()}"
     if rc.popup_ok_button(f) is not None:   # (a box open now: the Enter below would answer it, not this buy's box)
-        return "a message box is already open: not clicked"
+        if not clear_box(hwnd):
+            return "a message box is already open: not clicked"
+        f = sr.grab(hwnd)
     rows = sr.row_images(f, sr.find_anchor(f) or anchor)
     if row >= len(rows):
         return "row not shown"
@@ -1134,7 +1160,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         return f"buying stopped: {_stopped()}"
     f = sr.grab(hwnd)
     if rc.popup_ok_button(f) is not None:
-        return "a message box is already open: not clicked"
+        if not clear_box(hwnd):
+            return "a message box is already open: not clicked"
+        f = sr.grab(hwnd)
     a = sr.find_anchor(f) or anchor
     rows = sr.row_images(f, a)
     if row >= len(rows):
