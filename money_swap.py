@@ -471,9 +471,9 @@ class Late(Exception):
     """The partner didn't get to a step in time (inside a round: that attempt failed)."""
 
 
-def wait_partner(sw, test, timeout, what, log=print):
-    """Poll the swap until test(swap) is truthy (returns the swap). The partner failing it: SwapFailed; the timeout: Late.
-    A server that doesn't answer is no news until the timeout."""
+def wait_partner(sw, test, timeout, what, log=print, poll=1.0):
+    """Poll the swap until test(swap) is truthy (returns the swap), every `poll` s. The partner failing it: SwapFailed;
+    the timeout: Late. A server that doesn't answer is no news until the timeout."""
     side = "giver" if account() == sw["receiver"] else "receiver"
     end = time.time() + timeout
     while True:
@@ -498,7 +498,7 @@ def wait_partner(sw, test, timeout, what, log=print):
             took = f"{timeout / 60:.0f} min" if timeout >= 60 else f"{timeout:.0f} s"
             last_step = (cur or {}).get(side + "_step") if st is not None else "(the server didn't answer)"
             raise Late(f"{sw[side]} didn't get to '{what}' within {took} (its last step: {last_step})")
-        time.sleep(1.0)
+        time.sleep(poll)
 
 
 def _other_step(sw):
@@ -1184,7 +1184,8 @@ def _give_nothing(hwnd, sw, plan, log):
             log(f"  handover: our store stays open until {other} stands under it")
             try:
                 came = (wait_partner(sw, lambda s: (s.get("receiver_step") or "") in ("under the store", "no handover"),
-                                     HANDOVER_WAIT_S, "under our store", log).get("receiver_step") == "under the store")
+                                     HANDOVER_WAIT_S, "under our store", log, poll=HANDOVER_POLL_S)
+                        .get("receiver_step") == "under the store")
             except Late as e:
                 came = False
                 log(f"  {e}: closing it anyway")
@@ -1196,23 +1197,30 @@ def _give_nothing(hwnd, sw, plan, log):
     return []
 
 
-def _wait_given(sw, given, log, timeout=5 * 60):
+HANDOVER_POLL_S = 0.3   # a handover's waits (the old store closed, the new one opened at once): polled this often, not 1 s
+                        # (owner, 2026-10-16: the gap between the two stores "takes too long")
+
+
+def _wait_given(sw, given, log, timeout=5 * 60, poll=1.0):
     """Wait for the giver's "given 0 all" (its store closed first, if one was open) before we close the swap: True, or
     False after `timeout` (logged; we go on)."""
     try:
-        wait_partner(sw, given, timeout, "given 0 all", log)
+        wait_partner(sw, given, timeout, "given 0 all", log, poll=poll)
         return True
     except Late as e:
         log(f"  {e}")
         return False
 
 
-def _open_here(hwnd, log, tries=3):
+def _open_here(hwnd, log, tries=3, room=None, ready=None):
     """Our store opened where we stand (tests/store_open_live.py with store_here_only.txt: the permit here, then the
     listings): the old shop's character may stand here a moment more, so a few tries a few seconds apart. True if
-    opened; False if the game wouldn't take the spot or too few to list (the usual opening follows)."""
+    opened; False if the game wouldn't take the spot or too few to list (the usual opening follows). A handover passes
+    the room (known: not read again) and `ready` (store.ready_permit's inventory left open on the permit: only the
+    double-click left)."""
     import runpy
     import store
+    store.HANDOVER = {"room": room, "ready": ready} if room is not None else None
     for k in range(tries):
         if k:
             time.sleep(4)
@@ -1228,6 +1236,7 @@ def _open_here(hwnd, log, tries=3):
                 return False
         finally:
             store.MIN_LISTINGS = None
+            store.HANDOVER = None
     return False
 
 
@@ -1258,14 +1267,22 @@ def _take_over(hwnd, sw, plan, log):
                 #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left; owner,
                 #   2026-10-16: the handover ~40 s faster, "no inventory re-scan")
                 pre = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
-                store.close_inventory(hwnd)
                 with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
                     json.dump({"at": time.time(), "inventory": pre}, fh)
             except Exception as e:   # noqa: BLE001  (not read: the opening reads it, as before)
                 log(f"  (stock not read before the handover: {type(e).__name__}: {e})")
+            ready = None   # (the permit found now and the inventory left open on it: once the old store closes, only the
+            try:           #  double-click; owner, 2026-10-16: "two checks of the inventory and inventory permit before
+                ready = store.ready_permit(hwnd)   # clicking it")
+            except Exception as e:   # noqa: BLE001  (not found now: the opening finds it, as before)
+                log(f"  (the permit not readied: {type(e).__name__}: {e})")
+            if ready is None:
+                store.close_inventory(hwnd)
             step(sw, "under the store")
-            if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60):
-                opened = _open_here(hwnd, log)
+            if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60, poll=HANDOVER_POLL_S):
+                opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready)
+            elif ready is not None:
+                store.close_inventory(hwnd)
             if opened:   # (the old shop's spot is ours now: kept as our store's spot, so our heartbeat note says its floor
                 try:     #  (spot_rank) and a later handover from us knows it; 2026-10-16 swap 54: AMWF's note had none)
                     with open(store.LAST_SPOT, "w", encoding="utf-8") as fh:

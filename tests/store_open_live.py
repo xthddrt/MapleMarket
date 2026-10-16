@@ -41,7 +41,7 @@ if here_only:
     os.remove(os.path.join(ROOT, "store_here_only.txt"))
 hwnd = sr.find_game_window()
 sr.bring_to_front(hwnd)
-time.sleep(0.5)
+time.sleep(0.1 if store.HANDOVER else 0.5)   # (a handover: the runner had the game in front already)
 reopened = False
 if os.path.exists(os.path.join(ROOT, "store_reprice.txt")):   # (reopen at today's prices: closed and opened at once)
     os.remove(os.path.join(ROOT, "store_reprice.txt"))
@@ -107,7 +107,9 @@ elif not plan_only:
     store.park(hwnd)
     if here_only:
         print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
-    if not (store.open_right_here(hwnd) if here_only else store.open_somewhere(hwnd)):
+    _h = store.HANDOVER or {}   # (a handover, from money_swap: the room known, the permit found already)
+    if not (store.open_right_here(hwnd, room=_h.get("room"), ready=_h.get("ready")) if here_only
+            else store.open_somewhere(hwnd)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 if not already_open:

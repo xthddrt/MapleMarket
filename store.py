@@ -12,6 +12,7 @@ import difflib
 import json
 from datetime import datetime
 import os
+import random
 import re
 import threading
 import sys
@@ -735,17 +736,26 @@ def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
     return None, None
 
 
-def type_text(text):
+NAME_PACE = 0.75   # the store's name typed at this share of type_text's usual time a key (owner, 2026-10-16: "type the
+                   # shop name a little faster like 25% faster")
+
+
+def type_text(text, pace=1.0):
+    """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.03 s after it, both times pace."""
+    def tap(key):
+        sr.key_down(key)
+        time.sleep(random.uniform(0.04, 0.08) * pace)
+        sr.key_up(key)
     for ch in text:
         if ch == " ":
-            sr.press_key("space")
+            tap("space")
         elif ch.isupper():
             sr.key_down("shift")
-            sr.press_key(ch.lower())
+            tap(ch.lower())
             sr.key_up("shift")
         else:
-            sr.press_key(ch)
-        time.sleep(0.03)
+            tap(ch)
+        time.sleep(0.03 * pace)
 
 
 def set_field(hwnd, x, y, value, width=12):
@@ -1106,30 +1116,63 @@ def reopen_here(hwnd, log=print):
     return got == "open"
 
 
-def try_open_here(hwnd, slot=None):
-    """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
-    "You can't open a store here", or ("nothing", None). The permit is found by its icon on the Cash tab opened to use
-    it (owner, 2026-10-13: no separate look at the permit before each room's tries: wasted time); slot (or permit())
-    only when the icon isn't seen."""
+def ready_permit(hwnd):
+    """The inventory opened on the Cash tab's first rows and the permit found there by its icon, the inventory LEFT OPEN:
+    (its anchor, the permit's slot) for try_open_here(ready=...), or None (not seen). A handover does this while the old
+    store still stands, so once it's closed only the double-click is left (owner, 2026-10-16: "two checks of the
+    inventory and inventory permit before clicking it and opening a new shop")."""
     inv = ensure_open(hwnd)
     if inv is None:
-        raise RuntimeError("the ITEM INVENTORY didn't open")
+        return None
     click_tab(hwnd, inv, "cash")
     tab_to_top(hwnd, inv)
     park(hwnd)
     time.sleep(0.15)
     f = sr.grab(hwnd)
     found = [i for i in range(COLS * ROWS) if is_permit(f, inv, i)]
-    if found:
-        slot = found[0]
-    elif slot is None:
-        slot = permit(hwnd)
-        if slot is None:
-            return "nothing", None
+    return (inv, found[0]) if found else None
+
+
+def _still_ready(hwnd, ready):
+    """ready_permit's inventory still where it was with the permit's icon in that slot (one look): its anchor, or None."""
+    if not ready:
+        return None
+    f = sr.grab(hwnd)
+    a = find_inventory(f)
+    inv, slot = ready
+    if a is None or abs(a[0] - inv[0]) > 3 or abs(a[1] - inv[1]) > 3 or not is_permit(f, a, slot):
+        return None
+    return a
+
+
+def try_open_here(hwnd, slot=None, ready=None):
+    """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
+    "You can't open a store here", or ("nothing", None). The permit is found by its icon on the Cash tab opened to use
+    it (owner, 2026-10-13: no separate look at the permit before each room's tries: wasted time); slot (or permit())
+    only when the icon isn't seen. ready (ready_permit's, still so): straight to the double-click."""
+    inv = _still_ready(hwnd, ready)
+    if inv is not None:
+        slot = ready[1]
+    else:
         inv = ensure_open(hwnd)
         if inv is None:
             raise RuntimeError("the ITEM INVENTORY didn't open")
         click_tab(hwnd, inv, "cash")
+        tab_to_top(hwnd, inv)
+        park(hwnd)
+        time.sleep(0.15)
+        f = sr.grab(hwnd)
+        found = [i for i in range(COLS * ROWS) if is_permit(f, inv, i)]
+        if found:
+            slot = found[0]
+        elif slot is None:
+            slot = permit(hwnd)
+            if slot is None:
+                return "nothing", None
+            inv = ensure_open(hwnd)
+            if inv is None:
+                raise RuntimeError("the ITEM INVENTORY didn't open")
+            click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
     k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN])
@@ -1246,7 +1289,7 @@ def name_store(hwnd, at, log=print):
     sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)
     name = store_name()
     log(f"  the store's name: {name}")
-    type_text(name)
+    type_text(name, NAME_PACE)
     sr.press_key("enter")
     for _ in range(40):
         time.sleep(0.1)
@@ -1271,7 +1314,7 @@ def set_title(hwnd, anchor, log=print):
     name typed at once, nothing clicked first (2026-10-16: the stray I's went into it then; a click on the field
     and typing later changed nothing: the title is set when the store is made)."""
     name = store_name()
-    type_text(name)
+    type_text(name, NAME_PACE)
     log(f"  the store's title: {name}")
 
 
@@ -2157,33 +2200,42 @@ def try_here(hwnd, ch, log=print):
     return "refused", room
 
 
-def open_right_here(hwnd, log=print):
+HANDOVER = None   # set by money_swap._open_here for tests/store_open_live.py: {"room": the old store's, "ready": ready_permit's}
+
+
+def open_right_here(hwnd, log=print, room=None, ready=None):
     """The store permit where we stand, whatever our rules say (the owner chose the spot): named there -> True. Nothing
     walked or toggled; the try saved like the others (save_try: what the game said, what stood around) so the rules
-    learn from it."""
+    learn from it. A handover (room given: the old store's, just closed) goes straight to the permit (ready: already
+    found, the inventory open on it): the room isn't read again and what stands around isn't measured first (the old
+    store just left the spot; owner, 2026-10-16: the gap between the two stores "takes too long"). The permit is found
+    once, by try_open_here (no separate look first: the same 2026-10-16 complaint)."""
     import room_mover as rm
-    here = rm.where_am_i(hwnd, fresh=True, log=log)
+    here = room if room is not None else rm.where_am_i(hwnd, fresh=True, log=log)
     if not isinstance(here, int):
         log(f"  not in a room ({here}): not tried")
         return False
-    m, frame = measure_here(hwnd, None)
-    me = name_tag(frame) if frame is not None else None
-    slot = permit(hwnd)
-    if slot is None:
+    m, frame, me = None, None, None
+    if room is None:
+        m, frame = measure_here(hwnd, None)
+        me = name_tag(frame) if frame is not None else None
+    got, at = try_open_here(hwnd, ready=ready)
+    if got == "nothing":
         log("  no store permit found on the Cash tab")
-        return False
-    got, at = try_open_here(hwnd, slot)
     if got == "named":
         got = {"open": "taken", "refused": "refused after naming"}.get(name_store(hwnd, at, log), "error")
-    near = (m or {}).get("stores_near_dx_dy", [])[:4]
-    log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
-    save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)
+    if room is not None:   # (a handover: nothing measured around us, so no try saved: one with no shops or players
+        log(f"  room {here}, the old store's spot: {got}")   # near it would teach the rules a wrong "space here")
+    else:
+        near = (m or {}).get("stores_near_dx_dy", [])[:4]
+        log(f"  room {here}, where we stand: {got}; around us: shops (dx, dy) {near}, players {(m or {}).get('players_near', [])[:4]}")
+        save_try(here, None, (me[1] + SIGN_FROM_TAG[1]) if me else None, [], got, m, frame, log)
     if got == "taken":
         dot = rm.room_dot(sr.grab(hwnd))
         if dot is not None and me is not None:
             save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
         import channel as chan
-        set_store_location(chan.STATE.get("channel"), here, "the owner's spot", log)
+        set_store_location(chan.STATE.get("channel"), here, "the old store's spot" if room is not None else "the owner's spot", log)
         return True
     return False
 

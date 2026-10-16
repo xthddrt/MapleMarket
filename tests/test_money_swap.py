@@ -54,7 +54,7 @@ def side(account, role, base, scenario, tmp):
     ms._my_spot = lambda: dict(SPOT) if scenario == "handover" else None
     store.go_to_spot = lambda hwnd, spot, ch, log=print: (open(os.path.join(tmp, "went.txt"), "w").write(
         json.dumps(spot)) and True, spot["channel"])
-    ms._open_here = lambda hwnd, log, tries=3: open(os.path.join(tmp, "opened_here.txt"), "w").write("1") and True
+    ms._open_here = lambda hwnd, log, tries=3, **k: open(os.path.join(tmp, "opened_here.txt"), "w").write("1") and True
     ms._batch_gone = lambda hwnd, batch, log: scenario in ("missed_success", "both_missed")
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30, "cash": 29}
     ms._record = lambda hwnd, reason, log: None
