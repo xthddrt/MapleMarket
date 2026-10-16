@@ -549,6 +549,11 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
             if here in ("entrance", None) and not set_minimap(hwnd, "compact"):   # (reading the map's name collapsed
                 log("  couldn't open the minimap")                                 #  it: the careful way needs the dot;
                 return False                                                        #  order 420, 2026-10-15)
+            if here in ("entrance", None):   # (the rush may have left the room's floor: past the upper floor's end, down
+                now = find_dot(hwnd, tries=4)    #  to the ground; orders 442-444, room 11, 2026-10-15: Up pressed under it)
+                if now is not None and now[1] != floor and not change_floor(hwnd, floor, log):
+                    log("  couldn't change floor")
+                    return False
             if here not in ("entrance", None) or not go_through_portal(
                     hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
                 log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
