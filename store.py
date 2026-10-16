@@ -1804,6 +1804,12 @@ def look_for_space(hwnd, room, db, log=print):
     tag = name_tag(look["frame"])
     if tag is None:
         log("  space: our name tag isn't in view")
+        try:   # (the view kept: why the tag wasn't seen, e.g. the Mac in ch10 r11 three times, 2026-10-16)
+            os.makedirs(os.path.join(sr.ROOT, "captures", "store_space"), exist_ok=True)
+            cv2.imwrite(os.path.join(sr.ROOT, "captures", "store_space",
+                                     time.strftime("%H%M%S") + f"_ch{sr.CHANNEL}_fm{room}_notag.png"), look["frame"])
+        except Exception:   # noqa: BLE001
+            pass
         return [], None, []
     sign_y = tag[1] + SIGN_FROM_TAG[1]
     if abs(sign_y - ARRIVAL_SIGN_Y[room]) > BAND_TOL:
