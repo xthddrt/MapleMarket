@@ -81,11 +81,30 @@ def _warn(msg):
 
 
 # ---------- a scraping PC: send ----------
+SEND_RETRY_S = (3, 10)   # waits before sending a buy order again after a failed send
+
+
+def _never_arrived(e):
+    """True for a send that certainly never reached the server's app: the connection refused, or the proxy's 502 / 503
+    (the app down, e.g. restarting)."""
+    import urllib.error
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (502, 503)
+    return isinstance(e, urllib.error.URLError) and isinstance(e.reason, ConnectionRefusedError)
+
+
 def send(order):
     """Send one buy order (in the background: the scraper doesn't wait for the server)."""
     def go():
         try:
-            r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [order]})
+            for wait in SEND_RETRY_S + (None,):   # (the server restarting, e.g. a deploy: tried again)
+                try:
+                    r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [order]})
+                    break
+                except Exception as e:   # noqa: BLE001
+                    if wait is None or not _never_arrived(e):   # (only when it surely never reached the server: a
+                        raise                                   #  resend can't make a second order)
+                    time.sleep(wait)
             _log({"sent": order, "ids": r.get("ids")})
         except Exception as e:   # (logged; the next visit of the shop sends it again if it's still there)
             _log({"send_failed": order, "error": f"{type(e).__name__}: {e}"})
