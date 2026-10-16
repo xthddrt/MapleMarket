@@ -154,7 +154,7 @@ the order of most expensive per scroll cost").
 **Two shops' numbers changed (2026-10-14, later)**: both shops when total mesos < 5% of the net worth (was 10%); both
 shops -> the richer back to buying at total mesos >= 10% (was 20%); a lone shop back to buying at 5% of the net worth
 (was 10%) or 300,000 (was 400,000).
-**Two shops: apart, and the buy orders served (2026-10-14)**: the two stores never share a channel nor a room ("we can't
+**Two shops: apart, and the buy orders served (2026-10-14; "apart" lifted 2026-10-16, see 22)**: the two stores never share a channel nor a room ("we can't
 overlap in terms of channel or room. so whatever the first shop's channel or room is, we have to have a different one";
 both different): each shop's heartbeat note says where its store stands, the other's search skips that channel and that
 room (store.AVOID_*). "when both are in shop mode, both accounts can be called for buy order. And the one that closes
@@ -367,3 +367,7 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    store_location_factors.json (store.location_factor: the store lists at fair x factor). Same pattern as the
    sales-only grid, about half the spread: channel 1 +8.2% (was +13.0%), channels 5-20 -1.5% (was -2.6%), room 1
    +4.1% (was +7.9%), room 11 -2.1% (was -4.2%); ch14 room 7 0.957 -> 0.973, ch15 room 9 0.949 -> 0.963.
+22. **Shops may share a channel and a room (2026-10-16 evening)**: "i also want to update the multiple shop logic. you
+   don't have to avoid same channel or same room anymore. just search in the usual way". The store search no longer
+   skips the other shops' channels and rooms (store.AVOID_* removed), and tries where it stands and its last spot as any
+   search does. (The 2nd of two stores searching at the same time still goes channels 9..1, 20..10: asked.)

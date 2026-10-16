@@ -542,8 +542,6 @@ def note_plan(listings):
     PLANNED_KINDS[0] = {e["kind"] for e in listings} or None
 
 
-AVOID_CHANNELS = set()   # set by the money accounts' runner while the other account's store stands (owner,
-AVOID_ROOMS = set()      #   2026-10-14: two shops "can't overlap in terms of channel or room"): never searched
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
                       # or fewer isn't opened (tests/store_open_live.py); None: any number (a store opened by hand)
 
@@ -2304,13 +2302,10 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     if SECOND_STORE:   # (the 2nd of two stores: the other way round, at the same time as the 1st; owner 2026-10-15)
         order = SECOND_CHANNEL_ORDER
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
-    left = {(c, r) for c in order for r in rooms_order if c not in AVOID_CHANNELS
-            and r not in AVOID_ROOMS} - set(skip)
-    if AVOID_CHANNELS or AVOID_ROOMS:
-        log(f"  the other store's channel {sorted(AVOID_CHANNELS)} and room {sorted(AVOID_ROOMS)}: not searched (two shops "
-            "don't share a channel or a room)")
-    if not SPACE_ONLY and not (AVOID_CHANNELS or AVOID_ROOMS):   # (a space test only tries free spots: these two
-        #   would open a store for real; with the other store's channel and room to avoid: the search only)
+    # (two shops may share a channel and a room: owner, 2026-10-16 "you don't have to avoid same channel or same room
+    #  anymore. just search in the usual way"; was 2026-10-14: they "can't overlap")
+    left = {(c, r) for c in order for r in rooms_order} - set(skip)
+    if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {here_room}, where we stood")

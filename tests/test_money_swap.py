@@ -940,7 +940,7 @@ check("scraper: 800k+ together, or one shop wanted and one open, or a swap open:
       (None, None, None, []))
 ms._post = saved_post
 ms.SHOP_HOLD_S = 0
-# Two shops never share a channel or a room; the one with more mesos serves the buy orders (owner, 2026-10-14)
+# The partner's store (its heartbeat note); the one with more mesos serves the buy orders (owner, 2026-10-14)
 check("the partner's store from its heartbeat note; not a shop: none",
       (ms.partner_store({"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"note": "store open: channel 10 room 7"}}}),
        ms.partner_store({"shops": ["AMWF"], "accounts": {"Thrifty": {"note": "store open: channel 10 room 7"}}})),

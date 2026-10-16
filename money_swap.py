@@ -1752,11 +1752,6 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
             store.SEARCH_LATER = later
             store.MIN_LISTINGS = min_listings
             try:
-                theirs = other_stores(state(max_age_s=0))
-            except Exception:   # noqa: BLE001
-                theirs = []
-            store.AVOID_CHANNELS, store.AVOID_ROOMS = {c for c, _ in theirs}, {r for _, r in theirs}
-            try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
             except SystemExit as e:
@@ -1771,7 +1766,6 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
             finally:
                 store.SEARCH_LATER = False
                 store.MIN_LISTINGS = None
-                store.AVOID_CHANNELS, store.AVOID_ROOMS = set(), set()
         if other >= 2:
             stop("the store didn't open (twice, not for want of a spot)", log)
         if no_spot:
