@@ -951,9 +951,10 @@ def _shop_follows_stock(db, sid):
     manifest, given = g.get("manifest") or [], g.get("given") or []
     if re.match(r"^given \d+ all$", giver_step or "") or (manifest and len(given) >= len(manifest)):
         both = db.execute("SELECT giver, both_shops FROM swaps WHERE id = ?", (sid,)).fetchone()
-        now = _now(db)
-        _set_shops(db, {receiver: now, **({both[0]: now} if both[1] else {})},
-                   f"swap {sid} failed after the giver gave everything")
+        new = _shops_after(db, {"receiver": receiver, "giver": both[0], "both_shops": both[1]},
+                           (json.loads(info) if info else {}).get("mode"))
+        if new is not None:
+            _set_shops(db, new, f"swap {sid} failed after the giver gave everything")
 
 
 def money_state(db):
@@ -1082,10 +1083,16 @@ def money_swap(body):
             return {"swap": _swap(open_), "created": False}
         # ("owner": true: the owner ordered it, owner 2026-10-14: a direct order beats the hour; it still counts for the
         # next one, unlike a live test)
+        mode = body.get("mode") if body.get("mode") in SWAP_MODES else None   # (an owner's one-off plan: SWAP_MODES)
         wait = 0 if body.get("reason") == "live test" or body.get("owner") else _cooldown_s(MONEY)
+        if wait and mode == "handover":   # (right after this receiver's own top-18 trade: one rotation, no hour between)
+            last = MONEY.execute("SELECT receiver, status, info, (julianday('now') - julianday(done_at)) * 86400.0 FROM "
+                                 "swaps WHERE status != 'open' ORDER BY id DESC LIMIT 1").fetchone()
+            if (last and last[0] == receiver and last[1] == "done" and last[3] is not None
+                    and last[3] < HANDOVER_AFTER_TOP18_S and (json.loads(last[2] or "{}").get("mode") == "top18")):
+                wait = 0
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
-        mode = body.get("mode") if body.get("mode") in SWAP_MODES else None   # (an owner's one-off plan: SWAP_MODES)
         cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops, info) "
                          f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?, ?)",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,
@@ -1278,7 +1285,57 @@ def top_scrolls_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
                           "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in top]}
 
 
-SWAP_MODES = {"top_scrolls": top_scrolls_plan}
+def top18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
+    """Two buyers, before the receiver becomes a shop (three money accounts, owner 2026-10-16, OWNER_DECISIONS 19: "they
+    first do a top 18 trade for the one that will become the new shop"): every item of the giver's that makes up the
+    top `slots` of the two stocks together, in the store's order (store.plan, OWNER_DECISIONS 20): NX under NX_BIG, one
+    of each, by fair; then scrolls by fair x units (both sides' units of one scroll together, whole stacks); NX at
+    NX_BIG or more only in slots left. Held items never count or move; the receiver's own rows stay where they are."""
+    feed, cands, _ = _swap_candidates(receiver_stock, giver_stock, feed_items, "receiver")
+    cands = [c for c in cands if c[0] > 0]
+    scroll = lambda c: (feed.get(c[1]) or {}).get("kind") == "stackable"
+    big = lambda c: not scroll(c) and float((feed.get(c[1]) or {}).get("fair") or 0) >= NX_BIG
+    chosen, nx_seen = [], set()
+    for group in ([c for c in cands if not scroll(c) and not big(c)], [c for c in cands if scroll(c)],
+                  [c for c in cands if big(c)]):
+        for c in group:
+            if len(chosen) >= slots:
+                break
+            if not scroll(c):
+                if c[1] in nx_seen:
+                    continue
+                nx_seen.add(c[1])
+            chosen.append(c)
+    gives = [r for c in chosen for side, r in c[2] if side == "giver"]
+    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
+                          "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in chosen]}
+
+
+def handover_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
+    """The spot handover (three money accounts, OWNER_DECISIONS 19): nothing moves (the old shop keeps its unsold
+    stock), the old shop closes and the new one opens on its spot; the new shop's listings from its own stock."""
+    p = fill_plan(receiver_stock, [], feed_items, slots)
+    return {**p, "receiver_gives": [], "giver_gives": [], "trade": False}
+
+
+SWAP_MODES = {"top_scrolls": top_scrolls_plan, "top18": top18_plan, "handover": handover_plan}
+HANDOVER_AFTER_TOP18_S = 30 * 60   # a handover this soon after the same receiver's top-18 trade: one rotation, no wait
+
+
+def _shops_after(db, sw, mode):
+    """Who the shops are once swap sw is over with the receiver holding the stock (call with money_lock held), or
+    None (no change). The two-account swaps: the receiver alone (+ the giver for both_shops); "handover": the giver
+    out, the receiver in, any other shop stays; "top18": no change (two buyers)."""
+    now = _now(db)
+    if mode == "top18":
+        return None
+    if mode == "handover":
+        cur = _shops_now(db)
+        cur.pop(sw["giver"], None)
+        cur[sw["receiver"]] = now
+        return cur
+    return {sw["receiver"]: now, **({sw["giver"]: now} if sw["both_shops"] else {})}
 
 
 def _add_plan(info, sw):
@@ -1329,10 +1386,13 @@ def money_step(body):
             MONEY.execute(f"UPDATE swaps SET status = ?, result = ?, done_at = {UTC_NOW} WHERE id = ?",
                        (status, str(body.get("result") or step)[:500], sid))
             if status == "done":
-                # (the receiver holds the stock now; a both_shops swap: the giver opens a store too, owner 2026-10-14)
-                now = _now(MONEY)
-                _set_shops(MONEY, {sw["receiver"]: now, **({sw["giver"]: now} if sw["both_shops"] else {})},
-                           f"swap {sid}" + (" (both shops)" if sw["both_shops"] else ""))
+                # (the receiver holds the stock now; a both_shops swap: the giver opens a store too, owner 2026-10-14;
+                # three accounts: a handover swaps the two, a top-18 trade leaves the shops as they are)
+                mode = info.get("mode")
+                new = _shops_after(MONEY, sw, mode)
+                if new is not None:
+                    _set_shops(MONEY, new, f"swap {sid}" + (" (both shops)" if sw["both_shops"] else
+                                                            f" ({mode})" if mode else ""))
             else:
                 _shop_follows_stock(MONEY, sid)
         MONEY.commit()
