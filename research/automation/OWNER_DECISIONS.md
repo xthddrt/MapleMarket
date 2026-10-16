@@ -204,3 +204,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
 13. **Stores sell scrolls only (2026-10-15)**: "we only sell scrolls in shop now. no more NX items are sold only bought
    with edge." NX items are still bought by the buy rule and held; they're never listed (`store.SELL_NX = False`), and
    a swap's top 18 are scrolls only (`central_server.SWAP_NX = False`: NX stays with the other account).
+   **Replaced by 14 the next day.**
+
+14. **Stores sell NX and stat scrolls again, except a hold list (2026-10-16)**: "we buy and sell nx and stat scrolls.
+   the only items we don't sell if we had a buy is white label ring, angel halo, Black Cat Beanie , White Choco Bunny,
+   Starlight Heart Scepter, Ink-and-Wash Thought Bubble Ring, Soft Chocolate Fondue Scepter and Ink-and-Wash Painting
+   Name Tag Ring" (after the long-term value review: limited NX whose supply ends with the Founder's / Aurora crates).
+   They're bought by the buy rule as before and held: never listed (`trade_items.HOLD_IDS`, `store.plan`), never among
+   a swap's listings (`central_server.HOLD_IDS`, the same ids; the shop gives them away with the rest of its stock).
+   Everything else NX is listed again (`store.SELL_NX = True`, `central_server.SWAP_NX = True`).

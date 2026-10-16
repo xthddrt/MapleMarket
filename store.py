@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 import shop_reader as sr
+import trade_items
 import spot_model
 
 INVENTORY_TITLE = cv2.imread(os.path.join(sr.ROOT, "templates", "inventory_title.png"))
@@ -483,8 +484,8 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
 
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
-SELL_NX = False   # (owner, 2026-10-15: "we only sell scrolls in shop now. no more NX items are sold only bought with edge":
-                  #  NX items are bought by the buy rule as before and held, never listed)
+SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
+                  #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night)
 
 
@@ -559,6 +560,9 @@ def plan(inventory, feed, buys, listed=()):
                 continue
             if tab in ("deco", "cash") and not SELL_NX:   # (owner, 2026-10-15: "we only sell scrolls in shop now. no
                 notes.append(f"NX: {s['name']}: held, not sold (scrolls only)")   #  more NX items are sold only bought")
+                continue
+            if iid in trade_items.HOLD_IDS:   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
+                notes.append(f"{s['name']}: held, not sold (the owner's hold list)")
                 continue
             if iid not in bought or bought[iid][0] <= 0:
                 notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")

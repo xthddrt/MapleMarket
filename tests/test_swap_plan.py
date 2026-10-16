@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT)
 TMP = tempfile.mkdtemp(prefix="swap_plan_")
 os.environ["MARKET_ROOT"] = TMP
 import central_server as cs  # noqa: E402
-cs.SWAP_NX = True   # (the checks below test the plan with NX among the shop's items; scrolls only since 2026-10-15:
+cs.SWAP_NX = True   # (NX among the shop's items, owner 2026-10-16; the day of scrolls only and the hold list:
                     #  checked at the end)
 
 checks = []
@@ -84,6 +84,14 @@ p = cs.swap_plan(shop, giver, FEED, slots=3)
 check("scrolls only (owner, 2026-10-15): no NX hat among the shop's items; the giver keeps its hats",
       ([l["name"] for l in p["listings"]], sorted(r["name"] for r in p["giver_gives"])),
       (["Scroll A", "Scroll B", "Cheap Scroll"], ["Scroll A", "Scroll B"]))
+cs.SWAP_NX = True
+cs.HOLD_IDS = cs.HOLD_IDS | {3}   # (as if the NX hat were on the owner's hold list)
+p = cs.swap_plan(shop, giver, FEED, slots=3)
+check("the owner's hold list (2026-10-16: never sold): the NX hat never among the shop's items, the giver keeps its hats",
+      ([l["name"] for l in p["listings"]], any(r["name"] == "NX Hat" for r in p["giver_gives"])),
+      (["Scroll A", "Scroll B", "Cheap Scroll"], False))
+import trade_items  # noqa: E402
+check("the server's hold list is trade_items.HOLD_IDS", (cs.HOLD_IDS - {3}), set(trade_items.HOLD_IDS))
 
 bad = 0
 for name, got, want in checks:

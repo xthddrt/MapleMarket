@@ -11,6 +11,19 @@ market activity: trade_items_2026-10-11.csv.
 """
 STAT_SCROLL_IDS = (2040000, 2049999)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
+# Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
+# don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
+# (central_server.HOLD_IDS, the same ids: tests/test_swap_plan.py checks they match).
+HOLD_IDS = {
+    1112100: "White Label Ring",
+    1007077: "Angel Halo",
+    1007145: "Black Cat Beanie",
+    1007144: "White Choco Bunny",
+    1702046: "Starlight Heart Scepter",
+    1112227: "Ink-and-Wash Thought Bubble Ring",
+    1702048: "Soft Chocolate Fondue Scepter",
+    1112223: "Ink-and-Wash Painting Name Tag Ring",
+}
 
 
 def tradeable_ids(db):
