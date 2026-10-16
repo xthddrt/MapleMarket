@@ -44,7 +44,9 @@ def find_window(title):
 def game_is_in_front(hwnd, game_hwnd, title):
     fg = win32gui.GetForegroundWindow()
     if fg == hwnd:
-        return True, game_hwnd
+        # (minimized, it can still be the foreground window: nothing to see or click then; 2026-10-16 trade 2 crashed
+        # on a 0-size screenshot after looping "brought to the front")
+        return not win32gui.IsIconic(hwnd), game_hwnd
     # While loading a map the game can briefly show another window of its own.
     if fg and win32process.GetWindowThreadProcessId(fg)[1] == win32process.GetWindowThreadProcessId(hwnd)[1]:
         new = win32gui.FindWindow(None, title)
@@ -91,13 +93,17 @@ def capture(hwnd, rect):
 
 def activate(hwnd):
     """Windows often ignores SetForegroundWindow from a background process; attaching to the
-    current foreground window's input thread first makes it stick. True once it's in front."""
+    current foreground window's input thread first makes it stick. A minimized window is restored first (it can be
+    the foreground window while minimized). True once it's in front and not minimized."""
+    if win32gui.IsIconic(hwnd):
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        time.sleep(0.5)
     for _ in range(5):
-        if win32gui.GetForegroundWindow() == hwnd:
+        if win32gui.GetForegroundWindow() == hwnd and not win32gui.IsIconic(hwnd):
             return True
         ctypes.windll.user32.SwitchToThisWindow(hwnd, True)   # usually enough on its own
         time.sleep(0.3)
-        if win32gui.GetForegroundWindow() == hwnd:
+        if win32gui.GetForegroundWindow() == hwnd and not win32gui.IsIconic(hwnd):
             return True
         fg_thread = ctypes.windll.user32.GetWindowThreadProcessId(win32gui.GetForegroundWindow(), None)
         me = win32api.GetCurrentThreadId()
