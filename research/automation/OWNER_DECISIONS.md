@@ -284,3 +284,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (`money_swap.NO_SHOP_AT`, was 600k); 400k-800k one shop; under 400k two (`TWO_SHOPS_UNDER`, was 300k) with 36+
    listings or under 100k (`TWO_SHOPS_FEW_UNDER`); the Mac not scraping: two shops under 200k
    (`MAC_OFF_TWO_UNDER`), else one (was: one at most with the Mac off).
+
+17. **Store price rounding cuts at most ~5% (2026-10-16)**: "as if its fair is 6 digits then we would want to round where
+   the first two digits aren't forcibly 9s. so if fair is 105390, then it should be listed as 104999 instead of 99999.
+   So some sort of sales price rounding can't drop vs fair * discount more than 5% or so. if it does then you can do 3
+   digits in front instead of 2 digits." `buy_rule.store_price`: loc x fair rounded down to ...9s as before, with one 9
+   fewer while that would cut more than `MAX_ROUND_CUT` (5%): Gloves Magic Attack Scroll: Greater, fair 115,406 at
+   0.942 = 108,712 -> 107,999 (was 99,999, -8%); 18,000 at 0.94 = 16,920 -> 16,899 (was 15,999). The buy trigger's
+   margin uses the same price.

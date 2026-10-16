@@ -22,16 +22,25 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
+MAX_ROUND_CUT = 0.05   # the store price's rounding down to ...9s takes at most this off loc x fair (owner, 2026-10-16:
+                       # "sales price rounding can't drop vs fair * discount more than 5% or so")
+
+
 def store_price(fair, loc):
     """Our store's price for an item at fair (owner, 2026-10-12): loc x fair (fair less 6%; was 10%), rounded DOWN to a
     price ending in as many 9s as it has digits less 2 (fair 47,682 -> 44,821 -> 43,999; 6,377 -> 5,994 -> 5,899;
-    800 -> 749); under 100, the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
+    800 -> 749), one 9 fewer while that would cut more than MAX_ROUND_CUT (108,712 -> 107,999, not 99,999); under 100,
+    the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
     p = int(fair * loc)
     nines = len(str(p)) - 2
     if nines < 1:
         return max(1, p)
-    step = 10 ** nines
-    return (p + 1) // step * step - 1
+    while True:   # (one 9 fewer while the rounding would cut more than MAX_ROUND_CUT: owner, 2026-10-16, Gloves Magic
+        step = 10 ** nines   #  Attack Scroll: Greater 115,406 x 0.942 = 108,712 was listed 99,999 (-8%), now 107,999)
+        out = (p + 1) // step * step - 1
+        if nines == 1 or out >= p * (1 - MAX_ROUND_CUT):
+            return out
+        nines -= 1
 
 
 def margin(mf, fair, price):
