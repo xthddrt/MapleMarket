@@ -74,7 +74,11 @@ def restart_client(why, log=print, pause_s=0):
     except ImportError as e:
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None
-    return account_recover.run(log, why, pause_s=pause_s)
+    try:
+        return account_recover.run(log, why, pause_s=pause_s)
+    except Exception as e:   # noqa: BLE001  (Stuck is alerted inside run; anything else here: alerted the same way)
+        account_recover._alert(f"{why}; the restart hit an error ({type(e).__name__}: {e})", log)
+        return None
 
 
 def restart_or_stop(why, log=print, pause_s=0):

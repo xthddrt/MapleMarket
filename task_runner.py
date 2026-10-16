@@ -205,8 +205,8 @@ try:
             except money_swap.SwapTime as e:
                 # (two money accounts: a swap with us in it: give or take the stock; after taking it, the store)
                 import shop_reader as sr
-                hwnd = sr.find_game_window()
                 try:
+                    hwnd = sr.find_game_window()
                     money_swap.handle(e.swap, hwnd, print)   # (give/receive fail their own swap on any error)
                 except money_swap.Stop as e2:
                     print(f"=== {e2}: stopping (alert shown)", flush=True)
@@ -297,8 +297,11 @@ try:
             try:
                 if time.time() - last_beat >= money_swap.BEAT_EVERY_S:
                     import buyer
-                    money_swap.beat("buyer", buyer.LAST_MESOS[0], "buy orders only", force=True)
                     last_beat = time.time()
+                    try:
+                        money_swap.beat("buyer", buyer.LAST_MESOS[0], "buy orders only", force=True, retry=False)
+                    except Exception as e:   # noqa: BLE001  (the next beat in BEAT_EVERY_S)
+                        print(f"(heartbeat not sent: {type(e).__name__}: {e})", flush=True)
                 if orders.pending():
                     if not login.ensure_in_game(hwnd, print):
                         print("=== not in the game: waiting a minute", flush=True)
@@ -308,7 +311,7 @@ try:
                     print("=== back to waiting for buy orders", flush=True)
                 time.sleep(0.3)
             except login.GameRestarted:
-                hwnd = sr.find_game_window()
+                hwnd = login._game_window()
                 sr.GAME_HWND = hwnd
             except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
                 print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)

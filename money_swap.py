@@ -35,7 +35,6 @@ import shop_reader as sr
 
 ACCOUNTS = ("AMWF", "Thrifty")
 NO_SWAPS = False   # (task_runner --orders-only: buy orders served, no swap asked for)
-PRIORITY = "AMWF"                 # (was: with no shop, this one took the buy orders; now both race)
 SWAP_AT_MESOS = 100_000           # owner: the buyer at or under this asks for a swap (becomes the shop; both at or under:
                                   #   the one with fewer); 2026-10-14: "set 100k or less is also a trigger for an account
                                   #   to be designated as shop" (was 25,000; replaces buyer.STORE_AT_MESOS 50,000)
@@ -174,11 +173,15 @@ def start_heartbeat():
     import threading
 
     def run():
+        import sync_client
         while True:
             time.sleep(5)
-            if _hb["role"] and time.time() - _last["beat"] >= BEAT_EVERY_S:
+            hb = dict(_hb)
+            if hb["role"] and time.time() - _last["beat"] >= BEAT_EVERY_S:
                 try:
-                    beat(_hb["role"], _hb["mesos"], _hb["note"], force=True, retry=False)
+                    _post("/api/money/beat", {"account": account(), "machine": sync_client.load_config().get("machine"),
+                                              "role": hb["role"], "mesos": hb["mesos"], "note": hb["note"]}, retry=False)
+                    _last["beat"] = time.time()
                 except Exception:   # noqa: BLE001  (next time)
                     pass
     threading.Thread(target=run, daemon=True).start()
@@ -443,11 +446,18 @@ def retried(step, k, a):
     return kind == "retry" and j == k and b >= a
 
 
+def _state_once(max_age_s):
+    """state() with a single try (a UI poll can't stand still for the retries)."""
+    if _last["state"] is None or time.time() - _last["at"] > max_age_s:
+        _last["state"], _last["at"] = _get(retry=False), time.time()
+    return _last["state"]
+
+
 def _closed(sw):
     """For trade.accept_request: True once the swap isn't open any more (the partner failed it: stop waiting)."""
     def abort():
         try:
-            cur = state(max_age_s=2.0).get("swap")
+            cur = _state_once(2.0).get("swap")
         except Exception:   # noqa: BLE001
             return False
         return cur is None or cur["id"] != sw["id"]
@@ -458,7 +468,7 @@ def _partner_retries(sw, k, a):
     """For trade.wait_success: True once the partner has given up attempt a of round k (it cancelled its side)."""
     def abort():
         try:
-            cur = state(max_age_s=1.0).get("swap") or {}
+            cur = _state_once(1.0).get("swap") or {}
         except Exception:   # noqa: BLE001
             return False
         return cur.get("id") == sw["id"] and retried(_other_step(cur), k, a)
@@ -590,11 +600,15 @@ def designate_lower(mesos, why, both_low, log=print):
     return shop
 
 
+BOTH_LOW_FIRST_ON = False   # (owner, 2026-10-15 rule cleanup: off)
+
+
 def _both_low_first_hour(st):
     """True if we were made the shop because both accounts were low, under BOTH_LOW_FIRST_S ago: any number of
     listings. TURNED OFF (owner, 2026-10-15 rule cleanup): always False, the store needs MIN_LISTINGS like any other;
-    remove the next line to turn it back on."""
-    return False
+    BOTH_LOW_FIRST_ON True turns it back on."""
+    if not BOTH_LOW_FIRST_ON:
+        return False
     if account() not in shops(st) or BOTH_LOW not in (st.get("shop_why") or ""):
         return False
     from datetime import datetime
@@ -810,11 +824,6 @@ def _stock_rows(items):
     """read_stock's items as the server wants them (store.record_inventory's rows)."""
     return [{"where": it["tab"], "slot": it["slot"], "name": it["name"], "item_id": it["item_id"], "units": it["units"],
              "cost_each": it.get("cost_each")} for it in items]   # (the cost rides along: the other side's buy log)
-
-
-def _plan_items(rows, costs):
-    return [{"tab": r.get("where") or r.get("tab"), "slot": r["slot"], "name": r["name"], "item_id": r["item_id"],
-             "units": r["units"], "cost_each": costs.get(r["item_id"]) or r.get("cost_each")} for r in rows or []]
 
 
 def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
@@ -1313,8 +1322,18 @@ def _receive_round(hwnd, sw, k, batch, log, mine=()):
     a = 1
     while True:
         try:
-            if a > 1 and done_round(_other_step(state(max_age_s=0).get("swap") or {}), k):
-                return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
+            if a > 1:
+                st = state(max_age_s=0)
+                cur = st.get("swap")
+                if cur is None or cur["id"] != sw["id"]:   # (closed meanwhile: why, as wait_partner says it)
+                    last = st.get("last_swap") or {}
+                    if last.get("id") != sw["id"]:
+                        raise SwapFailed(f"swap {sw['id']} closed before round {k} attempt {a}")
+                    if last.get("status") == "failed":
+                        raise SwapFailed(f"{other} failed the swap: {last.get('result')}")
+                    cur = last
+                if done_round(_other_step(cur), k):
+                    return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
             win = trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
             step(sw, f"window {k}.{a}")
             if mine:   # (our items in the same window: the plan)
@@ -1526,7 +1545,7 @@ def shop_loop(hwnd, log=print):
     first hour (_both_low_first_hour). A buy order for us (the buyer couldn't pay for a deal: buyer.for_shop) that our
     mesos cover: the store closed, the shop given up, None (the order is ours to buy, as a buyer). Raises Stop."""
     import store_watch
-    least = lambda: None if _both_low_first_hour(state(max_age_s=0)) else MIN_LISTINGS
+    least = lambda: None if BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)) else MIN_LISTINGS
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
@@ -1846,7 +1865,6 @@ def _opened_at():
 
 
 ORDER_LOOK_S = 5   # how often the shop asks the server for buy orders meant for it
-_orders_looked = [0.0]
 
 
 def _mark_reprice():

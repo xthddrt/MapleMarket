@@ -9,6 +9,7 @@ Kinds in use: feed_failed (refresh_scalp.py: a feed run failed), feed_stale (buy
 with, on any PC), double_count (the feed dropped a sale counted twice and carried on: sales.py needs a fix),
 events_end_early (the fair events end before the snapshot's last scan: the feed carried on).
 """
+import collections
 import json
 import os
 import subprocess
@@ -50,12 +51,16 @@ def _shown_recently(kind):
         return True
     try:
         with open(LOG, encoding="utf-8") as f:
-            for line in f.readlines()[-200:]:
-                r = json.loads(line)
-                if r.get("kind") == kind and r.get("shown") and now - r.get("ts", 0) < REPEAT_MIN * 60:
-                    return True
-    except (OSError, ValueError):
-        pass
+            tail = collections.deque(f, 200)
+    except OSError:
+        return False
+    for line in tail:
+        try:
+            r = json.loads(line)
+        except ValueError:   # (a line cut short by a kill)
+            continue
+        if r.get("kind") == kind and r.get("shown") and now - r.get("ts", 0) < REPEAT_MIN * 60:
+            return True
     return False
 
 
