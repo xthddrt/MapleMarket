@@ -1920,16 +1920,11 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         stood_dot = got
-        if not spot_model.allowed(room, fy, stood) and spot_model.allowed(room, fy, x):
-            # (the walk overshot into a no-store zone: one step back onto the spot; Brahma 2026-10-16, ch13 r10's middle
-            # floor x 1153 landed at 1159, by the down portal, and was given up)
-            over_px = (got[0] - target) * room_mover.MINIMAP_SCALE   # (under the walk's own tolerance: a short tap)
-            sr.hold_key("left" if over_px > 0 else "right", max(0.03, abs(over_px) / room_mover.WALK_SPEED))
-            time.sleep(0.25)
-            back = room_mover.find_room_dot(hwnd)
-            if back is not None and room_mover.floor_of(room, back) == floor:
-                stood = x + round((back[0] - target) * room_mover.MINIMAP_SCALE)
-                stood_dot = back
+        if not spot_model.allowed(room, fy, stood) and spot_model.allowed(room, fy, x) and \
+                abs(got[0] - target) <= room_mover.AT_ENTRANCE_X / 2:
+            # (within the minimap's resolution (one dot pixel = 16 px): we stand on the planned spot as far as the dot can
+            # tell; Brahma 2026-10-16, ch13 and ch11 r8's middle x 1153 "landed at 1159" by the down portal, given up twice)
+            stood = x
         if not spot_model.allowed(room, fy, stood):
             log(f"  {where}: landed at sign x {stood}, where the v2 model has no store place (a no-store zone or past "
                 f"the floor's end): not tried")
