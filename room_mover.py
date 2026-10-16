@@ -1085,6 +1085,10 @@ def hand_rest(done, results, rest, log=print):
     import money_swap
     import orders
     me = orders._cfg().get("machine")
+    if money_swap.three():   # (three accounts: each order to the richest other that hasn't passed it)
+        return _hand_on_three(done, lambda o: f"{results.get(o['id'])}; {rest[o['id']]} more",
+                              lambda o: f"{results.get(o['id'])}; the other {rest[o['id']]}: no account can afford them",
+                              log, units={o["id"]: rest[o["id"]] for o in done})
     partner = money_swap.partner()
     passed = orders.report(done, {o["id"]: f"{results.get(o['id'])}; {rest[o['id']]} more handed to {partner}"
                                   for o in done}, passing=True, to_account=partner, units={o["id"]: rest[o["id"]] for o in done})
@@ -1184,6 +1188,31 @@ def serve_orders(hwnd, log=print, first=None):
         sr.FAST = fast
 
 
+def _hand_on_three(batch, said, none_said, log, units=None):
+    """Three money accounts: each order handed to money_swap.order_to (the other running account with the most
+    mesos that can pay and hasn't passed it; the server opens it again for that account only); nobody left: reported
+    as no account can afford it. said(o) / none_said(o): the result texts."""
+    import money_swap
+    import orders
+    st = money_swap._last["state"] or {}
+    groups, nobody = {}, []
+    for o in batch:
+        n = (units or {}).get(o["id"]) or o.get("units") or o.get("bundle_size") or 1
+        cost = (o.get("price") or 0) * max(1, n // (o.get("bundle_size") or 1))
+        to = money_swap.order_to(st, cost, money_swap.passed_by(o) | {orders._cfg().get("machine")})
+        (groups.setdefault(to, []) if to else nobody).append(o)
+    for to, os_ in groups.items():
+        passed = orders.report(os_, {o["id"]: f"{said(o)}: handed to {to}" for o in os_}, passing=True, to_account=to,
+                               units={o["id"]: units[o["id"]] for o in os_} if units else None)
+        taken = [o for o in os_ if money_swap.machine_of(st, to) in passed.get(str(o["id"]), [])]   # (it had passed it)
+        nobody += taken
+        for o in os_:
+            log(f"  order {o['id']} ({o['item_name']}): {said(o)}: " + ("no one left to hand it to" if o in taken
+                                                                       else f"handed to {to}"))
+    if nobody:
+        orders.report(nobody, {o["id"]: none_said(o) for o in nobody})
+
+
 def pass_on(hwnd, cant, log=print):
     """Orders we can't afford are handed to the other money account, shop or buyer (owner, 2026-10-15: "always a path
     for all accounts who can go get it"; was: two buyers only, else a swap that the shop's first hour always refused):
@@ -1196,6 +1225,9 @@ def pass_on(hwnd, cant, log=print):
     me = orders._cfg().get("machine")
     mesos = buyer.LAST_MESOS[0]
     note = f"{mesos:,} mesos" if mesos is not None else "mesos unknown"
+    if money_swap.three():   # (three accounts: each order to the richest other that can pay and hasn't passed it)
+        return _hand_on_three(cant, lambda o: f"not bought: {money_swap.account()} can't afford it ({note})",
+                              lambda o: f"not bought: no account can afford it ({money_swap.account()} {note})", log)
     passed = orders.report(cant, {o["id"]: f"not bought: {money_swap.account()} can't afford it ({note}): handed to "
                                          f"{money_swap.partner()}" for o in cant}, passing=True,
                            to_account=money_swap.partner())

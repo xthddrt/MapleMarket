@@ -126,6 +126,31 @@ def running(st, a):
     return x is not None and x.get("age_s") is not None and x["age_s"] <= PARTNER_FRESH_S
 
 
+def machine_of(st, a):
+    """The machine account a runs on (its heartbeat), or None."""
+    return ((st.get("accounts") or {}).get(a) or {}).get("machine")
+
+
+def passed_by(order):
+    """The machines that have passed a buy order already (the server's passed_by)."""
+    try:
+        return set(json.loads(order.get("passed_by") or "[]"))
+    except (TypeError, ValueError):
+        return set()
+
+
+def order_to(st, cost=None, passed=()):
+    """Who a buy order we can't pay goes to (owner, 2026-10-15: "always a path for all accounts who can go get it"):
+    two accounts: the partner; three: of the other running accounts whose machine hasn't passed it and whose mesos
+    (their heartbeat's) cover cost when known, the one with the most mesos; None: nobody."""
+    if not three():
+        return partner()
+    mesos = lambda a: ((st.get("accounts") or {}).get(a) or {}).get("mesos")
+    ok = [a for a in others() if running(st, a) and machine_of(st, a) not in passed
+          and (cost is None or mesos(a) is None or mesos(a) >= cost)]
+    return max(ok, key=lambda a: (mesos(a) or 0, -ACCOUNTS.index(a))) if ok else None
+
+
 # ---------- the server ----------
 
 _last = {"state": None, "at": 0.0, "beat": 0.0}
@@ -1874,7 +1899,8 @@ def _serve_as_shop(hwnd, st, cash, log):
     _orders_looked2[0] = time.time()
     two = len(shops(st)) >= 2
     accts = st.get("accounts") or {}
-    theirs = (accts.get(partner()) or {}).get("mesos")
+    other = partner() if not three() else next((a for a in shops(st) if a != account()), partner())
+    theirs = (accts.get(other) or {}).get("mesos")
     import orders
     import sync_client
     from urllib.parse import quote
@@ -1888,10 +1914,11 @@ def _serve_as_shop(hwnd, st, cash, log):
         #   after BACKUP_AFTER_S; owner, 2026-10-15. What our store's mesos don't cover is handed on below, the store
         #   left open: a shop never closes for an order it can't pay. Was: the one with more mesos)
         we_fewer = (theirs is not None and cash is not None   # (the partner's mesos not read: not decided on a guess)
-                    and (cash, ACCOUNTS.index(account())) < (theirs, ACCOUNTS.index(partner())))
-        ours = bool(for_us) or (cash is not None and (we_fewer or not partner_running(st)))
+                    and (cash, ACCOUNTS.index(account())) < (theirs, ACCOUNTS.index(other)))
+        ours = bool(for_us) or (cash is not None and (we_fewer or not running(st, other)))
     else:     # (a lone shop, owner 2026-10-15: "always a path for all accounts who can go get it": the scraper first; ours
-        ours = bool(for_us) or not partner_running(st)   # when handed to us or the scraper isn't running)
+        ours = bool(for_us) or not any(running(st, a) for a in others() if a not in shops(st))   # when handed to us
+        #   or no scraper is running)
     # (not ours: two shops count the orders the partner claimed too (raced after BACKUP_AFTER_S); a lone shop only the
     #   orders nobody has claimed: claimed, the scraper is on its way (76% within 15 s, the rest after 12 min or more))
     race = f"&race=1&machine={quote(str(cfg.get('machine') or ''))}" if two and not ours else ""
@@ -1900,7 +1927,7 @@ def _serve_as_shop(hwnd, st, cash, log):
                                 timeout=10).get("open") or 0)
     except Exception:   # noqa: BLE001
         return False
-    if not n or (two and not ours and _partner_moving(st)):
+    if not n or (two and not ours and _partner_moving(st, other)):
         _backup["since"] = None
         return False
     if not ours:   # (owner, 2026-10-14: "if there is a buy order and the designated buy account doesnt move within 15
@@ -1930,7 +1957,7 @@ def _serve_as_shop(hwnd, st, cash, log):
     _go, cant, _rest = room_mover.split_affordable(batch, cash)   # (partial buys, 2026-10-15: whole bundles; the trip
     batch = [o for o in batch if o not in cant]                   #   cuts and hands on the rest itself: _serve_orders)
     if cant:
-        log(f"  {len(cant)} buy order(s) cost more than our store's {cash:,} mesos: back to {partner()}")
+        log(f"  {len(cant)} buy order(s) cost more than our store's {cash:,} mesos: handed on")
         buyer.set_mesos(cash, "confirmed")   # (pass_on's note gives our store's mesos)
         try:
             room_mover.pass_on(hwnd, cant, log)
@@ -1939,9 +1966,9 @@ def _serve_as_shop(hwnd, st, cash, log):
     if not batch:
         return False
     buyer.set_mesos(cash, "confirmed")   # (the trip's own checks go by our store's reading)
-    why = ("handed to us" if for_us else f"{partner()} isn't running" if not partner_running(st)
+    why = ("handed to us" if for_us else f"{other} isn't running" if not running(st, other)
            else "we have fewer mesos" if two and ours
-           else f"{partner()} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: we go for them too (the first "
+           else f"{other} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: we go for them too (the first "
                 "there gets them)")
     log(f"  {len(batch)} buy order(s) for us ({why}; {cash:,} mesos): closing our store to buy, then opening it again")
     try:   # (the heartbeat note during the trip: the store closed, not "store open: channel C room R"; the background
@@ -1993,9 +2020,9 @@ _backup = {"since": None}   # (when the backup shop first saw orders the other s
 RACE = [False]          # (the backup shop's trip: its claims race the other's, races_orders)
 
 
-def _partner_moving(st):
-    """True if the partner's heartbeat says it closed its store to buy the orders (_serve_as_shop's note)."""
-    return (((st.get("accounts") or {}).get(partner()) or {}).get("note") or "").startswith("store closed: buying")
+def _partner_moving(st, who=None):
+    """True if the partner's (or who's) heartbeat says it closed its store to buy the orders (_serve_as_shop's note)."""
+    return (((st.get("accounts") or {}).get(who or partner()) or {}).get("note") or "").startswith("store closed: buying")
 
 
 def _opened_at():

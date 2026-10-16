@@ -174,6 +174,33 @@ st = {"shops": ["AMWF", "Brahma"], "accounts": {"AMWF": {"note": "store open: ch
                                                 "Brahma": {"note": "store open: channel 3 room 9"}}}
 check("the stores to avoid: every other shop's", sorted(ms.other_stores(st)), [(3, 9), (14, 7)])
 
+# buy orders we can't pay: to the other running account with the most mesos that can pay and hasn't passed it
+as_("Brahma")
+st = {"shops": ["Brahma"], "accounts": {"AMWF": {"age_s": 5, "mesos": 190_000, "machine": "desk2"},
+                                        "Thrifty": {"age_s": 5, "mesos": 128_000, "machine": "desk1"},
+                                        "Brahma": {"age_s": 5, "mesos": 0, "machine": "mac"}}}
+check("an order Brahma can't pay: the richest other that can (AMWF); 150k: AMWF; 200k: nobody; AMWF passed: Thrifty",
+      (ms.order_to(st, 50_000), ms.order_to(st, 150_000), ms.order_to(st, 200_000), ms.order_to(st, 50_000, {"desk2"})),
+      ("AMWF", "AMWF", None, "Thrifty"))
+check("...not running: not handed to it", ms.order_to(dict(st, accounts={**st["accounts"], "AMWF": {
+    "age_s": 9999, "mesos": 190_000, "machine": "desk2"}}), 50_000), "Thrifty")
+check("passed_by read from the order", ms.passed_by({"passed_by": '["desk1", "mac"]'}), {"desk1", "mac"})
+
+# the server: an order passed on goes open again for the next account while that one hasn't passed it
+for a, mch in (("AMWF", "desk2"), ("Thrifty", "desk1"), ("Brahma", "mac")):
+    cs.money_beat({"account": a, "machine": mch, "role": "buyer", "mesos": 1})
+oid = cs.post_orders({"orders": [{"machine": "desk1", "channel": 1, "room": 1, "seller": "X", "slot": 1, "item_id": 400,
+                                  "item_name": "Scroll 0", "price": 1, "bundle_size": 1, "units": 1}]})["ids"][0]
+st_of = lambda: cs.OPS.execute("SELECT status, for_account, passed_by FROM buy_orders WHERE id = ?", (oid,)).fetchone()
+cs.order_results({"machine": "mac", "results": [{"id": oid, "result": "can't", "pass": True, "to_account": "AMWF"}]})
+r1 = st_of()
+cs.order_results({"machine": "desk2", "results": [{"id": oid, "result": "can't", "pass": True, "to_account": "Thrifty"}]})
+r2 = st_of()
+cs.order_results({"machine": "desk1", "results": [{"id": oid, "result": "can't", "pass": True, "to_account": "AMWF"}]})
+r3 = st_of()
+check("passed on: open for AMWF; AMWF passes: open for Thrifty (3 accounts); Thrifty back to AMWF (passed): not again",
+      ((r1[0], r1[1]), (r2[0], r2[1]), r3[0]), (("open", "AMWF"), ("open", "Thrifty"), "claimed"))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

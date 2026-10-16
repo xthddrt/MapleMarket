@@ -672,6 +672,17 @@ def post_orders(body):
     return {"ids": ids}
 
 
+def _account_machine(account):
+    """The machine a money account runs on (its latest heartbeat), or None."""
+    if not account or MONEY is None:
+        return None
+    try:
+        row = MONEY.execute("SELECT machine FROM money_accounts WHERE account = ?", (str(account),)).fetchone()
+    except sqlite3.Error:
+        return None
+    return row[0] if row and row[0] else None
+
+
 def claim_orders(body):
     """The money account takes the oldest open order and every other open one in the same channel and room (one trip):
     {"machine": name} -> {"orders": [...]} (none: []). With "race": true (two money accounts, neither the shop: owner,
@@ -737,7 +748,9 @@ def order_results(body):
                     first = not [m for m in who if m != machine]   # (nobody else has passed it yet)
                     if machine and machine not in who:
                         who.append(machine)
-                    if r.get("to_account") and first:
+                    target = _account_machine(r.get("to_account"))   # (three accounts: handed on while the account
+                    fresh = first if target is None else target not in who   # it goes to hasn't passed it itself)
+                    if r.get("to_account") and fresh:
                         # (handed to the other account: open again, for it only, so its poll counts it and its claim takes
                         # it at once, shop or not; owner, 2026-10-15: "always a path for all accounts who can go get it")
                         # ("units": what's left of a partly bought order, whole bundles; owner, 2026-10-15, partial buys)

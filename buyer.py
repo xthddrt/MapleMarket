@@ -637,8 +637,9 @@ def for_shop(rec, it, row, room, seller, units):
     st = money_swap._last["state"]
     if not money_swap.dual() or st is None or not units or sr.CURRENT_SIGN is None:
         return False
-    me, shop = money_swap.account(), money_swap.partner()
-    if me in money_swap.shops(st) or not money_swap.partner_running(st):
+    me = money_swap.account()
+    shop = money_swap.order_to(st, units // it["bundle_size"] * it["price"])   # (two accounts: the partner; three:
+    if shop is None or me in money_swap.shops(st) or not money_swap.running(st, shop):   # the richest other that can pay)
         return False
     theirs = ((st.get("accounts") or {}).get(shop) or {}).get("mesos")
     if theirs is not None and theirs < units // it["bundle_size"] * it["price"]:
