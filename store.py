@@ -1675,6 +1675,28 @@ def bad_places(room, sign_y):
             and all(abs(r["sign_x"] - t) > SPOT_BIN for t in taken)]
 
 
+RECENT_REFUSED_S = 60 * 60   # a place refused in this channel and room this recently isn't tried again (its neighbours
+                             # haven't moved: 2026-10-16, Brahma tried ch10 r7's bottom x 312 three times, refused each time)
+
+
+def recently_refused(room, sign_y, now=None):
+    """Sign x positions on this channel's room floor at sign_y the game refused within RECENT_REFUSED_S (any reason)."""
+    now = now or time.time()
+    out = []
+    for r in spot_tries(room):
+        if r.get("channel") != sr.CHANNEL or r.get("sign_x") is None or abs(r["sign_y"] - sign_y) > BAND_TOL:
+            continue
+        if not str(r.get("result", "")).startswith("refused"):
+            continue
+        try:
+            at = datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%S").timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if now - at < RECENT_REFUSED_S:
+            out.append(r["sign_x"])
+    return out
+
+
 def save_view(hwnd, room, what, frame=None, log=print):
     """A walk-over's view where no permit was used (a shop or a balloon too close, couldn't walk there) to TRY_SHOTS,
     with no SPOT_LOG record (owner via desk2, 2026-10-13: the Store spots tab shows what every walk-over saw)."""
@@ -1803,7 +1825,7 @@ def look_for_space(hwnd, room, db, log=print):
         # taken first. A refusal logged where v2 says no store can stand at all (a zone, past the floor's end: e.g.
         # 'nothing' at the middle floor's x 1161, inside the down arrow's zone) is explained, so it doesn't block the
         # real place beside it (x 1151-1154).
-        bad = [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)]
+        bad = [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)] + recently_refused(room, fy)
         # (a spot off the floor we arrive on costs a climb or a portal: only with CLIMB_SLACK to spare, the walk landing
         # up to ~16 px off; owner, 2026-10-13: a climb up the steps in room 1 for a spot 120 px from a shop was waste)
         found = spot_model.free_spots(room, fy, signs, CLIMB_SLACK if k else 0, bad, SPOT_BIN)
