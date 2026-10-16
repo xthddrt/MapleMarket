@@ -341,6 +341,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      the new store (at a new spot), after a top-18 trade from the other buyer if there is one; fewer wanted: the
      RICHEST shop closes at its next hourly check (back to scraping and buying with its stock); "the shop has more
      mesos than the buyer" counts the shop account's total (its mesos + its store's till).
+   - The owner's answers to the Mac's review (2026-10-16 ~15:30, "1B, 2B, 3A"): (1B) the top-18 trade before a NEW
+     store (no store closes) isn't held by the hour; the hour counts from it (`central_server.money_swap`, "then":
+     "store"); a top-18 before a rotation still is. (2B) the spot handover on every floor, the top one too ("always the
+     exact previous spot"; replaces 19's "every floor but the top"; the first top-floor one to be watched). (3A) the
+     ranks across shops aren't arranged: a new store gets the top 18 of the buyers' stock, open stores are left as they
+     are (no trades between shops).
    - First live run (2026-10-16 ~14:00 MDT, the owner: "treat this as actively running"): Thrifty gave Brahma the top
      18 of the two buyers' stock in two trades (5 NX + 13 scrolls), then the handover with AMWF at channel 14 room 7
      ("handover with AMWF anyway": the total, ~318k, would have called for 2 shops); AMWF and Thrifty parked until

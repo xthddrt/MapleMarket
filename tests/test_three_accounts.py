@@ -121,6 +121,21 @@ cs.money_step({"swap_id": sid, "account": "Thrifty", "step": "stopped on the way
 check("a handover failed, the receiver never came: the giver out, the receiver NOT in", shops_now(), ["Brahma"])
 cs.money_shop({"account": "AMWF", "op": "add", "why": "test"})
 
+# owner 2026-10-16 "1B": the top-18 trade before a NEW store ("then": "store") isn't held by the hour; one before a
+# rotation ("then": "handover:...") is
+cs.SWAP_COOLDOWN_S = 3600
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "rotation", "mode": "top18", "then": "handover:Brahma"})
+held = (got["swap"], got.get("cooldown_s", 0) > 0)
+got = cs.money_swap({"account": "Thrifty", "giver": "AMWF", "reason": "new store", "mode": "top18", "then": "store"})
+check("within the hour: a top-18 before a rotation held, before a new store not", (held, got["swap"] is not None),
+      ((None, True), True))
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "x", "status": "failed"})
+cs.SWAP_COOLDOWN_S = 0
+import money_swap as _ms  # noqa: E402
+check("owner 2B: a handover on every floor, the top too",
+      (_ms._handover({"dot": [60, 20], "sign_y": 5}), _ms._handover({"dot": [60, 80], "sign_y": 548}), _ms._handover(None)),
+      (True, True, False))
+
 # ---- the client's decisions (money_swap), three accounts: the server calls stubbed
 cfgp = os.path.join(TMP, "cfg.json")
 json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))

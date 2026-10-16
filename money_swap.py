@@ -1085,9 +1085,9 @@ def _my_spot():
 
 
 def _handover(spot):
-    """True if the new shop takes the old one's spot: any floor but the top (store.TOP_FLOORS; owner, 2026-10-16)."""
-    import store
-    return bool(spot) and spot.get("dot") is not None and spot.get("sign_y") not in store.TOP_FLOORS
+    """True if the new shop takes the old one's spot: every floor, the top one too (owner, 2026-10-16: "2B", "always the
+    exact previous spot"; was: any floor but the top, store.TOP_FLOORS)."""
+    return bool(spot) and spot.get("dot") is not None
 
 
 def _post_stock(hwnd, sw, log):
@@ -1173,7 +1173,7 @@ def _close_ours(hwnd, sw, log):
 
 def _give_nothing(hwnd, sw, plan, log):
     """No trade (the new shop holds its 18 of the top 36): our store, if one is open, closed: once the new shop stands
-    under it for a handover (it opens there at once), else now (on the top floor: the new shop finds its own spot). A
+    under it for a handover (it opens there at once), else now (no spot known: the new shop finds its own). A
     both-shops swap keeps our store."""
     import store_watch
     other = sw["receiver"]
@@ -1233,7 +1233,7 @@ def _open_here(hwnd, log, tries=3):
 
 def _take_over(hwnd, sw, plan, log):
     """No trade: we hold our 18 of the top 36 ("they go and sell it directly"). The shop already (an hourly refresh):
-    our store stays, the usual relist check next. The other's store open, not on the top floor: a handover (we go
+    our store stays, the usual relist check next. The other's store open, on a known spot: a handover (we go
     under it; it closes; ours opens there at once). Else our store opened the usual way (a spot searched). The swap
     closed (done) either way: we're the shop."""
     import channel as chan

@@ -1115,6 +1115,8 @@ def money_swap(body):
             if (last and last[0] == receiver and last[1] == "done" and last[3] is not None
                     and last[3] < HANDOVER_AFTER_TOP18_S and (json.loads(last[2] or "{}").get("mode") == "top18")):
                 wait = 0
+        if wait and mode == "top18" and body.get("then") == "store":   # (the trade before a NEW store: nothing closes,
+            wait = 0   # so no hour before it; the hour then counts from it; owner, 2026-10-16: "1B")
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
         if mode == "handover":   # (only from a shop to an account that isn't one: a state seconds old once asked one
