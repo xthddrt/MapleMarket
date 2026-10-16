@@ -19,9 +19,9 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 
 THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
-0.97 x our store price (fair - 6%, rounded down) - price >= slot charge + 0.20 x price, the slot charge 9,000 an NX
-piece / 2,000 x sqrt(M / 2M) a scroll unit (M the trading mesos: config.local.json "trading_mesos", else the feed's;
-owner 2026-10-16), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
+0.97 x our store price (fair - 6%, rounded down) - price >= slot charge + 0.20 x price, the slot charge A x [1 +
+(sqrt(M / 2M) - 1) x max(0, 1 - fair / 100k)], A 9,000 an NX piece / 2,000 a scroll unit (M the trading mesos:
+config.local.json "trading_mesos", else the feed's; owner 2026-10-16), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
 same answer on every PC.
 
 The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
@@ -491,7 +491,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
             rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
-                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M)),
+                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"])),
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))

@@ -79,8 +79,12 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 # THE BUY TRIGGER (owner, 2026-10-16; was 2026-10-14's, see below): a unit is bought when what it nets at our store pays
 # for the store slot it will hold plus a return on the mesos it ties up:
 #     margin = 0.97 x store_price(fair) - price  >=  slot charge + K_REF x price,   and price <= CAP x fair
-#     slot charge = A_SCROLL_UNIT x sqrt(M / M_ANCHOR) a stat-scroll unit, A_PIECE an NX piece (at any M); M = the
-#     trading mesos.
+#     slot charge = A x [1 + (sqrt(M / M_ANCHOR) - 1) x max(0, 1 - fair / FAIR_TAPER)]
+#     A = A_SCROLL_UNIT (each stat-scroll unit) or A_PIECE (an NX piece), the charges at M_ANCHOR; M = the trading
+#     mesos. More mesos -> a higher charge, but only for items under FAIR_TAPER fair and in proportion to how far
+#     under (owner, 2026-10-16: "if i increase it from 3M to 4M ... the 100k+ doesn't require higher discount to buy.
+#     but the 100k or less will have more discounts needed ... and more discounts needed the lower fair value it is";
+#     "consistent with the scrolls"): a slot holding a 100k+ item already earns well.
 # First principles (owner: "the relationship that discounts needed increase as total meso goes up should be a result of
 # the formulation. in no way does it make sense for you to be more incentivize to buy low fair price scrolls as you have
 # more mesos to allocate"): two scarce things. Capital: every mesos paid must earn K_REF, whatever M. Store slots: a
@@ -92,6 +96,7 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 K_REF = 0.20
 M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
 SLOT_POWER = 0.5
+FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with the mesos (owner, 2026-10-16)
 A_PIECE = 9_000
 A_SCROLL_UNIT = 2_000
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
@@ -102,27 +107,25 @@ def k_of(M):
     return K_REF
 
 
-def slot_charge(stackable, M):
-    """The slot charge per unit at trading mesos M: a stat-scroll unit A_SCROLL_UNIT x sqrt(M / M_ANCHOR) (owner,
-    2026-10-16); an NX piece A_PIECE at any M (owner, 2026-10-16: a Choco Candy Cookie at 242,000, fair ~330,000, "we
-    can't miss that": its 11,023 charge at 3M cut it by ~600 mesos; a piece takes one slot alone, the units of a stack
-    wait behind each other)."""
-    if not stackable:
-        return float(A_PIECE)
+def slot_charge(stackable, M, fair):
+    """The slot charge per unit at trading mesos M for an item at this fair: A x [1 + (sqrt(M / M_ANCHOR) - 1) x
+    max(0, 1 - fair / FAIR_TAPER)], A = A_SCROLL_UNIT or A_PIECE (owner, 2026-10-16; was: a scroll unit's
+    A_SCROLL_UNIT x sqrt(M / M_ANCHOR) at any fair, an NX piece's A_PIECE at any M)."""
     M = max(float(M or M_ANCHOR), 1.0)
-    return A_SCROLL_UNIT * (M / M_ANCHOR) ** SLOT_POWER
+    taper = max(0.0, 1.0 - float(fair or 0) / FAIR_TAPER)
+    return (A_SCROLL_UNIT if stackable else A_PIECE) * (1.0 + ((M / M_ANCHOR) ** SLOT_POWER - 1.0) * taper)
 
 
 def is_buy(mf, stackable, fair, price, M):
     """True if one unit at this price is a buy (the trigger above)."""
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
-    return margin(mf, fair, price) >= slot_charge(stackable, M) + k_of(M) * price
+    return margin(mf, fair, price) >= slot_charge(stackable, M, fair) + k_of(M) * price
 
 
 def limit_price(mf, stackable, fair, M):
     """The highest price per unit the trigger buys at (0: never)."""
-    a = slot_charge(stackable, M)
+    a = slot_charge(stackable, M, fair)
     return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
@@ -145,5 +148,6 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 def describe(mf, M):
     """One line for logs: the trigger's numbers at M."""
-    return (f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {slot_charge(False, M):,.0f} a piece / "
-            f"{slot_charge(True, M):,.0f} a scroll unit")
+    return (f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {slot_charge(False, M, 0):,.0f} a piece / "
+            f"{slot_charge(True, M, 0):,.0f} a scroll unit at the cheapest, {A_PIECE:,} / {A_SCROLL_UNIT:,} at "
+            f"{FAIR_TAPER:,}+ fair")

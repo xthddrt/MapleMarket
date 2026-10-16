@@ -293,3 +293,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    `MAX_ROUND_CUT` (5%), down to a price whose 3rd digit is 4 or 9 instead (half the step; always under 5%): Gloves
    Magic Attack Scroll: Greater, fair 115,406 at 0.942 = 108,712 -> 104,999 (was 99,999, -8%); 18,000 at 0.94 = 16,920
    -> 16,499 (was 15,999). The buy trigger's margin uses the same price.
+
+18. **The slot charge grows with mesos only under 100k fair; trading mesos 4M (2026-10-16)**: "if i increase it from 3M
+   to 4M that the higher fair price nx items specifically the 100k+ doesn't require higher discount to buy. but the
+   100k or less will have more discounts needed vs what it was and more discounts needed the lower fair value it is ...
+   keep it consistent with the scrolls one", then "set based on 2M" and "set it to 4M". Slot charge = A x [1 +
+   (sqrt(M / 2M) - 1) x max(0, 1 - fair / 100k)], A = 2,000 a scroll unit / 9,000 an NX piece (the charges at 2M);
+   k 0.20 and the 0.80 x fair cap as before (`buy_rule.slot_charge(stackable, M, fair)`, `FAIR_TAPER`).
+   `strategy.TRADING_MESOS` 4,000,000. At 4M: a 10k scroll 47% off, 50k 28%, 100k+ 26%; NX 20k 77%, 50k 42%, 100k+
+   unchanged (32% at 100k, 25% at 1M).

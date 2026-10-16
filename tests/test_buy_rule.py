@@ -107,21 +107,23 @@ check("units_trigger: a scroll under the limit -> the whole offer (no limit); ov
       (BR.units_trigger(MF, True, 100, 20_000, 12_500, 1e6), BR.units_trigger(MF, True, 100, 20_000, 19_000, 1e6),
        BR.units_trigger(MF, False, 1, 30_000, 15_000, 1e6)),
       (100, 0, 1))
-# ---- the trigger of 2026-10-16 (owner: slot charge A x sqrt(M / 2M), A 9,000 a piece / 2,000 a scroll unit; k 0.20 at any
-# M; cap 0.80 x fair)
+# ---- the trigger of 2026-10-16 (owner: slot charge A x [1 + (sqrt(M / 2M) - 1) x max(0, 1 - fair / 100k)], A 9,000 a
+# piece / 2,000 a scroll unit; k 0.20 at any M; cap 0.80 x fair)
 net = lambda F: 0.97 * BR.store_price(F, MF["loc"])
 check("k is 0.20 at any trading mesos (no longer looser with more)", (BR.k_of(5e5), BR.k_of(2e6), BR.k_of(4e6)),
       (0.2, 0.2, 0.2))
-check("slot charge: a scroll unit 2,000 at 2M, x sqrt(2) at 4M, x sqrt(1.5) at 3M; an NX piece 9,000 at any M",
-      tuple(round(BR.slot_charge(st, M)) for st, M in ((True, 2e6), (False, 2e6), (True, 4e6), (True, 3e6), (False, 1e6),
-                                                        (False, 4e6))),
-      (2_000, 9_000, round(2_000 * 2 ** 0.5), round(2_000 * 1.5 ** 0.5), 9_000, 9_000))
-check("owner 2026-10-16: the Choco Candy Cookie at 242,000 (fair 329,999) is bought at 3M",
-      BR.is_buy(MF, False, 329_999, 242_000, 3e6), True)
-for M in (2e6, 3e6):
+check("slot charge: A at 2M at any fair; at 4M x sqrt(2) for the cheapest, x (1 + 0.414 x 0.5) at 50k, A at 100k+",
+      tuple(round(BR.slot_charge(st, M, F)) for st, M, F in ((True, 2e6, 5_000), (False, 2e6, 30_000), (True, 4e6, 0),
+                                                              (False, 4e6, 0), (True, 4e6, 50_000), (False, 4e6, 100_000),
+                                                              (True, 6e6, 250_000))),
+      (2_000, 9_000, round(2_000 * 2 ** 0.5), round(9_000 * 2 ** 0.5), round(2_000 * (1 + (2 ** 0.5 - 1) * 0.5)), 9_000,
+       2_000))
+check("owner 2026-10-16: the Choco Candy Cookie at 242,000 (fair 329,999) is bought at 3M and 4M",
+      (BR.is_buy(MF, False, 329_999, 242_000, 3e6), BR.is_buy(MF, False, 329_999, 242_000, 4e6)), (True, True))
+for M in (2e6, 4e6):
     for F in (5_000, 20_000, 100_000):
         for st in (True, False):
-            a = 2_000 * (M / 2e6) ** 0.5 if st else 9_000
+            a = (2_000 if st else 9_000) * (1 + ((M / 2e6) ** 0.5 - 1) * max(0.0, 1 - F / 100_000))
             lim_ = BR.limit_price(MF, st, F, M)
             check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: the limit is (net - {a:,.0f}) / 1.2, capped at "
                   "0.80 x fair", round(lim_, 6), round(max(0.0, min(0.80 * F, (net(F) - a) / 1.2)), 6))
@@ -129,10 +131,13 @@ for M in (2e6, 3e6):
                 check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: bought just under the limit, not just over",
                       (BR.is_buy(MF, st, F, lim_ - 1, M), BR.is_buy(MF, st, F, lim_ + 1, M)), (True, False))
 d = lambda st, F, M: 1 - BR.limit_price(MF, st, F, M) / F   # (the discount off fair needed)
-check("owner 2026-10-16: a scroll's discount needed rises with mesos, most for cheap ones (NX: the same at any M)",
-      (d(True, 10_000, 1e6) < d(True, 10_000, 2e6) < d(True, 10_000, 4e6),
-       d(True, 10_000, 4e6) - d(True, 10_000, 2e6) > d(True, 100_000, 4e6) - d(True, 100_000, 2e6) >= 0,
-       d(False, 30_000, 2e6) == d(False, 30_000, 4e6)), (True, True, True))
+check("owner 2026-10-16: under 100k fair the discount needed rises with mesos, the more the cheaper (scrolls and NX alike)",
+      tuple(x for st in (True, False) for x in (d(st, 10_000 if st else 20_000, 2e6) < d(st, 10_000 if st else 20_000, 4e6),
+            d(st, 10_000 if st else 20_000, 4e6) - d(st, 10_000 if st else 20_000, 2e6) > d(st, 60_000, 4e6) - d(st, 60_000, 2e6) > 0)),
+      (True, True, True, True))
+check("... and at 100k+ fair it's the same at any mesos (scrolls and NX)",
+      tuple(round(d(st, F, 2e6), 9) == round(d(st, F, M), 9) for st in (True, False) for F in (100_000, 300_000)
+            for M in (3e6, 4e6, 6e6)), (True,) * 12)
 check("... and falls as fair rises (scrolls 5k / 10k / 50k / 300k at 3M)",
       d(True, 5_000, 3e6) > d(True, 10_000, 3e6) > d(True, 50_000, 3e6) > d(True, 300_000, 3e6), True)
 check("a cheap NX piece (fair 10k) is never bought at 2M: its margin can't pay the 9,000 slot charge",
