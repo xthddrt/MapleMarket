@@ -6,6 +6,7 @@ FINISHED line so whoever started the task knows it's done.
 """
 import faulthandler
 import os
+import shlex
 import sys
 import time
 import traceback
@@ -102,7 +103,10 @@ try:
         print("Arguments:", " ".join(args))
     elif os.path.exists(args_file):
         with open(args_file, encoding="utf-8") as f:
-            args = f.read().split()
+            text = f.read()
+        # (quoted words kept together, e.g. an item name for a --script: only when there are quotes, so a Windows
+        # path's backslashes are left as they are otherwise)
+        args = shlex.split(text.replace("\\", "/")) if '"' in text else text.split()
         os.remove(args_file)
         print("Arguments:", " ".join(args))
     # Upload to the central server in the background while this runs (when this PC is set up for it).
