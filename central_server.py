@@ -960,6 +960,17 @@ def _shop_follows_stock(db, sid):
                                                     (sid,)).fetchone()
     if reason == "live test":
         return   # (tests/swap_trade_live.py closes its swaps as failed: who is the shop is left to the owner)
+    inf = json.loads(info) if info else {}
+    if inf.get("mode") == "handover" and (inf.get("giver") or {}).get("receiver_came") is False:
+        # (the receiver never got under the old store, which closed after its wait (the giver's "receiver_came"): the
+        # old shop is out, the receiver isn't a shop; it was made one, and a stopped account counted as a shop; review,
+        # 2026-10-16)
+        if re.match(r"^given \d+ all$", giver_step or ""):
+            both = db.execute("SELECT giver FROM swaps WHERE id = ?", (sid,)).fetchone()
+            cur = _shops_now(db)
+            if cur.pop(both[0], None) is not None:
+                _set_shops(db, cur, f"swap {sid} (handover) failed: {both[0]}'s store closed, {receiver} never came")
+        return
     g = (json.loads(info) if info else {}).get("giver") or {}
     manifest, given = g.get("manifest") or [], g.get("given") or []
     if re.match(r"^given \d+ all$", giver_step or "") or (manifest and len(given) >= len(manifest)):
@@ -1106,6 +1117,12 @@ def money_swap(body):
                 wait = 0
         if wait:
             return {"swap": None, "created": False, "cooldown_s": wait}
+        if mode == "handover":   # (only from a shop to an account that isn't one: a state seconds old once asked one
+            now_shops = _shops_now(MONEY)   # from a store that had just closed, and it opened again; review 2026-10-16)
+            if giver not in now_shops or receiver in now_shops:
+                return {"swap": None, "created": False, "cooldown_s": 0,
+                        "refused": f"handover {giver} -> {receiver}: {giver} isn't a shop" if giver not in now_shops
+                        else f"handover {giver} -> {receiver}: {receiver} is a shop already"}
         cur = MONEY.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, both_shops, info) "
                          f"VALUES ({UTC_NOW}, ?, ?, ?, ?, 'requested', {UTC_NOW}, ?, ?)",
                          (receiver, giver, body.get("reason"), json.dumps(body["order"]) if body.get("order") else None,

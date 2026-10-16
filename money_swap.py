@@ -201,6 +201,8 @@ def state(max_age_s=1.0):
 def beat(role, mesos=None, note=None, force=False, retry=True):
     """The heartbeat (role "shop" / "buyer" / "swap"); returns the state. At most every BEAT_EVERY_S unless forced. The
     background heartbeat (start_heartbeat) repeats the latest one while nothing else beats."""
+    if mesos is None:   # (never a None over a value we know: one None made every 3-account decision wait; review,
+        mesos = known_mesos()   # 2026-10-16: the swap and store-search beats, the shop's first)
     _hb.update(role=role, mesos=mesos, note=note)
     if not force and time.time() - _last["beat"] < BEAT_EVERY_S and _last["state"] is not None:
         return state()
@@ -209,6 +211,16 @@ def beat(role, mesos=None, note=None, force=False, retry=True):
                                    "role": role, "mesos": mesos, "note": note}, retry=retry)
     _last["state"], _last["at"], _last["beat"] = st, time.time(), time.time()
     return st
+
+
+def known_mesos():
+    """Our mesos as last confirmed (buyer.mesos_confirmed: two readings alike, or our store window's cash, which the
+    shop keeps there), or None."""
+    try:
+        import buyer
+        return buyer.LAST_MESOS[0] if buyer.mesos_confirmed() else None
+    except Exception:   # noqa: BLE001
+        return None
 
 
 def start_heartbeat():
@@ -559,7 +571,7 @@ def gave_all(sw):
 def between_rooms(mesos, log=print):
     """Before each room while scraping and buying: the heartbeat; an open swap with us in it, or a new one when the
     shop policy wants more shops than there are (_policy_buyer). Returns the swap to do now, or None."""
-    st = beat("buyer", mesos)
+    st = beat("buyer", mesos, TOO_FEW_NOTE if _too_few_lately() else None)
     sw = my_swap(st)
     if sw and not gave_all(sw):
         return sw
@@ -573,6 +585,19 @@ def between_rooms(mesos, log=print):
 
 
 TOO_FEW_WAIT_S = 60 * 60   # after our store was given up for too few listings: our own store not asked for this long
+TOO_FEW_NOTE = "too few to list"   # (a buyer's heartbeat note meanwhile: three accounts, the others pass it over)
+
+
+def _too_few_lately():
+    return time.time() - _last.get("too_few_at", 0) < TOO_FEW_WAIT_S
+
+
+def _too_few(st, a):
+    """True if account a can't open a store now (its stock made too few listings lately): ours from _last, another's
+    from its heartbeat note."""
+    if a == account():
+        return _too_few_lately()
+    return (((st.get("accounts") or {}).get(a) or {}).get("note") or "").startswith(TOO_FEW_NOTE)
 
 
 def _policy_buyer(st, log):
@@ -651,7 +676,8 @@ def _swap_with(giver, mode, reason, log, then=None):
     if sw is None:
         if time.time() - _last.get("said_cooldown", 0) > 600:
             _last["said_cooldown"] = time.time()
-            log(f"  {reason}, but no swap for {(got.get('cooldown_s') or 0) / 60:.0f} min more (an hour between swaps)")
+            log(f"  {reason}, but " + (f"refused: {got['refused']}" if got.get("refused") else
+                                       f"no swap for {(got.get('cooldown_s') or 0) / 60:.0f} min more (an hour between swaps)"))
         return None
     log(f"  {reason}: swap {sw['id']} ({mode})")
     _alert(f"{reason}: swap {sw['id']} ({mode})", kind="shop_policy")
@@ -670,7 +696,7 @@ def _policy_three(st, log):
         return None
     if _top18_done(st):   # (our top-18 trade just done: its next step, decided when it was asked; the giver's mesos
         then = ((st.get("last_swap") or {}).get("info") or {}).get("then") or ""   # aren't known right after it)
-        if then == "store" and account() not in shops(st):
+        if then == "store" and account() not in shops(st) and not _too_few_lately():
             log(f"  the top 18 is ours: {account()} opens its store")
             _post("/api/money/shop", {"account": account(), "op": "add", "why": "after its top-18 trade"})
             _last["state"] = None
@@ -687,7 +713,10 @@ def _policy_three(st, log):
     other_buyers = sorted((a for a in buyers if a != me), key=lambda a: (-m[a], ACCOUNTS.index(a)))
     need_top18 = bool(other_buyers) and not _top18_done(st)
     if n > len(cur):
-        poorest = min(buyers, key=lambda a: (m[a], ACCOUNTS.index(a)))
+        # (a buyer whose stock made too few listings lately isn't picked: it opened, gave up, was picked again, room
+        # after room, never scraping; review, 2026-10-16)
+        can = [a for a in buyers if not _too_few(st, a)]
+        poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
             return None
         if need_top18:
@@ -701,8 +730,11 @@ def _policy_three(st, log):
         raise ShopTime()
     if not cur or m[me] >= ROTATE_UNDER or n < len(cur):
         return None
-    richest = max(cur, key=lambda a: (m[a], -ACCOUNTS.index(a)))
-    if m[richest] <= m[me] or not running(st, richest):
+    live = [a for a in cur if running(st, a)]   # (a stopped shop can't hand over: the richest running one; review)
+    if not live:
+        return None
+    richest = max(live, key=lambda a: (m[a], -ACCOUNTS.index(a)))
+    if m[richest] <= m[me]:
         return None
     if need_top18:
         return _swap_with(other_buyers[0], "top18", f"{me} has {m[me]:,} mesos (under {ROTATE_UNDER:,}): the top 18 of "
@@ -1009,6 +1041,8 @@ def wait_plan(sw, log=print, timeout=PLAN_WAIT_S):
         other = sw["giver"] if account() == sw["receiver"] else sw["receiver"]
         fail(sw, f"{other} posted no stock in {timeout / 60:.0f} min (no swap plan): no store closed", log)
     plan = cur["info"]["plan"]
+    if plan.get("error") and (cur.get("info") or {}).get("mode"):   # (top18 / handover: the old way would move all of
+        fail(sw, f"no swap plan ({plan['error']}): nothing moved", log)   # a shop's stock; review, 2026-10-16)
     if plan.get("error"):
         log(f"  no swap plan ({plan['error']}): the old way (all the stock to the receiver)")
         return None
@@ -1142,17 +1176,20 @@ def _give_nothing(hwnd, sw, plan, log):
     import store_watch
     other = sw["receiver"]
     log(f"  the plan: no trade: {other} holds its {len(plan.get('listings') or [])} listings itself")
+    came = None
     if store_watch.own_store_open() and not sw.get("both_shops"):
         if _handover(_my_spot()):
             log(f"  handover: our store stays open until {other} stands under it")
             try:
-                wait_partner(sw, lambda s: (s.get("receiver_step") or "") in ("under the store", "no handover"),
-                             HANDOVER_WAIT_S, "under our store", log)
+                came = (wait_partner(sw, lambda s: (s.get("receiver_step") or "") in ("under the store", "no handover"),
+                                     HANDOVER_WAIT_S, "under our store", log).get("receiver_step") == "under the store")
             except Late as e:
+                came = False
                 log(f"  {e}: closing it anyway")
         _close_ours(hwnd, sw, log)
         log("  our store closed")
-    step(sw, "given 0 all", info={"given": []})   # (at once: the new shop opens on it; any order bought after)
+    # (receiver_came False: the server doesn't make the receiver a shop if the swap then fails; review, 2026-10-16)
+    step(sw, "given 0 all", info={"given": [], **({"receiver_came": came} if came is not None else {})})   # (at once: the new shop opens on it; any order bought after)
     _buy_swap_order(hwnd, sw, log)
     return []
 
@@ -1268,25 +1305,16 @@ def give(hwnd, sw, log=print):
     """We hold the stock (or we're the other buyer): close the store, buy the order if fresh, meet, trade every stock
     item to the receiver. Returns what was given (we're the buyer then). Raises SwapFailed."""
     _not_second_store()
-    try:   # (a buyer that gives, e.g. a top-18 trade: an item trade moves no mesos, its reading stays good)
-        was_shop = account() in shops(state())
-    except Exception:   # noqa: BLE001
-        was_shop = True
     beat("swap", None, f"swap {sw['id']}: giving", force=True)
     sr.FORCE_FRONT[0] += 1   # (the game to the front at once during the swap, even with the owner at the PC)
     try:
         given = _guarded(lambda: _give(hwnd, sw, log), hwnd, sw, log)
     finally:
         sr.FORCE_FRONT[0] -= 1
-    try:
-        import buyer
-        # (our mesos as last read are from before we were the shop: not known until read again; a stale low value
-        # asked for a swap straight back: the review, 2026-10-12. A buyer that gave keeps its reading: swap 53,
-        # 2026-10-16, AMWF's mesos forgotten after its top-18 trade, and Thrifty's store waited on them)
-        if was_shop:
-            buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
-    except Exception:   # noqa: BLE001
-        pass
+    # (our mesos stay as they were: an item trade moves none. A shop's are its store window's, kept by _store_cash
+    # (it once kept a reading from before its store, and a stale low value asked for a swap straight back: the review,
+    # 2026-10-12); a buyer's its own readings (swap 53, 2026-10-16: AMWF's forgotten after its top-18 give, and
+    # Thrifty's store waited on them))
     return given
 
 
@@ -1762,6 +1790,12 @@ def shop_loop(hwnd, log=print):
         listed_at = time.time()
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
     cash, looked, cash_at = None, 0.0, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them)
+    try:   # (our mesos are the store window's from now on: a buyer reading from before it is stale; read before the
+        import buyer   # first beat, so the server never gets a None for us: review, 2026-10-16)
+        buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
+        cash, cash_at = _store_cash(hwnd, None, log), time.time()
+    except Exception:   # noqa: BLE001
+        pass
     while True:
         try:
             st = beat("shop", cash, _store_note(), force=True)
@@ -1797,11 +1831,16 @@ def shop_loop(hwnd, log=print):
             elif time.time() - listed_at >= RELIST_EVERY_S:
                 listed_at = time.time()
                 try:
-                    cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, cash, log)
+                    cash = _store_cash(hwnd, cash, log, a)
                     st = beat("shop", cash, _store_note(), force=True)   # (the decision on fresh mesos)
                 except Exception:   # noqa: BLE001
                     pass
+                if my_swap(st):   # (a swap naming us came in meanwhile: that first, not a close under it; review)
+                    listed_at = time.time() - RELIST_EVERY_S + 5 * 60
+                    continue
                 act, why = _hour_decision(st)
+                undecided = act is None and target_shops(st)[0] is None   # (an account's mesos not known: again in
+                #   5 min, not an hour later; review, 2026-10-16)
                 log(f"  hourly check: {why}")
                 if act == "close":
                     give_up_shop(hwnd, f"hourly check: {why}", log, kind="shop_policy",
@@ -1841,14 +1880,25 @@ def shop_loop(hwnd, log=print):
                         raise Stop("the 12-hour client restart couldn't be done after closing the store (alerted)")
                 if not _relist_check(hwnd, log, least):
                     return None
-                listed_at = time.time()
+                listed_at = time.time() - (RELIST_EVERY_S - 5 * 60 if undecided else 0)
         if time.time() - cash_at > CASH_LOOK_S:
             cash_at = time.time()
             try:
-                cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)), cash, log)
+                cash = _store_cash(hwnd, cash, log)
             except Exception:   # noqa: BLE001
                 pass
         time.sleep(3)
+
+
+def _store_cash(hwnd, last, log, a=None):
+    """Our store window's mesos (store_watch.read_cash: two looks alike, never below the last), also kept as our mesos
+    (buyer.set_mesos "confirmed", as give_up_shop does): known_mesos sends it, and a shop that gives keeps it."""
+    import buyer
+    import store_watch
+    cash = store_watch.read_cash(hwnd, sr.find_anchor(sr.grab(hwnd)) or a, last, log)
+    if cash is not None:
+        buyer.set_mesos(int(cash), "confirmed")
+    return cash
 
 
 def _relist_check(hwnd, log, least):
@@ -1880,7 +1930,8 @@ def _hour_decision(st):
         cur, m = shops(st), _mesos_of(st)
         if n >= len(cur) or account() not in cur:
             return None, f"{why}: the shop stays ({len(cur)} open)"
-        richest = max(cur, key=lambda a: (m[a], -ACCOUNTS.index(a)))
+        live = [a for a in cur if a == account() or running(st, a)]   # (a stopped shop never closes: the richest
+        richest = max(live, key=lambda a: (m[a], -ACCOUNTS.index(a)))   # running one does; review, 2026-10-16)
         if richest == account():
             return "close", f"{why}: {len(cur)} shops open, {n} wanted: we have the most mesos ({m[account()]:,})"
         return None, f"{why}: {richest} has the most mesos, it closes"
@@ -2148,8 +2199,8 @@ def _rounds_started(sw):
 def run_turn(hwnd, log=print):
     """One turn of the two-account runner before a scraping pass: as the shop, the store until a swap, then give (we're
     the buyer after). Returns when it's time to scrape. Raises SwapFailed (the swap failed: go on) or Stop."""
-    st = beat("buyer", None, "starting", force=True)
-    sw = my_swap(st)
+    st = state(max_age_s=0)   # (was a "starting" beat with mesos None: it wiped our known mesos on the server, and every
+    sw = my_swap(st)          #   3-account decision waited; the role's own beat follows at once; review, 2026-10-16)
     if sw and not gave_all(sw):
         if _rounds_started(sw):
             # (we restarted in the middle of its trades: our side's steps are gone with the run, and taking it up
