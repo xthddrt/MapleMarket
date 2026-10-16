@@ -69,6 +69,14 @@ if not under:
     note("desk1", f"[handover] Brahma at channel {ch} room {room} but not under {old} (tags {theirs} / {mine}): NOT closing {old}")
     raise SystemExit(f"not under {old}'s store (name tags {theirs} / ours {mine}); screen {p}")
 store.set_store_location(ch, room, f"handover from {old}", log)
+# the stock read NOW, before the old store closes (owner: "no inventory re-scan": the store opens as soon as it can)
+import json
+t1 = time.time()
+pre = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
+store.close_inventory(hwnd)
+with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
+    json.dump({"at": time.time(), "inventory": pre}, fh)
+log(f"stock read before the cue: {sum(len(v) for v in pre.values())} items ({time.time() - t1:.0f} s)")
 
 # 2. the old store closed
 since = max((n["id"] for n in pc_share.all_notes("mac")), default=0)

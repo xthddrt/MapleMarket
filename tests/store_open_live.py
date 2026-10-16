@@ -20,6 +20,7 @@ import shop_reader as sr
 import store
 import sync_client
 
+PREREAD_MAX_S = 10 * 60   # logs/store_preread.json older than this isn't used (the stock may have changed)
 LISTING_RETRIES = 2   # a listing that didn't go in is tried again this many times, after the others
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,7 +95,19 @@ elif not plan_only:
     lap("store window up (spot, permit, name)")
 if not already_open:
     inventory = {}
+    pre = os.path.join(ROOT, "logs", "store_preread.json")   # (read before the store window came up: a handover reads
+    try:                                                    #  the stock before the old store closes, owner 2026-10-16:
+        with open(pre, encoding="utf-8") as _f:             #  "no inventory re-scan"; fresh only, used once)
+            _p = json.load(_f)
+        os.remove(pre)
+        if time.time() - float(_p["at"]) < PREREAD_MAX_S:
+            inventory = {tab: _p["inventory"][tab] for tab in store.STOCK_TABS}
+            lap("inventory read before the store opened: used")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     for tab in store.STOCK_TABS:
+        if tab in inventory:
+            continue
         inventory[tab] = store.read_tab(hwnd, tab)
         lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
