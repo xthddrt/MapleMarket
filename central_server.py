@@ -629,13 +629,13 @@ ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_
               "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account")
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
-ORDER_SAME_MIN = 30   # the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
+ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
                       # dropped (an order that ended without a buy doesn't block it: owner, 2026-10-14)
 
 
 def post_orders(body):
-    """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed, or BOUGHT in
-    the last ORDER_SAME_MIN minutes, isn't ordered twice. An order that ended without a buy (failed, not bought,
+    """A scraping PC's buy orders: {"orders": [{ORDER_COLS...}]}. The same offer already open or claimed isn't ordered
+    twice (it's still to be checked); one done, bought or not, is ordered again (owner, 2026-10-15). An order that ended without a buy (failed, not bought,
     skipped) doesn't stop a new one: the offer seen again is gone for again (owner, 2026-10-14: "if its a buy order. we
     must go check it. unless its past the 1 hour staleness"). Returns {"ids": [the order id of each, new or existing]}."""
     ids = []
@@ -645,13 +645,14 @@ def post_orders(body):
             row = {c: o.get(c) for c in ORDER_COLS}
             if row["channel"] is None or row["room"] is None:
                 raise ValueError("an order needs its channel and room")
+            # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.
+            # Owner, 2026-10-15: "never skipped. always check": an offer bought in the last 30 min is ordered again (was:
+            # skipped for ORDER_SAME_MIN); a wrong order is a data point to fix the sending PC's logic)
             same = db.execute(
                 "SELECT id FROM buy_orders WHERE channel = ? AND room = ? AND seller IS ? AND slot IS ? AND item_id IS ? "
-                "AND price IS ? AND (status != 'done' OR (result LIKE 'bought%' AND julianday(done_at) >= "
-                "julianday('now') - ? / 1440.0)) "
+                "AND price IS ? AND status != 'done' "
                 "ORDER BY id DESC LIMIT 1",
-                (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"],
-                 ORDER_SAME_MIN)).fetchone()
+                (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"])).fetchone()
             if same:
                 ids.append(same[0])
                 continue

@@ -195,7 +195,7 @@ def start_heartbeat():
 NO_SHOP_AT = 600_000         # total mesos at or over this: no shop (both desks scrape)
 TWO_SHOPS_UNDER = 300_000    # under this: two shops ... (owner, 2026-10-15 evening: 200k -> 300k, "mesos look low")
 TWO_SHOPS_LISTINGS = 36      #   ... if both stocks make this many listings together (the server's worth "listings")
-TWO_SHOPS_FEW_UNDER = 50_000  #   ... else only under this
+TWO_SHOPS_FEW_UNDER = 100_000  #   ... else only under this (owner, 2026-10-15: 100k, was 50k)
 MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
                              # mac off cap"; else nobody would scrape); the server's "scraping" (a crawl in the last 10 min)
 SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15: "shop only open for 1 hour"), then the choice
@@ -589,7 +589,9 @@ def designate_lower(mesos, why, both_low, log=print):
 
 def _both_low_first_hour(st):
     """True if we were made the shop because both accounts were low, under BOTH_LOW_FIRST_S ago: any number of
-    listings."""
+    listings. TURNED OFF (owner, 2026-10-15 rule cleanup): always False, the store needs MIN_LISTINGS like any other;
+    remove the next line to turn it back on."""
+    return False
     if account() not in shops(st) or BOTH_LOW not in (st.get("shop_why") or ""):
         return False
     from datetime import datetime
@@ -1409,6 +1411,16 @@ def shop_loop(hwnd, log=print):
                     listed_at = time.time() - RELIST_EVERY_S + 5 * 60
                     looked = 0.0
                     continue
+                if act == "refresh":   # (we stay the shop: we take the top 18 of both stocks again, then relist)
+                    got = _post("/api/money/swap", {"account": account(), "giver": partner(),
+                                                    "reason": f"hourly check: {why}"})
+                    _last["state"] = None
+                    if got.get("swap"):
+                        log(f"  refresh swap {got['swap']['id']} asked for: {account()} takes the 18 most valuable "
+                            "again, then relists")
+                        continue   # (the next beat sees it: our store closed, we receive, the store opened anew)
+                    log(f"  no refresh swap now ({(got.get('cooldown_s') or 0) / 60:.0f} min to the hour after the last "
+                        "switch): the usual relist check instead")
                 import client_refresh
                 if client_refresh.due():
                     # (every 12 h of the game client, owner 2026-10-15: "at its next hourly check": the store closed,
@@ -1460,6 +1472,9 @@ def _hour_decision(st):
         return None, f"{why}: {partner()} has the more mesos, it goes back to buying"
     if _fewer(m) == partner() and partner_running(st):
         return "swap", f"{why}: {partner()} has fewer mesos ({m[partner()]:,} vs {m[account()]:,}): it's the shop next"
+    if partner_running(st):   # (owner, 2026-10-15: stay, but the top 18 of both stocks again and relisted: a refresh swap)
+        return "refresh", (f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another "
+                           f"hour, with the top 18 again (a refresh swap) and relisted")
     return None, f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another hour"
 
 
@@ -1510,8 +1525,12 @@ def _serve_as_shop(hwnd, st, cash, log):
         for_us = sync_client.get(cfg, f"/api/orders/pending?for={quote(account())}&{age}", timeout=10).get("orders") or []
     except Exception:   # noqa: BLE001
         return False
-    if two:   # (two shops: the one with more mesos; the partner not running: ours)
-        ours = bool(for_us) or (cash is not None and not (partner_running(st) and (theirs is None or theirs > cash)))
+    if two:   # (two shops: of those whose mesos cover it, the one with FEWER mesos goes first, the other backs it up
+        #   after BACKUP_AFTER_S; owner, 2026-10-15. What our store's mesos don't cover is handed on below, the store
+        #   left open: a shop never closes for an order it can't pay. Was: the one with more mesos)
+        we_fewer = (theirs is not None and cash is not None   # (the partner's mesos not read: not decided on a guess)
+                    and (cash, ACCOUNTS.index(account())) < (theirs, ACCOUNTS.index(partner())))
+        ours = bool(for_us) or (cash is not None and (we_fewer or not partner_running(st)))
     else:     # (a lone shop, owner 2026-10-15: "always a path for all accounts who can go get it": the scraper first; ours
         ours = bool(for_us) or not partner_running(st)   # when handed to us or the scraper isn't running)
     # (not ours: two shops count the orders the partner claimed too (raced after BACKUP_AFTER_S); a lone shop only the
@@ -1562,7 +1581,7 @@ def _serve_as_shop(hwnd, st, cash, log):
         return False
     buyer.set_mesos(cash, "confirmed")   # (the trip's own checks go by our store's reading)
     why = ("handed to us" if for_us else f"{partner()} isn't running" if not partner_running(st)
-           else "we have more mesos" if two and ours
+           else "we have fewer mesos" if two and ours
            else f"{partner()} (the one to buy them) hasn't moved for {BACKUP_AFTER_S} s: we go for them too (the first "
                 "there gets them)")
     log(f"  {len(batch)} buy order(s) for us ({why}; {cash:,} mesos): closing our store to buy, then opening it again")

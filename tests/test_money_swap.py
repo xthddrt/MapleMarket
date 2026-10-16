@@ -561,8 +561,8 @@ ms._mark_reprice = lambda: marks.append(1)
 
 def _relist(path, run_name=None):
     relists.append(1)
-    cs.money_swap({"account": "AMWF", "giver": "Thrifty", "reason": "test: the loop ends"})   # (the next beat sees it)
-    return {"opened": True}
+    cs.money_swap({"account": "AMWF", "giver": "Thrifty", "reason": "test: the loop ends", "owner": True})   # (the next
+    return {"opened": True}                                                                          #  beat sees it)
 
 
 runpy.run_path = _relist
@@ -570,10 +570,24 @@ store.count_listable = lambda hwnd: 99
 lines = []
 cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "buyer", "mesos": 300000})   # (301,000 together, Thrifty
 ms._last["beat"], ms._last["state"] = 0, None                                               #  fewer: it stays the shop)
+saved_cool = cs.SWAP_COOLDOWN_S
+cs.SWAP_COOLDOWN_S = 10 ** 9   # (no refresh swap possible now: the usual relist check instead)
 sw = ms.shop_loop(None, log=lines.append)
-check("hourly check: 3 sold out kept, then 5 sold out relisted (closed and opened again here), then the swap",
+cs.SWAP_COOLDOWN_S = saved_cool
+check("hourly check, no refresh swap possible: 3 sold out kept, then 5 sold out relisted, then the swap",
       (any("3 rows sold out" in x for x in lines), len(marks), len(relists), sw is not None and sw["giver"]),
       (True, 1, 1, "Thrifty"))
+cs.money_step({"swap_id": sw["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
+cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
+cs.MONEY.commit()
+cs.money_shop({"account": "Thrifty", "why": "test"})
+cs.money_beat({"account": "AMWF", "machine": "desk2", "role": "buyer", "mesos": 300000})
+lines.clear()
+ms._last["beat"], ms._last["state"] = 0, None
+sw = ms.shop_loop(None, log=lines.append)
+check("hourly check, we still have fewer (owner 2026-10-15): a refresh swap, we take the top 18 again (then relist)",
+      (any("refresh swap" in x for x in lines), sw is not None and sw["receiver"], sw is not None and sw["giver"]),
+      (True, "Thrifty", "AMWF"))
 cs.money_step({"swap_id": sw["id"], "account": "Thrifty", "step": "test over", "status": "failed"})
 
 # made the shop by hand with no store: all the stock taken from the other account first (a swap, us the receiver)
@@ -647,7 +661,8 @@ cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos
 ms._last["state"] = None
 answers.append({"77": ["desk1", "desk2"]})
 room_mover.pass_on(None, [order], log=lambda *a: None)
-check("(1) ...Thrifty with fewer (50,000): Thrifty made the shop, AMWF buys on", cs.money_state(cs.MONEY)["shop"], "Thrifty")
+check("(1) ...Thrifty with fewer (50,000): no shop made (designate_lower turned off, owner 2026-10-15 rule cleanup)",
+      cs.money_state(cs.MONEY)["shop"], None)
 orders._cfg, orders.report = saved_cfg, saved_report
 
 # (3) under 50,000 together, no shop: two shops at once, the one with more mesos takes the top 18 (owner, 2026-10-15)
@@ -663,7 +678,8 @@ cs.MONEY.commit()
 # (a shop made because both were low (room_mover.pass_on -> designate_lower): any number of listings its first hour)
 cs.money_shop({"account": "AMWF", "why": f"test: both low {ms.BOTH_LOW}"})
 st = cs.money_state(cs.MONEY)
-check("(3) ...its first hour: any number of listings", ms._both_low_first_hour(st), True)
+check("(3) both low: the any-listings first hour is TURNED OFF (owner, 2026-10-15 rule cleanup)",
+      ms._both_low_first_hour(st), False)
 store_watch.own_store_state = lambda: None
 store.count_listable = lambda hwnd: 5
 runs = []
@@ -678,17 +694,9 @@ def _open_few(path, run_name=None):
 runpy.run_path = _open_few
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 1000
 ms._last["beat"], ms._last["state"] = 0, None
-sw = ms.shop_loop(None, log=lambda *a: None)
-check("(3) ...5 listings: opened anyway (no count rule, the opening told none)", (runs, sw is not None), ([None], True))
-cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
-cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes')")
-cs.MONEY.execute("UPDATE money_shop SET at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-61 minutes') WHERE id = "
-                 "(SELECT MAX(id) FROM money_shop)")
-cs.MONEY.commit()
-ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(3) ...after its first hour: the 12-listing rule again (5: no store, shop none)",
-      (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
+check("(3) ...5 listings: no store (the 12-listing rule, as for any shop), shop none",
+      (got, runs, cs.money_state(cs.MONEY)["shop"]), (None, [], None))
 
 # (2) the shop's hour mark (owner, 2026-10-15): the partner has fewer mesos -> it's the shop next (we give); we have
 # fewer -> another hour (then the relist check); 600,000 or more together -> no shop
@@ -719,8 +727,9 @@ def _kept(hwnd, log=print):   # (the hourly check went on to the relist check: t
 ms.sold_out_rows = _kept
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) ...we have fewer (250,000 vs 300,000): the store kept another hour (on to the relist check)",
-      (got is not None and got["reason"], cs.money_state(cs.MONEY)["shop"]), ("test: the loop ends", "AMWF"))
+check("(2) ...we have fewer (250,000 vs 300,000): kept another hour with a refresh swap (we take the top 18 again)",
+      (got is not None and got["receiver"], got is not None and got["giver"], got is not None and got["reason"][:12],
+       cs.money_state(cs.MONEY)["shop"]), ("AMWF", "Thrifty", "hourly check", "AMWF"))
 cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over", "status": "failed"})
 uncool()
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 410000
@@ -851,10 +860,10 @@ check("target, the Mac not scraping (or not known): at most one shop, even under
       [1, 1, 1, 1])
 check("target: an account's mesos unknown -> not decided", ms.target_shops({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})})[0], None)
-check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> stay; 600k+ -> close; Thrifty not running -> stay",
+check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> refresh; 600k+ -> close; Thrifty not running -> stay",
       [ms._hour_decision(x)[0] for x in (S(300_000, 100_000, ["AMWF"]), S(100_000, 300_000, ["AMWF"]),
                                           S(500_000, 200_000, ["AMWF"]), S(300_000, 100_000, ["AMWF"], age=900))],
-      ["swap", None, "close", None])
+      ["swap", "refresh", "close", None])
 check("hour mark, two shops: still under 300k -> stay; one wanted: the one with more mesos closes, the other stays",
       [ms._hour_decision(x)[0] for x in (S(100_000, 50_000, ["AMWF", "Thrifty"], 40), S(300_000, 100_000, ["AMWF", "Thrifty"]),
                                           S(100_000, 300_000, ["AMWF", "Thrifty"]))], [None, "close", None])
@@ -919,21 +928,22 @@ check("...the close said done but our store is still open (the game covered): no
       (ms._serve_as_shop(None, two, 200_000, lambda *a: None), len(served)), (False, 0))
 store_watch.own_store_state = lambda: None
 ms._orders_looked2[0] = 0
-check("...the partner has more: it serves them, we don't", ms._serve_as_shop(None, two, 50_000, lambda *a: None), False)
+check("...we have fewer (50,000 vs 100,000; owner 2026-10-15: fewer mesos first): we serve them",
+      ms._serve_as_shop(None, two, 50_000, lambda *a: None), True)
 raced = []
 rm2.serve_orders = lambda hwnd, log=print, first=None: raced.append(ms.RACE[0]) or True
 ms._backup["since"] = None
 ms._orders_looked2[0] = 0
-first = ms._serve_as_shop(None, two, 50_000, lambda *a: None)
+first = ms._serve_as_shop(None, two, 200_000, lambda *a: None)
 ms._backup["since"] = time.time() - 16
 ms._orders_looked2[0] = 0
-check("...the partner has more but hasn't moved for 15 s (owner 2026-10-14): we go for the orders too, racing it",
-      (first, ms._serve_as_shop(None, two, 50_000, lambda *a: None), raced, ms.RACE[0]), (False, True, [True], False))
-moving = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 900_000, "age_s": 5,
+check("...the partner has fewer but hasn't moved for 15 s (owner 2026-10-14): we go for the orders too, racing it",
+      (first, ms._serve_as_shop(None, two, 200_000, lambda *a: None), raced, ms.RACE[0]), (False, True, [True], False))
+moving = {"shops": ["Thrifty", "AMWF"], "accounts": {"Thrifty": {"mesos": 10_000, "age_s": 5,
                                                                   "note": "store closed: buying a buy order"}}}
 ms._backup["since"] = time.time() - 60
 ms._orders_looked2[0] = 0
-check("...the partner has more and has moved (its note: store closed, buying): we don't",
+check("...the partner has fewer and has moved (its note: store closed, buying): we don't",
       ms._serve_as_shop(None, moving, 50_000, lambda *a: None), False)
 rm2.serve_orders = lambda hwnd, log=print, first=None: served.append(1) or True
 ms._orders_looked2[0] = 0
@@ -949,8 +959,8 @@ ms._orders_looked2[0] = 0
 saved_give = ms.give_up_shop
 gave = []
 ms.give_up_shop = lambda hwnd, why, log=print, kind="", alert="", mesos=None: gave.append(why)
-try:
-    ms._serve_as_shop(None, two, 200_000, lambda *a: None)
+try:   # (we have fewer: ours first, owner 2026-10-15)
+    ms._serve_as_shop(None, two, 50_000, lambda *a: None)
     got = "opened again"
 except ms.TooFew:
     got = "TooFew"

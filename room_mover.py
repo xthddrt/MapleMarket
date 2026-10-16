@@ -1167,15 +1167,18 @@ def pass_on(hwnd, cant, log=print):
         return
     orders.report(both, {o["id"]: f"not bought: neither account can afford it ({money_swap.account()} {note})"
                          for o in both})
-    o = both[0]
-    theirs = ((money_swap.state().get("accounts") or {}).get(money_swap.partner()) or {}).get("mesos")
-    low = mesos is not None and mesos <= money_swap.SWAP_AT_MESOS and theirs is not None and theirs <= money_swap.SWAP_AT_MESOS
-    try:
-        money_swap.designate_lower(mesos, f"neither buyer could afford order {o['id']} ({o['item_name']} at "
-                                          f"{o['price']:,})", low, log)
-    except money_swap.ShopTime:
-        back_to_entrance(hwnd, log)
-        raise
+    # TURNED OFF (owner, 2026-10-15 rule cleanup: who is the shop is decided by the total-mesos policy alone,
+    # money_swap.target_shops): "neither can afford -> the account with fewer mesos made the shop" (designate_lower,
+    # SWAP_AT_MESOS). Kept here to turn back on:
+    # o = both[0]
+    # theirs = ((money_swap.state().get("accounts") or {}).get(money_swap.partner()) or {}).get("mesos")
+    # low = mesos is not None and mesos <= money_swap.SWAP_AT_MESOS and theirs is not None and theirs <= money_swap.SWAP_AT_MESOS
+    # try:
+    #     money_swap.designate_lower(mesos, f"neither buyer could afford order {o['id']} ({o['item_name']} at "
+    #                                       f"{o['price']:,})", low, log)
+    # except money_swap.ShopTime:
+    #     back_to_entrance(hwnd, log)
+    #     raise
 
 
 def _serve_orders(hwnd, log=print, first=None):
@@ -1330,19 +1333,21 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if sw is not None:
                 log(f"  swap {sw['id']} ({sw['giver']} -> {sw['receiver']}): stopping the scrape for it")
                 raise money_swap.SwapTime(sw)
-        elif money and buyer.mesos_low():
-            log(f"  mesos {buyer.LAST_MESOS[0]:,} (at or under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open "
-                f"the store")
-            raise buyer.StoreTime()
-        if money and not swap_on and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
-            # (store_policy.py: the store if what it would make now beats buying with the cash left, net of opening it)
-            import store_policy
-            d, rec = store_policy.check_buying(buyer.LAST_MESOS[0], buyer.stock_now(), buyer.feed(), buyer._feed["meta"])
-            if d == "store":
-                store_policy.log(rec)
-                log(f"  store policy: the store would make {rec['v_store_if_opened']:,}/h vs buying {rec['v_buy']:,}/h "
-                    f"with {rec['cash']:,} mesos: stopping the scrape to open the store")
-                raise buyer.StoreTime()
+        # TURNED OFF (owner, 2026-10-15 rule cleanup): the single-money-account store triggers (one account alone:
+        # mesos at or under buyer.STORE_AT_MESOS, or store_policy's store-vs-buying value). With two accounts the
+        # total-mesos policy (money_swap.target_shops) decides; kept here to turn back on:
+        # elif money and buyer.mesos_low():
+        #     log(f"  mesos {buyer.LAST_MESOS[0]:,} (at or under {buyer.STORE_AT_MESOS:,}): stopping the scrape to open "
+        #         f"the store")
+        #     raise buyer.StoreTime()
+        # if money and not swap_on and buyer.LAST_MESOS[0] is not None and buyer.feed() is not None:
+        #     import store_policy
+        #     d, rec = store_policy.check_buying(buyer.LAST_MESOS[0], buyer.stock_now(), buyer.feed(), buyer._feed["meta"])
+        #     if d == "store":
+        #         store_policy.log(rec)
+        #         log(f"  store policy: the store would make {rec['v_store_if_opened']:,}/h vs buying {rec['v_buy']:,}/h "
+        #             f"with {rec['cash']:,} mesos: stopping the scrape to open the store")
+        #         raise buyer.StoreTime()
         if crawl is not None and sr.PAUSES != channel.STATE["pauses"]:
             # Someone had the PC since the channel was last read from the game: read it again before
             # crawling more under its label (this also confirms or flags what was crawled so far).

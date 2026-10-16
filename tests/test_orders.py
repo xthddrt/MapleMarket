@@ -39,10 +39,14 @@ e = cs.post_orders({"orders": [order()]})["ids"]
 checks.append(("the same offer posted while its order is claimed: not ordered again", e, a))
 cs.order_results({"results": [{"id": a[0], "result": "bought 1 at 5000"}, {"id": c[0], "result": "not seen"}]})
 f = cs.post_orders({"orders": [order()]})["ids"]
-checks.append(("the same offer right after its order BOUGHT it: not ordered again (within 30 min)", f, a))
+checks.append(("the same offer right after its order BOUGHT it: a NEW order (owner 2026-10-15: never skipped)",
+               f != a, True))
 got2 = cs.claim_orders({"machine": "desk2"})["orders"]
 checks.append(("next claim: the channel 12 room 9 order", [(o["channel"], o["room"]) for o in got2], [(12, 9)]))
-checks.append(("then nothing left", cs.claim_orders({"machine": "desk2"})["orders"], []))
+got3 = cs.claim_orders({"machine": "desk2"})["orders"]
+checks.append(("then the re-sent order (bought before), and nothing left", ([o["id"] for o in got3],
+               cs.claim_orders({"machine": "desk2"})["orders"]), (f, [])))
+cs.order_results({"results": [{"id": f[0], "result": "bought 1 at 5000"}]})   # (done: out of the later checks' way)
 # an order that ended without a buy doesn't block the same offer seen again (owner, 2026-10-14: "if its a buy order. we
 # must go check it"): Ann's slot-5 order ended 'not seen' above, so the same offer again is a NEW order
 h = cs.post_orders({"orders": [order(seller="Ann", slot=5, sign_x=900)]})["ids"]
