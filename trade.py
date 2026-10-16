@@ -291,8 +291,13 @@ def name_tag_at(frame, name):
 
 
 def _known_tag(name):
-    p = os.path.join(T, f"name_tag_{name}.png")
-    return cv2.imread(p, cv2.IMREAD_GRAYSCALE) if os.path.exists(p) else None
+    """name's name-tag picture: on the Mac its own first (name_tag_<name>_mac.png: Brahma's tag is drawn 41x9 there,
+    42x9 on Windows, 2026-10-16), else the shared one; None if neither."""
+    for fname in ([f"name_tag_{name}{PICTURE_SUFFIX}.png"] if PICTURE_SUFFIX else []) + [f"name_tag_{name}.png"]:
+        p = os.path.join(T, fname)
+        if os.path.exists(p):
+            return cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    return None
 
 
 # ---------- doing ----------
@@ -496,6 +501,8 @@ def open_partner_info(hwnd, partner, spot_hint, log=print):
         time.sleep(0.3)
         f = sr.grab(hwnd)
     tag = name_tag_at(f, partner)
+    if tag is None and spot_hint is None:   # (no picture of where they stand: never a click on a guess)
+        raise TradeError(f"{partner}'s name tag isn't seen")
     x, y = (tag[0] + TAG_TO_BODY[0], tag[1] + TAG_TO_BODY[1]) if tag else spot_hint
     for dx in BODY_TRIES:
         log(f"    double-click on {partner} at ({x + dx}, {y})"

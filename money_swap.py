@@ -1458,7 +1458,8 @@ def _receive_round(hwnd, sw, k, batch, log, mine=()):
                     cur = last
                 if done_round(_other_step(cur), k):
                     return   # (the giver says the round went through after all: its batch left it; desk2's review R1)
-            win = trade.request_trade(hwnd, other, me, ON_SCREEN[other], 30.0, log)
+            win = trade.request_trade(hwnd, other, me, ON_SCREEN.get(other), 30.0, log)   # (no point for Brahma yet:
+            #   its name tag only)
             step(sw, f"window {k}.{a}")
             if mine:   # (our items in the same window: the plan)
                 inv = store.ensure_open(hwnd)

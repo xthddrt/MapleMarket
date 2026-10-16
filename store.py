@@ -1313,8 +1313,19 @@ def open_store(hwnd):
 # it), and a place the game refused that it never took is skipped after (owner: "each time you try a spot and it
 # doesn't work you should save it and improve spot finding logic"). Our own sign lands SIGN_FROM_TAG from our name tag
 # (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
-NAME_TAGS = {n: cv2.imread(os.path.join(sr.ROOT, "templates", f"name_tag_{n}.png"), cv2.IMREAD_GRAYSCALE)
-             for n in ("AMWF", "Thrifty")}   # (owner, 2026-10-12: two store accounts; white letters, binarised)
+def _tag_picture(n):
+    """n's name-tag picture: on the Mac its own first (name_tag_<n>_mac.png), else the shared one (trade._known_tag's
+    rule; MM_PICTURES=windows: the Windows ones)."""
+    mac = sys.platform == "darwin" and os.environ.get("MM_PICTURES") != "windows"
+    for fname in ([f"name_tag_{n}_mac.png"] if mac else []) + [f"name_tag_{n}.png"]:
+        p = os.path.join(sr.ROOT, "templates", fname)
+        if os.path.exists(p):
+            return cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    return None
+
+
+NAME_TAGS = {n: t for n in ("AMWF", "Thrifty", "Brahma") if (t := _tag_picture(n)) is not None}   # (owner, 2026-10-12:
+#   two store accounts; Brahma the third, 2026-10-16; white letters, binarised)
 STATUS_BAR_NAME = (735, 768, 300, 520)   # rows, columns of the status bar's character name (below the level)
 _ME = ["AMWF"]
 
