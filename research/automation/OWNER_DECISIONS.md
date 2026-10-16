@@ -288,7 +288,8 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
 17. **Store price rounding cuts at most ~5% (2026-10-16)**: "as if its fair is 6 digits then we would want to round where
    the first two digits aren't forcibly 9s. so if fair is 105390, then it should be listed as 104999 instead of 99999.
    So some sort of sales price rounding can't drop vs fair * discount more than 5% or so. if it does then you can do 3
-   digits in front instead of 2 digits." `buy_rule.store_price`: loc x fair rounded down to ...9s as before, with one 9
-   fewer while that would cut more than `MAX_ROUND_CUT` (5%): Gloves Magic Attack Scroll: Greater, fair 115,406 at
-   0.942 = 108,712 -> 107,999 (was 99,999, -8%); 18,000 at 0.94 = 16,920 -> 16,899 (was 15,999). The buy trigger's
-   margin uses the same price.
+   digits in front instead of 2 digits", then "set it to the nearest 104999 instead ... like 3 digits but the 3rd must be
+   a 4 or a 9". `buy_rule.store_price`: loc x fair rounded down to ...9s as before; where that would cut more than
+   `MAX_ROUND_CUT` (5%), down to a price whose 3rd digit is 4 or 9 instead (half the step; always under 5%): Gloves
+   Magic Attack Scroll: Greater, fair 115,406 at 0.942 = 108,712 -> 104,999 (was 99,999, -8%); 18,000 at 0.94 = 16,920
+   -> 16,499 (was 15,999). The buy trigger's margin uses the same price.

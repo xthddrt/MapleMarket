@@ -29,18 +29,18 @@ MAX_ROUND_CUT = 0.05   # the store price's rounding down to ...9s takes at most 
 def store_price(fair, loc):
     """Our store's price for an item at fair (owner, 2026-10-12): loc x fair (fair less 6%; was 10%), rounded DOWN to a
     price ending in as many 9s as it has digits less 2 (fair 47,682 -> 44,821 -> 43,999; 6,377 -> 5,994 -> 5,899;
-    800 -> 749), one 9 fewer while that would cut more than MAX_ROUND_CUT (108,712 -> 107,999, not 99,999); under 100,
-    the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
+    800 -> 749); where that would cut more than MAX_ROUND_CUT, down to a price whose 3rd digit is 4 or 9 instead
+    (108,712 -> 104,999, not 99,999; 16,920 -> 16,499, not 15,999); under 100, the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
     p = int(fair * loc)
     nines = len(str(p)) - 2
     if nines < 1:
         return max(1, p)
-    while True:   # (one 9 fewer while the rounding would cut more than MAX_ROUND_CUT: owner, 2026-10-16, Gloves Magic
-        step = 10 ** nines   #  Attack Scroll: Greater 115,406 x 0.942 = 108,712 was listed 99,999 (-8%), now 107,999)
-        out = (p + 1) // step * step - 1
-        if nines == 1 or out >= p * (1 - MAX_ROUND_CUT):
-            return out
-        nines -= 1
+    step = 10 ** nines
+    out = (p + 1) // step * step - 1
+    if out < p * (1 - MAX_ROUND_CUT):   # (cut more than MAX_ROUND_CUT: down to a 3rd digit of 4 or 9 instead, owner
+        step //= 2                     #  2026-10-16: "like 3 digits but the 3rd must be a 4 or a 9": Gloves Magic Attack
+        out = (p + 1) // step * step - 1   # Scroll: Greater 115,406 x 0.942 = 108,712 was 99,999 (-8%), now 104,999;
+    return out                             # a step of half the 9s' always cuts under 5%)
 
 
 def margin(mf, fair, price):
