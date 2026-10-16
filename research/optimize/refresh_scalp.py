@@ -193,6 +193,26 @@ def trim(db, keep_days):
     db.execute("VACUUM")
 
 
+LOCK_WAIT_S = 10 * 60   # how long freeze waits for research.db to be let go (Windows: a file open elsewhere can't be renamed)
+
+
+def _replace_waiting(a, b, wait_s=LOCK_WAIT_S):
+    """os.replace(a, b), waiting while Windows says the file is in use (a reader holds it open: the money account's
+    store search reads research.db for a few minutes after a store opens, store.space_chances; 2026-10-16 10:28 and 4
+    times before, the feed failed on it). PermissionError after wait_s."""
+    end, told = time.time() + wait_s, False
+    while True:
+        try:
+            return os.replace(a, b)
+        except PermissionError:
+            if time.time() >= end:
+                raise
+            if not told:
+                log(f"[freeze] {os.path.basename(a)} is in use by another program: waiting (up to {wait_s // 60} min)")
+                told = True
+            time.sleep(5)
+
+
 def freeze(src, dst, keep_prev=True, keep_days=None):
     """src -> dst as one consistent file in rollback-journal mode (read-only users open it with mode=ro).
     keep_prev (this PC): the previous dst becomes research_prev.db, and a copy with the same content as dst
@@ -228,7 +248,7 @@ def freeze(src, dst, keep_prev=True, keep_days=None):
             f"as it is; {time.time() - t:.0f} s")
         return cur_fp["last_scan"]
     if keep_prev and os.path.exists(dst):
-        os.replace(dst, prev)
+        _replace_waiting(dst, prev)
     for side in (dst + "-wal", dst + "-shm", dst + "-journal"):   # the old file's, if any (the new one has none)
         if os.path.exists(side):
             os.remove(side)
