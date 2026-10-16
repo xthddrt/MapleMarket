@@ -192,10 +192,11 @@ def start_heartbeat():
 # less than 50k. 5. if we have more than 600k between both accounts, then we do 3 scrapers and no shop." With the
 # owner's answers: the next shop at the hour mark is whoever has fewer mesos (the shop stays if it still has); two
 # shops: the one with more mesos takes the top 18; a line crossed opens a shop at once, a shop closes at its hour mark.
-NO_SHOP_AT = 600_000         # total mesos at or over this: no shop (both desks scrape)
-TWO_SHOPS_UNDER = 300_000    # under this: two shops ... (owner, 2026-10-15 evening: 200k -> 300k, "mesos look low")
+NO_SHOP_AT = 800_000         # total mesos at or over this: no shop (both desks scrape; owner, 2026-10-16: 800k, was 600k)
+TWO_SHOPS_UNDER = 400_000    # under this: two shops ... (owner, 2026-10-16: 400k; was 300k, 200k before 2026-10-15 evening)
 TWO_SHOPS_LISTINGS = 36      #   ... if both stocks make this many listings together (the server's worth "listings")
 TWO_SHOPS_FEW_UNDER = 100_000  #   ... else only under this (owner, 2026-10-15: 100k, was 50k)
+MAC_OFF_TWO_UNDER = 200_000  # the Mac not scraping: two shops only under this (owner, 2026-10-16; was: one shop at most)
 MAC = "mac"                  # the scrape-only machine: two shops only while it scrapes (owner, 2026-10-15: "yes add the
                              # mac off cap"; else nobody would scrape); the server's "scraping" (a crawl in the last 10 min)
 SHOP_HOLD_S = 60 * 60  # a store stays open this long (owner, 2026-10-15: "shop only open for 1 hour"), then the choice
@@ -224,6 +225,8 @@ def target_shops(st):
     n = (st.get("worth") or {}).get("listings")   # (from each account's last stock record: a buyer's buys since then
     #   aren't in it, so it can be low; then one shop, the safe side)
     if MAC not in (st.get("scraping") or ()):   # (not known: as off)
+        if total < MAC_OFF_TWO_UNDER:   # (owner, 2026-10-16: "Allow two stores while the Mac is off, if the total is under
+            return 2, (f"total mesos {total:,} (under {MAC_OFF_TWO_UNDER:,}), the Mac not scraping: two shops")  # 200k")
         return 1, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), but the Mac isn't scraping: one shop (at most)"
     if n is not None and n >= TWO_SHOPS_LISTINGS:
         return 2, f"total mesos {total:,} (under {TWO_SHOPS_UNDER:,}), {n} listings: two shops"

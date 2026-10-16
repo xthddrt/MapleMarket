@@ -277,3 +277,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    100k+ make up the rest: no trade; else the other gives scrolls first, then NX under 100k, until 18.
    `store.plan`'s slots in the same order (each group by mesos back).
 
+
+16. **Shop lines raised (2026-10-16)**: "lets make it instead of 300k and 600k, 400k and 800k", and with the Mac not
+   scraping: "Allow two stores while the Mac is off, if the total is under 200k. Then neither money account would
+   scrape while the Mac is down. I want this". Total mesos (both accounts' heartbeats): 800k or more no shop
+   (`money_swap.NO_SHOP_AT`, was 600k); 400k-800k one shop; under 400k two (`TWO_SHOPS_UNDER`, was 300k) with 36+
+   listings or under 100k (`TWO_SHOPS_FEW_UNDER`); the Mac not scraping: two shops under 200k
+   (`MAC_OFF_TWO_UNDER`), else one (was: one at most with the Mac off).

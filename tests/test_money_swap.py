@@ -272,15 +272,15 @@ cs.money_shop({"account": None, "why": "test: no shop"})
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "buyer", "mesos": 300000})
 ms._last["beat"] = 0
 sw = ms.between_rooms(100000, log=lambda *a: None)
-check("no shop, 400,000 together (under 600,000): a swap, AMWF (fewer mesos) the receiver, Thrifty the giver",
+check("no shop, 400,000 together (400,000 to 800,000): a swap, AMWF (fewer mesos) the receiver, Thrifty the giver",
       (sw is not None and sw["receiver"], sw and sw["giver"], sw and sw["both_shops"]), ("AMWF", "Thrifty", False))
 check("between rooms with a swap open: that swap again", ms.between_rooms(500000, log=lambda *a: None)["id"], sw["id"])
 cs.money_step({"swap_id": sw["id"], "account": "AMWF", "step": "test over", "status": "failed"})
 cs.MONEY.execute("UPDATE swaps SET done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 hours') WHERE id = ?", (sw["id"],))
 cs.MONEY.commit()
 ms._last["beat"] = 0
-check("no shop, 700,000 together (600,000 or more): no swap, both scrape",
-      (ms.between_rooms(400000, log=lambda *a: None), cs.money_state(cs.MONEY)["swap"]), (None, None))
+check("no shop, 800,000 together (800,000 or more, owner 2026-10-16): no swap, both scrape",
+      (ms.between_rooms(500000, log=lambda *a: None), cs.money_state(cs.MONEY)["swap"]), (None, None))
 cs.money_beat({"account": "Thrifty", "machine": "desk1", "role": "shop", "mesos": 900000})
 cs.money_shop({"account": "Thrifty", "why": "test"})
 ms._last["beat"] = 0
@@ -766,11 +766,11 @@ check("(2) ...we have fewer (250,000 vs 300,000): kept another hour with a refre
        cs.money_state(cs.MONEY)["shop"]), ("AMWF", "Thrifty", "hourly check", "AMWF"))
 cs.money_step({"swap_id": got["id"], "account": "AMWF", "step": "test over", "status": "failed"})
 uncool()
-store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 410000
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 510000
 ms.sold_out_rows = lambda hwnd, log=print: (_ for _ in ()).throw(AssertionError("no relist check"))
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("(2) ...710,000 together (600,000 or more): no shop, back to buying, alerted",
+check("(2) ...810,000 together (800,000 or more): no shop, back to buying, alerted",
       (got, cs.money_state(cs.MONEY)["shop"], alert_kinds[-1]), (None, None, "shop_policy"))
 # A deal the buyer can't pay for -> a buy order for the shop only (owner, 2026-10-14): the shop closes its store and buys
 # it if its mesos cover it.
@@ -862,11 +862,11 @@ store_watch.own_store_state = lambda: "opened"
 saved_opened = ms._opened_at
 ms._opened_at = lambda: time.time() - 2 * 3600
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 3600
-store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 450000
+store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 550000
 cs.money_shop({"account": "AMWF", "why": "test"})
 ms._last["beat"], ms._last["state"] = 0, None
 got = ms.shop_loop(None, log=lambda *a: None)
-check("a restart with the store open 2 h: the hour mark at once (750,000 together: no shop, back to buying)",
+check("a restart with the store open 2 h: the hour mark at once (850,000 together: no shop, back to buying)",
       (got, cs.money_state(cs.MONEY)["shop"]), (None, None))
 ms._opened_at = saved_opened
 W = lambda am, tm, stock=10_000_000: {"accounts": {"AMWF": {"mesos": am, "mesos_known": True},
@@ -883,22 +883,24 @@ ms._post = lambda path, body, retry=True: posted.append((path, body)) or {"swap"
 S = lambda am, tm, shops=(), listings=None, age=5, scraping=("mac",): {
     "shops": list(shops), "accounts": {"Thrifty": {"age_s": age}}, "worth": dict(W(am, tm), listings=listings),
     "cooldown_s": 0, "scraping": list(scraping)}
-check("target: 600k+ none; 300k-600k one; under 300k two (36+ listings); under 300k, few listings: two only under 50k",
-      [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((400_000, 200_000, 99), (599_999, 0, 99), (150_000, 150_000, 99),
-                                                               (100_000, 99_999, 36), (100_000, 99_999, 35),
-                                                               (30_000, 19_999, 10), (100_000, 99_999, None))],
+check("target (owner 2026-10-16): 800k+ none; 400k-800k one; under 400k two (36+ listings); few listings: two only under 100k",
+      [ms.target_shops(S(a, t, listings=n))[0] for a, t, n in ((500_000, 300_000, 99), (799_999, 0, 99), (200_000, 200_000, 99),
+                                                               (200_000, 199_999, 99), (200_000, 199_999, 35),
+                                                               (60_000, 39_999, 10), (100_000, 99_999, None))],
       [0, 1, 1, 2, 1, 2, 1])
-check("target, the Mac not scraping (or not known): at most one shop, even under 50k (owner 2026-10-15: the Mac-off cap)",
+check("target, the Mac not scraping (or not known, owner 2026-10-16): two shops under 200k, else one",
       [ms.target_shops(S(100_000, 99_999, listings=99, scraping=sc))[0] for sc in (("desk1",), ())]
-      + [ms.target_shops(S(10_000, 9_999, listings=0, scraping=()))[0], ms.target_shops(dict(S(1, 1), scraping=None))[0]],
-      [1, 1, 1, 1])
+      + [ms.target_shops(S(10_000, 9_999, listings=0, scraping=()))[0], ms.target_shops(dict(S(1, 1), scraping=None))[0]]
+      + [ms.target_shops(S(100_000, 100_000, listings=99, scraping=()))[0],
+         ms.target_shops(S(200_000, 150_000, listings=99, scraping=()))[0]],
+      [2, 2, 2, 2, 1, 1])
 check("target: an account's mesos unknown -> not decided", ms.target_shops({"worth": dict(W(1, 2), accounts={
     "AMWF": {"mesos": 0, "mesos_known": False}, "Thrifty": {"mesos": 2, "mesos_known": True}})})[0], None)
-check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> refresh; 600k+ -> close; Thrifty not running -> stay",
+check("hour mark, lone shop AMWF: Thrifty fewer -> swap; AMWF fewer -> refresh; 800k+ -> close; Thrifty not running -> stay",
       [ms._hour_decision(x)[0] for x in (S(300_000, 100_000, ["AMWF"]), S(100_000, 300_000, ["AMWF"]),
-                                          S(500_000, 200_000, ["AMWF"]), S(300_000, 100_000, ["AMWF"], age=900))],
+                                          S(600_000, 200_000, ["AMWF"]), S(300_000, 100_000, ["AMWF"], age=900))],
       ["swap", "refresh", "close", None])
-check("hour mark, two shops: still under 300k -> stay; one wanted: the one with more mesos closes, the other stays",
+check("hour mark, two shops: still under 400k -> stay; one wanted: the one with more mesos closes, the other stays",
       [ms._hour_decision(x)[0] for x in (S(100_000, 50_000, ["AMWF", "Thrifty"], 40), S(300_000, 100_000, ["AMWF", "Thrifty"]),
                                           S(100_000, 300_000, ["AMWF", "Thrifty"]))], [None, "close", None])
 posted.clear()
@@ -906,7 +908,7 @@ check("scraper, no shop, 400k together: swap, AMWF (fewer) the receiver, not bot
       (ms._policy_buyer(S(100_000, 300_000), lambda *a: None)["id"], posted[-1][1]["account"], posted[-1][1]["giver"],
        posted[-1][1]["both_shops"]), (99, "AMWF", "Thrifty", False))
 posted.clear()
-check("scraper, no shop, under 300k with 40 listings: the both_shops swap, Thrifty (more) takes the top 18",
+check("scraper, no shop, under 400k with 40 listings: the both_shops swap, Thrifty (more) takes the top 18",
       (ms._policy_buyer(S(50_000, 100_000, listings=40), lambda *a: None)["id"], posted[-1][1]["account"],
        posted[-1][1]["giver"], posted[-1][1]["both_shops"]), (99, "Thrifty", "AMWF", True))
 posted.clear()
@@ -918,8 +920,8 @@ except ms.ShopTime:
 check("scraper, Thrifty the shop, two wanted: AMWF added as a shop (no swap), to its store",
       (got, posted[-1][0], posted[-1][1].get("op")), ("ShopTime", "/api/money/shop", "add"))
 posted.clear()
-check("scraper: 600k+ together, or one shop wanted and one open, or a swap open: nothing",
-      (ms._policy_buyer(S(400_000, 300_000), lambda *a: None), ms._policy_buyer(S(100_000, 300_000, ["Thrifty"]),
+check("scraper: 800k+ together, or one shop wanted and one open, or a swap open: nothing",
+      (ms._policy_buyer(S(500_000, 300_000), lambda *a: None), ms._policy_buyer(S(100_000, 300_000, ["Thrifty"]),
        lambda *a: None), ms._policy_buyer(dict(S(100_000, 300_000), swap={"id": 5}), lambda *a: None), posted),
       (None, None, None, []))
 ms._post = saved_post
