@@ -192,9 +192,27 @@ def find_dot(hwnd, tries=12):
 
 def _portal_data():
     try:
-        return json.load(open(PORTAL_DOTS, encoding="utf-8"))
-    except FileNotFoundError:
+        with open(PORTAL_DOTS, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):   # (missing, or cut short by a kill mid-write)
         return {}
+
+
+def _write_json(path, data):
+    """data to path whole (a temp file, then replaced); the old way if the replace isn't allowed (Windows: the file
+    open elsewhere)."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(tmp, path)
+    except OSError:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def portal_dots(key):
@@ -215,7 +233,7 @@ def record_portal(key, dot, entered):
     data = _portal_data()
     counts = data.setdefault(str(key), {}).setdefault(f"{dot:.1f}", [0, 0])
     counts[0 if entered else 1] += 1
-    json.dump(data, open(PORTAL_DOTS, "w", encoding="utf-8"), indent=1)
+    _write_json(PORTAL_DOTS, data)
 
 
 class WalkInterrupted(Exception):
@@ -738,8 +756,7 @@ def record_entrance(hwnd, room, log=print):
         if old is not None:
             log(f"  room {room}: arrived at minimap {pos}, not {old} as before; using the new spot")
         dots.setdefault(str(room), {})["entrance"] = [round(pos[0], 1), round(pos[1], 1)]
-        with open(ROOM_DOTS, "w", encoding="utf-8") as f:
-            json.dump(dots, f, indent=1)
+        _write_json(ROOM_DOTS, dots)
 
 
 def walk_to_x(hwnd, target, log=print):
@@ -1164,11 +1181,11 @@ def serve_orders(hwnd, log=print, first=None):
     to the channel it was scraping, in the Entrance. False if it couldn't get back there. The whole trip in
     shop_reader.FAST (no humanized mouse) and no channel read after the change to the order's channel (owner,
     2026-10-12: "speed up every single aspect from the moment we have a buy notice to the buy")."""
-    sr.FAST = True
+    fast, sr.FAST = sr.FAST, True
     try:
         return _serve_orders(hwnd, log, first)
     finally:
-        sr.FAST = False
+        sr.FAST = fast
 
 
 def pass_on(hwnd, cant, log=print):

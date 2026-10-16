@@ -30,13 +30,22 @@ def main():
         time.sleep(0.25)
     released = "no game window"
     try:
-        import shop_reader as sr
-        h = sr.find_game_window()
-        sr.GAME_HWND = h
-        sr.bring_to_front(h)
-        time.sleep(0.3)
-        sr.release_keys()
-        released = "keys released"
+        import game_io as gio
+        h = gio.find_window("MapleStory")
+        if h:
+            if not gio.activate(h) and not gio.is_foreground(h):   # (as shop_reader.bring_to_front: its title bar)
+                gio.set_cursor_pos(*gio.title_bar_point(h))
+                time.sleep(0.1)
+                gio.mouse_down()
+                time.sleep(0.05)
+                gio.mouse_up()
+            time.sleep(0.3)
+            if gio.game_is_in_front(h, h, "MapleStory")[0]:   # (only into the game: never another window)
+                for k in gio.MOVE_KEYS:
+                    gio.key_up(k)
+                released = "keys released"
+            else:
+                released = "keys not released (the game wouldn't come to the front)"
     except Exception as e:   # noqa: BLE001  (no game open: nothing to let go)
         released = f"keys not released ({type(e).__name__}: {e})"
     for f in ("stop_now.txt", "stop_after_pass.txt"):   # (a stop asked for earlier isn't left for the next start)

@@ -54,10 +54,19 @@ def store_value(listings, mf, k_s=1.0):
 
 
 def _buys():
+    """Every record in the buy log; a line that doesn't parse (cut short by a kill) skipped."""
+    out = []
     try:
-        return [json.loads(l) for l in open(BUY_LOG, encoding="utf-8") if l.strip()]
+        with open(BUY_LOG, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    if line.strip():
+                        out.append(json.loads(line))
+                except ValueError:
+                    continue
     except OSError:
-        return []
+        pass
+    return out
 
 
 def costs():

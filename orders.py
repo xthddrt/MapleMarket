@@ -222,10 +222,13 @@ def outcomes(batch, since):
     try:
         with open(buyer.BUY_LOG, encoding="utf-8") as f:
             for line in f:
-                r = json.loads(line)
+                try:
+                    r = json.loads(line)
+                except ValueError:   # (a line cut short by a kill: the rest still read)
+                    continue
                 if r.get("at", "") >= since:
                     recs.append(r)
-    except (OSError, ValueError):
+    except OSError:
         pass
     out = {}
     for o in batch:

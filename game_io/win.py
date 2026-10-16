@@ -68,7 +68,7 @@ def seconds_since_input():
         _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
     info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
     ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
-    return (ctypes.windll.kernel32.GetTickCount() - info.dwTime) / 1000
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000   # (both wrap at 2^32 ms)
 
 
 def client_rect(hwnd):

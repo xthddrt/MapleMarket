@@ -1134,6 +1134,9 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             return outcome
         if outcome.startswith(("sold before", "row ", "buying stopped", "a message box", "message:")):
             return outcome
+        f1 = sr.grab(hwnd)
+        if _box_changed(_coin_box(f1, sr.find_anchor(f1) or anchor), before):
+            return _confirm_bought(hwnd, anchor, before)   # (our mesos went down: it bought; never bought twice)
         _close_boxes(hwnd)
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
         print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)

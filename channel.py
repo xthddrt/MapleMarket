@@ -85,13 +85,6 @@ def _only(states, kind):
     return found[0] if len(found) == 1 else None
 
 
-def selected(frame, anchor):
-    """The one blue (selected) channel, or None if that isn't clear (or a button can't be read:
-    something covering the window)."""
-    states = button_states(frame, anchor)
-    return None if None in states.values() else _only(states, "blue")
-
-
 def on_channel(frame, anchor):
     """The channel we're on: the dark button once another is selected, else the blue one (when the
     window opens, our channel is the one selected). None if that isn't clear."""
@@ -219,19 +212,21 @@ def confirm_from_earlier_reads():
     window showing its channel. A 'changed' entry doesn't count: it only says the screen faded after
     the double-click, not which channel the game is on. Returns how many were marked."""
     db = sqlite3.connect(sr.DB_PATH)
+    n = 0
     try:
         crawls = db.execute("SELECT id, channel, started_at FROM crawls WHERE channel_confirmed IS NULL").fetchall()
-    except sqlite3.OperationalError:
+        for cid, ch, start in crawls:
+            # (id: a read right after a change is logged in the same second as the change)
+            last = db.execute("SELECT event, channel FROM channel_log WHERE julianday(at) <= julianday(?) "
+                              "ORDER BY julianday(at) DESC, id DESC LIMIT 1", (start,)).fetchone()
+            if last is not None and last[0] == "read" and last[1] == ch:
+                db.execute("UPDATE crawls SET channel_confirmed = 2 WHERE id = ?", (cid,))
+                n += 1
+        db.commit()
+    except sqlite3.OperationalError:   # (no crawls or no channel_log table yet, or locked: tried at the next start)
         return 0
-    n = 0
-    for cid, ch, start in crawls:
-        # (id: a read right after a change is logged in the same second as the change)
-        last = db.execute("SELECT event, channel FROM channel_log WHERE julianday(at) <= julianday(?) "
-                          "ORDER BY julianday(at) DESC, id DESC LIMIT 1", (start,)).fetchone()
-        if last is not None and last[0] == "read" and last[1] == ch:
-            db.execute("UPDATE crawls SET channel_confirmed = 2 WHERE id = ?", (cid,))
-            n += 1
-    db.commit()
+    finally:
+        db.close()
     return n
 
 

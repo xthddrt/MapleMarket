@@ -36,6 +36,7 @@ import sys
 
 # Platform-neutral key names the scraper uses (each backend maps them to its own key codes). Single letters
 # "a"-"z" and digits "0"-"9" work too.
+MOVE_KEYS = ("left", "right", "up", "down", "shift", "alt", "ctrl")   # the keys a walk or a jump holds
 KEY_NAMES = ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", "space", "tab", "f8", "f10", "backspace")
 
 if sys.platform == "win32":

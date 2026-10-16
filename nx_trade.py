@@ -15,6 +15,7 @@ between the PCs through the server (below).
 import json
 import os
 import re
+import threading
 import time
 
 import cv2
@@ -24,6 +25,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(ROOT, "logs", "nx_trade.json")
 TAG_ROWS = (12, 60)    # the tooltip's rows where the tag line under the name sits (box px from its top)
 _data = {}
+_lock = threading.Lock()   # (the labels dict: changed and saved by the main thread and the sender thread)
 
 
 def _load():
@@ -89,9 +91,11 @@ def _send_unsent():
             sc.post(cfg, "/api/nx_trade", {"machine": cfg.get("machine"), "labels": [
                 {"item_id": int(k), "name": v.get("name"), "untradable": v.get("untradable"), "tag": v.get("tag"),
                  "at": v.get("at")} for k, v in todo]}, timeout=20)
-            for k, _ in todo:
-                d[k]["sent"] = True
-            _save(d)
+            with _lock:
+                for k, v in todo:
+                    if d.get(k) is v:   # (not replaced by a newer reading meanwhile: that one is still to send)
+                        v["sent"] = True
+                _save(d)
         except Exception:   # noqa: BLE001  (tried again with the next label learned, or the next start)
             pass
     import threading
@@ -144,17 +148,18 @@ def learn(item_ids, name, box, where=""):
     tag = tag_line(box)
     untradable = says_untradable(tag)
     d = _load()
-    for i in item_ids:
-        d[str(i)] = {"name": name, "untradable": untradable, "tag": tag,
-                     "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
-    _save(d)
+    with _lock:
+        for i in item_ids:
+            d[str(i)] = {"name": name, "untradable": untradable, "tag": tag,
+                         "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
+        _save(d)
     _send_unsent()
     return untradable
 
 
 def _save(d):
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    tmp = FILE + ".tmp"
+    tmp = f"{FILE}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
     os.replace(tmp, FILE)

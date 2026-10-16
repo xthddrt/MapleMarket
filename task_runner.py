@@ -317,6 +317,10 @@ try:
                 traceback.print_exc()
                 time.sleep(30)
         print("stop_after_pass.txt found: stopping", flush=True)
+        try:
+            os.remove(os.path.join(ROOT, "stop_after_pass.txt"))
+        except OSError:
+            pass
     elif args[:1] == ["--script"]:
         # A one-off script to run with the same rights (e.g. testing the room mover's controls).
         import runpy

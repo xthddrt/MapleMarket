@@ -121,6 +121,8 @@ def main(argv):
         if rows_img is None:
             continue
         frame = cv2.imread(shot)
+        if frame is None:   # (an unreadable screenshot: this scan left as it is)
+            continue
         anchor = sr.find_anchor(frame)
         state = sr.thumb_position(frame, anchor, sr.park_spot(anchor))[0] if anchor is not None else None
         n = rows_img.shape[0] // sr.ROW_TEXT_H
@@ -153,7 +155,7 @@ def main(argv):
     # ---- listings: names, prices, stats ----
     tx = sr.TEXT_X0 - sr.ROW_X0
     images = {}
-    for l in db.execute("""SELECT l.*, s.image_path, s.seller, s.channel, s.room, s.scanned_at, s.session_note FROM listings l
+    for l in db.execute("""SELECT l.*, s.image_path, s.seller, s.channel, s.room, s.scanned_at, s.started_at, s.session_note FROM listings l
                            JOIN scans s ON s.id = l.scan_id ORDER BY l.id"""):
         row = None   # (every listing's row: verified names and prices are checked against it too)
         if l["image_path"] not in images:
@@ -284,6 +286,7 @@ def main(argv):
         db.commit()
         sales.rebuild(db)
         db.commit()
+    db.commit()   # (the last round's changes too, when it found nothing stale)
     print("done")
 
 
@@ -374,11 +377,16 @@ def listing_tooltips(l, others, exact_name=None):
     seller = sr.safe_file_part(l["seller"])
     t = datetime.fromisoformat(l["scanned_at"])
     end = t.hour * 3600 + t.minute * 60 + t.second
+    start = end - TOOLTIP_TIME_S
+    st = l["started_at"] if "started_at" in l.keys() else None
+    if st:   # (the scan's own lifetime when it was recorded: a long scan's early tooltips too, none of a visit before)
+        s0 = datetime.fromisoformat(st)
+        start = s0.hour * 3600 + s0.minute * 60 + s0.second if s0.date() == t.date() else 0
     fits = (lambda f: f == sr.safe_file_part(exact_name)) if exact_name else (lambda f: _compatible(f, l["item_name"]))
     paths = []
     for n in sorted(os.listdir(folder), reverse=True):
         sec = stamp_seconds(n)
-        if sec is None or not end - TOOLTIP_TIME_S <= sec <= end:
+        if sec is None or not start <= sec <= end:
             continue
         m = sr.TOOLTIP_FILE.fullmatch(n)
         if m:   # time_ms_slot_seller_item
@@ -436,13 +444,22 @@ def stats_from_all_saved_tooltips(l, others):
     return json.loads(found.pop()) if len(found) == 1 else None
 
 
-_SQUASHED = {}
 NAME_JUNK_MAX = 6
 NAME_FIT_MIN, NAME_FIT_MARGIN = 0.9, 0.03   # a name must fit this well, and this much better than the next
 
 
 def squash(name):
     return re.sub(r"[\W_]", "", name).lower()
+
+
+_SQUASHED_NAMES = {}
+
+
+def _squashed_names():
+    """{game name: squash(name)}, in sr.GAME_ITEMS's order, worked out once."""
+    if not _SQUASHED_NAMES:
+        _SQUASHED_NAMES.update((n, squash(n)) for n in sr.GAME_ITEMS)
+    return _SQUASHED_NAMES
 
 
 def full_name_from_tooltips(l, others):
@@ -452,16 +469,14 @@ def full_name_from_tooltips(l, others):
     wraps) closely and clearly better than any other. The list never shows a long name whole, so
     a whole one is the tooltip's. Used only if every saved tooltip of the item agrees, at two sizes
     or more, on the same name. The name, or None."""
-    if not _SQUASHED:
-        for n in sr.GAME_ITEMS:
-            _SQUASHED.setdefault(squash(n), []).append(n)
     shown = re.sub(r"(\.+|…)$", "", l["item_name"]).rstrip()
     paths = listing_tooltips(l, others)
     if not paths:
         return None
     # the game names this one can be: those whose start fits what the list showed best (allowing
     # an OCR slip or two in it: "Cape Wweapon Def. Scroll")
-    fit = {n: difflib.SequenceMatcher(None, squash(shown), squash(n)[:len(squash(shown))]).ratio() for n in sr.GAME_ITEMS}
+    s_shown = squash(shown)
+    fit = {n: difflib.SequenceMatcher(None, s_shown, sq[:len(s_shown)]).ratio() for n, sq in _squashed_names().items()}
     top = max(fit.values(), default=0)
     if top < 0.85:
         return None

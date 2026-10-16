@@ -503,7 +503,8 @@ def count_listable(hwnd):
     import sync_client
     inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-    buys = [json.loads(l) for l in open(os.path.join(sr.ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
+    import store_policy
+    buys = store_policy._buys()
     listings, _ = plan(inventory, feed, buys, split=partner_held_ids())
     close_inventory(hwnd)
     return len(listings)

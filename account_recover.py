@@ -166,7 +166,7 @@ def _find_and_click(h, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), r
             _shot(img, f"stuck_{what.replace(' ', '_')}")
             raise OwnersTurn(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
                              "typed")
-        if ready and ready not in joined:
+        if ready and _letters(ready) not in _letters(joined):   # (OCR drops spaces: 'Chooseanaccount')
             time.sleep(POLL_S)
             continue
         hit = next(((x, y) for w, x, y in ws if y >= min_y and test(w.lower())), None)

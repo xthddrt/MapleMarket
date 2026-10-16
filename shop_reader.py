@@ -408,7 +408,7 @@ def key_up(key):
     gio.key_up(key)
 
 
-MOVE_KEYS = ("left", "right", "up", "down", "shift", "alt", "ctrl")
+MOVE_KEYS = gio.MOVE_KEYS
 
 
 def release_keys():
@@ -675,12 +675,6 @@ def line_overlaid(line):
     return not len(ink) or n0 - (ink[-1] + 1) <= font_reader.MAX_TEXT_GAP
 
 
-def text_overlaid(row):
-    """True if a tooltip covers a row's name or price line where letters could be (line_overlaid)."""
-    tx = TEXT_X0 - ROW_X0
-    return line_overlaid(row[1:20, tx:TEXT_END]) or line_overlaid(row[21:38, tx:TEXT_END])
-
-
 def exact_lines(row):
     """(name line, price line) of a row read exactly, None where a line doesn't read (or a tooltip
     covers the row's text, see text_overlaid)."""
@@ -902,19 +896,6 @@ def read_header(frame, anchor):
         res, _ = ocr_small(cv2.copyMakeBorder(big, 20, 20, 20, 20, cv2.BORDER_REPLICATE))
         seller = re.sub(r"[^A-Za-z0-9]", "", " ".join(r[1] for r in sorted(res or [], key=lambda r: r[0][0][0])))
     return title, seller, title_checked, line, seller_checked, sline
-
-
-def first_run(mask, max_gap=3):
-    """(start, end) of the first run of True values, allowing small gaps; None if all False."""
-    idx = np.nonzero(mask)[0]
-    if not len(idx):
-        return None
-    end = idx[0]
-    for i in idx[1:]:
-        if i - end > max_gap:
-            break
-        end = i
-    return idx[0], end
 
 
 BULLET_BGR = np.array((0, 102, 255), np.int16)   # the orange bullet starting each tooltip line
@@ -1590,7 +1571,10 @@ def decide_cut_name(it, prefix, endings):
     letters, count = votes.most_common(1)[0] if votes else (None, 0)
     ending = Counter(e for e in endings if e and re.sub(r"\s", "", e) == letters).most_common(1)[0][0] if letters else None
     if count >= 2:
-        it["item_name"] = complete_name(prefix + "...", prefix + ending)
+        name = complete_name(prefix + "...", prefix + ending)
+        known_set = candidates or GAME_ITEMS
+        spaced = re.sub(r":(?=\S)", ": ", prefix + ending)   # (complete_name drops the ending's own spaces: "60%")
+        it["item_name"] = spaced if known_set and name not in known_set and spaced in known_set else name
     known = (it["item_name"] in candidates) if candidates else (not GAME_ITEMS or it["item_name"] in GAME_ITEMS)
     it["name_checked"] = start_exact and count >= 3 and known
     if not it["name_checked"]:
@@ -2010,12 +1994,6 @@ def thumb_position(frame, anchor, cursor=None):
     return "none", None
 
 
-def scroll_thumb(frame, anchor, cursor=None):
-    """Where the item list's scrollbar thumb is: "bottom", "above" (more below), "none" (no thumb
-    on a clear track) or "unknown" (see thumb_position)."""
-    return thumb_position(frame, anchor, cursor)[0]
-
-
 LIST_CLEAR_WAIT_S = 1.5   # how long to wait for a tooltip over the item list to go away
 
 
@@ -2095,8 +2073,6 @@ def judge_scroll(sig_before, sig_after, thumb_before, thumb_after, at_top=False)
     content = compare_pages(sig_before, sig_after)
     if content == "different":
         return "scrolled"
-    if content == "same" and state_b == "none" and state_a == "none":
-        return "not scrolled"
     return "unknown"
 
 
