@@ -186,7 +186,7 @@ def best_listings(stock, feed, mf):
         row = feed.get(s["item_id"])
         if row is None or s["units"] <= 0:
             continue
-        price = store.sell_price(row["fair"])   # (our price: store.SELL_DISCOUNT, the buy rule's loc)
+        price = store.sell_price(row["fair"], item_id=s["item_id"])   # (our price: the listing's, by kind)
         c = cost.get(s["item_id"], price * 0.6)
         if 2040000 <= s["item_id"] < 2050000:
             out.append({"item_id": s["item_id"], "units": min(s["units"], len(mf["H"]) - 1), "price": price, "cost_each": c})

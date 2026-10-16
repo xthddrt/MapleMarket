@@ -130,3 +130,15 @@ for name, got, want in checks:
     bad += not ok
     print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
 print("FAILURES:", bad)
+
+# The listing discount by kind (owner, 2026-10-16: NX 6%, scrolls 3% below fair x the location factor)
+import store as _st  # noqa: E402
+_loc = _st.store_location
+_st.store_location = lambda: None   # (fair x 0.94 when not known)
+_ok = [(_st.sell_price(100_000, kind="NX"), buy_rule.store_price(100_000, 0.94 * 0.94)),
+       (_st.sell_price(50_000, item_id=2040506), buy_rule.store_price(50_000, 0.94 * 0.97)),
+       (_st.sell_price(50_000, item_id=1057098), buy_rule.store_price(50_000, 0.94 * 0.94)),
+       (_st.sell_price(50_000), buy_rule.store_price(50_000, 0.94))]
+_st.store_location = _loc
+print(("ok  " if all(a == b for a, b in _ok) else "FAIL"), "listing price: NX x (1 - 6%), scrolls x (1 - 3%), kind unknown: none",
+      _ok)

@@ -371,3 +371,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    don't have to avoid same channel or same room anymore. just search in the usual way". The store search no longer
    skips the other shops' channels and rooms (store.AVOID_* removed), and tries where it stands and its last spot as any
    search does. (The 2nd of two stores searching at the same time still goes channels 9..1, 20..10: asked.)
+
+23. **Listing discount by kind (2026-10-16)**: "implement nx 6% and scrolls 3% listing discount". Our store lists at fair
+   x location factor x (1 - LIST_EXTRA), NX 6%, stat scrolls 3% (store.LIST_EXTRA, store.sell_price), then rounded down
+   to ...999 as before (so a small item can land a step lower, e.g. a 20k scroll 18,999 -> 17,999). Why (desk1's
+   estimate from the snapshot): NX sell ~2x faster at 6% off, scrolls ~1.2x at 3%; with three accounts, faster selling
+   frees account-hours for buying (~53k net per buyer-hour measured from our buy logs) and shops are interrupted less
+   (stores sold only ~56% of their shop time: swaps, buy-order trips, reopenings); the cycle model's best, about +10% profit
+   per hour, and about +0.8M on a one-time 5M liquidation. The buy rule is unchanged (owner: "i like our buying discount
+   filter").

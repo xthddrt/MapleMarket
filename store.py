@@ -88,13 +88,29 @@ def set_store_location(channel, room, how, log=print):
                                  if where else f"not known ({how}): prices at fair x {1 - SELL_DISCOUNT:.2f}"))
 
 
-def sell_price(fair, where=None):
+LIST_EXTRA = {"NX": 0.06, "scroll": 0.03}   # an extra discount below fair x location factor, by kind (owner,
+# 2026-10-16: "implement nx 6% and scrolls 3% listing discount": selling faster frees account-hours for buying; NX sell
+# ~2x faster at 6% off, scrolls ~1.2x at 3%: the model's best, about +10% profit per hour with the measured store downtime)
+
+
+def kind_of(item_id):
+    """ "scroll" for a stat scroll's id, "NX" for anything else we list (NX pieces, the palette coupon), None if unknown."""
+    import trade_items
+    if item_id is None:
+        return None
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    return "scroll" if lo <= int(item_id) <= hi else "NX"
+
+
+def sell_price(fair, where=None, item_id=None, kind=None):
     """Our store's price: fair x location_factor (the table for where the store stands; owner, 2026-10-13; not
-    known: fair less 6%, owner 2026-10-12), rounded DOWN to a price ending in as many 9s as it has digits less 2 ("this
-    way we don't over round"): fair 47,682 x 0.94 -> 44,821 -> 43,999; 6,377 -> 5,994 -> 5,899; 800 -> 752 -> 749;
-    under 100, the whole mesos. The one definition is buy_rule.store_price."""
+    known: fair less 6%, owner 2026-10-12) x (1 - LIST_EXTRA of its kind: kind, or from item_id), rounded DOWN to a
+    price ending in as many 9s as it has digits less 2 ("this way we don't over round"): fair 47,682 x 0.94 -> 44,821
+    -> 43,999; 6,377 -> 5,994 -> 5,899; 800 -> 752 -> 749; under 100, the whole mesos. The one definition is
+    buy_rule.store_price. (No kind known: no extra discount.)"""
     import buy_rule
-    return buy_rule.store_price(fair, location_factor(where))
+    extra = LIST_EXTRA.get(kind or kind_of(item_id), 0.0)
+    return buy_rule.store_price(fair, location_factor(where) * (1 - extra))
 
 
 def find_inventory(frame):
@@ -488,7 +504,7 @@ def item_id_of_row(name, price=None, feed=None, held=None):
         ids &= set(held)
     if len(ids) > 1 and feed and price:
         # (the twin whose price now is nearest: fair moves after listing, so the exact price can miss, 2026-10-12)
-        near = sorted((abs(sell_price(feed[i]["fair"]) - price) / price, i) for i in ids if i in feed)
+        near = sorted((abs(sell_price(feed[i]["fair"], item_id=i) - price) / price, i) for i in ids if i in feed)
         if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]) and near[0][0] < 0.15:
             return near[0][1]
         return None
@@ -621,7 +637,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
         if len(ids) > 1:   # a name cut short ("Overall Armor DEF Scroll:..."): the price we'd have listed it at
-            ids = {iid for iid in ids if iid in feed and sell_price(feed[iid]["fair"]) == r["price"]}
+            ids = {iid for iid in ids if iid in feed and sell_price(feed[iid]["fair"], item_id=iid) == r["price"]}
         if len(ids) != 1:
             raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
         b = bought[ids.pop()]
@@ -669,12 +685,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
             units_bought, cost = bought[iid]
             count = min(s["count"], units_bought)
             cost_each = lot.get(iid) or cost / units_bought   # (the held units' own buys; owner, 2026-10-14)
-            price = sell_price(row["fair"])
+            kind = "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"
+            price = sell_price(row["fair"], kind=kind)
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
-                        "kind": "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"})
+                        "kind": kind})
     # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
     # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
     # (owner, 2026-10-16 evening: "if you can list the nx under 100k you do have ... top 18 only means top for remaining
