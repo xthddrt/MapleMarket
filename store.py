@@ -1145,11 +1145,12 @@ def _still_ready(hwnd, ready):
     return a
 
 
-def try_open_here(hwnd, slot=None, ready=None):
+def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     """Double-click the permit: ("named", box) with the name box up, ("refused", None) after closing the game's
     "You can't open a store here", or ("nothing", None). The permit is found by its icon on the Cash tab opened to use
     it (owner, 2026-10-13: no separate look at the permit before each room's tries: wasted time); slot (or permit())
-    only when the icon isn't seen. ready (ready_permit's, still so): straight to the double-click."""
+    only when the icon isn't seen. ready (ready_permit's, still so): straight to the double-click. keep_inventory: a
+    refusal leaves the inventory open on the permit (a handover's next try is the double-click again)."""
     inv = _still_ready(hwnd, ready)
     if inv is not None:
         slot = ready[1]
@@ -1186,9 +1187,11 @@ def try_open_here(hwnd, slot=None, ready=None):
     if k == 1:
         sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1], jitter_x=3, jitter_y=2)
         time.sleep(0.3)
-        close_inventory(hwnd)
+        if not keep_inventory:
+            close_inventory(hwnd)
         return "refused", None
-    close_inventory(hwnd)
+    if not keep_inventory:
+        close_inventory(hwnd)
     return "nothing", None
 
 
@@ -2204,10 +2207,32 @@ def try_here(hwnd, ch, log=print):
     return "refused", room
 
 
-HANDOVER = None   # set by money_swap._open_here for tests/store_open_live.py: {"room": the old store's, "ready": ready_permit's}
+HANDOVER = None   # set by money_swap._open_here for tests/store_open_live.py: {"room": the old store's, "ready": ready_permit's,
+                  #   "given_at": when the old store was seen closed}
+HANDOVER_SETTLE_S = 1.0   # a handover's permit tries: this long after the old store closed, then once more this long after
+                          # a refusal (its box and any other closed first), before the usual slower way (owner, 2026-10-16:
+                          # "1s after old store closes and if it doesn't work, immediately try again 1s later")
 
 
-def open_right_here(hwnd, log=print, room=None, ready=None):
+def _handover_tries(hwnd, ready, given_at, log):
+    """A handover's two quick tries (try_open_here's result): HANDOVER_SETTLE_S after the old store closed, the
+    double-click on the readied permit; refused (or nothing came), the popups closed, HANDOVER_SETTLE_S more, again.
+    The inventory stays open between them and is closed after a second refusal (the usual way starts clean)."""
+    import room_crawler
+    time.sleep(max(0.0, (given_at or 0) + HANDOVER_SETTLE_S - time.time()))
+    got, at = try_open_here(hwnd, ready=ready, keep_inventory=True)
+    if got in ("named", "window"):
+        return got, at
+    log(f"  the old store's spot: {got} at the first try: popups closed, once more in {HANDOVER_SETTLE_S:.0f} s")
+    try:
+        room_crawler.dismiss_popup(hwnd)
+    except Exception as e:   # noqa: BLE001  (a box left open: the try below shows it)
+        log(f"  (a popup didn't close: {type(e).__name__}: {e})")
+    time.sleep(HANDOVER_SETTLE_S)
+    return try_open_here(hwnd, ready=ready)
+
+
+def open_right_here(hwnd, log=print, room=None, ready=None, given_at=None):
     """The store permit where we stand, whatever our rules say (the owner chose the spot): named there -> True. Nothing
     walked or toggled; the try saved like the others (save_try: what the game said, what stood around) so the rules
     learn from it. A handover (room given: the old store's, just closed) goes straight to the permit (ready: already
@@ -2223,7 +2248,7 @@ def open_right_here(hwnd, log=print, room=None, ready=None):
     if room is None:
         m, frame = measure_here(hwnd, None)
         me = name_tag(frame) if frame is not None else None
-    got, at = try_open_here(hwnd, ready=ready)
+    got, at = _handover_tries(hwnd, ready, given_at, log) if room is not None else try_open_here(hwnd, ready=ready)
     if got == "nothing":
         log("  no store permit found on the Cash tab")
     if got == "named":

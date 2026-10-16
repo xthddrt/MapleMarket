@@ -1212,7 +1212,7 @@ def _wait_given(sw, given, log, timeout=5 * 60, poll=1.0):
         return False
 
 
-def _open_here(hwnd, log, tries=3, room=None, ready=None):
+def _open_here(hwnd, log, tries=3, room=None, ready=None, given_at=None):
     """Our store opened where we stand (tests/store_open_live.py with store_here_only.txt: the permit here, then the
     listings): the old shop's character may stand here a moment more, so a few tries a few seconds apart. True if
     opened; False if the game wouldn't take the spot or too few to list (the usual opening follows). A handover passes
@@ -1220,7 +1220,7 @@ def _open_here(hwnd, log, tries=3, room=None, ready=None):
     double-click left)."""
     import runpy
     import store
-    store.HANDOVER = {"room": room, "ready": ready} if room is not None else None
+    store.HANDOVER = {"room": room, "ready": ready, "given_at": given_at} if room is not None else None
     for k in range(tries):
         if k:
             time.sleep(4)
@@ -1280,7 +1280,7 @@ def _take_over(hwnd, sw, plan, log):
                 store.close_inventory(hwnd)
             step(sw, "under the store")
             if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60, poll=HANDOVER_POLL_S):
-                opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready)
+                opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready, given_at=time.time())
             elif ready is not None:
                 store.close_inventory(hwnd)
             if opened:   # (the old shop's spot is ours now: kept as our store's spot, so our heartbeat note says its floor
