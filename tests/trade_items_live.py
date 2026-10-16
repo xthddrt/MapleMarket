@@ -10,7 +10,7 @@ trade window pixel for pixel against the recorded pictures (the Mac's own: *_mac
 empty (receiver) / the counts; any doubt: CANCEL, nothing moves.
 
     python tests/trade_items_live.py receive <me> <partner> <spot_x> <n_items>
-    python tests/trade_items_live.py give    <me> <partner> <spot_x> "<item name>" ["<item name>" ...]
+    python tests/trade_items_live.py give    <me> <partner> <spot_x> "<item name>" ["<item name>" ...]   (Use or Deco; 9 at most)
 e.g. the Mac:  receive Brahma Thrifty 125.5 2
      desk1:    give Thrifty Brahma 130.5 "Earring Evasion Scroll: Greater" "Topwear HP Scroll: Intermediate"
 """
@@ -158,15 +158,23 @@ try:
         trade.press_trade(hwnd, partner, me, log)
     else:
         names = sys.argv[5:]
-        # (our items' slots first, the inventory open: the Use tab read by hovering, as a swap's stock read)
-        tab_items = store.read_tab(hwnd, "use")
+        assert len(names) <= 9, "a trade window holds 9 items: run it again for the rest"
+        # (our items' slots first, the inventory open: the Use and Deco tabs read by hovering, as a swap's stock read;
+        # a tab is read only if a name is in neither tab read so far: scrolls in Use, NX in Deco)
+        tabs = {}
         batch = []
         for want in names:
-            hit = next((s for s in tab_items if s["name"] == want and s["slot"] not in [b["slot"] for b in batch]), None)
+            hit = None
+            for tab in ("use", "deco"):
+                if tab not in tabs and hit is None and not any(s["name"] == want for t in tabs.values() for s in t):
+                    tabs[tab] = store.read_tab(hwnd, tab)
+                hit = hit or next((dict(s, tab=tab) for s in tabs.get(tab, []) if s["name"] == want
+                                   and (tab, s["slot"]) not in [(b["tab"], b["slot"]) for b in batch]), None)
             if hit is None:
-                raise SystemExit(f"{want!r} isn't in our Use tab: {[s['name'] for s in tab_items]}")
-            batch.append({"tab": "use", "slot": hit["slot"], "name": want, "units": hit["count"]})
-        log("to give: " + ", ".join(f"{b['name']} x{b['units']} (use slot {b['slot']})" for b in batch))
+                raise SystemExit(f"{want!r} isn't in our Use or Deco tab: "
+                                 f"{[s['name'] for t in tabs.values() for s in t]}")
+            batch.append({"tab": hit["tab"], "slot": hit["slot"], "name": want, "units": hit["count"]})
+        log("to give: " + ", ".join(f"{b['name']} x{b['units']} ({b['tab']} slot {b['slot']})" for b in batch))
         store.close_inventory(hwnd)
         tell(f"READY: waiting for {partner}'s trade request ({GIVE_WAIT_S // 60} min) to give "
              + ", ".join(f"{b['name']} x{b['units']}" for b in batch))
