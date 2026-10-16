@@ -504,12 +504,29 @@ def count_listable(hwnd):
     inventory = {tab: read_tab(hwnd, tab) for tab in STOCK_TABS}
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
     buys = [json.loads(l) for l in open(os.path.join(sr.ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
-    listings, _ = plan(inventory, feed, buys)
+    listings, _ = plan(inventory, feed, buys, split=partner_held_ids())
     close_inventory(hwnd)
     return len(listings)
 
 
-def plan(inventory, feed, buys, listed=()):
+def partner_held_ids():
+    """The item ids the other money account holds (its latest stock record on the server: GET /api/inventory), or an
+    empty set (not two money accounts, or not known): a scroll of ours it holds too is split (plan's `split`)."""
+    try:
+        import money_swap
+        import sync_client
+        if not money_swap.dual():
+            return set()
+        st = money_swap.state(max_age_s=60)
+        machine = ((st.get("accounts") or {}).get(money_swap.partner()) or {}).get("machine")
+        recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
+        rec = next((r for r in recs if machine and r.get("machine") == machine), None)
+        return {i["item_id"] for i in (rec or {}).get("items") or [] if i.get("item_id") and i.get("units")}
+    except Exception:   # noqa: BLE001
+        return set()
+
+
+def plan(inventory, feed, buys, listed=(), split=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,
     at their average cost); the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
@@ -565,6 +582,11 @@ def plan(inventory, feed, buys, listed=()):
                 continue
             if iid in trade_items.HOLD_IDS:   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
                 notes.append(f"{s['name']}: held, not sold (the owner's hold list)")
+                continue
+            if iid in split and trade_items.STAT_SCROLL_IDS[0] <= iid <= trade_items.STAT_SCROLL_IDS[1]:
+                # (owner, 2026-10-16: "scrolls ... just not split between the accounts"; asked: "it wont list scrolls if
+                # its split between accounts right": right. split: the ids the other money account holds)
+                notes.append(f"{s['name']}: the other account holds some too (split): not listed")
                 continue
             if iid not in bought or bought[iid][0] <= 0:
                 notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")

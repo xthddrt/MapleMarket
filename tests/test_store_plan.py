@@ -71,6 +71,9 @@ store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
 checks.append(("2 slots: the scroll (9k) and the NX under 100k, not the 400k NX", sorted(e["name"] for e in chosen),
                ["Cheap NX", "Low Scroll"]))
+chosen, notes = store.plan(inv2, feed2, buys2, split={2040555})
+checks.append(("a scroll the other account holds some of too (split): not listed (owner, 2026-10-16), the NX instead",
+               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Dear NX"], True)))
 store.traded_names = lambda: NAMES
 store.SLOTS = real
 

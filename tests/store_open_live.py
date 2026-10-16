@@ -94,7 +94,7 @@ if not already_open:
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
     buys = [json.loads(l) for l in open(os.path.join(ROOT, "logs", "buys.jsonl"), encoding="utf-8") if l.strip()]
     store.record_inventory(inventory, "store opening (before listing)", listed, feed)
-    listings, notes = store.plan(inventory, feed, buys, listed)
+    listings, notes = store.plan(inventory, feed, buys, listed, split=store.partner_held_ids())
     lap("feed fetched, plan made")
     store.close_inventory(hwnd)
     _where = store.store_location()
