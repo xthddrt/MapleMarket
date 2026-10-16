@@ -975,6 +975,43 @@ def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
     return ok
 
 
+MINIMAP_MINUS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_minus_button.png"))   # the minimap's own -
+MINIMAP_PLUS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_plus_button.png"))     # ... and + (Windows)
+
+
+def _click_minimap_button(hwnd, template):
+    f = sr.grab(hwnd)
+    res = cv2.matchTemplate(f[0:30, 0:420], template, cv2.TM_CCOEFF_NORMED)
+    _, score, _, (x, y) = cv2.minMaxLoc(res)
+    if score < 0.9:
+        return False
+    sr.click(hwnd, x + template.shape[1] // 2, y + template.shape[0] // 2, jitter_x=0, jitter_y=0)
+    return True
+
+
+def room_by_clicks(hwnd, log=print):
+    """"entrance", a room number or None: the map's name read with mouse clicks only, the minimap's own - collapsing
+    it and its + opening it again (no M: with a store window up letters go into its title; owner 2026-10-16: a store
+    set up by hand must have its room recorded too)."""
+    if MINIMAP_MINUS is None or MINIMAP_PLUS is None:
+        return None
+    was = minimap_state(sr.grab(hwnd), ocr=False)
+    if was != "collapsed":
+        if not _click_minimap_button(hwnd, MINIMAP_MINUS):
+            log("  the minimap's - button isn't seen")
+            return None
+        end = time.time() + 1.5
+        while time.time() < end and minimap_state(sr.grab(hwnd), ocr=False) != "collapsed":
+            time.sleep(0.05)
+    left, top, _, _ = sr.client_rect(hwnd)   # (the pointer off the title: resting on it after the click, it covered
+    sr.move_mouse(left + 300, top + 200)     #  the letters: "FrewlarketEntrance", live test 2026-10-16 14:45)
+    time.sleep(0.15)
+    where = map_name_now(hwnd, log=log)
+    if was != "collapsed" and not _click_minimap_button(hwnd, MINIMAP_PLUS):
+        log("  the minimap's + button isn't seen: left collapsed")
+    return where
+
+
 def where_am_i(hwnd, fresh=False, log=print):
     """"entrance", a room number (1-11), or None (unknown: unreadable, or not a Free Market map). The
     location confirmed last, if nothing since could have changed it (no minimap toggling, no

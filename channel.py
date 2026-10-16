@@ -269,6 +269,57 @@ def read_window(hwnd, log=print):
     return readings[0]
 
 
+MENU_BUTTON = cv2.imread(os.path.join(ROOT, "templates", "menu_button.png"))   # the bottom bar's MENU (Windows)
+CHANGE_ITEM = (44, 33)    # the game menu's CHANGE CHANNEL item, from the top-left of its "GAME MENU" title (probe 2026-10-16)
+CANCEL_BUTTON = (525, 147)   # the Change Channel window's CANCEL, from the top-left of its title (probe 2026-10-16)
+
+
+def read_by_clicks(hwnd, log=print):
+    """The channel, read with mouse clicks only: MENU on the bottom bar -> CHANGE CHANNEL -> the blue button -> CANCEL
+    (no Esc / Enter: with a store window up, Esc may close it and letters go into its title; owner 2026-10-16: a store
+    set up by hand must have its channel recorded too). None if any step isn't seen; the window closed either way."""
+    if MENU_BUTTON is None:
+        return None
+    f = sr.grab(hwnd)
+    anchor = find_window(f)
+    if anchor is None:
+        if not menu_open(f):
+            res = cv2.matchTemplate(f, MENU_BUTTON, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (x, y) = cv2.minMaxLoc(res)
+            if score < MATCH_MIN:
+                log(f"  the MENU button isn't seen ({score:.2f})")
+                return None
+            sr.click(hwnd, x + MENU_BUTTON.shape[1] // 2, y + MENU_BUTTON.shape[0] // 2, jitter_x=0, jitter_y=0)
+            ok, f = _wait_for(hwnd, menu_open, 2.0)
+            if not ok:
+                log("  MENU didn't open the game menu")
+                return None
+        m = _find(f, MENU_TITLE)
+        if m is None:
+            return None
+        sr.click(hwnd, m[0] + CHANGE_ITEM[0], m[1] + CHANGE_ITEM[1], jitter_x=0, jitter_y=0)
+        anchor, f = _wait_for(hwnd, find_window, 2.0)
+        if not anchor:
+            log("  CHANGE CHANNEL didn't open the channel window")
+            if menu_open(sr.grab(hwnd)):   # (closed again by its own button: MENU)
+                res = cv2.matchTemplate(sr.grab(hwnd), MENU_BUTTON, cv2.TM_CCOEFF_NORMED)
+                _, score, _, (x, y) = cv2.minMaxLoc(res)
+                if score >= MATCH_MIN:
+                    sr.click(hwnd, x + MENU_BUTTON.shape[1] // 2, y + MENU_BUTTON.shape[0] // 2, jitter_x=0, jitter_y=0)
+            return None
+    cursor_off_window(hwnd, anchor)
+    readings = [on_channel(sr.grab(hwnd), anchor) for _ in range(2)]
+    sr.click(hwnd, anchor[0] + CANCEL_BUTTON[0], anchor[1] + CANCEL_BUTTON[1], jitter_x=0, jitter_y=0)
+    gone, _ = _wait_for(hwnd, lambda fr: not find_window(fr), 2.0)
+    if not gone:
+        log("  CANCEL didn't close the channel window")
+    if readings[0] is None or readings[0] != readings[1]:
+        log(f"  couldn't read the channel (readings {readings})")
+        return None
+    _record_read(readings[0], log)
+    return readings[0]
+
+
 def current_channel(hwnd, log=print):
     """Read the channel the game is on (read_window). None if it can't be read. Each read is
     recorded, and confirms the channel of the crawls since the last change."""
