@@ -459,12 +459,17 @@ SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around th
 SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
 
 
-def rush_through_portal(hwnd, target, arrived, log=print):
+def rush_through_portal(hwnd, target, arrived, log=print, floor=None):
     """Walk straight at a portal's spot holding the arrow key (no stop, no taps) and press Up on every look from
     RUSH_UP_WITHIN before it: the moment we're on it, Up takes us through. arrived(frame) says we went through.
-    True if it did; False with every key let go (the caller then goes the careful way: walk_to_dot, then Up)."""
+    True if it did; False with every key let go (the caller then goes the careful way: walk_to_dot, then Up).
+    floor: the portal's floor: Up only while the dot is on it (order 470, 2026-10-15: on the ground floor, taken for
+    the upper one, the rush to room 10's spot pressed Up into room 5's portal just past it)."""
     pos = find_dot(hwnd, tries=4)
     if pos is None:
+        return False
+    if floor is not None and pos[1] != floor:
+        log("  not on the portal's floor: no rush")
         return False
     if abs(target - pos[0]) < 0.25:   # (on it already)
         sr.press_key("up")
@@ -488,6 +493,9 @@ def rush_through_portal(hwnd, target, arrived, log=print):
                 continue
             to_go = (target - d[0]) * sign
             if to_go < -RUSH_PASS:
+                break
+            if floor is not None and d[1] != floor:
+                log("  not on the portal's floor: the rush stopped")
                 break
             if to_go <= RUSH_UP_WITHIN:
                 sr.key_down("up")
@@ -539,7 +547,7 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
                 return False
     t_floor = time.time()
     set_location(None)
-    if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log):
+    if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log, floor=floor):
         # The fade can be missed while the portal was taken after all (2026-10-14 02:01, order 327: desk1 stood in
         # room 4 by the order's shop, the careful way looked for its dot on the Entrance minimap, pressed Up in the
         # room and gave the order up): read the map's name first, and go on if it's the room.
