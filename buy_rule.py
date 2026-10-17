@@ -100,6 +100,8 @@ FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with 
 A_PIECE = 9_000
 A_SCROLL_UNIT = 2_000
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
+ALWAYS_BUY = 0.35   # at or under ALWAYS_BUY x fair (65% off) always a buy, whatever the fair and M (owner, 2026-10-16:
+                    # "lets limit it to 65%. so any fair, if it is 65% discount to fair we buy it no matter what")
 
 
 def k_of(M):
@@ -120,13 +122,15 @@ def is_buy(mf, stackable, fair, price, M):
     """True if one unit at this price is a buy (the trigger above)."""
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
+    if price <= ALWAYS_BUY * fair:   # (65% off: a buy, however deep the discount the trigger asks of a cheap item)
+        return True
     return margin(mf, fair, price) >= slot_charge(stackable, M, fair) + k_of(M) * price
 
 
 def limit_price(mf, stackable, fair, M):
-    """The highest price per unit the trigger buys at (0: never)."""
+    """The highest price per unit the trigger buys at (never under ALWAYS_BUY x fair)."""
     a = slot_charge(stackable, M, fair)
-    return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
+    return max(ALWAYS_BUY * fair, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
 def units_trigger(mf, stackable, qty, fair, price, M):

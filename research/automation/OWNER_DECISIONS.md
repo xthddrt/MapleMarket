@@ -387,3 +387,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    running buyer: it takes the spot (handover); two: the poorer buyer takes the top 18 from the other, then the spot
    (top18, then handover). The shop waits up to 30 min (REFRESH_SWAP_WAIT_S) for it; no buyer running, the server
    refusing a swap, or nobody taking it in time: the store closes and the client restarts as before.
+
+25. **65% off fair is always a buy (2026-10-16)**: "we do have a higher discount needed for cheaper items but lets limit
+   it to 65%. so any fair, if it is 65% discount to fair we buy it no matter what for the nx and stat scrolls we trade".
+   The buy trigger (buy_rule.is_buy / limit_price) buys any traded NX or stat scroll at or under 0.35 x fair
+   (buy_rule.ALWAYS_BUY), whatever its fair and our trading mesos; above that the trigger is unchanged. It matters for
+   cheap items: NX pieces under ~25k fair (before: never bought at 10k), scrolls under ~5k fair at 3M+.
