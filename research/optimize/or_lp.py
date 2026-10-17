@@ -52,6 +52,7 @@ OWNER_RULES = False
 CAP = 0.80           # (only with OWNER_RULES)
 DEAL_MAX = 1.50      # deal classes offered up to this x fair (no owner cap: a deal above it is never worth buying)
 STACK_H = 12.0        # a scroll stack listed holds this many hours of its sales
+COST_START = 0.75     # a listed unit's cost as a share of fair before the first solve (then: what the LP pays)
 RHO_H = 0.001         # the cost of a mesos tied up in trading stock, per hour (owner, 2026-10-16: spare mesos go into the
                       # held NX, ~0.06-0.37%/h in the wealth layer, or lose inflation as cash: tied-up mesos aren't free)
 WORK_H = 2.0          # mesos in transit: a bought unit's cost is tied up this long before it's listed
@@ -108,7 +109,7 @@ def lam(liq, kind, r, F):
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 
-def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
+def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit_cost=None):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     liq = json.load(open(os.path.join(HERE, liq_file), encoding='utf-8'))
     S = D['sales']
@@ -196,8 +197,9 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
     names['capital'] = row[0]
     cols, vals = [], []
     for k in items:
-        cost_k = F[k] * float(np.average(deals[deals.key == k].r, weights=deals[deals.key == k].d)) \
-            if (deals.key == k).any() else F[k] * 0.6
+        # the cost of a listed unit (its tied-up mesos): what the LP pays for the item's units (solve() iterates it from
+        # COST_START x fair; the average of ALL the item's deal classes overstated it once deals went past 0.80 x fair)
+        cost_k = (unit_cost or {}).get(k, F[k] * COST_START)
         cols += [iy[k] + j for j in range(nR)]
         vals += list(hold[k] * cost_k)
     cols += list(range(2, 2 + nq)); vals += list(WORK_H * deals.p.values)
@@ -281,12 +283,21 @@ def hold_assets(D, h1, hold_ids, M):
     return out, pi_h
 
 
-def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
-    m = build(h0, h1, M, deals_mode, liq_file, hold_ids)
+def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iters=6):
     t = time.time()
-    res = linprog(m['c'], A_ub=m['A_ub'], b_ub=m['b_ub'], A_eq=m['A_eq'], b_eq=m['b_eq'], bounds=m['bounds'],
-                  method='highs')
-    assert res.status == 0, res.message
+    unit_cost = None
+    for _ in range(iters):   # (fixed point: each item's listed-unit cost = the average price the LP pays for it)
+        m = build(h0, h1, M, deals_mode, liq_file, hold_ids, unit_cost)
+        res = linprog(m['c'], A_ub=m['A_ub'], b_ub=m['b_ub'], A_eq=m['A_eq'], b_eq=m['b_eq'], bounds=m['bounds'],
+                      method='highs')
+        assert res.status == 0, res.message
+        q_ = res.x[2:2 + m['nq']]
+        g = m['deals'].assign(q=q_, pq=q_ * m['deals'].p).groupby('key')[['q', 'pq']].sum()
+        new = {k: float(z.pq / z.q) for k, z in g.iterrows() if z.q > 1e-9}
+        prev = unit_cost or {}
+        unit_cost = {**prev, **new}
+        if prev and all(abs(v - prev.get(k, 0.0)) <= 1e-3 * v for k, v in new.items()):
+            break
     x = res.x
     deals, items, F, kind, iy, nR, nq = m['deals'], m['items'], m['F'], m['kind'], m['iy'], m['nR'], m['nq']
     duals_ub = res.ineqlin.marginals          # <= 0 for a binding <= row in a minimisation

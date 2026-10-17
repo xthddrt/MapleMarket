@@ -65,28 +65,36 @@ How to read it:
 - r = list price / fair (live s = r / the room's factor); b = buy price / fair.
 - Each value is the sold-weighted answer for the items the LP traded in the bucket.
 - **A bucket with no traded item is empty** (`--fill`: the LP's break-even formula, `*`).
-- One-shop model profit: 73.2k/h (it was 55.5k/h with the rules; most of the gain is from trading the held NX).
+- One-shop model profit: 80.4k/h (it was 55.5k/h with the owner rules; most of the gain is from trading the held NX).
+- "Traded" = the LP chooses to buy and sell the item. An item can trade in the market and still not be traded by the
+  LP: Gloves Attack Scroll: Intermediate (fair ~0.77M; 1,302 sightings in 165 h) was never seen under 0.815 x fair,
+  above its break-even 0.807, so there was never a deal to buy.
+- An item's bucket is its median fair over the hours used: Ink-and-Wash Painting Name Tag Ring was 2.15M, so it sits
+  in 2M–3M.
 
 | Fair bucket | NX r | NX b | NX items | Scroll r | Scroll b | Scroll items |
 |---|---|---|---|---|---|---|
-| 15k–20k | 0.700 | 0.515 | 27 | 0.700 | 0.300 | 1 |
-| 20k–30k | 0.713 | 0.531 | 8 | 0.725 | 0.364 | 9 |
-| 30k–40k | 0.755 | 0.557 | 4 | 0.761 | 0.465 | 8 |
-| 40k–50k | 0.798 | 0.624 | 5 | 0.994 | 0.664 | 2 |
-| 50k–65k | 0.800 | 0.650 | 4 | 0.992 | 0.706 | 4 |
-| 65k–80k | 0.800 | 0.633 | 4 | 0.999 | 0.718 | 6 |
-| 80k–100k | 0.825 | 0.657 | 4 | 0.997 | 0.725 | 7 |
-| 100k–130k | 0.907 | 0.726 | 2 | 0.950 | 0.722 | 2 |
-| 130k–170k | 0.912 | 0.755 | 2 | 0.962 | 0.757 | 2 |
-| 170k–220k | 0.875 | 0.744 | 2 | 0.989 | 0.763 | 5 |
-| 220k–300k | 0.900 | 0.752 | 2 | 0.913 | 0.749 | 4 |
-| 300k–400k | – | – | 0 | 0.900 | 0.746 | 1 |
-| 400k–550k | 0.950 | 0.778 | 2 | – | – | 0 |
-| 550k–750k | 0.975 | 0.790 | 1 | – | – | 0 |
-| 750k–1M | 0.975 | 0.793 | 1 | – | – | 0 |
-| 2M–3M | 0.990 | 0.811 | 1 | – | – | 0 |
+| 15k–20k | 0.672 | 0.487 | 25 | 0.625 | 0.269 | 1 |
+| 20k–30k | 0.677 | 0.506 | 6 | 0.654 | 0.341 | 8 |
+| 30k–40k | 0.720 | 0.530 | 4 | 0.712 | 0.454 | 8 |
+| 40k–50k | 0.771 | 0.599 | 5 | 0.918 | 0.643 | 2 |
+| 50k–65k | 0.795 | 0.634 | 4 | 0.950 | 0.687 | 3 |
+| 65k–80k | 0.775 | 0.618 | 3 | 0.950 | 0.702 | 6 |
+| 80k–100k | 0.812 | 0.642 | 3 | 0.949 | 0.712 | 7 |
+| 100k–130k | 0.888 | 0.712 | 2 | 0.925 | 0.717 | 2 |
+| 130k–170k | 0.912 | 0.752 | 2 | 0.962 | 0.754 | 2 |
+| 170k–220k | 0.875 | 0.746 | 2 | 0.981 | 0.764 | 5 |
+| 220k–300k | 0.900 | 0.759 | 2 | 0.928 | 0.759 | 4 |
+| 300k–400k | – | – | 0 | 0.925 | 0.767 | 1 |
+| 400k–550k | 0.975 | 0.807 | 2 | – | – | 0 |
+| 550k–750k | 1.025 | 0.839 | 1 | – | – | 0 |
+| 750k–1M | 1.000 | 0.834 | 1 | – | – | 0 (Gloves Attack Scroll: no deal under its break-even) |
+| 1M–1.5M | 1.025 | 0.845 | 1 | | | |
+| 2M–3M | 1.050 | 0.883 | 1 | | | |
 
-Empty: under 15k (both kinds); NX 300k–400k and 1M–2M; scrolls from 400k (no deals at a profit there).
+**The cost of tied-up mesos** is what the LP actually pays for each item (iterated to a fixed point), not the
+average of the item's deal classes. That average reached about 1.17 x fair once deals ran to 1.5 x fair, and wrongly
+kept the Thought Bubble Ring out.
 
 **Grid fixes, 2026-10-16:**
 
