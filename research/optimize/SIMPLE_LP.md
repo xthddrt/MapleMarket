@@ -110,13 +110,43 @@ whatever π is.
 buyer (the full model's liquidation tiers). That is why its b runs about 0.035 lower, most at 100k+ fair. Re-adding it
 brings back the most complex piece for about 3.5% of fair.
 
-## 4. Re-running on a new snapshot
+## 4. Smooth factors for any fair (`or_smooth.py` -> `or_smooth.json`)
+
+The simple LP's own logic at any fair F, using its slot-hour value and π:
+- r(F) = the r maximising r F (1 − fee) − slot_hour / λ(r, F);
+- b(F) = that maximum / (F (1 + π)).
+
+It reproduces the LP's per-item answers to within 0.007 (r) and 0.001 (b). It is written as 13 anchor points per kind,
+evenly spaced in log fair across the range of traded items, with a light 3-point smoothing. Between anchors,
+interpolate in a straight line in log10(fair); beyond the ends, use the end value. Against the LP's items: |Δr| 0.006,
+|Δb| 0.001–0.003.
+
+Anchors on 2026-10-16:
+
+| NX fair | r | b | | Scroll fair | r | b |
+|---|---|---|---|---|---|---|
+| 17,063 | 0.613 | 0.395 | | 19,252 | 0.513 | 0.186 |
+| 25,528 | 0.645 | 0.434 | | 24,266 | 0.570 | 0.264 |
+| 38,192 | 0.700 | 0.490 | | 30,586 | 0.631 | 0.338 |
+| 57,138 | 0.748 | 0.540 | | 38,552 | 0.742 | 0.439 |
+| 85,483 | 0.777 | 0.573 | | 48,592 | 0.853 | 0.540 |
+| 127,890 | 0.819 | 0.624 | | 61,247 | 0.899 | 0.600 |
+| 191,334 | 0.860 | 0.674 | | 77,199 | 0.884 | 0.615 |
+| 286,251 | 0.905 | 0.706 | | 97,304 | 0.875 | 0.630 |
+| 428,256 | 0.963 | 0.744 | | 122,646 | 0.878 | 0.643 |
+| 640,707 | 1.039 | 0.798 | | 154,588 | 0.885 | 0.655 |
+| 958,551 | 1.095 | 0.846 | | 194,848 | 0.893 | 0.666 |
+| 1,434,073 | 1.116 | 0.873 | | 245,595 | 0.900 | 0.677 |
+| 2,145,494 | 1.168 | 0.922 | | 309,557 | 0.905 | 0.689 |
+
+## 5. Re-running on a new snapshot
 
 ```
 .venv-research/Scripts/python.exe research/optimize/bt_prep.py
 .venv-research/Scripts/python.exe research/optimize/bt_sightings.py
 .venv-research/Scripts/python.exe research/optimize/bt_liq.py --mode corrected --from-hour 48 --bandsl 10
 .venv-research/Scripts/python.exe research/optimize/or_simple.py
+.venv-research/Scripts/python.exe research/optimize/or_smooth.py      # the smooth factors -> or_smooth.json
 ```
 
 - Set the window (`hours`) to the steady part of the new data.
