@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tempfile
 
 import store
+import buy_rule  # noqa: E402
 store._live_factors = lambda: None   # (these cases are the LIST_EXTRA prices; the factors: tests/test_factors_rule.py)
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
@@ -116,24 +117,28 @@ store.traded_names = lambda: NAMES
 
 # Priced by where the store stands (owner, 2026-10-13: the NX + scrolls location table): fair x the factor, rounded
 # down to ...999; not known: fair - 6%
-checks.append(("location not known: fair x 0.94", (store.location_factor(), store.sell_price(47_682)), (0.94, 43_999)))
+checks.append(("location not known: fair x 0.94", (store.location_factor(), store.sell_price(47_682)), (0.94, 44_799)))   # (47,682 x 0.94 = 44,821 -> the first 3 digits, then 9s)
 # (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
 # checked here: the table, the ...999 rounding)
 TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
 store.set_store_location(1, 1, "test", log=lambda *a: None)
 f11 = TABLE["1"]["1"]
 checks.append((f"channel 1 room 1: the table's x{f11} (fair 47,682 -> {47_682 * f11:,.0f} -> ...999)",
-               (store.location_factor(), store.sell_price(47_682)), (f11, int(47_682 * f11 // 1000) * 1000 - 1)))
+               (store.location_factor(), store.sell_price(47_682)), (f11, buy_rule.store_price(47_682, f11))))
 store.set_store_location(10, 9, "test", log=lambda *a: None)
 f109 = TABLE["10"]["9"]
 checks.append((f"channel 10 room 9: the table's x{f109}", (store.location_factor(), store.sell_price(47_682)),
-               (f109, int(47_682 * f109 // 1000) * 1000 - 1)))
+               (f109, buy_rule.store_price(47_682, f109))))
 checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
-import buy_rule  # noqa: E402
 checks.append(("a place given beats where the store stands (ch 1 room 1's factor, not ch 10 room 9's)",
                store.sell_price(47_682, (1, 1)), buy_rule.store_price(47_682, f11)))
 store.set_store_location(None, None, "test", log=lambda *a: None)
-checks.append(("location cleared: fair x 0.94 again", store.sell_price(47_682), 43_999))
+checks.append(("location cleared: fair x 0.94 again", store.sell_price(47_682), buy_rule.store_price(47_682, 0.94)))
+checks.append(("rounding (owner, 2026-10-17): the first 3 digits, then 9s",
+               [buy_rule.store_price(f, 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
+               [1_879_999, 187_999, 44_799, 5_989, 752]))
+checks.append(("rounding: to the CLOSEST such price, up as well as down (owner, 2026-10-17)",
+               [buy_rule.store_price(f, 1.0) for f in (188_600, 188_400, 5_996)], [188_999, 187_999, 5_999]))
 
 bad = 0
 for name, got, want in checks:
@@ -142,14 +147,15 @@ for name, got, want in checks:
     print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
 print("FAILURES:", bad)
 
-# The listing discount by kind (owner, 2026-10-16: NX 6%, scrolls 3% below fair x the location factor)
+# The listing discount (owner, 2026-10-17: 5% for NX and scrolls alike below fair x the location factor; was NX 6%,
+# scrolls 3%)
 import store as _st  # noqa: E402
 _loc = _st.store_location
 _st.store_location = lambda: None   # (fair x 0.94 when not known)
-_ok = [(_st.sell_price(100_000, kind="NX"), buy_rule.store_price(100_000, 0.94 * 0.94)),
-       (_st.sell_price(50_000, item_id=2040506), buy_rule.store_price(50_000, 0.94 * 0.97)),
-       (_st.sell_price(50_000, item_id=1057098), buy_rule.store_price(50_000, 0.94 * 0.94)),
+_ok = [(_st.sell_price(100_000, kind="NX"), buy_rule.store_price(100_000, 0.94 * 0.95)),
+       (_st.sell_price(50_000, item_id=2040506), buy_rule.store_price(50_000, 0.94 * 0.95)),
+       (_st.sell_price(50_000, item_id=1057098), buy_rule.store_price(50_000, 0.94 * 0.95)),
        (_st.sell_price(50_000), buy_rule.store_price(50_000, 0.94))]
 _st.store_location = _loc
-print(("ok  " if all(a == b for a, b in _ok) else "FAIL"), "listing price: NX x (1 - 6%), scrolls x (1 - 3%), kind unknown: none",
+print(("ok  " if all(a == b for a, b in _ok) else "FAIL"), "listing price: NX and scrolls x (1 - 5%), kind unknown: none",
       _ok)

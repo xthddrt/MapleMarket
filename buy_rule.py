@@ -22,25 +22,19 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
-MAX_ROUND_CUT = 0.05   # the store price's rounding down to ...9s takes at most this off loc x fair (owner, 2026-10-16:
-                       # "sales price rounding can't drop vs fair * discount more than 5% or so")
-
-
 def store_price(fair, loc):
-    """Our store's price for an item at fair (owner, 2026-10-12): loc x fair (fair less 6%; was 10%), rounded DOWN to a
-    price ending in as many 9s as it has digits less 2 (fair 47,682 -> 44,821 -> 43,999; 6,377 -> 5,994 -> 5,899;
-    800 -> 749); where that would cut more than MAX_ROUND_CUT, down to a price whose 3rd digit is 4 or 9 instead
-    (108,712 -> 104,999, not 99,999; 16,920 -> 16,499, not 15,999); under 100, the whole mesos. The one definition: store.sell_price lists at it, margin() counts it."""
+    """Our store's price for an item at fair: the price of 3 leading digits followed by 9s that is CLOSEST to loc x
+    fair (owner, 2026-10-17: "3 digits in front and rest are 9s ... whatever is closest to fair * factor sell"; within
+    half a step either way, under 0.5%, so the buy factor doesn't zigzag with fair): 188,000 -> 187,999; 188,600 ->
+    188,999; 1,880,000 -> 1,879,999; 47,000 -> 46,999; 5,996 -> 5,999 (a tie goes down); under 1,000, the whole mesos. The one
+    definition: store.sell_price lists at it, margin() counts it."""
     p = int(fair * loc)
-    nines = len(str(p)) - 2
-    if nines < 1:
+    step = 10 ** max(len(str(p)) - 3, 0)
+    if step == 1:
         return max(1, p)
-    step = 10 ** nines
-    out = (p + 1) // step * step - 1
-    if out < p * (1 - MAX_ROUND_CUT):   # (cut more than MAX_ROUND_CUT: down to a 3rd digit of 4 or 9 instead, owner
-        step //= 2                     #  2026-10-16: "like 3 digits but the 3rd must be a 4 or a 9": Gloves Magic Attack
-        out = (p + 1) // step * step - 1   # Scroll: Greater 115,406 x 0.942 = 108,712 was 99,999 (-8%), now 104,999;
-    return out                             # a step of half the 9s' always cuts under 5%)
+    down = (p + 1) // step * step - 1          # (the nearest such price at or under p, and the next one up)
+    up = down + step
+    return up if up - p < p - down else down
 
 
 def margin(mf, fair, price):
@@ -100,8 +94,10 @@ FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with 
 A_PIECE = 9_000
 A_SCROLL_UNIT = 2_000
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
-ALWAYS_BUY = 0.35   # at or under ALWAYS_BUY x fair (65% off) always a buy, whatever the fair and M (owner, 2026-10-16:
-                    # "lets limit it to 65%. so any fair, if it is 65% discount to fair we buy it no matter what")
+# (ALWAYS_BUY, 0.35 x fair always a buy: removed, owner 2026-10-17: "remove the 0.35 floor. We will just not buy some
+#  items")
+USE_FACTORS = False   # the LP's factors (feed meta "factors") decide buying and listing: off, owner 2026-10-17 ("lets go
+                      # back to the pre LP formulation"); the Factors tab keeps showing them
 
 
 def k_of(M):
@@ -146,24 +142,22 @@ def factor(factors, kind, fair, var):
 
 def is_buy(mf, stackable, fair, price, M):
     """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above)."""
-    if (mf or {}).get("factors"):
+    if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return b is not None and price > 0 and price <= b * fair
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
-    if price <= ALWAYS_BUY * fair:   # (65% off: a buy, however deep the discount the trigger asks of a cheap item)
-        return True
     return margin(mf, fair, price) >= slot_charge(stackable, M, fair) + k_of(M) * price
 
 
 def limit_price(mf, stackable, fair, M):
-    """The highest price per unit the trigger buys at (never under ALWAYS_BUY x fair); with the factors, b(fair) x
+    """The highest price per unit the trigger buys at (0: never a buy); with the factors (USE_FACTORS), b(fair) x
     fair (0: below the model's range)."""
-    if (mf or {}).get("factors"):
+    if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return 0.0 if b is None else b * fair
     a = slot_charge(stackable, M, fair)
-    return max(ALWAYS_BUY * fair, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
+    return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
 def units_trigger(mf, stackable, qty, fair, price, M):

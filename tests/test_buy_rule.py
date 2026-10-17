@@ -126,7 +126,8 @@ for M in (2e6, 4e6):
             a = (2_000 if st else 9_000) * (1 + ((M / 2e6) ** 0.5 - 1) * max(0.0, 1 - F / 100_000))
             lim_ = BR.limit_price(MF, st, F, M)
             check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: the limit is (net - {a:,.0f}) / 1.2, capped at "
-                  "0.80 x fair, never under 0.35 x fair", round(lim_, 6), round(max(0.35 * F, min(0.80 * F, (net(F) - a) / 1.2)), 6))
+                  "0.80 x fair, 0 when the margin can't pay the slot (no 0.35 floor, owner 2026-10-17)", round(lim_, 6),
+                  round(max(0.0, min(0.80 * F, (net(F) - a) / 1.2)), 6))
             if lim_ > 2:
                 check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: bought just under the limit, not just over",
                       (BR.is_buy(MF, st, F, lim_ - 1, M), BR.is_buy(MF, st, F, lim_ + 1, M)), (True, False))
@@ -140,10 +141,9 @@ check("... and at 100k+ fair it's the same at any mesos (scrolls and NX)",
             for M in (3e6, 4e6, 6e6)), (True,) * 12)
 check("... and falls as fair rises (scrolls 5k / 10k / 50k / 300k at 3M)",
       d(True, 5_000, 3e6) > d(True, 10_000, 3e6) > d(True, 50_000, 3e6) > d(True, 300_000, 3e6), True)
-check("owner 2026-10-16: 65% off fair is always a buy: a cheap NX piece (fair 10k, its margin can't pay the 9,000 slot "
-      "charge) at 3,500 at 2M and 6M, a 5k scroll at 1,750 at 6M; 3,501 not",
-      (BR.limit_price(MF, False, 10_000, 2e6), BR.is_buy(MF, False, 10_000, 3_500, 2e6), BR.is_buy(MF, False, 10_000, 3_500, 6e6),
-       BR.is_buy(MF, True, 5_000, 1_750, 6e6), BR.is_buy(MF, False, 10_000, 3_501, 2e6)), (3_500.0, True, True, True, False))
+check("owner 2026-10-17: no 0.35 floor: a cheap NX piece (fair 10k, its margin can't pay the 9,000 slot charge) is not "
+      "bought even at 65% off; nor nearly free",
+      (BR.is_buy(MF, False, 10_000, 3_500, 2e6), BR.is_buy(MF, False, 10_000, 100, 2e6)), (False, False))
 check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's own limit (~76%) isn't cut off; above 0.80 never",
       (round(BR.limit_price(MF, True, 1_000_000, 2e6) / 1_000_000, 2), BR.is_buy(MF, True, 1_000_000, 810_000, 1e5)),
       (0.76, False))

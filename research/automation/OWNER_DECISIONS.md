@@ -454,3 +454,17 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      until you are not a shop. And any swap protocol is done.").
    - Tests: tests/test_three_runners.py. Untested live: the start chain's two trades back to back; the time between
      step 1 and step 2 (each account picks up its step between rooms).
+
+29. **Back to the pre-LP buy and list rules, simplified (2026-10-17)**: after the LP factors' first night (decision 27:
+   the store sold out at ~0.5 x fair while almost nothing was bought), "lets go back to the pre LP formulation".
+   - **The LP factors are off** for buying and listing (buy_rule.USE_FACTORS = False); the Factors tab keeps showing
+     them (research). The buy trigger is the one from decision 25: 0.97 x our list price - price >= slot charge +
+     0.20 x price, price <= 0.80 x fair.
+   - **No 0.35 floor** (owner: "remove the 0.35 floor. We will just not buy some items"): an item whose margin can't pay
+     its slot charge is not bought, however cheap.
+   - **One 5% list discount** for NX and scrolls (store.LIST_EXTRA; was NX 6%, scrolls 3%): list at fair x the room
+     factor x 0.95.
+   - **Rounding: the first 3 digits, then 9s** (owner: "3 digits in front and rest are 9s"): the cut is always under 1%
+     (1,880,000 -> 1,879,999; was 1,799,999, a 4.3% cut). The old ...999 rounding cut 0-5% depending on the fair, which
+     made the buy factor zigzag (2M NX stricter than 1M; 100k scrolls looser than 50k and 200k): now smooth.
+   - Open: the buy margin still assumes a 0.94 list price (feed mesos_filter "loc"), not the 0.95 we list at.

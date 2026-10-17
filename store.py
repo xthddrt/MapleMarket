@@ -88,7 +88,8 @@ def set_store_location(channel, room, how, log=print):
                                  if where else f"not known ({how}): prices at fair x {1 - SELL_DISCOUNT:.2f}"))
 
 
-LIST_EXTRA = {"NX": 0.06, "scroll": 0.03}   # an extra discount below fair x location factor, by kind (owner,
+LIST_EXTRA = {"NX": 0.05, "scroll": 0.05}   # (owner, 2026-10-17: "a 5% discount for NX and Scrolls not the 3 and 6%. just
+#   bucketed one discount"; was NX 0.06, scroll 0.03) an extra discount below fair x location factor, by kind (owner,
 # 2026-10-16: "implement nx 6% and scrolls 3% listing discount": selling faster frees account-hours for buying; NX sell
 # ~2x faster at 6% off, scrolls ~1.2x at 3%: the model's best, about +10% profit per hour with the measured store downtime)
 
@@ -120,7 +121,7 @@ def sell_price(fair, where=None, item_id=None, kind=None):
     import buy_rule
     k = kind or kind_of(item_id)
     factors = _live_factors()
-    if factors and k:   # (OWNER_DECISIONS 27: the simple LP's list factor r(fair) x the room's factor; below the
+    if buy_rule.USE_FACTORS and factors and k:   # (OWNER_DECISIONS 27: the simple LP's list factor r(fair) x the room's factor; below the
         #   model's range: its first anchor's r, the cheapest it prices)
         kd = "nx" if k == "NX" else "scroll"
         r = buy_rule.factor(factors, kd, fair, "r")

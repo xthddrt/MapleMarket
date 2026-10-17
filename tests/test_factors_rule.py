@@ -17,6 +17,7 @@ FACT = {"updated": "test", "pi": 0.086, "anchors": {
     "scroll": {"fair": [20_000, 100_000, 700_000], "r": [0.50, 0.90, 0.95], "b": [0.20, 0.60, 0.75]}}}
 MF = json.load(open(os.path.join(ROOT, "research", "optimize", "mesos_filter_params.json"), encoding="utf-8"))
 MF.update(trading_mesos=5_000_000, rule="mesos")
+BR.USE_FACTORS = True   # (the factor path itself, kept for when the factors are switched on again; off: checked last)
 MFF = {**MF, "factors": FACT}
 checks = []
 
@@ -43,7 +44,8 @@ check("a fair below the range: never a buy (even nearly free)", BR.is_buy(MFF, T
 check("limit_price = b x fair", round(BR.limit_price(MFF, False, 200_000, 5e6)), 130_000)
 check("limit_price below the range: 0", BR.limit_price(MFF, True, 10_000, 5e6), 0.0)
 check("units_trigger: a scroll offer under b: all of it", BR.units_trigger(MFF, True, 7, 100_000, 59_000, 5e6), 7)
-check("without factors: the old trigger (0.35 floor)", BR.is_buy(MF, True, 20_000, 6_900, 5e6), True)
+check("without factors: the trigger (no 0.35 floor, owner 2026-10-17): a 20k scroll at 0.345 x fair", BR.is_buy(MF, True, 20_000, 6_900, 5e6),
+      BR.limit_price(MF, True, 20_000, 5e6) >= 6_900)
 
 # the buyer's rule parameters carry the feed's factors
 buyer._feed["meta"] = {"mesos_filter": MF, "factors": FACT, "snapshot_ms": 0}
@@ -63,6 +65,14 @@ check("below the range: the first anchor's r", store.sell_price(10_000, where=(6
 store._live_factors = lambda: None
 check("no factors: the old price (LIST_EXTRA)", store.sell_price(100_000, where=(6, 1), kind="scroll"),
       BR.store_price(100_000, loc * (1 - store.LIST_EXTRA["scroll"])))
+
+BR.USE_FACTORS = False   # (production, owner 2026-10-17: the pre-LP rule; the factors are ignored)
+check("USE_FACTORS off: the feed's factors don't change the buy limit", BR.limit_price(MFF, False, 200_000, 5e6),
+      BR.limit_price(MF, False, 200_000, 5e6))
+store._live_factors = lambda: FACT
+check("USE_FACTORS off: the factors don't change the list price", store.sell_price(100_000, where=(6, 1), kind="scroll"),
+      BR.store_price(100_000, loc * 0.95))
+store._live_factors = lambda: None
 
 fails = 0
 for name, got, want in checks:
