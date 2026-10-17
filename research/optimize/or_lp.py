@@ -53,7 +53,40 @@ CAP = 0.80           # (only with OWNER_RULES)
 DEAL_MAX = 1.50      # deal classes offered up to this x fair (no owner cap: a deal above it is never worth buying)
 STACK_H = 12.0        # a scroll stack listed holds this many hours of its sales
 COST_START = 0.75     # a listed unit's cost as a share of fair before the first solve (then: what the LP pays)
-RHO_H = 0.001         # the cost of a mesos tied up in trading stock, per hour (owner, 2026-10-16: spare mesos go into the
+# The shop lists the most valuable stock first (owner, 2026-10-16: "it will effectively get exactly the best 18 slot
+# items ... it is only put in if it deserves a top 18 spot"): a priority queue. An item's units wait for a slot while
+# the stock ranked at or above it (by listing value: an NX piece its fair, a scroll stack units x fair) fills the
+# slots; the wait (Erlang C, the slots as servers, that load) is charged as tied-up mesos (RHO_H a mesos-hour) on each
+# unit bought. As the higher-value load nears the slots' capacity the wait (and the charge) goes to infinity: never
+# listed. Fixed point with the LP (solve()).
+PRIORITY = False          # (the wait charge as a fixed point oscillates: the LP fills the slots to 100% and the
+                         # last-ranked item's wait is infinite; SLOT_UTIL gives the queue its headroom instead)
+# Total profit (owner, 2026-10-16: "my objective is to maximize total profit. which includes both realized and
+# unrealized ... i don't care if an item doesn't ever get listed"): MTM True lets units bought exceed units sold (held
+# stock, valued at MARK x fair: unrealized profit) and makes purchases be paid from sales (spend <= revenue + CASH_IN_H
+# an hour: unrealized profit buys nothing); no slot headroom then (SLOT_UTIL 1) and no charge on tied-up mesos (RHO_H 0)
+MTM = True           # (owner, 2026-10-16: total profit, held stock at a realistic liquidation value)
+MARK = 0.97          # (MARK_MODE 'flat') held stock's value as a share of fair (0.97: sold at fair less the fee)
+# MARK_MODE 'liquidation' (owner, 2026-10-16: "go with option 2, realistic liquidation value"): held stock is worth what
+# the market would pay to absorb it: per item, price tiers of the grid, each holding at most LIQ_SHARE x LIQ_RATIO x
+# the market's units an hour bought in that tier (sales at r_j <= price/fair < r_j+1), valued at r_j x fair x (1-FEE);
+# beyond the market's demand, held units are worth nothing. LIQ_SHARE: our share of the buyers when selling it off
+# (others sell too); LIQ_RATIO: hours to sell a pile off per hour it took to build (1: a week's pile over a week)
+MARK_MODE = 'liquidation'
+LIQ_SHARE = 0.5
+LIQ_RATIO = 1.0
+LIQ_SHARED = True    # the pile is sold by the same shop to the same buyers as the live stock: its slot-hours go in the
+                     # store's slot row and its tiers in the item's demand rows (no separate sell-off shop or buyers)
+LIQ_SHOPS = 1.0      # (LIQ_SHARED False) shops selling the pile off: a held unit in tier r_j takes 1 / lam(r_j) slot-hours, and the pile's
+                     # slot-hours fit in SLOTS x OPEN x LIQ_SHOPS x LIQ_RATIO per hour it took to build
+CASH_IN_H = 0.0      # mesos an hour available beyond sales revenue (0: steady state, purchases paid by sales)
+SLOT_UTIL = 1.00         # the slots are used at most this much on average: headroom so the lowest-ranked listing
+                         # still gets a slot (owner, 2026-10-16: "only put in if it deserves a top 18 spot")
+PRIORITY_KEY = 'value'   # 'value': the most valuable listing first (the bot's top 18); 'rate': the most profit per
+                         # slot-hour first (sales an hour per listing x margin per unit: the c-mu / Smith's rule)
+WAIT_CAP_H = 5000.0   # a wait longer than this counts as never listed (the charge stops growing)
+WAIT_DAMP = 0.5       # each round: new wait = DAMP x old + (1 - DAMP) x computed
+RHO_H = 0.0           # (0 with MTM: held stock is valued, not idle; 0.001 before) the cost of a mesos tied up in trading stock, per hour (owner, 2026-10-16: spare mesos go into the
                       # held NX, ~0.06-0.37%/h in the wealth layer, or lose inflation as cash: tied-up mesos aren't free)
 WORK_H = 2.0          # mesos in transit: a bought unit's cost is tied up this long before it's listed
 # The wealth layer (owner, 2026-10-16: "excess mesos are bad to keep as mesos because its inflationary ... buy the most
@@ -109,7 +142,7 @@ def lam(liq, kind, r, F):
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 
-def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit_cost=None):
+def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit_cost=None, wait_h=None):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     liq = json.load(open(os.path.join(HERE, liq_file), encoding='utf-8'))
     S = D['sales']
@@ -172,6 +205,8 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
         nv += len(assets) + 1
     c = np.zeros(nv)
     c[2:2 + nq] = deals.p.values                           # cost (minimise -profit)
+    if wait_h:                                              # the wait for a slot (priority queue), as tied-up mesos
+        c[2:2 + nq] += RHO_H * deals.p.values * deals.key.map(wait_h).fillna(0.0).values
     lamv, rev, hold = {}, {}, {}
     for k in items:
         lv = lam(liq, kind[k], R_GRID, F[k])
@@ -193,7 +228,7 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
     names['accounts'] = row[0]; ub([0, 1], [1, 1], 3.0)
     names['slots'] = row[0]
     cols = [iy[k] + j for k in items for j in range(nR)]
-    ub(cols + ['Se'], [1.0] * len(cols) + [-SLOTS * OPEN], 0.0)   # (Se: the selling shops; resolved below)
+    ub(cols + ['Se'], [1.0] * len(cols) + [-SLOTS * OPEN * SLOT_UTIL], 0.0)   # (Se: the selling shops; resolved below)
     names['capital'] = row[0]
     cols, vals = [], []
     for k in items:
@@ -221,16 +256,52 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
         for k in range(3):
             sl = vis[k + 1] - vis[k]
             ub([iV, 0], [1.0, -sl], vis[k] - sl * k)
+    dem_row = {}
     for k in items:                                         # demand caps: for each r, sales at >= r <= demand at >= r
         for j in range(nR):
             cols = [iy[k] + jj for jj in range(j, nR)]
+            dem_row[(k, j)] = row[0]
             ub(cols, list(lamv[k][j:]), float(dem[k][j]))
     eqrow = 0
     names['flow0'] = 0
     q_of = deals.groupby('key').indices
-    for k in items:                                         # bought = sold
+    iA = {}
+    a_bounds = []
+    if MTM:                                                 # held stock (units/h kept, never sold), valued per MARK_MODE
+        add_c = []
+        for k in items:
+            if MARK_MODE == 'flat':
+                iA[k] = [nv]; nv += 1; add_c.append(-MARK * F[k]); a_bounds.append((0, None))
+            else:                                           # price tiers: the market's demand in each, our share
+                tiers = np.append(dem[k][:-1] - dem[k][1:], dem[k][-1])   # units/h at r_j <= r < r_j+1 (last: >= top)
+                iA[k] = list(range(nv, nv + nR)); nv += nR
+                add_c += list(-R_GRID * F[k] * (1 - FEE))
+                a_bounds += [(0, float(max(0.0, t)) * LIQ_SHARE * LIQ_RATIO) for t in tiers]
+        c = np.append(c, add_c)
+        if MARK_MODE != 'flat' and LIQ_SHARED:              # the same shop and the same buyers as the live stock
+            for k in items:
+                for j in range(nR):
+                    i = iA[k][j]
+                    ub_r.append(names['slots']); ub_c.append(i); ub_v.append(1.0 / float(lamv[k][j]))
+                    for jj in range(0, j + 1):              # a unit sold at r_j counts in the demand at >= r_jj, jj <= j
+                        ub_r.append(dem_row[(k, jj)]); ub_c.append(i); ub_v.append(1.0)
+            a_bounds[:] = [(0, None)] * len(a_bounds)        # (the shared rows cap it, not LIQ_SHARE)
+        elif MARK_MODE != 'flat':                           # a separate sell-off shop's slot-hours
+            cols = [i for k in items for i in iA[k]]
+            vals = [1.0 / float(lamv[k][j]) for k in items for j in range(nR)]
+            names['liq_slots'] = row[0]
+            ub(cols, vals, float(SLOTS * OPEN * LIQ_SHOPS * LIQ_RATIO))
+        cols, vals = [], []                                 # cash: purchases <= sales revenue + CASH_IN_H
+        cols += list(range(2, 2 + nq)); vals += list(deals.p.values)
+        for k in items:
+            cols += [iy[k] + j for j in range(nR)]; vals += list(-rev[k])
+        names['cash'] = row[0]
+        ub(cols, vals, float(CASH_IN_H))
+    for k in items:                                         # bought = sold (+ held, with MTM)
         cols = [2 + n_ for n_ in q_of.get(k, [])] + [iy[k] + j for j in range(nR)]
         vals = [1.0] * len(q_of.get(k, [])) + list(-lamv[k])
+        if MTM:
+            cols = cols + list(iA[k]); vals = vals + [-1.0] * len(iA[k])
         eq_r.extend([eqrow] * len(cols)); eq_c.extend(cols); eq_v.extend(vals); eq_b.append(0.0); eqrow += 1
     f = EPISODE_H / (EPISODE_H + SEARCH_H)
     iSe = nv
@@ -246,10 +317,11 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
         bounds += [(0, None)]
     if HOLD['on']:
         bounds += [(0, cap) for _, _, cap in assets] + [(HOLD['cash_min'], None)]
+    bounds += a_bounds                                      # held stock (tiers)
     bounds += [(0, None)]                                   # Se
     return dict(c=c, A_ub=A_ub, b_ub=np.array(ub_b), A_eq=A_eq, b_eq=np.array(eq_b), bounds=bounds, deals=deals,
                 items=items, kind=kind, F=F, iy=iy, nR=nR, nq=nq, names=names, lamv=lamv, H=H,
-                hold=assets, iH=iH if HOLD['on'] else {}, iC=iC if HOLD['on'] else None,
+                hold=assets, iH=iH if HOLD['on'] else {}, iA=iA, iC=iC if HOLD['on'] else None,
                 pi_h=pi_h if HOLD['on'] else None)
 
 
@@ -283,11 +355,64 @@ def hold_assets(D, h1, hold_ids, M):
     return out, pi_h
 
 
-def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iters=6):
+def erlang_c_wait(load, servers, mean_service):
+    """Mean wait for a slot (M/M/c, Erlang C): load = slots busy on average, servers = slots, mean_service = hours a
+    listing holds its slot."""
+    c = max(1, int(round(servers)))
+    if load <= 0:
+        return 0.0
+    if load >= c * 0.999:
+        return WAIT_CAP_H
+    term, ssum = 1.0, 1.0
+    for n in range(1, c):
+        term *= load / n
+        ssum += term
+    last = term * load / c * c / (c - load)          # a^c / c! x c / (c - a)
+    pw = last / (ssum + last)
+    return float(min(WAIT_CAP_H, pw * mean_service / (c - load)))
+
+
+def priority_waits(m, x, liq, unit_cost=None):
+    """{item: hours its units wait for a slot}: items ranked by listing value; each sees the slot load of the items
+    ranked at or above it (the LP's listings) as an M/M/c queue on the store's slots."""
+    items, iy, nR, F, kind = m['items'], m['iy'], m['nR'], m['F'], m['kind']
+    Se = x[-1]                                         # the selling shops (the last variable)
+    slots = SLOTS * OPEN * max(Se, 1e-9)
+    rows = []
+    for k in items:
+        y = x[iy[k]:iy[k] + nR]
+        lv = m['lamv'][k]
+        hold = np.ones(nR) if kind[k] == 'nx' else np.maximum(1.0, lv * STACK_H)
+        ys = y.sum()
+        cost = (unit_cost or {}).get(k, F[k] * COST_START)
+        if ys > 1e-9:
+            units = float((y * hold).sum() / ys)       # units a listing holds
+            sold = float((y * lv).sum())
+            svc = ys / (sold / units)                  # hours a listing holds its slot
+            r_avg = float((y * R_GRID).sum() / ys)
+            per_slot_h = sold / ys * (r_avg * F[k] * (1 - FEE) - cost)
+        else:                                          # (not traded: as if listed near fair)
+            j = int(np.argmin(abs(R_GRID - 0.95)))
+            units, sold, svc = float(hold[j]), 0.0, float(hold[j] / lv[j])
+            per_slot_h = float(lv[j] * (R_GRID[j] * F[k] * (1 - FEE) - cost))
+        key = units * F[k] if PRIORITY_KEY == 'value' else per_slot_h
+        rows.append((k, key, ys, sold / units if units else 0.0, svc))
+    rows.sort(key=lambda z: -z[1])
+    out, load, arr = {}, 0.0, 0.0
+    for k, val, ys, a, svc in rows:
+        load_k, arr_k = load + ys, arr + a
+        mean_svc = load_k / arr_k if arr_k > 1e-12 else svc
+        out[k] = erlang_c_wait(load_k / slots * round(slots) if slots > 0 else 0.0, round(slots), mean_svc)
+        load, arr = load_k, arr_k
+    return out
+
+
+def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iters=40):
     t = time.time()
-    unit_cost = None
-    for _ in range(iters):   # (fixed point: each item's listed-unit cost = the average price the LP pays for it)
-        m = build(h0, h1, M, deals_mode, liq_file, hold_ids, unit_cost)
+    unit_cost, wait_h, last = None, None, None
+    liq = json.load(open(os.path.join(HERE, liq_file), encoding='utf-8'))
+    for it in range(iters):   # (fixed point: listed-unit costs = what the LP pays; the slot waits = the priority queue)
+        m = build(h0, h1, M, deals_mode, liq_file, hold_ids, unit_cost, wait_h)
         res = linprog(m['c'], A_ub=m['A_ub'], b_ub=m['b_ub'], A_eq=m['A_eq'], b_eq=m['b_eq'], bounds=m['bounds'],
                       method='highs')
         assert res.status == 0, res.message
@@ -296,8 +421,16 @@ def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iter
         new = {k: float(z.pq / z.q) for k, z in g.iterrows() if z.q > 1e-9}
         prev = unit_cost or {}
         unit_cost = {**prev, **new}
-        if prev and all(abs(v - prev.get(k, 0.0)) <= 1e-3 * v for k, v in new.items()):
+        done_cost = bool(prev) and all(abs(v - prev.get(k, 0.0)) <= 1e-3 * v for k, v in new.items())
+        if PRIORITY:
+            w = priority_waits(m, res.x, liq, unit_cost)
+            wait_h = w if wait_h is None else {k: WAIT_DAMP * wait_h.get(k, 0.0) + (1 - WAIT_DAMP) * v for k, v in w.items()}
+        obj = -res.fun
+        if done_cost and (not PRIORITY or (last is not None and abs(obj - last) <= 1e-4 * abs(obj))):
             break
+        last = obj
+    m['wait_h'] = wait_h or {}
+    m['iterations'] = it + 1
     x = res.x
     deals, items, F, kind, iy, nR, nq = m['deals'], m['items'], m['F'], m['kind'], m['iy'], m['nR'], m['nq']
     duals_ub = res.ineqlin.marginals          # <= 0 for a binding <= row in a minimisation
@@ -307,6 +440,7 @@ def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iter
     pi_M = -duals_ub[m['names']['capital']]
     q = x[2:2 + nq]
     deals = deals.assign(q=q, bought_share=np.where(deals.Dall > 0, q / deals.Dall, 0))
+    pi_cash_ = -duals_ub[m['names']['cash']] if 'cash' in m['names'] else 0.0
     per_item = []
     for j, k in enumerate(items):
         y = x[iy[k]:iy[k] + nR]
@@ -317,11 +451,17 @@ def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), iter
         per_item.append({'key': k, 'kind': kind[k], 'fair': F[k], 'listings': float(y.sum()), 'sold_h': sold,
                          'list_r': r_list, 's': r_list / LOC if np.isfinite(r_list) else np.nan,   # (live: r / the room's factor)
                          'b_max_bought': float(bought.r.max()) if len(bought) else np.nan,
-                         'mu': float(mu[j]), 'b_dual': float(mu[j] / (F[k] * (1 + pi_M * WORK_H)))})
+                         'mu': float(mu[j]), 'b_dual': float(mu[j] / (F[k] * (1 + pi_M * WORK_H + pi_cash_))),
+                         'wait_h': float(m['wait_h'].get(k, 0.0)),
+                         'held_h': float(sum(x[i] for i in m['iA'][k])) if m.get('iA') else 0.0,
+                         'held_value_h': float(-sum(m['c'][i] * x[i] for i in m['iA'][k])) if m.get('iA') else 0.0})
     holdings = {k: float(x[m['iH'][k]]) for k, _, _ in m['hold']} if m['hold'] else {}
     hold_ret = {k: ret for k, ret, _ in m['hold']}
-    trading_profit = float(-(m['c'][:2 + nq + len(items) * nR] @ x[:2 + nq + len(items) * nR]))
-    return {'objective_h': -res.fun, 'profit_h': trading_profit, 'B': x[0], 'S': x[1],
+    trading_profit = float(-(m['c'][:2 + nq + len(items) * nR] @ x[:2 + nq + len(items) * nR]))   # (realized)
+    unrealized = 0.0   # (realized / unrealized: or_run / or_gradient split them per item from per_item)
+    pi_cash = -duals_ub[m['names']['cash']] if 'cash' in m['names'] else 0.0
+    return {'objective_h': -res.fun, 'profit_h': trading_profit, 'unrealized_h': unrealized, 'pi_cash': pi_cash, 'B': x[0], 'S': x[1], 'iterations': m['iterations'],
+            'slot_load': float(sum(z['listings'] for z in per_item)) / (SLOTS * OPEN * max(x[-1], 1e-9)),
             'holdings': holdings, 'hold_return_h': hold_ret, 'cash': float(x[m['iC']]) if m['iC'] is not None else None,
             'pi_h': m['pi_h'], 'pi_slot_hour': pi_slot, 'pi_account_hour': pi_acct,
             'pi_mesos_hour': pi_M, 'spend_h': float((q * deals.p).sum()), 'units_h': float(q.sum()),

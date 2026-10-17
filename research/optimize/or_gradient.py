@@ -56,8 +56,8 @@ def build(M=5e6, open_=0.90, shops=1, hours=(48, 213), liq_file=LIQ):
     pi = res['pi_slot_hour']
     liq = json.load(open(os.path.join(HERE, liq_file), encoding='utf-8'))
     P = pd.DataFrame(res['per_item'])
-    P = P[P.sold_h > 1e-6]
-    out = {'slot_hour_value': pi, 'profit_h': res['profit_h'], 'M': M, 'open': open_, 'shops': shops,
+    P = P[P.sold_h > 1e-6]   # (an item bought only to hold has no list price; held stock is ~0 in the shared-shop model)
+    out = {'slot_hour_value': pi, 'profit_h': res['objective_h'], 'M': M, 'open': open_, 'shops': shops,
            'hours': list(hours), 'liq': liq_file}
     for kind in ('nx', 'scroll'):
         rows = []
@@ -97,7 +97,8 @@ if __name__ == '__main__':
     L.RHO_H = a.rho
     T = build(a.M, a.open, a.shops)
     json.dump(T, open(os.path.join(HERE, 'or_gradient.json'), 'w'), indent=1)
-    print(f"one-shop LP: profit {T['profit_h']:,.0f}/h, slot-hour value {T['slot_hour_value']:,.0f}, capital charge {L.RHO_H:.2%}/h")
+    print(f"one-shop LP: total profit {T['profit_h']:,.0f}/h (MTM {L.MTM}, mark {L.MARK_MODE}), slot-hour value {T['slot_hour_value']:,.0f}, "
+          f"slot use cap {L.SLOT_UTIL:.0%}, capital charge {L.RHO_H:.2%}/h")
     for kind in ('nx', 'scroll'):
         print(f'--- {kind}: fair bucket | r (list / fair) | b (buy / fair) | margin r x 0.97 - b | source')
         for z in T[kind]:

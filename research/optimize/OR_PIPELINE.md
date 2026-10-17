@@ -51,50 +51,49 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
   1 hour searching per 3–6 hour stint. Searches of over an hour in busy times, and failed searches, aren't counted.
 - Spending was 105k/h with 1 shop, about 53k per scraper-hour.
 
-**The grid** (`or_gradient.py`, one shop, the banded selling speed, capital charge 0.1%/h; `or_gradient.json`).
+**The grid** (`or_gradient.py`; `or_gradient.json`).
 
-**No owner trade rules** (owner, 2026-10-16: "remove whatever trade buy or sell rules or heuristics i have"):
-- no 0.80 cap on deals (deals up to 1.5 x fair are offered and the LP decides);
-- no 0.35 always-buy floor;
-- the held NX are traded like any item;
-- list prices tried 0.50–1.50 x fair.
+**Objective: total profit = realized + unrealized** (owner, 2026-10-16), with held stock at a **realistic liquidation
+value** (owner's option 2):
+- Held stock is worth what the market would pay to absorb it, sold by **the same single shop** (it takes the shop's
+  slot-hours) to **the same buyers** as the live stock (it counts in the item's demand rows).
+- Purchases are paid from sales (unrealized profit buys nothing).
+- No slot headroom (the owner doesn't mind items never listed) and no capital charge (held stock is valued, not idle).
+- No owner trade rules (no 0.80 cap, no 0.35 floor, the held NX traded); one shop.
 
-`--owner-rules` puts the cap, the floor and the held list back.
-
-How to read it:
-- r = list price / fair (live s = r / the room's factor); b = buy price / fair.
-- Each value is the sold-weighted answer for the items the LP traded in the bucket.
-- **A bucket with no traded item is empty** (`--fill`: the LP's break-even formula, `*`).
-- One-shop model profit: 80.4k/h (it was 55.5k/h with the owner rules; most of the gain is from trading the held NX).
-- "Traded" = the LP chooses to buy and sell the item. An item can trade in the market and still not be traded by the
-  LP: Gloves Attack Scroll: Intermediate (fair ~0.77M; 1,302 sightings in 165 h) was never seen under 0.815 x fair,
-  above its break-even 0.807, so there was never a deal to buy.
-- An item's bucket is its median fair over the hours used: Ink-and-Wash Painting Name Tag Ring was 2.15M, so it sits
-  in 2M–3M.
+Result: total profit 95.0k/h, against 85.4k/h realized-only on the same settings. Valued realistically, the model holds
+almost nothing (about 0.04 units/h, an expensive item sold patiently to high-paying buyers). Valuing held stock at fair
+gave 125–143k/h, but on a pile growing about 13M a week that one shop could never sell: paper profit.
 
 | Fair bucket | NX r | NX b | NX items | Scroll r | Scroll b | Scroll items |
 |---|---|---|---|---|---|---|
-| 15k–20k | 0.672 | 0.487 | 25 | 0.625 | 0.269 | 1 |
-| 20k–30k | 0.677 | 0.506 | 6 | 0.654 | 0.341 | 8 |
-| 30k–40k | 0.720 | 0.530 | 4 | 0.712 | 0.454 | 8 |
-| 40k–50k | 0.771 | 0.599 | 5 | 0.918 | 0.643 | 2 |
-| 50k–65k | 0.795 | 0.634 | 4 | 0.950 | 0.687 | 3 |
-| 65k–80k | 0.775 | 0.618 | 3 | 0.950 | 0.702 | 6 |
-| 80k–100k | 0.812 | 0.642 | 3 | 0.949 | 0.712 | 7 |
-| 100k–130k | 0.888 | 0.712 | 2 | 0.925 | 0.717 | 2 |
-| 130k–170k | 0.912 | 0.752 | 2 | 0.962 | 0.754 | 2 |
-| 170k–220k | 0.875 | 0.746 | 2 | 0.981 | 0.764 | 5 |
-| 220k–300k | 0.900 | 0.759 | 2 | 0.928 | 0.759 | 4 |
-| 300k–400k | – | – | 0 | 0.925 | 0.767 | 1 |
-| 400k–550k | 0.975 | 0.807 | 2 | – | – | 0 |
-| 550k–750k | 1.025 | 0.839 | 1 | – | – | 0 |
-| 750k–1M | 1.000 | 0.834 | 1 | – | – | 0 (Gloves Attack Scroll: no deal under its break-even) |
-| 1M–1.5M | 1.025 | 0.845 | 1 | | | |
-| 2M–3M | 1.050 | 0.883 | 1 | | | |
+| 15k–20k | 0.625 | 0.444 | 21 | 0.525 | 0.177 | 1 |
+| 20k–30k | 0.642 | 0.462 | 6 | 0.575 | 0.276 | 3 |
+| 30k–40k | 0.683 | 0.486 | 2 | 0.638 | 0.394 | 6 |
+| 40k–50k | 0.737 | 0.565 | 3 | 0.862 | 0.577 | 2 |
+| 50k–65k | 0.750 | 0.600 | 3 | 0.900 | 0.632 | 3 |
+| 65k–80k | 0.750 | 0.584 | 2 | 0.900 | 0.652 | 6 |
+| 80k–100k | 0.770 | 0.605 | 3 | 0.897 | 0.666 | 7 |
+| 100k–130k | 0.850 | 0.677 | 2 | 0.875 | 0.681 | 2 |
+| 130k–170k | 0.892 | 0.724 | 2 | 0.950 | 0.717 | 1 |
+| 170k–220k | 0.850 | 0.725 | 2 | 0.940 | 0.730 | 5 |
+| 220k–300k | 0.875 | 0.740 | 2 | 0.903 | 0.738 | 4 |
+| 300k–400k | – | – | 0 | 0.900 | 0.744 | 1 |
+| 400k–550k | 0.961 | 0.795 | 2 | – | – | 0 |
+| 550k–750k | 1.000 | 0.828 | 1 | – | – | 0 |
+| 750k–1M | 1.000 | 0.838 | 1 | – | – | 0 |
+| 1M–1.5M | 1.037 | 0.861 | 1 | | | |
+| 2M–3M | 1.100 | 0.909 | 1 | | | |
 
-**The cost of tied-up mesos** is what the LP actually pays for each item (iterated to a fixed point), not the
-average of the item's deal classes. That average reached about 1.17 x fair once deals ran to 1.5 x fair, and wrongly
-kept the Thought Bubble Ring out.
+**Knobs** (all in `or_lp.py`):
+- `MTM` (total profit) with `MARK_MODE` `'liquidation'` / `'flat'` (MARK x fair).
+- `LIQ_SHARED` (the pile shares the shop and the buyers); with it False, `LIQ_SHARE` / `LIQ_RATIO` / `LIQ_SHOPS` give the
+  sell-off its own shop.
+- `SLOT_UTIL`; `RHO_H`; `OWNER_RULES`.
+
+**On ranking the listings:** the bot's "most valuable listings first" is kept. On the LP's items it orders listings
+almost exactly like profit per slot-hour, the theoretically right rule (rank correlation 0.94; dearer listings also earn
+more per slot-hour: about 2.1k under 25k fair, about 3.5k over 400k). The ranking decides who waits, not what sells.
 
 **Grid fixes, 2026-10-16:**
 
