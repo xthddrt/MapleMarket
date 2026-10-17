@@ -515,8 +515,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    - **No shop**: a running account opens the shop (the top 18 from the others first, money_start) when its mesos are at
      or under 50k (money_swap.OPEN_AT_MESOS) or it sent a buy order in the last 15 min (AFFORD_S) for a deal it couldn't
      pay for (buyer.for_shop). Several at once: the poorest. No item count to open.
-   - **A shop with no store standing** (its game closed, sold out, a disconnect) reopens only on the same trigger;
-     otherwise it gives up the shop and all scrape.
+   - **Every new shop first gets the top 18 from the other running accounts** (owner: "if you get trigger with low
+     mesos to open shop then you get traded all the items up to top 18 from other 2 accounts"): money_start, one give18
+     per other account, then the store. A shop with no store standing (its game closed, sold out, a disconnect) gives
+     up the shop, so the no-shop rule decides again, the top-18 trade included; only a fresh opening (right after that
+     trade, or with nobody to trade with) opens a store directly.
    - **Unchanged**: an open store closes when the items for sale across the accounts are 12 or fewer (CLOSE_AT_ITEMS);
      with a shop open, the decision 28 swap trigger and chain.
    - Tests: tests/test_three_runners.py ("31: ...").

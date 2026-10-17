@@ -830,6 +830,7 @@ def _policy_three(st, log):
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
         _last["state"] = None
+        _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
         _alert(f"{me}: {why}", kind="shop_policy")
         raise ShopTime()
     if len(cur) != 1 or not runners:
@@ -1925,15 +1926,14 @@ def shop_loop(hwnd, log=print):
     least = lambda: (None if three() or (BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)))   # (three:
                      else MIN_LISTINGS)   # the store opens with any number of listings, never given up; owner 2026-10-17)
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
-    if three() and store_watch.own_store_state() != "opened":
-        # (a shop with no store open, e.g. after the game closed, is no shop: it opens one only as a new shop would,
-        #  OWNER_DECISIONS 31: at or under OPEN_AT_MESOS or a buy order sent lately for a deal it couldn't pay for)
-        _st = state(max_age_s=0)
-        ok, _ = _open_trigger(_st, _mesos_active(_st))
-        if not ok:
-            why = f"no store open and no reason to open one (over {OPEN_AT_MESOS:,} mesos, no unpaid deal): all scrape"
-            give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
-            return None
+    if three() and store_watch.own_store_state() != "opened" and time.time() - _last.get("opening", 0) > 10 * 60:
+        # (a shop with no store open that isn't a fresh opening, e.g. after the game closed, is no shop: the no-shop rule
+        #  decides again, and a new shop always gets the top 18 from the other accounts first; owner, 2026-10-17: "if you
+        #  get trigger with low mesos to open shop then you get traded all the items up to top 18 from other 2 accounts")
+        why = "no store open: the shop given up, the no-shop rule decides (the top 18 from the others first)"
+        give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
+        return None
+    _last["opening"] = 0
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
             open_store(hwnd, log, least())
@@ -1994,13 +1994,13 @@ def shop_loop(hwnd, log=print):
                 else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
                     own = [r for r in _own_record_rows() if r.get("where") != "store"] + (_last.get("store_rows") or [])
                 n = items_for_sale(st, own=own)
-                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone is reopened only as a new shop opens:
-                #  _open_trigger, OWNER_DECISIONS 31)
-                reopen, _ = (True, "") if standing else _open_trigger(st, _mesos_active(st))
-                if (n is not None and n <= CLOSE_AT_ITEMS) or not reopen:
+                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone: the shop given up, the no-shop rule
+                #  decides, so a new shop gets the top 18 from the others first, OWNER_DECISIONS 31)
+                if (n is not None and n <= CLOSE_AT_ITEMS) or not standing:
                     why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape"
                            if n is not None and n <= CLOSE_AT_ITEMS
-                           else f"our store is gone and no reason to open one (over {OPEN_AT_MESOS:,} mesos): all scrape")
+                           else "our store is gone: the shop given up, the no-shop rule decides (the top 18 from the "
+                                "others first)")
                     give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}", mesos=cash)
                     return None
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
@@ -2542,6 +2542,7 @@ def handle(sw, hwnd, log=print):
             return
         if mode == "give18" and (sw.get("info") or {}).get("opens"):   # (the start chain's last step: our store now)
             log("=== the top 18 of all three accounts is ours: opening our store")
+            _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
             shop_turn(hwnd, log)
             return
         if mode == "give18":   # (the chain, OWNER_DECISIONS 28: its next step is open the moment ours is done: straight
