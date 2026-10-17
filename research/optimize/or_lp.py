@@ -17,7 +17,7 @@ bt_liq.json; nothing from our own records):
              sum_{r' >= r} y[i,r'] lam(r', F_i) <= Dem_i(r)     (we sell no more than the market's buyers at >= r)
              sum y[i,r] hold_i(r) cost_i + WORK_H x sum q[c] p_c <= M              (mesos tied up: stock + in transit)
                  hold_i(r) = units a listing holds: an NX piece 1; a scroll stack STACK_H hours of its sales
-  owner rules: deal classes above CAP x fair are not offered (b <= 0.80).
+  owner rules (OWNER_RULES, off by default): deals above CAP x fair not offered; the held NX not traded.
 
 The shadow prices (HiGHS duals) give the rules:  a unit of item i in stock is worth mu_i (the flow-balance dual), so
 buy a deal of item i when price <= mu_i - (capital dual) x WORK_H x price, i.e. b_i = mu_i / (F_i (1 + pi_M WORK_H));
@@ -46,7 +46,11 @@ SLOTS, OPEN = 18, 0.70
 # by trades), every one beyond it rotates and spends SEARCH_H finding a spot per EPISODE_H open: it sells only
 # EPISODE_H / (EPISODE_H + SEARCH_H) of its time (the account is busy either way)
 SHOP_MAX, SEARCH_H, EPISODE_H = 3.0, 0.0, 6.0
-CAP = 0.80
+# Owner trade rules: switchable (owner, 2026-10-16: "remove whatever trade buy or sell rules or heuristics i have" -
+# off by default; the LP decides): OWNER_RULES True = deals above 0.80 x fair not offered, the held NX never traded
+OWNER_RULES = False
+CAP = 0.80           # (only with OWNER_RULES)
+DEAL_MAX = 1.50      # deal classes offered up to this x fair (no owner cap: a deal above it is never worth buying)
 STACK_H = 12.0        # a scroll stack listed holds this many hours of its sales
 RHO_H = 0.001         # the cost of a mesos tied up in trading stock, per hour (owner, 2026-10-16: spare mesos go into the
                       # held NX, ~0.06-0.37%/h in the wealth layer, or lose inflation as cash: tied-up mesos aren't free)
@@ -66,7 +70,7 @@ HOLD = dict(
     share_cap=0.25,    # ... and at most this share of M in one item
     cash_min=300_000,  # mesos kept as cash at least (beyond the trading's own working mesos)
 )
-R_GRID = np.round(np.arange(0.60, 1.2001, 0.025), 3)   # list price / fair (location included)
+R_GRID = np.round(np.arange(0.50, 1.5001, 0.025), 3)   # list price / fair (wide enough not to bind)
 B_STEP = 0.025        # deal classes: price/fair bins
 
 
@@ -117,7 +121,7 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
     if REPO not in sys.path:
         sys.path.insert(0, REPO)
     import trade_items
-    held = {str(i) for i in set(hold_ids) | set(trade_items.HOLD_IDS)}   # (owner rule: the held NX are never traded)
+    held = {str(i) for i in set(hold_ids) | (set(trade_items.HOLD_IDS) if OWNER_RULES else set())}   # (owner rule)
     items = sorted(k for k in S.key.unique() if k not in held)
     S = S[~S.key.isin(held)] if held else S
     kind = {k: D['kind'][k] for k in items}
@@ -128,7 +132,7 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
     if deals_mode == 'quotes':   # (owner, 2026-10-16: a deal = a listing our scrapers SAW at a price; bt_sightings.py)
         SG = pickle.load(open(os.path.join(HERE, 'bt_sightings.pkl'), 'rb'))
         Q = SG['sightings']
-        Q = Q[(Q.h >= h0) & (Q.h < h1) & (Q.r <= CAP) & Q.key.isin(items)].copy()
+        Q = Q[(Q.h >= h0) & (Q.h < h1) & (Q.r <= (CAP if OWNER_RULES else DEAL_MAX)) & Q.key.isin(items)].copy()
         Q['bin'] = np.floor(Q.r / B_STEP).astype(int)
         Q['rq'] = Q.r * Q.qty
         deals = Q.groupby(['key', 'bin']).agg(T=('qty', 'sum'), rq=('rq', 'sum')).reset_index()

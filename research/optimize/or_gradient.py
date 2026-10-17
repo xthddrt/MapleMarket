@@ -9,7 +9,7 @@ bucket's middle fair, marked '*':
 
     break-even buy price  p(fair) = max_r (r fair (1 - FEE) - pi / lam(r, fair)) / (1 + RHO_H t)   (pi: the LP's slot-hour
     value; t: hours the mesos is tied up, 1/lam for an NX piece, STACK_H for a scroll unit, + WORK_H)
-    r = its argmax;  b = clip(p / fair, 0.35, 0.80)
+    r = its argmax;  b = p / fair  (with --owner-rules: clipped to the owner's 0.35 floor and 0.80 cap)
 
 (that formula reproduces the LP's per-item answers: b exactly, r within the LP's price step). r = list price / fair
 (live s = r / the store room's location factor; the 3% fee is in the LP); b = buy price / fair.
@@ -31,6 +31,7 @@ import or_lp as L  # noqa: E402
 
 FLOOR = 0.35                          # the owner's always-buy floor (buy_rule.ALWAYS_BUY)
 TOP = {'nx': 3e6, 'scroll': 1e6}      # the dearest NX ~2.45M, the dearest scroll ~0.7M
+# (b is the LP's own break-even, unclipped, unless or_lp.OWNER_RULES: then the owner's floor 0.35 and cap 0.80)
 BUCKETS = [5e3, 7.5e3, 10e3, 15e3, 20e3, 30e3, 40e3, 50e3, 65e3, 80e3, 100e3, 130e3, 170e3, 220e3, 300e3, 400e3,
            550e3, 750e3, 1e6, 1.5e6, 2e6, 3e6]
 LIQ = 'bt_liq_corrected_from48_bands.json'
@@ -67,11 +68,12 @@ def build(M=5e6, open_=0.90, shops=1, hours=(48, 213), liq_file=LIQ):
             mid = float(np.sqrt(lo * hi))
             if len(z):
                 r = float(np.average(z.list_r, weights=z.sold_h))
-                b = float(np.average(np.clip(z.b_dual, FLOOR, L.CAP), weights=z.sold_h))
+                bb = np.clip(z.b_dual, FLOOR, L.CAP) if L.OWNER_RULES else z.b_dual   # (no owner floor/cap by default)
+                b = float(np.average(bb, weights=z.sold_h))
                 src = f'LP {len(z)} item' + 's' * (len(z) > 1)
             elif FILL:   # (off by default, owner 2026-10-16: "if there is no traded item in that bucket then don't have a value")
                 r, braw = closed(liq, pi, kind, mid)
-                b = float(np.clip(braw, FLOOR, L.CAP))
+                b = float(np.clip(braw, FLOOR, L.CAP)) if L.OWNER_RULES else braw
                 src = '* formula' + (' (worth a slot only at the floor)' if braw < FLOOR else '')
             else:
                 r = b = None
@@ -88,7 +90,9 @@ if __name__ == '__main__':
     ap.add_argument('--shops', type=float, default=1)
     ap.add_argument('--rho', type=float, default=L.RHO_H)
     ap.add_argument('--fill', action='store_true')
+    ap.add_argument('--owner-rules', action='store_true')
     a = ap.parse_args()
+    L.OWNER_RULES = a.owner_rules
     FILL = a.fill
     L.RHO_H = a.rho
     T = build(a.M, a.open, a.shops)

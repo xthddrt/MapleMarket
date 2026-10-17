@@ -53,30 +53,40 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 
 **The grid** (`or_gradient.py`, one shop, the banded selling speed, capital charge 0.1%/h; `or_gradient.json`).
 
+**No owner trade rules** (owner, 2026-10-16: "remove whatever trade buy or sell rules or heuristics i have"):
+- no 0.80 cap on deals (deals up to 1.5 x fair are offered and the LP decides);
+- no 0.35 always-buy floor;
+- the held NX are traded like any item;
+- list prices tried 0.50–1.50 x fair.
+
+`--owner-rules` puts the cap, the floor and the held list back.
+
 How to read it:
 - r = list price / fair (live s = r / the room's factor); b = buy price / fair.
-- Each value is the sold-weighted answer for the items the LP trades in that bucket.
-- **A bucket with no traded item is left empty** (owner, 2026-10-16). `--fill` fills it with the LP's own break-even
-  formula, marked `*`.
-- Many buckets have only 1–5 items. The jump for scrolls from 30–40k to 40k+ comes from those items' demand caps, not
-  from noise in a fit.
+- Each value is the sold-weighted answer for the items the LP traded in the bucket.
+- **A bucket with no traded item is empty** (`--fill`: the LP's break-even formula, `*`).
+- One-shop model profit: 73.2k/h (it was 55.5k/h with the rules; most of the gain is from trading the held NX).
 
 | Fair bucket | NX r | NX b | NX items | Scroll r | Scroll b | Scroll items |
 |---|---|---|---|---|---|---|
-| 15k–20k | 0.675 | 0.503 | 25 | 0.650 | 0.350 | 1 |
-| 20k–30k | 0.700 | 0.521 | 8 | 0.679 | 0.372 | 9 |
-| 30k–40k | 0.735 | 0.548 | 4 | 0.737 | 0.480 | 8 |
-| 40k–50k | 0.796 | 0.621 | 5 | 0.949 | 0.678 | 2 |
-| 50k–65k | 0.800 | 0.650 | 4 | 0.975 | 0.714 | 4 |
-| 65k–80k | 0.800 | 0.637 | 4 | 0.975 | 0.732 | 6 |
-| 80k–100k | 0.828 | 0.667 | 4 | 0.973 | 0.741 | 7 |
-| 100k–130k | 0.875 | 0.703 | 1 | 0.939 | 0.743 | 2 |
-| 130k–170k | 0.939 | 0.774 | 2 | 0.975 | 0.784 | 2 |
-| 170k–220k | 0.900 | 0.766 | 1 | 1.010 | 0.788 | 5 |
-| 220k–300k | 0.925 | 0.781 | 2 | 0.953 | 0.788 | 4 |
-| 300k–400k | – | – | 0 | 0.950 | 0.789 | 1 |
+| 15k–20k | 0.700 | 0.515 | 27 | 0.700 | 0.300 | 1 |
+| 20k–30k | 0.713 | 0.531 | 8 | 0.725 | 0.364 | 9 |
+| 30k–40k | 0.755 | 0.557 | 4 | 0.761 | 0.465 | 8 |
+| 40k–50k | 0.798 | 0.624 | 5 | 0.994 | 0.664 | 2 |
+| 50k–65k | 0.800 | 0.650 | 4 | 0.992 | 0.706 | 4 |
+| 65k–80k | 0.800 | 0.633 | 4 | 0.999 | 0.718 | 6 |
+| 80k–100k | 0.825 | 0.657 | 4 | 0.997 | 0.725 | 7 |
+| 100k–130k | 0.907 | 0.726 | 2 | 0.950 | 0.722 | 2 |
+| 130k–170k | 0.912 | 0.755 | 2 | 0.962 | 0.757 | 2 |
+| 170k–220k | 0.875 | 0.744 | 2 | 0.989 | 0.763 | 5 |
+| 220k–300k | 0.900 | 0.752 | 2 | 0.913 | 0.749 | 4 |
+| 300k–400k | – | – | 0 | 0.900 | 0.746 | 1 |
+| 400k–550k | 0.950 | 0.778 | 2 | – | – | 0 |
+| 550k–750k | 0.975 | 0.790 | 1 | – | – | 0 |
+| 750k–1M | 0.975 | 0.793 | 1 | – | – | 0 |
+| 2M–3M | 0.990 | 0.811 | 1 | – | – | 0 |
 
-No traded items under 15k (either kind), for NX at 300k and above, or for scrolls at 400k and above.
+Empty: under 15k (both kinds); NX 300k–400k and 1M–2M; scrolls from 400k (no deals at a profit there).
 
 **Grid fixes, 2026-10-16:**
 
