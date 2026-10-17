@@ -488,3 +488,22 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      slot-hour value and the two charges next to buy_rule's (backfill: tools/store_history.py + the PCs'
      research/optimize/store_history_<machine>.json, from before the tracker).
    - Tests: 7 suites retired (tests/retired/README.md: slow, broken or testing paths production no longer runs).
+
+30. **Three accounts: all scrape below 18 items for sale; a shop opens at 100k (2026-10-17)**: "if there are less than
+   18 items for sale across all 3 accounts then all 3 are scraping. and if all 3 are scraping then only pivot to 2
+   scrape 1 sell when 1 runs out of mesos which is 100k or less". The owner's answers (the Mac): a shop open closes
+   when the items for sale come to 12 or fewer ("if there is already a shop then you close it if theres 12 items or
+   less"); the account at or under 100k becomes the shop; 18+ items for sale but nobody at 100k: all keep scraping.
+   Replaces decision 28's "one shop at all times" (its swap trigger and chain stay while a shop is open).
+   - **Items for sale** (money_swap.items_for_sale): across the active accounts (a stopped one sits out), each one's
+     latest stock record on the server, as a store lists them: a scroll kind once (stacks merged), an NX item once;
+     held NX and items the feed doesn't price don't count. The shop counts its store's unsold rows read live
+     (money_swap._shop_rows) with its record's inventory part.
+   - **No shop**: a running account at or under 100k (money_swap.OPEN_AT_MESOS; the poorest such) opens, with 18 or
+     more items for sale (OPEN_MIN_ITEMS), after the top 18 from the other running accounts (money_start, as in 28).
+     Otherwise all scrape.
+   - **A shop open**: every STORE_LOOK_S (10 min) it counts; 12 or fewer (CLOSE_AT_ITEMS) -> its store closed, it scrapes
+     (give_up_shop). A store gone without our close (sold out and closed by the game, or a disconnect) is counted the
+     same way before it's reopened: 12 or fewer -> not reopened (the 2026-10-17 05:00 case: AMWF sold out, searched with
+     nothing to list).
+   - Tests: tests/test_three_runners.py ("30: ..." and items_for_sale).
