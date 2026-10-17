@@ -1429,6 +1429,8 @@ FRESH_SHARE = 0.75   # (owner, 2026-10-14: "a stale room is if less than 75% of 
 STALE_ROOMS = 3      # a channel's age for --next oldest is its 3rd-stalest room's (owner, 2026-10-14: "a channel is stale
                      # if it has 3 or more rooms that are stale"; was the stalest room's: a channel left with one stale
                      # room was picked again and again, channel 17 three times in 4 h, 11 rooms each to refresh one)
+LAGGING_ROOM_S = 3 * 3600   # a room this much older than a channel's STALE_ROOMS-th makes the channel as stale as it
+LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms crawled this recently are skipped in its pass
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) >= {FRESH_SHARE} * shops_found)")
 ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
@@ -1638,8 +1640,20 @@ def channel_ages(channels, rooms, db=None, log=print):
         t = _jd(at)
         if t is not None:
             last[(int(ch), int(room))] = max(last.get((int(ch), int(room)), 0.0), t)
-    nth = lambda ts: sorted(ts)[min(STALE_ROOMS, len(ts)) - 1]   # (the STALE_ROOMS-th oldest room's last fresh crawl)
-    return {ch: (nth([last.get((ch, r), 0.0) for r in rooms]), ch in busy) for ch in channels}
+    out = {}
+    for ch in channels:
+        ts = sorted(last.get((ch, r), 0.0) for r in rooms)
+        nth = ts[min(STALE_ROOMS, len(ts)) - 1] if ts else 0.0   # (the STALE_ROOMS-th oldest room's last fresh crawl)
+        if ts and nth - ts[0] > LAGGING_ROOM_S:
+            # (owner, 2026-10-16, "A": a room left LAGGING_ROOM_S behind the rest makes the channel as stale as it (rooms
+            # 2-3 come last in a pass, a cut pass misses them, and with only two stale the channel looked fresh: ch12
+            # r2-3 11 h old, the rest 7 h); the pass then crawls only the rooms left behind (LAGGING), not all 11 again)
+            LAGGING[ch] = (time.time() - nth) / 60 + 1
+            out[ch] = (ts[0], ch in busy)
+        else:
+            LAGGING.pop(ch, None)
+            out[ch] = (nth, ch in busy)
+    return out
 
 
 def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
@@ -1847,10 +1861,12 @@ def _main(argv=None):
         if crawl is not None:
             # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
             # minutes (a run restarted, or the store opened and closed, part way through a channel) isn't done again
-            fresh = recently_crawled(db, on, ROOM_FRESH_MIN)
+            window = max(ROOM_FRESH_MIN, LAGGING.get(on, 0))   # (a channel picked for rooms left behind: only those)
+            fresh = recently_crawled(db, on, window)
             todo = [r for r in rooms if r not in fresh]
             if fresh & set(rooms):
-                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {ROOM_FRESH_MIN} min: not again")
+                print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {window:.0f} min: not again"
+                      + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         skipped = sweep(hwnd, todo, crawl)
         swept.update({on, ch} - {None})   # (oldest: not picked again this pass, however the sweep went)

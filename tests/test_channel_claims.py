@@ -92,8 +92,11 @@ sync_client.configured = lambda: False
 ages = rm.channel_ages([1, 2, 3], [1, 2, 3, 4, 5], db=own, log=lambda *a: None)
 sync_client.configured = saved_conf
 jd = lambda h: rm._jd(T(h))
-checks.append(("channel ages: ch1 one stale room -> its 3rd-stalest (10:00); ch2 three stale -> 06:00; ch3 75% read: fresh",
-               {c: round(a[0], 4) for c, a in ages.items()}, {1: round(jd(10), 4), 2: round(jd(6), 4), 3: round(jd(10), 4)}))
+checks.append(("channel ages: ch1 one room 8 h behind the rest -> that room's (02:00; owner 2026-10-16 'A': a room left "
+               "behind ages the channel); ch2 three stale -> 06:00; ch3 75% read: fresh",
+               {c: round(a[0], 4) for c, a in ages.items()}, {1: round(jd(2), 4), 2: round(jd(6), 4), 3: round(jd(10), 4)}))
+checks.append(("...ch1's pass skips the rooms as fresh as its 3rd-stalest (only room 5 crawled); ch2/ch3 no window",
+               (1 in rm.LAGGING, 2 in rm.LAGGING, 3 in rm.LAGGING), (True, False, False)))
 rm.channel_ages =lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
 logs = []
 rm.claim_channel = lambda order: (2, None) if order[:1] == [3] else (None, "?")
