@@ -177,13 +177,23 @@ if not already_open:
             if tries[e["name"]] <= LISTING_RETRIES:
                 todo.append(e)
                 print(f"   {e['name']}: tried again after the others ({tries[e['name']]} of {LISTING_RETRIES})", flush=True)
-        if not ok and todo:
-            # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): read the tabs
-            # again and find the rest by name
-            now = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
+        moved_by_miss = store.MISS_MOVED[0] if not ok else False
+        if not ok and todo and moved_by_miss is False:
+            lap("the inventory unchanged by the failure: not read again")
+        elif not ok and todo and isinstance(moved_by_miss, dict):
+            todo = [dict(r, slot=moved_by_miss["slot"]) if r is e else r for r in todo]
+            lap(f"{e['name']} was on the cursor: dropped into {e['tab']} slot {moved_by_miss['slot']}, listed from there")
+        elif not ok and todo:
+            # After a failure the inventory may have moved (2026-10-12 09:58: items swapped, slots "empty"): the failed
+            # item's tab read again (the only one its clicks touched; owner 2026-10-16: every tab re-read looked stuck)
+            # and the rest in it found by name
+            now = {e["tab"]: store.read_tab(hwnd, e["tab"])}
             store.LAST_TAB[0] = None
             moved = []
             for r in todo:
+                if r["tab"] not in now:
+                    moved.append(r)
+                    continue
                 hit = next((s for s in now[r["tab"]] if s["name"] == r["name"] and s["count"] >= r["count"]), None)
                 if hit is None:
                     print(f"   {r['name']}: not found in the {r['tab']} tab any more: skipped", flush=True)
