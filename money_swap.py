@@ -1913,6 +1913,15 @@ def shop_loop(hwnd, log=print):
     least = lambda: (None if three() or (BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)))   # (three:
                      else MIN_LISTINGS)   # the store opens with any number of listings, never given up; owner 2026-10-17)
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
+    if three() and store_watch.own_store_state() != "opened":
+        # (OWNER_DECISIONS 30, owner 2026-10-17: "all 3 shop be scraping ... there isn't 18 items across all accounts": a
+        #  shop with no store open, e.g. after the game closed, is no shop; it opens one only as a new shop would, with
+        #  OPEN_MIN_ITEMS+ items for sale; fewer: all scrape)
+        n = items_for_sale(state(max_age_s=0))
+        if n is not None and n < OPEN_MIN_ITEMS:
+            why = f"no store open and only {n} items for sale across the accounts (under {OPEN_MIN_ITEMS}): all scrape"
+            give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
+            return None
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
             open_store(hwnd, log, least())
@@ -1967,13 +1976,17 @@ def shop_loop(hwnd, log=print):
             chat_box.keep_minimized(hwnd, log)   # (owner, 2026-10-13: the chat box always minimized)
             a = sr.find_anchor(sr.grab(hwnd))
             if three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
-                if store_watch.still_own_store(hwnd, a):
+                standing = store_watch.still_own_store(hwnd, a)
+                if standing:
                     own = _shop_rows(hwnd, st)   # (the store's unsold rows read now, our inventory's from the record)
                 else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
                     own = [r for r in _own_record_rows() if r.get("where") != "store"] + (_last.get("store_rows") or [])
                 n = items_for_sale(st, own=own)
-                if n is not None and n <= CLOSE_AT_ITEMS:
-                    why = f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape"
+                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone is reopened only as a new shop opens, with
+                #  OPEN_MIN_ITEMS+: owner 2026-10-17)
+                if n is not None and (n <= CLOSE_AT_ITEMS if standing else n < OPEN_MIN_ITEMS):
+                    why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape" if standing
+                           else f"our store is gone and only {n} items for sale (under {OPEN_MIN_ITEMS}): all scrape")
                     give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}", mesos=cash)
                     return None
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
