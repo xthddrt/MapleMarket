@@ -1,5 +1,8 @@
 # The buy / sell / shop research pipeline (operations research)
 
+> **Simple, general version: SIMPLE_LP.md / or_simple.py** (2026-10-16): five inputs, one LP. Within 0.02
+> (list) and 0.04 (buy) of the full model below on today's data. It also holds the audit of every piece.
+
 Built 2026-10-16 with the owner, to be re-run as data grows: it re-derives the buy factor b, the sell factor s and the
 scraper/shop split from market data under the live fair (fair_simple, OWNER_DECISIONS 26). The exact LP and where
 each number comes from: **LP_MODEL.md**. The earlier simulation design and its known weaknesses:

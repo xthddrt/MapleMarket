@@ -146,4 +146,32 @@ if __name__ == '__main__':
     qd = '--quad' in sys.argv
     name = ('bt_liq.json' if m == 'all' else f'bt_liq_{m}.json').replace('.json', f'_from{fh}.json' if fh else '.json')
     bd = '--bands' in sys.argv
+    if '--bandsq' in sys.argv:   # (generalisable: per kind, NQ bands with equal units sold, from this snapshot's fairs)
+        NQ = int(sys.argv[sys.argv.index('--bandsq') + 1]) if len(sys.argv) > sys.argv.index('--bandsq') + 1 and sys.argv[sys.argv.index('--bandsq') + 1].isdigit() else 10
+        _D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
+        _S = _D['sales'][_D['sales'].h >= fh]
+        for _k in ('nx', 'scroll'):
+            _x = _S[_S.kind == _k].sort_values('fair')
+            _cu = _x.units.cumsum() / _x.units.sum()
+            _cuts = [float(_x.fair.values[np.searchsorted(_cu.values, q)]) for q in np.arange(1, NQ) / NQ]
+            BANDS[_k] = [0] + _cuts + [1e12]
+        bd = True
+        name = name.replace('.json', f'_q{NQ}.json')
+        print('quantile band edges:', {k: [round(v) for v in BANDS[k][1:-1]] for k in BANDS})
+    if '--bandsl' in sys.argv:   # (generalisable: per kind, NL bands evenly spaced in log fair between this snapshot's
+        #   cheapest and dearest item with sales; a band with too few sales is skipped and its neighbours interpolate)
+        NL = int(sys.argv[sys.argv.index('--bandsl') + 1]) if len(sys.argv) > sys.argv.index('--bandsl') + 1 and sys.argv[sys.argv.index('--bandsl') + 1].isdigit() else 10
+        _D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
+        _S = _D['sales'][_D['sales'].h >= fh]
+        for _k in ('nx', 'scroll'):
+            _f = _S[_S.kind == _k].groupby('key').fair.median()
+            _e = np.logspace(np.log10(_f.min()), np.log10(_f.max()), NL + 1)
+            BANDS[_k] = [0] + [float(v) for v in _e[1:-1]] + [1e12]
+        bd = True
+        name = name.replace('.json', f'_l{NL}.json')
+        print('log band edges:', {k: [round(v) for v in BANDS[k][1:-1]] for k in BANDS})
+    if '--bands5' in sys.argv:   # (coarser: 5 fair bands per kind)
+        BANDS.update(nx=[0, 20e3, 45e3, 110e3, 300e3, 1e9], scroll=[0, 15e3, 40e3, 100e3, 220e3, 1e9])
+        bd = True
+        name = name.replace('.json', '_b5.json')
     main(m, name.replace('.json', '_bands.json') if bd else name.replace('.json', '_quad.json') if qd else name, fh, qd, bd)
