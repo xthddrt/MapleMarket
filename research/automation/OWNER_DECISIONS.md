@@ -531,3 +531,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    values give 36 (3.2M; average 0.54 x fair; expected margin after slot charges ~695k vs ~252k). Expensive items now
    buy up to ~0.79 x fair (the cushion), just under the 0.80 cap. Unchanged: list at 0.92 for the limit, CAP 0.80,
    MIN_SALES 10, the saved parameters only.
+
+33. **Buy trigger: slot charge 6,000 a scroll unit / 15,000 an NX piece, cushion 10% (2026-10-17)**: "ok lets do
+   6k/15k/10%". Replaces decision 32's 5,000 / 12,000 (the 10% cushion, buy_rule.K_REF, stays). Compared on the offers
+   seen 2026-10-17 00:16-12:16 (NX untradable after a transaction left out): 24 buys (19 scroll, 5 NX), 2.45M spent
+   (1.03M scrolls, 1.41M NX), ~572k expected profit after slot charges; 5k/12k: 33 buys, 3.18M, ~689k; 6k/12k at 11-12%:
+   22 buys, 1.17M, ~450k (the expensive NX at ~0.79 x fair buy only at a 10% cushion). Unchanged: list at 0.92 for the
+   limit, CAP 0.80, MIN_SALES 10, the NX tooltip check, the saved parameters only.
