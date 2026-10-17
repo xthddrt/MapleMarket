@@ -38,6 +38,9 @@ sr.find_anchor = lambda f: (100, 100)
 sr.row_is_sold = lambda row: False
 sr.exact_lines = lambda row: (row, "1 for 44,444 mesos")
 rc.popup_ok_button = lambda f: None   # (no confirmation box: the try ends after the click)
+_park0 = (sr.park_cursor, sr.parked_screen)   # (never the real mouse in a test)
+sr.park_cursor = lambda hwnd, a: None
+sr.parked_screen = lambda hwnd, a: (np.zeros((20, 20, 3), np.uint8), a, True)
 buyer.POPUP_WAIT_S = 0.05
 buyer.row_matches = lambda row, it: row == it["item_name"]
 clicks = []
@@ -97,6 +100,67 @@ clicks.clear()
 check("no record: the buy still runs", buyer._buy_row_rush(None, (100, 100), 5, 1, 44444, 0, expect=WAND, frames=[]),
       "no confirmation box")
 
+# 5. the cursor's tooltip covered the row (2026-10-17 14:11, Wand MA 159,999): parked, read again, bought on its row
+state = {"parked": False}
+covered = ["Unagi", "Pure Water", "Blue Potion", "Hat", None, None]
+clear = ["Unagi", "Pure Water", "Blue Potion", "Hat", WAND["item_name"], "Shoes"]
+sr.row_images = lambda f, a: list(clear if state["parked"] else covered)
+saved_park = (sr.park_cursor, sr.parked_screen)
+sr.park_cursor = lambda hwnd, a: state.__setitem__("parked", True)
+sr.parked_screen = lambda hwnd, a: (np.zeros((20, 20, 3), np.uint8), a, True)
+buyer.row_matches = lambda row, it: row == it["item_name"]
+clicks.clear()
+t = buyer.Trace("trigger", {"name": "tooltip case"})
+buyer._TRACE[0] = t
+out = buyer._buy_row_rush(None, (100, 100), 4, 1, 159999, 0, expect=WAND, frames=[])
+buyer._TRACE[0] = None
+check("tooltip over the row: parked, read again, clicked its own row",
+      (state["parked"], clicks), (True, [100 + sr.ROW_TOP + 4 * sr.ROW_H + sr.ROW_H // 2]))
+sr.park_cursor, sr.parked_screen = saved_park
+
+# 6. a time-limited NX item's three boxes ("time limit?", "how many?", "total price ... purchase?"): all OK'd, bought
+#    (2026-10-17 13:58: the third was cancelled as a message); a third box asking another total: cancelled
+def three_boxes(total_text):
+    st = {"box": None, "sold": False}
+    order = ["time", "qty", "total"]
+    saved3 = (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
+              buyer._cancel, sr.click)
+    sr.grab = lambda hwnd: st["box"]
+    rc.popup_ok_button = lambda f: (10, 10) if f else None
+    buyer._box_crop = lambda f, ok: np.full((5, 5), order.index(f) * 50 if f in order else 0, int)
+    texts = {"time": "Mystery Palette... Have you checked the time limit on the item?",
+             "qty": "How many are you willing to buy?", "total": total_text}
+    buyer._box_text = lambda f, ok: texts.get(f, "")
+
+    def key(k):
+        if k == "enter" and st["box"]:
+            i = order.index(st["box"])
+            st["box"] = order[i + 1] if i + 1 < len(order) else None
+            st["sold"] = st["box"] is None
+    buyer._rush_key = key
+    sr.row_is_sold = lambda row: st["sold"]
+    cancelled = []
+    buyer._cancel = lambda hwnd: (cancelled.append(st["box"]), st.__setitem__("box", None))
+    sr.click = lambda hwnd, x, y, **k: st.__setitem__("box", "time")
+    sr.row_images = lambda f, a: ["x"] * 2 + [WAND["item_name"]] + ["y"] * 3
+    buyer.POPUP_WAIT_S, buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S = 1.0, 0.3, 0.6
+    try:
+        out = buyer._buy_row_rush(None, (100, 100), 2, 1, 99999, 0, expect=WAND, frames=[])
+    finally:
+        (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
+         buyer._cancel, sr.click) = saved3
+    return out, cancelled
+
+
+saved_t = (buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S)
+out, cancelled = three_boxes("The total price is 99,999 mesos. Will you make the purchase?")
+check("three purchase boxes: the third OK'd, bought", (out, cancelled), ("bought", []))
+out, cancelled = three_boxes("The total price is 199,999 mesos. Will you make the purchase?")
+check("a third box asking another total: cancelled, not bought", (out.startswith("message: the total asked"), cancelled),
+      (True, ["total"]))
+buyer.RUSH_REPRESS_S, buyer.RESULT_WAIT_S = saved_t
+
+sr.park_cursor, sr.parked_screen = _park0
 for n, v in saved.items():
     setattr(sr, n, v)
 for n, v in saved_rc.items():

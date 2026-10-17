@@ -1324,6 +1324,25 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         # The row isn't the offer read now: the offer looked for on the other rows shown (the list can move while the
         # store is open; owner 2026-10-17: "missing actionable trigger buys is completely unacceptable"); found -> that
         # row bought; not found -> every row's reading recorded, so the miss says why.
+        # First the cursor parked off the list and the rows read again: the cursor (or the tooltip of the row under it)
+        # can cover rows (2026-10-17 14:11, AMWF: Wand MA Intermediate at 159,999 under its own tooltip, rows 4-5
+        # unreadable, refused twice).
+        _tr("the row doesn't read as the offer: cursor parked off the list, rows read again", f, row=row,
+            reads=_row_reads(rows))
+        try:
+            sr.park_cursor(hwnd, a)
+            f, a, _ = sr.parked_screen(hwnd, a)
+            rows = sr.row_images(f, a)
+        except Exception as e:   # noqa: BLE001
+            _tr(f"parking the cursor failed: {type(e).__name__}: {e}", None)
+        if row >= len(rows):
+            _tr("row not shown after parking the cursor", f, row=row, rows_shown=len(rows))
+            return "row not shown"
+        if sr.row_is_sold(rows[row]):
+            _tr("sold before the click", f, row=row, reads=_row_reads(rows))
+            return "sold before the click"
+    if expect is not None and not row_matches(rows[row], expect) and \
+            not (checked and sr.exact_lines(rows[row]) == (None, None)):
         reads = _row_reads(rows)
         alt = [k for k, r in enumerate(rows) if k != row and not sr.row_is_sold(r) and row_matches(r, expect)]
         want = {k: expect.get(k) for k in ("item_name", "price", "bundle_size")}
@@ -1449,7 +1468,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     outcome, after = enter_until_gone(second)
     if outcome:
         return outcome
-    end = time.time() + RESULT_WAIT_S
+    end, extra = time.time() + RESULT_WAIT_S, 0
     while time.time() < end:
         if bought_now():
             STEPS.append(("bought seen", time.time()))
@@ -1457,6 +1476,28 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         if after is None:
             ok, f, _ = wait_box(0.03, unlike=second)
             after = (ok, f) if ok is not None else None
+        if after is not None and extra < 2:
+            # One more purchase box (2026-10-17 13:58, AMWF: a Mystery Palette Exchange Coupon, a time-limited NX item,
+            # showed "Have you checked the time limit?", then "How many?", then "The total price is 99,999 mesos. Will
+            # you make the purchase?": that third box was cancelled as a message and the buy lost): OK'd when it's a
+            # purchase box and its total, where readable, is what this buy costs; any other total: cancelled.
+            text = _box_text(after[1], after[0])
+            if rc.PURCHASE_BOX.search(text) and not rc.INFO_BOX.search(text):
+                m = re.search(r"total\s*price\s*is\s*([\d,\. ]+)", text, re.I)
+                total = int(re.sub(r"\D", "", m.group(1))) if m and re.sub(r"\D", "", m.group(1)) else None
+                cost = int(bundles) * int(price) if price else None
+                if total is not None and cost is not None and total != cost:
+                    _tr(f"a purchase box asks {total:,}, not this buy's {cost:,}: cancelled", after[1], text=text)
+                    _cancel(hwnd)
+                    return f"message: the total asked ({total:,}) isn't this buy's ({cost:,})"
+                _tr("one more purchase box: OK'd", after[1], text=text, total=total, cost=cost)
+                crop = settled(after[0], _box_crop(after[1], after[0]))
+                outcome, after = enter_until_gone(crop)
+                if outcome:
+                    return outcome
+                extra += 1
+                end = time.time() + RESULT_WAIT_S
+                continue
         if after is not None:   # a message instead of the item: read now (the only reading), closed
             text = _box_text(after[1], after[0])
             _tr("a message instead of the item", after[1], text=text)
