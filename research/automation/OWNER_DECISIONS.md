@@ -393,3 +393,15 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    The buy trigger (buy_rule.is_buy / limit_price) buys any traded NX or stat scroll at or under 0.35 x fair
    (buy_rule.ALWAYS_BUY), whatever its fair and our trading mesos; above that the trigger is unchanged. It matters for
    cheap items: NX pieces under ~25k fair (before: never bought at 10k), scrolls under ~5k fair at 3M+.
+
+26. **Fair price: S^0.4 x A^0.6, A at the 10th percentile of asks (2026-10-16)**: "i think fair pricing runs high across
+   all nx and scroll items" ... "ok switch to S^0.4 A^0.6 at 10th percentile". fair_simple's raw price for stat scrolls
+   and NX is now S^0.4 x A^0.6 (ASK_W 0.6, was 0.4) with A the 10th percentile of the live asks (ASK_Q 0.10, was 0.20).
+   Why (research/scrolls/wf_fairvariants.py, all 8.5 days of sales, fair 1 s before each sale against the sale, 35
+   combinations of ask weight 0.15-0.80 x percentile 5/10/15/20): median bias scrolls -3.3% -> -0.2%, NX -0.9% -> 0.0%;
+   mean error scrolls 27.97% -> 27.24%, NX 14.59% -> 14.42% (item bootstrap: both real); the same in both halves of
+   the data. First principles: a sale is a buyer taking one of the cheapest asks, so the low end of the live book is
+   a fresh read of where the next sale happens, while the last 20 sales lag; the sales anchor the book's survivor
+   bias, stale listings and thin books. The scroll mean bias can't reach 0 with the median (a long low tail): the
+   median was the target. On the day: new fair / old median 0.981 for scrolls, 0.992 for NX. To re-check: the scroll
+   listing discount (3%, OWNER_DECISIONS 23) was chosen against the old, higher fair; a minimum-asks rule for thin books.
