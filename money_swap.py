@@ -1842,7 +1842,8 @@ def shop_loop(hwnd, log=print):
     first hour (_both_low_first_hour). A buy order for us (the buyer couldn't pay for a deal: buyer.for_shop) that our
     mesos cover: the store closed, the shop given up, None (the order is ours to buy, as a buyer). Raises Stop."""
     import store_watch
-    least = lambda: None if BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)) else MIN_LISTINGS
+    least = lambda: (None if three() or (BOTH_LOW_FIRST_ON and _both_low_first_hour(state(max_age_s=0)))   # (three:
+                     else MIN_LISTINGS)   # the store opens with any number of listings, never given up; owner 2026-10-17)
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
@@ -2002,17 +2003,9 @@ def _hour_decision(st):
     after that 1 hour, another account is chosen for shop"): ("close", why) -> back to scraping and buying;
     ("swap", why) -> the partner (fewer mesos) is the shop next: a swap, we give; (None, why) -> we stay the shop for
     another hour (fewer mesos ourselves, two shops still wanted, or not decidable now)."""
-    if three():   # (OWNER_DECISIONS 28: one shop at all times; more than one left from before: the richest closes)
-        cur, m = shops(st), _mesos_active(st)
-        why = "one shop at all times"
-        if m is None or len(cur) <= 1 or account() not in cur:
-            return None, f"{why}: the shop stays ({len(cur)} open)"
-        n = 1
-        live = [a for a in cur if a == account() or running(st, a)]   # (a stopped shop never closes: the richest
-        richest = max(live, key=lambda a: (m[a], -ACCOUNTS.index(a)))   # running one does; review, 2026-10-16)
-        if richest == account():
-            return "close", f"{why}: {len(cur)} shops open, {n} wanted: we have the most mesos ({m[account()]:,})"
-        return None, f"{why}: {richest} has the most mesos, it closes"
+    if three():   # (OWNER_DECISIONS 28; owner, 2026-10-17: "there should only be shop closing if it is a swap nothing
+        #   else": the hour mark never closes a store, whatever the shops and mesos)
+        return None, f"one shop at all times: a store closes only in a swap ({len(shops(st))} open)"
     n, why = target_shops(st)   # (the two-account rules, as before)
     if n is None:
         return None, why

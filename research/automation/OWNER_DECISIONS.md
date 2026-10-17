@@ -424,8 +424,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
 28. **Three runners, one shop: the chain swap (2026-10-17)**: "i want to completely revamp the 3 account runner logic".
    Replaces decision 19's three-account rules (the shop count by mesos, the top-18 trade, the rotation, the spot
    handover) and, for three accounts, decision 20's store order. The two-account rules are unchanged.
-   - **One shop at all times** (2 runners, 1 shop). More than one (left from before): the richest running shop closes
-     at its hour mark.
+   - **One shop at all times** (2 runners, 1 shop). **A store closes only in a swap, nothing else** (owner, 2026-10-17:
+     "there should only be shop closing if it is a swap nothing else", after Thrifty's runner closed its ch6 r1 store at
+     its first hourly check because a stopped Brahma was still a shop on the server): the hour mark never closes a store
+     (more than one shop left from before stays until a swap), and the store opens with any number of listings (no
+     MIN_LISTINGS give-up). The hourly relist of sold-out rows (closed and opened again on the same spot) is unchanged.
    - **No shop**: the poorest running account first takes the top 18 from the other running accounts, then opens
      (owner: "This first step should get the 18 top item swap first from all other 2 accounts before starting shop").
      central_server.money_start: one give18 per other running account, each giving its items in the top 18 of all

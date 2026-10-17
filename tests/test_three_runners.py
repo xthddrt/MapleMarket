@@ -318,16 +318,13 @@ check("the other runner can't pay it either: nobody (the shop never chases)",
 check("no shop: the richer of the other two", ms.order_to(S({"AMWF": 900_000, "Thrifty": 200_000, "Brahma": 1_000}),
                                                           cost=100_000), "AMWF")
 
-# the hour mark: one shop at all times
-as_("AMWF")
-check("the one shop at its hour: it stays", ms._hour_decision(S(low, ["AMWF"]))[0], None)
-check("two shops, we have the more mesos: we close", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], "close")
-as_("Thrifty")
-check("two shops, the other has more: we stay", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], None)
-as_("Brahma")
-check("two shops, AMWF scrape-only: the richer active shop (Brahma) closes",
-      ms._hour_decision(S({"Thrifty": 100_000, "Brahma": 300_000}, ["Thrifty", "Brahma"], run=("Thrifty", "Brahma")))[0],
-      "close")
+# the hour mark: a store closes only in a swap (owner, 2026-10-17: "there should only be shop closing if it is a swap
+# nothing else")
+hour_cases = [("AMWF", S(low, ["AMWF"])), ("AMWF", S(low, ["AMWF", "Thrifty"])), ("Thrifty", S(low, ["AMWF", "Thrifty"])),
+              ("Thrifty", S(low, ["AMWF", "Thrifty"], run=("Thrifty",))),
+              ("Brahma", S({"Thrifty": 100_000, "Brahma": 300_000}, ["Thrifty", "Brahma"], run=("Thrifty", "Brahma")))]
+check("the hour mark never closes a store: one shop, two shops (richer or poorer, the other running or stopped)",
+      [(as_(a), ms._hour_decision(st)[0])[1] for a, st in hour_cases], [None] * len(hour_cases))
 
 # each chain step's side (handle): give / receive, then what next
 calls = []

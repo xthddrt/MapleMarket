@@ -268,7 +268,7 @@ st = S3({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 10_000}, ["AMWF", "Thrift
 as_("AMWF")
 d_amwf = ms._hour_decision(st)[0]
 as_("Thrifty")
-check("hourly, fewer shops wanted: the richest shop closes (AMWF), the other stays; no rotation",
+retired("hourly, fewer shops wanted: the richest shop closes (AMWF), the other stays; no rotation",
       (d_amwf, ms._hour_decision(st)[0], ms._hour_decision(S3({"AMWF": 300_000, "Thrifty": 5_000, "Brahma": 0},
                                                                ["Thrifty"]))[0]), ("close", None, None))
 st = {"shops": ["AMWF", "Brahma"], "accounts": {"AMWF": {"note": "store open: channel 14 room 7"},
