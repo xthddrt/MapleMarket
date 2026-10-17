@@ -114,7 +114,7 @@ t = buyer.Trace("trigger", {"name": "tooltip case"})
 buyer._TRACE[0] = t
 out = buyer._buy_row_rush(None, (100, 100), 4, 1, 159999, 0, expect=WAND, frames=[])
 buyer._TRACE[0] = None
-check("tooltip over the row: parked, read again, clicked its own row",
+check("tooltip over the row: the cursor parked before the rows are read, clicked its own row",
       (state["parked"], clicks), (True, [100 + sr.ROW_TOP + 4 * sr.ROW_H + sr.ROW_H // 2]))
 sr.park_cursor, sr.parked_screen = saved_park
 
@@ -124,8 +124,9 @@ def three_boxes(total_text):
     st = {"box": None, "sold": False}
     order = ["time", "qty", "total"]
     saved3 = (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
-              buyer._cancel, sr.click)
+              buyer._cancel, sr.click, sr.parked_screen)
     sr.grab = lambda hwnd: st["box"]
+    sr.parked_screen = lambda hwnd, a: (st["box"], a, True)
     rc.popup_ok_button = lambda f: (10, 10) if f else None
     buyer._box_crop = lambda f, ok: np.full((5, 5), order.index(f) * 50 if f in order else 0, int)
     texts = {"time": "Mystery Palette... Have you checked the time limit on the item?",
@@ -148,7 +149,7 @@ def three_boxes(total_text):
         out = buyer._buy_row_rush(None, (100, 100), 2, 1, 99999, 0, expect=WAND, frames=[])
     finally:
         (sr.grab, rc.popup_ok_button, buyer._box_crop, buyer._box_text, buyer._rush_key, sr.row_is_sold,
-         buyer._cancel, sr.click) = saved3
+         buyer._cancel, sr.click, sr.parked_screen) = saved3
     return out, cancelled
 
 
