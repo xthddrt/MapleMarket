@@ -687,16 +687,18 @@ def _swap_with(giver, mode, reason, log, then=None):
 
 SWAP_MESOS_MAX = 50_000   # three runners (OWNER_DECISIONS 28): a runner at or under this ...
 SWAP_SHOP_SHARE = 0.5     # ... and at or under this share of the shop's mesos starts the chain (it becomes the shop)
-HOLDING = os.path.join(sr.ROOT, "logs", "holding.json")   # (we hold the shop's spot for the chain: its swap ids)
 
 
 def _policy_three(st, log):
     """The runner's move with three money accounts (owner, 2026-10-17, OWNER_DECISIONS 28: "An account is a shop at all
     times ... 2 runner 1 shop"), between rooms:
-    - no shop: the poorest running account opens one with its own stock (ShopTime);
+    - no shop: the poorest running account first takes its top 18 from the other running accounts (central_server.
+      money_start: one give18 per giver; owner 2026-10-17: "get the 18 top item swap first from all other 2 accounts
+      before starting shop"), then opens; no other account running, or that chain failed: it opens with what it holds
+      (ShopTime);
     - one shop: when a runner has at most SWAP_SHOP_SHARE of the shop's mesos and at most SWAP_MESOS_MAX, the poorer
-      such runner (R1) asks for the chain (central_server.money_chain: give18 R2 -> R1, hold shop -> R2, shop18 old
-      shop -> R1, take R2 -> R1); only R1 asks;
+      such runner (R1) asks for the chain (central_server.money_chain: give18 R2 -> R1, the top 18 of the two runners'
+      stock; then take, the shop's spot handed to R1; owner 2026-10-17: "only 2 swaps"); only R1 asks;
     - two shops or more (left from before): nothing here (the richer shop closes at its hourly check).
     Returns our side of a swap made, or None."""
     if st.get("swap"):
@@ -711,7 +713,25 @@ def _policy_three(st, log):
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
             return None
-        why = "no shop: the poorest running account opens one (one shop at all times)"
+        givers = [a for a in live if a != me]
+        last = st.get("last_swap") or {}
+        failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
+                  and last.get("status") == "failed")
+        if givers and not failed:
+            reason = f"no shop: {me} (the poorest running) takes the top 18 from {' and '.join(givers)}, then opens"
+            got = _post("/api/money/start", {"account": me, "givers": givers, "reason": reason})
+            _last["state"] = None
+            sw = got.get("swap")
+            if not sw:
+                log(f"  {reason}, but not now: {got.get('refused') or got}")
+                return None
+            _last["start_chain"] = (sw.get("info") or {}).get("chain_id", sw["id"])
+            log(f"  {reason}: from swap {sw['id']}")
+            _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
+            return sw if me in (sw["receiver"], sw["giver"]) else None
+        _last["start_chain"] = None
+        why = ("no shop: the poorest running account opens one (one shop at all times)" if not givers else
+               "no shop: the top-18 trade before our store failed: we open with what we hold")
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
         _last["state"] = None
@@ -1274,12 +1294,9 @@ def _take_over(hwnd, sw, plan, log):
         log(f"  handover: to {other}'s store (channel {spot['channel']} room {spot['room']}, minimap x {spot['dot'][0]})")
         ok, _ = store.go_to_spot(hwnd, spot, chan.STATE.get("channel"), log)
         if ok:
-            hold = (sw.get("info") or {}).get("mode") == "hold"   # (the chain's step 2: we only hold the spot)
             try:   # (our stock read now, while the old store still stands: tests/store_open_live.py takes it from
                 #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left; owner,
                 #   2026-10-16: the handover ~40 s faster, "no inventory re-scan")
-                if hold:
-                    raise RuntimeError("holding: nothing to list")
                 pre = {tab: store.read_tab(hwnd, tab) for tab in store.STOCK_TABS}
                 with open(os.path.join(sr.ROOT, "logs", "store_preread.json"), "w", encoding="utf-8") as fh:
                     json.dump({"at": time.time(), "inventory": pre}, fh)
@@ -1294,10 +1311,7 @@ def _take_over(hwnd, sw, plan, log):
                 store.close_inventory(hwnd)
             step(sw, "under the store")
             if _wait_given(sw, given, log, HANDOVER_WAIT_S + 60, poll=HANDOVER_POLL_S):
-                if hold:   # (OWNER_DECISIONS 28: the permit and the name only, nothing listed, not opened)
-                    opened = store.open_right_here(hwnd, log, room=spot.get("room"), ready=ready, given_at=time.time())
-                else:
-                    opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready, given_at=time.time())
+                opened = _open_here(hwnd, log, room=spot.get("room"), ready=ready, given_at=time.time())
             elif ready is not None:
                 store.close_inventory(hwnd)
             if opened:   # (the old shop's spot is ours now: kept as our store's spot, so our heartbeat note says its floor
@@ -1306,11 +1320,7 @@ def _take_over(hwnd, sw, plan, log):
                         json.dump({**{k: spot.get(k) for k in ("channel", "room", "sign_y", "dot")}, "at": time.time()}, fh)
                 except (OSError, TypeError) as e:
                     log(f"  (the spot not saved as ours: {e})")
-            if opened and hold:
-                with open(HOLDING, "w", encoding="utf-8") as fh:
-                    json.dump({"at": time.time(), "chain_id": (sw.get("info") or {}).get("chain_id"), "swap": sw["id"]}, fh)
-            log("  handover: " + ("we hold the spot: our store set up, nothing listed, not opened" if opened and hold
-                                  else "our store is open on its spot" if opened else "the spot didn't take ours: a search"))
+            log("  handover: " + ("our store is open on its spot" if opened else "the spot didn't take ours: a search"))
         else:
             step(sw, "no handover")
             log("  couldn't get under its store: ours opens the usual way")
@@ -2343,9 +2353,6 @@ def run_turn(hwnd, log=print):
             fail(sw, f"{account()}'s runner restarted in the middle of the trades", log)
         handle(sw, hwnd, log)
         return
-    if sw is None and role(st) == "shop" and three() and os.path.exists(HOLDING):
-        hold_loop(hwnd, log)   # (the chain's step 2 done: we hold the spot for the new shop)
-        return
     if sw is None and role(st) == "shop":
         import store_watch
         if not three() and store_watch.own_store_state() is None and partner_running(st) and partner() not in shops(st):
@@ -2366,49 +2373,6 @@ def clean_start(hwnd, log=print):
         _cleanup(hwnd)
 
 
-HOLD_MAX_S = 45 * 60   # the chain's spot held this long at most without its next steps: then our store opens for real
-
-
-def hold_loop(hwnd, log=print):
-    """We hold the shop's spot (the chain's step 2, OWNER_DECISIONS 28: our store set up, nothing listed, not opened)
-    until the chain's step 4 takes it (the "take" swap: we give, our set-up store cancelled once the new shop stands
-    under it). The chain broken (a step failed) or HOLD_MAX_S without a step for us: the set-up store filled with what
-    we hold and opened (tests/store_open_live.py: a store window up is filled and opened), so the spot isn't lost."""
-    try:
-        held = json.load(open(HOLDING, encoding="utf-8"))
-    except (OSError, ValueError):
-        held = {"at": time.time()}
-    chain = held.get("chain_id")
-    while True:
-        try:
-            st = state(max_age_s=0)
-        except ServerDown:
-            time.sleep(2)
-            continue
-        beat("shop", None, "holding the spot for the new shop (store set up, not opened)")
-        sw = my_swap(st)
-        if sw:
-            handle(sw, hwnd, log)
-            return
-        last = st.get("last_swap") or {}
-        broken = (not st.get("swap") and (last.get("info") or {}).get("chain_id") == chain
-                  and last.get("status") == "failed")
-        if broken or time.time() - float(held.get("at") or 0) > HOLD_MAX_S:
-            log("  the chain " + ("failed" if broken else f"took over {HOLD_MAX_S // 60} min") + ": our held store "
-                "filled and opened (the spot kept)")
-            try:
-                os.remove(HOLDING)
-            except OSError:
-                pass
-            import runpy
-            import store
-            store.MIN_LISTINGS = None
-            runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__")
-            shop_turn(hwnd, log)
-            return
-        time.sleep(1.0)
-
-
 def shop_turn(hwnd, log=print):
     sw = shop_loop(hwnd, log)
     if sw is None:
@@ -2422,11 +2386,6 @@ def handle(sw, hwnd, log=print):
     """The runner caught SwapTime(sw): give or receive; after receiving, the shop until the next swap."""
     if sw["giver"] == account():
         give(hwnd, sw, log)
-        if (sw.get("info") or {}).get("mode") == "take":   # (the chain's last step: our held store gone, we're a runner)
-            try:
-                os.remove(HOLDING)
-            except OSError:
-                pass
         if sw.get("both_shops"):   # (both accounts shops: ours with what the plan left us, once the server says so)
             end = time.time() + 5 * 60
             while time.time() < end and account() not in shops(state(max_age_s=0)):
@@ -2446,13 +2405,12 @@ def handle(sw, hwnd, log=print):
         if mode == "top18":   # (three accounts: the top 18 in; the handover or our store next)
             log("=== the top 18 of the buyers' stock is ours: on buying until the handover or our store")
             return
-        if mode in ("give18", "shop18"):   # (the chain, OWNER_DECISIONS 28: its next step comes; we're a runner meanwhile)
-            log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the next step next")
+        if mode == "give18" and (sw.get("info") or {}).get("opens"):   # (the start chain's last step: our store now)
+            log("=== the top 18 of all three accounts is ours: opening our store")
+            shop_turn(hwnd, log)
             return
-        if mode == "hold":   # (we hold the spot until R1 takes it: hold_loop, here and now: never back to scraping)
-            log("=== chain step 2: we hold the shop's spot (store set up, not opened) until the new shop takes it")
-            if os.path.exists(HOLDING):
-                hold_loop(hwnd, log)
+        if mode == "give18":   # (the chain, OWNER_DECISIONS 28: the shop's spot next; we're a runner meanwhile)
+            log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the shop's spot next")
             return
         shop_turn(hwnd, log)
 

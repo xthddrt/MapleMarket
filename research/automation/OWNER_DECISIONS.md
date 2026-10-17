@@ -424,26 +424,26 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
 28. **Three runners, one shop: the chain swap (2026-10-17)**: "i want to completely revamp the 3 account runner logic".
    Replaces decision 19's three-account rules (the shop count by mesos, the top-18 trade, the rotation, the spot
    handover) and, for three accounts, decision 20's store order. The two-account rules are unchanged.
-   - **One shop at all times** (2 runners, 1 shop). No shop: the poorest running account opens one with its own stock.
-     More than one (left from before): the richest running shop closes at its hour mark.
+   - **One shop at all times** (2 runners, 1 shop). More than one (left from before): the richest running shop closes
+     at its hour mark.
+   - **No shop**: the poorest running account first takes the top 18 from the other running accounts, then opens
+     (owner: "This first step should get the 18 top item swap first from all other 2 accounts before starting shop").
+     central_server.money_start: one give18 per other running account, each giving its items in the top 18 of all
+     three stocks; the last one done makes the receiver the shop. Nobody else running, or that chain failed: it opens
+     with what it holds.
    - **The shop lists the top 18 by liquidation value**: units × our list price (r(fair) × fair, decision 27; the room
      factor is the same for every item in one store, so it doesn't change the order), whatever the kind
      (store.LIQUIDATION_TOP; a scroll's stack is one listing, one of each NX item).
    - **The trigger**: a runner with at most half the shop's mesos AND at most 50k (money_swap.SWAP_SHOP_SHARE,
      SWAP_MESOS_MAX). R1 = the poorer such runner; R2 = the other runner. Only R1 asks (POST /api/money/chain).
-   - **The chain** (central_server.money_chain; the server opens each step as the one before is done; a failed step ends
-     it):
-     1. give18, R2 → R1: R2's items in the top 18 of all three accounts' stock (the shop's latest stock record).
-     2. hold, shop → R2: R2 goes under the shop's store, the shop closes, R2 sets up a store there (permit + name,
-        nothing listed, not opened). Owner: "it just holds the spot with an unlisted shop that isn't open yet. When R1
-        comes for it, its a quick close and swap." R2 is the shop on the server from here.
-     3. shop18, old shop → R1: the old shop's items in the top 18 of its and R1's stock.
-     4. take, R2 → R1: R1 goes under R2's held store, R2 cancels it, R1 opens there with its top 18. R1 is the shop.
-     If the chain breaks or 45 min pass (money_swap.HOLD_MAX_S) while R2 holds, R2 fills its set-up store with what it
-     holds and opens it, so the spot is never lost.
+   - **The swap: two steps** (owner: "make it even simpler ... only 2 swaps. And by next swap shop's top items will be
+     reintroduced"). central_server.money_chain; the server opens step 2 as step 1 is done; a failed step ends it:
+     1. give18, R2 → R1: R2's items in the top 18 of R1's and R2's stock.
+     2. take, shop → R1: the usual spot handover (R1 under the shop's store, it closes, R1 opens there). Nothing moves;
+        the old shop is a runner with its stock, which comes back in at the next swap.
    - **Buy orders**: never sent to the shop, and the shop never chases. The runners send an order they can't pay only to
      each other (owner: "Yes, R2 chases it").
-   - **Client restart** (the 12-hour refresh): not while a shop or during a chain (owner: "It doesn't trigger a restart
+   - **Client restart** (the 12-hour refresh): not while a shop or during a swap (owner: "It doesn't trigger a restart
      until you are not a shop. And any swap protocol is done.").
-   - Tests: tests/test_three_runners.py. Untested live: closing an unopened set-up store; how long a set-up store keeps
-     its spot; the shop's stock record being stale for step 1; the chain's latency between rooms.
+   - Tests: tests/test_three_runners.py. Untested live: the start chain's two trades back to back; the time between
+     step 1 and step 2 (each account picks up its step between rooms).
