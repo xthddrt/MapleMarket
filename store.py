@@ -429,6 +429,23 @@ HOVER_POINTS = [(0, 0), (8, -7), (-8, 7), (11, 9), (-11, -9), (0, 11), (0, -11),
 HOVER_TRIES = len(HOVER_POINTS)
 
 
+def _gliding(fn):
+    """fn with the cursor gliding, whatever sr.FAST: a tooltip only shows for a cursor that moves over the slot, and a
+    drag only takes with the cursor moving (owner, 2026-10-17: "you can't just shift the mouse to the item position for
+    tooltip. you have to hover over"; FAST jumps it: the listing stuck)."""
+    import functools
+
+    @functools.wraps(fn)
+    def run(*a, **k):
+        fast, sr.FAST = sr.FAST, False
+        try:
+            return fn(*a, **k)
+        finally:
+            sr.FAST = fast
+    return run
+
+
+@_gliding
 def hover_name(hwnd, anchor, i, ref, save_dir=None):
     """(name, title OCR, why) of slot i's item, from its tooltip. ref: the tab as seen without a tooltip (one
     screenshot for the whole tab: owner, 2026-10-11 night, "snip an inventory tab once ... then hover one after the
@@ -486,6 +503,7 @@ def is_permit(frame, anchor, i):
     return cell.shape[:2] == PERMIT_ICON.shape[:2] and         cv2.matchTemplate(cell, PERMIT_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.85
 
 
+@_gliding
 def read_tab(hwnd, tab, save_dir=None):
     """[{slot, count, name, title_ocr, why}] of a tab's occupied slots (the shown page; on the Cash tab, the store
     permit left out: it's never listed or traded)."""
@@ -996,6 +1014,7 @@ def _miss_moved(before, after, inv, slot):
     return True
 
 
+@_gliding
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
     checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
@@ -1176,16 +1195,23 @@ def permit(hwnd):
 def reopen_here(hwnd, log=print):
     """Reprice: close our store and open it again at once on the same spot (the permit found first, while the store is
     still up; owner, 2026-10-12: "open the shop asap first right after closing or you will lose a spot": 13 s of
-    reading the inventory first, and it was gone). True with the (empty) store window up and named."""
-    slot = permit(hwnd)
-    if slot is None:
-        log("  no store permit found on the Cash tab")
-        return False
+    reading the inventory first, and it was gone). True with the (empty) store window up and named.
+    The permit is readied while the store stands only if the inventory is open already (with a store window up no I is
+    pressed: it goes into the title field, the Mac's 'iiii'); else right after the close. The Mac: the permit may open
+    the store window at once (its name typed in it) instead of the name box (2026-10-17)."""
+    ready = None
+    if find_inventory(sr.grab(hwnd)) is not None:
+        ready = ready_permit(hwnd)
     if not close_store(hwnd):
         log("  the store didn't close")
         return False
-    got, box = try_open_here(hwnd, slot)
+    if _still_ready(hwnd, ready) is None:
+        ready = ready_permit(hwnd)
+    got, box = try_open_here(hwnd, None, ready=ready)
     log(f"  reopening on the same spot: {got}")
+    if got == "window":
+        set_title(hwnd, box, log)
+        return True
     if got != "named":
         return False
     got = name_store(hwnd, box, log)
