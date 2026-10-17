@@ -19,6 +19,7 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 .venv-research/Scripts/python.exe research/optimize/bt_prep.py                    # 1. sales + hourly fair grid      -> bt_inputs.pkl
 .venv-research/Scripts/python.exe research/optimize/bt_sightings.py               # 2. deal supply from the quotes   -> bt_sightings.pkl
 .venv-research/Scripts/python.exe research/optimize/bt_liq.py --mode corrected --from-hour 48 --bands   # 3. selling speed per fair band -> bt_liq_corrected_from48_bands.json
+.venv-research/Scripts/python.exe research/optimize/bt_item_speed.py               # (check) pooled vs per-item speed on held-out hours
 .venv-research/Scripts/python.exe research/optimize/or_run.py                     # 4. the LP: the comparison table
 .venv-research/Scripts/python.exe research/optimize/or_gradient.py                # 5. THE GRID: r and b in 21 fair buckets, 5k-3M (one shop)
 ```
@@ -90,6 +91,28 @@ gave 125–143k/h, but on a pile growing about 13M a week that one shop could ne
 - `LIQ_SHARED` (the pile shares the shop and the buyers); with it False, `LIQ_SHARE` / `LIQ_RATIO` / `LIQ_SHOPS` give the
   sell-off its own shop.
 - `SLOT_UTIL`; `RHO_H`; `OWNER_RULES`.
+
+**Scroll stacks and per-item inputs** (owner, 2026-10-16):
+
+- **How the LP sells a listing.** A listing (a scroll stack of up to 100 units, or one NX piece) sells at the per-listing
+  speed for its price/fair, at most what it holds.
+- **Stack size.** A stack holds at most min(100, the item's 24-hour market volume).
+- **The owner's liquidity rule.** Our sales of an item never exceed the market's buyers of that item at or above our
+  price (the demand cap): at most 1x its usual volume. Held stock shares those same buyers.
+- **Pooled or per item?** Tested on held-out hours (`bt_item_speed.py`: fit on hours 48–130, predict 130–213, Poisson
+  deviance, lower = better):
+  - pooled per-listing speed: **30,810** (best);
+  - partially pooled mix (empirical Bayes): 32,752;
+  - each item's own speed: 38,552 (worst).
+
+  So per-listing speed is pooled (`SPEED 'pooled'`). An item's popularity lives in its total volume (its own 7-day
+  count, in the demand cap), not in per-listing speed: popular items draw more competing listings.
+- **The demand cap's price profile** (sparse for thin items) is partially pooled with its kind and fair band
+  (`DEM_POOL_B` 10 sales).
+- **Deal supply** stays the item's own counted sightings (data, not an estimate).
+- **Why cheap scrolls aren't bought with one shop.** They sell about 0.2–0.4 units per listing-hour, even at half fair,
+  so a unit takes 3–5 slot-hours. That costs more than the item is worth when a slot-hour earns about 3k elsewhere.
+  More shops (cheaper slot-hours) would bring them back.
 
 **On ranking the listings:** the bot's "most valuable listings first" is kept. On the LP's items it orders listings
 almost exactly like profit per slot-hour, the theoretically right rule (rank correlation 0.94; dearer listings also earn

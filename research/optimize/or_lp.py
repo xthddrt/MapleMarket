@@ -123,6 +123,19 @@ def machines_by_hour(hours):
     return np.maximum(n, 1)
 
 
+# Item-specific selling speed (owner, 2026-10-16: "scrolls can be stackable up to maximum of 100 ... assume it will
+# sell at most 1x its usual 24 hour total volume"): SPEED 'item': a listing of item i at r x fair (a scroll stack or an
+# NX piece) sells theta(r) x D_i(>= r) units an hour, D_i(>= r) = the item's market units an hour bought at price/fair
+# >= r, theta = one listing's share of those buyers (bt_share.json, from the market's listings); 'pooled': the curve of
+# bt_liq by fair band (the same for every item at a fair: a Hat Accuracy Scroll's stack ~80x too slow)
+SPEED = 'pooled'     # (held-out check 2026-10-16, bt_item_speed.py: per-listing speed from the pool predicts unseen hours
+                     # best: pooled 30,810 < mix 32,752 < item-only 38,552 deviance; popularity lives in each item's volume)
+                     # 'mixed' (owner, 2026-10-16: "some sort of mix between pooling and individual item"): the pooled
+                     # (banded) curve x the item's popularity multiplier, partially pooled (empirical Bayes,
+                     # bt_item_speed.py: a sparse item stays near the pool); 'item': theta x the item's buyers; 'pooled'
+DEM_POOL_B = 10.0    # the demand cap's price profile: the item's own share of units sold at >= r, pooled with its kind
+                     # and fair band's (weight: this many sales); the item's total volume is its own 7-day count
+STACK_MAX = 100      # a scroll stack's most units (the game's), and at most 24 h of the item's market volume
 NX_MAX_RATE = 1.0     # an NX listing is one piece: at most one sale an hour (refilling a slot faster isn't realistic)
 
 
@@ -140,6 +153,18 @@ def lam(liq, kind, r, F):
     else:
         v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L + c.get('e', 0.0) * L * L + c.get('f', 0.0) * x * L * L)
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
+
+
+def _item_mult():
+    p = os.path.join(HERE, 'bt_item_speed.json')
+    if not os.path.exists(p):
+        return {}
+    d = json.load(open(p, encoding='utf-8'))
+    return {k: v / d['level'] for k, v in d['mult'].items()}   # (relative: the corrected curve keeps its level)
+
+
+ITEM_MULT = _item_mult()
+SHARE = json.load(open(os.path.join(HERE, 'bt_share.json'), encoding='utf-8')) if os.path.exists(os.path.join(HERE, 'bt_share.json')) else None
 
 
 def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit_cost=None, wait_h=None):
@@ -186,9 +211,23 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
     deals['p'] = deals.r * deals.key.map(F)
     # market demand at or above each grid price, per item (units/h)
     dem = {}
+    edges = {'nx': [0, 12e3, 20e3, 30e3, 45e3, 70e3, 110e3, 170e3, 300e3, 600e3, 1e12],
+             'scroll': [0, 8e3, 15e3, 25e3, 40e3, 65e3, 100e3, 150e3, 220e3, 320e3, 1e12]}
+    band_of = lambda k: (D['kind'][k], int(np.searchsorted(edges[D['kind'][k]], F.get(k, 0.0), side='right')))
+    prof = {}                                               # pooled price profile per kind x fair band
     for k, g in S.groupby('key'):
-        rs = g.r.values
-        dem[k] = np.array([g.units.values[rs >= r].sum() / H for r in R_GRID])
+        if k in F:
+            u = g.units.values; rs = g.r.values
+            acc = prof.setdefault(band_of(k), np.zeros(len(R_GRID) + 1))
+            acc[:-1] += [u[rs >= r].sum() for r in R_GRID]; acc[-1] += u.sum()
+    for k, g in S.groupby('key'):
+        rs, u = g.r.values, g.units.values
+        own = np.array([u[rs >= r].sum() for r in R_GRID])
+        n = float(len(g))
+        pool = prof.get(band_of(k)) if k in F else None
+        shape_pool = pool[:-1] / max(pool[-1], 1e-9) if pool is not None else own / max(u.sum(), 1e-9)
+        shape = (n * own / max(u.sum(), 1e-9) + DEM_POOL_B * shape_pool) / (n + DEM_POOL_B)
+        dem[k] = shape * u.sum() / H
     # variable layout: [B, S, q (len deals), y (items x R)]
     nq, nR = len(deals), len(R_GRID)
     iy = {k: 2 + nq + j * nR for j, k in enumerate(items)}
@@ -209,10 +248,18 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
         c[2:2 + nq] += RHO_H * deals.p.values * deals.key.map(wait_h).fillna(0.0).values
     lamv, rev, hold = {}, {}, {}
     for k in items:
-        lv = lam(liq, kind[k], R_GRID, F[k])
+        if SPEED == 'mixed':                                # the pooled curve x the item's popularity (partially pooled)
+            lv = lam(liq, kind[k], R_GRID, F[k]) * ITEM_MULT.get(k, 1.0)
+        elif SPEED == 'item':                               # theta(r) x the item's own buyers at >= r
+            th = SHARE[kind[k]]
+            lv = np.exp(th['a'] + th['b'] * (R_GRID - 1)) * dem[k]
+            lv = np.minimum(lv, NX_MAX_RATE) if kind[k] == 'nx' else lv
+            lv = np.maximum(lv, 1e-9)
+        else:
+            lv = lam(liq, kind[k], R_GRID, F[k])
         lamv[k] = lv
         rev[k] = lv * R_GRID * F[k] * (1 - FEE)
-        hold[k] = np.ones(nR) if kind[k] == 'nx' else np.maximum(1.0, lv * STACK_H)
+        hold[k] = np.ones(nR) if kind[k] == 'nx' else np.clip(lv * STACK_H, 1.0, max(1.0, min(STACK_MAX, 24 * dem[k][0])))
         c[iy[k]:iy[k] + nR] = -rev[k]
     if HOLD['on']:
         for k, ret, _ in assets:
