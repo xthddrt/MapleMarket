@@ -48,6 +48,8 @@ SLOTS, OPEN = 18, 0.70
 SHOP_MAX, SEARCH_H, EPISODE_H = 3.0, 0.0, 6.0
 CAP = 0.80
 STACK_H = 12.0        # a scroll stack listed holds this many hours of its sales
+RHO_H = 0.001         # the cost of a mesos tied up in trading stock, per hour (owner, 2026-10-16: spare mesos go into the
+                      # held NX, ~0.06-0.37%/h in the wealth layer, or lose inflation as cash: tied-up mesos aren't free)
 WORK_H = 2.0          # mesos in transit: a bought unit's cost is tied up this long before it's listed
 # The wealth layer (owner, 2026-10-16: "excess mesos are bad to keep as mesos because its inflationary ... buy the most
 # expensive nx items (my list of held nx items) as a store of wealth and a long term bet on growth"):
@@ -90,7 +92,15 @@ def lam(liq, kind, r, F):
     c = liq[kind]
     L = np.log10(np.maximum(F, 1.0) / 50_000)
     x = r - 1
-    v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L)
+    if c.get('bands'):   # (banded fit: each band's a, b, c interpolated in L between band centres; flat beyond)
+        B_ = c['bands']
+        Lc = [z['Lc'] for z in B_]
+        ia, ib, ic = (np.interp(L, Lc, [z[k] for z in B_]) for k in ('a', 'b', 'c'))
+        Lcl = np.clip(L, Lc[0], Lc[-1])
+        cc = np.interp(L, Lc, [z['c'] for z in B_])
+        v = np.exp(ia + ib * x + cc * (L - Lcl))   # (beyond the end bands: their own fair slope)
+    else:
+        v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L + c.get('e', 0.0) * L * L + c.get('f', 0.0) * x * L * L)
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 
@@ -187,6 +197,8 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
         cols += [iy[k] + j for j in range(nR)]
         vals += list(hold[k] * cost_k)
     cols += list(range(2, 2 + nq)); vals += list(WORK_H * deals.p.values)
+    for cc, vv in zip(cols, vals):                         # the capital charge: RHO_H a mesos-hour of trading capital
+        c[cc] += RHO_H * vv
     if HOLD['on']:   # the budget: trading's mesos + the holdings + cash = M (as <=: cash takes what's left)
         cols += [iH[k] for k, _, _ in assets] + [iC]; vals += [1.0] * (len(assets) + 1)
     ub(cols, vals, float(M))

@@ -40,7 +40,30 @@ def fs_exposure(lam, W):
     return float(np.sum(p * et) / max(np.sum(p), 1e-12))
 
 
-def main(mode='all', out_name='bt_liq.json', from_h=0):
+BANDS = {'nx': [0, 12e3, 20e3, 30e3, 45e3, 70e3, 110e3, 170e3, 300e3, 600e3, 1e9],
+         'scroll': [0, 8e3, 15e3, 25e3, 40e3, 65e3, 100e3, 150e3, 220e3, 320e3, 1e9]}   # (--bands: fair bands, each its own curve)
+
+
+def band_fit(yy, ee, rr, L, edges):
+    """Per fair band (edges in mesos): log rate = a + b (r-1) + c (L - Lc), Lc = the band's exposure-weighted centre."""
+    out = []
+    Le = np.log10(np.array(edges, dtype=float).clip(1) / 50_000)
+    for lo, hi in zip(Le[:-1], Le[1:]):
+        m = (L >= lo) & (L < hi)
+        if m.sum() < 5 or yy[m].sum() < 20:
+            continue
+        Lc = float(np.average(L[m], weights=ee[m]))
+        X = np.column_stack([np.ones(m.sum()), rr[m], L[m] - Lc])
+
+        def nll(th):
+            eta = X @ th
+            return -(yy[m] * eta - ee[m] * np.exp(eta)).sum()
+        th = minimize(nll, np.array([np.log(yy[m].sum() / ee[m].sum()), -5, 0]), method='BFGS').x
+        out.append({'Lc': Lc, 'a': float(th[0]), 'b': float(th[1]), 'c': float(th[2]), 'units': float(yy[m].sum())})
+    return out
+
+
+def main(mode='all', out_name='bt_liq.json', from_h=0, quad=False, bands=False):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     hours, grid, kind = D['hours'], D['fair_grid'], D['kind']
     q = load_events(index=False).quotes
@@ -93,20 +116,25 @@ def main(mode='all', out_name='bt_liq.json', from_h=0):
         t = t[t.e > 0]
         rr = R_LO + (t.index.get_level_values(0).values + 0.5) * R_STEP - 1
         L = (t.index.get_level_values(1).values + 0.5) * L_STEP
-        X = np.column_stack([np.ones_like(rr), rr, L, rr * L])
+        X = np.column_stack([np.ones_like(rr), rr, L, rr * L] + ([L * L, rr * L * L] if quad else []))   # (quad: the price
+        #   slope may bend with fair: expensive scrolls react to price far more sharply, 2026-10-16)
         yy, ee = t.y.values, t.e.values
 
         def nll(th):
             eta = X @ th
             return -(yy * eta - ee * np.exp(eta)).sum()
-        th = minimize(nll, np.array([np.log(yy.sum() / ee.sum()), -5, 0, 0]), method='BFGS').x
-        out[kd] = dict(zip('abcd', map(float, th)), units=float(yy.sum()), listing_hours=float(ee.sum()))
+        th = minimize(nll, np.array([np.log(yy.sum() / ee.sum()), -5, 0, 0] + ([0, 0] if quad else [])), method='BFGS').x
+        out[kd] = dict(zip('abcdef', map(float, th)), units=float(yy.sum()), listing_hours=float(ee.sum()))
+        if bands:
+            out[kd]['bands'] = band_fit(yy, ee, rr, L, BANDS[kd])
+            print(f'{kd} bands:', [(round(10 ** z["Lc"] * 50_000), round(z["b"], 2)) for z in out[kd]['bands']])
         # the raw curve at fair ~50k (|L| < 0.15) and overall, for the record
         print(f'{kd}: rate = exp({th[0]:.3f} + {th[1]:.2f}(r-1) + {th[2]:.2f}L + {th[3]:.2f}(r-1)L)  '
               f'units {yy.sum():,.0f} / listing-hours {ee.sum():,.0f}')
         for F in (5_000, 20_000, 50_000, 150_000, 500_000):
             LL = np.log10(F / 50_000)
-            rates = [np.exp(th[0] + th[1] * (r - 1) + th[2] * LL + th[3] * (r - 1) * LL) for r in (0.8, 0.9, 0.95, 1.0, 1.1)]
+            rates = [np.exp(th[0] + th[1] * (r - 1) + th[2] * LL + th[3] * (r - 1) * LL
+                            + ((th[4] * LL * LL + th[5] * (r - 1) * LL * LL) if len(th) > 4 else 0)) for r in (0.8, 0.9, 0.95, 1.0, 1.1)]
             print(f'   fair {F:>7,}: units per listing-hour at r 0.80/0.90/0.95/1.00/1.10: '
                   + ' / '.join(f'{x:.3f}' for x in rates))
     json.dump(out, open(os.path.join(HERE, out_name), 'w'), indent=1)
@@ -115,4 +143,7 @@ def main(mode='all', out_name='bt_liq.json', from_h=0):
 if __name__ == '__main__':
     m = sys.argv[sys.argv.index('--mode') + 1] if '--mode' in sys.argv else 'all'
     fh = int(sys.argv[sys.argv.index('--from-hour') + 1]) if '--from-hour' in sys.argv else 0
-    main(m, ('bt_liq.json' if m == 'all' else f'bt_liq_{m}.json').replace('.json', f'_from{fh}.json' if fh else '.json'), fh)
+    qd = '--quad' in sys.argv
+    name = ('bt_liq.json' if m == 'all' else f'bt_liq_{m}.json').replace('.json', f'_from{fh}.json' if fh else '.json')
+    bd = '--bands' in sys.argv
+    main(m, name.replace('.json', '_bands.json') if bd else name.replace('.json', '_quad.json') if qd else name, fh, qd, bd)

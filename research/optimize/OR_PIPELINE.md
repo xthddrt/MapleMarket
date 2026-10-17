@@ -18,9 +18,9 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 ```
 .venv-research/Scripts/python.exe research/optimize/bt_prep.py                    # 1. sales + hourly fair grid      -> bt_inputs.pkl
 .venv-research/Scripts/python.exe research/optimize/bt_sightings.py               # 2. deal supply from the quotes   -> bt_sightings.pkl
-.venv-research/Scripts/python.exe research/optimize/bt_liq.py --mode corrected --from-hour 48   # 3. selling speed -> bt_liq_corrected_from48.json
+.venv-research/Scripts/python.exe research/optimize/bt_liq.py --mode corrected --from-hour 48 --bands   # 3. selling speed per fair band -> bt_liq_corrected_from48_bands.json
 .venv-research/Scripts/python.exe research/optimize/or_run.py                     # 4. the LP: the comparison table
-.venv-research/Scripts/python.exe research/optimize/or_gradient.py                # 5. smooth r(fair) and b(fair) curves (one shop)
+.venv-research/Scripts/python.exe research/optimize/or_gradient.py                # 5. THE GRID: r and b in 21 fair buckets, 5k-3M (one shop)
 ```
 
 - Steps 1–3 read `central/research.db` (read only) through the fair harness. Each takes about 1–5 min; the event
@@ -51,11 +51,47 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
   1 hour searching per 3–6 hour stint. Searches of over an hour in busy times, and failed searches, aren't counted.
 - Spending was 105k/h with 1 shop, about 53k per scraper-hour.
 
-**As smooth curves** (`or_gradient.py`, one shop; x = log10(fair / 50,000); fair clamped to the range of the items the
-LP trades, NX 17k–254k and scrolls 15k–310k):
+**The grid** (`or_gradient.py`, one shop, the banded selling speed, capital charge 0.1%/h; `or_gradient.json`).
 
-- NX: r = 0.787 + 0.198x; b = clip(0.618 + 0.235x, 0.35, 0.80). Weighted R² 0.99.
-- Scroll: r = 0.846 + 0.391x − 0.164x²; b = clip(0.616 + 0.512x − 0.354x², 0.35, 0.80). Weighted R² 0.99 / 1.00.
+How to read it:
+- r = list price / fair (live s = r / the room's factor); b = buy price / fair.
+- "LP n items" = the sold-weighted answer for the items the LP trades in that bucket.
+- `*` = the LP's own break-even formula at the bucket's middle fair (no traded items there: held items, the dearest
+  ones). The formula matches the LP item by item.
+- Many buckets have only 1–5 items. The jump for scrolls from 30–40k to 40k+ comes from those items' demand caps
+  (little demand at lower prices), not from noise in a fit.
+
+| Fair bucket | NX r | NX b | Scroll r | Scroll b |
+|---|---|---|---|---|
+| 5k–7.5k | 0.625* | 0.350* | 0.500* | 0.350* (slot not worth it above the floor) |
+| 7.5k–10k | 0.635* | 0.394* | 0.500* | 0.350* (same) |
+| 10k–15k | 0.657* | 0.454* | 0.500* | 0.350* (same) |
+| 15k–20k | 0.675 | 0.503 | 0.650 | 0.350 |
+| 20k–30k | 0.700 | 0.521 | 0.679 | 0.372 |
+| 30k–40k | 0.735 | 0.548 | 0.737 | 0.480 |
+| 40k–50k | 0.796 | 0.621 | 0.949 | 0.678 |
+| 50k–65k | 0.800 | 0.650 | 0.975 | 0.714 |
+| 65k–80k | 0.800 | 0.637 | 0.975 | 0.732 |
+| 80k–100k | 0.828 | 0.667 | 0.973 | 0.741 |
+| 100k–130k | 0.875 | 0.703 | 0.939 | 0.743 |
+| 130k–170k | 0.939 | 0.774 | 0.975 | 0.784 |
+| 170k–220k | 0.900 | 0.766 | 1.010 | 0.788 |
+| 220k–300k | 0.925 | 0.781 | 0.953 | 0.788 |
+| 300k–400k | 0.960* | 0.800* | 0.950 | 0.789 |
+| 400k–550k | 1.002* | 0.800* | 0.927* | 0.791* |
+| 550k–750k | 1.040* | 0.800* | 0.945* | 0.800* |
+| 750k–1M | 1.065* | 0.800* | 0.960* | 0.800* |
+| 1M–1.5M | 1.092* | 0.800* | | |
+| 1.5M–2M | 1.112* | 0.800* | | |
+| 2M–3M | 1.130* | 0.800* | | |
+
+**Grid fixes, 2026-10-16:**
+
+- **Selling speed per fair band** (`--bands`): 10 bands per kind, each its own curve, interpolated between bands.
+  The single curve made scrolls over 250k sell 2–3x too fast above fair (raw 0.016 against 0.046 units per
+  listing-hour at 1.0–1.1 x fair); the banded curve matches the raw rates near and above fair in every band.
+- **A capital charge** (`RHO_H` 0.1%/h on mesos tied up in trading stock): spare mesos earn about 0.06–0.37%/h in the
+  held NX (the wealth layer), so slow stock isn't free. Without it, NX at 2M+ listed at 1.24 x fair.
 
 **What the audit fixed** (each checked in the data first):
 
