@@ -1,5 +1,11 @@
 # The simple, general LP for buying and selling, and the audit behind it (2026-10-16)
 
+
+> **The website's Factors tab** (https://maplestory-market.com/factors) is made by ONE command, which re-runs
+> everything (inputs, π re-derived, the simple LP, the smooth factors, every item's factors) and pushes it:
+> `.venv-research/Scripts/python.exe research/optimize/refresh_factors.py --push` (`--pi 0.08` pins π;
+> `--skip-inputs` reuses steps 1–3). Page: review/factors.html; data: central/factors_web/factors.json.
+
 Owner request: critically assess every input, line, unit and factor of the model. Then make the LP as simple as
 possible so it generalises to future snapshots (different mesos, items, prices, numbers of shops and scrapers), while
 coming as close as possible to today's recommendation.

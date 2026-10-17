@@ -1,5 +1,11 @@
 # The buy / sell / shop research pipeline (operations research)
 
+
+> **The website's Factors tab** (https://maplestory-market.com/factors) is made by ONE command, which re-runs
+> everything (inputs, π re-derived, the simple LP, the smooth factors, every item's factors) and pushes it:
+> `.venv-research/Scripts/python.exe research/optimize/refresh_factors.py --push` (`--pi 0.08` pins π;
+> `--skip-inputs` reuses steps 1–3). Page: review/factors.html; data: central/factors_web/factors.json.
+
 > **Simple, general version: SIMPLE_LP.md / or_simple.py** (2026-10-16): five inputs, one LP. Within 0.02
 > (list) and 0.04 (buy) of the full model below on today's data. It also holds the audit of every piece.
 
