@@ -957,10 +957,31 @@ def clear_cursor(hwnd, inv):
     return False
 
 
+MISS_MOVED = [True]   # after add_listing failed: False (the tab shown unchanged), {"slot": i} (only the item moved, to
+                      # slot i), or True (not known: that tab read again); owner 2026-10-16: a miss re-read every tab
+
+
+def _miss_moved(before, after, inv, slot):
+    """What a failed listing did to the tab shown, by its slots' occupancy before the drag and after the cursor was
+    cleared (clear_cursor drops only into an EMPTY slot, so nothing can swap): False if the same slots are filled,
+    {"slot": j} if only the item's slot emptied and slot j filled (it was on the cursor), else True."""
+    if before is None or after is None:
+        return True
+    was = {i for i in range(COLS * ROWS) if occupied(before, inv, i)}
+    now = {i for i in range(COLS * ROWS) if occupied(after, inv, i)}
+    if was == now:
+        return False
+    gone, new = was - now, now - was
+    if gone == {slot} and len(new) == 1:
+        return {"slot": next(iter(new))}
+    return True
+
+
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
     checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
     item. just one check at end")."""
+    MISS_MOVED[0] = True
     inv = ensure_open(hwnd)
     if inv is None:
         return False, "the inventory didn't open"
@@ -999,6 +1020,7 @@ def add_listing(hwnd, e):
         _shot("no_to_sell_box")
         said = store_box(hwnd)
         clear_cursor(hwnd, inv)
+        MISS_MOVED[0] = _miss_moved(f0, sr.grab(hwnd), inv, e["slot"])
         return False, "the TO SELL box didn't open" + (f" (the game: {said!r})" if said else "")
     # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
     if e["kind"] != "NX" or e["count"] != 1:
