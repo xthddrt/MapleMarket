@@ -70,6 +70,7 @@ inv2 = {"use": [{"slot": 0, "name": "Low Scroll", "count": 1, "why": "ok"}, {"sl
 feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_000}, 2040555: {"item_id": 2040555, "fair": 9_000},
          2040556: {"item_id": 2040556, "fair": 30_000}}
 buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in feed2]
+store.LIQUIDATION_TOP = False   # (the kind order these cases check: the rule before OWNER_DECISIONS 28)
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
 checks.append(("2 slots: the NX under 100k (50k) first, then the best scroll (30k); not the 400k NX nor the 9k scroll",
@@ -82,6 +83,15 @@ store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2, split={2040556})
 checks.append(("a scroll the other account holds some of too (split) is listed all the same (owner, 2026-10-16 evening)",
                (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Mid Scroll"], False)))
+store.LIQUIDATION_TOP = True   # OWNER_DECISIONS 28: the most value (units x our list price) first, whatever the kind
+store.SLOTS = 2
+chosen, notes = store.plan(inv2, feed2, buys2)
+checks.append(("liquidation top, 2 slots: the 400k NX and the 50k NX (the most value), not the scrolls",
+               sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX"]))
+store.SLOTS = 3
+chosen, notes = store.plan(inv2, feed2, buys2)
+checks.append(("liquidation top, 3 slots: then the 30k scroll; the 9k scroll is left out",
+               sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX", "Mid Scroll"]))
 store.traded_names = lambda: NAMES
 store.SLOTS = real
 

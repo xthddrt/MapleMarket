@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -1360,7 +1361,106 @@ def handover_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
     return {**p, "receiver_gives": [], "giver_gives": [], "trade": False}
 
 
-SWAP_MODES = {"top_scrolls": top_scrolls_plan, "top18": top18_plan, "handover": handover_plan}
+# ---- the three-runner chain (owner, 2026-10-17, OWNER_DECISIONS 28): one shop always; when a runner has at most half the
+# shop's mesos and at most 50k, the poorer such runner R1 becomes the shop by four swaps, the other runner R2 helping:
+#   1 give18  R2 -> R1: R2's items that are in the top 18 of all three accounts' stock (by liquidation value)
+#   2 hold    shop -> R2: R2 goes under the shop's store, it closes, R2 sets up a store there (permit + name, nothing
+#             listed, not opened): it holds the spot
+#   3 shop18  old shop -> R1: the old shop's items in the top 18 of its and R1's stock
+#   4 take    R2 -> R1: R1 goes under R2's held store, R2 cancels it, R1 opens there with its listings
+# The server opens each step as the one before it is done (info "chain"); a failed step ends the chain.
+CHAIN_MODES = ("give18", "hold", "shop18", "take")
+
+
+def _factor_r(meta, kind, fair):
+    """The list factor r(fair) from the feed's factors (meta "factors": anchors per kind on log fair; as
+    buy_rule.factor), or None (no factors). Below the first anchor: its value."""
+    t = ((meta or {}).get("factors") or {}).get("anchors", {}).get(kind)
+    if not t or not fair or fair <= 0:
+        return None
+    xs, ys = t["fair"], t["r"]
+    if fair <= xs[0]:
+        return float(ys[0])
+    if fair >= xs[-1]:
+        return float(ys[-1])
+    lf = math.log10(fair)
+    for i in range(1, len(xs)):
+        if fair < xs[i]:
+            x0, x1 = math.log10(xs[i - 1]), math.log10(xs[i])
+            return float(ys[i - 1] + (ys[i] - ys[i - 1]) * (lf - x0) / (x1 - x0))
+    return float(ys[-1])
+
+
+def liquidation_top(sides, feed_items, meta=None, slots=SWAP_KEEP):
+    """The top `slots` listings of several accounts' stock together by liquidation value (owner, 2026-10-17: "That shop
+    lists the top 18 items in terms of liquidation value"): a scroll is one candidate (all sides' units of it: whole
+    stacks), worth units x r(fair) x fair; an NX piece one per item (one of each NX item per store), worth r(fair) x fair
+    (fair alone without the feed's factors). Held items (HOLD_IDS) and items the feed doesn't price don't count.
+    sides: {side: [rows (store.record_inventory rows: where, name, item_id, units)]}. -> [(value, item_id,
+    [(side, row), ...])], the most valuable first."""
+    feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
+    fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
+    scroll = lambda iid: (feed.get(iid) or {}).get("kind") == "stackable"
+
+    def each(iid):
+        f = fair(iid)
+        r = _factor_r(meta, "scroll" if scroll(iid) else "nx", f)
+        return f * (r if r is not None else 1.0)
+    by_item = {}
+    for side, rows in sides.items():
+        for r in rows:
+            if r.get("item_id") is None or int(r.get("units") or 0) <= 0:
+                continue
+            iid = int(r["item_id"])
+            if iid in HOLD_IDS or fair(iid) <= 0:
+                continue
+            by_item.setdefault(iid, []).append((side, r))
+    cands = []
+    for iid, rs in by_item.items():
+        if scroll(iid):
+            cands.append((each(iid) * sum(int(r["units"]) for _, r in rs), iid, rs))
+        else:   # (an NX item: one copy listed, the receiver's first, so the fewest move)
+            rs = sorted(rs, key=lambda x: 0 if x[0] == "receiver" else 1)
+            cands.append((each(iid), iid, rs[:1]))
+    cands.sort(key=lambda c: (-c[0], c[1]))
+    return cands[:slots]
+
+
+def give18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, shop_stock=(), meta=None):
+    """Chain step 1 (R2 -> R1): every item of the giver's in the top `slots` of all three stocks (the shop's included:
+    its latest stock record) by liquidation value; nothing moves the other way; the receiver stays a runner."""
+    top = liquidation_top({"receiver": receiver_stock, "giver": giver_stock, "shop": list(shop_stock)}, feed_items, meta,
+                          slots)
+    gives = [r for c in top for side, r in c[2] if side == "giver"]
+    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+            "top": [{"item_id": c[1], "value": round(c[0])} for c in top], "listings": []}
+
+
+def shop18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, meta=None):
+    """Chain step 3 (old shop -> R1): every item of the old shop's in the top `slots` of its stock and R1's by
+    liquidation value; nothing moves the other way."""
+    top = liquidation_top({"receiver": receiver_stock, "giver": giver_stock}, feed_items, meta, slots)
+    gives = [r for c in top for side, r in c[2] if side == "giver"]
+    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+            "top": [{"item_id": c[1], "value": round(c[0])} for c in top], "listings": []}
+
+
+def hold_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, meta=None):
+    """Chain step 2 (shop -> R2): nothing moves; the shop closes once R2 stands under it, R2 holds the spot."""
+    return {"receiver_gives": [], "giver_gives": [], "trade": False, "listings": [], "hold": True}
+
+
+def take_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, meta=None):
+    """Chain step 4 (R2 -> R1): nothing moves; R2's held store is cancelled once R1 stands under it, R1 opens there with
+    the top `slots` of its own stock by liquidation value."""
+    top = liquidation_top({"receiver": receiver_stock}, feed_items, meta, slots)
+    return {"receiver_gives": [], "giver_gives": [], "trade": False,
+            "listings": [{"item_id": c[1], "name": c[2][0][1].get("name"),
+                          "units": sum(int(r["units"]) for _, r in c[2]), "value": round(c[0])} for c in top]}
+
+
+SWAP_MODES = {"top_scrolls": top_scrolls_plan, "top18": top18_plan, "handover": handover_plan,
+              "give18": give18_plan, "hold": hold_plan, "shop18": shop18_plan, "take": take_plan}
 HANDOVER_AFTER_TOP18_S = 30 * 60   # a handover this soon after the same receiver's top-18 trade: one rotation, no wait
 
 
@@ -1369,9 +1469,9 @@ def _shops_after(db, sw, mode):
     None (no change). The two-account swaps: the receiver alone (+ the giver for both_shops); "handover": the giver
     out, the receiver in, any other shop stays; "top18": no change (two buyers)."""
     now = _now(db)
-    if mode == "top18":
+    if mode in ("top18", "give18", "shop18"):
         return None
-    if mode == "handover":
+    if mode in ("handover", "hold", "take"):
         cur = _shops_now(db)
         cur.pop(sw["giver"], None)
         cur[sw["receiver"]] = now
@@ -1391,8 +1491,14 @@ def _add_plan(info, sw):
         with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:
             feed_items = json.load(fh)["items"]
         mode = SWAP_MODES.get(info.get("mode"))
-        plan = (mode(rs, gs, feed_items) if mode else swap_plan(rs, gs, feed_items, sw["receiver"]) if sw.get("both_shops")
-                else fill_plan(rs, gs, feed_items))
+        if info.get("mode") in CHAIN_MODES:   # (the three-runner chain: liquidation value needs the feed's factors;
+            with open(os.path.join(ROOT, "feed_web", "items.json"), encoding="utf-8") as fh:   # step 1 the shop's stock)
+                meta = json.load(fh).get("meta")
+            extra = {"shop_stock": _latest_stock(info.get("shop"))} if info.get("mode") == "give18" else {}
+            plan = mode(rs, gs, feed_items, meta=meta, **extra)
+        else:
+            plan = (mode(rs, gs, feed_items) if mode else swap_plan(rs, gs, feed_items, sw["receiver"]) if sw.get("both_shops")
+                    else fill_plan(rs, gs, feed_items))
         info["plan"] = {**plan, "made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     except Exception as e:   # noqa: BLE001  (no plan: the old one-way swap)
         info["plan"] = {"error": f"{type(e).__name__}: {e}"}
@@ -1434,10 +1540,77 @@ def money_step(body):
                 if new is not None:
                     _set_shops(MONEY, new, f"swap {sid}" + (" (both shops)" if sw["both_shops"] else
                                                             f" ({mode})" if mode else ""))
+                if info.get("chain"):   # (the three-runner chain: its next step at once)
+                    _chain_next(MONEY, sw, info)
             else:
                 _shop_follows_stock(MONEY, sid)
         MONEY.commit()
         return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone())}
+
+
+def _latest_stock(account):
+    """An account's latest stock record (ops.db inventory: its machine's last record, its store's rows included), or []."""
+    if not account or MONEY is None:
+        return []
+    row = MONEY.execute("SELECT machine FROM money_accounts WHERE account = ?", (str(account),)).fetchone()
+    if not row or not row[0]:
+        return []
+    try:
+        db = _ops_ro()
+        try:
+            r = db.execute("SELECT items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
+        finally:
+            db.close()
+        return json.loads(r[0]) if r and r[0] else []
+    except Exception:   # noqa: BLE001  (no record: step 1 ranks R1's and R2's stock only)
+        return []
+
+
+def _insert_swap(db, receiver, giver, reason, info):
+    cur = db.execute(f"INSERT INTO swaps (created_at, receiver, giver, reason, order_json, receiver_step, receiver_at, "
+                     f"both_shops, info) VALUES ({UTC_NOW}, ?, ?, ?, NULL, 'requested', {UTC_NOW}, 0, ?)",
+                     (receiver, giver, reason, json.dumps(info)))
+    return cur.lastrowid
+
+
+def _chain_next(db, sw, info):
+    """The chain's next step as a new open swap (call with money_lock held, sw just done)."""
+    nxt, rest = info["chain"][0], info["chain"][1:]
+    base = (sw.get("reason") or "chain").split(" [step")[0]
+    _insert_swap(db, nxt["receiver"], nxt["giver"], f"{base} [step {nxt['step']}: {nxt['mode']}]",
+                 {"mode": nxt["mode"], "chain": rest, "chain_id": info.get("chain_id"), "chain_step": nxt["step"],
+                  "r1": info.get("r1"), "r2": info.get("r2"), "shop": info.get("shop")})
+
+
+def money_chain(body):
+    """The three-runner chain (OWNER_DECISIONS 28): {"r1", "r2", "shop", "reason"} -> {"swap", "created"}: its first
+    step (give18 R2 -> R1) opened, the others to follow (CHAIN_MODES). Refused (swap None, "refused") with the shop not
+    the shop, or a runner a shop; with a swap open, that one is returned (created False)."""
+    r1, r2, shop = (str(body.get(k) or "") for k in ("r1", "r2", "shop"))
+    if len({r1, r2, shop}) != 3 or not all((r1, r2, shop)):
+        raise ValueError("a chain needs three different accounts")
+    with money_lock:
+        _expire_stale(MONEY)
+        cols = ", ".join(SWAP_COLS)
+        open_ = MONEY.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
+        if open_:
+            return {"swap": _swap(open_), "created": False}
+        now_shops = _shops_now(MONEY)
+        if shop not in now_shops or r1 in now_shops or r2 in now_shops:
+            return {"swap": None, "created": False, "refused": f"chain: {shop} must be the shop, {r1} and {r2} runners "
+                                                             f"(shops now: {sorted(now_shops)})"}
+        reason = str(body.get("reason") or "chain")[:300]
+        steps = [{"step": 2, "mode": "hold", "receiver": r2, "giver": shop},
+                 {"step": 3, "mode": "shop18", "receiver": r1, "giver": shop},
+                 {"step": 4, "mode": "take", "receiver": r1, "giver": r2}]
+        sid = _insert_swap(MONEY, r1, r2, f"{reason} [step 1: give18]",
+                           {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop})
+        info = json.loads(MONEY.execute("SELECT info FROM swaps WHERE id = ?", (sid,)).fetchone()[0])
+        info["chain_id"] = sid
+        MONEY.execute("UPDATE swaps SET info = ? WHERE id = ?", (json.dumps(info), sid))
+        MONEY.commit()
+        return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone()),
+                "created": True}
 
 
 def money_shop(body):
@@ -1561,7 +1734,7 @@ class Handler(review_server.Handler):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
-                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/pclog",
+                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -1600,6 +1773,8 @@ class Handler(review_server.Handler):
                 self.send(money_step(json.loads(data)))
             elif path == "/api/money/shop":
                 self.send(money_shop(json.loads(data)))
+            elif path == "/api/money/chain":
+                self.send(money_chain(json.loads(data)))
             elif path == "/api/pclog":
                 self.send(post_pclog(json.loads(data)))
             elif path == "/api/pcshot":

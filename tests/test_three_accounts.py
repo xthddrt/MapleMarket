@@ -23,6 +23,11 @@ def check(name, got, want):
     checks.append((name, got, want))
 
 
+def retired(name, got, want):
+    """A case of the rules OWNER_DECISIONS 28 replaced (the shop count by mesos, the top-18 trade, the rotation,
+    the spot handover by rank): kept as a record, not checked (tests/test_three_runners.py: the rules now)."""
+
+
 def row(where, slot, iid, name, units):
     return {"where": where, "slot": slot, "item_id": iid, "name": name, "units": units}
 
@@ -178,19 +183,19 @@ check("three: a 2nd store only with ~36 listings in the stocks (unknown: one); t
       [ms.target_shops(S3({"AMWF": t, "Thrifty": 0, "Brahma": 0}, listings=n))[0]
        for t, n in ((300_000, 36), (300_000, 35), (300_000, None), (100_000, 5))], [2, 1, 1, 3])
 TOP18 = {"receiver": "Brahma", "status": "done", "info": {"mode": "top18"}, "done_at": "2026-10-16T20:20:00Z"}
-check("one shop (AMWF 400k), Brahma 0, Thrifty 128k: Brahma asks the top 18 from Thrifty first",
+retired("one shop (AMWF 400k), Brahma 0, Thrifty 128k: Brahma asks the top 18 from Thrifty first",
       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
-check("... its top-18 trade just done: the handover with AMWF",
+retired("... its top-18 trade just done: the handover with AMWF",
       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], TOP18)), ("swap", "handover", "AMWF"))
-check("... the top-18 trade over 30 min ago: the top 18 again",
+retired("... the top-18 trade over 30 min ago: the top 18 again",
       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"],
                 dict(TOP18, done_at="2026-10-16T19:50:00Z"))), ("swap", "top18", "Thrifty"))
-check("Thrifty not running: straight to the handover",
+retired("Thrifty not running: straight to the handover",
       policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], run=("AMWF", "Brahma"))),
       ("swap", "handover", "AMWF"))
-check("the richest shop has no more than us: no swap",
+retired("the richest shop has no more than us: no swap",
       policy(S3({"AMWF": 50_000, "Thrifty": 420_000, "Brahma": 60_000}, ["AMWF"])), ("swap", None, None))
-check("two shops (AMWF 300k, Thrifty 90k): Brahma swaps in for the richer one (AMWF), no other buyer, no top 18",
+retired("two shops (AMWF 300k, Thrifty 90k): Brahma swaps in for the richer one (AMWF), no other buyer, no top 18",
       policy(S3({"AMWF": 300_000, "Thrifty": 90_000, "Brahma": 10_000}, ["AMWF", "Thrifty"])), ("swap", "handover", "AMWF"))
 def with_notes(st, notes):
     for a, n in notes.items():
@@ -204,17 +209,17 @@ check("spot rank: the rock (by the portal) 1, bottom/middle 2, top or not known 
           "store open: channel 14 room 7 floor top", "store open: channel 14 room 7", "store open")],
       [(1, 9, 15), (2, 8, 3), (3, 7, 14), (3, 7, 14), (9, 99, 99)])
 two = {"AMWF": 200_000, "Thrifty": 190_000, "Brahma": 10_000}   # (400k: two shops wanted, two open)
-check("two shops richer than us: the better spot wins (Thrifty on the rock beats AMWF on the top floor, though AMWF "
+retired("two shops richer than us: the better spot wins (Thrifty on the rock beats AMWF on the top floor, though AMWF "
       "has more mesos)", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
           "AMWF": "store open: channel 14 room 7 floor top", "Thrifty": "store open: channel 15 room 9 floor rock"})),
       ("swap", "handover", "Thrifty"))
-check("same tier: the smaller room wins (room 8 over room 10)", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
+retired("same tier: the smaller room wins (room 8 over room 10)", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
           "AMWF": "store open: channel 3 room 10 floor middle", "Thrifty": "store open: channel 18 room 8 floor bottom"})),
       ("swap", "handover", "Thrifty"))
-check("same tier and room: the lower channel wins", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
+retired("same tier and room: the lower channel wins", policy(with_notes(S3(two, ["AMWF", "Thrifty"]), {
           "AMWF": "store open: channel 3 room 9 floor rock", "Thrifty": "store open: channel 15 room 9 floor rock"})),
       ("swap", "handover", "AMWF"))
-check("the better spot's shop has no more mesos than us: only richer shops count (AMWF's top floor then)",
+retired("the better spot's shop has no more mesos than us: only richer shops count (AMWF's top floor then)",
       policy(with_notes(S3({"AMWF": 300_000, "Thrifty": 5_000, "Brahma": 10_000}, ["AMWF", "Thrifty"]), {
           "AMWF": "store open: channel 14 room 7 floor top", "Thrifty": "store open: channel 15 room 9 floor rock"})),
       ("swap", "handover", "AMWF"))
@@ -235,29 +240,29 @@ check("no dot, a sign height a few px off a floor's (the name tag's y): that flo
 check("the shop's note carries its floor (the spot it opened on; from the dot when the floor isn't saved; another "
       "store's spot: no floor)", (n1, n2, n3), ("store open: channel 15 room 9 floor rock",
                                                  "store open: channel 14 room 7 floor top", "store open: channel 14 room 7"))
-check("our mesos 100k or more: nothing",
+retired("our mesos 100k or more: nothing",
       policy(S3({"AMWF": 400_000, "Thrifty": 0, "Brahma": 100_000}, ["AMWF"])), ("swap", None, None))
-check("more shops wanted (318k: two), Brahma the poorest buyer: the top 18 from Thrifty first",
+retired("more shops wanted (318k: two), Brahma the poorest buyer: the top 18 from Thrifty first",
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", "top18", "Thrifty"))
-check("... then its own store (op add, ShopTime)",
+retired("... then its own store (op add, ShopTime)",
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"], TOP18)), ("ShopTime", "add", None))
 unknown = S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])
 unknown["worth"]["accounts"]["Thrifty"]["mesos_known"] = False   # (a top-18 giver's mesos aren't known right after it)
-check("top-18 trade done with its next step 'store': the store at once, though a giver's mesos aren't known",
+retired("top-18 trade done with its next step 'store': the store at once, though a giver's mesos aren't known",
       policy(dict(unknown, last_swap=dict(TOP18, info={"mode": "top18", "then": "store"}))), ("ShopTime", "add", None))
-check("... 'handover:AMWF': the handover with AMWF at once",
+retired("... 'handover:AMWF': the handover with AMWF at once",
       policy(dict(unknown, last_swap=dict(TOP18, info={"mode": "top18", "then": "handover:AMWF"}))),
       ("swap", "handover", "AMWF"))
-check("... no next step kept (an older swap) and a mesos unknown: nothing yet", policy(dict(unknown, last_swap=TOP18)),
+retired("... no next step kept (an older swap) and a mesos unknown: nothing yet", policy(dict(unknown, last_swap=TOP18)),
       ("swap", None, None))
-check("the top-18 request carries its next step",
+retired("the top-18 request carries its next step",
       (policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), posted[-1][1].get("then"),
        policy(S3({"AMWF": 400_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), posted[-1][1].get("then")),
       (("swap", "top18", "Thrifty"), "store", ("swap", "top18", "Thrifty"), "handover:AMWF"))
 as_("Thrifty")
-check("more shops wanted, Thrifty not the poorest buyer: nothing",
+retired("more shops wanted, Thrifty not the poorest buyer: nothing",
       policy(S3({"AMWF": 190_000, "Thrifty": 128_000, "Brahma": 0}, ["AMWF"])), ("swap", None, None))
-check("fewer shops wanted than open: nothing for a buyer",
+retired("fewer shops wanted than open: nothing for a buyer",
       policy(S3({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 0}, ["AMWF", "Brahma"])), ("swap", None, None))
 st = S3({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 10_000}, ["AMWF", "Thrifty"])
 as_("AMWF")
