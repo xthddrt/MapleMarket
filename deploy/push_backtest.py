@@ -8,6 +8,7 @@ review/scalp.html) go with deploy/push_server.py.
     python deploy/push_backtest.py scalp          # scalp_web only
     python deploy/push_backtest.py backtest scalp fair  # all three (refresh_scalp.py --push runs this)
     python deploy/push_backtest.py fair           # the Fair price tab (research/fairprice/export_fair.py)
+    python deploy/push_backtest.py factors        # the Factors tab (research/optimize/refresh_factors.py)
     ... --force                                   # also over a folder the server's own refresh publishes
 No restart needed: the server reads the files per request.
 
@@ -28,8 +29,9 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
-FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web"}
-MARKER = {"spots_web": ("index.json", "img")}   # (the others: items.json and item/)
+FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web",
+           "factors": "factors_web"}   # (factors: the Factors tab, research/optimize/refresh_factors.py)
+MARKER = {"spots_web": ("index.json", "img"), "factors_web": ("factors.json", ".")}   # (the others: items.json and item/)
 
 
 def remote_script(d, tar, force=False):

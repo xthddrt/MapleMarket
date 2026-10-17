@@ -136,6 +136,7 @@ SPEED = 'pooled'     # (held-out check 2026-10-16, bt_item_speed.py: per-listing
 DEM_POOL_B = 10.0    # the demand cap's price profile: the item's own share of units sold at >= r, pooled with its kind
                      # and fair band's (weight: this many sales); the item's total volume is its own 7-day count
 STACK_MAX = 100      # a scroll stack's most units (the game's), and at most 24 h of the item's market volume
+LAM_MIN = 1e-4       # units per listing-hour: slower is treated as this (one sale in 10,000 h)
 NX_MAX_RATE = 1.0     # an NX listing is one piece: at most one sale an hour (refilling a slot faster isn't realistic)
 
 
@@ -152,6 +153,7 @@ def lam(liq, kind, r, F):
         v = np.exp(ia + ib * x + cc * (L - Lcl))   # (beyond the end bands: their own fair slope)
     else:
         v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L + c.get('e', 0.0) * L * L + c.get('f', 0.0) * x * L * L)
+    v = np.maximum(v, LAM_MIN)                     # (a rate under LAM_MIN is ~never: kept finite for the solver)
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 

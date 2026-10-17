@@ -47,6 +47,10 @@ FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
 SPOTS = os.path.join(ROOT, "spots_web")
 SPOTS_PAGE = os.path.join(CODE, "review", "spots.html")
 SPOT_FEEDBACK = os.path.join(ROOT, "review", "spot_feedback.json")
+# The Factors tab: the buy and sell factors from the simple LP (research/optimize/refresh_factors.py ->
+# MARKET_ROOT/factors_web/factors.json; deploy/push_backtest.py factors copies it to the server)
+FACTORS = os.path.join(ROOT, "factors_web")
+FACTORS_PAGE = os.path.join(CODE, "review", "factors.html")
 
 
 def backtest_file(key, folder=BACKTEST):
@@ -316,8 +320,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/fair")
             self.end_headers()
-        elif url.path in ("/fair", "/spots"):
-            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE}[url.path]
+        elif url.path in ("/fair", "/spots", "/factors"):
+            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/factors": FACTORS_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
             self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
@@ -331,6 +335,15 @@ class Handler(BaseHTTPRequestHandler):
                         data = fh.read()
                 except OSError:
                     pass
+            self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
+        elif url.path == "/api/factors":   # as exported (JSON)
+            path = os.path.join(FACTORS, "factors.json")
+            data = None
+            try:   # (a refresh can swap the folder while this reads: then 404, not an error)
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
         elif url.path == "/api/spots/index":
             path = os.path.join(SPOTS, "index.json")

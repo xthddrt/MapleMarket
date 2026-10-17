@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FEE, SLOTS = 0.03, 18
 R_GRID = np.round(np.arange(0.50, 1.5001, 0.025), 3)
 B_STEP, DEAL_MAX, NX_MAX_RATE = 0.025, 1.50, 1.0
+LAM_MIN = 1e-4       # units per listing-hour: slower is treated as this (one sale in 10,000 h)
 DEFAULT = dict(hours=(48, 213), shops=1.0, scrapers=2.0, open=0.90, M=5e6, liq='bt_liq_corrected_from48_l10_bands.json',
                demand=True, cash=False, capital=False, bands=True, work_h=2.0, cost_share=0.75, pi=0.08)
 # (2026-10-16 simplification, or_simplify.py: cash and capital rows never bind at 5M (off); the selling speed per fair
@@ -54,6 +55,7 @@ def lam(c, kind, r, F):
         v = np.exp(a_ + b_ * x + c_ * (L - np.clip(L, Lc[0], Lc[-1])))
     else:
         v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c.get('d', 0.0) * x * L)
+    v = np.maximum(v, LAM_MIN)                     # (a rate under LAM_MIN is ~never: kept finite for the solver)
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 

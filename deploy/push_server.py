@@ -23,7 +23,7 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
 FILES = ["central_server.py", "review_server.py", "sales.py", "schema.py", "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
-         "review/spots.html"]
+         "review/spots.html", "review/factors.html"]
 # The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py
 # and research/backtest/export_web.py, which write central/scalp_web and central/backtest_web, and
 # deploy/push_backtest.py copies them to DATA/scalp_web and DATA/backtest_web (no restart needed).

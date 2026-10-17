@@ -66,4 +66,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if '--from-hour' in sys.argv:   # (the steady window's first hour; refresh_factors.py passes it)
+        FROM_H = int(sys.argv[sys.argv.index('--from-hour') + 1])
     main()
