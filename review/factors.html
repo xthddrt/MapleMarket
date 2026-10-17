@@ -74,9 +74,11 @@
       <th data-k="name">Item</th><th data-k="kind">Kind</th><th class="num" data-k="fair">Fair</th>
       <th class="num" data-k="r">r (list)</th><th class="num" data-k="list">List price</th>
       <th class="num" data-k="b">b (buy)</th><th class="num" data-k="buy_max">Buy at or under</th>
-      <th data-k="lp_trades">Model trades it</th></tr></thead><tbody></tbody></table></div>
+      <th class="num" data-k="cheapest_seen">Cheapest seen ÷ fair</th><th class="num" data-k="deals_under_b">Deals at or under b (window)</th></tr></thead><tbody></tbody></table></div>
     <p class="muted" style="margin:8px 0 0">List price is before the room factor (the store multiplies by it). "–": the item's fair is below
-      the cheapest item the model trades: not worth a slot with this setup (don't buy).</p>
+      the cheapest item the model trades: not worth a slot with this setup (don't buy). Cheapest seen: the lowest listing our
+      scrapers saw in the data window; deals at or under b: how many listings were cheap enough to buy (0: the factors
+      apply, but no offer was that cheap, e.g. the Gloves Attack Scroll was never under 0.82 x fair).</p>
   </div>
 
   <div class="card desc">
@@ -141,7 +143,7 @@ function drawItems() {
   document.querySelector('#items tbody').innerHTML = rows.map(x =>
     `<tr><td>${x.name}</td><td>${x.kind === 'nx' ? 'NX' : 'Scroll'}</td><td class="num">${fmt(x.fair)}</td>` +
     `<td class="num">${f2(x.r)}</td><td class="num">${fmt(x.list)}</td><td class="num">${f2(x.b)}</td>` +
-    `<td class="num">${fmt(x.buy_max)}</td><td>${x.lp_trades ? 'yes' : ''}</td></tr>`).join('');
+    `<td class="num">${fmt(x.buy_max)}</td><td class="num">${f2(x.cheapest_seen)}</td><td class="num">${x.b == null ? '–' : x.deals_under_b}</td></tr>`).join('');
   document.getElementById('count').textContent = `${rows.length} items`;
 }
 

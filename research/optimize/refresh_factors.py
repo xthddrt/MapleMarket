@@ -96,6 +96,9 @@ def main():
     P = pd.DataFrame(res['per_item'])
     # every item we trade (sold in the window): its current fair and its smoothed factors there
     names = D['sales'].groupby('key').name.last()
+    SG = pickle.load(open(os.path.join(HERE, 'bt_sightings.pkl'), 'rb'))['sightings']
+    SG = SG[(SG.h >= h0) & (SG.h < h1)]
+    seen = SG.groupby('key')                                # (what our scrapers saw of each item in the window)
     items = []
     for _, z in P.iterrows():
         g = np.asarray(D['fair_grid'][z.key], dtype=float)
@@ -105,7 +108,11 @@ def main():
         inside = now >= lo
         r = Ss.value(table, z.kind, 'r', now) if inside else None
         b = Ss.value(table, z.kind, 'b', now) if inside else None
+        sq = seen.get_group(z.key) if z.key in seen.groups else None
+        cheapest = None if sq is None or not len(sq) else round(float(sq.r.min()), 3)
+        deals = 0 if sq is None or b is None else int((sq.r <= b).sum())   # (listings at or under b x their hour's fair)
         items.append({'key': z.key, 'name': names.get(z.key, z.key), 'kind': z.kind, 'fair': round(now),
+                      'cheapest_seen': cheapest, 'deals_under_b': deals,
                       'r': None if r is None else round(r, 3), 'b': None if b is None else round(b, 3),
                       'list': None if r is None else round(r * now), 'buy_max': None if b is None else round(b * now),
                       'lp_trades': bool(z.sold_h > 1e-6)})
