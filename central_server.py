@@ -41,7 +41,7 @@ import sqlite3
 import threading
 import time
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -333,11 +333,13 @@ def ingest(body):
     if tbl not in TABLES or not machine.replace("-", "").replace("_", "").isalnum():
         raise ValueError("bad table or machine name")
     new_scans = 0
+    seen = []   # (the scans' own times: who was scraping when, recorded after the upload; record_activity)
     with write_lock:
         db = DB
         try:
             for r in rows:
                 if tbl == "scans":
+                    seen.append(r["scan"].get("scanned_at"))
                     existing = central_id(db, machine, "scans", r["scan"]["id"])
                     old = existing and db.execute("SELECT scanned_at FROM scans WHERE id = ?", (existing,)).fetchone()
                     cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
@@ -378,6 +380,15 @@ def ingest(body):
         except Exception:
             db.rollback()   # none of a refused upload is kept: the PC sends all of it again
             raise
+    if seen and MONEY is not None:
+        try:
+            with money_lock:
+                for at in sorted(a for a in (_utc(x) for x in seen) if a):
+                    record_activity(MONEY, machine, "machine", machine, "scraping", None, at, "scans",
+                                    ACTIVITY_SCAN_GAP_S)
+                MONEY.commit()
+        except Exception as e:   # noqa: BLE001  (a record only)
+            print(f"activity (scans) not recorded: {type(e).__name__}: {e}", flush=True)
     return {"ok": True, "rows": len(rows), "new_scans": new_scans}
 
 
@@ -891,6 +902,7 @@ def open_money_db(main=None):
     for table, col, typ in (("money_shop", "shops", "TEXT"), ("swaps", "both_shops", "INTEGER")):
         if col not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
             db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    db.executescript(ACTIVITY_SCHEMA)
     db.execute("CREATE TABLE IF NOT EXISTS money_copied (at TEXT NOT NULL)")   # (the copy below: once)
     first = main is not None and db.execute("SELECT 1 FROM money_copied").fetchone() is None
     if first:
@@ -906,6 +918,187 @@ def open_money_db(main=None):
                 db.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
     db.commit()
     return db
+
+
+# ---------- who was doing what, when (owner, 2026-10-17: "a central database where it accurately tracks what period of
+# time there was 1 scraper, 2 or 3 ... same with shop ... when we do backtests or analysis its not a guess which period
+# had which pc doing what") ----------
+# activity: one row per stretch of one thing done without a break.
+#   kind 'account' (a money account, from its heartbeats, source 'beat'): activity 'scraping' (role buyer: scraping and
+#     buying), 'shop_open' (detail: its store's channel/room/floor), 'shop_setup' (a shop without its store open yet:
+#     searching, opening, listing; detail: its note), 'swap' (detail: the note), or the role as sent.
+#   kind 'machine' (any PC that uploads scans, money account or data scraper, source 'scans'): activity 'scraping',
+#     from the scans' own times (scanned_at), not their arrival.
+#   started_at / last_at: UTC 'YYYY-MM-DDTHH:MM:SSZ'; a stretch ends at last_at. A new row starts when the activity or
+#   its detail changes, or after a break longer than the gap (heartbeats ACTIVITY_BEAT_GAP_S, scans ACTIVITY_SCAN_GAP_S):
+#   so a stopped PC shows as no row, never as a guess.
+#   Backfilled once from what was kept before this table (sources 'backfill:scans', 'backfill:money_shop' (an account
+#   on the shop list, its store open or not: activity 'shop'), 'backfill:swaps'), so the earlier data has a reference too.
+# GET /api/activity?since=&until= -> the rows overlapping the window and the timeline: the stretches of time with the
+# same set of scrapers and shops (counts and names), gaps included.
+ACTIVITY_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS activity (
+        id INTEGER PRIMARY KEY, who TEXT NOT NULL, kind TEXT NOT NULL, machine TEXT, activity TEXT NOT NULL,
+        detail TEXT, started_at TEXT NOT NULL, last_at TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS activity_who ON activity (who, kind, source, id);
+    CREATE INDEX IF NOT EXISTS activity_time ON activity (last_at, started_at);
+    CREATE TABLE IF NOT EXISTS activity_meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+ACTIVITY_BEAT_GAP_S = 180    # heartbeats come every few seconds (a background thread on each PC): a longer break = stopped
+ACTIVITY_SCAN_GAP_S = 900    # scans: a room every ~1-2 min, a channel change ~5 s, a login a few min; longer = not scraping
+_TS = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _utc(ts):
+    """A time as UTC 'YYYY-MM-DDTHH:MM:SSZ' (from an ISO string with or without an offset; naive = UTC), or None."""
+    if not ts:
+        return None
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone(timezone.utc).strftime(_TS)
+
+
+def _secs(a, b):
+    return (datetime.strptime(b, _TS) - datetime.strptime(a, _TS)).total_seconds()
+
+
+def beat_activity(role, note):
+    """(activity, detail) of a heartbeat."""
+    note = str(note or "")
+    if role == "shop":
+        m = re.search(r"channel (\d+) room (\d+)(?: floor (\w+))?", note)
+        if note.startswith("store open") and m:
+            return "shop_open", f"ch{m.group(1)} r{m.group(2)}" + (f" {m.group(3)}" if m.group(3) else "")
+        return "shop_setup", note[:120] or None
+    if role == "swap":
+        return "swap", note[:120] or None
+    if role == "buyer":
+        return "scraping", None
+    return str(role or "unknown"), note[:120] or None
+
+
+def record_activity(db, who, kind, machine, activity, detail, at, source, gap_s):
+    """One sighting of who doing activity at `at` (UTC _TS): the latest stretch of who (of this source) extended if it's
+    the same activity and detail within gap_s; else a new stretch. A sighting older than that stretch (a late upload) is
+    kept only if no stretch of who covers it (a stretch of its own). Call with money_lock held; no commit."""
+    if at is None:
+        return
+    row = db.execute("SELECT id, activity, detail, started_at, last_at FROM activity WHERE who = ? AND kind = ? AND "
+                     "source = ? ORDER BY id DESC LIMIT 1", (who, kind, source)).fetchone()
+    if row is not None and at < row[4]:
+        if at >= row[3] or db.execute("SELECT 1 FROM activity WHERE who = ? AND kind = ? AND source = ? AND "
+                                      "started_at <= ? AND last_at >= ? LIMIT 1", (who, kind, source, at, at)).fetchone():
+            return
+    elif row is not None and row[1] == activity and (row[2] or "") == (detail or "") and _secs(row[4], at) <= gap_s:
+        db.execute("UPDATE activity SET last_at = ?, n = n + 1 WHERE id = ?", (at, row[0]))
+        return
+    db.execute("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
+               "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)", (who, kind, machine, activity, detail, at, at, source))
+
+
+def backfill_activity():
+    """Once (activity_meta 'backfilled'): the stretches before the activity table, from what was kept: every PC's scans
+    (scraping), the shop list's history (money_shop: who was on it, from each change to the next) and the swaps (open
+    to done/failed). In the background at start; writes in chunks under money_lock."""
+    try:
+        with money_lock:
+            if MONEY.execute("SELECT 1 FROM activity_meta WHERE key = 'backfilled'").fetchone():
+                return
+            first = MONEY.execute("SELECT MIN(started_at) FROM activity WHERE source IN ('beat', 'scans')").fetchone()[0]
+        until = first or datetime.now(timezone.utc).strftime(_TS)   # (only before the live rows began)
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            scans = db.execute("SELECT machine, scanned_at FROM scans WHERE machine IS NOT NULL AND scanned_at IS NOT "
+                               "NULL ORDER BY machine, scanned_at").fetchall()
+        finally:
+            db.close()
+        spans, cur = [], None   # (machine, start, last, n)
+        for machine, ts in scans:
+            at = _utc(ts)
+            if at is None or at >= until:
+                continue
+            if cur and cur[0] == machine and _secs(cur[2], at) <= ACTIVITY_SCAN_GAP_S:
+                cur = (machine, cur[1], at, cur[3] + 1)
+            else:
+                if cur:
+                    spans.append(cur)
+                cur = (machine, at, at, 1)
+        if cur:
+            spans.append(cur)
+        with money_lock:
+            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
+                              "VALUES (?, 'machine', ?, 'scraping', NULL, ?, ?, ?, 'backfill:scans')",
+                              [(m, m, a, b, n) for m, a, b, n in spans])
+            shop_rows = MONEY.execute("SELECT at, account, shops FROM money_shop ORDER BY id").fetchall()
+            now = datetime.now(timezone.utc).strftime(_TS)
+            out = []
+            for i, (at, account, shops) in enumerate(shop_rows):
+                start, end = _utc(at), _utc(shop_rows[i + 1][0]) if i + 1 < len(shop_rows) else now
+                if start is None or end is None or start >= until:
+                    continue
+                end = min(end, until)
+                try:
+                    names = list(json.loads(shops)) if shops else ([account] if account else [])
+                except ValueError:
+                    names = [account] if account else []
+                for a in names:
+                    out.append((a, a, start, end))
+            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
+                              "VALUES (?, 'account', NULL, 'shop', 'on the shop list (store open or not)', ?, ?, 1, "
+                              "'backfill:money_shop')", [(a, s0, e0) for a, _, s0, e0 in out])
+            sw = MONEY.execute("SELECT id, receiver, giver, created_at, COALESCE(done_at, created_at), status FROM swaps "
+                               "ORDER BY id").fetchall()
+            rows = []
+            for sid, rec, giv, c0, d0, status in sw:
+                a, b = _utc(c0), _utc(d0)
+                if a is None or a >= until:
+                    continue
+                for who in (rec, giv):
+                    rows.append((who, f"swap {sid} ({status})", a, min(b or a, until)))
+            MONEY.executemany("INSERT INTO activity (who, kind, machine, activity, detail, started_at, last_at, n, source) "
+                              "VALUES (?, 'account', NULL, 'swap', ?, ?, ?, 1, 'backfill:swaps')", rows)
+            MONEY.execute("INSERT OR REPLACE INTO activity_meta (key, value) VALUES ('backfilled', ?)",
+                          (f"{now}: {len(spans)} scan stretches, {len(out)} shop-list stretches, {len(rows)} swap rows; "
+                           f"before {until}",))
+            MONEY.commit()
+        print(f"activity backfilled: {len(spans)} scan stretches, {len(out)} shop-list stretches, {len(rows)} swap rows",
+              flush=True)
+    except Exception as e:   # noqa: BLE001  (a record only: the server runs on)
+        print(f"activity backfill failed: {type(e).__name__}: {e}", flush=True)
+
+
+def activity_view(db, since=None, until=None):
+    """{"rows": the activity rows overlapping [since, until], "timeline": the stretches of time with the same set of
+    who-is-doing-what (scraping accounts, scraping machines, open shops, shops being set up, swaps), each with counts}.
+    since/until: ISO times (default: the last 24 h, now)."""
+    until = _utc(until) or datetime.now(timezone.utc).strftime(_TS)
+    since = _utc(since) or (datetime.strptime(until, _TS) - timedelta(hours=24)).strftime(_TS)
+    cols = ("id", "who", "kind", "machine", "activity", "detail", "started_at", "last_at", "n", "source")
+    rows = [dict(zip(cols, r)) for r in db.execute(
+        f"SELECT {', '.join(cols)} FROM activity WHERE last_at >= ? AND started_at <= ? ORDER BY started_at, id",
+        (since, until))]
+    edges = sorted({since, until} | {max(since, r["started_at"]) for r in rows} |
+                   {min(until, r["last_at"]) for r in rows})
+    timeline = []
+    for a, b in zip(edges, edges[1:]):
+        live = [r for r in rows if r["started_at"] <= a and r["last_at"] >= b]
+        pick = lambda kind, act: sorted({r["who"] for r in live if r["kind"] == kind and r["activity"] == act})
+        seg = {"from": a, "to": b, "seconds": int(_secs(a, b)),
+               "scraping_accounts": pick("account", "scraping"), "scraping_machines": pick("machine", "scraping"),
+               "shops_open": sorted({f"{r['who']} {r['detail']}" for r in live if r["activity"] == "shop_open"}),
+               "shops_setup": pick("account", "shop_setup"), "shops_listed": pick("account", "shop"),
+               "swaps": pick("account", "swap")}
+        seg["n_scrapers"] = len(seg["scraping_machines"]) or len(seg["scraping_accounts"])
+        seg["n_shops_open"] = len(seg["shops_open"])
+        if timeline and all(timeline[-1][k] == seg[k] for k in seg if k not in ("from", "to", "seconds")):
+            timeline[-1]["to"], timeline[-1]["seconds"] = b, timeline[-1]["seconds"] + seg["seconds"]
+        else:
+            timeline.append(seg)
+    return {"since": since, "until": until, "rows": rows, "timeline": timeline}
 
 
 SWAP_COOLDOWN_S = 3600   # owner (OWNER_DECISIONS 8): at least 1 hour between switches, counted from the last swap that
@@ -1089,6 +1282,12 @@ def money_beat(body):
         MONEY.execute(f"INSERT OR REPLACE INTO money_accounts (account, machine, role, mesos, note, at) VALUES "
                    f"(?, ?, ?, ?, ?, {UTC_NOW})", (account, body.get("machine"), body.get("role"), body.get("mesos"),
                                                   body.get("note")))
+        try:   # (who was doing what: a record only, never in the way of the heartbeat)
+            act, detail = beat_activity(body.get("role"), body.get("note"))
+            record_activity(MONEY, account, "account", body.get("machine"), act, detail,
+                            datetime.now(timezone.utc).strftime(_TS), "beat", ACTIVITY_BEAT_GAP_S)
+        except Exception as e:   # noqa: BLE001
+            print(f"activity (beat) not recorded: {type(e).__name__}: {e}", flush=True)
         MONEY.commit()
         return money_state(MONEY)
 
@@ -1952,6 +2151,15 @@ class Handler(review_server.Handler):
                 return self.send({"labels": {}})
             finally:
                 db.close()
+        if url.path == "/api/activity":   # who was scraping / a shop / swapping, when (activity_view)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            db = sqlite3.connect(f"file:{MONEY_DB_PATH}?mode=ro", uri=True)
+            try:
+                return self.send(activity_view(db, q.get("since", [None])[0], q.get("until", [None])[0]))
+            finally:
+                db.close()
         if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
                 return self.send({"error": "unauthorized"}, code=401)
@@ -2044,6 +2252,7 @@ def main():
     start_state(DB)
     global MONEY, OPS
     MONEY = open_money_db(DB)
+    threading.Thread(target=backfill_activity, daemon=True).start()   # (once: activity_meta 'backfilled')
     OPS = open_ops_db(DB)   # (buy_orders, channel_claims: ops.db, copied from here the first time)
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
