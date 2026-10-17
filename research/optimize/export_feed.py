@@ -46,6 +46,17 @@ MF_DEFAULT = os.path.join(mm_paths.REPO, "research", "optimize", "mesos_filter_p
 MF_MAX_AGE_H = 24        # older than this: the committed parameters instead
 
 
+def factors_for_feed():
+    """{updated, pi, anchors: {nx, scroll: {fair, r, b}}} from central/factors_web/factors.json, or None."""
+    import json
+    p = os.path.join(mm_paths.REPO, "central", "factors_web", "factors.json")
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+        return {"updated": d["updated"], "pi": d["pi"], "anchors": d["anchors"]}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def mesos_filter_params():
     """The buy rule's parameters (buy_rule.py; research/optimize/mesos_filter.py): the hourly measured ones when fresh,
     else the committed ones; with the trading mesos M (strategy.TRADING_MESOS) and which rule is live."""
@@ -173,6 +184,9 @@ def write(tmp, ev, model, gen, n_sales=None):
             # the live buy rule by trading mesos (owner, 2026-10-12; buy_rule.py): its parameters, M, and which rule
             # is live (strategy.BUY_RULE: "mesos", or "limit" for the buy_limit + filters above)
             "mesos_filter": mesos_filter_params(),
+            # the buy and list factors (OWNER_DECISIONS 27; research/optimize/refresh_factors.py -> central/factors_web):
+            # buy_rule buys at or under b(fair) x fair, store lists at r(fair) x fair x the room factor; None: the old rule
+            "factors": factors_for_feed(),
             "fee": 0.03, "n_items": len(rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
     for r in rows:   # (the publishing check expects one item file per row: a one-line copy of the row)

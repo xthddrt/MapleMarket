@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tempfile
 
 import store
+store._live_factors = lambda: None   # (these cases are the LIST_EXTRA prices; the factors: tests/test_factors_rule.py)
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 NAMES = {"Cheap Bulk": 1, "Dear Single": 2, "Big Margin": 3, "Hat NX": 4}

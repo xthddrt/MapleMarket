@@ -102,6 +102,15 @@ def kind_of(item_id):
     return "scroll" if lo <= int(item_id) <= hi else "NX"
 
 
+def _live_factors():
+    """The feed's factors (buyer.live_factors), or None (no feed, or a feed without them: LIST_EXTRA as before)."""
+    try:
+        import buyer
+        return buyer.live_factors()
+    except Exception:   # noqa: BLE001  (pricing never fails on this)
+        return None
+
+
 def sell_price(fair, where=None, item_id=None, kind=None):
     """Our store's price: fair x location_factor (the table for where the store stands; owner, 2026-10-13; not
     known: fair less 6%, owner 2026-10-12) x (1 - LIST_EXTRA of its kind: kind, or from item_id), rounded DOWN to a
@@ -109,7 +118,16 @@ def sell_price(fair, where=None, item_id=None, kind=None):
     -> 43,999; 6,377 -> 5,994 -> 5,899; 800 -> 752 -> 749; under 100, the whole mesos. The one definition is
     buy_rule.store_price. (No kind known: no extra discount.)"""
     import buy_rule
-    extra = LIST_EXTRA.get(kind or kind_of(item_id), 0.0)
+    k = kind or kind_of(item_id)
+    factors = _live_factors()
+    if factors and k:   # (OWNER_DECISIONS 27: the simple LP's list factor r(fair) x the room's factor; below the
+        #   model's range: its first anchor's r, the cheapest it prices)
+        kd = "nx" if k == "NX" else "scroll"
+        r = buy_rule.factor(factors, kd, fair, "r")
+        if r is None:
+            r = factors["anchors"][kd]["r"][0]
+        return buy_rule.store_price(fair, r * location_factor(where))
+    extra = LIST_EXTRA.get(k, 0.0)
     return buy_rule.store_price(fair, location_factor(where) * (1 - extra))
 
 

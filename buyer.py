@@ -85,9 +85,19 @@ _refused = {"cost": None}  # the least the game refused for "not enough mesos" w
 
 
 def rule_params():
-    """The feed's parameters for the rule by trading mesos when it's the live rule, else None (buy_limit + filters)."""
-    mf = (_feed["meta"] or {}).get("mesos_filter")
-    return mf if mf and mf.get("rule") == "mesos" else None
+    """The feed's parameters for the rule by trading mesos when it's the live rule, else None (buy_limit + filters).
+    With the feed's factors (OWNER_DECISIONS 27) they ride along: buy_rule then buys by b(fair)."""
+    meta = _feed["meta"] or {}
+    mf = meta.get("mesos_filter")
+    if mf and mf.get("rule") == "mesos":
+        return {**mf, "factors": meta["factors"]} if meta.get("factors") else mf
+    return None
+
+
+def live_factors():
+    """The feed's factors (OWNER_DECISIONS 27), or None: the feed pulled if due (the store prices by them too)."""
+    feed()
+    return (_feed["meta"] or {}).get("factors")
 
 
 def trading_mesos(mf):

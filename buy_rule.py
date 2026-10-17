@@ -118,8 +118,37 @@ def slot_charge(stackable, M, fair):
     return (A_SCROLL_UNIT if stackable else A_PIECE) * (1.0 + ((M / M_ANCHOR) ** SLOT_POWER - 1.0) * taper)
 
 
+# THE FACTORS (owner, 2026-10-17, OWNER_DECISIONS 27: "implement this buying and selling factor into our production
+# runners"): the simple LP's buy factor b(fair) and list factor r(fair) per kind (research/optimize/refresh_factors.py,
+# the website's Factors tab), carried by the feed (meta "factors": 13 anchors per kind on log fair). When the feed has
+# them they decide: buy at or under b(fair) x fair (no 0.80 cap, no 0.35 floor: owner, 2026-10-17); an item whose fair
+# is below the kind's first anchor is not bought (not worth a slot); above the last anchor, the last value. Without
+# them, the trigger below as before.
+def factor(factors, kind, fair, var):
+    """b or r at this fair from the feed's factors (kind 'nx' or 'scroll'), straight lines on log fair between the
+    anchors; None below the first anchor (or no factors)."""
+    import math
+    t = (factors or {}).get("anchors", {}).get(kind)
+    if not t or not fair or fair <= 0:
+        return None
+    xs, ys = t["fair"], t[var]
+    if fair < xs[0]:
+        return None
+    if fair >= xs[-1]:
+        return float(ys[-1])
+    lf = math.log10(fair)
+    for i in range(1, len(xs)):
+        if fair < xs[i]:
+            x0, x1 = math.log10(xs[i - 1]), math.log10(xs[i])
+            return float(ys[i - 1] + (ys[i] - ys[i - 1]) * (lf - x0) / (x1 - x0))
+    return float(ys[-1])
+
+
 def is_buy(mf, stackable, fair, price, M):
-    """True if one unit at this price is a buy (the trigger above)."""
+    """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above)."""
+    if (mf or {}).get("factors"):
+        b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
+        return b is not None and price > 0 and price <= b * fair
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
     if price <= ALWAYS_BUY * fair:   # (65% off: a buy, however deep the discount the trigger asks of a cheap item)
@@ -128,7 +157,11 @@ def is_buy(mf, stackable, fair, price, M):
 
 
 def limit_price(mf, stackable, fair, M):
-    """The highest price per unit the trigger buys at (never under ALWAYS_BUY x fair)."""
+    """The highest price per unit the trigger buys at (never under ALWAYS_BUY x fair); with the factors, b(fair) x
+    fair (0: below the model's range)."""
+    if (mf or {}).get("factors"):
+        b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
+        return 0.0 if b is None else b * fair
     a = slot_charge(stackable, M, fair)
     return max(ALWAYS_BUY * fair, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 

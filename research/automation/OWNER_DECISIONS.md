@@ -405,3 +405,18 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    bias, stale listings and thin books. The scroll mean bias can't reach 0 with the median (a long low tail): the
    median was the target. On the day: new fair / old median 0.981 for scrolls, 0.992 for NX. To re-check: the scroll
    listing discount (3%, OWNER_DECISIONS 23) was chosen against the old, higher fair; a minimum-asks rule for thin books.
+
+27. **Buy and list by the LP's factors (2026-10-17)**: "implement this buying and selling factor into our production
+   runners. for buying and listing." The simple LP's factors (research/optimize/SIMPLE_LP.md, refresh_factors.py; the
+   website's Factors tab) ride in the feed (meta "factors": 13 anchors per kind on log fair, and π).
+   - **Buying** (buy_rule.is_buy / limit_price, every PC, buy orders included): buy at or under b(fair) × fair. Owner:
+     "Model factors only": **no 0.80 cap and no 0.35 always-buy floor** (this replaces decisions 6/25 when the feed has
+     factors). An item whose fair is below the kind's first anchor is not bought (not worth a slot with one shop).
+   - **Listing** (store.sell_price): r(fair) × fair × **the store room's location factor** (kept: the LP's selling
+     speed is market-wide, so a room whose buyers pay more keeps its premium), rounded down to ...999 as before.
+     LIST_EXTRA no longer applies.
+   - **Held NX** (decision 14) stay never-sold (owner: "Keep them held"): bought by b, never listed.
+   - **No room adjustment on buying**: a deal's value is what our store resells it for; fair is market-wide.
+   - **Fallback**: a feed without factors, or a PC not yet updated, keeps the old rule.
+   - **Refresh**: `refresh_factors.py --push` re-makes the factors (π re-derived: 0.086 on 2026-10-17); the hourly feed
+     picks them up. Tests: tests/test_factors_rule.py.
