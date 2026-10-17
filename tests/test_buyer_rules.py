@@ -115,6 +115,12 @@ for iid, name in ((2040401, "Topwear DEF Scroll: Intermediate"), (2040809, "Glov
     checks.append((f"buy list: {name} under its limit: bought (all stat scrolls again)",
                    decide([offer(iid, name, 13_000)], feed=TF), [(0, 1, None)]))
 
+# Time-limited items aren't bought at all (owner, 2026-10-17: "i plan on not trading time limited items period")
+for iid, name in ((2430045, "Mystery Palette Exchange Coupon"), (5222001, "Founder's Mystery Fashion Crate")):
+    TF[iid] = dict(TF[RING], item_id=iid)
+    checks.append((f"buy list: {name} (time-limited) under its limit: not bought",
+                   decide([offer(iid, name, 13_000)], feed=TF), []))
+
 # At least buy_rule.MIN_SALES sales of the item known (the saved parameter, owner 2026-10-17: kept)
 TF9 = dict(TF)
 TF9[SCROLL] = dict(TF[SCROLL], n_sales=9)

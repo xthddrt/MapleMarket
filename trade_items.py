@@ -12,7 +12,8 @@ market activity: trade_items_2026-10-11.csv.
 STAT_SCROLL_IDS = (2040000, 2049999)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
 # Traded as NX pieces though the game data doesn't mark them NX (owner, 2026-10-16: "we should add Mystery Palette
-# Exchange Coupon 2430045 as one of the items we trade"; a Use item, one a slot, from the Cash Shop's palettes)
+# Exchange Coupon 2430045 as one of the items we trade"; a Use item, one a slot, from the Cash Shop's palettes). No
+# longer bought (time-limited, 14 days: buy_ids, owner 2026-10-17); kept here so one still held is listed as NX.
 NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
@@ -67,10 +68,18 @@ def scroll_slot_stat(name):
     return None
 
 
+def time_limited_ids(db):
+    """Item ids that expire: the game data's timeLimited flag, or a Cash Shop version that lasts nx_period_days."""
+    return {i for (i,) in db.execute("SELECT item_id FROM game_items WHERE info LIKE '%\"timeLimited\": 1%' "
+                                     "OR nx_period_days > 0")}
+
+
 def buy_ids(db):
     """{item_id: "stat scroll" | "NX"} of the items we BUY: every tradeable item (owner, 2026-10-14: all stat scrolls
-    again). NX items untradable after a transaction are left out by the buyer (nx_trade.py)."""
-    return tradeable_ids(db)
+    again) except the time-limited ones (owner, 2026-10-17: "i plan on not trading time limited items period";
+    OWNER_DECISIONS 34). NX items untradable after a transaction are left out by the buyer (nx_trade.py)."""
+    limited = time_limited_ids(db)
+    return {i: k for i, k in tradeable_ids(db).items() if i not in limited}
 
 
 def buy_ids_2026_10_12(db):

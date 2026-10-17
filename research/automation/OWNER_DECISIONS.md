@@ -538,3 +538,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (1.03M scrolls, 1.41M NX), ~572k expected profit after slot charges; 5k/12k: 33 buys, 3.18M, ~689k; 6k/12k at 11-12%:
    22 buys, 1.17M, ~450k (the expensive NX at ~0.79 x fair buy only at a 10% cushion). Unchanged: list at 0.92 for the
    limit, CAP 0.80, MIN_SALES 10, the NX tooltip check, the saved parameters only.
+
+34. **No time-limited items (2026-10-17)**: "ok lets remove this item from our list of items we will buy. i plan on not
+   trading time limited items period". After the Mystery Palette Exchange Coupon review: its copies expire 14 days
+   after they're bought from the Cash Shop ("Usable Until" in the tooltip), can't go to an NPC or be extended, and the
+   buy rule's discount assumes an item that keeps. trade_items.buy_ids leaves out every item the game data marks
+   timeLimited or whose Cash Shop version lasts nx_period_days (37 of the 3,220 tradeable items: the Mystery Palette,
+   Hair, Face, Hair Color coupons, the Signature coupons, Founder's Mystery Fashion Crate, Safety Charm, some 10-day
+   NX clothes). One still held is listed as usual (store.py's list is unchanged). Tests: tests/test_buyer_rules.py.
