@@ -39,7 +39,15 @@ R_GRID = np.round(np.arange(0.50, 1.5001, 0.025), 3)
 B_STEP, DEAL_MAX, NX_MAX_RATE = 0.025, 1.50, 1.0
 LAM_MIN = 1e-4       # units per listing-hour: slower is treated as this (one sale in 10,000 h)
 DEFAULT = dict(hours=(48, 213), shops=1.0, scrapers=2.0, open=0.90, M=5e6, liq='bt_liq_corrected_from48_l10_bands.json',
-               demand=True, cash=False, capital=False, bands=True, work_h=2.0, cost_share=0.75, pi=0.08)
+               demand=True, cash=False, capital=False, bands=True, work_h=2.0, cost_share=0.75, pi=0.08,
+               setup_n=None, own=None, buyer_mesos=None, capture=1.0)
+# setup_n (owner, 2026-10-17: "accurately represent what it means to have 2 scraper and 1 seller"): the deals only from
+#   the hours exactly that many machines scraped (bt_sightings 'scrapers_by_h'), as they were seen (V 1, no scaling);
+#   hours (h0, None): to the last hour of the data. own: bt_own_store.json, our store's selling speed vs the market's
+#   (lam x exp(alpha + beta (r - 1)) per kind).
+# buyer_mesos (2026-10-17 overnight: 6 of the 11 units under the buy line were a 2.1M ring no buying account could pay
+#   for): each buying account holds its own mesos, so a deal priced over what one holds is not a deal for us.
+# capture: the share of deals tried that are bought (pc_log since 10-14: 150 bought, 18 gone at the click)
 # (2026-10-16 simplification, or_simplify.py: cash and capital rows never bind at 5M (off); the selling speed per fair
 #  band, bands evenly spaced in log fair across the snapshot (bt_liq.py --bandsl 10); pi 0.08 stands in for the full
 #  model's total-profit valuation (a spare mesos is worth ~8% more than face value there))
@@ -55,14 +63,31 @@ def lam(c, kind, r, F):
         v = np.exp(a_ + b_ * x + c_ * (L - np.clip(L, Lc[0], Lc[-1])))
     else:
         v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c.get('d', 0.0) * x * L)
+    if c.get('own'):                               # (our store's own speed vs the market's: bt_own_store.py; only in
+        w = c['own']                               #  the fair range our store has listed in: beyond it, no data)
+        inside = (F >= w.get('fair_min', 0)) & (F <= w.get('fair_max', np.inf))
+        v = v * np.where(inside, np.exp(w['alpha'] + w['beta'] * x), 1.0)
     v = np.maximum(v, LAM_MIN)                     # (a rate under LAM_MIN is ~never: kept finite for the solver)
     return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
+
+
+def load_liq(o):
+    """The selling-speed model per kind (bt_liq.py), with our store's own speed vs the market's when o['own']."""
+    liq = json.load(open(os.path.join(HERE, o['liq']), encoding='utf-8'))
+    if not o['bands']:
+        liq = {k: {kk: v[kk] for kk in 'abcd' if kk in v} for k, v in liq.items()}
+    if o.get('own'):
+        adj = json.load(open(os.path.join(HERE, o['own']), encoding='utf-8'))['adj']
+        liq = {k: {**v, 'own': adj.get(k)} for k, v in liq.items()}
+    return liq
 
 
 def inputs(o):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     SG = pickle.load(open(os.path.join(HERE, 'bt_sightings.pkl'), 'rb'))
     h0, h1 = o['hours']
+    if h1 is None:
+        h1 = int(D['sales'].h.max()) + 1
     H = h1 - h0
     S = D['sales']
     S = S[(S.h >= h0) & (S.h < h1)].assign(r=lambda x: x.price / x.fair)
@@ -71,20 +96,26 @@ def inputs(o):
     kind = {k: D['kind'][k] for k in items}
     Q = SG['sightings']
     Q = Q[(Q.h >= h0) & (Q.h < h1) & (Q.r <= DEAL_MAX) & Q.key.isin(items)].copy()
+    H_deals = H
+    if o.get('setup_n'):
+        hrs = {h for h, n in SG['scrapers_by_h'].items() if n == o['setup_n'] and h0 <= h < h1}
+        Q = Q[Q.h.isin(hrs)].copy()
+        H_deals = max(len(hrs), 1)
     Q['bin'] = np.floor(Q.r / B_STEP).astype(int)
     Q['rq'] = Q.r * Q.qty
     deals = Q.groupby(['key', 'bin']).agg(T=('qty', 'sum'), rq=('rq', 'sum')).reset_index()
     deals['r'] = deals.rq / deals['T']
-    deals['T'] /= H
+    deals['T'] /= H_deals
     deals['p'] = deals.r * deals.key.map(F)
+    if o.get('buyer_mesos'):
+        deals = deals[deals.p <= o['buyer_mesos']].reset_index(drop=True)
+    deals['T'] *= o.get('capture', 1.0)
     cv, nbar = SG['curve'], SG['nbar']
     g = lambda n: np.interp(n, [0, 1, 2, 3], [0, cv[1], cv[2], cv[3]])
-    V = float(g(o['scrapers']) / g(nbar))
+    V = 1.0 if o.get('setup_n') else float(g(o['scrapers']) / g(nbar))
     dem = {k: np.array([g_.units.values[g_.r.values >= r].sum() / H for r in R_GRID]) for k, g_ in S.groupby('key')}
-    liq = json.load(open(os.path.join(HERE, o['liq']), encoding='utf-8'))
-    if not o['bands']:
-        liq = {k: {kk: v[kk] for kk in 'abcd' if kk in v} for k, v in liq.items()}
-    return dict(items=items, F=F, kind=kind, deals=deals, V=V, dem=dem, liq=liq, H=H)
+    liq = load_liq(o)
+    return dict(items=items, F=F, kind=kind, deals=deals, V=V, dem=dem, liq=liq, H=H, H_deals=H_deals)
 
 
 def solve(**kw):
@@ -116,11 +147,11 @@ def solve(**kw):
         ub(list(range(nq)) + [iy[k] + j for k in items for j in range(nR)],
            list(deals.p.values) + [-v for k in items for v in rev[k]], 0.0)
     cap_row = None
-    if o['capital']:
-        cols = [iy[k] + j for k in items for j in range(nR)] + list(range(nq))
-        vals = [(1.0 if kind[k] == 'nx' else max(1.0, lamv[k][j] * 12)) * o['cost_share'] * F[k]
+    cap_cols = [iy[k] + j for k in items for j in range(nR)] + list(range(nq))
+    cap_vals = [(1.0 if kind[k] == 'nx' else max(1.0, lamv[k][j] * 12)) * o['cost_share'] * F[k]
                 for k in items for j in range(nR)] + list(o['work_h'] * deals.p.values)
-        cap_row = ub(cols, vals, o['M'])
+    if o['capital']:
+        cap_row = ub(cap_cols, cap_vals, o['M'])
     q_of = deals.groupby('key').indices
     ER, EC, EV = [], [], []
     for e, k in enumerate(items):
@@ -134,15 +165,17 @@ def solve(**kw):
     assert res.status == 0, res.message
     x, mu = res.x, res.eqlin.marginals
     pi_cash = -res.ineqlin.marginals[len(Bv) - 1] if o['cash'] and not o['capital'] else 0.0
+    rho = -res.ineqlin.marginals[cap_row] if cap_row is not None else 0.0   # (mesos/h per mesos tied: the cash's price)
     rows = []
     for j, k in enumerate(items):
         y = x[iy[k]:iy[k] + nR]
         sold = float((y * lamv[k]).sum())
         rows.append({'key': k, 'kind': kind[k], 'fair': F[k], 'sold_h': sold, 'listings': float(y.sum()),
                      'list_r': float(np.average(R_GRID, weights=y)) if y.sum() > 1e-9 else np.nan,
-                     'b_dual': float(mu[j] / (F[k] * (1 + o['pi'])))})
+                     'b_dual': float(mu[j] / (F[k] * (1 + o['pi'] + rho * o['work_h'])))})
     return {'profit_h': -res.fun, 'slot_hour': -res.ineqlin.marginals[slots_row], 'per_item': rows,
-            'spend_h': float((x[:nq] * deals.p.values).sum()), 'vars': nv, 'rows': len(Bv) + len(items)}
+            'spend_h': float((x[:nq] * deals.p.values).sum()), 'vars': nv, 'rows': len(Bv) + len(items),
+            'capital_used': float(np.dot(x[cap_cols], cap_vals)), 'rho': float(rho)}
 
 
 BUCKETS = [5e3, 7.5e3, 10e3, 15e3, 20e3, 30e3, 40e3, 50e3, 65e3, 80e3, 100e3, 130e3, 170e3, 220e3, 300e3, 400e3,

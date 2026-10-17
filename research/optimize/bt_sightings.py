@@ -22,6 +22,7 @@ for p in (os.path.join(FP, 'harness'), FP):
 from data import load_events  # noqa: E402
 
 CHEAP = 0.80
+SCRAPING_MIN = 30   # scans in an hour for a machine to count as scraping it (a shop's few reads don't)
 FROM_H = 48       # the steady market: from day 2 (days 0-1: fair lagged a fast-rising market, few scans)
 OURS = ('AMWF', 'Thrift', 'Thrifty', 'Brahma')   # our own shops: their listings are no deals for us
 
@@ -56,7 +57,12 @@ def main():
     scans_per_machine_h = float(H[H.n >= 2].scans.sum() / (H[H.n >= 2].n * 1).sum())   # (n = 1 hours ran slow)
     curve = {int(n): float(n * scans_per_machine_h * per_scan[n]) for n in per_scan.index}   # cheap sightings / h
     nbar = float(H.n.mean())
-    pickle.dump({'sightings': out, 'curve': curve, 'nbar': nbar, 'hours_by_n': H.n.value_counts().to_dict()},
+    # (owner, 2026-10-17: model the setup we run, 2 scrapers: each hour's machines that really scraped, so the LP can take
+    #  the deals of exactly-2-scraper hours as they were seen, with no scaling)
+    per_m = sc.groupby(['h', 'machine']).size()
+    scrapers_by_h = (per_m[per_m >= SCRAPING_MIN].groupby(level=0).size()).astype(int).to_dict()
+    pickle.dump({'sightings': out, 'curve': curve, 'nbar': nbar, 'hours_by_n': H.n.value_counts().to_dict(),
+                 'scrapers_by_h': scrapers_by_h},
                 open(os.path.join(HERE, 'bt_sightings.pkl'), 'wb'))
     print('hours by machines scraping (from FROM_H):', H.n.value_counts().sort_index().to_dict())
     print(f'{len(out):,} sightings ({(out.r <= CHEAP).sum():,} at <= {CHEAP} x fair); machines per hour {nbar:.2f} on average')

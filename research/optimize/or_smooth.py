@@ -31,11 +31,14 @@ import or_simple as Sm  # noqa: E402
 R = np.arange(0.40, 1.6001, 0.0025)
 
 
-def curve(liq, kind, F, pi_slot, pi):
+def curve(liq, kind, F, pi_slot, pi, rho=0.0, o=Sm.DEFAULT):
+    """(r, b) at fair F: the LP's closed form. A listing-hour pays its slot (pi_slot) and, with the capital row on, the
+    mesos its stock ties up (rho x the LP's capital use of a listing); a buy pays 1 + pi + rho x its hours in transit."""
     lam = Sm.lam(liq[kind], kind, R, F)
-    v = R * F * (1 - Sm.FEE) - pi_slot / lam
+    tied = (1.0 if kind == 'nx' else np.maximum(1.0, lam * 12)) * o['cost_share'] * F
+    v = R * F * (1 - Sm.FEE) - (pi_slot + rho * tied) / lam
     j = int(np.argmax(v))
-    return float(R[j]), float(v[j] / (F * (1 + pi)))
+    return float(R[j]), max(0.0, float(v[j] / (F * (1 + pi + rho * o['work_h']))))   # (b: 0 = never bought)
 
 
 def build(knots=13, **kw):
@@ -43,16 +46,18 @@ def build(knots=13, **kw):
     res = Sm.solve(**kw)
     P = pd.DataFrame(res['per_item'])
     t = P[P.sold_h > 1e-6]
-    liq = json.load(open(os.path.join(HERE, o['liq']), encoding='utf-8'))
-    out = {'slot_hour': res['slot_hour'], 'pi': o['pi'], 'shops': o['shops'], 'scrapers': o['scrapers'], 'open': o['open']}
+    liq = Sm.load_liq(o)
+    out = {'slot_hour': res['slot_hour'], 'pi': o['pi'], 'rho': res.get('rho', 0.0), 'shops': o['shops'], 'scrapers': o['scrapers'], 'open': o['open']}
     for kind in ('nx', 'scroll'):
         x = t[t.kind == kind]
-        lo = float(x.fair.min())                                        # from the cheapest item the LP trades
+        lo = float(P[P.kind == kind].fair.min())                        # from the cheapest item of the kind (owner,
+        #   2026-10-17: "LP covers all fairs": below what the LP trades, b comes out 0 or less (never bought) and r is
+        #   still the best list price)
         hi = max(float(P[P.kind == kind].fair.max()), latest_max(kind))   # to the dearest item of the kind, at its
         #   median or latest fair, whichever is higher (owner,
         #   2026-10-16: "extend it to the most expensive items"; the LP's formula, on the selling-speed data up there)
         fine = np.logspace(np.log10(lo), np.log10(hi), 4 * knots)       # the curve, finely
-        cr = np.array([curve(liq, kind, f, res['slot_hour'], o['pi']) for f in fine])
+        cr = np.array([curve(liq, kind, f, res['slot_hour'], o['pi'], res.get('rho', 0.0), o) for f in fine])
         sm = cr.copy()                                                  # 3-point running mean (ends kept)
         sm[1:-1] = (cr[:-2] + cr[1:-1] + cr[2:]) / 3
         kf = np.logspace(np.log10(lo), np.log10(hi), knots)
