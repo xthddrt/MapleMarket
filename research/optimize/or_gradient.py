@@ -4,7 +4,8 @@ across the 4 buckets, can you not just give me more buckets in the LP").
 
 Solve the one-shop LP (or_lp.py, steady window, the banded selling-speed curve), then per kind and per fair bucket
 (log-spaced edges BUCKETS): the sold-weighted r and b of the items the LP trades there. A bucket where the LP trades no
-item (held items, the dearest ones, no deals) gets the LP's own logic at the bucket's middle fair, marked '*':
+item (held items, the dearest ones, no deals) is left empty; with --fill it gets the LP's own logic at the
+bucket's middle fair, marked '*':
 
     break-even buy price  p(fair) = max_r (r fair (1 - FEE) - pi / lam(r, fair)) / (1 + RHO_H t)   (pi: the LP's slot-hour
     value; t: hours the mesos is tied up, 1/lam for an NX piece, STACK_H for a scroll unit, + WORK_H)
@@ -33,6 +34,7 @@ TOP = {'nx': 3e6, 'scroll': 1e6}      # the dearest NX ~2.45M, the dearest scrol
 BUCKETS = [5e3, 7.5e3, 10e3, 15e3, 20e3, 30e3, 40e3, 50e3, 65e3, 80e3, 100e3, 130e3, 170e3, 220e3, 300e3, 400e3,
            550e3, 750e3, 1e6, 1.5e6, 2e6, 3e6]
 LIQ = 'bt_liq_corrected_from48_bands.json'
+FILL = False   # --fill: buckets without a traded item get the LP's break-even formula ('*')
 R = np.arange(0.50, 1.6001, 0.0025)
 
 
@@ -67,10 +69,13 @@ def build(M=5e6, open_=0.90, shops=1, hours=(48, 213), liq_file=LIQ):
                 r = float(np.average(z.list_r, weights=z.sold_h))
                 b = float(np.average(np.clip(z.b_dual, FLOOR, L.CAP), weights=z.sold_h))
                 src = f'LP {len(z)} item' + 's' * (len(z) > 1)
-            else:
+            elif FILL:   # (off by default, owner 2026-10-16: "if there is no traded item in that bucket then don't have a value")
                 r, braw = closed(liq, pi, kind, mid)
                 b = float(np.clip(braw, FLOOR, L.CAP))
                 src = '* formula' + (' (worth a slot only at the floor)' if braw < FLOOR else '')
+            else:
+                r = b = None
+                src = 'no traded item'
             rows.append({'lo': lo, 'hi': hi, 'r': r, 'b': b, 'source': src})
         out[kind] = rows
     return out
@@ -82,7 +87,9 @@ if __name__ == '__main__':
     ap.add_argument('--open', type=float, default=0.90)
     ap.add_argument('--shops', type=float, default=1)
     ap.add_argument('--rho', type=float, default=L.RHO_H)
+    ap.add_argument('--fill', action='store_true')
     a = ap.parse_args()
+    FILL = a.fill
     L.RHO_H = a.rho
     T = build(a.M, a.open, a.shops)
     json.dump(T, open(os.path.join(HERE, 'or_gradient.json'), 'w'), indent=1)
@@ -90,4 +97,7 @@ if __name__ == '__main__':
     for kind in ('nx', 'scroll'):
         print(f'--- {kind}: fair bucket | r (list / fair) | b (buy / fair) | margin r x 0.97 - b | source')
         for z in T[kind]:
-            print(f"   {z['lo']:>9,.0f} - {z['hi']:>9,.0f} | {z['r']:.3f} | {z['b']:.3f} | {z['r'] * 0.97 - z['b']:+.3f} | {z['source']}")
+            if z['r'] is None:
+                print(f"   {z['lo']:>9,.0f} - {z['hi']:>9,.0f} |   -   |   -   |   -    | {z['source']}")
+            else:
+                print(f"   {z['lo']:>9,.0f} - {z['hi']:>9,.0f} | {z['r']:.3f} | {z['b']:.3f} | {z['r'] * 0.97 - z['b']:+.3f} | {z['source']}")

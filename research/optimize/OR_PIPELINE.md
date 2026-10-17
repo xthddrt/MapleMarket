@@ -55,35 +55,28 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 
 How to read it:
 - r = list price / fair (live s = r / the room's factor); b = buy price / fair.
-- "LP n items" = the sold-weighted answer for the items the LP trades in that bucket.
-- `*` = the LP's own break-even formula at the bucket's middle fair (no traded items there: held items, the dearest
-  ones). The formula matches the LP item by item.
-- Many buckets have only 1–5 items. The jump for scrolls from 30–40k to 40k+ comes from those items' demand caps
-  (little demand at lower prices), not from noise in a fit.
+- Each value is the sold-weighted answer for the items the LP trades in that bucket.
+- **A bucket with no traded item is left empty** (owner, 2026-10-16). `--fill` fills it with the LP's own break-even
+  formula, marked `*`.
+- Many buckets have only 1–5 items. The jump for scrolls from 30–40k to 40k+ comes from those items' demand caps, not
+  from noise in a fit.
 
-| Fair bucket | NX r | NX b | Scroll r | Scroll b |
-|---|---|---|---|---|
-| 5k–7.5k | 0.625* | 0.350* | 0.500* | 0.350* (slot not worth it above the floor) |
-| 7.5k–10k | 0.635* | 0.394* | 0.500* | 0.350* (same) |
-| 10k–15k | 0.657* | 0.454* | 0.500* | 0.350* (same) |
-| 15k–20k | 0.675 | 0.503 | 0.650 | 0.350 |
-| 20k–30k | 0.700 | 0.521 | 0.679 | 0.372 |
-| 30k–40k | 0.735 | 0.548 | 0.737 | 0.480 |
-| 40k–50k | 0.796 | 0.621 | 0.949 | 0.678 |
-| 50k–65k | 0.800 | 0.650 | 0.975 | 0.714 |
-| 65k–80k | 0.800 | 0.637 | 0.975 | 0.732 |
-| 80k–100k | 0.828 | 0.667 | 0.973 | 0.741 |
-| 100k–130k | 0.875 | 0.703 | 0.939 | 0.743 |
-| 130k–170k | 0.939 | 0.774 | 0.975 | 0.784 |
-| 170k–220k | 0.900 | 0.766 | 1.010 | 0.788 |
-| 220k–300k | 0.925 | 0.781 | 0.953 | 0.788 |
-| 300k–400k | 0.960* | 0.800* | 0.950 | 0.789 |
-| 400k–550k | 1.002* | 0.800* | 0.927* | 0.791* |
-| 550k–750k | 1.040* | 0.800* | 0.945* | 0.800* |
-| 750k–1M | 1.065* | 0.800* | 0.960* | 0.800* |
-| 1M–1.5M | 1.092* | 0.800* | | |
-| 1.5M–2M | 1.112* | 0.800* | | |
-| 2M–3M | 1.130* | 0.800* | | |
+| Fair bucket | NX r | NX b | NX items | Scroll r | Scroll b | Scroll items |
+|---|---|---|---|---|---|---|
+| 15k–20k | 0.675 | 0.503 | 25 | 0.650 | 0.350 | 1 |
+| 20k–30k | 0.700 | 0.521 | 8 | 0.679 | 0.372 | 9 |
+| 30k–40k | 0.735 | 0.548 | 4 | 0.737 | 0.480 | 8 |
+| 40k–50k | 0.796 | 0.621 | 5 | 0.949 | 0.678 | 2 |
+| 50k–65k | 0.800 | 0.650 | 4 | 0.975 | 0.714 | 4 |
+| 65k–80k | 0.800 | 0.637 | 4 | 0.975 | 0.732 | 6 |
+| 80k–100k | 0.828 | 0.667 | 4 | 0.973 | 0.741 | 7 |
+| 100k–130k | 0.875 | 0.703 | 1 | 0.939 | 0.743 | 2 |
+| 130k–170k | 0.939 | 0.774 | 2 | 0.975 | 0.784 | 2 |
+| 170k–220k | 0.900 | 0.766 | 1 | 1.010 | 0.788 | 5 |
+| 220k–300k | 0.925 | 0.781 | 2 | 0.953 | 0.788 | 4 |
+| 300k–400k | – | – | 0 | 0.950 | 0.789 | 1 |
+
+No traded items under 15k (either kind), for NX at 300k and above, or for scrolls at 400k and above.
 
 **Grid fixes, 2026-10-16:**
 
