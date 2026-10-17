@@ -1,0 +1,370 @@
+"""Three runners, one shop (owner 2026-10-17, OWNER_DECISIONS 28): the server's part, the top 18 by liquidation value
+(central_server.liquidation_top, units x r(fair) x fair), the chain's two plans (give18, take), the chain
+itself (money_chain: step 1 opened, step 2 opened as step 1 is done, a failed step ends it), the start chain with no
+shop (money_start) and who
+the shops are after each step; the client's part, who starts the chain (money_swap._policy_three: a runner at most
+half the shop's mesos and at most 50k, the poorer such runner R1, only R1 asks), buy orders never to the shop
+(order_to), one shop at the hour mark (_hour_decision) and each chain step's side (handle). Offline: a temp server
+folder, a feed file, no game. Prints each case and ends with "FAILURES: n"."""
+import json
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+TMP = tempfile.mkdtemp(prefix="three_runners_")
+os.environ["MARKET_ROOT"] = TMP
+import central_server as cs  # noqa: E402
+
+checks = []
+
+
+def check(name, got, want):
+    checks.append((name, got, want))
+
+
+def row(where, slot, iid, name, units):
+    return {"where": where, "slot": slot, "item_id": iid, "name": name, "units": units}
+
+
+# the feed's factors (as export_feed's meta "factors"): r 0.5 at 10k up to 1.0 at 1M for both kinds
+META = {"factors": {"pi": 0.08, "anchors": {k: {"fair": [10_000, 100_000, 1_000_000], "r": [0.5, 0.8, 1.0],
+                                                "b": [0.3, 0.5, 0.7]} for k in ("nx", "scroll")}}}
+FEED = [{"item_id": 1, "name": "NX big", "kind": "NX piece", "fair": 1_000_000},
+        {"item_id": 2, "name": "NX mid", "kind": "NX piece", "fair": 100_000},
+        {"item_id": 3, "name": "NX small", "kind": "NX piece", "fair": 10_000},
+        {"item_id": 11, "name": "Scroll A", "kind": "stackable", "fair": 100_000},
+        {"item_id": 12, "name": "Scroll B", "kind": "stackable", "fair": 10_000}]
+nm = {r["item_id"]: r["name"] for r in FEED}
+names = lambda rows: sorted(r["name"] for r in rows)
+top_ids = lambda top: [c[1] for c in top]
+
+# ---- r(fair), the liquidation value, the top N
+check("r at an anchor / below the first / above the last / halfway on log fair",
+      [round(cs._factor_r(META, "nx", f), 6) for f in (100_000, 1_000, 5_000_000, 31_622.7766)],
+      [0.8, 0.5, 1.0, 0.65])
+check("no factors: r None (the value is the fair alone)", (cs._factor_r({}, "nx", 50_000), cs._factor_r(None, "nx", 1)),
+      (None, None))
+top = cs.liquidation_top({"receiver": [row("use", 0, 12, "Scroll B", 30)],
+                          "giver": [row("use", 0, 12, "Scroll B", 50), row("use", 1, 11, "Scroll A", 2),
+                                    row("deco", 0, 2, "NX mid", 1), row("deco", 1, 3, "NX small", 1)]}, FEED, META)
+check("value = units x r(fair) x fair; a scroll's units on every side together (80 x 0.5 x 10k = 400k first)",
+      [(c[1], round(c[0])) for c in top], [(12, 400_000), (11, 160_000), (2, 80_000), (3, 5_000)])
+check("the scroll's candidate holds both sides' stacks (whole stacks move)", sorted(s for s, _ in top[0][2]),
+      ["giver", "receiver"])
+top = cs.liquidation_top({"receiver": [row("deco", 5, 2, "NX mid", 1)],
+                          "giver": [row("deco", 0, 2, "NX mid", 1), row("deco", 1, 2, "NX mid", 1)]}, FEED, META)
+check("an NX item: one candidate (one of each per store), the receiver's copy so nothing moves",
+      (len(top), [s for s, _ in top[0][2]]), (1, ["receiver"]))
+held = next(iter(cs.HOLD_IDS)) if cs.HOLD_IDS else None
+rows = [row("deco", 0, 999, "Not in feed", 1), row("use", 0, None, "???", 3), row("use", 1, 11, "Scroll A", 0)]
+if held is not None:
+    rows.append(row("deco", 1, held, "Held", 1))
+check("held items, items the feed doesn't price, unknown items, empty rows: never counted",
+      cs.liquidation_top({"giver": rows}, FEED + ([{"item_id": held, "name": "Held", "kind": "NX piece",
+                                                    "fair": 9_000_000}] if held is not None else []), META), [])
+check("without the feed's factors: the value is units x fair",
+      [round(c[0]) for c in cs.liquidation_top({"giver": [row("use", 0, 12, "Scroll B", 3)]}, FEED, {})], [30_000])
+many = [row("use", k, 12, "Scroll B", 1) for k in range(3)] + [row("deco", k, 1, "NX big", 1) for k in range(3)]
+check("the top N cut: slots", len(cs.liquidation_top({"giver": many}, FEED, META, slots=1)), 1)
+
+# ---- the chain's plans
+R1 = [row("use", 0, 12, "Scroll B", 10), row("deco", 0, 3, "NX small", 1)]
+R2 = [row("use", 0, 11, "Scroll A", 3), row("deco", 0, 2, "NX mid", 1), row("deco", 1, 3, "NX small", 1)]
+SHOP = [row("store", None, 1, "NX big", 1), row("use", 0, 12, "Scroll B", 5)]
+p = cs.give18_plan(R1, R2, FEED, slots=3, shop_stock=SHOP, meta=META)
+check("give18 (R2 -> R1): the top 3 of all three stocks are NX big (the shop's, 1M), Scroll A (3 x 80k), NX mid (80k; "
+      "above Scroll B's 15 x 5k): R2 gives Scroll A and NX mid, not its NX small",
+      ([nm[t["item_id"]] for t in p["top"]], names(p["giver_gives"]), p["receiver_gives"], p["trade"], p["listings"]),
+      (["NX big", "Scroll A", "NX mid"], ["NX mid", "Scroll A"], [], True, []))
+p = cs.give18_plan(R1, R2, FEED, slots=18, shop_stock=SHOP, meta=META)
+check("give18 with room for all: R2 gives everything of its in the top (an NX the receiver holds stays: its copy)",
+      names(p["giver_gives"]), ["NX mid", "Scroll A"])
+p = cs.take_plan(R1 + R2, R2, FEED, slots=2, meta=META)
+check("take (shop -> R1): nothing moves; R1 lists the top 2 of its own stock (Scroll A 240k, NX mid 80k; not Scroll B 50k)",
+      (p["trade"], p["giver_gives"], [l["name"] for l in p["listings"]]), (False, [], ["Scroll A", "NX mid"]))
+
+# ---- the server: the chain
+os.makedirs(os.path.join(TMP, "feed_web"), exist_ok=True)
+with open(os.path.join(TMP, "feed_web", "items.json"), "w", encoding="utf-8") as fh:
+    json.dump({"meta": META, "items": FEED}, fh)
+cs.ROOT = TMP
+cs.DB = cs.open_db()
+cs.MONEY_DB_PATH = os.path.join(TMP, "money.db")
+cs.MONEY = cs.open_money_db(cs.DB)
+cs.SWAP_COOLDOWN_S = 3600   # (the hour between swaps: the chain's steps aren't held by it)
+shops_now = lambda: sorted(cs._shops_now(cs.MONEY))
+check("an account without a stock record: [] (step 1 then ranks R1's and R2's)", cs._latest_stock("Nobody"), [])
+seen_shop = []
+cs._latest_stock = lambda a: seen_shop.append(a) or (SHOP if a else [])
+cs.money_shop({"account": "AMWF", "op": "set", "why": "test"})
+
+ask = {"r1": "Brahma", "r2": "Thrifty", "shop": "AMWF", "reason": "Brahma low"}
+try:
+    cs.money_chain({**ask, "r2": "Brahma"})
+    same = "no error"
+except ValueError:
+    same = "ValueError"
+check("R2, when given, must be a third account", same, "ValueError")
+got = cs.money_chain({**ask, "shop": "Thrifty", "r2": "AMWF"})
+check("refused: the shop named isn't the shop (or a runner is one)", (got["swap"], bool(got.get("refused"))), (None, True))
+
+got = cs.money_chain(ask)
+sw = got["swap"]
+info = sw["info"]
+check("step 1 opened: give18, R1 receives from R2; the steps after it kept; chain_id its own id",
+      (got["created"], info["mode"], sw["receiver"], sw["giver"], [s["mode"] for s in info["chain"]],
+       info["chain_id"] == sw["id"]),
+      (True, "give18", "Brahma", "Thrifty", ["take"], True))
+check("asked again while it's open: the open swap back, nothing new",
+      (cs.money_chain(ask)["created"], cs.money_chain(ask)["swap"]["id"]), (False, sw["id"]))
+
+
+def run_step(sw, receiver_stock, giver_stock, status="done"):
+    cs.money_step({"swap_id": sw["id"], "account": sw["giver"], "step": "stock", "info": {"stock": giver_stock}})
+    done = cs.money_step({"swap_id": sw["id"], "account": sw["receiver"], "step": "stock",
+                          "info": {"stock": receiver_stock}})["swap"]
+    cs.money_step({"swap_id": sw["id"], "account": sw["receiver"], "step": "x", "status": status})
+    return done, cs.money_state(cs.MONEY).get("swap")
+
+
+done, nxt = run_step(sw, R1, R2)
+check("step 1's plan: the two runners' stock only (the shop's not read), by liquidation value",
+      (list(seen_shop), [nm[t["item_id"]] for t in done["info"]["plan"]["top"]][:3],
+       names(done["info"]["plan"]["giver_gives"])),
+      ([None], ["Scroll A", "NX mid", "Scroll B"], ["NX mid", "Scroll A"]))
+check("step 1 done: the shops as they were; step 2 opened at once (take: the shop's spot to R1; no hour between)",
+      (shops_now(), nxt and (nxt["info"]["mode"], nxt["receiver"], nxt["giver"], nxt["info"]["chain_step"],
+                             nxt["info"]["chain_id"], nxt["info"]["chain"])),
+      (["AMWF"], ("take", "Brahma", "AMWF", 2, sw["id"], [])))
+done, nxt = run_step(nxt, R1 + R2, SHOP)
+check("step 2 done: nothing traded; the old shop out, R1 the one shop; the chain over",
+      (done["info"]["plan"]["trade"], shops_now(), nxt), (False, ["Brahma"], None))
+check("each step's swap says which step of which chain",
+      [r[0] for r in cs.MONEY.execute("SELECT reason FROM swaps ORDER BY id").fetchall()][-2:],
+      ["Brahma low [step 1: give18]", "Brahma low [step 2: take]"])
+
+got = cs.money_chain({"r1": "AMWF", "r2": None, "shop": "Brahma", "reason": "one runner"})
+check("one runner (R2 None): the take alone, shop -> R1, nothing after it",
+      (got["created"], got["swap"]["info"]["mode"], got["swap"]["receiver"], got["swap"]["giver"],
+       got["swap"]["info"]["chain"]), (True, "take", "AMWF", "Brahma", []))
+_, nxt = run_step(got["swap"], R1, SHOP)
+check("... done: R1 the shop, nothing opened", (shops_now(), nxt), (["AMWF"], None))
+cs.money_shop({"account": "Brahma", "op": "set", "why": "test"})
+
+got = cs.money_chain({"r1": "AMWF", "r2": "Thrifty", "shop": "Brahma", "reason": "again"})
+_, nxt = run_step(got["swap"], R1, R2, status="failed")
+check("a failed step ends the chain: nothing opened, the shops as they were", (nxt, shops_now()), (None, ["Brahma"]))
+got = cs.money_chain({"r1": "AMWF", "r2": None, "shop": "Brahma", "reason": "never came"})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Brahma", "step": "given 0 all",
+               "info": {"given": [], "receiver_came": False}})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "stopped on the way", "status": "failed"})
+check("a take failed, R1 never came under the store: the old shop out, R1 NOT made a shop (the Mac's review)",
+      shops_now(), [])
+cs.money_shop({"account": "Brahma", "op": "set", "why": "test"})
+
+# ---- the server: no shop, the start chain (owner 2026-10-17: "get the 18 top item swap first from all other 2 accounts
+# before starting shop")
+seen_shop.clear()
+got = cs.money_start({"account": "Thrifty", "givers": ["AMWF", "Brahma"], "reason": "no shop"})
+check("with a shop: refused", (got["swap"], bool(got.get("refused"))), (None, True))
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+try:
+    cs.money_start({"account": "Thrifty", "givers": ["Thrifty"]})
+    bad_ask = "no error"
+except ValueError:
+    bad_ask = "ValueError"
+check("the receiver can't be a giver", bad_ask, "ValueError")
+got = cs.money_start({"account": "Thrifty", "givers": ["AMWF", "Brahma"], "reason": "no shop"})
+sw = got["swap"]
+check("step 1: AMWF gives Thrifty; Brahma's step to follow (it opens the store)",
+      (got["created"], sw["info"]["mode"], sw["receiver"], sw["giver"], sw["info"]["opens"],
+       [(c["giver"], c["opens"]) for c in sw["info"]["chain"]]),
+      (True, "give18", "Thrifty", "AMWF", False, [("Brahma", True)]))
+done, nxt = run_step(sw, R1, R2)
+check("step 1's plan counts the other giver's (Brahma's) latest stock; step 1 done: still no shop; step 2 opened",
+      (list(seen_shop), shops_now(), nxt and (nxt["info"]["mode"], nxt["receiver"], nxt["giver"], nxt["info"]["opens"])),
+      (["Brahma"], [], ("give18", "Thrifty", "Brahma", True)))
+seen_shop.clear()
+done, nxt = run_step(nxt, R1 + R2, SHOP)
+check("step 2: no third stock (what AMWF kept wasn't in the top 18); done: Thrifty the one shop, nothing more",
+      (list(seen_shop), shops_now(), nxt), ([None], ["Thrifty"], None))
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+got = cs.money_start({"account": "Thrifty", "givers": ["AMWF"], "reason": "one giver"})
+check("one giver: one step, it opens the store", (got["swap"]["info"]["opens"], got["swap"]["info"]["chain"]), (True, []))
+_, nxt = run_step(got["swap"], R1, R2)
+check("... done: Thrifty the shop", shops_now(), ["Thrifty"])
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+got = cs.money_start({"account": "Thrifty", "givers": ["AMWF"], "reason": "fails after all given"})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "given 3 all"})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "x", "status": "failed"})
+check("the opening step failed after everything was given: the receiver the shop (it holds the stock)", shops_now(),
+      ["Thrifty"])
+
+# ---- the client
+cfgp = os.path.join(TMP, "cfg.json")
+json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))
+import sync_client  # noqa: E402
+sync_client.CONFIG = cfgp
+import money_swap as ms  # noqa: E402
+ms.ACCOUNTS = ms.ACCOUNTS_THREE
+ms._alert = lambda msg, kind="": None
+ms._too_few_lately = lambda: False
+posted = []
+
+
+def fake_post(path, body, retry=True):
+    posted.append((path, body))
+    if path == "/api/money/chain":
+        return {"swap": {"id": 9, "receiver": body["r1"], "giver": body["r2"], "info": {"mode": "give18"}}}
+    if path == "/api/money/start":
+        return {"swap": {"id": 20, "receiver": body["account"], "giver": body["givers"][0],
+                         "info": {"mode": "give18", "chain_id": 20}}}
+    return {}
+
+
+ms._post = fake_post
+MACH = {"AMWF": "desk2", "Thrifty": "desk1", "Brahma": "mac"}
+
+
+def S(m, shops=(), run=("AMWF", "Thrifty", "Brahma"), swap=None):
+    return {"shops": list(shops), "swap": swap,
+            "accounts": {a: {"age_s": 5 if a in run else 9999, "mesos": v, "machine": MACH[a]} for a, v in m.items()},
+            "worth": {"accounts": {a: {"mesos": v, "mesos_known": True} for a, v in m.items()}},
+            "cooldown_s": 0, "last_swap": None, "now": "2026-10-17T20:30:00Z"}
+
+
+def as_(acct):
+    ms._cfg = lambda: {"account": acct}
+
+
+def policy(st):
+    posted.clear()
+    try:
+        sw = ms._policy_three(st, lambda *a: None)
+        return ("swap" if sw else None, [(p, b.get("r1"), b.get("r2"), b.get("shop")) for p, b in posted])
+    except ms.ShopTime:
+        return ("ShopTime", [(p, b.get("account"), b.get("op")) for p, b in posted])
+
+
+def start(st):
+    posted.clear()
+    try:
+        sw = ms._policy_three(st, lambda *a: None)
+        return ("swap" if sw else None, [(p, b.get("account"), b.get("givers") or b.get("op")) for p, b in posted])
+    except ms.ShopTime:
+        return ("ShopTime", [(p, b.get("account"), b.get("givers") or b.get("op")) for p, b in posted])
+
+
+low = {"AMWF": 400_000, "Thrifty": 40_000, "Brahma": 30_000}
+as_("Brahma")
+check("Brahma 30k, Thrifty 40k, shop AMWF 400k: Brahma (the poorer) asks for the chain, Thrifty helps",
+      policy(S(low, ["AMWF"])), ("swap", [("/api/money/chain", "Brahma", "Thrifty", "AMWF")]))
+as_("Thrifty")
+check("... and Thrifty (a candidate too, but not the poorer) asks nothing", policy(S(low, ["AMWF"])), (None, []))
+as_("AMWF")
+check("... nor the shop", policy(S(low, ["AMWF"])), (None, []))
+as_("Brahma")
+check("at 50k exactly with the shop at 100k: the chain (at most, both)",
+      policy(S({"AMWF": 100_000, "Thrifty": 900_000, "Brahma": 50_000}, ["AMWF"]))[0], "swap")
+check("over 50k (60k) though under half the shop's 400k: nothing",
+      policy(S({"AMWF": 400_000, "Thrifty": 900_000, "Brahma": 60_000}, ["AMWF"])), (None, []))
+check("under 50k (30k) but over half the shop's (50k): nothing",
+      policy(S({"AMWF": 50_000, "Thrifty": 900_000, "Brahma": 30_000}, ["AMWF"])), (None, []))
+check("Thrifty the only candidate (Brahma 60k): it's R1 even though not the poorest overall",
+      (as_("Thrifty"), policy(S({"AMWF": 400_000, "Thrifty": 45_000, "Brahma": 60_000}, ["AMWF"])))[1],
+      ("swap", [("/api/money/chain", "Thrifty", "Brahma", "AMWF")]))
+as_("Brahma")
+check("the shop not running: nothing", policy(S(low, ["AMWF"], run=("Thrifty", "Brahma"))), (None, []))
+check("the other runner not running: the take alone (R2 None)", policy(S(low, ["AMWF"], run=("AMWF", "Brahma"))),
+      ("swap", [("/api/money/chain", "Brahma", None, "AMWF")]))
+scrape_only = S({"Thrifty": 400_000, "Brahma": 30_000}, ["Thrifty"], run=("Thrifty", "Brahma"))
+check("AMWF scrape-only (no heartbeat, its mesos unknown): Thrifty shop, Brahma runner at 30k: the take alone",
+      policy(scrape_only), ("swap", [("/api/money/chain", "Brahma", None, "Thrifty")]))
+check("... Brahma at 300k (over 50k): nothing", policy(S({"Thrifty": 400_000, "Brahma": 300_000}, ["Thrifty"],
+                                                        run=("Thrifty", "Brahma"))), (None, []))
+check("... no shop: Brahma (the poorer) takes the top 18 from Thrifty only, then opens",
+      start(S({"Thrifty": 400_000, "Brahma": 30_000}, run=("Thrifty", "Brahma"))),
+      ("swap", [("/api/money/start", "Brahma", ["Thrifty"])]))
+unknown = S(low, ["AMWF"])
+unknown["worth"]["accounts"]["Thrifty"]["mesos_known"] = False
+check("a running account's mesos unknown: nothing (not decidable)", policy(unknown), (None, []))
+check("a swap open: nothing", policy(S(low, ["AMWF"], swap={"id": 3, "receiver": "AMWF", "giver": "Thrifty"})),
+      (None, []))
+check("two shops (left from before): nothing here", policy(S(low, ["AMWF", "Thrifty"])), (None, []))
+check("no shop: the poorest running account (us) first asks the top 18 from the other two (owner 2026-10-17)",
+      start(S(low)), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
+failed = S(low)
+failed["last_swap"] = {"id": 21, "status": "failed", "info": {"chain_id": 20, "mode": "give18"}}
+check("... that chain failed: we open with what we hold (one shop at all times; no retry loop)", start(failed),
+      ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+check("... and the next time there's no shop: the top 18 first again", start(failed)[1][0][0], "/api/money/start")
+check("no shop, only one other running: the top 18 from that one", start(S(low, run=("AMWF", "Brahma"))),
+      ("swap", [("/api/money/start", "Brahma", ["AMWF"])]))
+check("no shop, nobody else running: we open with our own stock", start(S(low, run=("Brahma",))),
+      ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+as_("Thrifty")
+check("no shop: not the poorest, nothing", policy(S(low)), (None, []))
+check("no shop, the poorest not running: the poorest running one asks the top 18 from the other running one",
+      start(S(low, run=("AMWF", "Thrifty"))), ("swap", [("/api/money/start", "Thrifty", ["AMWF"])]))
+
+# buy orders: never to the shop; between the runners, the one with the most mesos
+as_("Brahma")
+check("an order we can't pay: to the other runner, never the shop (richer)",
+      ms.order_to(S({"AMWF": 900_000, "Thrifty": 200_000, "Brahma": 1_000}, ["AMWF"]), cost=100_000), "Thrifty")
+check("the other runner can't pay it either: nobody (the shop never chases)",
+      ms.order_to(S({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 1_000}, ["AMWF"]), cost=100_000), None)
+check("no shop: the richer of the other two", ms.order_to(S({"AMWF": 900_000, "Thrifty": 200_000, "Brahma": 1_000}),
+                                                          cost=100_000), "AMWF")
+
+# the hour mark: one shop at all times
+as_("AMWF")
+check("the one shop at its hour: it stays", ms._hour_decision(S(low, ["AMWF"]))[0], None)
+check("two shops, we have the more mesos: we close", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], "close")
+as_("Thrifty")
+check("two shops, the other has more: we stay", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], None)
+as_("Brahma")
+check("two shops, AMWF scrape-only: the richer active shop (Brahma) closes",
+      ms._hour_decision(S({"Thrifty": 100_000, "Brahma": 300_000}, ["Thrifty", "Brahma"], run=("Thrifty", "Brahma")))[0],
+      "close")
+
+# each chain step's side (handle): give / receive, then what next
+calls = []
+ms.give = lambda hwnd, sw, log: calls.append("give")
+ms.receive = lambda hwnd, sw, log: calls.append("receive")
+ms.shop_turn = lambda hwnd, log: calls.append("shop_turn")
+
+
+next_swap = [None]
+ms.state = lambda max_age_s=1.0: {**S(low, ["AMWF"]), "swap": next_swap[0]}
+
+
+def handled(mode, receiver, giver, opens=False):
+    calls.clear()
+    ms.handle({"id": 1, "receiver": receiver, "giver": giver, "both_shops": False,
+               "info": {"mode": mode, **({"opens": True} if opens else {})}}, None, lambda *a: None)
+    return calls[:]
+
+
+as_("Brahma")
+check("give18 received, no next step open: back to running", handled("give18", "Brahma", "Thrifty"), ["receive"])
+next_swap[0] = {"id": 2, "receiver": "Brahma", "giver": "AMWF", "both_shops": False, "info": {"mode": "take"}}
+check("give18 received, the take open: straight on to it (no room in between), then our store",
+      handled("give18", "Brahma", "Thrifty"), ["receive", "receive", "shop_turn"])
+next_swap[0] = None
+check("take received: our store on the shop's spot (shop_turn)", handled("take", "Brahma", "AMWF"),
+      ["receive", "shop_turn"])
+check("the start chain's last give18 received: our store (shop_turn)", handled("give18", "Brahma", "Thrifty", opens=True),
+      ["receive", "shop_turn"])
+as_("AMWF")
+check("take given (the old shop): back to running", handled("take", "Brahma", "AMWF"), ["give"])
+as_("Thrifty")
+check("give18 given: back to running", handled("give18", "Brahma", "Thrifty"), ["give"])
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)

@@ -1493,7 +1493,15 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
         import client_refresh
-        if client_refresh.due():   # (every 12 h of the game client, owner 2026-10-15: between rooms, after any orders)
+        _in_swap = False
+        if money:   # (OWNER_DECISIONS 28: no restart while a swap names us)
+            try:
+                import money_swap as _ms
+                _in_swap = _ms.my_swap(_ms._last.get("state") or {}) is not None
+            except Exception:   # noqa: BLE001
+                _in_swap = False
+        if client_refresh.due() and not _in_swap:   # (every 12 h of the game client, owner 2026-10-15: between rooms,
+            #   after any orders)
             client_refresh.refresh(log)   # (login.GameRestarted: the runner's next turn; returns only if it couldn't)
             log("  the 12-hour client restart couldn't be done (alerted): stopping this channel")
             return None

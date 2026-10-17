@@ -575,6 +575,8 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
+LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
+                         # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night): the name when what it will list isn't known
@@ -734,7 +736,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # scrolls"; NX at 100k+: "Only if slots are left". So: NX under NX_BIG first, then the scrolls, then NX at NX_BIG+)
     group = lambda e: (1 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
                        else 0 if e["fair"] < NX_BIG else 2)
-    out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
+    if LIQUIDATION_TOP:   # (OWNER_DECISIONS 28: "That shop lists the top 18 items in terms of liquidation value")
+        out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
+    else:
+        out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
     # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx
     # items even if they would each individually fall into the top 18, we can only list 1 per shop. i think when buyers
