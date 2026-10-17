@@ -61,7 +61,8 @@ def held_units():
     """{item key: units we hold} over the money accounts' latest stock records (bags and store; central/ops.db)."""
     db = sqlite3.connect('file:' + os.path.join(REPO, 'central', 'ops.db').replace(os.sep, '/') + '?mode=ro', uri=True)
     out = {}
-    for (items,) in db.execute('SELECT items FROM inventory WHERE id IN (SELECT max(id) FROM inventory GROUP BY machine)'):
+    for (items,) in db.execute("SELECT items FROM inventory WHERE id IN (SELECT max(id) FROM inventory WHERE "
+                               "(reason IS NULL OR reason NOT LIKE 'store rows%') GROUP BY machine)"):
         for r in json.loads(items or '[]'):
             if r.get('item_id') is not None:
                 out[str(r['item_id'])] = out.get(str(r['item_id']), 0) + int(r.get('units') or 0)

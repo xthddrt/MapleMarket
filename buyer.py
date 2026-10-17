@@ -85,13 +85,9 @@ _refused = {"cost": None}  # the least the game refused for "not enough mesos" w
 
 
 def rule_params():
-    """The feed's parameters for the rule by trading mesos when it's the live rule, else None (buy_limit + filters).
-    With the feed's factors (OWNER_DECISIONS 27) they ride along: buy_rule then buys by b(fair)."""
-    meta = _feed["meta"] or {}
-    mf = meta.get("mesos_filter")
-    if mf and mf.get("rule") == "mesos":
-        return {**mf, "factors": meta["factors"]} if meta.get("factors") else mf
-    return None
+    """The buy rule's parameters: always buy_rule.SAVED (owner, 2026-10-17: "no fall back on any old rules, we only use
+    the parameters discussed"; the feed's mesos_filter, factors and buy_limit no longer decide anything)."""
+    return dict(buy_rule.SAVED)
 
 
 def live_factors():
@@ -463,8 +459,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue
-        elif each > row["buy_limit"]:
-            continue
+        else:
+            continue   # (no rule for it, e.g. an equipment piece: never bought; no fallback to the feed's buy_limit)
         cap = row.get("stock_cap")   # (None: no stock limit)
         room_units = float("inf") if cap is None else max(0.0, cap - held)
         if want is not None:
@@ -514,7 +510,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                    slot_gain=round(slot_gain), trade_roi=round(row["fair"] / each - 1, 4) if each else None)
         short = (f"not enough mesos ({mesos:,})" if mesos is not None else
                  f"not enough mesos (the game refused {_refused['cost']:,})" if _refused["cost"] is not None else None)
-        min_sales = _feed["meta"].get("min_sales")
+        min_sales = buy_rule.MIN_SALES   # (the saved parameter, owner 2026-10-17: kept; was the feed's min_sales)
         if min_sales is not None and row.get("n_sales") is not None and row["n_sales"] < min_sales:
             # (owner, 2026-10-11: as the backtest, an item isn't bought before min_sales of its sales are known)
             rec["skipped"] = f"fewer than {min_sales} sales of the item known ({row['n_sales']})"

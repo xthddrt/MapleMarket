@@ -1052,7 +1052,7 @@ def money_worth(accounts):
         try:
             inv = {m: (t, json.loads(it)) for m, t, it in db.execute(
                 "SELECT machine, taken_at, items FROM inventory i WHERE id = (SELECT MAX(id) FROM inventory j "
-                "WHERE j.machine = i.machine)")}
+                "WHERE j.machine = i.machine AND (reason IS NULL OR reason NOT LIKE 'store rows%'))")}   # (a 'store rows' record: the store's list only)
         finally:
             db.close()
         out = {"accounts": {}}
@@ -1372,40 +1372,20 @@ def handover_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
 CHAIN_MODES = ("give18", "take")
 
 
-def _factor_r(meta, kind, fair):
-    """The list factor r(fair) from the feed's factors (meta "factors": anchors per kind on log fair; as
-    buy_rule.factor), or None (no factors). Below the first anchor: its value."""
-    t = ((meta or {}).get("factors") or {}).get("anchors", {}).get(kind)
-    if not t or not fair or fair <= 0:
-        return None
-    xs, ys = t["fair"], t["r"]
-    if fair <= xs[0]:
-        return float(ys[0])
-    if fair >= xs[-1]:
-        return float(ys[-1])
-    lf = math.log10(fair)
-    for i in range(1, len(xs)):
-        if fair < xs[i]:
-            x0, x1 = math.log10(xs[i - 1]), math.log10(xs[i])
-            return float(ys[i - 1] + (ys[i] - ys[i - 1]) * (lf - x0) / (x1 - x0))
-    return float(ys[-1])
-
-
 def liquidation_top(sides, feed_items, meta=None, slots=SWAP_KEEP):
     """The top `slots` listings of several accounts' stock together by liquidation value (owner, 2026-10-17: "That shop
     lists the top 18 items in terms of liquidation value"): a scroll is one candidate (all sides' units of it: whole
-    stacks), worth units x r(fair) x fair; an NX piece one per item (one of each NX item per store), worth r(fair) x fair
-    (fair alone without the feed's factors). Held items (HOLD_IDS) and items the feed doesn't price don't count.
+    stacks), worth units x fair; an NX piece one per item (one of each NX item per store), worth its fair (owner,
+    2026-10-17: one list price for all, fair x the room x 0.95, so fair ranks them; meta: unused, kept for the callers).
+    Held items (HOLD_IDS) and items the feed doesn't price don't count.
     sides: {side: [rows (store.record_inventory rows: where, name, item_id, units)]}. -> [(value, item_id,
     [(side, row), ...])], the most valuable first."""
     feed = {int(r["item_id"]): r for r in feed_items if r.get("item_id") is not None}
     fair = lambda iid: float((feed.get(iid) or {}).get("fair") or 0.0)
     scroll = lambda iid: (feed.get(iid) or {}).get("kind") == "stackable"
 
-    def each(iid):
-        f = fair(iid)
-        r = _factor_r(meta, "scroll" if scroll(iid) else "nx", f)
-        return f * (r if r is not None else 1.0)
+    def each(iid):   # (owner, 2026-10-17: one list price for every item, fair x the room x 0.95: ranked by fair; the
+        return fair(iid)   #  feed's LP factors no longer count)
     by_item = {}
     for side, rows in sides.items():
         for r in rows:
@@ -1548,7 +1528,8 @@ def _latest_stock(account):
     try:
         db = _ops_ro()
         try:
-            r = db.execute("SELECT items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()
+            r = db.execute("SELECT items FROM inventory WHERE machine = ? AND (reason IS NULL OR reason NOT LIKE 'store rows%') "
+                           "ORDER BY id DESC LIMIT 1", (row[0],)).fetchone()   # (a 'store rows' record: the store's list only)
         finally:
             db.close()
         return json.loads(r[0]) if r and r[0] else []
@@ -1985,7 +1966,7 @@ class Handler(review_server.Handler):
             db = _ops_ro()   # (the stock records live in ops.db)
             try:
                 rows = db.execute("SELECT machine, taken_at, reason, mesos, items, received_at FROM inventory i WHERE id = "
-                                  "(SELECT MAX(id) FROM inventory j WHERE j.machine = i.machine)").fetchall()
+                                  "(SELECT MAX(id) FROM inventory j WHERE j.machine = i.machine AND (reason IS NULL OR reason NOT LIKE 'store rows%'))").fetchall()
             except sqlite3.OperationalError:   # (no table yet)
                 rows = []
             finally:

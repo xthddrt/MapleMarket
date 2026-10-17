@@ -40,17 +40,16 @@ nm = {r["item_id"]: r["name"] for r in FEED}
 names = lambda rows: sorted(r["name"] for r in rows)
 top_ids = lambda top: [c[1] for c in top]
 
-# ---- r(fair), the liquidation value, the top N
-check("r at an anchor / below the first / above the last / halfway on log fair",
-      [round(cs._factor_r(META, "nx", f), 6) for f in (100_000, 1_000, 5_000_000, 31_622.7766)],
-      [0.8, 0.5, 1.0, 0.65])
-check("no factors: r None (the value is the fair alone)", (cs._factor_r({}, "nx", 50_000), cs._factor_r(None, "nx", 1)),
-      (None, None))
+import trade_items  # noqa: E402
+check("the server's held items are the buyer's (central_server.HOLD_IDS = trade_items.HOLD_IDS; was test_swap_plan)",
+      set(cs.HOLD_IDS), set(trade_items.HOLD_IDS))
+
+# ---- the liquidation value (owner, 2026-10-17: one list price for all, so units x fair; the feed's factors don't count)
 top = cs.liquidation_top({"receiver": [row("use", 0, 12, "Scroll B", 30)],
                           "giver": [row("use", 0, 12, "Scroll B", 50), row("use", 1, 11, "Scroll A", 2),
                                     row("deco", 0, 2, "NX mid", 1), row("deco", 1, 3, "NX small", 1)]}, FEED, META)
-check("value = units x r(fair) x fair; a scroll's units on every side together (80 x 0.5 x 10k = 400k first)",
-      [(c[1], round(c[0])) for c in top], [(12, 400_000), (11, 160_000), (2, 80_000), (3, 5_000)])
+check("value = units x fair (the factors in meta ignored); a scroll's units on every side together (80 x 10k first)",
+      [(c[1], round(c[0])) for c in top], [(12, 800_000), (11, 200_000), (2, 100_000), (3, 10_000)])
 check("the scroll's candidate holds both sides' stacks (whole stacks move)", sorted(s for s, _ in top[0][2]),
       ["giver", "receiver"])
 top = cs.liquidation_top({"receiver": [row("deco", 5, 2, "NX mid", 1)],
@@ -74,10 +73,10 @@ R1 = [row("use", 0, 12, "Scroll B", 10), row("deco", 0, 3, "NX small", 1)]
 R2 = [row("use", 0, 11, "Scroll A", 3), row("deco", 0, 2, "NX mid", 1), row("deco", 1, 3, "NX small", 1)]
 SHOP = [row("store", None, 1, "NX big", 1), row("use", 0, 12, "Scroll B", 5)]
 p = cs.give18_plan(R1, R2, FEED, slots=3, shop_stock=SHOP, meta=META)
-check("give18 (R2 -> R1): the top 3 of all three stocks are NX big (the shop's, 1M), Scroll A (3 x 80k), NX mid (80k; "
-      "above Scroll B's 15 x 5k): R2 gives Scroll A and NX mid, not its NX small",
+check("give18 (R2 -> R1): the top 3 of all three stocks are NX big (the shop's, 1M), Scroll A (3 x 100k), Scroll B "
+      "(15 x 10k, above NX mid's 100k): R2 gives its Scroll A only",
       ([nm[t["item_id"]] for t in p["top"]], names(p["giver_gives"]), p["receiver_gives"], p["trade"], p["listings"]),
-      (["NX big", "Scroll A", "NX mid"], ["NX mid", "Scroll A"], [], True, []))
+      (["NX big", "Scroll A", "Scroll B"], ["Scroll A"], [], True, []))
 p = cs.give18_plan(R1, R2, FEED, slots=18, shop_stock=SHOP, meta=META)
 check("give18 with room for all: R2 gives everything of its in the top (an NX the receiver holds stays: its copy)",
       names(p["giver_gives"]), ["NX mid", "Scroll A"])

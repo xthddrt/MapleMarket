@@ -10,7 +10,7 @@ import tempfile
 
 import store
 import buy_rule  # noqa: E402
-store._live_factors = lambda: None   # (these cases are the LIST_EXTRA prices; the factors: tests/test_factors_rule.py)
+store._live_factors = lambda: None   # (the LIST_EXTRA prices; factors in the feed: the last check)
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
 NAMES = {"Cheap Bulk": 1, "Dear Single": 2, "Big Margin": 3, "Hat NX": 4}
@@ -159,3 +159,12 @@ _ok = [(_st.sell_price(100_000, kind="NX"), buy_rule.store_price(100_000, 0.94 *
 _st.store_location = _loc
 print(("ok  " if all(a == b for a, b in _ok) else "FAIL"), "listing price: NX and scrolls x (1 - 5%), kind unknown: none",
       _ok)
+
+# The feed's LP factors never change the list price (owner, 2026-10-17: the saved rule only; was tests/test_factors_rule.py)
+_lf = _st._live_factors
+_st._live_factors = lambda: {"anchors": {"scroll": {"fair": [1, 1e9], "r": [0.5, 0.5], "b": [0.1, 0.1]},
+                                         "nx": {"fair": [1, 1e9], "r": [0.5, 0.5], "b": [0.1, 0.1]}}}
+_with = _st.sell_price(100_000, kind="scroll")
+_st._live_factors = _lf
+print(("ok  " if _with == _st.sell_price(100_000, kind="scroll") else "FAIL"),
+      "the feed's factors don't change the list price", _with)

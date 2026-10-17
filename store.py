@@ -573,6 +573,38 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     return rec
 
 
+STORE_ROWS_LOG = os.path.join(sr.ROOT, "logs", "store_rows.jsonl")
+
+
+def record_store_rows(rows, why, log=print):
+    """The store's own sales tracker (owner, 2026-10-17: "if we don't have sales data, then we need to build something
+    to track it"): every row of our store's list (store_all_rows: name, units left, price, sold out) with its item id
+    and the feed's fair now, appended to STORE_ROWS_LOG and sent to the server as a stock record whose reason starts
+    "store rows" (the server's latest-stock lookups skip those: they hold the store's list only). Two records in a row
+    tell exactly which listing sold how many units, at what price / fair, over how long. Never raises."""
+    try:
+        import buyer
+        import sync_client
+        feed = buyer.feed() or {}
+        items = []
+        for r in rows:
+            iid = item_id_of_row(r["item_name"], r.get("price"), feed)
+            items.append({"where": "store", "name": r["item_name"], "item_id": iid, "units": int(r.get("quantity") or 0),
+                          "sold": bool(r.get("sold")), "price": r.get("price"), "bundle": r.get("bundle_size"),
+                          "fair": (feed.get(iid) or {}).get("fair") if iid is not None else None})
+        cfg = sync_client.load_config()
+        rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or [])}
+        with open(STORE_ROWS_LOG, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        try:
+            sync_client.post(cfg, "/api/inventory", rec, timeout=30)
+        except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
+            log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
+    except Exception as e:   # noqa: BLE001  (the tracker never stops the store)
+        log(f"  (store rows not recorded: {type(e).__name__}: {e})")
+
+
 # ---------- stage 2: what goes into the store ----------
 SLOTS = 18
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)

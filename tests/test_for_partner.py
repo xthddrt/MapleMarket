@@ -42,7 +42,8 @@ def go(st):
 
 
 check("no shop, AMWF a buyer with the mesos: the order goes to AMWF", go(state([])), (True, ["AMWF"]))
-check("AMWF the shop (as before): to the shop", go(state(["AMWF"])), (True, ["AMWF"]))
+check("AMWF the shop: no order to it (OWNER_DECISIONS 28: the runners send orders only to each other)",
+      go(state(["AMWF"])), (False, []))
 check("AMWF can't pay either (100k known): none", go(state([], amwf_mesos=100_000)), (False, []))
 check("AMWF's mesos unknown: sent (it checks its own when it gets there)", go(state([], amwf_mesos=None)), (True, ["AMWF"]))
 check("AMWF not running (heartbeat 10 min old): none", go(state([], amwf_age=600)), (False, []))

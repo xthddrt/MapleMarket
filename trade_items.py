@@ -16,7 +16,7 @@ NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeab
 NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
-# (central_server.HOLD_IDS, the same ids: tests/test_swap_plan.py checks they match).
+# (central_server.HOLD_IDS, the same ids: tests/test_three_runners.py checks they match).
 HOLD_IDS = {
     1112100: "White Label Ring",
     1007077: "Angel Halo",

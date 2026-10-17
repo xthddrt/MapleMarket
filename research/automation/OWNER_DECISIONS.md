@@ -464,7 +464,27 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      its slot charge is not bought, however cheap.
    - **One 5% list discount** for NX and scrolls (store.LIST_EXTRA; was NX 6%, scrolls 3%): list at fair x the room
      factor x 0.95.
-   - **Rounding: the first 3 digits, then 9s** (owner: "3 digits in front and rest are 9s"): the cut is always under 1%
-     (1,880,000 -> 1,879,999; was 1,799,999, a 4.3% cut). The old ...999 rounding cut 0-5% depending on the fair, which
-     made the buy factor zigzag (2M NX stricter than 1M; 100k scrolls looser than 50k and 200k): now smooth.
-   - Open: the buy margin still assumes a 0.94 list price (feed mesos_filter "loc"), not the 0.95 we list at.
+   - **Rounding: 3 leading digits, then 9s, the closest such price** to fair x factor (owner: "3 digits in front and rest
+     are 9s ... whatever is closest"): within 0.5% either way (1,880,000 -> 1,879,999; 188,600 -> 188,999). The old
+     ...999 rounding cut 0-5% depending on the fair, which made the buy factor zigzag (2M NX stricter than 1M): now smooth.
+   - **The buy margin assumes a 0.92 list price** (owner: "use .92 instead of .94"): the room factor ~0.97 x the 5%
+     discount, what our store actually lists at.
+   - **Slot charges from our stores' own sales** (owner: "set scroll to 10000 and nx to 25000"; were 2,000 / 9,000), the
+     same at any mesos and fair (owner: "drop it": no sqrt(M) growth under 100k fair). research/optimize/bt_store_sales.py
+     on 852 listings of all three stores, 10-12 to 10-17: a slot-hour earns ~3,350 mesos; near 0.92 x fair an NX piece
+     holds its slot ~7.8 h (~26k), a scroll unit ~2.8 h (~9.5k; a scroll listing is a stack of ~3.6). NX and scroll
+     listings sell equally fast (26% / 14% of listings sold out); the per-unit difference is the stack.
+   - **Only these parameters, no fallback** (owner: "no fall back on any old rules, we only use the parameters
+     discussed. but we will save one and update at my manual request"): buy_rule.SAVED (fee 0.03, list price 0.92) with
+     buy_rule's CAP 0.80, K_REF 0.20, A_SCROLL_UNIT 10,000, A_PIECE 25,000, MIN_SALES 10, and store.LIST_EXTRA 5%. The
+     buyer never takes rule parameters from the feed (its mesos_filter, factors and buy_limit are ignored) and never
+     falls back to the old buy_limit + item filters. Change them only at the owner's request.
+   - **Kept: at least 10 sales of an item known** before it is bought (owner: "keep the 10-sale minimum").
+   - **The 3-account swap's top 18 ranks by units x fair** (central_server.liquidation_top: one list price for all;
+     the LP factors no longer count).
+   - **The store's sales tracker**: the shop records its store rows at each opening and hourly check (store.
+     record_store_rows; server stock records 'store rows', skipped by the latest-stock lookups). The slot analysis runs
+     from the server alone: `.venv-research/Scripts/python.exe research/optimize/bt_store_sales.py --fetch` prints the
+     slot-hour value and the two charges next to buy_rule's (backfill: tools/store_history.py + the PCs'
+     research/optimize/store_history_<machine>.json, from before the tracker).
+   - Tests: 7 suites retired (tests/retired/README.md: slow, broken or testing paths production no longer runs).

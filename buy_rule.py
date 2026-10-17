@@ -91,9 +91,17 @@ K_REF = 0.20
 M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
 SLOT_POWER = 0.5
 FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with the mesos (owner, 2026-10-16)
-A_PIECE = 9_000
-A_SCROLL_UNIT = 2_000
+A_PIECE = 25_000        # (owner, 2026-10-17: NX 25,000, scroll 10,000; was 9,000 / 2,000. Our 3 stores' sales, 10-12 to 10-17
+A_SCROLL_UNIT = 10_000  #  (research/optimize/bt_store_sales.py, 852 listings): a slot-hour earns ~3,350; near 0.92 x fair an
+#                          NX piece holds its slot ~7.8 h (~26k), a scroll unit ~2.8 h (~9.5k; a listing is a stack of ~3.6))
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
+# THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
+# we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,
+# A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
+# assumed for the margin is LOC x fair (our store's room factor ~0.97 x the 5% list discount, store.LIST_EXTRA). An item
+# is bought only once MIN_SALES of its sales are known (its fair needs them). Change these only at the owner's request.
+SAVED = {"rule": "mesos", "fee": 0.03, "loc": 0.92, "trading_mesos": 4_000_000}   # (trading_mesos: logs only now)
+MIN_SALES = 10
 # (ALWAYS_BUY, 0.35 x fair always a buy: removed, owner 2026-10-17: "remove the 0.35 floor. We will just not buy some
 #  items")
 USE_FACTORS = False   # the LP's factors (feed meta "factors") decide buying and listing: off, owner 2026-10-17 ("lets go
@@ -106,12 +114,11 @@ def k_of(M):
 
 
 def slot_charge(stackable, M, fair):
-    """The slot charge per unit at trading mesos M for an item at this fair: A x [1 + (sqrt(M / M_ANCHOR) - 1) x
-    max(0, 1 - fair / FAIR_TAPER)], A = A_SCROLL_UNIT or A_PIECE (owner, 2026-10-16; was: a scroll unit's
-    A_SCROLL_UNIT x sqrt(M / M_ANCHOR) at any fair, an NX piece's A_PIECE at any M)."""
-    M = max(float(M or M_ANCHOR), 1.0)
-    taper = max(0.0, 1.0 - float(fair or 0) / FAIR_TAPER)
-    return (A_SCROLL_UNIT if stackable else A_PIECE) * (1.0 + ((M / M_ANCHOR) ** SLOT_POWER - 1.0) * taper)
+    """The slot charge per unit: A_SCROLL_UNIT or A_PIECE, the same at any mesos and fair (owner, 2026-10-17: "drop
+    it": the sqrt(M / M_ANCHOR) growth under FAIR_TAPER fair is gone; A is measured from our store, a slot-hour's
+    earnings x the hours a unit holds the slot, which already reflects how scarce slots are). M and fair: kept for the
+    callers."""
+    return float(A_SCROLL_UNIT if stackable else A_PIECE)
 
 
 # THE FACTORS (owner, 2026-10-17, OWNER_DECISIONS 27: "implement this buying and selling factor into our production
@@ -179,6 +186,4 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 def describe(mf, M):
     """One line for logs: the trigger's numbers at M."""
-    return (f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {slot_charge(False, M, 0):,.0f} a piece / "
-            f"{slot_charge(True, M, 0):,.0f} a scroll unit at the cheapest, {A_PIECE:,} / {A_SCROLL_UNIT:,} at "
-            f"{FAIR_TAPER:,}+ fair")
+    return f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"

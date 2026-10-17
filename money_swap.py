@@ -1861,6 +1861,13 @@ def shop_loop(hwnd, log=print):
             return None
         listed_at = time.time()
     log(f"=== {account()} is the shop: store open, waiting for a swap (heartbeat every few seconds)")
+    try:   # (the sales tracker: the list as it opens, the first record of this store's listings)
+        import store
+        _rows, _a = store.store_all_rows(hwnd)
+        if _a is not None:
+            store.record_store_rows(_rows, "opened", log)
+    except Exception as e:   # noqa: BLE001  (never in the store's way)
+        log(f"  (store rows not read at the opening: {type(e).__name__}: {e})")
     cash, looked, cash_at = None, 0.0, 0.0   # (the store's mesos read at once: the buyer's swap decision wants them)
     try:   # (our mesos are the store window's from now on: a buyer reading from before it is stale; read before the
         import buyer   # first beat, so the server never gets a None for us: review, 2026-10-16)
@@ -2304,7 +2311,10 @@ def sold_out_rows(hwnd, log=print):
     except RuntimeError as e:
         log(f"  (the store's list couldn't be read: {e})")
         return None
-    return sum(1 for r in rows if r.get("sold")) if a is not None else None
+    if a is None:
+        return None
+    store.record_store_rows(rows, "hourly check", log)   # (the sales tracker: the list as it is now)
+    return sum(1 for r in rows if r.get("sold"))
 
 
 def _not_second_store():

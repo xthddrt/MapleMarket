@@ -125,7 +125,7 @@ orders.send = lambda o: sent.append(o)
 orders.sends_orders = lambda: True
 buyer.traded = lambda item_id: True
 buyer.DRY_LOG = os.path.join(TMP, "would_buy.jsonl")
-row = {"item_id": 2040001, "kind": "stackable", "fair": 10000.0, "buy_limit": 7000.0, "sell_at": 10000.0,
+row = {"item_id": 2040001, "kind": "stackable", "fair": 100000.0, "buy_limit": 70000.0, "sell_at": 100000.0,
        "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 100, "n_sales": 50}
 buyer.feed = lambda: {2040001: row}
 buyer._feed["meta"] = {"snapshot_ms": 0, "buy_filter_net": 10_000, "buy_filter_slot_gain": 5_000, "buy_filter_roi": 0.25}
@@ -139,7 +139,7 @@ want = {"channel": 7, "room": 3, "seller": "Bob", "title": "cheap scrolls", "sig
 checks.append(("a buy on a PC without the mesos: one order with where the shop is",
                [{k: o[k] for k in want} for o in sent], [want]))
 sent.clear()
-buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
+buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("an offer over the limit: no order", sent, []))
 
 # Test orders (owner, 2026-10-11 night; tests/order_test_send.py): the money account buys one bundle of exactly that
@@ -168,7 +168,7 @@ checks.append(("test order, live: exactly that offer, one bundle, bought once (n
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
 reads.clear()
 for _ in range(3):
-    buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
+    buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("no confirmed mesos: read on pages without a deal until two agree, then not",
                (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
@@ -176,7 +176,7 @@ reads.clear()
 saved_feed = buyer.feed
 buyer.feed = lambda: None   # (a stale feed: no buying, but the mesos are still read)
 for _ in range(3):
-    buyer.on_page([dict(item, price=9000)], 0, None, (0, 0), "Bob", 3)
+    buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 buyer.feed = saved_feed
 checks.append(("no confirmed mesos and a stale feed: still read until two agree",
                (len(reads), buyer.LAST_MESOS[0], buyer.mesos_confirmed()), (2, 102, True)))

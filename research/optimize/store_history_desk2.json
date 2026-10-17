@@ -1,0 +1,3845 @@
+{
+ "machine": "desk2",
+ "openings": [
+  {
+   "file": "crawl_2026-10-12_082027.log",
+   "started": "2026-10-12 08:20:27",
+   "stock_units": 56,
+   "stock_items": 20,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Bunny Earmuffs",
+     "units": 1,
+     "price": 43999
+    },
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 46999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 17999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 19999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 6,
+     "price": 9799
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 6,
+     "price": 6599
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 4,
+     "price": 9199
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 9,
+     "price": 3499
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 2,
+     "price": 9599
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3099
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 9399
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9799
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 2,
+     "price": 6799
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 21999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 2,
+     "price": 13999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 1,
+     "price": 10999
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 2,
+     "price": 3699
+    }
+   ],
+   "opened": false
+  },
+  {
+   "file": "crawl_2026-10-12_094553.log",
+   "started": "2026-10-12 09:45:53",
+   "stock_units": 62,
+   "stock_items": 21,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Bunny Earmuffs",
+     "units": 1,
+     "price": 44999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 19999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 6,
+     "price": 9699
+    }
+   ],
+   "opened": false
+  },
+  {
+   "file": "crawl_2026-10-12_102322.log",
+   "started": "2026-10-12 10:23:22",
+   "stock_units": 62,
+   "stock_items": 21,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Bunny Earmuffs",
+     "units": 1,
+     "price": 45999
+    },
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 45999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 17999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 4,
+     "price": 9299
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 6,
+     "price": 6499
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 5,
+     "price": 9199
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3399
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3099
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 9399
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 22999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9499
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 2,
+     "price": 13999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 2,
+     "price": 6299
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 2,
+     "price": 3699
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-12_111210.log",
+   "started": "2026-10-12 11:12:10",
+   "stock_units": 58,
+   "stock_items": 19,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Bunny Earmuffs",
+     "units": 1,
+     "price": 46999
+    },
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 45999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 16999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 19999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 6,
+     "price": 8999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 6,
+     "price": 6599
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 4,
+     "price": 9199
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 5,
+     "price": 9199
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 11999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3399
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3099
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 9399
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 22999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9299
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 2,
+     "price": 3799
+    },
+    {
+     "name": "Shield DEF Scroll: Lesser",
+     "units": 1,
+     "price": 4699
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 1,
+     "price": 4599
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-12_155531.log",
+   "started": "2026-10-12 15:55:31",
+   "stock_units": 86,
+   "stock_items": 22,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 19999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 16,
+     "price": 7499
+    },
+    {
+     "name": "Polearm Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 91999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9699
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 4,
+     "price": 9399
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3399
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3399
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 5,
+     "price": 8199
+    },
+    {
+     "name": "Spear Attack Scroll: Greater",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 9999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 31999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 21999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 2,
+     "price": 8199
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 8699
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 1,
+     "price": 15999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 13999
+    },
+    {
+     "name": "Shield DEF Scroll: Lesser",
+     "units": 1,
+     "price": 5099
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-12_191456.log",
+   "started": "2026-10-12 19:14:56",
+   "stock_units": 77,
+   "stock_items": 20,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 47999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 24999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 19999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 7,
+     "price": 22999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 17,
+     "price": 6599
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9299
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 7,
+     "price": 7899
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3699
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3499
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Spear Attack Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9099
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 16999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 23999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9499
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 1,
+     "price": 8899
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 12999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-12_204433.log",
+   "started": "2026-10-12 20:44:33",
+   "stock_units": 68,
+   "stock_items": 18,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 47999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 24999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 7,
+     "price": 21999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 11,
+     "price": 6699
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 16999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9299
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3699
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3599
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 7,
+     "price": 7699
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9199
+    },
+    {
+     "name": "Spear Attack Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 15999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 24999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 13999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 1,
+     "price": 9399
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 1,
+     "price": 5199
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 3299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_062553.log",
+   "started": "2026-10-13 06:25:53",
+   "stock_units": 82,
+   "stock_items": 25,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 49999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 25999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 7,
+     "price": 19999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 12,
+     "price": 9899
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 6,
+     "price": 9999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 17999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 9,
+     "price": 8099
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 4,
+     "price": 13999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3799
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9699
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3199
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 1,
+     "price": 34999
+    },
+    {
+     "name": "Spear Attack Scroll: Greater",
+     "units": 1,
+     "price": 22999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_064324.log",
+   "started": "2026-10-13 06:43:24",
+   "stock_units": 72,
+   "stock_items": 22,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 49999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 25999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 12,
+     "price": 9899
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 9,
+     "price": 8099
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 4,
+     "price": 13999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3799
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3199
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9699
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 13999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_065207.log",
+   "started": "2026-10-13 06:52:07",
+   "stock_units": 72,
+   "stock_items": 22,
+   "loc": null,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 49999
+    },
+    {
+     "name": "Hearts Tights",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 25999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 12,
+     "price": 9899
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 9,
+     "price": 8099
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 4,
+     "price": 13999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3799
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3199
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9699
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 13999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_080008.log",
+   "started": "2026-10-13 08:00:08",
+   "stock_units": 71,
+   "stock_items": 21,
+   "loc": 0.947,
+   "listings": [
+    {
+     "name": "Angel Wand",
+     "units": 1,
+     "price": 49999
+    },
+    {
+     "name": "Hearts Tights",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 12,
+     "price": 9999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 9,
+     "price": 8199
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 18999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 4,
+     "price": 13999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3799
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3299
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9799
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 13999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_173629.log",
+   "started": "2026-10-13 17:36:29",
+   "stock_units": 82,
+   "stock_items": 27,
+   "loc": 0.9305,
+   "listings": [
+    {
+     "name": "Hearts Tights",
+     "units": 1,
+     "price": 33999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 13,
+     "price": 9499
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 10,
+     "price": 9699
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 8,
+     "price": 9999
+    },
+    {
+     "name": "Shoes Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 70999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 2,
+     "price": 32999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 17999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 4799
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 1,
+     "price": 46999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 12999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 10,
+     "price": 3699
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 17999
+    },
+    {
+     "name": "Gloves Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 11999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 33999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 1,
+     "price": 31999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 2,
+     "price": 15999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 27999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-13_225214.log",
+   "started": "2026-10-13 22:52:14",
+   "stock_units": 56,
+   "stock_items": 26,
+   "loc": 0.947,
+   "listings": [
+    {
+     "name": "Sky Blue Cat Beanie",
+     "units": 1,
+     "price": 239999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 149999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 87999
+    },
+    {
+     "name": "Pink Elephant Slippers",
+     "units": 1,
+     "price": 78999
+    },
+    {
+     "name": "Heart Sunglasses",
+     "units": 1,
+     "price": 76999
+    },
+    {
+     "name": "Red Check Rider",
+     "units": 1,
+     "price": 75999
+    },
+    {
+     "name": "Bunny Ears",
+     "units": 1,
+     "price": 60999
+    },
+    {
+     "name": "Hearts Tights",
+     "units": 1,
+     "price": 34999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 5,
+     "price": 26999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 8799
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "Shoes Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 62999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 25999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 4499
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 1,
+     "price": 40999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 1,
+     "price": 33999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 3,
+     "price": 9699
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_080942.log",
+   "started": "2026-10-14 08:09:42",
+   "stock_units": 84,
+   "stock_items": 37,
+   "loc": 0.9569,
+   "listings": [
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 139999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 91999
+    },
+    {
+     "name": "Pink Elephant Slippers",
+     "units": 1,
+     "price": 82999
+    },
+    {
+     "name": "Heart Sunglasses",
+     "units": 1,
+     "price": 77999
+    },
+    {
+     "name": "Red Check Rider",
+     "units": 1,
+     "price": 74999
+    },
+    {
+     "name": "Bunny Ears",
+     "units": 1,
+     "price": 60999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 2,
+     "price": 84999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 8,
+     "price": 17999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 4,
+     "price": 34999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 9299
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 2,
+     "price": 52999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 5,
+     "price": 20999
+    },
+    {
+     "name": "Earring DEX Scroll: Intermediate",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 2,
+     "price": 46999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 3,
+     "price": 21999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 2,
+     "price": 29999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 2,
+     "price": 18999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_085841.log",
+   "started": "2026-10-14 08:58:41",
+   "stock_units": 84,
+   "stock_items": 35,
+   "loc": 0.9517,
+   "listings": [
+    {
+     "name": "Blank Eye Patch",
+     "units": 1,
+     "price": 199999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 139999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 92999
+    },
+    {
+     "name": "Pink Elephant Slippers",
+     "units": 1,
+     "price": 79999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 4,
+     "price": 55999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 5,
+     "price": 33999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 7,
+     "price": 16999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 9599
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 5,
+     "price": 19999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 84999
+    },
+    {
+     "name": "Two-handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 64999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 3,
+     "price": 20999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 2,
+     "price": 18999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 35999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 3,
+     "price": 11999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 11999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3399
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_085841.log",
+   "started": "2026-10-14 08:58:41",
+   "stock_units": 27,
+   "stock_items": 15,
+   "loc": 1.0503,
+   "listings": [
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 149999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Pink Elephant Slippers",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 30999
+    },
+    {
+     "name": "Red Trainer Jacket",
+     "units": 1,
+     "price": 20999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 89999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 2,
+     "price": 21999
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 3,
+     "price": 12999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 36999
+    },
+    {
+     "name": "Cape LUK Scroll: Lesser",
+     "units": 1,
+     "price": 30999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 1,
+     "price": 6199
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 4099
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_194611.log",
+   "started": "2026-10-14 19:46:11",
+   "stock_units": 55,
+   "stock_items": 24,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Red Trainer Jacket",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 39999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 38999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 29999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Cape LUK Scroll: Lesser",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Cape STR Scroll: Greater",
+     "units": 2,
+     "price": 24999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 19999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 17999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 15999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Lesser",
+     "units": 4,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 6,
+     "price": 9699
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3599
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_212038.log",
+   "started": "2026-10-14 21:20:38",
+   "stock_units": 51,
+   "stock_items": 23,
+   "loc": 0.942,
+   "listings": [
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 39999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 38999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 38999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 29999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Cape LUK Scroll: Lesser",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Cape STR Scroll: Greater",
+     "units": 2,
+     "price": 24999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 18999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 17999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 6,
+     "price": 9399
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 2,
+     "price": 7199
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3599
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_212038.log",
+   "started": "2026-10-14 21:20:38",
+   "stock_units": 39,
+   "stock_items": 19,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Orange Toy Hammer",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 39999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 38999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 29999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Cape LUK Scroll: Lesser",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Cape STR Scroll: Greater",
+     "units": 2,
+     "price": 24999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 2,
+     "price": 17999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 2,
+     "price": 10999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 5,
+     "price": 9999
+    },
+    {
+     "name": "Topwear HP Scroll: Intermediate",
+     "units": 1,
+     "price": 9999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 1,
+     "price": 9899
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 2,
+     "price": 7199
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 3799
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 10,
+     "price": 3599
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 3299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-14_224849.log",
+   "started": "2026-10-14 22:48:49",
+   "stock_units": 69,
+   "stock_items": 18,
+   "loc": 0.9567,
+   "listings": [
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 139999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 91999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 97999
+    },
+    {
+     "name": "Gloves Crit. Rate Scroll: Greater",
+     "units": 1,
+     "price": 70999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 4,
+     "price": 60999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 35999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 32999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 28999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 5,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 4,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 6,
+     "price": 18999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 18999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 3,
+     "price": 14999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 9599
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 6,
+     "price": 9399
+    }
+   ],
+   "opened": false
+  },
+  {
+   "file": "crawl_2026-10-15_012858.log",
+   "started": "2026-10-15 01:28:58",
+   "stock_units": 83,
+   "stock_items": 18,
+   "loc": 1.0822,
+   "listings": [
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 159999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Gloves Crit. Rate Scroll: Greater",
+     "units": 1,
+     "price": 76999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 67999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 38999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 37999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 36999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 35999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 8,
+     "price": 31999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 5,
+     "price": 31999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 31999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 5,
+     "price": 29999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 7,
+     "price": 21999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 4,
+     "price": 20999
+    },
+    {
+     "name": "Shoes Jump Scroll: Greater",
+     "units": 5,
+     "price": 15999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 6,
+     "price": 10999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 9999
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 6,
+     "price": 9999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_045046.log",
+   "started": "2026-10-15 04:50:46",
+   "stock_units": 64,
+   "stock_items": 18,
+   "loc": 0.9488,
+   "listings": [
+    {
+     "name": "Orange Cat Beanie",
+     "units": 1,
+     "price": 169999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 139999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 91999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 87999
+    },
+    {
+     "name": "Heart Sunglasses",
+     "units": 1,
+     "price": 70999
+    },
+    {
+     "name": "Black Sunglasses",
+     "units": 1,
+     "price": 61999
+    },
+    {
+     "name": "Shoes Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 94999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 62999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 39999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 36999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 32999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Cape LUK Scroll: Lesser",
+     "units": 3,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 5,
+     "price": 25999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 8,
+     "price": 22999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 6,
+     "price": 9999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 8499
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_120753.log",
+   "started": "2026-10-15 12:07:53",
+   "stock_units": 70,
+   "stock_items": 18,
+   "loc": 0.9567,
+   "listings": [
+    {
+     "name": "Sky Blue Cat Beanie",
+     "units": 1,
+     "price": 259999
+    },
+    {
+     "name": "Orange Cat Beanie",
+     "units": 1,
+     "price": 169999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 91999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 87999
+    },
+    {
+     "name": "Wand Magic Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 239999
+    },
+    {
+     "name": "Earring INT Scroll: Intermediate",
+     "units": 1,
+     "price": 98999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 88999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 63999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 39999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 36999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 7,
+     "price": 34999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 3,
+     "price": 33999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 3,
+     "price": 29999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 5,
+     "price": 27999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 8,
+     "price": 23999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 5,
+     "price": 18999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 9199
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 9,
+     "price": 8599
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_134927.log",
+   "started": "2026-10-15 13:49:27",
+   "stock_units": 76,
+   "stock_items": 18,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Black Cat Beanie",
+     "units": 1,
+     "price": 539999
+    },
+    {
+     "name": "Sky Blue Cat Beanie",
+     "units": 1,
+     "price": 249999
+    },
+    {
+     "name": "Orange Cat Beanie",
+     "units": 1,
+     "price": 159999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 92999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 90999
+    },
+    {
+     "name": "Dollish Pink",
+     "units": 1,
+     "price": 85999
+    },
+    {
+     "name": "Earring INT Scroll: Intermediate",
+     "units": 1,
+     "price": 97999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 55999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 8,
+     "price": 32999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Intermediate",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 6,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 4,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9999
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 12,
+     "price": 8999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 9,
+     "price": 8899
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 10,
+     "price": 8299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_184307.log",
+   "started": "2026-10-15 18:43:07",
+   "stock_units": 75,
+   "stock_items": 18,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Earring INT Scroll: Intermediate",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 58999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 2,
+     "price": 40999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 5,
+     "price": 33999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 3,
+     "price": 33999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 2,
+     "price": 31999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 4,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 7,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 5,
+     "price": 17999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9899
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 9,
+     "price": 9399
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 11,
+     "price": 7499
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_184307.log",
+   "started": "2026-10-15 18:43:07",
+   "stock_units": 76,
+   "stock_items": 19,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Earring INT Scroll: Intermediate",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Shoes Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 82999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 58999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 2,
+     "price": 40999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 5,
+     "price": 33999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 3,
+     "price": 33999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 2,
+     "price": 31999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 4,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 7,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 5,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9899
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 9,
+     "price": 9399
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 11,
+     "price": 7499
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_184307.log",
+   "started": "2026-10-15 18:43:07",
+   "stock_units": 77,
+   "stock_items": 20,
+   "loc": 0.9488,
+   "listings": [
+    {
+     "name": "Earring INT Scroll: Intermediate",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Shoes Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 82999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 6,
+     "price": 58999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 2,
+     "price": 40999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 5,
+     "price": 33999
+    },
+    {
+     "name": "Dagger Attack Scroll: Lesser",
+     "units": 3,
+     "price": 33999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 2,
+     "price": 31999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 4,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 7,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 5,
+     "price": 17999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9899
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 9,
+     "price": 9399
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Intermediate",
+     "units": 11,
+     "price": 7499
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-15_231128.log",
+   "started": "2026-10-15 23:11:28",
+   "stock_units": 71,
+   "stock_items": 18,
+   "loc": 0.9566,
+   "listings": [
+    {
+     "name": "Blank Eye Patch",
+     "units": 1,
+     "price": 199999
+    },
+    {
+     "name": "Orange Cat Beanie",
+     "units": 1,
+     "price": 159999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 149999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 89999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 87999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 85999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 61999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 2,
+     "price": 44999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 5,
+     "price": 33999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 2,
+     "price": 31999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 29999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 2,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 11,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 6,
+     "price": 17999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 12,
+     "price": 9999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 6,
+     "price": 8799
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_064125.log",
+   "started": "2026-10-16 06:41:25",
+   "stock_units": 105,
+   "stock_items": 44,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Blank Eye Patch",
+     "units": 1,
+     "price": 209999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 149999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 87999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 83999
+    },
+    {
+     "name": "Cape LUK Scroll: Intermediate",
+     "units": 1,
+     "price": 229999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 3,
+     "price": 61999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 40999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 5,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 32999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 32999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 29999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 11,
+     "price": 26999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 4,
+     "price": 24999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 17999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 8,
+     "price": 10999
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_073502.log",
+   "started": "2026-10-16 07:35:02",
+   "stock_units": 105,
+   "stock_items": 44,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Cape LUK Scroll: Intermediate",
+     "units": 1,
+     "price": 229999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Two-handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 68999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 39999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 6,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 32999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 32999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 26999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 4,
+     "price": 23999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 20999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 17999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 2,
+     "price": 11999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 8,
+     "price": 10999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_073502.log",
+   "started": "2026-10-16 07:35:02",
+   "stock_units": 106,
+   "stock_items": 44,
+   "loc": 0.9489,
+   "listings": [
+    {
+     "name": "Cape LUK Scroll: Intermediate",
+     "units": 1,
+     "price": 229999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 99999
+    },
+    {
+     "name": "Two-handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 68999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 39999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 6,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 32999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 32999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 27999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 27999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 4,
+     "price": 23999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 20999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 18999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 2,
+     "price": 11999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 8,
+     "price": 10999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_073502.log",
+   "started": "2026-10-16 07:35:02",
+   "stock_units": 107,
+   "stock_items": 44,
+   "loc": 0.942,
+   "listings": [
+    {
+     "name": "Cape LUK Scroll: Intermediate",
+     "units": 1,
+     "price": 229999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 2,
+     "price": 99999
+    },
+    {
+     "name": "Two-handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 68999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 39999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 6,
+     "price": 34999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 31999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 30999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 3,
+     "price": 28999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 26999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 4,
+     "price": 22999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 1,
+     "price": 20999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 17999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 2,
+     "price": 11999
+    },
+    {
+     "name": "Two-handed Blunt Weapon Attack Scroll: Greater",
+     "units": 8,
+     "price": 9999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Greater",
+     "units": 7,
+     "price": 9999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Lesser",
+     "units": 2,
+     "price": 9199
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_102559.log",
+   "started": "2026-10-16 10:25:59",
+   "stock_units": 56,
+   "stock_items": 38,
+   "loc": 0.9333,
+   "listings": [
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 84999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 84999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 104999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 2,
+     "price": 26999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Lesser",
+     "units": 3,
+     "price": 19999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 11499
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 9299
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 1,
+     "price": 8799
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 1,
+     "price": 8499
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 4799
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 4699
+    },
+    {
+     "name": "Topwear DEF Scroll: Lesser",
+     "units": 1,
+     "price": 4599
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 3699
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 1,
+     "price": 3699
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 3299
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 2999
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 2399
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_122034.log",
+   "started": "2026-10-16 12:20:34",
+   "stock_units": 55,
+   "stock_items": 37,
+   "loc": 0.94,
+   "listings": [
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 84999
+    },
+    {
+     "name": "Slime Slippers",
+     "units": 1,
+     "price": 48999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 109999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Cape STR Scroll: Lesser",
+     "units": 2,
+     "price": 26999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 10999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 9399
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 1,
+     "price": 9099
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 1,
+     "price": 8499
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 4799
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 4799
+    },
+    {
+     "name": "Topwear DEF Scroll: Lesser",
+     "units": 1,
+     "price": 4599
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 3699
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 1,
+     "price": 3599
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 3299
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 2999
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 2399
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_134317.log",
+   "started": "2026-10-16 13:43:17",
+   "stock_units": 51,
+   "stock_items": 34,
+   "loc": 0.94,
+   "listings": [
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 84999
+    },
+    {
+     "name": "Slime Slippers",
+     "units": 1,
+     "price": 48999
+    },
+    {
+     "name": "Patissier Uniform",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "Orange Baseball Jacket",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "White Jeans",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "Red Sailor Skirt",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "Black Enamel Shoes",
+     "units": 1,
+     "price": 17999
+    },
+    {
+     "name": "Gloves Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 109999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 11,
+     "price": 27999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Lesser",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 21999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 3,
+     "price": 16999
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Intermediate",
+     "units": 1,
+     "price": 14499
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 10999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 9399
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 4799
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_153148.log",
+   "started": "2026-10-16 15:31:48",
+   "stock_units": 30,
+   "stock_items": 24,
+   "loc": 0.9632,
+   "listings": [
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 85999
+    },
+    {
+     "name": "Orange Baseball Jacket",
+     "units": 1,
+     "price": 18999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+     "units": 2,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Lesser",
+     "units": 1,
+     "price": 28999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 2,
+     "price": 27999
+    },
+    {
+     "name": "Overall Armor DEX Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 22999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 9999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 1,
+     "price": 9999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 9599
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 1,
+     "price": 8499
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 5099
+    },
+    {
+     "name": "Topwear DEF Scroll: Lesser",
+     "units": 1,
+     "price": 4699
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 4699
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 3799
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 1,
+     "price": 3599
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 3399
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 3099
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-16_172402.log",
+   "started": "2026-10-16 17:24:02",
+   "stock_units": 33,
+   "stock_items": 24,
+   "loc": 0.9642,
+   "listings": [
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 79999
+    },
+    {
+     "name": "Overall Armor INT Scroll: Greater",
+     "units": 1,
+     "price": 27999
+    }
+   ],
+   "opened": false
+  },
+  {
+   "file": "crawl_2026-10-16_181301.log",
+   "started": "2026-10-16 18:13:01",
+   "stock_units": 33,
+   "stock_items": 24,
+   "loc": 0.9642,
+   "listings": [
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 26999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 3,
+     "price": 13999
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 12999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 10999
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 1,
+     "price": 9499
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 9299
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 2,
+     "price": 7899
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 4999
+    },
+    {
+     "name": "Topwear DEF Scroll: Lesser",
+     "units": 1,
+     "price": 4599
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 4499
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 3599
+    },
+    {
+     "name": "Overall Armor DEF Scroll: Greater",
+     "units": 1,
+     "price": 3499
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 2999
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 2899
+    },
+    {
+     "name": "Cape Magic Def. Scroll: Greater",
+     "units": 1,
+     "price": 2699
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-17_003618.log",
+   "started": "2026-10-17 00:36:18",
+   "stock_units": 67,
+   "stock_items": 30,
+   "loc": 0.9701,
+   "listings": [
+    {
+     "name": "Choco Candy Cookie",
+     "units": 1,
+     "price": 259999
+    },
+    {
+     "name": "Blank Eye Patch",
+     "units": 1,
+     "price": 189999
+    },
+    {
+     "name": "Chocolate Ribbon",
+     "units": 1,
+     "price": 124999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 61999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 60999
+    },
+    {
+     "name": "Violet Dot Jeans",
+     "units": 1,
+     "price": 23999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 13999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 47999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 30999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 19999
+    },
+    {
+     "name": "Two-handed Sword Attack Scroll: Greater",
+     "units": 1,
+     "price": 16999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 14999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 1,
+     "price": 14999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 13999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Greater",
+     "units": 3,
+     "price": 7699
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 7299
+    },
+    {
+     "name": "One-Handed Sword Attack Scroll: Greater",
+     "units": 3,
+     "price": 6899
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 6299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-17_010022.log",
+   "started": "2026-10-17 01:00:22",
+   "stock_units": 25,
+   "stock_items": 16,
+   "loc": 0.9701,
+   "listings": [
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 62999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 59999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 46999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 5699
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Greater",
+     "units": 1,
+     "price": 4899
+    },
+    {
+     "name": "One-Handed Blunt Weapon Attack Scroll: Greater",
+     "units": 1,
+     "price": 4099
+    },
+    {
+     "name": "One-Handed Axe Attack Scroll: Greater",
+     "units": 2,
+     "price": 3999
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 2599
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 2399
+    },
+    {
+     "name": "Topwear DEF Scroll: Lesser",
+     "units": 1,
+     "price": 2199
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 1599
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Lesser",
+     "units": 1,
+     "price": 1399
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 1299
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-17_010022.log",
+   "started": "2026-10-17 01:00:22",
+   "stock_units": 19,
+   "stock_items": 11,
+   "loc": 0.9701,
+   "listings": [
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 60999
+    },
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 58999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 46999
+    },
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 5099
+    },
+    {
+     "name": "Cape Weapon Def. Scroll: Greater",
+     "units": 1,
+     "price": 2499
+    },
+    {
+     "name": "Shield DEF Scroll: Greater",
+     "units": 3,
+     "price": 2199
+    },
+    {
+     "name": "Bottomwear DEF Scroll: Greater",
+     "units": 1,
+     "price": 1599
+    },
+    {
+     "name": "Hat HP Scroll: Greater",
+     "units": 1,
+     "price": 1199
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-17_010022.log",
+   "started": "2026-10-17 01:00:22",
+   "stock_units": 6,
+   "stock_items": 4,
+   "loc": 0.9701,
+   "listings": [
+    {
+     "name": "Shield Accuracy Scroll: Greater",
+     "units": 3,
+     "price": 4399
+    }
+   ],
+   "opened": true
+  }
+ ]
+}

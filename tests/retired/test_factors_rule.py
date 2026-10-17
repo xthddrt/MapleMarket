@@ -49,9 +49,10 @@ check("without factors: the trigger (no 0.35 floor, owner 2026-10-17): a 20k scr
 
 # the buyer's rule parameters carry the feed's factors
 buyer._feed["meta"] = {"mesos_filter": MF, "factors": FACT, "snapshot_ms": 0}
-check("rule_params carries the factors", (buyer.rule_params() or {}).get("factors"), FACT)
+check("rule_params is the saved parameters, whatever the feed carries (owner 2026-10-17: no rule from the feed)",
+      buyer.rule_params(), BR.SAVED)
 buyer._feed["meta"] = {"mesos_filter": MF, "snapshot_ms": 0}
-check("rule_params without factors: unchanged", "factors" in (buyer.rule_params() or {}), False)
+check("...and without factors in the feed: the same", buyer.rule_params(), BR.SAVED)
 
 # listing at r(fair) x the room factor, rounded as before
 store._live_factors = lambda: FACT

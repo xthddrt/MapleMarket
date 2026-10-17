@@ -1,0 +1,180 @@
+{
+ "machine": "mac",
+ "openings": [
+  {
+   "file": "crawl_2026-10-16_172558.log",
+   "started": "2026-10-16 17:25:58",
+   "stock_units": 70,
+   "stock_items": 20,
+   "loc": 0.9632,
+   "listings": [
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 85999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 79999
+    },
+    {
+     "name": "Violet Dot Jeans",
+     "units": 1,
+     "price": 30999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 21999
+    },
+    {
+     "name": "White Ribboned Sailor Dress",
+     "units": 1,
+     "price": 20999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Intermediate",
+     "units": 1,
+     "price": 219999
+    },
+    {
+     "name": "Pet Equip Speed Scroll: Intermediate",
+     "units": 1,
+     "price": 86999
+    },
+    {
+     "name": "Two-handed Axe Attack Scroll: Intermediate",
+     "units": 1,
+     "price": 66999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 57999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 38999
+    },
+    {
+     "name": "Polearm Attack Scroll: Greater",
+     "units": 3,
+     "price": 33999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "Overall Armor LUK Scroll: Greater",
+     "units": 6,
+     "price": 28999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 26999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 26999
+    },
+    {
+     "name": "Staff Magic Attack Scroll: Greater",
+     "units": 4,
+     "price": 26999
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 15999
+    },
+    {
+     "name": "Topwear HP Scroll: Intermediate",
+     "units": 5,
+     "price": 8899
+    }
+   ],
+   "opened": true
+  },
+  {
+   "file": "crawl_2026-10-17_000157.log",
+   "started": "2026-10-17 00:01:57",
+   "stock_units": 52,
+   "stock_items": 14,
+   "loc": 0.9632,
+   "listings": [
+    {
+     "name": "Splash Choco Girl",
+     "units": 1,
+     "price": 62999
+    },
+    {
+     "name": "Cacao Bear Shoes",
+     "units": 1,
+     "price": 59999
+    },
+    {
+     "name": "Violet Dot Jeans",
+     "units": 1,
+     "price": 23999
+    },
+    {
+     "name": "Ripped Jeans",
+     "units": 1,
+     "price": 14999
+    },
+    {
+     "name": "White Ribboned Sailor Dress",
+     "units": 1,
+     "price": 13999
+    },
+    {
+     "name": "Hat Accuracy Scroll: Intermediate",
+     "units": 5,
+     "price": 48999
+    },
+    {
+     "name": "Bow Attack Scroll: Greater",
+     "units": 3,
+     "price": 31999
+    },
+    {
+     "name": "Pet Equip Jump Scroll: Intermediate",
+     "units": 3,
+     "price": 19999
+    },
+    {
+     "name": "Overall Armor STR Scroll: Greater",
+     "units": 10,
+     "price": 14999
+    },
+    {
+     "name": "Earring STR Scroll: Greater",
+     "units": 4,
+     "price": 13499
+    },
+    {
+     "name": "Shoes Speed Scroll: Greater",
+     "units": 9,
+     "price": 7199
+    },
+    {
+     "name": "Topwear HP Scroll: Intermediate",
+     "units": 3,
+     "price": 4899
+    },
+    {
+     "name": "Earring Evasion Scroll: Greater",
+     "units": 5,
+     "price": 2799
+    }
+   ],
+   "opened": true
+  }
+ ]
+}

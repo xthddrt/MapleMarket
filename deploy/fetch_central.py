@@ -22,6 +22,7 @@ KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "central", "central.db")
 OPS_DEST = os.path.join(ROOT, "central", "ops.db")   # buy orders, channel claims
+MONEY_DEST = os.path.join(ROOT, "central", "money.db")   # the money accounts' swaps (each side's posted stock, costs)
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 
 
@@ -48,6 +49,10 @@ def main():
         print(f"saved {OPS_DEST}: {n[0]} buy orders (last id {n[1]})")
     except Exception as e:   # noqa: BLE001  (the feed doesn't read it: only research on the orders)
         print(f"ops.db not copied ({type(e).__name__}: {e}); {OPS_DEST} stays as it was")
+    try:   # (the store-sales analysis, research/optimize/bt_store_sales.py: swaps' posted stocks end store sessions)
+        _copy("/srv/market/data/money.db", MONEY_DEST)
+    except Exception as e:   # noqa: BLE001  (research only)
+        print(f"money.db not copied ({type(e).__name__}: {e}); {MONEY_DEST} stays as it was")
     db = sqlite3.connect(DEST)
     latest = db.execute("SELECT MAX(scanned_at) FROM scans").fetchone()[0]
     by_machine = db.execute("SELECT machine, COUNT(*) FROM scans GROUP BY machine").fetchall()
