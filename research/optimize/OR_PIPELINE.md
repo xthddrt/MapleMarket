@@ -20,6 +20,7 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 .venv-research/Scripts/python.exe research/optimize/bt_sightings.py               # 2. deal supply from the quotes   -> bt_sightings.pkl
 .venv-research/Scripts/python.exe research/optimize/bt_liq.py --mode corrected --from-hour 48   # 3. selling speed -> bt_liq_corrected_from48.json
 .venv-research/Scripts/python.exe research/optimize/or_run.py                     # 4. the LP: the comparison table
+.venv-research/Scripts/python.exe research/optimize/or_gradient.py                # 5. smooth r(fair) and b(fair) curves (one shop)
 ```
 
 - Steps 1–3 read `central/research.db` (read only) through the fair harness. Each takes about 1–5 min; the event
@@ -49,6 +50,12 @@ BACKTEST_PROPOSAL.md (its deal supply from sales was wrong: see "Lessons" below)
 - One shop costs about 8% against flexible shops with no search cost, and 4–6% against flexible shops that spend
   1 hour searching per 3–6 hour stint. Searches of over an hour in busy times, and failed searches, aren't counted.
 - Spending was 105k/h with 1 shop, about 53k per scraper-hour.
+
+**As smooth curves** (`or_gradient.py`, one shop; x = log10(fair / 50,000); fair clamped to the range of the items the
+LP trades, NX 17k–254k and scrolls 15k–310k):
+
+- NX: r = 0.787 + 0.198x; b = clip(0.618 + 0.235x, 0.35, 0.80). Weighted R² 0.99.
+- Scroll: r = 0.846 + 0.391x − 0.164x²; b = clip(0.616 + 0.512x − 0.354x², 0.35, 0.80). Weighted R² 0.99 / 1.00.
 
 **What the audit fixed** (each checked in the data first):
 
