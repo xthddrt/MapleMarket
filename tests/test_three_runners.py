@@ -156,6 +156,13 @@ cs.money_shop({"account": "Brahma", "op": "set", "why": "test"})
 got = cs.money_chain({"r1": "AMWF", "r2": "Thrifty", "shop": "Brahma", "reason": "again"})
 _, nxt = run_step(got["swap"], R1, R2, status="failed")
 check("a failed step ends the chain: nothing opened, the shops as they were", (nxt, shops_now()), (None, ["Brahma"]))
+got = cs.money_chain({"r1": "AMWF", "r2": None, "shop": "Brahma", "reason": "never came"})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Brahma", "step": "given 0 all",
+               "info": {"given": [], "receiver_came": False}})
+cs.money_step({"swap_id": got["swap"]["id"], "account": "AMWF", "step": "stopped on the way", "status": "failed"})
+check("a take failed, R1 never came under the store: the old shop out, R1 NOT made a shop (the Mac's review)",
+      shops_now(), [])
+cs.money_shop({"account": "Brahma", "op": "set", "why": "test"})
 
 # ---- the server: no shop, the start chain (owner 2026-10-17: "get the 18 top item swap first from all other 2 accounts
 # before starting shop")
@@ -329,6 +336,10 @@ ms.receive = lambda hwnd, sw, log: calls.append("receive")
 ms.shop_turn = lambda hwnd, log: calls.append("shop_turn")
 
 
+next_swap = [None]
+ms.state = lambda max_age_s=1.0: {**S(low, ["AMWF"]), "swap": next_swap[0]}
+
+
 def handled(mode, receiver, giver, opens=False):
     calls.clear()
     ms.handle({"id": 1, "receiver": receiver, "giver": giver, "both_shops": False,
@@ -337,7 +348,11 @@ def handled(mode, receiver, giver, opens=False):
 
 
 as_("Brahma")
-check("give18 received: back to running (the shop's spot next)", handled("give18", "Brahma", "Thrifty"), ["receive"])
+check("give18 received, no next step open: back to running", handled("give18", "Brahma", "Thrifty"), ["receive"])
+next_swap[0] = {"id": 2, "receiver": "Brahma", "giver": "AMWF", "both_shops": False, "info": {"mode": "take"}}
+check("give18 received, the take open: straight on to it (no room in between), then our store",
+      handled("give18", "Brahma", "Thrifty"), ["receive", "receive", "shop_turn"])
+next_swap[0] = None
 check("take received: our store on the shop's spot (shop_turn)", handled("take", "Brahma", "AMWF"),
       ["receive", "shop_turn"])
 check("the start chain's last give18 received: our store (shop_turn)", handled("give18", "Brahma", "Thrifty", opens=True),

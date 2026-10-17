@@ -2425,8 +2425,15 @@ def handle(sw, hwnd, log=print):
             log("=== the top 18 of all three accounts is ours: opening our store")
             shop_turn(hwnd, log)
             return
-        if mode == "give18":   # (the chain, OWNER_DECISIONS 28: the shop's spot next; we're a runner meanwhile)
-            log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the shop's spot next")
+        if mode == "give18":   # (the chain, OWNER_DECISIONS 28: its next step is open the moment ours is done: straight
+            #   on to it, no room in between; desk2's review, 2026-10-17)
+            log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the next step now")
+            try:
+                nxt = my_swap(state(max_age_s=0))
+            except ServerDown:
+                nxt = None
+            if nxt and nxt["id"] != sw["id"]:
+                handle(nxt, hwnd, log)
             return
         shop_turn(hwnd, log)
 

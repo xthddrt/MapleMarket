@@ -962,7 +962,7 @@ def _shop_follows_stock(db, sid):
     if reason == "live test":
         return   # (tests/swap_trade_live.py closes its swaps as failed: who is the shop is left to the owner)
     inf = json.loads(info) if info else {}
-    if inf.get("mode") == "handover" and (inf.get("giver") or {}).get("receiver_came") is False:
+    if inf.get("mode") in ("handover", "take") and (inf.get("giver") or {}).get("receiver_came") is False:
         # (the receiver never got under the old store, which closed after its wait (the giver's "receiver_came"): the
         # old shop is out, the receiver isn't a shop; it was made one, and a stopped account counted as a shop; review,
         # 2026-10-16)
