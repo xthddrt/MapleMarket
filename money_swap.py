@@ -1798,8 +1798,9 @@ def open_store(hwnd, log=print, min_listings=MIN_LISTINGS, listable=None):
         else:
             store.SEARCH_LATER = later
             store.MIN_LISTINGS = min_listings
-            sr.FAST = True   # (owner, 2026-10-16: "TOO FUCKING SLOW ... cut out all unnecessary pauses": the spot search and
-            #   the opening at a buy order trip's pace: the cursor straight to the point, no glide or random waits)
+            sr.FAST = False   # (the opening glides, at hover speed: owner, 2026-10-17: "the shop open speed is jumpy without
+            #   any smooth mouse movements. that can lead to incorrect hovers ... you need to have shop open logic speed of
+            #   hovering"; was FAST, owner 2026-10-16 "TOO FUCKING SLOW")
             try:
                 if runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"):
                     return
