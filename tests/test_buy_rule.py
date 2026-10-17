@@ -112,8 +112,8 @@ check("units_trigger: a scroll under the limit -> the whole offer (no limit); ov
 # ---- the trigger of 2026-10-16 (owner: slot charge A x [1 + (sqrt(M / 2M) - 1) x max(0, 1 - fair / 100k)], A 9,000 a
 # piece / 2,000 a scroll unit; k 0.20 at any M; cap 0.80 x fair)
 net = lambda F: 0.97 * BR.store_price(F, MF["loc"])
-check("k is 0.20 at any trading mesos (no longer looser with more)", (BR.k_of(5e5), BR.k_of(2e6), BR.k_of(4e6)),
-      (0.2, 0.2, 0.2))
+check("k is K_REF at any trading mesos (no longer looser with more)", (BR.k_of(5e5), BR.k_of(2e6), BR.k_of(4e6)),
+      (BR.K_REF,) * 3)
 check("slot charge (owner, 2026-10-17: no sqrt(M) growth): A at any mesos and fair",
       tuple(round(BR.slot_charge(st, M, F)) for st, M, F in ((True, 2e6, 5_000), (False, 2e6, 30_000), (True, 4e6, 0),
                                                               (False, 4e6, 0), (True, 4e6, 50_000), (False, 4e6, 100_000),
@@ -129,9 +129,9 @@ for M in (2e6, 4e6):
         for st in (True, False):
             a = BR.A_SCROLL_UNIT if st else BR.A_PIECE
             lim_ = BR.limit_price(MF, st, F, M)
-            check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: the limit is (net - {a:,.0f}) / 1.2, capped at "
+            check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: the limit is (net - {a:,.0f}) / (1 + K_REF), capped at "
                   "0.80 x fair, 0 when the margin can't pay the slot (no 0.35 floor, owner 2026-10-17)", round(lim_, 6),
-                  round(max(0.0, min(0.80 * F, (net(F) - a) / 1.2)), 6))
+                  round(max(0.0, min(0.80 * F, (net(F) - a) / (1 + BR.K_REF))), 6))
             if lim_ > 2:
                 check(f"{'scroll' if st else 'NX piece'} fair {F:,} at {M / 1e6:.0f}M: bought just under the limit, not just over",
                       (BR.is_buy(MF, st, F, lim_ - 1, M), BR.is_buy(MF, st, F, lim_ + 1, M)), (True, False))
@@ -144,9 +144,10 @@ check("... and falls as fair rises (scrolls 10k / 20k / 50k / 300k at 3M)",
 check("owner 2026-10-17: no 0.35 floor: a cheap NX piece (fair 10k, its margin can't pay the 9,000 slot charge) is not "
       "bought even at 65% off; nor nearly free",
       (BR.is_buy(MF, False, 10_000, 3_500, 2e6), BR.is_buy(MF, False, 10_000, 100, 2e6)), (False, False))
-check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's own limit (~74% at loc 0.92) isn't cut off; above 0.80 never",
+check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's own limit (~81% at loc 0.92, K_REF 0.10) is cut to 0.80; "
+      "above 0.80 never",
       (round(BR.limit_price(MF, True, 1_000_000, 2e6) / 1_000_000, 2), BR.is_buy(MF, True, 1_000_000, 810_000, 1e5)),
-      (0.74, False))
+      (0.8, False))
 lowFEED = dict(FEED)
 lowFEED[NXP] = dict(FEED[NXP], n_sales=5)
 buyer.feed = lambda: lowFEED
@@ -181,7 +182,7 @@ buyer.on_page([item(SCROLL, S_UNDER, qty=3)], 0, None, (0, 0), "Tester", 1)
 check("live, 8 held: the same answer (no stock count in the decision)", len(tries) == 2 and tries[1][1] >= 1, True)
 rec = [json.loads(x) for x in open(buyer.BUY_LOG, encoding="utf-8")][-1]
 check("live log has the rule's numbers (the saved parameters)", (rec["rule"], rec["rule_k"], rec["rule_M"]),
-      ("mesos", 0.2, buyer.trading_mesos(BR.SAVED)))
+      ("mesos", BR.K_REF, buyer.trading_mesos(BR.SAVED)))
 os.remove(buyer.BUY_LOG)
 
 bad = 0

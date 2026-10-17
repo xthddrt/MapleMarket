@@ -87,13 +87,15 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 # slots -> a slot-hour is worth more -> the charge grows with M (as its square root: more stock mostly displaces the
 # weakest listings). So the discount needed falls as fair rises and rises as M rises, most for cheap items.
 # Was (2026-10-14): A fixed, k = 0.20 x (1M / M)^0.6, never below 0.20 (looser with more mesos).
-K_REF = 0.20
+K_REF = 0.10   # (owner, 2026-10-17: 10%, was 0.20; OWNER_DECISIONS 32)
 M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
 SLOT_POWER = 0.5
 FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with the mesos (owner, 2026-10-16)
-A_PIECE = 25_000        # (owner, 2026-10-17: NX 25,000, scroll 10,000; was 9,000 / 2,000. Our 3 stores' sales, 10-12 to 10-17
-A_SCROLL_UNIT = 10_000  #  (research/optimize/bt_store_sales.py, 852 listings): a slot-hour earns ~3,350; near 0.92 x fair an
-#                          NX piece holds its slot ~7.8 h (~26k), a scroll unit ~2.8 h (~9.5k; a listing is a stack of ~3.6))
+A_PIECE = 12_000        # (owner, 2026-10-17 afternoon, OWNER_DECISIONS 32: NX 12,000, scroll 5,000, with K_REF 0.10: the
+A_SCROLL_UNIT = 5_000   #  morning's 25,000 / 10,000 and 0.20 bought 7 of the 34,066 offers seen 00:00-12:15 with the stores
+#                          near empty. Those came from our 3 stores' sales, 10-12 to 10-17, bt_store_sales.py: a slot-hour
+#                          earns ~3,350; an NX piece holds its slot ~7.8 h, a scroll unit ~2.8 h; with empty slots that's
+#                          too dear. Before: 9,000 / 2,000)
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
 # THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
 # we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,

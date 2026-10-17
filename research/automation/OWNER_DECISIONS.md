@@ -523,3 +523,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    - **Unchanged**: an open store closes when the items for sale across the accounts are 12 or fewer (CLOSE_AT_ITEMS);
      with a shop open, the decision 28 swap trigger and chain.
    - Tests: tests/test_three_runners.py ("31: ...").
+
+32. **Buy trigger loosened: slot charge 5,000 a scroll unit / 12,000 an NX piece, cushion 10% (2026-10-17)**: "go with
+   5k/12k and 10% cushion". Replaces decision 29's 10,000 / 25,000 and 0.20 (buy_rule.A_SCROLL_UNIT, A_PIECE, K_REF).
+   Why: with the stores nearly empty ("barely any new stock to list for sale"), the 34,066 distinct offers of traded
+   items (10+ sales) seen 2026-10-17 00:00-12:15 (two scrapers 01-06h, three 09-12h) gave 7 buys (0.37M mesos); the new
+   values give 36 (3.2M; average 0.54 x fair; expected margin after slot charges ~695k vs ~252k). Expensive items now
+   buy up to ~0.79 x fair (the cushion), just under the 0.80 cap. Unchanged: list at 0.92 for the limit, CAP 0.80,
+   MIN_SALES 10, the saved parameters only.

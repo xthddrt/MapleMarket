@@ -19,9 +19,8 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 
 THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
-0.97 x our store price (fair - 6%, rounded down) - price >= slot charge + 0.20 x price, the slot charge A x [1 +
-(sqrt(M / 2M) - 1) x max(0, 1 - fair / 100k)], A 9,000 an NX piece / 2,000 a scroll unit (M the trading mesos:
-config.local.json "trading_mesos", else the feed's; owner 2026-10-16), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
+0.97 x our store price - price >= slot charge + K_REF x price, the slot charge buy_rule.A_PIECE an NX piece /
+A_SCROLL_UNIT a scroll unit, flat (owner 2026-10-17: 12,000 / 5,000, K_REF 0.10), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
 same answer on every PC.
 
 The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
