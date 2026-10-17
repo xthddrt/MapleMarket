@@ -700,6 +700,61 @@ def _swap_with(giver, mode, reason, log, then=None):
     return sw if account() in (sw["receiver"], sw["giver"]) else None
 
 
+OPEN_AT_MESOS = 100_000   # three accounts, no shop (owner, 2026-10-17, OWNER_DECISIONS 30): all scrape until a running
+                          #   account is at or under this; it opens the shop (after the top 18 from the others) ...
+OPEN_MIN_ITEMS = 18       # ... and only with this many items for sale across the accounts (fewer: all keep scraping)
+CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
+
+
+def items_for_sale(st, own=None):
+    """The items for sale across the active accounts (OWNER_DECISIONS 30): each one's latest stock record on the server
+    (own: our rows instead), counted as the store lists them: a scroll kind once (its stacks merged), an NX item once
+    (one of each per store); held NX (trade_items.HOLD_IDS) and items the feed doesn't price don't count. None if it
+    can't be read."""
+    import sync_client
+    import trade_items
+    try:
+        cfg = sync_client.load_config()
+        recs = sync_client.get(cfg, "/api/inventory", timeout=20).get("inventories") or []
+        feed = {int(r["item_id"]): r for r in sync_client.get(cfg, "/api/feed", timeout=60)["items"]
+                if r.get("item_id") is not None}
+    except Exception:   # noqa: BLE001
+        return None
+    by_machine = {r.get("machine"): r.get("items") or [] for r in recs}
+    ids = set()
+    for a in active(st):
+        rows = own if (a == account() and own is not None) else by_machine.get(machine_of(st, a)) or []
+        for r in rows:
+            iid = r.get("item_id")
+            if iid is None or int(r.get("units") or 0) <= 0:
+                continue
+            iid = int(iid)
+            if iid not in trade_items.HOLD_IDS and float((feed.get(iid) or {}).get("fair") or 0) > 0:
+                ids.add(iid)
+    return len(ids)
+
+
+def _shop_rows(hwnd, st):
+    """Our rows as the shop holds them now: the store's unsold rows (read now, by store_all_rows) and the inventory part
+    of our latest stock record (what isn't in the store). None if the store's list can't be read."""
+    import store
+    import sync_client
+    try:
+        rows, a = store.store_all_rows(hwnd)
+        if a is None:
+            return None
+        feed = {int(r["item_id"]): r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]
+                if r.get("item_id") is not None}
+        recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
+    except Exception:   # noqa: BLE001
+        return None
+    mine = next((r.get("items") or [] for r in recs if r.get("machine") == sync_client.load_config().get("machine")), [])
+    listed = [{"where": "store", "item_id": store.item_id_of_row(r["item_name"], r["price"], feed),
+               "units": r.get("quantity") or 1} for r in rows if not r.get("sold")]
+    _last["store_rows"] = listed   # (the last unsold rows seen: a store gone without our close counts them)
+    return [r for r in mine if r.get("where") != "store"] + listed
+
+
 SWAP_MESOS_MAX = 50_000   # three runners (OWNER_DECISIONS 28): a runner at or under this ...
 SWAP_SHOP_SHARE = 0.5     # ... and at or under this share of the shop's mesos starts the chain (it becomes the shop)
 
@@ -724,17 +779,29 @@ def _policy_three(st, log):
         return None
     runners = [a for a in active(st) if a not in cur]   # (us and the running ones: a stopped account sits out)
     if not cur:
+        # (OWNER_DECISIONS 30, owner 2026-10-17: "if there are less than 18 items for sale across all 3 accounts then all
+        # 3 are scraping. and if all 3 are scraping then only pivot to 2 scrape 1 sell when 1 runs out of mesos which is
+        # 100k or less": the account at or under OPEN_AT_MESOS opens, with OPEN_MIN_ITEMS+ items for sale)
         live = [a for a in runners if a == me or running(st, a)]
-        can = [a for a in live if not _too_few(st, a)]
+        can = [a for a in live if not _too_few(st, a) and m[a] <= OPEN_AT_MESOS]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
+            return None
+        n = items_for_sale(st)
+        if n is None or n < OPEN_MIN_ITEMS:
+            if time.time() - _last.get("said_items", 0) > 600:
+                _last["said_items"] = time.time()
+                log(f"  no shop: {me} has {m[me]:,} mesos (at most {OPEN_AT_MESOS:,}), but "
+                    + (f"only {n} items for sale across the accounts (under {OPEN_MIN_ITEMS})" if n is not None
+                       else "the items for sale couldn't be counted") + ": all keep scraping")
             return None
         givers = [a for a in live if a != me]
         last = st.get("last_swap") or {}
         failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
                   and last.get("status") == "failed")
         if givers and not failed:
-            reason = f"no shop: {me} (the poorest running) takes the top 18 from {' and '.join(givers)}, then opens"
+            reason = (f"no shop: {me} ({m[me]:,} mesos, at most {OPEN_AT_MESOS:,}; {n} items for sale) takes the top 18 "
+                      f"from {' and '.join(givers)}, then opens")
             got = _post("/api/money/start", {"account": me, "givers": givers, "reason": reason})
             _last["state"] = None
             sw = got.get("swap")
@@ -746,7 +813,7 @@ def _policy_three(st, log):
             _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
             return sw if me in (sw["receiver"], sw["giver"]) else None
         _last["start_chain"] = None
-        why = ("no shop: the poorest running account opens one (one shop at all times)" if not givers else
+        why = (f"no shop: {me} at or under {OPEN_AT_MESOS:,} mesos opens one ({n} items for sale)" if not givers else
                "no shop: the top-18 trade before our store failed: we open with what we hold")
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
@@ -1892,6 +1959,16 @@ def shop_loop(hwnd, log=print):
             import chat_box
             chat_box.keep_minimized(hwnd, log)   # (owner, 2026-10-13: the chat box always minimized)
             a = sr.find_anchor(sr.grab(hwnd))
+            if three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
+                if store_watch.still_own_store(hwnd, a):
+                    own = _shop_rows(hwnd, st)   # (the store's unsold rows read now, our inventory's from the record)
+                else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
+                    own = [r for r in _own_record_rows() if r.get("where") != "store"] + (_last.get("store_rows") or [])
+                n = items_for_sale(st, own=own)
+                if n is not None and n <= CLOSE_AT_ITEMS:
+                    why = f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape"
+                    give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}", mesos=cash)
+                    return None
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)
                 log("  our store is gone (disconnected?): opening it again")
                 try:
@@ -1969,6 +2046,17 @@ def shop_loop(hwnd, log=print):
             except Exception:   # noqa: BLE001
                 pass
         time.sleep(3)
+
+
+def _own_record_rows():
+    """Our latest stock record's rows on the server ([] if it can't be read)."""
+    import sync_client
+    try:
+        recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
+    except Exception:   # noqa: BLE001
+        return []
+    me = sync_client.load_config().get("machine")
+    return next((r.get("items") or [] for r in recs if r.get("machine") == me), [])
 
 
 def _store_cash(hwnd, last, log, a=None):

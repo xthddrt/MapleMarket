@@ -226,6 +226,9 @@ def fake_post(path, body, retry=True):
 
 ms._post = fake_post
 MACH = {"AMWF": "desk2", "Thrifty": "desk1", "Brahma": "mac"}
+ITEMS = [20]   # (the items for sale across the accounts: 18+ unless a check says otherwise; OWNER_DECISIONS 30)
+_real_items_for_sale = ms.items_for_sale
+ms.items_for_sale = lambda st, own=None: ITEMS[0]
 
 
 def S(m, shops=(), run=("AMWF", "Thrifty", "Brahma"), swap=None):
@@ -308,6 +311,53 @@ as_("Thrifty")
 check("no shop: not the poorest, nothing", policy(S(low)), (None, []))
 check("no shop, the poorest not running: the poorest running one asks the top 18 from the other running one",
       start(S(low, run=("AMWF", "Thrifty"))), ("swap", [("/api/money/start", "Thrifty", ["AMWF"])]))
+
+# OWNER_DECISIONS 30 (owner, 2026-10-17): no shop -> all scrape until a running account is at or under 100k AND 18+
+# items are for sale across the accounts; that account opens (the top 18 from the others first)
+as_("Brahma")
+rich = {"AMWF": 400_000, "Thrifty": 300_000, "Brahma": 150_000}
+check("30: no shop, nobody at or under 100k (Brahma 150k the poorest): all keep scraping", start(S(rich)), (None, []))
+check("30: no shop, Brahma at 100k exactly: it opens (top 18 from the others first)",
+      start(S(dict(rich, Brahma=100_000))), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
+ITEMS[0] = 17
+check("30: ... but only 17 items for sale across the accounts: all keep scraping", start(S(dict(rich, Brahma=90_000))),
+      (None, []))
+ITEMS[0] = 18
+check("30: ... 18 items: it opens", start(S(dict(rich, Brahma=90_000)))[0], "swap")
+ITEMS[0] = None
+check("30: ... the items not countable (server out of reach): nothing", start(S(dict(rich, Brahma=90_000))), (None, []))
+ITEMS[0] = 20
+as_("Thrifty")
+check("30: Thrifty at 80k, Brahma 150k (not at 100k): Thrifty opens though Brahma isn't the poorest... Thrifty is",
+      start(S({"AMWF": 400_000, "Thrifty": 80_000, "Brahma": 150_000}))[1][0][:2], ("/api/money/start", "Thrifty"))
+as_("Brahma")
+check("30: with a shop open the usual chain rules still apply (Brahma 30k, shop 400k)",
+      policy(S(low, ["AMWF"])), ("swap", [("/api/money/chain", "Brahma", "Thrifty", "AMWF")]))
+
+# items_for_sale: each active account's latest stock record; a scroll kind once (stacks merged), an NX item once,
+# held NX and unpriced items not counted, a stopped account's stock not counted
+ms.items_for_sale = _real_items_for_sale
+FEED = {"items": [{"item_id": 2040001, "fair": 50_000}, {"item_id": 2040002, "fair": 9_000},
+                  {"item_id": 1077060, "fair": 80_000}, {"item_id": 1007145, "fair": 400_000},
+                  {"item_id": 1057093, "fair": 0}]}
+INV = {"inventories": [
+    {"machine": "mac", "items": [{"item_id": 2040001, "units": 5}, {"item_id": 1077060, "units": 1},
+                                 {"item_id": None, "units": 3}]},
+    {"machine": "desk1", "items": [{"item_id": 2040001, "units": 2}, {"item_id": 2040002, "units": 4},
+                                   {"item_id": 1077060, "units": 1}, {"item_id": 1007145, "units": 1},
+                                   {"item_id": 1057093, "units": 1}]},
+    {"machine": "desk2", "items": [{"item_id": 2040002, "units": 0}]}]}
+_get = sync_client.get
+sync_client.get = lambda cfg, path, timeout=15: FEED if path == "/api/feed" else INV
+st = S({"AMWF": 1, "Thrifty": 1, "Brahma": 1})
+check("items_for_sale: Hat Acc stacks on two accounts once, Cacao on two once, Hat Acc Gr once; held Black Cat Beanie, "
+      "an unpriced item and an unread slot not counted", ms.items_for_sale(st), 3)
+check("... our own rows given (the shop's live store): those instead of our record",
+      ms.items_for_sale(st, own=[{"item_id": 2040001, "units": 1}]), 3)
+check("... a stopped account's stock (Thrifty) not counted", ms.items_for_sale(S({"AMWF": 1, "Thrifty": 1, "Brahma": 1},
+                                                                               run=("AMWF", "Brahma"))), 2)
+sync_client.get = _get
+ms.items_for_sale = lambda st, own=None: ITEMS[0]
 
 # buy orders: never to the shop; between the runners, the one with the most mesos
 as_("Brahma")
