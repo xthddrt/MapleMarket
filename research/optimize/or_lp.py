@@ -83,11 +83,15 @@ def machines_by_hour(hours):
     return np.maximum(n, 1)
 
 
+NX_MAX_RATE = 1.0     # an NX listing is one piece: at most one sale an hour (refilling a slot faster isn't realistic)
+
+
 def lam(liq, kind, r, F):
     c = liq[kind]
     L = np.log10(np.maximum(F, 1.0) / 50_000)
     x = r - 1
-    return np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L)
+    v = np.exp(c['a'] + c['b'] * x + c['c'] * L + c['d'] * x * L)
+    return np.minimum(v, NX_MAX_RATE) if kind == 'nx' else v
 
 
 def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
@@ -99,7 +103,11 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
     nh = machines_by_hour(D['hours'])
     S['r'] = S.price / S.fair
     S['per_scraper'] = S.units / nh[S.h.values]
-    held = {str(i) for i in hold_ids}
+    import sys
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    import trade_items
+    held = {str(i) for i in set(hold_ids) | set(trade_items.HOLD_IDS)}   # (owner rule: the held NX are never traded)
     items = sorted(k for k in S.key.unique() if k not in held)
     S = S[~S.key.isin(held)] if held else S
     kind = {k: D['kind'][k] for k in items}
@@ -112,7 +120,9 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
         Q = SG['sightings']
         Q = Q[(Q.h >= h0) & (Q.h < h1) & (Q.r <= CAP) & Q.key.isin(items)].copy()
         Q['bin'] = np.floor(Q.r / B_STEP).astype(int)
-        deals = Q.groupby(['key', 'bin']).agg(T=('qty', 'sum')).reset_index()
+        Q['rq'] = Q.r * Q.qty
+        deals = Q.groupby(['key', 'bin']).agg(T=('qty', 'sum'), rq=('rq', 'sum')).reset_index()
+        deals['r_mean'] = deals.rq / deals['T']             # (the class's real unit-weighted price/fair)
         deals['T'] /= H                                     # units an hour seen by the data's nbar machines
         cv, nbar = SG['curve'], SG['nbar']
         g = lambda n: np.interp(n, [0, 1, 2, 3], [0, cv[1], cv[2], cv[3]])
@@ -124,7 +134,7 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
         deals = Sd[Sd.r <= CAP].groupby(['key', 'bin']).agg(d=('per_scraper', 'sum'), Dall=('units', 'sum')).reset_index()
         deals['d'] /= H
         deals['Dall'] /= H
-    deals['r'] = (deals.bin + 0.5) * B_STEP
+    deals['r'] = deals.r_mean if 'r_mean' in deals else (deals.bin + 0.5) * B_STEP
     deals['p'] = deals.r * deals.key.map(F)
     # market demand at or above each grid price, per item (units/h)
     dem = {}
@@ -278,7 +288,7 @@ def solve(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=()):
         dk = deals[deals.key == k]
         bought = dk[dk.q > 1e-9]
         per_item.append({'key': k, 'kind': kind[k], 'fair': F[k], 'listings': float(y.sum()), 'sold_h': sold,
-                         'list_r': r_list, 's': r_list / LOC if np.isfinite(r_list) else np.nan,
+                         'list_r': r_list, 's': r_list / LOC if np.isfinite(r_list) else np.nan,   # (live: r / the room's factor)
                          'b_max_bought': float(bought.r.max()) if len(bought) else np.nan,
                          'mu': float(mu[j]), 'b_dual': float(mu[j] / (F[k] * (1 + pi_M * WORK_H)))})
     holdings = {k: float(x[m['iH'][k]]) for k, _, _ in m['hold']} if m['hold'] else {}

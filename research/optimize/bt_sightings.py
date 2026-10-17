@@ -22,6 +22,8 @@ for p in (os.path.join(FP, 'harness'), FP):
 from data import load_events  # noqa: E402
 
 CHEAP = 0.80
+FROM_H = 48       # the steady market: from day 2 (days 0-1: fair lagged a fast-rising market, few scans)
+OURS = ('AMWF', 'Thrift', 'Thrifty', 'Brahma')   # our own shops: their listings are no deals for us
 
 
 def main():
@@ -30,10 +32,11 @@ def main():
     q = load_events(index=False).quotes
     q = q[q.key.isin(G.keys())].copy()
     c = sqlite3.connect('file:' + os.path.join(REPO, 'central', 'research.db').replace(os.sep, '/') + '?mode=ro', uri=True)
-    lm = pd.read_sql('SELECT l.id AS obs_id, s.machine FROM listings l JOIN scans s ON s.id = l.scan_id', c)
+    lm = pd.read_sql('SELECT l.id AS obs_id, s.machine, s.seller FROM listings l JOIN scans s ON s.id = l.scan_id', c)
     sc = pd.read_sql("SELECT julianday(scanned_at) jd, machine FROM scans WHERE scanned_at >= '2026-10-07'", c)
     c.close()
     q = q.merge(lm, on='obs_id', how='left')
+    q = q[~q.seller.isin(OURS)]
     q['h'] = np.floor((q.t - hours[0]) * 24).astype(int)
     q = q[(q.h >= 0) & (q.h < len(hours) - 1)]
     q['fair'] = [G[k][h] for k, h in zip(q.key.values, q.h.values)]
@@ -48,13 +51,14 @@ def main():
     scans = sc.groupby('h').size()
     cheap = out[out.r <= CHEAP].groupby('h').size()
     H = pd.DataFrame({'n': nh, 'scans': scans, 'cheap': cheap}).fillna(0)
-    H = H[(H.index >= 0) & (H.index < len(hours) - 1) & (H.n > 0)]
+    H = H[(H.index >= FROM_H) & (H.index < len(hours) - 1) & (H.n > 0)]
     per_scan = H.groupby('n').apply(lambda g: g.cheap.sum() / g.scans.sum())
     scans_per_machine_h = float(H[H.n >= 2].scans.sum() / (H[H.n >= 2].n * 1).sum())   # (n = 1 hours ran slow)
     curve = {int(n): float(n * scans_per_machine_h * per_scan[n]) for n in per_scan.index}   # cheap sightings / h
     nbar = float(H.n.mean())
     pickle.dump({'sightings': out, 'curve': curve, 'nbar': nbar, 'hours_by_n': H.n.value_counts().to_dict()},
                 open(os.path.join(HERE, 'bt_sightings.pkl'), 'wb'))
+    print('hours by machines scraping (from FROM_H):', H.n.value_counts().sort_index().to_dict())
     print(f'{len(out):,} sightings ({(out.r <= CHEAP).sum():,} at <= {CHEAP} x fair); machines per hour {nbar:.2f} on average')
     print('cheap sightings per scan by machines scraping:', {int(k): round(v, 4) for k, v in per_scan.items()})
     print(f'scans per machine-hour {scans_per_machine_h:.0f}; cheap sightings an hour with n scrapers:',

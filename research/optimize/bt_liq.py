@@ -40,19 +40,20 @@ def fs_exposure(lam, W):
     return float(np.sum(p * et) / max(np.sum(p), 1e-12))
 
 
-def main(mode='all', out_name='bt_liq.json'):
+def main(mode='all', out_name='bt_liq.json', from_h=0):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     hours, grid, kind = D['hours'], D['fair_grid'], D['kind']
     q = load_events(index=False).quotes
     q = q[q.key.isin(grid.keys())]
     h = np.floor((q.t.values - hours[0]) * 24).astype(int)
-    ok = (h >= 0) & (h < len(hours))
+    ok = (h >= from_h) & (h < len(hours))
     q, h = q[ok], h[ok]
     fair = np.array([grid[k][i] for k, i in zip(q.key.values, h)])
     end = np.where(np.isfinite(q.valid_until.values), q.valid_until.values, q.t.values + CAP_H / 24)
     expo = np.clip((end - q.t.values) * 24, 0, CAP_H)
     Q = pd.DataFrame({'kind': q.key.map(kind).values, 'r': q.price_each.values / fair, 'fair': fair, 'e': expo})
     S = D['sales'].assign(r=lambda x: x.price / x.fair)
+    S = S[S.h >= from_h]
     fs = (S.skind == 'sold_on_first_sight').values
     if mode == 'seen':
         S = S[~fs]
@@ -113,4 +114,5 @@ def main(mode='all', out_name='bt_liq.json'):
 
 if __name__ == '__main__':
     m = sys.argv[sys.argv.index('--mode') + 1] if '--mode' in sys.argv else 'all'
-    main(m, 'bt_liq.json' if m == 'all' else f'bt_liq_{m}.json')
+    fh = int(sys.argv[sys.argv.index('--from-hour') + 1]) if '--from-hour' in sys.argv else 0
+    main(m, ('bt_liq.json' if m == 'all' else f'bt_liq_{m}.json').replace('.json', f'_from{fh}.json' if fh else '.json'), fh)
