@@ -30,7 +30,17 @@ R_LO, R_HI, R_STEP = 0.5, 1.6, 0.025
 L_STEP = 0.1
 
 
-def main():
+def fs_exposure(lam, W):
+    """Expected hours a listing that appeared uniformly in an unseen window of W hours and sold before we looked was on
+    the book, at a selling rate lam: E[T | T < W - a], a ~ U(0, W), T ~ Exp(lam) (by quadrature)."""
+    lam = max(lam, 1e-6)
+    u = (np.arange(20) + 0.5) / 20 * W          # the time left in the window when it appeared
+    p = 1 - np.exp(-lam * u)                    # P(sold before we looked)
+    et = 1 / lam - u * np.exp(-lam * u) / np.maximum(p, 1e-12)   # E[T | T < u]
+    return float(np.sum(p * et) / max(np.sum(p), 1e-12))
+
+
+def main(mode='all', out_name='bt_liq.json'):
     D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
     hours, grid, kind = D['hours'], D['fair_grid'], D['kind']
     q = load_events(index=False).quotes
@@ -42,7 +52,13 @@ def main():
     end = np.where(np.isfinite(q.valid_until.values), q.valid_until.values, q.t.values + CAP_H / 24)
     expo = np.clip((end - q.t.values) * 24, 0, CAP_H)
     Q = pd.DataFrame({'kind': q.key.map(kind).values, 'r': q.price_each.values / fair, 'fair': fair, 'e': expo})
-    S = D['sales'].assign(r=lambda x: x.price / x.fair)[['kind', 'r', 'fair', 'units']]
+    S = D['sales'].assign(r=lambda x: x.price / x.fair)
+    fs = (S.skind == 'sold_on_first_sight').values
+    if mode == 'seen':
+        S = S[~fs]
+    W = np.where(np.isfinite(S.t_after), (S.t - S.t_after) * 24, np.nan)
+    S = S.assign(W=np.where(np.isfinite(W) & (W > 0), np.minimum(W, 48.0), 12.0),
+                 fs=(S.skind == 'sold_on_first_sight').values)
     out = {}
     for kd in ('nx', 'scroll'):
         def binned(df, w):
@@ -52,6 +68,26 @@ def main():
             return x.groupby([rb.values, lb.values])[w].sum()
         y = binned(S, 'units')
         e = binned(Q, 'e')
+        if mode == 'corrected':   # each first-sight listing's expected unseen hours, at its bin's rate (fixed point)
+            x = S[(S.kind == kd) & S.fs & np.isfinite(S.r) & (S.r >= R_LO) & (S.r < R_HI) & (S.fair > 0)]
+            key = list(zip(np.floor((x.r - R_LO) / R_STEP).astype(int), np.floor(np.log10(x.fair / 50_000) / L_STEP).astype(int)))
+            x = x.assign(b=key)
+            Wb = x.groupby('b').W.apply(list).to_dict()
+            nb = x.groupby('b').size().to_dict()
+            ee = e.copy()
+            for b_, Ws in Wb.items():
+                base = float(e.get(b_, 0.0))
+                yb = float(y.get(b_, 0.0))
+                ex = 0.0
+                for _ in range(30):
+                    lam_b = yb / max(base + ex, 1e-6)
+                    Wm = np.median(Ws)
+                    ex_new = nb[b_] * fs_exposure(lam_b, Wm)
+                    if abs(ex_new - ex) < 1e-3 * max(ex, 1):
+                        break
+                    ex = ex_new
+                ee.loc[b_] = base + ex
+            e = ee
         t = pd.concat([y.rename('y'), e.rename('e')], axis=1).fillna(0)
         t = t[t.e > 0]
         rr = R_LO + (t.index.get_level_values(0).values + 0.5) * R_STEP - 1
@@ -72,8 +108,9 @@ def main():
             rates = [np.exp(th[0] + th[1] * (r - 1) + th[2] * LL + th[3] * (r - 1) * LL) for r in (0.8, 0.9, 0.95, 1.0, 1.1)]
             print(f'   fair {F:>7,}: units per listing-hour at r 0.80/0.90/0.95/1.00/1.10: '
                   + ' / '.join(f'{x:.3f}' for x in rates))
-    json.dump(out, open(os.path.join(HERE, 'bt_liq.json'), 'w'), indent=1)
+    json.dump(out, open(os.path.join(HERE, out_name), 'w'), indent=1)
 
 
 if __name__ == '__main__':
-    main()
+    m = sys.argv[sys.argv.index('--mode') + 1] if '--mode' in sys.argv else 'all'
+    main(m, 'bt_liq.json' if m == 'all' else f'bt_liq_{m}.json')

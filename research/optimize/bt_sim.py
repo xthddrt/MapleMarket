@@ -139,6 +139,17 @@ class Policy:
     def sell(self, kind, fair):
         return TODAY_S[kind] if self.today else s_of(self.th, kind, fair)
 
+    def buys_i(self, i, kind, fair, price, M):   # (per-item rules override these)
+        return self.buys(kind, fair, price, M)
+
+    def sell_i(self, i, kind, fair):
+        return self.sell(kind, fair)
+
+    def slot_priority(self, i, units_i, fair, cost_each):
+        """Which stock gets the store's slots first: today's bot, the most valuable (a stack's units x fair, a piece's
+        fair); a rule may override it (e.g. the most profit per slot-hour)."""
+        return units_i * fair if IS_SCROLL[i] else fair
+
     def shops(self, cash, stock_cost, fixed=None):
         if fixed is not None:
             return fixed
@@ -158,25 +169,26 @@ def _sell(pol, units, cost, fair_col, n_s, open_h, cash, profit, tot):
     held, fair = held[ok], fair[ok]
     cand = []   # (slots: a scroll stack one slot, each NX piece one slot; the top by value)
     for i, f in zip(held, fair):
+        pr = pol.slot_priority(i, units[i], f, cost[i] / units[i])
         if IS_SCROLL[i]:
-            cand.append((units[i] * f, i, units[i]))
+            cand.append((pr, i, units[i]))
         else:
             n = int(np.ceil(units[i] - 1e-9))
-            cand += [(f, i, min(1.0, units[i] - j)) for j in range(n)]
+            cand += [(pr, i, min(1.0, units[i] - j)) for j in range(n)]
     cand.sort(reverse=True)
     per_store = open_h / n_s
     sells = {}
     for _, i, u in cand[:SLOTS * n_s]:
         kind = 'scroll' if IS_SCROLL[i] else 'nx'
-        sells[i] = sells.get(i, 0.0) + min(u, liq_rate(kind, pol.sell(kind, fair_col[i]) * LOC, fair_col[i]) * per_store)
+        sells[i] = sells.get(i, 0.0) + min(u, liq_rate(kind, pol.sell_i(i, kind, fair_col[i]) * LOC, fair_col[i]) * per_store)
     for i in sells:   # (at most the market's buyers at or above our price, of that item, in these open hours)
         kind = 'scroll' if IS_SCROLL[i] else 'nx'
-        sells[i] = min(sells[i], demand_at_or_above(i, pol.sell(kind, fair_col[i]) * LOC) * open_h / OPEN)
+        sells[i] = min(sells[i], demand_at_or_above(i, pol.sell_i(i, kind, fair_col[i]) * LOC) * open_h / OPEN)
     for i, sold in sells.items():
         if sold <= 0:
             continue
         kind = 'scroll' if IS_SCROLL[i] else 'nx'
-        p = pol.sell(kind, fair_col[i]) * fair_col[i] * LOC
+        p = pol.sell_i(i, kind, fair_col[i]) * fair_col[i] * LOC
         c_each = cost[i] / units[i]
         rev = sold * p * (1 - FEE)
         cash += rev
@@ -188,7 +200,7 @@ def _sell(pol, units, cost, fair_col, n_s, open_h, cash, profit, tot):
     return cash, profit
 
 
-def run(pol, h0, h1, cash0, stock0, fixed_shops=None, fixed_scrapers=None, stats=False, winddown=True):
+def run(pol, h0, h1, cash0, stock0, fixed_shops=None, fixed_scrapers=None, stats=False, winddown=True, final=None):
     """Simulate hours [h0, h1). stock0: {item index: (units, cost)}. Returns profit/hour (and stats)."""
     units = np.zeros(len(KEYS))
     cost = np.zeros(len(KEYS))
@@ -215,7 +227,7 @@ def run(pol, h0, h1, cash0, stock0, fixed_shops=None, fixed_scrapers=None, stats
             M = cash + cost.sum()
             for i, p, u, f in zip(ki, pr, un, fa):
                 kind = 'scroll' if IS_SCROLL[i] else 'nx'
-                if not pol.buys(kind, f, p, M):
+                if not pol.buys_i(i, kind, f, p, M):
                     continue
                 want = see * u
                 spend = min(want * p, cash)
@@ -227,6 +239,8 @@ def run(pol, h0, h1, cash0, stock0, fixed_shops=None, fixed_scrapers=None, stats
                 cost[i] += spend
                 tot['bought_units'] += got
                 tot['spent'] += spend
+    if final is not None:   # (the state at the window's end, before any wind-down: a warm start for the next window)
+        final.update(cash=cash, stock={int(i): (float(units[i]), float(cost[i])) for i in np.nonzero(units > 1e-9)[0]})
     # wind-down (owner, 2026-10-16: liquidation takes time): after the window all three keep stores and nothing is
     # bought until the stock is sold (under WIND_LEFT of the start's stock cost left, or WIND_MAX hours); those hours
     # count, so a rule pays for the time its stock takes to turn back into mesos. Stock left after: at cost (no gain).

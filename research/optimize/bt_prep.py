@@ -39,6 +39,7 @@ def main():
         t = st['ts'] - ONE_SECOND
         rows.append(pd.DataFrame({'key': key, 'kind': 'scroll' if g == FS.SCROLLS else 'nx', 'name': names.get(key),
                                   't': st['ts'], 'price': 10 ** st['lp'], 'units': st['u'], 'ff': a['fat_finger'],
+                                  'skind': a['kind'], 't_after': a['t_after'].astype(float),
                                   'fair': 10 ** m._smoothed(st, t)}))
     s = pd.concat(rows, ignore_index=True)
     s = s[~s.ff.astype(bool) & np.isfinite(s.fair) & (s.units > 0)].drop(columns='ff')
