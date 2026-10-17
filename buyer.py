@@ -43,7 +43,9 @@ PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-b
 """
 import json
 import os
+import queue
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -538,7 +540,11 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             ok, why = nx_ready(hwnd, anchor, it["position"], it["item_id"], it["item_name"])
             if not ok:
                 rec["skipped"] = why
+        trace = _new_trace("trigger", dict(rec, live=live, position=it["position"], page_first_slot=first_slot,
+                                           bundles=bundles), hwnd)
+        rec["trace"] = trace.dir if trace else None
         if not live:
+            _end_trace(trace, f"dry run: {'skipped: ' + rec['skipped'] if rec['skipped'] else 'would buy'}")
             if units:
                 _held[it["item_id"]] = held + units
             _log(DRY_LOG, rec)
@@ -564,6 +570,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             n += 1
             continue
         if rec["skipped"]:
+            _end_trace(trace, f"skipped: {rec['skipped']}", hwnd)
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             if live and short and rec["skipped"] == short:   # (we can't pay for it: the shop may; owner, 2026-10-14)
@@ -571,24 +578,34 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             continue
         if _stopped():   # (stopped by a box earlier on this page: nothing more is bought)
             rec["outcome"] = f"buying stopped: {_stopped()}"
+            _end_trace(trace, rec["outcome"], hwnd)
             _log(BUY_LOG, rec)
             break
+        _TRACE[0] = trace
         try:
-            rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units, expect=it)
-        except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
-            _cancel(hwnd)
-            rec["outcome"] = f"error: {type(e).__name__}: {e}"
-        import room_crawler as _rc
-        if _rc.retry_worth(rec["outcome"]) and clear_box(hwnd):
-            # (owner, 2026-10-15: a failed buy doesn't end it: the row read again by buy_row; still offered -> bought)
-            print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: trying once more", flush=True)
             try:
                 rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units,
                                            expect=it)
-            except Exception as e:   # noqa: BLE001
+            except Exception as e:   # a box may be left open: closed, so the shop's reading carries on
+                _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
                 _cancel(hwnd)
                 rec["outcome"] = f"error: {type(e).__name__}: {e}"
-            clear_box(hwnd)
+            import room_crawler as _rc
+            if _rc.retry_worth(rec["outcome"]) and clear_box(hwnd):
+                # (owner, 2026-10-15: a failed buy doesn't end it: the row read again by buy_row; still offered -> bought)
+                print(f"      BUY {rec['outcome']}: {it['item_name']} slot {rec['slot']}: trying once more", flush=True)
+                _tr(f"once more after: {rec['outcome']}", sr.grab(hwnd))
+                try:
+                    rec["outcome"] = _buy_fast(hwnd, anchor, it["position"], bundles, it["price"], available - units,
+                                               expect=it)
+                except Exception as e:   # noqa: BLE001
+                    _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
+                    _cancel(hwnd)
+                    rec["outcome"] = f"error: {type(e).__name__}: {e}"
+                clear_box(hwnd)
+        finally:
+            _TRACE[0] = None
+        _end_trace(trace, rec["outcome"], hwnd)
         attempts += 1
         if rec["outcome"] == "bought":
             _bought.append((time.time(), it["item_id"], units))
@@ -732,16 +749,24 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         ok, why = nx_ready(hwnd, anchor, row, order["item_id"], order["item_name"])
         if not ok:
             rec["skipped"] = why
+    trace = _new_trace("order", dict(rec, row=row, bundles=bundles), hwnd, "buy order: the page at the offer")
+    rec["trace"] = trace.dir if trace else None
     if rec["skipped"]:
+        _end_trace(trace, f"skipped: {rec['skipped']}", hwnd)
         _log(BUY_LOG, rec)
         return f"not bought: {rec['skipped']}"
     expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle}
+    _TRACE[0] = trace
     try:
         rec["outcome"] = (buy_row_rush if sr.FAST else buy_row)(hwnd, anchor, row, bundles, order["price"],
                                                                 available - units, expect=expect)
     except Exception as e:   # a box may be left open: closed
+        _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
         _cancel(hwnd)
         rec["outcome"] = f"error: {type(e).__name__}: {e}"
+    finally:
+        _TRACE[0] = None
+    _end_trace(trace, rec["outcome"], hwnd)
     if rec["outcome"] == "bought":
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
@@ -867,6 +892,100 @@ def _shot(hwnd, tag, frames):
         return folder
     except Exception:
         return None
+
+
+# ---------- every buy trigger recorded (owner, 2026-10-17: "fully record each buy trigger and screenshot and log every
+# action we do with a corresponding screenshot ... we need to have a very accurate way of knowing exactly why we missed
+# what we missed") ----------
+# One folder per trigger (a buy order's buy too): captures/<date>/triggers/<time>_<kind>_<item>/ with trigger.json (the
+# offer and the rule's numbers), actions.jsonl (every step: time since the trigger, what was done or seen, its
+# screenshot's file) and the screenshots; the outcome last. The pictures are written by a background thread, so the buy
+# isn't slowed by them. Nothing here may stop a buy: every call is guarded.
+TRIGGER_DIR = "triggers"
+_SAVE_Q = queue.Queue()
+
+
+def _saver():
+    while True:
+        path, frame = _SAVE_Q.get()
+        try:
+            cv2.imwrite(path, frame)
+        except Exception:   # noqa: BLE001
+            pass
+
+
+threading.Thread(target=_saver, daemon=True, name="trigger-shots").start()
+
+
+class Trace:
+    """One buy trigger's record (see TRIGGER_DIR above)."""
+
+    def __init__(self, kind, info):
+        now = datetime.now()
+        name = re.sub(r"[^A-Za-z0-9]+", "_", str(info.get("name") or info.get("item_name") or ""))[:40].strip("_")
+        self.dir = os.path.join(sr.CAPTURE_DIR, now.strftime("%Y-%m-%d"), TRIGGER_DIR,
+                                f"{now.strftime('%H%M%S_%f')[:10]}_{kind}_{name}")
+        os.makedirs(self.dir, exist_ok=True)
+        self.t0, self.n = time.time(), 0
+        with open(os.path.join(self.dir, "trigger.json"), "w", encoding="utf-8") as fh:
+            json.dump(info, fh, indent=1, default=str)
+
+    def step(self, what, frame=None, **info):
+        self.n += 1
+        png = None
+        if frame is not None:
+            png = f"{self.n:02d}_{re.sub(r'[^A-Za-z0-9]+', '_', what)[:40].strip('_')}.png"
+            _SAVE_Q.put((os.path.join(self.dir, png), frame))
+        rec = {"n": self.n, "at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+               "dt": round(time.time() - self.t0, 3), "step": what, "png": png, **info}
+        with open(os.path.join(self.dir, "actions.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, default=str) + "\n")
+
+
+_TRACE = [None]   # the trigger being bought now (its steps go to it)
+
+
+def _tr(what, frame=None, **info):
+    """A step of the current trigger's record (none: nothing)."""
+    t = _TRACE[0]
+    if t is None:
+        return
+    try:
+        t.step(what, frame, **info)
+    except Exception:   # noqa: BLE001  (a record only: never in the way of buying)
+        pass
+
+
+def _new_trace(kind, info, hwnd=None, what="trigger: the page as read"):
+    """A new trigger record, its first picture the screen now (the page just read); None if it can't be made."""
+    try:
+        t = Trace(kind, info)
+        t.step(what, sr.grab(hwnd) if hwnd is not None else None)
+        return t
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def _end_trace(t, outcome, hwnd=None, **info):
+    """The trigger's last step: its outcome, with the screen as it ends."""
+    if t is None:
+        return
+    try:
+        t.step(f"OUTCOME: {outcome}", sr.grab(hwnd) if hwnd is not None else None, outcome=outcome, **info)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def _row_reads(rows):
+    """What each visible row reads as now (name line, price line, sold): for a refused buy's record."""
+    out = []
+    for k, r in enumerate(rows):
+        try:
+            name, price = sr.exact_lines(r)
+            out.append({"row": k, "name": name, "price_line": price, "sold": bool(sr.row_is_sold(r))})
+        except Exception as e:   # noqa: BLE001
+            out.append({"row": k, "error": f"{type(e).__name__}: {e}"})
+    return out
 
 
 _stop = {"why": None}   # set when a purchase box couldn't be closed: no more buys this run
@@ -1144,10 +1263,13 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         frames = []
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)
+        _tr(f"try {attempt + 1}: start", f0, row=row, bundles=bundles, price=price, checked=checked)
         outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked)
         checked = checked or any(name == "before" for name, _ in frames)
+        _tr(f"try {attempt + 1}: {outcome}", None, steps=steps_text())
         if outcome == "bought":   # (only if our mesos changed: _confirm_bought)
             outcome = _confirm_bought(hwnd, anchor, before)
+            _tr(f"mesos check: {outcome}", sr.grab(hwnd))
             if outcome != "bought":
                 _shot(hwnd, f"rush_slot{row}_greyed_not_spent", frames)
             return outcome
@@ -1155,8 +1277,10 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
             return outcome
         f1 = sr.grab(hwnd)
         if _box_changed(_coin_box(f1, sr.find_anchor(f1) or anchor), before):
+            _tr("our mesos changed after all: confirming", f1)
             return _confirm_bought(hwnd, anchor, before)   # (our mesos went down: it bought; never bought twice)
         _close_boxes(hwnd)
+        _tr("boxes closed after a try that didn't buy", sr.grab(hwnd))
         where = _shot(hwnd, f"rush_slot{row}_try{attempt + 1}", frames)
         print(f"      buy try {attempt + 1}: {outcome}" + (f" (screenshots in {where})" if where else ""), flush=True)
         # (not confirmed: before walking off, the row is looked at again by the next try: still the offer, not sold:
@@ -1183,23 +1307,41 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         return f"buying stopped: {_stopped()}"
     f = sr.grab(hwnd)
     if rc.popup_ok_button(f) is not None:
+        _tr("a message box was open before the click: closing it", f)
         if not clear_box(hwnd):
+            _tr("the message box wouldn't close: not clicked", sr.grab(hwnd))
             return "a message box is already open: not clicked"
         f = sr.grab(hwnd)
     a = sr.find_anchor(f) or anchor
     rows = sr.row_images(f, a)
     if row >= len(rows):
+        _tr("row not shown", f, row=row, rows_shown=len(rows), anchor=a)
         return "row not shown"
     if sr.row_is_sold(rows[row]):
+        _tr("sold before the click", f, row=row, reads=_row_reads(rows))
         return "sold before the click"
-    if expect is not None and not row_matches(rows[row], expect) and             not (checked and sr.exact_lines(rows[row]) == (None, None)):
-        return "row isn't the offer read (changed, or not readable now): not clicked"
+    if expect is not None and not row_matches(rows[row], expect) and \
+            not (checked and sr.exact_lines(rows[row]) == (None, None)):
+        # The row isn't the offer read now: the offer looked for on the other rows shown (the list can move while the
+        # store is open; owner 2026-10-17: "missing actionable trigger buys is completely unacceptable"); found -> that
+        # row bought; not found -> every row's reading recorded, so the miss says why.
+        reads = _row_reads(rows)
+        alt = [k for k, r in enumerate(rows) if k != row and not sr.row_is_sold(r) and row_matches(r, expect)]
+        want = {k: expect.get(k) for k in ("item_name", "price", "bundle_size")}
+        if not alt:
+            _tr("row isn't the offer read: refused (no other row shows it)", f, row=row, expect=want, reads=reads)
+            return "row isn't the offer read (changed, or not readable now): not clicked"
+        _tr("row isn't the offer read: the offer found on another row, bought there", f, row=row, found_rows=alt,
+            expect=want, reads=reads)
+        row = alt[0]
     frames = [] if frames is None else frames
     frames.append(("before", f))
     STEPS.append(("checked", time.time()))
+    _tr("row checked: the offer, not sold", f, row=row)
     sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
     rc.AFTER_BUY = True
     STEPS.append(("clicked", time.time()))
+    _tr("double-clicked the row", None, row=row)
 
     def wait_box(timeout, unlike=None):
         """The OK button of a box showing (unlike: not the box whose picture that is), or None."""
@@ -1241,30 +1383,37 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     def enter_until_gone(crop, then_unlike_is_result=False):
         """Enter on the box showing (crop), again if it's still there RUSH_REPRESS_S later (the press was lost), up to 3
         times: (outcome or None, the next box's (ok, frame) or None)."""
-        for _ in range(3):
+        for k in range(3):
             _rush_key("enter")
+            _tr(f"Enter pressed ({k + 1})", None)
             end = time.time() + RUSH_REPRESS_S
             while time.time() < end:
                 if bought_now():
                     STEPS.append(("bought seen", time.time()))
+                    _tr("bought: the row sold or its units left", sr.grab(hwnd))
                     return "bought", None
                 f = sr.grab(hwnd)
                 ok = rc.popup_ok_button(f)
                 if ok is not None:
                     c = _box_crop(f, ok)
                     if c.shape != crop.shape or float(abs(c - crop).mean()) > 6:
+                        _tr("another box came", f)
                         return None, (ok, f)   # another box
                 time.sleep(0.03)
             if rc.popup_ok_button(sr.grab(hwnd)) is None:   # (gone, nothing new yet: wait for what comes)
+                _tr("the box went, nothing new yet", sr.grab(hwnd))
                 return None, None
+            _tr("the box is still there: Enter again", sr.grab(hwnd))
         return None, None
 
     ok, f, first = wait_box(POPUP_WAIT_S)
     if ok is None:
         frames.append(("no_box", sr.grab(hwnd)))
+        _tr("no confirmation box after the double-click", frames[-1][1], waited_s=POPUP_WAIT_S)
         return "no confirmation box"
     frames.append(("first_box", f))
     STEPS.append(("first box", time.time()))
+    _tr("first box", f)
     first = settled(ok, first)
     qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
     if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12; it holds a selected 1)
@@ -1274,6 +1423,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             _rush_key(ch)
         STEPS.append(("typed", time.time()))
         f = sr.grab(hwnd)
+        _tr(f"typed the quantity {qty}", f)
         ok2 = rc.popup_ok_button(f)
         first = _box_crop(f, ok2) if ok2 is not None else first
     outcome, nxt = enter_until_gone(first)
@@ -1289,10 +1439,12 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             if ok is not None:
                 nxt = (ok, f)
     if nxt is None:
+        _tr("no confirmation after the first box", sr.grab(hwnd), waited_s=QTY_CONFIRM_WAIT_S)
         return "no confirmation after the first box"
     ok, f = nxt
     frames.append(("second_box", f))
     STEPS.append(("second box", time.time()))
+    _tr("second box", f)
     second_box = (f, ok)
     second = settled(ok, _box_crop(f, ok))
     outcome, after = enter_until_gone(second)
@@ -1308,11 +1460,14 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
             after = (ok, f) if ok is not None else None
         if after is not None:   # a message instead of the item: read now (the only reading), closed
             text = _box_text(after[1], after[0])
+            _tr("a message instead of the item", after[1], text=text)
             _cancel(hwnd)
             return f"message: {text}"
     text = _box_text(*second_box)
     if rc.INFO_BOX.search(text) and not rc.PURCHASE_BOX.search(text):   # (the "second box" was the game's answer)
+        _tr("the second box was the game's answer", second_box[0], text=text)
         return f"message: {text}"
+    _tr("not bought: no sale seen after the boxes", sr.grab(hwnd), waited_s=RESULT_WAIT_S)
     return "not bought"
 
 
