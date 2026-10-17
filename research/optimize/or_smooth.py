@@ -9,7 +9,8 @@ fair F, the LP's own logic gives the best list price and buy cut-off (it reprodu
     r(F) = its argmax                       (list price / fair; live s = r / the store room's location factor)
     b(F) = v(F) / (F (1 + pi))              (buy cut-off / fair)
 
-Written as KNOTS anchor points per kind, evenly spaced in log10(fair) across the fair range of the items the LP trades;
+Written as KNOTS anchor points per kind, evenly spaced in log10(fair) from the cheapest item the LP trades to the
+dearest item of the kind in the snapshot;
 between them, straight-line interpolation in log10(fair); outside the range, the end value. A light smoothing (a
 3-point running mean in log fair) takes out the kinks of the banded selling-speed curve. Writes or_smooth.json.
 
@@ -46,7 +47,10 @@ def build(knots=13, **kw):
     out = {'slot_hour': res['slot_hour'], 'pi': o['pi'], 'shops': o['shops'], 'scrapers': o['scrapers'], 'open': o['open']}
     for kind in ('nx', 'scroll'):
         x = t[t.kind == kind]
-        lo, hi = float(x.fair.min()), float(x.fair.max())
+        lo = float(x.fair.min())                                        # from the cheapest item the LP trades
+        hi = max(float(P[P.kind == kind].fair.max()), latest_max(kind))   # to the dearest item of the kind, at its
+        #   median or latest fair, whichever is higher (owner,
+        #   2026-10-16: "extend it to the most expensive items"; the LP's formula, on the selling-speed data up there)
         fine = np.logspace(np.log10(lo), np.log10(hi), 4 * knots)       # the curve, finely
         cr = np.array([curve(liq, kind, f, res['slot_hour'], o['pi']) for f in fine])
         sm = cr.copy()                                                  # 3-point running mean (ends kept)
@@ -57,6 +61,20 @@ def build(knots=13, **kw):
         out[kind] = {'fair': kf.tolist(), 'r': kr.tolist(), 'b': kb.tolist()}
         out[kind + '_check'] = check(out[kind], x)
     return out, t
+
+
+def latest_max(kind):
+    """The highest latest fair (the snapshot's last hour) among the kind's items."""
+    import pickle
+    D = pickle.load(open(os.path.join(HERE, 'bt_inputs.pkl'), 'rb'))
+    best = 0.0
+    for k, g in D['fair_grid'].items():
+        if D['kind'].get(k) == kind:
+            f = np.asarray(g, dtype=float)
+            f = f[np.isfinite(f)]
+            if len(f):
+                best = max(best, float(f[-1]))
+    return best
 
 
 def value(table, kind, var, fair):

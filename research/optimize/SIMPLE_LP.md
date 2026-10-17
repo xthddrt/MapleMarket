@@ -116,28 +116,28 @@ The simple LP's own logic at any fair F, using its slot-hour value and π:
 - r(F) = the r maximising r F (1 − fee) − slot_hour / λ(r, F);
 - b(F) = that maximum / (F (1 + π)).
 
-It reproduces the LP's per-item answers to within 0.007 (r) and 0.001 (b). It is written as 13 anchor points per kind,
-evenly spaced in log fair across the range of traded items, with a light 3-point smoothing. Between anchors,
-interpolate in a straight line in log10(fair); beyond the ends, use the end value. Against the LP's items: |Δr| 0.006,
-|Δb| 0.001–0.003.
+It reproduces the LP's per-item answers to within 0.007 (r) and 0.001 (b). It is written as 13 anchor points per kind, evenly spaced in log fair. They run from the cheapest item the LP trades to
+the dearest item of the kind in the snapshot (at its median or latest fair, whichever is higher: owner, "extend it to
+the most expensive items"), with a light 3-point smoothing. Between anchors, interpolate in a straight line in
+log10(fair); beyond the ends, use the end value. Against the LP's items: |Δr| 0.006–0.008, |Δb| 0.002–0.003.
 
 Anchors on 2026-10-16:
 
 | NX fair | r | b | | Scroll fair | r | b |
 |---|---|---|---|---|---|---|
 | 17,063 | 0.613 | 0.395 | | 19,252 | 0.513 | 0.186 |
-| 25,528 | 0.645 | 0.434 | | 24,266 | 0.570 | 0.264 |
-| 38,192 | 0.700 | 0.490 | | 30,586 | 0.631 | 0.338 |
-| 57,138 | 0.748 | 0.540 | | 38,552 | 0.742 | 0.439 |
-| 85,483 | 0.777 | 0.573 | | 48,592 | 0.853 | 0.540 |
-| 127,890 | 0.819 | 0.624 | | 61,247 | 0.899 | 0.600 |
-| 191,334 | 0.860 | 0.674 | | 77,199 | 0.884 | 0.615 |
-| 286,251 | 0.905 | 0.706 | | 97,304 | 0.875 | 0.630 |
-| 428,256 | 0.963 | 0.744 | | 122,646 | 0.878 | 0.643 |
-| 640,707 | 1.039 | 0.798 | | 154,588 | 0.885 | 0.655 |
-| 958,551 | 1.095 | 0.846 | | 194,848 | 0.893 | 0.666 |
-| 1,434,073 | 1.116 | 0.873 | | 245,595 | 0.900 | 0.677 |
-| 2,145,494 | 1.168 | 0.922 | | 309,557 | 0.905 | 0.689 |
+| 25,749 | 0.646 | 0.435 | | 26,175 | 0.586 | 0.287 |
+| 38,855 | 0.703 | 0.492 | | 35,588 | 0.703 | 0.404 |
+| 58,634 | 0.750 | 0.542 | | 48,386 | 0.851 | 0.538 |
+| 88,480 | 0.779 | 0.576 | | 65,786 | 0.893 | 0.605 |
+| 133,518 | 0.824 | 0.630 | | 89,443 | 0.877 | 0.625 |
+| 201,483 | 0.865 | 0.678 | | 121,608 | 0.876 | 0.643 |
+| 304,043 | 0.913 | 0.711 | | 165,339 | 0.887 | 0.658 |
+| 458,809 | 0.975 | 0.752 | | 224,797 | 0.898 | 0.673 |
+| 692,355 | 1.056 | 0.810 | | 305,636 | 0.905 | 0.689 |
+| 1,044,782 | 1.100 | 0.852 | | 415,546 | 0.905 | 0.708 |
+| 1,576,604 | 1.124 | 0.882 | | 564,980 | 0.906 | 0.724 |
+| 2,379,139 | 1.183 | 0.936 | | 768,152 | 0.928 | 0.752 |
 
 ## 5. Re-running on a new snapshot
 
