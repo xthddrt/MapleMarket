@@ -54,7 +54,6 @@
     <p class="muted" style="margin:10px 0 0">
       <b>r</b> = list price ÷ fair. In the store, s = r ÷ the room's location factor.
       <b>b</b> = the most to pay ÷ fair (buy at or under b × fair).
-      <b>margin</b> = r × 0.97 − b (what a unit nets after the 3% fee, less its price), in fairs.
       Between rows, read straight lines on log fair (the item table below does it for each item).
     </p>
   </div>
@@ -118,15 +117,15 @@ subject to deals bought   &lt;= deals our scrapers saw
 </main>
 <script>
 const fmt = n => n == null ? '–' : Math.round(n).toLocaleString('en-US');
-const f3 = n => n == null ? '–' : n.toFixed(3);
+const f2 = n => n == null ? '–' : n.toFixed(2);
 const fairText = f => f >= 1e6 ? (f / 1e6).toLocaleString('en-US', {maximumFractionDigits: 2}) + 'M' : (f / 1e3).toLocaleString('en-US') + 'k';
 let ITEMS = [], sortKey = 'fair', sortDir = -1;   // (dearest first)
 
 function factorTable(t) {
-  let h = '<table><thead><tr><th class="num">Fair</th><th class="num">r (list)</th><th class="num">b (buy)</th><th class="num">margin</th></tr></thead><tbody>';
+  let h = '<table><thead><tr><th class="num">Fair</th><th class="num">r (list)</th><th class="num">b (buy)</th></tr></thead><tbody>';
   for (const r of t.rows)
     h += `<tr${r.beyond ? ' class="beyond" title="beyond the dearest item: the end value"' : ''}><td class="num">${fairText(r.fair)}</td>` +
-         `<td class="num">${f3(r.r)}</td><td class="num">${f3(r.b)}</td><td class="num">${(r.margin >= 0 ? '+' : '') + f3(r.margin)}</td></tr>`;
+         `<td class="num">${f2(r.r)}</td><td class="num">${f2(r.b)}</td></tr>`;
   h += '</tbody></table>';
   h += `<p class="muted" style="margin:6px 0 0">From ${fmt(t.from)} (the cheapest item the model trades; below it: don't buy) to ` +
        `${fmt(t.to)} (the dearest item); grey rows: beyond it, the end value.</p>`;
@@ -141,7 +140,7 @@ function drawItems() {
     return (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
   document.querySelector('#items tbody').innerHTML = rows.map(x =>
     `<tr><td>${x.name}</td><td>${x.kind === 'nx' ? 'NX' : 'Scroll'}</td><td class="num">${fmt(x.fair)}</td>` +
-    `<td class="num">${f3(x.r)}</td><td class="num">${fmt(x.list)}</td><td class="num">${f3(x.b)}</td>` +
+    `<td class="num">${f2(x.r)}</td><td class="num">${fmt(x.list)}</td><td class="num">${f2(x.b)}</td>` +
     `<td class="num">${fmt(x.buy_max)}</td><td>${x.lp_trades ? 'yes' : ''}</td></tr>`).join('');
   document.getElementById('count').textContent = `${rows.length} items`;
 }
