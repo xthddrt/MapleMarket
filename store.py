@@ -790,7 +790,8 @@ def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
     return None, None
 
 
-NAME_PACE = 0.75   # the store's name typed at this share of type_text's usual time a key (owner, 2026-10-16: "type the
+NAME_PACE = 0.5    # (0.75 until 2026-10-17: the handover's permit-to-open gap, where the spot can be lost) the store's
+                   # name typed at this share of type_text's usual time a key (owner, 2026-10-16: "type the
                    # shop name a little faster like 25% faster")
 
 
@@ -1352,6 +1353,9 @@ def store_opened(frame, anchor):
     return float(r - b) < OPENED_RB_MAX
 
 
+ON_GONE = [None]   # a callable run the moment close_store sees our booth gone (money_swap's handover: "given" posted)
+
+
 def close_store(hwnd):
     """CLOSE STORE and its confirmation (the unsold items go back to the inventory): True once the store window is
     gone (or there was none). The box closes by itself after a while (2026-10-12 00:33), so it's answered at once."""
@@ -1375,6 +1379,11 @@ def close_store(hwnd):
     for _ in range(30):
         time.sleep(0.1)
         if sr.find_anchor(sr.grab(hwnd)) is None:
+            if ON_GONE[0] is not None:   # (a handover: the new shop told the moment our booth is gone, before the pause
+                try:                      #  and the picture below; owner, 2026-10-17: the gap is when the spot can be lost)
+                    ON_GONE[0]()
+                except Exception:   # noqa: BLE001  (not told now: the caller tells it after, as before)
+                    pass
             time.sleep(0.4)   # (the booth gone from the view)
             _closed_shot(sr.grab(hwnd), stamp, "closed", record=True)
             return True
@@ -2416,27 +2425,32 @@ def try_here(hwnd, ch, log=print):
 
 HANDOVER = None   # set by money_swap._open_here for tests/store_open_live.py: {"room": the old store's, "ready": ready_permit's,
                   #   "given_at": when the old store was seen closed}
-HANDOVER_SETTLE_S = 1.0   # a handover's permit tries: this long after the old store closed, then once more this long after
+HANDOVER_FIRST_S = 0.5    # a handover's first permit double-click: this long after the old store closed (owner,
+                          # 2026-10-17: "lets do fixed 0.5s wait. i don't want to get a refusal"; was 1.0)
+HANDOVER_SETTLE_S = 0.3   # ... and after a refusal, the popups closed, this long before the next try
                           # a refusal (its box and any other closed first), before the usual slower way (owner, 2026-10-16:
                           # "1s after old store closes and if it doesn't work, immediately try again 1s later")
 
 
-def _handover_tries(hwnd, ready, given_at, log):
-    """A handover's two quick tries (try_open_here's result): HANDOVER_SETTLE_S after the old store closed, the
-    double-click on the readied permit; refused (or nothing came), the popups closed, HANDOVER_SETTLE_S more, again.
-    The inventory stays open between them and is closed after a second refusal (the usual way starts clean)."""
+def _handover_tries(hwnd, ready, given_at, log, tries=3):
+    """A handover's quick tries (try_open_here's result): HANDOVER_FIRST_S after the old store closed, the
+    double-click on the readied permit; refused (or nothing came), the popups closed, HANDOVER_SETTLE_S more, again, up
+    to `tries` times (since 2026-10-17: 0.5 s first, retries 0.3 s apart; was two tries 1 s apart).
+    The inventory stays open between them and is closed after the last refusal (the usual way starts clean)."""
     import room_crawler
-    time.sleep(max(0.0, (given_at or 0) + HANDOVER_SETTLE_S - time.time()))
-    got, at = try_open_here(hwnd, ready=ready, keep_inventory=True)
-    if got in ("named", "window"):
-        return got, at
-    log(f"  the old store's spot: {got} at the first try: popups closed, once more in {HANDOVER_SETTLE_S:.0f} s")
-    try:
-        room_crawler.dismiss_popup(hwnd)
-    except Exception as e:   # noqa: BLE001  (a box left open: the try below shows it)
-        log(f"  (a popup didn't close: {type(e).__name__}: {e})")
-    time.sleep(HANDOVER_SETTLE_S)
-    return try_open_here(hwnd, ready=ready)
+    time.sleep(max(0.0, (given_at or 0) + HANDOVER_FIRST_S - time.time()))
+    for k in range(tries):
+        last = k == tries - 1
+        got, at = try_open_here(hwnd, ready=ready, keep_inventory=not last)
+        if got in ("named", "window") or last:
+            return got, at
+        log(f"  the old store's spot: {got} at try {k + 1}: popups closed, again in {HANDOVER_SETTLE_S:.1f} s")
+        try:
+            room_crawler.dismiss_popup(hwnd)
+        except Exception as e:   # noqa: BLE001  (a box left open: the try below shows it)
+            log(f"  (a popup didn't close: {type(e).__name__}: {e})")
+        time.sleep(HANDOVER_SETTLE_S)
+    return got, at
 
 
 def open_right_here(hwnd, log=print, room=None, ready=None, given_at=None):

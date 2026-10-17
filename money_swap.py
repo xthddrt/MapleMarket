@@ -1189,15 +1189,28 @@ def _give_nothing(hwnd, sw, plan, log):
             except Late as e:
                 came = False
                 log(f"  {e}: closing it anyway")
-        _close_ours(hwnd, sw, log)
-        log("  our store closed")
+        import store
+        posted = []
+        if came:   # (a handover: "given" posted the moment our booth is gone, not after close_store's pause and picture;
+            #   owner, 2026-10-17: the new shop's gap is when the spot can be lost)
+            store.ON_GONE[0] = lambda: (step(sw, "given 0 all", info={"given": [], "receiver_came": came}),
+                                        posted.append(1))
+        try:
+            _close_ours(hwnd, sw, log)
+        finally:
+            store.ON_GONE[0] = None
+        log("  our store closed" + (" (the new shop told the moment our booth was gone)" if posted else ""))
+        if posted:
+            _buy_swap_order(hwnd, sw, log)
+            return []
     # (receiver_came False: the server doesn't make the receiver a shop if the swap then fails; review, 2026-10-16)
     step(sw, "given 0 all", info={"given": [], **({"receiver_came": came} if came is not None else {})})   # (at once: the new shop opens on it; any order bought after)
     _buy_swap_order(hwnd, sw, log)
     return []
 
 
-HANDOVER_POLL_S = 0.3   # a handover's waits (the old store closed, the new one opened at once): polled this often, not 1 s
+HANDOVER_POLL_S = 0.1   # a handover's waits (the old store closed, the new one opened at once): polled this often (0.3
+                        # until 2026-10-17: the gap is when the spot can be lost)
                         # (owner, 2026-10-16: the gap between the two stores "takes too long")
 
 
