@@ -4,6 +4,7 @@ are after each (_shops_after: a handover swaps the two, other shops stay; a top-
 handover right after the same receiver's top-18 trade needing no hour between (one rotation). Offline: a temp server
 folder, a feed file, no game."""
 import json
+import time
 import os
 import sys
 import tempfile
@@ -295,6 +296,32 @@ cs.order_results({"machine": "desk1", "results": [{"id": oid, "result": "can't",
 r3 = st_of()
 check("passed on: open for AMWF; AMWF passes: open for Thrifty (3 accounts); Thrifty back to AMWF (passed): not again",
       ((r1[0], r1[1]), (r2[0], r2[1]), r3[0]), (("open", "AMWF"), ("open", "Thrifty"), "claimed"))
+
+# a shop due its 12-hour client restart: a buyer keeps its spot first (owner, 2026-10-16)
+as_("AMWF")
+saved_state = ms.state
+def refresh_case(st, asked=0.0):
+    posted.clear()
+    ms._last["refresh_swap_at"] = asked
+    ms.state = lambda max_age_s=1.0: st
+    got = ms._refresh_handover(lambda *a: None)
+    body = posted[-1][1] if posted else {}
+    return (got, body.get("mode"), body.get("account"), body.get("giver"), body.get("then"), body.get("owner"))
+two_buyers = S3({"AMWF": 100_000, "Thrifty": 60_000, "Brahma": 20_000}, ["AMWF"])
+check("refresh, two buyers: the poorer (Brahma) takes the top 18 from Thrifty, then our spot; no hour between",
+      refresh_case(two_buyers), (True, "top18", "Brahma", "Thrifty", "handover:AMWF", True))
+check("refresh, one buyer running: the handover with it straight away",
+      refresh_case(S3({"AMWF": 100_000, "Thrifty": 60_000, "Brahma": 20_000}, ["AMWF"], run=("AMWF", "Thrifty"))),
+      (True, "handover", "Thrifty", "AMWF", None, True))
+check("refresh, no buyer: as before (the store closes, the client restarts)",
+      refresh_case(S3({"AMWF": 100_000, "Thrifty": 60_000, "Brahma": 20_000}, ["AMWF", "Thrifty", "Brahma"])),
+      (False, None, None, None, None, None))
+check("refresh, asked 10 min ago: still waiting for it (nothing asked again)",
+      refresh_case(two_buyers, time.time() - 600), (True, None, None, None, None, None))
+check("refresh, asked 31 min ago and nothing came of it: as before",
+      refresh_case(two_buyers, time.time() - 31 * 60), (False, None, None, None, None, None))
+ms.state = saved_state
+ms._last["refresh_swap_at"] = 0
 
 bad = 0
 for name, got, want in checks:

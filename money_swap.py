@@ -1891,9 +1891,16 @@ def shop_loop(hwnd, log=print):
                     log(f"  no refresh swap now ({(got.get('cooldown_s') or 0) / 60:.0f} min to the hour after the last "
                         "switch): the usual relist check instead")
                 import client_refresh
+                if client_refresh.due() and _refresh_handover(log):
+                    # (owner, 2026-10-16: "if an account is to be logged off for the 12 hours, then they must have a
+                    # shop swap first if they are in a shop to retain the shop position": a buyer takes our spot first;
+                    # we restart later, as a buyer, between rooms. Looked at again in REFRESH_SWAP_WAIT_S)
+                    listed_at = time.time() - RELIST_EVERY_S + REFRESH_SWAP_WAIT_S
+                    continue
                 if client_refresh.due():
                     # (every 12 h of the game client, owner 2026-10-15: "at its next hourly check": the store closed,
-                    # the client restarted; GameRestarted -> the next turn opens the store again, as the shop)
+                    # the client restarted; GameRestarted -> the next turn opens the store again, as the shop; with
+                    # three accounts only when no buyer took our spot first: _refresh_handover)
                     import store
                     if store_watch.own_store_open() and not store.close_store(hwnd):
                         log("  the game client is due its 12-hour restart, but the store didn't close: next hour")
@@ -1973,6 +1980,52 @@ def _hour_decision(st):
         return "refresh", (f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another "
                            f"hour, with the top 18 again (a refresh swap) and relisted")
     return None, f"{why}: we still have fewer mesos ({m[account()]:,} vs {m[partner()]:,}): the shop another hour"
+
+
+REFRESH_SWAP_WAIT_S = 30 * 60   # a shop due its 12-hour restart waits this long for the handover it asked for
+
+
+def _refresh_handover(log):
+    """A shop due its 12-hour client restart (owner, 2026-10-16: "they must have a shop swap first if they are in a shop
+    to retain the shop position"): a buyer takes our store spot before we close. Two buyers running: the poorer one
+    gets the top 18 of the buyers' stock from the other first (mode top18, then the handover with us); one: the
+    handover straight away. Asked without the hour between swaps (it's the owner's rule; else the spot is lost).
+    True while that's on its way (asked now, or asked under REFRESH_SWAP_WAIT_S ago); False: no buyer, three accounts
+    off, or nothing came of it in time (then the store closes and the client restarts as before)."""
+    if not three():
+        return False
+    asked = _last.get("refresh_swap_at", 0)
+    if asked:
+        if time.time() - asked < REFRESH_SWAP_WAIT_S:
+            return True
+        log("  no buyer took our spot in time: the store closes and the client restarts as before")
+        _last["refresh_swap_at"] = 0
+        return False
+    st = state(max_age_s=0)
+    if st.get("swap"):
+        return False
+    me, cur = account(), shops(st)
+    m = _mesos_of(st) or {}
+    buyers = sorted((a for a in ACCOUNTS if a not in cur and a != me and running(st, a)),
+                    key=lambda a: (m.get(a, 0), ACCOUNTS.index(a)))
+    if not buyers:
+        return False
+    why = f"{me}'s game client is due its 12-hour restart: a buyer keeps its store spot"
+    if len(buyers) >= 2:
+        body = {"account": buyers[0], "giver": buyers[1], "mode": "top18", "then": f"handover:{me}",
+                "reason": f"{why}: {buyers[0]} (the poorer buyer) takes the top 18 from {buyers[1]}, then our spot"}
+    else:
+        body = {"account": buyers[0], "giver": me, "mode": "handover", "reason": f"{why}: {buyers[0]} takes it"}
+    got = _post("/api/money/swap", {**body, "owner": True})
+    _last["state"] = None
+    sw = got.get("swap")
+    if not sw:
+        log(f"  {why}, but no swap now: the store closes and the client restarts as before")
+        return False
+    _last["refresh_swap_at"] = time.time()
+    log(f"  {body['reason']}: swap {sw['id']} ({body['mode']})")
+    _alert(f"{body['reason']}: swap {sw['id']}", kind="shop_policy")
+    return True
 
 
 def _store_note():

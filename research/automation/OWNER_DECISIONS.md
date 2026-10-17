@@ -380,3 +380,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (stores sold only ~56% of their shop time: swaps, buy-order trips, reopenings); the cycle model's best, about +10% profit
    per hour, and about +0.8M on a one-time 5M liquidation. The buy rule is unchanged (owner: "i like our buying discount
    filter").
+
+24. **The 12-hour client restart keeps the shop spot (2026-10-16)**: "if an account is to be logged off for the 12
+   hours, then they must have a shop swap first if they are in a shop to retain the shop position". A shop whose game
+   client is due its 12-hour restart (client_refresh.due) first asks for a swap (money_swap._refresh_handover): one
+   running buyer: it takes the spot (handover); two: the poorer buyer takes the top 18 from the other, then the spot
+   (top18, then handover). The shop waits up to 30 min (REFRESH_SWAP_WAIT_S) for it; no buyer running, the server
+   refusing a swap, or nobody taking it in time: the store closes and the client restarts as before.
