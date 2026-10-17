@@ -106,7 +106,7 @@ try:
     same = "no error"
 except ValueError:
     same = "ValueError"
-check("a chain needs three different accounts", same, "ValueError")
+check("R2, when given, must be a third account", same, "ValueError")
 got = cs.money_chain({**ask, "shop": "Thrifty", "r2": "AMWF"})
 check("refused: the shop named isn't the shop (or a runner is one)", (got["swap"], bool(got.get("refused"))), (None, True))
 
@@ -144,6 +144,14 @@ check("step 2 done: nothing traded; the old shop out, R1 the one shop; the chain
 check("each step's swap says which step of which chain",
       [r[0] for r in cs.MONEY.execute("SELECT reason FROM swaps ORDER BY id").fetchall()][-2:],
       ["Brahma low [step 1: give18]", "Brahma low [step 2: take]"])
+
+got = cs.money_chain({"r1": "AMWF", "r2": None, "shop": "Brahma", "reason": "one runner"})
+check("one runner (R2 None): the take alone, shop -> R1, nothing after it",
+      (got["created"], got["swap"]["info"]["mode"], got["swap"]["receiver"], got["swap"]["giver"],
+       got["swap"]["info"]["chain"]), (True, "take", "AMWF", "Brahma", []))
+_, nxt = run_step(got["swap"], R1, SHOP)
+check("... done: R1 the shop, nothing opened", (shops_now(), nxt), (["AMWF"], None))
+cs.money_shop({"account": "Brahma", "op": "set", "why": "test"})
 
 got = cs.money_chain({"r1": "AMWF", "r2": "Thrifty", "shop": "Brahma", "reason": "again"})
 _, nxt = run_step(got["swap"], R1, R2, status="failed")
@@ -262,7 +270,19 @@ check("Thrifty the only candidate (Brahma 60k): it's R1 even though not the poor
       ("swap", [("/api/money/chain", "Thrifty", "Brahma", "AMWF")]))
 as_("Brahma")
 check("the shop not running: nothing", policy(S(low, ["AMWF"], run=("Thrifty", "Brahma"))), (None, []))
-check("the other runner not running: nothing", policy(S(low, ["AMWF"], run=("AMWF", "Brahma"))), (None, []))
+check("the other runner not running: the take alone (R2 None)", policy(S(low, ["AMWF"], run=("AMWF", "Brahma"))),
+      ("swap", [("/api/money/chain", "Brahma", None, "AMWF")]))
+scrape_only = S({"Thrifty": 400_000, "Brahma": 30_000}, ["Thrifty"], run=("Thrifty", "Brahma"))
+check("AMWF scrape-only (no heartbeat, its mesos unknown): Thrifty shop, Brahma runner at 30k: the take alone",
+      policy(scrape_only), ("swap", [("/api/money/chain", "Brahma", None, "Thrifty")]))
+check("... Brahma at 300k (over 50k): nothing", policy(S({"Thrifty": 400_000, "Brahma": 300_000}, ["Thrifty"],
+                                                        run=("Thrifty", "Brahma"))), (None, []))
+check("... no shop: Brahma (the poorer) takes the top 18 from Thrifty only, then opens",
+      start(S({"Thrifty": 400_000, "Brahma": 30_000}, run=("Thrifty", "Brahma"))),
+      ("swap", [("/api/money/start", "Brahma", ["Thrifty"])]))
+unknown = S(low, ["AMWF"])
+unknown["worth"]["accounts"]["Thrifty"]["mesos_known"] = False
+check("a running account's mesos unknown: nothing (not decidable)", policy(unknown), (None, []))
 check("a swap open: nothing", policy(S(low, ["AMWF"], swap={"id": 3, "receiver": "AMWF", "giver": "Thrifty"})),
       (None, []))
 check("two shops (left from before): nothing here", policy(S(low, ["AMWF", "Thrifty"])), (None, []))
@@ -297,6 +317,10 @@ check("the one shop at its hour: it stays", ms._hour_decision(S(low, ["AMWF"]))[
 check("two shops, we have the more mesos: we close", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], "close")
 as_("Thrifty")
 check("two shops, the other has more: we stay", ms._hour_decision(S(low, ["AMWF", "Thrifty"]))[0], None)
+as_("Brahma")
+check("two shops, AMWF scrape-only: the richer active shop (Brahma) closes",
+      ms._hour_decision(S({"Thrifty": 100_000, "Brahma": 300_000}, ["Thrifty", "Brahma"], run=("Thrifty", "Brahma")))[0],
+      "close")
 
 # each chain step's side (handle): give / receive, then what next
 calls = []

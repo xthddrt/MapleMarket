@@ -1574,12 +1574,13 @@ def _chain_next(db, sw, info):
 
 
 def money_chain(body):
-    """The three-runner chain (OWNER_DECISIONS 28): {"r1", "r2", "shop", "reason"} -> {"swap", "created"}: its first
+    """The three-runner chain (OWNER_DECISIONS 28): {"r1", "r2" (None: one runner, the take alone), "shop", "reason"} ->
+    {"swap", "created"}: its first
     step (give18 R2 -> R1, the two runners' top 18) opened, step 2 (take: the shop's spot to R1) to follow. Refused (swap None, "refused") with the shop not
     the shop, or a runner a shop; with a swap open, that one is returned (created False)."""
     r1, r2, shop = (str(body.get(k) or "") for k in ("r1", "r2", "shop"))
-    if len({r1, r2, shop}) != 3 or not all((r1, r2, shop)):
-        raise ValueError("a chain needs three different accounts")
+    if not r1 or not shop or r1 == shop or r2 in (r1, shop):
+        raise ValueError("a chain needs R1 and the shop, and R2 (optional) a third account")
     with money_lock:
         _expire_stale(MONEY)
         cols = ", ".join(SWAP_COLS)
@@ -1587,14 +1588,18 @@ def money_chain(body):
         if open_:
             return {"swap": _swap(open_), "created": False}
         now_shops = _shops_now(MONEY)
-        if shop not in now_shops or r1 in now_shops or r2 in now_shops:
+        if shop not in now_shops or r1 in now_shops or (r2 and r2 in now_shops):
             return {"swap": None, "created": False, "refused": f"chain: {shop} must be the shop, {r1} and {r2} runners "
                                                              f"(shops now: {sorted(now_shops)})"}
         reason = str(body.get("reason") or "chain")[:300]
-        steps = [{"step": 2, "mode": "take", "receiver": r1, "giver": shop}]
-        sid = _insert_swap(MONEY, r1, r2, f"{reason} [step 1: give18]",
-                           {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop,
-                            "third": None})   # (the two runners' stock only: the shop's comes back at the next swap)
+        if r2:
+            steps = [{"step": 2, "mode": "take", "receiver": r1, "giver": shop}]
+            sid = _insert_swap(MONEY, r1, r2, f"{reason} [step 1: give18]",
+                               {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop,
+                                "third": None})   # (the two runners' stock only: the shop's comes back at the next swap)
+        else:   # (one runner active, desk2's review 2026-10-17: the handover alone)
+            sid = _insert_swap(MONEY, r1, shop, f"{reason} [step 1: take]",
+                               {"mode": "take", "chain": [], "chain_step": 1, "r1": r1, "r2": None, "shop": shop})
         info = json.loads(MONEY.execute("SELECT info FROM swaps WHERE id = ?", (sid,)).fetchone()[0])
         info["chain_id"] = sid
         MONEY.execute("UPDATE swaps SET info = ? WHERE id = ?", (json.dumps(info), sid))

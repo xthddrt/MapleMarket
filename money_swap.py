@@ -288,6 +288,21 @@ def _mesos_of(st):
     return {a: int(accts[a].get("mesos") or 0) for a in ACCOUNTS}
 
 
+def active(st):
+    """Three accounts: the money accounts that count now, us, the running ones (fresh heartbeat) and the shops (desk2's
+    review, 2026-10-17: AMWF scrape-only, no heartbeat, must not stall the other two)."""
+    return [a for a in ACCOUNTS if a == account() or running(st, a) or a in shops(st)]
+
+
+def _mesos_active(st):
+    """{account: mesos} of the active accounts (active), or None unless all of theirs are known."""
+    accts = (st.get("worth") or {}).get("accounts") or {}
+    act = active(st)
+    if not all((accts.get(a) or {}).get("mesos_known") for a in act):
+        return None
+    return {a: int(accts[a].get("mesos") or 0) for a in act}
+
+
 def target_shops(st):
     """How many shops there should be now (0, 1 or 2), and why; (None, why) when it can't be decided (an account's
     mesos not known)."""
@@ -698,15 +713,16 @@ def _policy_three(st, log):
       (ShopTime);
     - one shop: when a runner has at most SWAP_SHOP_SHARE of the shop's mesos and at most SWAP_MESOS_MAX, the poorer
       such runner (R1) asks for the chain (central_server.money_chain: give18 R2 -> R1, the top 18 of the two runners'
-      stock; then take, the shop's spot handed to R1; owner 2026-10-17: "only 2 swaps"); only R1 asks;
+      stock; then take, the shop's spot handed to R1; owner 2026-10-17: "only 2 swaps"); only R1 asks. One runner
+      active (the third account stopped or scrape-only): the take alone;
     - two shops or more (left from before): nothing here (the richer shop closes at its hourly check).
     Returns our side of a swap made, or None."""
     if st.get("swap"):
         return None
-    cur, me, m = shops(st), account(), _mesos_of(st)
+    cur, me, m = shops(st), account(), _mesos_active(st)
     if m is None:
         return None
-    runners = [a for a in ACCOUNTS if a not in cur]
+    runners = [a for a in active(st) if a not in cur]   # (us and the running ones: a stopped account sits out)
     if not cur:
         live = [a for a in runners if a == me or running(st, a)]
         can = [a for a in live if not _too_few(st, a)]
@@ -737,10 +753,10 @@ def _policy_three(st, log):
         _last["state"] = None
         _alert(f"{me}: {why}", kind="shop_policy")
         raise ShopTime()
-    if len(cur) != 1 or len(runners) != 2:
+    if len(cur) != 1 or not runners:
         return None
     shop = cur[0]
-    if not running(st, shop) or not all(a == me or running(st, a) for a in runners):
+    if not running(st, shop):
         return None
     cand = [a for a in runners if m[a] <= m[shop] * SWAP_SHOP_SHARE and m[a] <= SWAP_MESOS_MAX]
     if not cand:
@@ -748,9 +764,9 @@ def _policy_three(st, log):
     r1 = min(cand, key=lambda a: (m[a], ACCOUNTS.index(a)))
     if r1 != me:
         return None
-    r2 = next(a for a in runners if a != r1)
+    r2 = next((a for a in runners if a != r1), None)
     reason = (f"{r1} has {m[r1]:,} mesos (at most {SWAP_MESOS_MAX:,} and half of {shop}'s {m[shop]:,}): {r1} becomes "
-              f"the shop ({r2} helps)")
+              f"the shop" + (f" ({r2} gives it the top 18 first)" if r2 else " (no other runner: the handover alone)"))
     got = _post("/api/money/chain", {"r1": r1, "r2": r2, "shop": shop, "reason": reason})
     _last["state"] = None
     sw = got.get("swap")
@@ -1893,8 +1909,8 @@ def shop_loop(hwnd, log=print):
                     listed_at = time.time() - RELIST_EVERY_S + 5 * 60
                     continue
                 act, why = _hour_decision(st)
-                undecided = act is None and target_shops(st)[0] is None   # (an account's mesos not known: again in
-                #   5 min, not an hour later; review, 2026-10-16)
+                undecided = act is None and ((_mesos_active(st) if three() else target_shops(st)[0]) is None)   # (an
+                #   account's mesos not known: again in 5 min, not an hour later; review, 2026-10-16)
                 log(f"  hourly check: {why}")
                 if act == "close":
                     give_up_shop(hwnd, f"hourly check: {why}", log, kind="shop_policy",
@@ -1987,7 +2003,7 @@ def _hour_decision(st):
     ("swap", why) -> the partner (fewer mesos) is the shop next: a swap, we give; (None, why) -> we stay the shop for
     another hour (fewer mesos ourselves, two shops still wanted, or not decidable now)."""
     if three():   # (OWNER_DECISIONS 28: one shop at all times; more than one left from before: the richest closes)
-        cur, m = shops(st), _mesos_of(st)
+        cur, m = shops(st), _mesos_active(st)
         why = "one shop at all times"
         if m is None or len(cur) <= 1 or account() not in cur:
             return None, f"{why}: the shop stays ({len(cur)} open)"

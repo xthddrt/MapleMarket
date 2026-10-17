@@ -441,6 +441,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      1. give18, R2 → R1: R2's items in the top 18 of R1's and R2's stock.
      2. take, shop → R1: the usual spot handover (R1 under the shop's store, it closes, R1 opens there). Nothing moves;
         the old shop is a runner with its stock, which comes back in at the next swap.
+   - **Fewer than three running** (desk2's review; owner: "yes fix the two-runner case"): only the active accounts
+     count (us, the running ones, the shops: money_swap.active), so a stopped or scrape-only account (AMWF today)
+     sits out. One shop + one runner: the same trigger, and the swap is the take alone (the handover, shop → R1).
+     No shop and nobody else running: it opens with its own stock.
    - **Buy orders**: never sent to the shop, and the shop never chases. The runners send an order they can't pay only to
      each other (owner: "Yes, R2 chases it").
    - **Client restart** (the 12-hour refresh): not while a shop or during a swap (owner: "It doesn't trigger a restart
