@@ -661,6 +661,10 @@ def for_shop(rec, it, row, room, seller, units):
                  "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
+    try:   # (OWNER_DECISIONS 31: a deal we couldn't pay for makes us the shop when there's none)
+        money_swap._last["couldnt_afford_at"] = time.time()
+    except Exception:   # noqa: BLE001
+        pass
     return True
 
 

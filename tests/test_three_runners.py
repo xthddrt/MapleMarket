@@ -7,6 +7,7 @@ half the shop's mesos and at most 50k, the poorer such runner R1, only R1 asks),
 (order_to), one shop at the hour mark (_hour_decision) and each chain step's side (handle). Offline: a temp server
 folder, a feed file, no game. Prints each case and ends with "FAILURES: n"."""
 import json
+import time
 import os
 import sys
 import tempfile
@@ -311,24 +312,28 @@ check("no shop: not the poorest, nothing", policy(S(low)), (None, []))
 check("no shop, the poorest not running: the poorest running one asks the top 18 from the other running one",
       start(S(low, run=("AMWF", "Thrifty"))), ("swap", [("/api/money/start", "Thrifty", ["AMWF"])]))
 
-# OWNER_DECISIONS 30 (owner, 2026-10-17): no shop -> all scrape until a running account is at or under 100k AND 18+
-# items are for sale across the accounts; that account opens (the top 18 from the others first)
+# OWNER_DECISIONS 31 (owner, 2026-10-17): no shop -> all scrape until a running account is at or under 50k, or sent a
+# buy order for a deal it couldn't pay for; that account opens (the top 18 from the others first); no item count to open
 as_("Brahma")
 rich = {"AMWF": 400_000, "Thrifty": 300_000, "Brahma": 150_000}
-check("30: no shop, nobody at or under 100k (Brahma 150k the poorest): all keep scraping", start(S(rich)), (None, []))
-check("30: no shop, Brahma at 100k exactly: it opens (top 18 from the others first)",
-      start(S(dict(rich, Brahma=100_000))), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
-ITEMS[0] = 17
-check("30: ... but only 17 items for sale across the accounts: all keep scraping", start(S(dict(rich, Brahma=90_000))),
-      (None, []))
-ITEMS[0] = 18
-check("30: ... 18 items: it opens", start(S(dict(rich, Brahma=90_000)))[0], "swap")
-ITEMS[0] = None
-check("30: ... the items not countable (server out of reach): nothing", start(S(dict(rich, Brahma=90_000))), (None, []))
+ms._last["couldnt_afford_at"] = 0
+check("31: no shop, nobody at or under 50k (Brahma 150k the poorest): all keep scraping", start(S(rich)), (None, []))
+check("31: no shop, Brahma at 50k exactly: it opens (top 18 from the others first)",
+      start(S(dict(rich, Brahma=50_000))), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
+check("31: ... at 60k: nothing", start(S(dict(rich, Brahma=60_000))), (None, []))
+ITEMS[0] = 3
+check("31: ... at 40k with only 3 items for sale: it opens all the same (no item count to open)",
+      start(S(dict(rich, Brahma=40_000)))[0], "swap")
 ITEMS[0] = 20
+ms._last["couldnt_afford_at"] = time.time()
+check("31: Brahma 150k sent a buy order for a deal it couldn't pay for: it opens", start(S(rich))[1][0][:2],
+      ("/api/money/start", "Brahma"))
+ms._last["couldnt_afford_at"] = time.time() - ms.AFFORD_S - 60
+check("31: ... that order over AFFORD_S ago: no longer a reason", start(S(rich)), (None, []))
+ms._last["couldnt_afford_at"] = 0
 as_("Thrifty")
-check("30: Thrifty at 80k, Brahma 150k (not at 100k): Thrifty opens though Brahma isn't the poorest... Thrifty is",
-      start(S({"AMWF": 400_000, "Thrifty": 80_000, "Brahma": 150_000}))[1][0][:2], ("/api/money/start", "Thrifty"))
+check("31: Thrifty at 40k, Brahma 150k: Thrifty opens",
+      start(S({"AMWF": 400_000, "Thrifty": 40_000, "Brahma": 150_000}))[1][0][:2], ("/api/money/start", "Thrifty"))
 as_("Brahma")
 check("30: with a shop open the usual chain rules still apply (Brahma 30k, shop 400k)",
       policy(S(low, ["AMWF"])), ("swap", [("/api/money/chain", "Brahma", "Thrifty", "AMWF")]))

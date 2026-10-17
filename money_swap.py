@@ -700,10 +700,28 @@ def _swap_with(giver, mode, reason, log, then=None):
     return sw if account() in (sw["receiver"], sw["giver"]) else None
 
 
-OPEN_AT_MESOS = 100_000   # three accounts, no shop (owner, 2026-10-17, OWNER_DECISIONS 30): all scrape until a running
-                          #   account is at or under this; it opens the shop (after the top 18 from the others) ...
-OPEN_MIN_ITEMS = 18       # ... and only with this many items for sale across the accounts (fewer: all keep scraping)
+OPEN_AT_MESOS = 50_000    # three accounts, no shop (owner, 2026-10-17, OWNER_DECISIONS 31): all scrape until a running
+                          #   account is at or under this, or had to send a buy order for a deal it couldn't pay for
+                          #   (AFFORD_S); it opens the shop (after the top 18 from the others). No item count to open
+                          #   (owner: "not when you have 18 to list to sell"; was OPEN_MIN_ITEMS 18, decision 30)
+AFFORD_S = 15 * 60        # a buy order sent for a deal we couldn't pay for counts as the trigger this long
 CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
+
+
+def _short_lately():
+    """True if this account sent a buy order for a deal it couldn't pay for in the last AFFORD_S (buyer.for_shop)."""
+    return time.time() - _last.get("couldnt_afford_at", 0) <= AFFORD_S
+
+
+def _open_trigger(st, m):
+    """(True, why) if this account should be the shop when there's none (OWNER_DECISIONS 31): its mesos at or under
+    OPEN_AT_MESOS, or a buy order sent lately for a deal it couldn't pay for."""
+    me = account()
+    if m is not None and m.get(me) is not None and m[me] <= OPEN_AT_MESOS:
+        return True, f"{m[me]:,} mesos (at most {OPEN_AT_MESOS:,})"
+    if _short_lately():
+        return True, "it sent a buy order for a deal it couldn't pay for"
+    return False, ""
 
 
 def items_for_sale(st, own=None):
@@ -779,29 +797,23 @@ def _policy_three(st, log):
         return None
     runners = [a for a in active(st) if a not in cur]   # (us and the running ones: a stopped account sits out)
     if not cur:
-        # (OWNER_DECISIONS 30, owner 2026-10-17: "if there are less than 18 items for sale across all 3 accounts then all
-        # 3 are scraping. and if all 3 are scraping then only pivot to 2 scrape 1 sell when 1 runs out of mesos which is
-        # 100k or less": the account at or under OPEN_AT_MESOS opens, with OPEN_MIN_ITEMS+ items for sale)
+        # (OWNER_DECISIONS 31, owner 2026-10-17: "if all 3 are scraping then we have 1 set up shop when it hits <= 50k
+        # mesos or sent a buy order as it couldn't afford an item. not when you have 18 to list to sell": the accounts at
+        # or under OPEN_AT_MESOS, and we if we sent such an order lately; the poorest of them opens)
         live = [a for a in runners if a == me or running(st, a)]
-        can = [a for a in live if not _too_few(st, a) and m[a] <= OPEN_AT_MESOS]
+        can = [a for a in live if not _too_few(st, a) and (m[a] <= OPEN_AT_MESOS or (a == me and _short_lately()))]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
             return None
+        _, trig = _open_trigger(st, m)
         n = items_for_sale(st)
-        if n is None or n < OPEN_MIN_ITEMS:
-            if time.time() - _last.get("said_items", 0) > 600:
-                _last["said_items"] = time.time()
-                log(f"  no shop: {me} has {m[me]:,} mesos (at most {OPEN_AT_MESOS:,}), but "
-                    + (f"only {n} items for sale across the accounts (under {OPEN_MIN_ITEMS})" if n is not None
-                       else "the items for sale couldn't be counted") + ": all keep scraping")
-            return None
         givers = [a for a in live if a != me]
         last = st.get("last_swap") or {}
         failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
                   and last.get("status") == "failed")
         if givers and not failed:
-            reason = (f"no shop: {me} ({m[me]:,} mesos, at most {OPEN_AT_MESOS:,}; {n} items for sale) takes the top 18 "
-                      f"from {' and '.join(givers)}, then opens")
+            reason = (f"no shop: {me} ({trig}; {n} items for sale) takes the top 18 from {' and '.join(givers)}, "
+                      f"then opens")
             got = _post("/api/money/start", {"account": me, "givers": givers, "reason": reason})
             _last["state"] = None
             sw = got.get("swap")
@@ -813,7 +825,7 @@ def _policy_three(st, log):
             _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
             return sw if me in (sw["receiver"], sw["giver"]) else None
         _last["start_chain"] = None
-        why = (f"no shop: {me} at or under {OPEN_AT_MESOS:,} mesos opens one ({n} items for sale)" if not givers else
+        why = (f"no shop: {me} ({trig}) opens one ({n} items for sale)" if not givers else
                "no shop: the top-18 trade before our store failed: we open with what we hold")
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
@@ -1914,12 +1926,12 @@ def shop_loop(hwnd, log=print):
                      else MIN_LISTINGS)   # the store opens with any number of listings, never given up; owner 2026-10-17)
     listed_at = time.time()    # (opened or relisted: the hourly check counts from it)
     if three() and store_watch.own_store_state() != "opened":
-        # (OWNER_DECISIONS 30, owner 2026-10-17: "all 3 shop be scraping ... there isn't 18 items across all accounts": a
-        #  shop with no store open, e.g. after the game closed, is no shop; it opens one only as a new shop would, with
-        #  OPEN_MIN_ITEMS+ items for sale; fewer: all scrape)
-        n = items_for_sale(state(max_age_s=0))
-        if n is not None and n < OPEN_MIN_ITEMS:
-            why = f"no store open and only {n} items for sale across the accounts (under {OPEN_MIN_ITEMS}): all scrape"
+        # (a shop with no store open, e.g. after the game closed, is no shop: it opens one only as a new shop would,
+        #  OWNER_DECISIONS 31: at or under OPEN_AT_MESOS or a buy order sent lately for a deal it couldn't pay for)
+        _st = state(max_age_s=0)
+        ok, _ = _open_trigger(_st, _mesos_active(_st))
+        if not ok:
+            why = f"no store open and no reason to open one (over {OPEN_AT_MESOS:,} mesos, no unpaid deal): all scrape"
             give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
             return None
     try:
@@ -1982,11 +1994,13 @@ def shop_loop(hwnd, log=print):
                 else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
                     own = [r for r in _own_record_rows() if r.get("where") != "store"] + (_last.get("store_rows") or [])
                 n = items_for_sale(st, own=own)
-                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone is reopened only as a new shop opens, with
-                #  OPEN_MIN_ITEMS+: owner 2026-10-17)
-                if n is not None and (n <= CLOSE_AT_ITEMS if standing else n < OPEN_MIN_ITEMS):
-                    why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape" if standing
-                           else f"our store is gone and only {n} items for sale (under {OPEN_MIN_ITEMS}): all scrape")
+                # (a store standing closes at CLOSE_AT_ITEMS or fewer; one gone is reopened only as a new shop opens:
+                #  _open_trigger, OWNER_DECISIONS 31)
+                reopen, _ = (True, "") if standing else _open_trigger(st, _mesos_active(st))
+                if (n is not None and n <= CLOSE_AT_ITEMS) or not reopen:
+                    why = (f"only {n} items for sale across the accounts ({CLOSE_AT_ITEMS} or fewer): all scrape"
+                           if n is not None and n <= CLOSE_AT_ITEMS
+                           else f"our store is gone and no reason to open one (over {OPEN_AT_MESOS:,} mesos): all scrape")
                     give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}", mesos=cash)
                     return None
             if not store_watch.still_own_store(hwnd, a):   # (it looks again itself: a cursor over CLOSE once fooled one)

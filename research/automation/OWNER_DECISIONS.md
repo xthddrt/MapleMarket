@@ -507,3 +507,16 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
      same way before it's reopened: 12 or fewer -> not reopened (the 2026-10-17 05:00 case: AMWF sold out, searched with
      nothing to list).
    - Tests: tests/test_three_runners.py ("30: ..." and items_for_sale).
+
+31. **Three accounts: a shop opens at 50k or on an unpaid deal, no item count (2026-10-17)**: "i want to update the 3
+   account rule if all 3 are scraping then we have 1 set up shop when it hits <= 50k mesos or sent a buy order as it
+   couldn't afford an item. not when you have 18 to list to sell". Replaces decision 30's opening rule (100k and 18+
+   items for sale).
+   - **No shop**: a running account opens the shop (the top 18 from the others first, money_start) when its mesos are at
+     or under 50k (money_swap.OPEN_AT_MESOS) or it sent a buy order in the last 15 min (AFFORD_S) for a deal it couldn't
+     pay for (buyer.for_shop). Several at once: the poorest. No item count to open.
+   - **A shop with no store standing** (its game closed, sold out, a disconnect) reopens only on the same trigger;
+     otherwise it gives up the shop and all scrape.
+   - **Unchanged**: an open store closes when the items for sale across the accounts are 12 or fewer (CLOSE_AT_ITEMS);
+     with a shop open, the decision 28 swap trigger and chain.
+   - Tests: tests/test_three_runners.py ("31: ...").
