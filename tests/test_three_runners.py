@@ -208,6 +208,57 @@ cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "x", 
 check("the opening step failed after everything was given: the receiver the shop (it holds the stock)", shops_now(),
       ["Thrifty"])
 
+# ---- the server: the pre-shop (OWNER_DECISIONS 43)
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+check("43: no pre-shop at first", cs.money_state(cs.MONEY)["preshop"], None)
+got = cs.money_start({"account": "Brahma", "givers": ["AMWF", "Thrifty"], "reason": "pre-shop test", "pre": True})
+sw = got["swap"]
+check("43: a pre start chain: Brahma the pre-shop at once; no step opens a store",
+      (cs.money_state(cs.MONEY)["preshop"], sw["info"]["pre"], sw["info"]["opens"], [c["opens"] for c in sw["info"]["chain"]]),
+      ("Brahma", True, False, [False]))
+done, nxt = run_step(sw, R1, R2)
+done, nxt = run_step(nxt, R1 + R2, SHOP)
+check("43: ... both steps done: still no shop, Brahma still the pre-shop, nothing more open",
+      (shops_now(), cs.money_state(cs.MONEY)["preshop"], nxt), ([], "Brahma", None))
+got = cs.money_preshop({"account": "Thrifty", "op": "clear"})
+check("43: clearing someone else's pre-shop: no change", got["preshop"], "Brahma")
+cs.money_shop({"account": "Brahma", "op": "add", "why": "store opened at a spot seen while scraping"})
+check("43: a shop added: the pre-shop cleared", (shops_now(), cs.money_state(cs.MONEY)["preshop"]), (["Brahma"], None))
+got = cs.money_preshop({"account": "Thrifty", "op": "set", "why": "test"})
+check("43: set with a shop: refused, unchanged", (bool(got.get("refused")), got["preshop"]), (True, None))
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+got = cs.money_preshop({"account": "Thrifty", "op": "set", "why": "no other runner"})
+check("43: set with no shop (nobody else running): Thrifty", got["preshop"], "Thrifty")
+check("43: cleared by its own account", cs.money_preshop({"account": "Thrifty", "op": "clear"})["preshop"], None)
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+
+# ---- the server: two shops (OWNER_DECISIONS 44)
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+check("44: max shops 1 by default", cs.money_state(cs.MONEY)["max_shops"], 1)
+check("44: set to 2 (the owner's word)", cs.money_maxshops({"n": 2, "why": "owner: two shops"})["max_shops"], 2)
+cs.money_shop({"account": "AMWF", "op": "add", "why": "test"})
+check("44: one shop with max 2: stays 2 (it only drops when two shops become one)", cs.money_state(cs.MONEY)["max_shops"], 2)
+cs.money_shop({"account": "Brahma", "op": "add", "why": "test"})
+got = cs.money_chain({"r1": "Thrifty", "r2": "AMWF", "shop": "Brahma", "r2_shop": True, "reason": "two-shop test"})
+sw = got["swap"]
+check("44: the two-shop chain: step 1 give18 AMWF (the richer shop) -> Thrifty, it closes; step 2 take Brahma's spot",
+      (got["created"], sw["info"]["mode"], sw["giver"], sw["receiver"], sw["info"]["r2_closes"],
+       [(c["mode"], c["giver"]) for c in sw["info"]["chain"]]), (True, "give18", "AMWF", "Thrifty", True, [("take", "Brahma")]))
+done, nxt = run_step(sw, R1, R2)
+check("44: ... step 1 done: AMWF out of the shops (a runner), Brahma still a shop, max shops back to 1, step 2 open",
+      (shops_now(), cs.money_state(cs.MONEY)["max_shops"], nxt and (nxt["info"]["mode"], nxt["giver"], nxt["receiver"])),
+      (["Brahma"], 1, ("take", "Brahma", "Thrifty")))
+cs.money_step({"swap_id": nxt["id"], "account": "Thrifty", "step": "x", "status": "failed"})
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+cs.money_shop({"account": "AMWF", "op": "add", "why": "test"})
+got = cs.money_chain({"r1": "Thrifty", "r2": "Brahma", "shop": "AMWF", "r2_shop": True, "reason": "one shop only"})
+check("44: r2_shop with one shop: refused", (got["swap"], bool(got.get("refused"))), (None, True))
+got = cs.money_chain({"r1": "Thrifty", "r2": "Brahma", "shop": "AMWF", "reason": "one-shop chain"})
+check("44: the usual one-shop chain still works (R2 a runner)", (got["created"], got["swap"]["info"].get("r2_closes")),
+      (True, False))
+cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "x", "status": "failed"})
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+
 # ---- the client
 cfgp = os.path.join(TMP, "cfg.json")
 json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))
@@ -303,7 +354,10 @@ unknown["worth"]["accounts"]["Thrifty"]["mesos_known"] = False
 check("a running account's mesos unknown: nothing (not decidable)", policy(unknown), (None, []))
 check("a swap open: nothing", policy(S(low, ["AMWF"], swap={"id": 3, "receiver": "AMWF", "giver": "Thrifty"})),
       (None, []))
-check("two shops (left from before): nothing here", policy(S(low, ["AMWF", "Thrifty"])), (None, []))
+check("two shops, the runner (Brahma 30k) at most 50k and half the richer shop's (AMWF 400k): the chain, AMWF (the "
+      "richer) gives the top 18, Brahma takes Thrifty's spot (OWNER_DECISIONS 44)",
+      (policy(S(low, ["AMWF", "Thrifty"])), posted[-1][1].get("r2_shop")),
+      (("swap", [("/api/money/chain", "Brahma", "AMWF", "Thrifty")]), True))
 check("no shop: the poorest running account (us) first asks the top 18 from the other two (owner 2026-10-17)",
       start(S(low)), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
 failed = S(low)
@@ -337,7 +391,9 @@ ms._last["couldnt_afford_at"] = 0
 check("31: no shop, nobody at or under 50k (Brahma 150k the poorest): all keep scraping", start(S(rich)), (None, []))
 check("31: no shop, Brahma at 50k exactly: it opens (top 18 from the others first)",
       start(S(dict(rich, Brahma=50_000))), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
-check("31: ... at 60k: nothing", start(S(dict(rich, Brahma=60_000))), (None, []))
+check("31: ... at 60k: not the opening; the pre-shop's top 18 instead (OWNER_DECISIONS 43, below)",
+      (start(S(dict(rich, Brahma=60_000))), posted[-1][1].get("pre")),
+      (("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]), True))
 ITEMS[0] = 3
 check("31: ... at 40k with only 3 items for sale: it opens all the same (no item count to open)",
       start(S(dict(rich, Brahma=40_000)))[0], "swap")
@@ -394,8 +450,12 @@ check("no shop: the richer of the other two", ms.order_to(S({"AMWF": 900_000, "T
 hour_cases = [("AMWF", S(low, ["AMWF"])), ("AMWF", S(low, ["AMWF", "Thrifty"])), ("Thrifty", S(low, ["AMWF", "Thrifty"])),
               ("Thrifty", S(low, ["AMWF", "Thrifty"], run=("Thrifty",))),
               ("Brahma", S({"Thrifty": 100_000, "Brahma": 300_000}, ["Thrifty", "Brahma"], run=("Thrifty", "Brahma")))]
-check("the hour mark never closes a store: one shop, two shops (richer or poorer, the other running or stopped)",
-      [(as_(a), ms._hour_decision(st)[0])[1] for a, st in hour_cases], [None] * len(hour_cases))
+check("the hour mark: one shop never closes; two shops with max shops 1 (OWNER_DECISIONS 44): the richer closes (AMWF "
+      "400k, Brahma 300k), the poorer stays, a shop's mesos unknown (stopped): nothing",
+      [(as_(a), ms._hour_decision(st)[0])[1] for a, st in hour_cases], [None, "close", None, None, "close"])
+two_ok = [(a, dict(st, max_shops=2)) for a, st in hour_cases]
+check("... max shops 2 (the owner's word): the hour mark never closes either shop",
+      [(as_(a), ms._hour_decision(st)[0])[1] for a, st in two_ok], [None] * len(two_ok))
 
 # each chain step's side (handle): give / receive, then what next
 calls = []
@@ -449,6 +509,83 @@ check("a new shop turn may relist once again", list(opened), [None, None])
 (ms.three, ms.sold_out_rows, ms.open_store, ms._mark_reprice, ms.give_up_shop) = _saved
 check("the store look and the mesos read: one look every 15 min (owner 2026-10-17)", (ms.STORE_LOOK_S, ms.CASH_LOOK_S),
       (900, 900))
+
+# OWNER_DECISIONS 43 (owner, 2026-10-18): three runners, no shop: the poorest running account at or under 100k is the
+# pre-shop: the top 18 from the others at once ("pre": nothing opened by it), scraping and buying on, the first free
+# store spot seen on entering a room taken; at 50k or an unpayable deal it opens with no second swap
+as_("Brahma")
+ms._last["couldnt_afford_at"] = 0
+pre = {"AMWF": 400_000, "Thrifty": 300_000, "Brahma": 90_000}
+def P(m, preshop=None, **k):
+    st = S(m, **k)
+    st["preshop"] = preshop
+    return st
+got = start(P(pre))
+check("43: Brahma 90k the poorest, no pre-shop yet: the top-18 start chain from the other two, as the pre-shop",
+      (got, posted[-1][1].get("pre"), "pre-shop" in posted[-1][1].get("reason", "")),
+      (("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]), True, True))
+check("43: ... at 100k exactly: the same", start(P(dict(pre, Brahma=100_000)))[1][0][0], "/api/money/start")
+check("43: ... at 110k: nothing (all scrape)", start(P(dict(pre, Brahma=110_000))), (None, []))
+check("43: Thrifty the poorer at 80k: it's the pre-shop, not us", start(P(dict(pre, Thrifty=80_000))), (None, []))
+check("43: a pre-shop already (Thrifty, running): nobody else starts one", start(P(pre, preshop="Thrifty")), (None, []))
+check("43: ... Thrifty not running: it doesn't hold us back (we start ours)",
+      start(P(pre, preshop="Thrifty", run=("AMWF", "Brahma")))[1][0][:2], ("/api/money/start", "Brahma"))
+check("43: we're the pre-shop at 80k: nothing more (the rooms do the rest)", start(P(dict(pre, Brahma=80_000), "Brahma")),
+      (None, []))
+st = P(dict(pre, Brahma=80_000), "Brahma")
+st["last_swap"] = {"id": 30, "status": "failed", "receiver": "Brahma", "info": {"mode": "give18", "pre": True}}
+check("43: our pre-shop top-18 trade failed, the hour up: tried again", start(st)[1][0][:2], ("/api/money/start", "Brahma"))
+st["cooldown_s"] = 1200
+check("43: ... within the hour: not yet", start(st), (None, []))
+check("43: we're the pre-shop and hit 50k: we open, no second swap (the shop added)",
+      start(P(dict(pre, Brahma=45_000), "Brahma")), ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+ms._last["couldnt_afford_at"] = time.time()
+check("43: ... or sent an unpayable buy order (after the buy orders): the same",
+      start(P(pre, "Brahma")), ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+WAITING[0] = 1
+check("43: ... a buy order still waiting: the opening waits for it", start(P(pre, "Brahma")), (None, []))
+WAITING[0] = 0
+ms._last["couldnt_afford_at"] = 0
+WAITING[0] = 1
+check("43: a buy order waiting: no pre-shop top 18 yet", start(P(pre)), (None, []))
+WAITING[0] = 0
+check("43: nobody else running: the pre-shop with what we hold (set on the server, no swap)",
+      start(P(pre, run=("Brahma",))), (None, [("/api/money/preshop", "Brahma", "set")]))
+check("43: Thrifty at 40k while we're the pre-shop at 80k: Thrifty opens (its own start chain), we ask nothing",
+      start(P(dict(pre, Brahma=80_000, Thrifty=40_000), "Brahma")), (None, []))
+check("43: a shop already: no pre-shop (the one-shop rules)",
+      ms.preshop(dict(P(pre, "Brahma"), shops=["AMWF"])), None)
+ms._last["state"] = P(pre, "Brahma")
+check("43: preshop_me: we're it", ms.preshop_me(), True)
+as_("Thrifty")
+check("43: ... not for another account", ms.preshop_me(), False)
+as_("Brahma")
+ms._last["state"] = None
+
+# OWNER_DECISIONS 44 (owner, 2026-10-18): two shops only on the owner's word (max shops 2, back to 1 by itself); the
+# runner low: the richer shop closes and gives it the top 18, the runner takes the poorer shop's spot; its unpayable deals
+# to the richer shop
+as_("Thrifty")
+two = {"AMWF": 300_000, "Brahma": 100_000, "Thrifty": 40_000}
+check("44: two shops (AMWF 300k richer, Brahma 100k), Thrifty 40k: the chain AMWF -> Thrifty, then Brahma's spot",
+      policy(S(two, ["AMWF", "Brahma"])), ("swap", [("/api/money/chain", "Thrifty", "AMWF", "Brahma")]))
+check("44: ... Thrifty at 60k (over 50k): nothing", policy(S(dict(two, Thrifty=60_000), ["AMWF", "Brahma"])), (None, []))
+check("44: ... Thrifty 40k but over half the richer's (AMWF 70k, Brahma 60k): nothing",
+      policy(S(dict(two, AMWF=70_000, Brahma=60_000), ["AMWF", "Brahma"])), (None, []))
+check("44: ... a shop not running (Brahma stopped): nothing (each shop does its step)",
+      policy(S(two, ["AMWF", "Brahma"], run=("AMWF", "Thrifty"))), (None, []))
+as_("AMWF")
+check("44: ... the shops ask nothing themselves", policy(S(two, ["AMWF", "Brahma"])), (None, []))
+as_("Thrifty")
+check("44: an order Thrifty can't pay with two shops and no other runner: the richer shop that can pay (AMWF)",
+      ms.order_to(S(two, ["AMWF", "Brahma"]), cost=150_000), "AMWF")
+check("44: ... one only Brahma can't pay but AMWF can: still AMWF; one neither can: nobody",
+      (ms.order_to(S(two, ["AMWF", "Brahma"]), cost=200_000), ms.order_to(S(two, ["AMWF", "Brahma"]), cost=400_000)),
+      ("AMWF", None))
+check("44: ... one shop and the other runner can't pay: still nobody (unchanged: the shop never chases)",
+      ms.order_to(S({"AMWF": 900_000, "Thrifty": 50_000, "Brahma": 1_000}, ["AMWF"]), cost=100_000), None)
+check("44: max_shops: 1 by default, the server's otherwise", (ms.max_shops({}), ms.max_shops({"max_shops": 2})), (1, 2))
+as_("Brahma")
 
 bad = 0
 for name, got, want in checks:

@@ -1066,10 +1066,16 @@ def find_tooltip(frame, cx, cy, ref=None):
     return frame[y0 + y:y0 + bottom + 1, x0 + x:x0 + x + w], x0 + x, y0 + y
 
 
-def tooltip_title_line(box, cursor):
+TITLE_LINE2_GAP = (12, 18)   # a wrapped title's 2nd line starts this many rows below the 1st's top (15 measured: the
+#   Ink-and-Wash Painting Name Tag Ring, 2026-10-18); a one-line title has nothing there (the picture starts lower)
+
+
+def tooltip_title_line(box, cursor, second=False):
     """The tooltip's first text line (the item name) as black-on-white, keeping only the letters'
     pure-white cores: the box is see-through, so the letters' soft edges vary with what's behind.
-    cursor: the cursor's point within the box; the game's white hand cursor is drawn over the box."""
+    cursor: the cursor's point within the box; the game's white hand cursor is drawn over the box.
+    second: the title's 2nd line instead (a long name wraps: "Ink-and-Wash Painting / Name Tag Ring",
+    owner 2026-10-18), or None if the title has one line."""
     white = box.min(axis=2) >= 250
     cx, cy = cursor
     white[max(0, cy - CURSOR_SIZE[2]):max(0, cy + CURSOR_SIZE[3]),
@@ -1100,6 +1106,16 @@ def tooltip_title_line(box, cursor):
             break
     if top is None:
         return None
+    if second:
+        top2, run = None, 0
+        for y in range(top + TITLE_LINE2_GAP[0], min(len(has_white), top + TITLE_LINE2_GAP[1] + 8)):
+            run = run + 1 if has_white[y] else 0
+            if run == 8:
+                top2 = y - 7
+                break
+        if top2 is None or top2 > top + TITLE_LINE2_GAP[1]:
+            return None
+        top = top2
     line = white[max(0, top - 2):top + TOOLTIP_LINE_H]
     return cv2.cvtColor(np.where(line, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
 

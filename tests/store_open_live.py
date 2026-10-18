@@ -64,6 +64,12 @@ if os.path.exists(_loc_file):
         _owner_said = True
     except ValueError:
         print(f"store_location.txt didn't read as '<channel> <room>' ({_raw.strip()!r}): ignored", flush=True)
+_f0 = sr.grab(hwnd)
+_a0 = sr.find_anchor(_f0)
+if _a0 is not None and not store.is_own_store(_f0, _a0):   # (another seller's shop we were reading, not ours: left first;
+    import room_crawler                                    #  2026-10-18 AMWF, faeQrow's "NX" taken for our store window)
+    print("ANOTHER SELLER'S SHOP UP: leaving it" + ("" if room_crawler.leave_shop(hwnd) else " FAILED"), flush=True)
+    time.sleep(0.5)
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 # (an OPENED store, OPEN STORE greyed: nothing to fill or open; it counts as opened. Review H2/M1, 2026-10-12: a
 # "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop)
@@ -111,7 +117,10 @@ elif not plan_only:
         print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
     _here = (lambda: store.open_right_here(hwnd, room=_h["room"], ready=_h.get("ready"), given_at=_h.get("given_at"))
              if _h else store.open_right_here(hwnd))
-    if not (_here() if here_only else store.open_somewhere(hwnd)):
+    _room_only = getattr(store, "ROOM_ONLY", None)   # (the pre-shop's spot seen while scraping: money_swap.space_check)
+    if _room_only:
+        print(f"room only: the free spots seen in room {_room_only[0]} as we came in", flush=True)
+    if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 if not already_open:

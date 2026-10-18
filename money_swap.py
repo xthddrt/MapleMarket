@@ -149,6 +149,9 @@ def order_to(st, cost=None, passed=()):
     ok = [a for a in others() if a not in shops(st) and running(st, a) and machine_of(st, a) not in passed   # (never
           #   a shop: OWNER_DECISIONS 28, the runners send orders only to each other)
           and (cost is None or mesos(a) is None or mesos(a) >= cost)]
+    if not ok and len(shops(st)) >= 2:   # (two shops, no other runner: the richer shop that can pay goes for it,
+        ok = [a for a in shops(st) if a != account() and running(st, a) and machine_of(st, a) not in passed   # its store
+              and (cost is None or mesos(a) is None or mesos(a) >= cost)]   # closed and opened again; OWNER_DECISIONS 44)
     return max(ok, key=lambda a: (mesos(a) or 0, -ACCOUNTS.index(a))) if ok else None
 
 
@@ -705,6 +708,11 @@ OPEN_AT_MESOS = 50_000    # three accounts, no shop (owner, 2026-10-17, OWNER_DE
                           #   (AFFORD_S); it opens the shop (after the top 18 from the others). No item count to open
                           #   (owner: "not when you have 18 to list to sell"; was OPEN_MIN_ITEMS 18, decision 30)
 AFFORD_S = 15 * 60        # a buy order sent for a deal we couldn't pay for counts as the trigger this long
+PRESHOP_AT_MESOS = 100_000   # three runners, no shop (owner, 2026-10-18, OWNER_DECISIONS 43): the poorest running account at
+                             #   or under this is the pre-shop: it takes the top 18 from the others at once (giving back
+                             #   the rest), scrapes and buys on, and opens its store at the first free spot it sees on
+                             #   entering a room (space_check); at OPEN_AT_MESOS or an unpayable deal (after the buy
+                             #   orders) it searches for a spot as before, with no second swap
 CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
 
 
@@ -780,6 +788,7 @@ def _shop_rows(hwnd, st):
         rows, a = store.store_all_rows(hwnd)
         if a is None:
             return None
+        store.record_store_rows(rows, "store look", lambda *_: None)   # (the sales tracker: read anyway, recorded)
         feed = {int(r["item_id"]): r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]
                 if r.get("item_id") is not None}
         recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
@@ -796,6 +805,148 @@ SWAP_MESOS_MAX = 50_000   # three runners (OWNER_DECISIONS 28): a runner at or u
 SWAP_SHOP_SHARE = 0.5     # ... and at or under this share of the shop's mesos starts the chain (it becomes the shop)
 
 
+def preshop(st):
+    """The pre-shop (OWNER_DECISIONS 43) from the server's state, or None: only while it's running (a stopped one doesn't
+    hold the others back) and there's no shop."""
+    a = (st or {}).get("preshop")
+    return a if a and not shops(st) and (a == account() or running(st, a)) else None
+
+
+def preshop_me():
+    """True if we're the pre-shop (the latest state seen: between rooms): each room entered is looked at for a store
+    spot first (space_check)."""
+    return three() and preshop(_last.get("state")) == account()
+
+
+def _policy_preshop(st, m, live, log):
+    """Three runners, no shop, nobody at OPEN_AT_MESOS nor short (OWNER_DECISIONS 43, owner 2026-10-18: "if you have 100k
+    or less in 3 runner situation, you pre-emptively swap the top 18 for rest with the 2 other runners and then any shop
+    space you see while you enter a new room, you go for the shop spot instead of scraping"): the poorest running account
+    at or under PRESHOP_AT_MESOS becomes the pre-shop, after the buy orders: the top-18 start chain from the others,
+    nothing opened by it ("pre"); nobody else running: the pre-shop with what it holds. Its chain failed: tried again
+    once the hour between swaps is up. Returns our side of a swap made, or None."""
+    me, pre = account(), preshop(st)
+    last = st.get("last_swap") or {}
+    retry = (pre == me and (last.get("info") or {}).get("pre") and last.get("receiver") == me
+             and last.get("status") == "failed" and not st.get("cooldown_s"))
+    if pre is not None and not retry:
+        return None
+    if pre is None:
+        cand = [a for a in live if not _too_few(st, a) and m.get(a) is not None and m[a] <= PRESHOP_AT_MESOS]
+        if min(cand, key=lambda a: (m[a], ACCOUNTS.index(a)), default=None) != me:
+            return None
+    givers = [a for a in live if a != me]
+    waiting = _orders_waiting(givers or [me])
+    if waiting != 0:   # (buy orders first, as every swap: OWNER_DECISIONS 42)
+        if time.time() - _last.get("said_orders", 0) > 300:
+            _last["said_orders"] = time.time()
+            log(f"  pre-shop: {me} would take the top 18, but " + ("the buy orders can't be checked" if waiting is None
+                else f"{waiting} buy order(s) wait to be bought") + ": buy orders first")
+        return None
+    reason = (f"pre-shop: {me} has {m[me]:,} mesos (at most {PRESHOP_AT_MESOS:,}): "
+              + (f"takes the top 18 from {' and '.join(givers)}" if givers else "no other runner: with what it holds")
+              + ", then the first store spot it sees while scraping" + (" (its last top-18 trade failed: again)"
+                                                                        if retry else ""))
+    if not givers:
+        _post("/api/money/preshop", {"account": me, "op": "set", "why": reason})
+        _last["state"] = None
+        log(f"  {reason}")
+        _alert(reason, kind="shop_policy")
+        return None
+    got = _post("/api/money/start", {"account": me, "givers": givers, "reason": reason, "pre": True})
+    _last["state"] = None
+    sw = got.get("swap")
+    if not sw:
+        log(f"  {reason}, but not now: {got.get('refused') or got}")
+        return None
+    log(f"  {reason}: from swap {sw['id']}")
+    _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
+    return sw if me in (sw["receiver"], sw["giver"]) else None
+
+
+def space_check(hwnd, db, room, look, log=print):
+    """The pre-shop, in a room just entered (room_crawler.SPACE_CHECK, right after the crawl's look of the room): a free
+    store spot in that look -> our store opened there (tests/store_open_live.py with store.ROOM_ONLY: that room's
+    spots only), then ShopTime (the store is up: the shop from now). None: no free spot (the room is crawled as
+    usual). The spots there all refused: back to the room's entrance, room_crawler.SpaceTried (the room is crawled
+    from a fresh look). OWNER_DECISIONS 43."""
+    import room_crawler
+    import room_mover
+    import runpy
+    import store
+    free, _, _ = store.look_for_space(hwnd, room, db, log, look=look)
+    if not free:
+        return None
+    me = account()
+    log(f"  pre-shop: a free store spot in room {room}: going for it instead of scraping")
+    store.ROOM_ONLY = (room, look)
+    store.MIN_LISTINGS = None   # (any number of listings: the three-account shop, as open_store)
+    opened = False
+    try:
+        opened = bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__")
+                      .get("opened"))
+    except SystemExit as e:
+        log(f"  store: {e}")
+    finally:
+        store.ROOM_ONLY, store.MIN_LISTINGS = None, None
+        sr.FAST = False
+    if opened:
+        why = f"pre-shop: our store opened at a free spot seen in channel {sr.CHANNEL} room {room} while scraping"
+        _post("/api/money/shop", {"account": me, "op": "add", "why": why})
+        _last["state"], _last["opening"] = None, time.time()
+        log(f"  {why}: the shop now")
+        _alert(f"{me}: {why}", kind="shop_policy")
+        raise ShopTime()
+    if store.store_all_rows(hwnd)[1] is not None:   # (a store window up but not opened: the store's way, by hand)
+        stop(f"the store window is up in room {room} but not opened (see above): check it by hand", log)
+    if not room_mover.back_to_room_entrance(hwnd, room, log):
+        raise RuntimeError(f"couldn't get back to room {room}'s entrance after its store spots")
+    if room in room_mover.JUMP_ROOMS:
+        sr.press_key("shift")   # (the arrival jump: the camera up to the crawls' view again)
+        time.sleep(1.0)
+    raise room_crawler.SpaceTried(room)
+
+
+def max_shops(st):
+    """How many shops may stand (the server's; 1 unless the owner said two: OWNER_DECISIONS 44)."""
+    return int((st or {}).get("max_shops") or 1)
+
+
+def _richer(st, cur, m):
+    """The shop with the more mesos of two (a tie: the later in ACCOUNTS)."""
+    return max(cur, key=lambda a: (m.get(a) if m.get(a) is not None else -1, ACCOUNTS.index(a)))
+
+
+def _policy_two_shops(st, cur, runners, m, log):
+    """Two shops and a runner (OWNER_DECISIONS 44, owner 2026-10-18: "richer shop closes, swaps top 18 with only runner,
+    and only runner takes the shop location of poorer shop"): the runner at most SWAP_MESOS_MAX and at most
+    SWAP_SHOP_SHARE of the richer shop's mesos asks for the chain (money_chain with r2_shop: give18 richer shop ->
+    runner, its store closed first; then take, the poorer shop's spot to the runner): one shop after, max shops back
+    at 1. Both shops must be running (each does its step). Returns our side of a swap made, or None."""
+    me = account()
+    if not all(running(st, a) for a in cur):
+        return None
+    richer = _richer(st, cur, m)
+    poorer = next(a for a in cur if a != richer)
+    cand = [a for a in runners if m[a] <= SWAP_MESOS_MAX and m[a] <= m[richer] * SWAP_SHOP_SHARE]
+    r1 = min(cand, key=lambda a: (m[a], ACCOUNTS.index(a))) if cand else None
+    if r1 != me:
+        return None
+    reason = (f"two shops: {me} has {m[me]:,} mesos (at most {SWAP_MESOS_MAX:,} and half of {richer}'s {m[richer]:,}): "
+              f"{richer} (the richer shop) closes and gives {me} the top 18, then {me} takes {poorer}'s spot: one shop")
+    got = _post("/api/money/chain", {"r1": me, "r2": richer, "shop": poorer, "r2_shop": True, "reason": reason})
+    _last["state"] = None
+    sw = got.get("swap")
+    if not sw:
+        if time.time() - _last.get("said_chain", 0) > 600:
+            _last["said_chain"] = time.time()
+            log(f"  {reason}, but no chain now: {got.get('refused') or got}")
+        return None
+    log(f"  {reason}: chain from swap {sw['id']}")
+    _alert(f"{reason}: chain from swap {sw['id']}", kind="shop_policy")
+    return sw if me in (sw["receiver"], sw["giver"]) else None
+
+
 def _policy_three(st, log):
     """The runner's move with three money accounts (owner, 2026-10-17, OWNER_DECISIONS 28: "An account is a shop at all
     times ... 2 runner 1 shop"), between rooms:
@@ -807,7 +958,11 @@ def _policy_three(st, log):
       such runner (R1) asks for the chain (central_server.money_chain: give18 R2 -> R1, the top 18 of the two runners'
       stock; then take, the shop's spot handed to R1; owner 2026-10-17: "only 2 swaps"); only R1 asks. One runner
       active (the third account stopped or scrape-only): the take alone;
-    - two shops or more (left from before): nothing here (the richer shop closes at its hourly check).
+    - two shops (the owner's word, OWNER_DECISIONS 44): when the runner has at most SWAP_MESOS_MAX and at most
+      SWAP_SHOP_SHARE of the richer shop's mesos, the chain: the richer shop closes its store and gives the runner the
+      top 18 of their two stocks (give18, "r2_shop"), then the runner takes the poorer shop's spot (take): one shop
+      after; both shops must be running. (With max shops back at 1, the richer shop also closes at its hour mark:
+      _hour_decision.)
     Returns our side of a swap made, or None."""
     if st.get("swap"):
         return None
@@ -823,7 +978,7 @@ def _policy_three(st, log):
         can = [a for a in live if not _too_few(st, a) and (m[a] <= OPEN_AT_MESOS or (a == me and _short_lately()))]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
-            return None
+            return None if can else _policy_preshop(st, m, live, log)
         waiting = _orders_waiting([a for a in live if a != me] or [me])
         if waiting != 0:   # (buy orders first: the chain, or the opening, waits for them; asked again between rooms)
             if time.time() - _last.get("said_orders", 0) > 300:
@@ -834,6 +989,8 @@ def _policy_three(st, log):
         _, trig = _open_trigger(st, m)
         n = items_for_sale(st)
         givers = [a for a in live if a != me]
+        if preshop(st) == me:   # (the pre-shop holds its top 18 already: no second swap, straight to the spot search;
+            givers = []          #  owner, 2026-10-18, OWNER_DECISIONS 43)
         last = st.get("last_swap") or {}
         failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
                   and last.get("status") == "failed")
@@ -851,14 +1008,17 @@ def _policy_three(st, log):
             _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
             return sw if me in (sw["receiver"], sw["giver"]) else None
         _last["start_chain"] = None
-        why = (f"no shop: {me} ({trig}) opens one ({n} items for sale)" if not givers else
-               "no shop: the top-18 trade before our store failed: we open with what we hold")
+        why = ((f"no shop: {me} ({trig}), the pre-shop, holds its top 18: opens one, no second swap ({n} items for "
+                f"sale)" if preshop(st) == me else f"no shop: {me} ({trig}) opens one ({n} items for sale)")
+               if not givers else "no shop: the top-18 trade before our store failed: we open with what we hold")
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
         _last["state"] = None
         _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
         _alert(f"{me}: {why}", kind="shop_policy")
         raise ShopTime()
+    if len(cur) == 2 and runners:
+        return _policy_two_shops(st, cur, runners, m, log)
     if len(cur) != 1 or not runners:
         return None
     shop = cur[0]
@@ -1268,6 +1428,7 @@ def _post_stock(hwnd, sw, log):
     store.close_inventory(hwnd)   # (the store's list read with nothing over it)
     if store_watch.own_store_open():
         listed, _ = store.store_all_rows(hwnd)
+        store.record_store_rows(listed, "closing: swap", log)   # (the sales tracker: the store's last state before it closes)
         feed, held = buyer.feed() or {}, set(_costs())
         for r in listed:
             if not r.get("sold"):
@@ -1343,7 +1504,9 @@ def _give_nothing(hwnd, sw, plan, log):
     log(f"  the plan: no trade: {other} holds its {len(plan.get('listings') or [])} listings itself")
     came = None
     if store_watch.own_store_open() and not sw.get("both_shops"):
-        if _handover(_my_spot()):
+        # (the richer of two shops giving the runner its top 18, OWNER_DECISIONS 44: the runner takes the OTHER shop's
+        #  spot, never ours: closed now, no handover wait)
+        if _handover(_my_spot()) and not (sw.get("info") or {}).get("r2_closes"):
             log(f"  handover: our store stays open until {other} stands under it")
             try:
                 came = (wait_partner(sw, lambda s: (s.get("receiver_step") or "") in ("under the store", "no handover"),
@@ -2049,7 +2212,8 @@ def shop_loop(hwnd, log=print):
         if sw:
             return sw   # (we give, or we receive: a trade closes our store first, no trade keeps it; _receive)
         try:
-            if not three() and _serve_as_shop(hwnd, st, cash, log):   # (three runners: the shop never chases orders)
+            if (not three() or len(shops(st)) >= 2) and _serve_as_shop(hwnd, st, cash, log):   # (three runners: the
+                #   shop never chases orders; two shops: the ones handed to it, OWNER_DECISIONS 44)
                 listed_at = time.time()
                 cash, cash_at = None, 0.0   # (we spent mesos: read afresh, a lower reading taken)
                 continue
@@ -2227,7 +2391,17 @@ def _hour_decision(st):
     another hour (fewer mesos ourselves, two shops still wanted, or not decidable now)."""
     if three():   # (OWNER_DECISIONS 28; owner, 2026-10-17: "there should only be shop closing if it is a swap nothing
         #   else": the hour mark never closes a store, whatever the shops and mesos)
-        return None, f"one shop at all times: a store closes only in a swap ({len(shops(st))} open)"
+        cur = shops(st)
+        if len(cur) >= 2 and max_shops(st) < 2:   # (OWNER_DECISIONS 44: two shops with max shops 1: the richer closes)
+            m = _mesos_active(st) or {}
+            if any(m.get(a) is None for a in cur):
+                return None, "two shops, max shops 1: a shop's mesos not known yet"
+            if _richer(st, cur, m) == account():
+                return "close", (f"two shops, max shops 1: we're the richer shop ({m[account()]:,} vs "
+                                 + ", ".join(f"{a} {m[a]:,}" for a in cur if a != account()) + "): back to scraping")
+            return None, "two shops, max shops 1: the richer shop closes at its hour, not us"
+        return None, (f"one shop at all times: a store closes only in a swap ({len(cur)} open"
+                      + (", max shops 2" if max_shops(st) >= 2 else "") + ")")
     n, why = target_shops(st)   # (the two-account rules, as before)
     if n is None:
         return None, why
@@ -2385,7 +2559,13 @@ def _serve_as_shop(hwnd, st, cash, log):
         for_us = sync_client.get(cfg, f"/api/orders/pending?for={quote(account())}&{age}", timeout=10).get("orders") or []
     except Exception:   # noqa: BLE001
         return False
-    if two:   # (two shops: of those whose mesos cover it, the one with FEWER mesos goes first, the other backs it up
+    if three():   # (three accounts, two shops: only the orders handed to us (order_to: the richer shop when no runner
+        #   can go), no racing or backing up; OWNER_DECISIONS 44)
+        if not for_us:
+            return False
+        two = False
+        ours = True
+    elif two:   # (two shops: of those whose mesos cover it, the one with FEWER mesos goes first, the other backs it up
         #   after BACKUP_AFTER_S; owner, 2026-10-15. What our store's mesos don't cover is handed on below, the store
         #   left open: a shop never closes for an order it can't pay. Was: the one with more mesos)
         we_fewer = (theirs is not None and cash is not None   # (the partner's mesos not read: not decided on a guess)
@@ -2561,6 +2741,14 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
     if kind == "store_too_few":
         _last["too_few_at"] = time.time()   # (_policy_buyer: no store of ours asked for again for TOO_FEW_WAIT_S)
+    try:   # (the sales tracker: the store's last state before it closes; owner, 2026-10-18)
+        import store_watch
+        if store_watch.own_store_open():
+            _rows, _a = store.store_all_rows(hwnd)
+            if _a is not None:
+                store.record_store_rows(_rows, "closing: give up", log)
+    except Exception as e:   # noqa: BLE001  (never in the close's way)
+        log(f"  (store rows not recorded before the close: {type(e).__name__}: {e})")
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)
     _post("/api/money/shop", {"account": account(), "op": "remove", "why": f"{account()}: {why}"})   # (only us: the
@@ -2644,6 +2832,10 @@ def handle(sw, hwnd, log=print):
             _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
             shop_turn(hwnd, log)
             return
+        if mode == "give18" and (sw.get("info") or {}).get("pre") and not (sw.get("info") or {}).get("chain"):
+            log("=== pre-shop: the top 18 of the runners' stock is ours: scraping and buying on; the first free store "
+                "spot seen on entering a room is ours (OWNER_DECISIONS 43)")
+            return
         if mode == "give18":   # (the chain, OWNER_DECISIONS 28: its next step is open the moment ours is done: straight
             #   on to it, no room in between; desk2's review, 2026-10-17)
             log(f"=== chain step {(sw.get('info') or {}).get('chain_step')}: the top-18 items are ours; the next step now")
@@ -2657,9 +2849,14 @@ def handle(sw, hwnd, log=print):
         shop_turn(hwnd, log)
 
 
-if __name__ == "__main__":   # python money_swap.py status | set-shop <AMWF|Thrifty|none> | fail-swap "why"
+if __name__ == "__main__":   # python money_swap.py status | set-shop <AMWF|Thrifty|none> | fail-swap "why" | max-shops <1|2>
     import sys
-    if sys.argv[1:2] == ["set-shop"]:
+    if sys.argv[1:2] == ["max-shops"]:
+        # (OWNER_DECISIONS 44: 2 only on the owner's word; back to 1 by itself when two shops become one)
+        why = " ".join(sys.argv[3:]) or "set by hand on the owner's word (money_swap.py max-shops)"
+        print(json.dumps({k: v for k, v in _post("/api/money/maxshops", {"n": int(sys.argv[2]), "why": why}).items()
+                          if k in ("max_shops", "shops")}, indent=1))
+    elif sys.argv[1:2] == ["set-shop"]:
         who = sys.argv[2] if len(sys.argv) > 2 else ""
         print(json.dumps(_post("/api/money/shop", {"account": None if who.lower() == "none" else who,
                                                    "why": "set by hand (money_swap.py set-shop)"}), indent=1))

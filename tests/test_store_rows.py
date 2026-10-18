@@ -29,6 +29,20 @@ buyer.feed = lambda: {2041021: {"fair": 240_000}, 1002001: {"fair": 160_000}}
 sync_client.load_config = lambda *a, **k: {"machine": "desk1"}
 sent = []
 sync_client.post = lambda cfg, path, rec, timeout=30: sent.append((path, rec))
+
+
+class _Now:   # (the server post runs in a thread: here at once, so its result is there to check)
+    def __init__(self, target, daemon=None):
+        self.target = target
+
+    def start(self):
+        self.target()
+
+
+store.threading.Thread = _Now
+import store_policy  # noqa: E402
+store_policy.OPEN_ROWS = os.path.join(TMP, "store_open_rows.json")
+json.dump({"opened_at": 1_792_000_000.0, "rows": []}, open(store_policy.OPEN_ROWS, "w", encoding="utf-8"))
 rows = [{"item_name": "Cape LUK Scroll: Interm...", "quantity": 2, "price": 221_999, "sold": False, "bundle_size": 1},
         {"item_name": "Angel Halo", "quantity": 0, "price": 149_999, "sold": True, "bundle_size": 1},
         {"item_name": "Unknown thing", "quantity": 1, "price": 5_000, "sold": False, "bundle_size": 1}]
@@ -39,6 +53,9 @@ check("written: reason 'store rows (...)', the store's place, each row", (rec["r
 check("a row: item id, units left, sold flag, price, the feed's fair",
       [(i["item_id"], i["units"], i["sold"], i["price"], i["fair"]) for i in rec["items"]],
       [(2041021, 2, False, 221_999, 240_000), (1002001, 0, True, 149_999, 160_000), (None, 1, False, 5_000, None)])
+from datetime import datetime  # noqa: E402
+check("the store's opening time in the record (a restart's record isn't an opening)",
+      rec["opened_at"], datetime.fromtimestamp(1_792_000_000.0).astimezone().isoformat(timespec="seconds"))
 check("sent to the server as a stock record", (sent[-1][0], sent[-1][1]["reason"]), ("/api/inventory", "store rows (hourly check)"))
 sync_client.post = lambda *a, **k: (_ for _ in ()).throw(OSError("down"))
 said = []
@@ -49,6 +66,12 @@ buyer.feed = lambda: (_ for _ in ()).throw(RuntimeError("no feed"))
 said.clear()
 store.record_store_rows(rows, "opened", log=said.append)
 check("anything failing: no exception, said", any("not recorded" in s for s in said), True)
+
+# the store's last state recorded before every close that reads it (swap, give up) and on every read of it anyway
+ms = open(os.path.join(ROOT, "money_swap.py"), encoding="utf-8").read()
+check("money_swap: recorded at a swap's close, a give-up's close, the store look, the hourly check",
+      [ms.count(f'record_store_rows({x}') for x in ('listed, "closing: swap"', '_rows, "closing: give up"',
+                                                     'rows, "store look"', 'rows, "hourly check"')], [1, 1, 1, 1])
 
 # the server's latest-stock lookups skip 'store rows' records (the same WHERE clause as central_server)
 db = sqlite3.connect(":memory:")

@@ -461,6 +461,7 @@ def judge_tooltip(f, line, box, bx, by, hx, hy):
     """(name, title OCR, why, box used) of a tooltip found at the cursor (hx, hy) (box at bx, by; line its title line): the
     item's name, or None (cut short, or not a traded item)."""
     at_edge = False
+    ox, oy = bx, by   # (where the box used stands: its title's 2nd line read from it)
     if cut_short(line, bx, by, hx, hy):
         # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
         whole = whole_box(f, hx, hy, box.shape[0])
@@ -474,9 +475,18 @@ def judge_tooltip(f, line, box, bx, by, hx, hy):
                     and not cut_short(None, whole[1], whole[2], hx, hy)):
                 return None, "", "the tooltip's box was found cut short", None
             at_edge = True
-        box = whole[0]
+        box, ox, oy = whole
     title = sr.tooltip_title_text(line) if line is not None else ""
     name, why = match_name(title)
+    if name is None and line is not None and "equally" not in why:
+        # (a long name wraps onto a 2nd line: the first alone isn't a traded item; owner, 2026-10-18: AMWF's
+        #  "Ink-and-wash Painting" (Name Tag Ring) never listed)
+        line2 = sr.tooltip_title_line(box, (hx - ox, hy - oy), second=True)
+        title2 = sr.tooltip_title_text(line2) if line2 is not None else ""
+        if title2:
+            name2, why2 = match_name(f"{title} {title2}")
+            if name2 is not None or "equally" in why2:
+                title, name, why = f"{title} {title2}", name2, why2
     if name is None and "equally" in why:
         res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
         name, why = match_name(title, " ".join(r[1] for r in (res or [])))
@@ -620,14 +630,24 @@ def record_store_rows(rows, why, log=print):
                           "sold": bool(r.get("sold")), "price": r.get("price"), "bundle": r.get("bundle_size"),
                           "fair": (feed.get(iid) or {}).get("fair") if iid is not None else None})
         cfg = sync_client.load_config()
+        try:   # (when this store opened, so a restart's record isn't taken for an opening: time listed exact)
+            import store_policy
+            with open(store_policy.OPEN_ROWS, encoding="utf-8") as fh:
+                opened_at = float(json.load(fh)["opened_at"])
+            opened_at = datetime.fromtimestamp(opened_at).astimezone().isoformat(timespec="seconds")
+        except Exception:   # noqa: BLE001
+            opened_at = None
         rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or [])}
+               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or []),
+               "opened_at": opened_at}
         with open(STORE_ROWS_LOG, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
-        try:
-            sync_client.post(cfg, "/api/inventory", rec, timeout=30)
-        except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
-            log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
+        def send():
+            try:
+                sync_client.post(cfg, "/api/inventory", rec, timeout=30)
+            except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
+                log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
+        threading.Thread(target=send, daemon=True).start()   # (a swap's close never waits on the server)
     except Exception as e:   # noqa: BLE001  (the tracker never stops the store)
         log(f"  (store rows not recorded: {type(e).__name__}: {e})")
 
@@ -2024,13 +2044,15 @@ def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None, gap=MIN_GAP):
     return sorted((r[len(r) // 2] for r in runs), key=lambda x: abs(x - here_x))
 
 
-def look_for_space(hwnd, room, db, log=print):
+def look_for_space(hwnd, room, db, log=print, look=None):
     """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
     on, then in rooms 7-11 the bottom floor, each nearest first with players near last; our tag; the signs seen) or
-    ([], tag, signs)."""
+    ([], tag, signs). look: a look at the room just taken (room_crawler.look_round: the crawl's, for the pre-shop's
+    space_check), else one is taken."""
     import room_crawler
-    room_crawler.park_for_room_shot(hwnd)
-    look = room_crawler.look_round(hwnd)
+    if look is None:
+        room_crawler.park_for_room_shot(hwnd)
+        look = room_crawler.look_round(hwnd)
     if look is None:
         return [], None, []
     tag = name_tag(look["frame"])
@@ -2100,6 +2122,8 @@ def look_for_space(hwnd, room, db, log=print):
 
 
 SPACE_ONLY = False   # a test: try the permit at the free spots, and CANCEL the name box at the first the game takes
+ROOM_ONLY = None     # (room, the crawl's look of it): tests/store_open_live.py tries that room's free spots only (the
+                     # pre-shop's space_check, OWNER_DECISIONS 43); None: the usual search (open_somewhere)
 NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's recording, 2026-10-11)
 
 
@@ -2169,14 +2193,14 @@ def planned_from(x, fy, signs):
     return min(on, key=lambda s: abs(s[0] - x)) if on else None
 
 
-def open_at_free_spot(hwnd, room, db, log=print):
+def open_at_free_spot(hwnd, room, db, log=print, look=None):
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
     turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
     the camera has moved, so the entrance view's screen positions no longer apply). The bottom floor of rooms 7-11:
     walking toward the spot drops us off the central rock; if we're still up, Down + jump."""
     import room_mover
-    free, tag, signs = look_for_space(hwnd, room, db, log)
+    free, tag, signs = look_for_space(hwnd, room, db, log, look=look)
     if not free:
         return "full"
     slot = None   # (the permit found by its icon when it's used: try_open_here)
@@ -2765,6 +2789,20 @@ def open_right_here(hwnd, log=print, room=None, ready=None, given_at=None):
             save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
         import channel as chan
         set_store_location(chan.STATE.get("channel"), here, "the old store's spot" if room is not None else "the owner's spot", log)
+        return True
+    return False
+
+
+def open_in_room(hwnd, log=print):
+    """ROOM_ONLY's room, where we stand at its entrance: its free spots in the crawl's look (open_at_free_spot), the
+    store named at the first the game takes. True when the store window is up."""
+    import channel as chan
+    room, look = ROOM_ONLY
+    got = open_at_free_spot(hwnd, room, sr.open_db(), log, look=look)
+    if got == "named":
+        ch = chan.STATE.get("channel") or sr.CHANNEL
+        log(f"  store up in channel {ch} room {room} (a spot seen while scraping)")
+        set_store_location(ch, room, "a spot seen while scraping (the pre-shop)", log)
         return True
     return False
 

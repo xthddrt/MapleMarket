@@ -738,6 +738,14 @@ def listen_for_f10():
 
 INTERRUPT = None          # the money account (room_mover): a function, True when a buy order waits: leave the room now
 LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
+SPACE_CHECK = None        # the pre-shop (room_mover; money_swap.space_check): called with (hwnd, db, room, look) right after
+                          # the room is looked at, before any shop: may open our store there (money_swap.ShopTime) or try
+                          # its spots and come back to the entrance (SpaceTried); None: nothing
+
+
+class SpaceTried(Exception):
+    """The pre-shop tried the room's free store spots and none took: back at its entrance, the room crawled from a fresh
+    look (room_mover)."""
 TARGET_NEAR_PX = 40       # a buy order's shop: the sign found within this of the sign point the order was seen at
 
 
@@ -935,6 +943,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     shops, location, frame = look["shops"], look["location"], look["frame"]
     board_clicks, tail_clicks, seen_in = look["board_clicks"], look["tail_clicks"], look["seen_in"]
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
+    if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
+        SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
     # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
     marked = frame.copy()
     for i, (x, y) in enumerate(shops, 1):

@@ -894,6 +894,10 @@ def open_money_db(main=None):
         CREATE TABLE IF NOT EXISTS money_accounts (
             account TEXT PRIMARY KEY, machine TEXT, role TEXT, mesos INTEGER, note TEXT, at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS money_shop (id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
+        CREATE TABLE IF NOT EXISTS money_preshop (    -- the pre-shop (OWNER_DECISIONS 43): the latest row; account NULL: none
+            id INTEGER PRIMARY KEY, account TEXT, at TEXT NOT NULL, why TEXT);
+        CREATE TABLE IF NOT EXISTS money_maxshops (   -- how many shops may stand (OWNER_DECISIONS 44): the latest row
+            id INTEGER PRIMARY KEY, n INTEGER NOT NULL, at TEXT NOT NULL, why TEXT);
         CREATE TABLE IF NOT EXISTS swaps (
             id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, receiver TEXT NOT NULL, giver TEXT NOT NULL,
             reason TEXT, order_json TEXT, status TEXT NOT NULL DEFAULT 'open',
@@ -1138,8 +1142,41 @@ def _shops_now(db):
 def _set_shops(db, shops, why):
     """A new money_shop row: shops {account: since} (account: the first of them, for older clients)."""
     first = min(shops, key=lambda a: (shops[a], a)) if shops else None
+    before = len(_shops_now(db))
     db.execute(f"INSERT INTO money_shop (account, at, why, shops) VALUES (?, {UTC_NOW}, ?, ?)",
                (first, why, json.dumps(shops)))
+    if before >= 2 and len(shops) <= 1 and _max_shops(db) > 1:   # (owner, 2026-10-18: "once it goes back to 1 it stays
+        _set_max_shops(db, 1, f"back to {len(shops)} shop(s): {why}"[:300])   #  there", OWNER_DECISIONS 44)
+    if shops and _preshop_now(db)[0] is not None:   # (a shop now: the pre-shop's wait is over, whoever opened it)
+        _set_preshop(db, None, f"a shop now ({', '.join(sorted(shops))}): {why}"[:300])
+
+
+def _max_shops(db):
+    """How many shops may stand: 1 unless the owner said two (OWNER_DECISIONS 44: "by default it should be max shops 1.
+    you never turn it to max shops 2. if i say two shops then you do it and set it to 2")."""
+    try:
+        row = db.execute("SELECT n FROM money_maxshops ORDER BY id DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:   # (an older money.db: no table yet)
+        return 1
+    return int(row[0]) if row else 1
+
+
+def _set_max_shops(db, n, why):
+    db.execute(f"INSERT INTO money_maxshops (n, at, why) VALUES (?, {UTC_NOW}, ?)", (int(n), why))
+
+
+def _preshop_now(db):
+    """(the pre-shop account or None, since): the latest money_preshop row (OWNER_DECISIONS 43: three runners, no shop,
+    the poorest at or under 100k holds the top 18 and takes the first store spot it sees while scraping)."""
+    try:
+        row = db.execute("SELECT account, at FROM money_preshop ORDER BY id DESC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:   # (an older money.db: no table yet)
+        return None, None
+    return (row[0], row[1]) if row else (None, None)
+
+
+def _set_preshop(db, account, why):
+    db.execute(f"INSERT INTO money_preshop (account, at, why) VALUES (?, {UTC_NOW}, ?)", (account, why))
 
 
 def _now(db):
@@ -1189,7 +1226,9 @@ def money_state(db):
     open_ = db.execute(f"SELECT {cols} FROM swaps WHERE status = 'open' ORDER BY id DESC LIMIT 1").fetchone()
     last = db.execute(f"SELECT {cols} FROM swaps ORDER BY id DESC LIMIT 1").fetchone()
     now = db.execute(f"SELECT {UTC_NOW}").fetchone()[0]
-    return {"now": now, "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
+    pre, pre_at = _preshop_now(db)
+    return {"now": now, "preshop": pre, "preshop_at": pre_at, "max_shops": _max_shops(db),
+            "shop": shop[0] if shop else None, "shop_at": shop[1] if shop else None,
             "shop_why": shop[2] if shop else None, "accounts": accounts, "swap": _swap(open_) if open_ else None,
             "last_swap": _swap(last) if last else None, "cooldown_s": _cooldown_s(db),
             "shops": sorted(shops, key=lambda a: (shops[a], a)), "shops_at": shops, "worth": money_worth(accounts),
@@ -1646,6 +1685,10 @@ def _shops_after(db, sw, mode, info=None):
     now = _now(db)
     if mode == "give18" and (info or {}).get("opens"):
         return {sw["receiver"]: now}
+    if mode == "give18" and (info or {}).get("r2_closes"):   # (two shops, OWNER_DECISIONS 44: the richer shop closed its
+        cur = _shops_now(db)                                    #  store to give the runner the top 18: a runner now)
+        cur.pop(sw["giver"], None)
+        return cur
     if mode in ("top18", "give18"):
         return None
     if mode in ("handover", "take"):
@@ -1777,15 +1820,19 @@ def money_chain(body):
         if open_:
             return {"swap": _swap(open_), "created": False}
         now_shops = _shops_now(MONEY)
-        if shop not in now_shops or r1 in now_shops or (r2 and r2 in now_shops):
-            return {"swap": None, "created": False, "refused": f"chain: {shop} must be the shop, {r1} and {r2} runners "
-                                                             f"(shops now: {sorted(now_shops)})"}
+        r2_shop = bool(body.get("r2_shop"))   # (two shops, OWNER_DECISIONS 44: R2 the richer shop, closing its store)
+        if shop not in now_shops or r1 in now_shops or (r2 and (r2 in now_shops) != r2_shop) \
+                or (r2_shop and (not r2 or len(now_shops) != 2)):
+            return {"swap": None, "created": False, "refused": f"chain: {shop} must be the shop, {r1} a runner and {r2} "
+                                                             + ("the other shop" if r2_shop else "a runner")
+                                                             + f" (shops now: {sorted(now_shops)})"}
         reason = str(body.get("reason") or "chain")[:300]
         if r2:
             steps = [{"step": 2, "mode": "take", "receiver": r1, "giver": shop}]
             sid = _insert_swap(MONEY, r1, r2, f"{reason} [step 1: give18]",
                                {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop,
-                                "third": None})   # (the two runners' stock only: the shop's comes back at the next swap)
+                                "third": None, "r2_closes": r2_shop})   # (the two runners' stock only: the shop's comes
+            #   back at the next swap; two shops: the richer shop's stock and R1's)
         else:   # (one runner active, desk2's review 2026-10-17: the handover alone)
             sid = _insert_swap(MONEY, r1, shop, f"{reason} [step 1: take]",
                                {"mode": "take", "chain": [], "chain_step": 1, "r1": r1, "r2": None, "shop": shop})
@@ -1795,6 +1842,38 @@ def money_chain(body):
         MONEY.commit()
         return {"swap": _swap(MONEY.execute(f"SELECT {cols} FROM swaps WHERE id = ?", (sid,)).fetchone()),
                 "created": True}
+
+
+def money_maxshops(body):
+    """How many shops may stand (OWNER_DECISIONS 44): {"n": 1 | 2, "why"} -> money_state. Set to 2 only on the owner's
+    word; back to 1 by itself when two shops become one (_set_shops)."""
+    n = int(body.get("n") or 0)
+    if n not in (1, 2):
+        raise ValueError("max shops is 1 or 2")
+    with money_lock:
+        _set_max_shops(MONEY, n, str(body.get("why") or "set")[:300])
+        MONEY.commit()
+        return money_state(MONEY)
+
+
+def money_preshop(body):
+    """The pre-shop (OWNER_DECISIONS 43): {"account", "op": "set" | "clear", "why"} -> money_state. "set" is refused
+    (state unchanged, "refused") while there's a shop; "clear" clears it only if it's that account's (account None:
+    whoever's)."""
+    op, account = body.get("op") or "set", body.get("account") or None
+    if op not in ("set", "clear") or (op == "set" and not account):
+        raise ValueError(f"bad op {op!r} (set needs the account)")
+    with money_lock:
+        out = {}
+        if op == "set":
+            if _shops_now(MONEY):
+                out["refused"] = f"preshop: a shop already ({sorted(_shops_now(MONEY))})"
+            else:
+                _set_preshop(MONEY, account, str(body.get("why") or "set")[:300])
+        elif _preshop_now(MONEY)[0] is not None and account in (None, _preshop_now(MONEY)[0]):
+            _set_preshop(MONEY, None, str(body.get("why") or "cleared")[:300])
+        MONEY.commit()
+        return {**money_state(MONEY), **out}
 
 
 def money_start(body):
@@ -1818,12 +1897,17 @@ def money_start(body):
         if now_shops:
             return {"swap": None, "created": False, "refused": f"start: a shop already ({sorted(now_shops)})"}
         reason = str(body.get("reason") or "start")[:300]
-        steps = [{"step": i + 1, "mode": "give18", "receiver": me, "giver": g, "start": True,
-                  "third": (givers[1] if i == 0 and len(givers) == 2 else None), "opens": i == len(givers) - 1}
+        pre = bool(body.get("pre"))   # (OWNER_DECISIONS 43: the pre-shop's top 18 ahead of its store: no step opens it;
+        #   it's the pre-shop from now, so no other account starts one meanwhile)
+        steps = [{"step": i + 1, "mode": "give18", "receiver": me, "giver": g, "start": True, "pre": pre,
+                  "third": (givers[1] if i == 0 and len(givers) == 2 else None),
+                  "opens": i == len(givers) - 1 and not pre}
                  for i, g in enumerate(givers)]
+        if pre:
+            _set_preshop(MONEY, me, reason)
         first = steps[0]
         sid = _insert_swap(MONEY, me, first["giver"], f"{reason} [step 1: give18]",
-                           {"mode": "give18", "chain": steps[1:], "chain_step": 1, "start": True,
+                           {"mode": "give18", "chain": steps[1:], "chain_step": 1, "start": True, "pre": pre,
                             "third": first["third"], "opens": first["opens"]})
         info = json.loads(MONEY.execute("SELECT info FROM swaps WHERE id = ?", (sid,)).fetchone()[0])
         info["chain_id"] = sid
@@ -1954,7 +2038,7 @@ class Handler(review_server.Handler):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
-                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/pclog",
+                        "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
@@ -1997,6 +2081,10 @@ class Handler(review_server.Handler):
                 self.send(money_chain(json.loads(data)))
             elif path == "/api/money/start":
                 self.send(money_start(json.loads(data)))
+            elif path == "/api/money/preshop":
+                self.send(money_preshop(json.loads(data)))
+            elif path == "/api/money/maxshops":
+                self.send(money_maxshops(json.loads(data)))
             elif path == "/api/pclog":
                 self.send(post_pclog(json.loads(data)))
             elif path == "/api/pcshot":
