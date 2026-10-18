@@ -955,9 +955,9 @@ def _policy_three(st, log):
       before starting shop"), then opens; no other account running, or that chain failed: it opens with what it holds
       (ShopTime);
     - one shop: when a runner has at most SWAP_SHOP_SHARE of the shop's mesos and at most SWAP_MESOS_MAX, the poorer
-      such runner (R1) asks for the chain (central_server.money_chain: give18 R2 -> R1, the top 18 of the two runners'
-      stock; then take, the shop's spot handed to R1; owner 2026-10-17: "only 2 swaps"); only R1 asks. One runner
-      active (the third account stopped or scrape-only): the take alone;
+      such runner (R1) asks for the chain (central_server.money_chain, OWNER_DECISIONS 45: R2 takes the top 18 of the
+      two runners' stock, R2 takes the shop's spot, R1 takes the top 18 of its and the old shop's stock, R1 takes R2's
+      spot); only R1 asks. One runner active (the third account stopped or scrape-only): the take alone;
     - two shops (the owner's word, OWNER_DECISIONS 44): when the runner has at most SWAP_MESOS_MAX and at most
       SWAP_SHOP_SHARE of the richer shop's mesos, the chain: the richer shop closes its store and gives the runner the
       top 18 of their two stocks (give18, "r2_shop"), then the runner takes the poorer shop's spot (take): one shop
@@ -1032,7 +1032,8 @@ def _policy_three(st, log):
         return None
     r2 = next((a for a in runners if a != r1), None)
     reason = (f"{r1} has {m[r1]:,} mesos (at most {SWAP_MESOS_MAX:,} and half of {shop}'s {m[shop]:,}): {r1} becomes "
-              f"the shop" + (f" ({r2} gives it the top 18 first)" if r2 else " (no other runner: the handover alone)"))
+              f"the shop" + (f" ({r2} takes the top 18 and the shop's spot first, then hands it over)" if r2
+                             else " (no other runner: the handover alone)"))
     got = _post("/api/money/chain", {"r1": r1, "r2": r2, "shop": shop, "reason": reason})
     _last["state"] = None
     sw = got.get("swap")

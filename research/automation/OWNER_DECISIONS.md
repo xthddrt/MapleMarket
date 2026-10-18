@@ -637,3 +637,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    closes at its hour mark ("Richer shop closes at its hour"). The runner's deals it can't pay with two shops and no
    other runner: to the richer shop that can pay ("Richer shop buys them"), which closes its store, buys and opens again.
    Tests: tests/test_three_runners.py (44).
+
+45. **The three-runner chain in four steps (2026-10-18)**: "say you have 3 accounts and 1 is a shop ... r1 is the one that
+   is low mesos or trigger finding a shop ... 1. r2 trades top 18 for rest with r1 2. r2 shop swaps with shop acc 3.
+   shop trades top 18 for rest with r1 4. r1 shop swaps with r2". central_server.money_chain, one shop (was decision 28's
+   two steps, give18 R2 -> R1 then take shop -> R1): (1) give18 R1 -> R2: R2 takes the top 18 of R1's and R2's stock by
+   liquidation value and gives R1 the rest; (2) take shop -> R2: R2 opens on the shop's spot, the old shop closes and
+   runs with its stock; (3) give18 shop -> R1: R1 takes the top 18 of its and the old shop's stock, gives it the rest;
+   (4) take R2 -> R1: R1 opens on that spot, R2 runs again. Each step opens the moment the one before is done; a failed
+   step ends the chain. Every give18 ranks its two sides only. The two-shop chain (decision 44) and the one-runner take
+   are as before. Tests: tests/test_three_runners.py.
