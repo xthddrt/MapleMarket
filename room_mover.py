@@ -1576,6 +1576,10 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             problem = "couldn't leave the room"
         log(f"  {problem}; skipping room {room}")
         skipped.append(room)
+        # (where we are is read from the game again, not taken as remembered: 2026-10-18 01:13-05:13, Thrifty: a rush
+        #  into room 3 read as missed ("map: entrance") left it remembered at the Entrance while it stood in room 3; the
+        #  Entrance minimap never opened there, every room failed and back_to_entrance trusted the memory, for 4 hours)
+        set_location(None)
         if crawl is not None:
             # A message box or a shop window left open blocks walking out: close them first.
             import room_crawler
@@ -1882,6 +1886,12 @@ def _main(argv=None):
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         skipped = sweep(hwnd, todo, crawl)
         swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
+        if oldest and skipped is not None and todo and set(todo) <= set(skipped):
+            # (no room of it could be entered: its rooms stay the stalest, so without this it's picked again and again;
+            #  2026-10-18, Thrifty: channel 7 picked ~190 times in 4 hours. Out until the end-of-pass retry, like a
+            #  channel it couldn't change to)
+            print(f"Channel {on}: no room could be entered; not picked again this pass")
+            refused.add(on)
         if skipped is None:
             print(f"Channel {on}: sweep stopped")
             if channel.MISMATCHES:
