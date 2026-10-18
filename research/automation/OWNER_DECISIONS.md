@@ -577,3 +577,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    read the store's rows for that count (no scrolling). A store found gone still gives up the shop (the no-shop rule
    decides, the top 18 first). With decision 36 (a relist at most once, never given up for too few), the only shop
    ends only in a swap or a lost store.
+
+38. **Always buy at -4 standard deviations or more below fair (2026-10-17)**: "add in the buy triggers that we always buy
+   all items if they are -4 standard deviations or less than fair price". buy_rule.SIGMA_BUY = -4.0: an offer whose
+   log10(price / fair) / sigma_log10 (the feed's sigma) is at or below -4 is a buy, whatever the margin, the slot charge,
+   the cushion or the 0.80 cap (a scroll offer whole, one NX piece). The item checks stay: the buy list (no time-limited
+   items), 10+ known sales, an NX item tradable after a transaction, the mesos we hold. Each buy's record carries
+   sd_below and sigma_trigger (bought only by this). Over 2026-10-16/17's 24 h of offers it would have added 69 offers,
+   395k mesos, mostly cheap scrolls (the Deviation tab's simulator, "also buy at or below sigma").

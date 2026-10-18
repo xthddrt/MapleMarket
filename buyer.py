@@ -498,6 +498,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
+            _z = buy_rule.sd_below(row["fair"], each, row.get("sigma_log10"))   # (OWNER_DECISIONS 38)
+            rec.update(sd_below=None if _z is None else round(_z, 2),
+                       sigma_trigger=bool(_z is not None and buy_rule.SIGMA_BUY is not None and _z <= buy_rule.SIGMA_BUY
+                                          and each > rec["rule_limit"]))
         # The item filter (owner, 2026-10-11, second version; thresholds from the feed's meta, gains as sold at fair BEFORE
         # the 3% fee): the item's NET over the last 24 h (the backtest) >= buy_filter_net; what one full store slot of it
         # makes at this offer's edge, (fair - price) x slot_units (its stack limit; 1 for a piece), >= buy_filter_slot_gain;

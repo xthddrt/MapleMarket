@@ -65,15 +65,16 @@ def build(db_path, feed_path, hours=WINDOW_H):
         out.append([t[5:16].replace("T", " "), m, name, "S" if st else "N", round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), round(100 * (0.97 * sell - each - a) / each, 1),
-                    round(lim), round(100 * (1 - lim / F), 1), 1 if BR.units_trigger(mf, st, units, F, each, M) > 0 else 0,
+                    round(lim), round(100 * (1 - lim / F), 1), 1 if BR.units_trigger(mf, st, units, F, each, M, float(sig)) > 0 else 0,
                     r.get("sales_24h") or 0, units])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit / {BR.A_PIECE:,} an NX piece slot charge, cushion "
-                    f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair",
+                    f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair"
+                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair" if BR.SIGMA_BUY is not None else ""),
             "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "nx": BR.A_PIECE}, "cushion": BR.K_REF, "cap": BR.CAP,
-            "fee": mf["fee"]}   # (the page's what-if controls start from these)
+            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out}
 
 

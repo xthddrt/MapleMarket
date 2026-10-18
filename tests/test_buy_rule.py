@@ -96,7 +96,9 @@ def dry(items, sends=False):
 
 
 lim = BR.limit_price(MFB, False, 30_000, buyer.trading_mesos(MFB))   # (the trigger, at the M the buyer uses)
+FEED[NXP]["sigma_log10"] = 0.3   # (a wide sigma: the over-limit offer is only ~1.4 sd under fair, so the sigma trigger stays out)
 out = dry([item(NXP, int(lim) - 50), item(NXP, int(lim) + 500, pos=1)])
+FEED[NXP]["sigma_log10"] = 0.08
 check("buyer, rule live: NX piece under the rule's limit is a would-buy, over it isn't even logged",
       [(r["slot"], r["units"], r["skipped"], r["rule"]) for r in out], [(1, 1, None, "mesos")])
 out = dry([item(SCROLL, S_UNDER, qty=20)])
@@ -162,6 +164,8 @@ buyer._feed["meta"] = META
 check("a feed whose mesos_filter says rule 'limit' changes nothing: the saved rule decides (owner 2026-10-17: no fallback)",
       [(r["slot"], r["skipped"]) for r in _old], [(r["slot"], r["skipped"]) for r in dry([item(NXP, 22_000), item(NXP, 23_000, pos=1)])])
 buyer._feed["meta"] = META
+out = dry([item(NXP, int(lim) + 500)])   # (sigma 0.08: the same over-limit offer is ~5.3 sd under fair)
+check("buyer, sigma trigger: the over-limit NX offer at -5.3 sd is a would-buy (OWNER_DECISIONS 38)", len(out), 1)
 
 # live (the money account): stack s0 from what it bought; clicks stubbed
 tries = []

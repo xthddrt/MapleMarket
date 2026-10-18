@@ -179,17 +179,18 @@ function draw() {
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-function setInputs(R) { $("aS").value = R.aS; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap; }
+function setInputs(R) { $("aS").value = R.aS; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
+  $("sdbuy").value = R.sd == null ? "" : R.sd; }
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["aS", "aN", "k", "cap", "sdbuy"].forEach(id => $(id).addEventListener("input", recompute));
-$("reset").onclick = () => { setInputs(LIVE); $("sdbuy").value = ""; recompute(); };
+$("reset").onclick = () => { setInputs(LIVE); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   DATA = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   const m = j.meta;
   if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aN: m.slot_charge.nx, k: Math.round((m.cushion ?? 0.1) * 100),
-                              cap: m.cap ?? 0.8, fee: m.fee ?? 0.03};
+                              cap: m.cap ?? 0.8, fee: m.fee ?? 0.03, sd: m.sigma_buy ?? null};
   setInputs(LIVE);
   $("meta").innerHTML = `Every offer of the items we buy seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +
     `(local, the last ${m.hours} h): <b>${fmt(m.n)}</b> offers, most standard deviations below fair first. Live buy rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.`;
