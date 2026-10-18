@@ -705,6 +705,11 @@ OPEN_AT_MESOS = 50_000    # three accounts, no shop (owner, 2026-10-17, OWNER_DE
                           #   (AFFORD_S); it opens the shop (after the top 18 from the others). No item count to open
                           #   (owner: "not when you have 18 to list to sell"; was OPEN_MIN_ITEMS 18, decision 30)
 AFFORD_S = 15 * 60        # a buy order sent for a deal we couldn't pay for counts as the trigger this long
+PRESHOP_AT_MESOS = 100_000   # three runners, no shop (owner, 2026-10-18, OWNER_DECISIONS 43): the poorest running account at
+                             #   or under this is the pre-shop: it takes the top 18 from the others at once (giving back
+                             #   the rest), scrapes and buys on, and opens its store at the first free spot it sees on
+                             #   entering a room (space_check); at OPEN_AT_MESOS or an unpayable deal (after the buy
+                             #   orders) it searches for a spot as before, with no second swap
 CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
 
 
@@ -796,6 +801,108 @@ SWAP_MESOS_MAX = 50_000   # three runners (OWNER_DECISIONS 28): a runner at or u
 SWAP_SHOP_SHARE = 0.5     # ... and at or under this share of the shop's mesos starts the chain (it becomes the shop)
 
 
+def preshop(st):
+    """The pre-shop (OWNER_DECISIONS 43) from the server's state, or None: only while it's running (a stopped one doesn't
+    hold the others back) and there's no shop."""
+    a = (st or {}).get("preshop")
+    return a if a and not shops(st) and (a == account() or running(st, a)) else None
+
+
+def preshop_me():
+    """True if we're the pre-shop (the latest state seen: between rooms): each room entered is looked at for a store
+    spot first (space_check)."""
+    return three() and preshop(_last.get("state")) == account()
+
+
+def _policy_preshop(st, m, live, log):
+    """Three runners, no shop, nobody at OPEN_AT_MESOS nor short (OWNER_DECISIONS 43, owner 2026-10-18: "if you have 100k
+    or less in 3 runner situation, you pre-emptively swap the top 18 for rest with the 2 other runners and then any shop
+    space you see while you enter a new room, you go for the shop spot instead of scraping"): the poorest running account
+    at or under PRESHOP_AT_MESOS becomes the pre-shop, after the buy orders: the top-18 start chain from the others,
+    nothing opened by it ("pre"); nobody else running: the pre-shop with what it holds. Its chain failed: tried again
+    once the hour between swaps is up. Returns our side of a swap made, or None."""
+    me, pre = account(), preshop(st)
+    last = st.get("last_swap") or {}
+    retry = (pre == me and (last.get("info") or {}).get("pre") and last.get("receiver") == me
+             and last.get("status") == "failed" and not st.get("cooldown_s"))
+    if pre is not None and not retry:
+        return None
+    if pre is None:
+        cand = [a for a in live if not _too_few(st, a) and m.get(a) is not None and m[a] <= PRESHOP_AT_MESOS]
+        if min(cand, key=lambda a: (m[a], ACCOUNTS.index(a)), default=None) != me:
+            return None
+    givers = [a for a in live if a != me]
+    waiting = _orders_waiting(givers or [me])
+    if waiting != 0:   # (buy orders first, as every swap: OWNER_DECISIONS 42)
+        if time.time() - _last.get("said_orders", 0) > 300:
+            _last["said_orders"] = time.time()
+            log(f"  pre-shop: {me} would take the top 18, but " + ("the buy orders can't be checked" if waiting is None
+                else f"{waiting} buy order(s) wait to be bought") + ": buy orders first")
+        return None
+    reason = (f"pre-shop: {me} has {m[me]:,} mesos (at most {PRESHOP_AT_MESOS:,}): "
+              + (f"takes the top 18 from {' and '.join(givers)}" if givers else "no other runner: with what it holds")
+              + ", then the first store spot it sees while scraping" + (" (its last top-18 trade failed: again)"
+                                                                        if retry else ""))
+    if not givers:
+        _post("/api/money/preshop", {"account": me, "op": "set", "why": reason})
+        _last["state"] = None
+        log(f"  {reason}")
+        _alert(reason, kind="shop_policy")
+        return None
+    got = _post("/api/money/start", {"account": me, "givers": givers, "reason": reason, "pre": True})
+    _last["state"] = None
+    sw = got.get("swap")
+    if not sw:
+        log(f"  {reason}, but not now: {got.get('refused') or got}")
+        return None
+    log(f"  {reason}: from swap {sw['id']}")
+    _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
+    return sw if me in (sw["receiver"], sw["giver"]) else None
+
+
+def space_check(hwnd, db, room, look, log=print):
+    """The pre-shop, in a room just entered (room_crawler.SPACE_CHECK, right after the crawl's look of the room): a free
+    store spot in that look -> our store opened there (tests/store_open_live.py with store.ROOM_ONLY: that room's
+    spots only), then ShopTime (the store is up: the shop from now). None: no free spot (the room is crawled as
+    usual). The spots there all refused: back to the room's entrance, room_crawler.SpaceTried (the room is crawled
+    from a fresh look). OWNER_DECISIONS 43."""
+    import room_crawler
+    import room_mover
+    import runpy
+    import store
+    free, _, _ = store.look_for_space(hwnd, room, db, log, look=look)
+    if not free:
+        return None
+    me = account()
+    log(f"  pre-shop: a free store spot in room {room}: going for it instead of scraping")
+    store.ROOM_ONLY = (room, look)
+    store.MIN_LISTINGS = None   # (any number of listings: the three-account shop, as open_store)
+    opened = False
+    try:
+        opened = bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__")
+                      .get("opened"))
+    except SystemExit as e:
+        log(f"  store: {e}")
+    finally:
+        store.ROOM_ONLY, store.MIN_LISTINGS = None, None
+        sr.FAST = False
+    if opened:
+        why = f"pre-shop: our store opened at a free spot seen in channel {sr.CHANNEL} room {room} while scraping"
+        _post("/api/money/shop", {"account": me, "op": "add", "why": why})
+        _last["state"], _last["opening"] = None, time.time()
+        log(f"  {why}: the shop now")
+        _alert(f"{me}: {why}", kind="shop_policy")
+        raise ShopTime()
+    if store.store_all_rows(hwnd)[1] is not None:   # (a store window up but not opened: the store's way, by hand)
+        stop(f"the store window is up in room {room} but not opened (see above): check it by hand", log)
+    if not room_mover.back_to_room_entrance(hwnd, room, log):
+        raise RuntimeError(f"couldn't get back to room {room}'s entrance after its store spots")
+    if room in room_mover.JUMP_ROOMS:
+        sr.press_key("shift")   # (the arrival jump: the camera up to the crawls' view again)
+        time.sleep(1.0)
+    raise room_crawler.SpaceTried(room)
+
+
 def _policy_three(st, log):
     """The runner's move with three money accounts (owner, 2026-10-17, OWNER_DECISIONS 28: "An account is a shop at all
     times ... 2 runner 1 shop"), between rooms:
@@ -823,7 +930,7 @@ def _policy_three(st, log):
         can = [a for a in live if not _too_few(st, a) and (m[a] <= OPEN_AT_MESOS or (a == me and _short_lately()))]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
-            return None
+            return None if can else _policy_preshop(st, m, live, log)
         waiting = _orders_waiting([a for a in live if a != me] or [me])
         if waiting != 0:   # (buy orders first: the chain, or the opening, waits for them; asked again between rooms)
             if time.time() - _last.get("said_orders", 0) > 300:
@@ -834,6 +941,8 @@ def _policy_three(st, log):
         _, trig = _open_trigger(st, m)
         n = items_for_sale(st)
         givers = [a for a in live if a != me]
+        if preshop(st) == me:   # (the pre-shop holds its top 18 already: no second swap, straight to the spot search;
+            givers = []          #  owner, 2026-10-18, OWNER_DECISIONS 43)
         last = st.get("last_swap") or {}
         failed = (_last.get("start_chain") is not None and (last.get("info") or {}).get("chain_id") == _last["start_chain"]
                   and last.get("status") == "failed")
@@ -851,8 +960,9 @@ def _policy_three(st, log):
             _alert(f"{reason}: from swap {sw['id']}", kind="shop_policy")
             return sw if me in (sw["receiver"], sw["giver"]) else None
         _last["start_chain"] = None
-        why = (f"no shop: {me} ({trig}) opens one ({n} items for sale)" if not givers else
-               "no shop: the top-18 trade before our store failed: we open with what we hold")
+        why = ((f"no shop: {me} ({trig}), the pre-shop, holds its top 18: opens one, no second swap ({n} items for "
+                f"sale)" if preshop(st) == me else f"no shop: {me} ({trig}) opens one ({n} items for sale)")
+               if not givers else "no shop: the top-18 trade before our store failed: we open with what we hold")
         log(f"  {why}: {me}")
         _post("/api/money/shop", {"account": me, "op": "add", "why": why})
         _last["state"] = None
@@ -2643,6 +2753,10 @@ def handle(sw, hwnd, log=print):
             log("=== the top 18 of all three accounts is ours: opening our store")
             _last["opening"] = time.time()   # (a fresh opening: shop_loop opens the store)
             shop_turn(hwnd, log)
+            return
+        if mode == "give18" and (sw.get("info") or {}).get("pre") and not (sw.get("info") or {}).get("chain"):
+            log("=== pre-shop: the top 18 of the runners' stock is ours: scraping and buying on; the first free store "
+                "spot seen on entering a room is ours (OWNER_DECISIONS 43)")
             return
         if mode == "give18":   # (the chain, OWNER_DECISIONS 28: its next step is open the moment ours is done: straight
             #   on to it, no room in between; desk2's review, 2026-10-17)

@@ -117,7 +117,10 @@ elif not plan_only:
         print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
     _here = (lambda: store.open_right_here(hwnd, room=_h["room"], ready=_h.get("ready"), given_at=_h.get("given_at"))
              if _h else store.open_right_here(hwnd))
-    if not (_here() if here_only else store.open_somewhere(hwnd)):
+    _room_only = getattr(store, "ROOM_ONLY", None)   # (the pre-shop's spot seen while scraping: money_swap.space_check)
+    if _room_only:
+        print(f"room only: the free spots seen in room {_room_only[0]} as we came in", flush=True)
+    if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
 if not already_open:

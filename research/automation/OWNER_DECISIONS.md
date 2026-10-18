@@ -610,3 +610,18 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    top-18 chain from the other running accounts (or the opening with its own stock). Orders that can't be checked: it
    waits too. (Swap 66, 05:27: Brahma started the chain a minute after sending order 528 for Thrifty.)
    Tests: tests/test_three_runners.py.
+
+43. **The pre-shop at 100k (2026-10-18)**: "if you have 100k or less in 3 runner situation, you pre-emptively swap the
+   top 18 for rest with the 2 other runners and then any shop space you see while you enter a new room, you go for the
+   shop spot instead of scraping. This way we don't end up in a situation where we are just constantly looking for spot
+   wasting time". Three runners, no shop, nobody at 50k or short on a deal: the poorest running account at or under
+   money_swap.PRESHOP_AT_MESOS (100,000) becomes the pre-shop (the server's money_preshop; one at a time; a stopped one
+   doesn't hold the others back), after the buy orders (decision 42): the top-18 start chain from the other running
+   accounts with "pre" (it gives back what isn't in the top 18; no step makes it the shop). It scrapes and buys on; in
+   every room it enters, the crawl's own look is checked for a free store spot (money_swap.space_check, room_crawler.
+   SPACE_CHECK) and a spot goes first: the store opened there (store.ROOM_ONLY: that room's spots), the shop from then;
+   all refused: back to the entrance and the room crawled. At 50k or an unpayable deal (after the buy orders) it searches
+   for a spot as before, with no second swap ("no second swap but the buy order needs to be processed asap"). No other
+   runner: the pre-shop with what it holds. Its chain failed: tried again once the hour between swaps is up. Any shop
+   set clears the pre-shop. Owner's choices: keep buying, every room, look for spots even without the swap.
+   Tests: tests/test_three_runners.py (43), tests/test_preshop_rooms.py.

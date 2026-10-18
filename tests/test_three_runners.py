@@ -208,6 +208,30 @@ cs.money_step({"swap_id": got["swap"]["id"], "account": "Thrifty", "step": "x", 
 check("the opening step failed after everything was given: the receiver the shop (it holds the stock)", shops_now(),
       ["Thrifty"])
 
+# ---- the server: the pre-shop (OWNER_DECISIONS 43)
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+check("43: no pre-shop at first", cs.money_state(cs.MONEY)["preshop"], None)
+got = cs.money_start({"account": "Brahma", "givers": ["AMWF", "Thrifty"], "reason": "pre-shop test", "pre": True})
+sw = got["swap"]
+check("43: a pre start chain: Brahma the pre-shop at once; no step opens a store",
+      (cs.money_state(cs.MONEY)["preshop"], sw["info"]["pre"], sw["info"]["opens"], [c["opens"] for c in sw["info"]["chain"]]),
+      ("Brahma", True, False, [False]))
+done, nxt = run_step(sw, R1, R2)
+done, nxt = run_step(nxt, R1 + R2, SHOP)
+check("43: ... both steps done: still no shop, Brahma still the pre-shop, nothing more open",
+      (shops_now(), cs.money_state(cs.MONEY)["preshop"], nxt), ([], "Brahma", None))
+got = cs.money_preshop({"account": "Thrifty", "op": "clear"})
+check("43: clearing someone else's pre-shop: no change", got["preshop"], "Brahma")
+cs.money_shop({"account": "Brahma", "op": "add", "why": "store opened at a spot seen while scraping"})
+check("43: a shop added: the pre-shop cleared", (shops_now(), cs.money_state(cs.MONEY)["preshop"]), (["Brahma"], None))
+got = cs.money_preshop({"account": "Thrifty", "op": "set", "why": "test"})
+check("43: set with a shop: refused, unchanged", (bool(got.get("refused")), got["preshop"]), (True, None))
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+got = cs.money_preshop({"account": "Thrifty", "op": "set", "why": "no other runner"})
+check("43: set with no shop (nobody else running): Thrifty", got["preshop"], "Thrifty")
+check("43: cleared by its own account", cs.money_preshop({"account": "Thrifty", "op": "clear"})["preshop"], None)
+cs.money_shop({"account": None, "op": "set", "why": "test"})
+
 # ---- the client
 cfgp = os.path.join(TMP, "cfg.json")
 json.dump({"machine": "mac", "server": "http://127.0.0.1:9", "token": "t"}, open(cfgp, "w"))
@@ -337,7 +361,9 @@ ms._last["couldnt_afford_at"] = 0
 check("31: no shop, nobody at or under 50k (Brahma 150k the poorest): all keep scraping", start(S(rich)), (None, []))
 check("31: no shop, Brahma at 50k exactly: it opens (top 18 from the others first)",
       start(S(dict(rich, Brahma=50_000))), ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
-check("31: ... at 60k: nothing", start(S(dict(rich, Brahma=60_000))), (None, []))
+check("31: ... at 60k: not the opening; the pre-shop's top 18 instead (OWNER_DECISIONS 43, below)",
+      (start(S(dict(rich, Brahma=60_000))), posted[-1][1].get("pre")),
+      (("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]), True))
 ITEMS[0] = 3
 check("31: ... at 40k with only 3 items for sale: it opens all the same (no item count to open)",
       start(S(dict(rich, Brahma=40_000)))[0], "swap")
@@ -449,6 +475,58 @@ check("a new shop turn may relist once again", list(opened), [None, None])
 (ms.three, ms.sold_out_rows, ms.open_store, ms._mark_reprice, ms.give_up_shop) = _saved
 check("the store look and the mesos read: one look every 15 min (owner 2026-10-17)", (ms.STORE_LOOK_S, ms.CASH_LOOK_S),
       (900, 900))
+
+# OWNER_DECISIONS 43 (owner, 2026-10-18): three runners, no shop: the poorest running account at or under 100k is the
+# pre-shop: the top 18 from the others at once ("pre": nothing opened by it), scraping and buying on, the first free
+# store spot seen on entering a room taken; at 50k or an unpayable deal it opens with no second swap
+as_("Brahma")
+ms._last["couldnt_afford_at"] = 0
+pre = {"AMWF": 400_000, "Thrifty": 300_000, "Brahma": 90_000}
+def P(m, preshop=None, **k):
+    st = S(m, **k)
+    st["preshop"] = preshop
+    return st
+got = start(P(pre))
+check("43: Brahma 90k the poorest, no pre-shop yet: the top-18 start chain from the other two, as the pre-shop",
+      (got, posted[-1][1].get("pre"), "pre-shop" in posted[-1][1].get("reason", "")),
+      (("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]), True, True))
+check("43: ... at 100k exactly: the same", start(P(dict(pre, Brahma=100_000)))[1][0][0], "/api/money/start")
+check("43: ... at 110k: nothing (all scrape)", start(P(dict(pre, Brahma=110_000))), (None, []))
+check("43: Thrifty the poorer at 80k: it's the pre-shop, not us", start(P(dict(pre, Thrifty=80_000))), (None, []))
+check("43: a pre-shop already (Thrifty, running): nobody else starts one", start(P(pre, preshop="Thrifty")), (None, []))
+check("43: ... Thrifty not running: it doesn't hold us back (we start ours)",
+      start(P(pre, preshop="Thrifty", run=("AMWF", "Brahma")))[1][0][:2], ("/api/money/start", "Brahma"))
+check("43: we're the pre-shop at 80k: nothing more (the rooms do the rest)", start(P(dict(pre, Brahma=80_000), "Brahma")),
+      (None, []))
+st = P(dict(pre, Brahma=80_000), "Brahma")
+st["last_swap"] = {"id": 30, "status": "failed", "receiver": "Brahma", "info": {"mode": "give18", "pre": True}}
+check("43: our pre-shop top-18 trade failed, the hour up: tried again", start(st)[1][0][:2], ("/api/money/start", "Brahma"))
+st["cooldown_s"] = 1200
+check("43: ... within the hour: not yet", start(st), (None, []))
+check("43: we're the pre-shop and hit 50k: we open, no second swap (the shop added)",
+      start(P(dict(pre, Brahma=45_000), "Brahma")), ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+ms._last["couldnt_afford_at"] = time.time()
+check("43: ... or sent an unpayable buy order (after the buy orders): the same",
+      start(P(pre, "Brahma")), ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+WAITING[0] = 1
+check("43: ... a buy order still waiting: the opening waits for it", start(P(pre, "Brahma")), (None, []))
+WAITING[0] = 0
+ms._last["couldnt_afford_at"] = 0
+WAITING[0] = 1
+check("43: a buy order waiting: no pre-shop top 18 yet", start(P(pre)), (None, []))
+WAITING[0] = 0
+check("43: nobody else running: the pre-shop with what we hold (set on the server, no swap)",
+      start(P(pre, run=("Brahma",))), (None, [("/api/money/preshop", "Brahma", "set")]))
+check("43: Thrifty at 40k while we're the pre-shop at 80k: Thrifty opens (its own start chain), we ask nothing",
+      start(P(dict(pre, Brahma=80_000, Thrifty=40_000), "Brahma")), (None, []))
+check("43: a shop already: no pre-shop (the one-shop rules)",
+      ms.preshop(dict(P(pre, "Brahma"), shops=["AMWF"])), None)
+ms._last["state"] = P(pre, "Brahma")
+check("43: preshop_me: we're it", ms.preshop_me(), True)
+as_("Thrifty")
+check("43: ... not for another account", ms.preshop_me(), False)
+as_("Brahma")
+ms._last["state"] = None
 
 bad = 0
 for name, got, want in checks:

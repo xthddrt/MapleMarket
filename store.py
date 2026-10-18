@@ -2034,13 +2034,15 @@ def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None, gap=MIN_GAP):
     return sorted((r[len(r) // 2] for r in runs), key=lambda x: abs(x - here_x))
 
 
-def look_for_space(hwnd, room, db, log=print):
+def look_for_space(hwnd, room, db, log=print, look=None):
     """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
     on, then in rooms 7-11 the bottom floor, each nearest first with players near last; our tag; the signs seen) or
-    ([], tag, signs)."""
+    ([], tag, signs). look: a look at the room just taken (room_crawler.look_round: the crawl's, for the pre-shop's
+    space_check), else one is taken."""
     import room_crawler
-    room_crawler.park_for_room_shot(hwnd)
-    look = room_crawler.look_round(hwnd)
+    if look is None:
+        room_crawler.park_for_room_shot(hwnd)
+        look = room_crawler.look_round(hwnd)
     if look is None:
         return [], None, []
     tag = name_tag(look["frame"])
@@ -2110,9 +2112,12 @@ def look_for_space(hwnd, room, db, log=print):
 
 
 SPACE_ONLY = False   # a test: try the permit at the free spots, and CANCEL the name box at the first the game takes
+ROOM_ONLY = None     # (room, the crawl's look of it): tests/store_open_live.py tries that room's free spots only (the
+                     # pre-shop's space_check, OWNER_DECISIONS 43); None: the usual search (open_somewhere)
 NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's recording, 2026-10-11)
 
 
+<<<<<<< Updated upstream
 CENTRE_TOL_PX = 3   # rooms 7-11: on the planned spot within this many screen px (owner, 2026-10-18: "in the real shop
 #   finding logic you want to go exactly where you think you can open shop and not a few pixels left or right"; the
 #   minimap alone lands within +-8 px: one dot pixel is 16 screen px)
@@ -2180,13 +2185,16 @@ def planned_from(x, fy, signs):
 
 
 def open_at_free_spot(hwnd, room, db, log=print):
+=======
+def open_at_free_spot(hwnd, room, db, log=print, look=None):
+>>>>>>> Stashed changes
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
     turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
     the camera has moved, so the entrance view's screen positions no longer apply). The bottom floor of rooms 7-11:
     walking toward the spot drops us off the central rock; if we're still up, Down + jump."""
     import room_mover
-    free, tag, signs = look_for_space(hwnd, room, db, log)
+    free, tag, signs = look_for_space(hwnd, room, db, log, look=look)
     if not free:
         return "full"
     slot = None   # (the permit found by its icon when it's used: try_open_here)
@@ -2775,6 +2783,20 @@ def open_right_here(hwnd, log=print, room=None, ready=None, given_at=None):
             save_last_spot(here, me[1] + SIGN_FROM_TAG[1], dot)
         import channel as chan
         set_store_location(chan.STATE.get("channel"), here, "the old store's spot" if room is not None else "the owner's spot", log)
+        return True
+    return False
+
+
+def open_in_room(hwnd, log=print):
+    """ROOM_ONLY's room, where we stand at its entrance: its free spots in the crawl's look (open_at_free_spot), the
+    store named at the first the game takes. True when the store window is up."""
+    import channel as chan
+    room, look = ROOM_ONLY
+    got = open_at_free_spot(hwnd, room, sr.open_db(), log, look=look)
+    if got == "named":
+        ch = chan.STATE.get("channel") or sr.CHANNEL
+        log(f"  store up in channel {ch} room {room} (a spot seen while scraping)")
+        set_store_location(ch, room, "a spot seen while scraping (the pre-shop)", log)
         return True
     return False
 

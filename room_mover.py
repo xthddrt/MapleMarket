@@ -1733,10 +1733,22 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if minimap_state(sr.grab(hwnd)) != "collapsed":   # it could hide a shop sign
                 problem = "the minimap isn't collapsed"
             else:
+                # (the pre-shop, OWNER_DECISIONS 43: the room's look checked for a free store spot first)
+                room_crawler.SPACE_CHECK = money_swap.space_check if money and swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
+                except (money_swap.ShopTime, money_swap.Stop):
+                    raise   # (our store opened in this room: the shop from now; or the owner's needed)
+                except room_crawler.SpaceTried:
+                    room_crawler.SPACE_CHECK = None   # (the spots tried, back at the entrance: the room crawled as usual)
+                    try:
+                        crawl(room)
+                    except Exception as e:   # noqa: BLE001
+                        problem = f"crawling room {room} failed: {e}"
                 except Exception as e:   # (a closed game window fails again below and stops the run)
                     problem = f"crawling room {room} failed: {e}"
+                finally:
+                    room_crawler.SPACE_CHECK = None
         else:
             log(f"  in room {room}")
         t_crawled = time.time()
