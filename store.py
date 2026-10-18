@@ -630,14 +630,24 @@ def record_store_rows(rows, why, log=print):
                           "sold": bool(r.get("sold")), "price": r.get("price"), "bundle": r.get("bundle_size"),
                           "fair": (feed.get(iid) or {}).get("fair") if iid is not None else None})
         cfg = sync_client.load_config()
+        try:   # (when this store opened, so a restart's record isn't taken for an opening: time listed exact)
+            import store_policy
+            with open(store_policy.OPEN_ROWS, encoding="utf-8") as fh:
+                opened_at = float(json.load(fh)["opened_at"])
+            opened_at = datetime.fromtimestamp(opened_at).astimezone().isoformat(timespec="seconds")
+        except Exception:   # noqa: BLE001
+            opened_at = None
         rec = {"machine": cfg.get("machine"), "taken_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or [])}
+               "reason": f"store rows ({why})", "mesos": None, "items": items, "where": list(store_location() or []),
+               "opened_at": opened_at}
         with open(STORE_ROWS_LOG, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
-        try:
-            sync_client.post(cfg, "/api/inventory", rec, timeout=30)
-        except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
-            log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
+        def send():
+            try:
+                sync_client.post(cfg, "/api/inventory", rec, timeout=30)
+            except Exception as e:   # noqa: BLE001  (kept in STORE_ROWS_LOG)
+                log(f"  (store rows not sent to the server: {type(e).__name__}: {e})")
+        threading.Thread(target=send, daemon=True).start()   # (a swap's close never waits on the server)
     except Exception as e:   # noqa: BLE001  (the tracker never stops the store)
         log(f"  (store rows not recorded: {type(e).__name__}: {e})")
 

@@ -788,6 +788,7 @@ def _shop_rows(hwnd, st):
         rows, a = store.store_all_rows(hwnd)
         if a is None:
             return None
+        store.record_store_rows(rows, "store look", lambda *_: None)   # (the sales tracker: read anyway, recorded)
         feed = {int(r["item_id"]): r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]
                 if r.get("item_id") is not None}
         recs = sync_client.get(sync_client.load_config(), "/api/inventory", timeout=20).get("inventories") or []
@@ -1427,6 +1428,7 @@ def _post_stock(hwnd, sw, log):
     store.close_inventory(hwnd)   # (the store's list read with nothing over it)
     if store_watch.own_store_open():
         listed, _ = store.store_all_rows(hwnd)
+        store.record_store_rows(listed, "closing: swap", log)   # (the sales tracker: the store's last state before it closes)
         feed, held = buyer.feed() or {}, set(_costs())
         for r in listed:
             if not r.get("sold"):
@@ -2739,6 +2741,14 @@ def give_up_shop(hwnd, why, log=print, kind="store_too_few", alert="the store is
     log(f"  {why}: no store; back to scraping and buying (holding the stock)")
     if kind == "store_too_few":
         _last["too_few_at"] = time.time()   # (_policy_buyer: no store of ours asked for again for TOO_FEW_WAIT_S)
+    try:   # (the sales tracker: the store's last state before it closes; owner, 2026-10-18)
+        import store_watch
+        if store_watch.own_store_open():
+            _rows, _a = store.store_all_rows(hwnd)
+            if _a is not None:
+                store.record_store_rows(_rows, "closing: give up", log)
+    except Exception as e:   # noqa: BLE001  (never in the close's way)
+        log(f"  (store rows not recorded before the close: {type(e).__name__}: {e})")
     if sr.find_anchor(sr.grab(hwnd)) is not None and not store.close_store(hwnd):
         stop(f"{why}, but our store didn't close", log)
     _post("/api/money/shop", {"account": account(), "op": "remove", "why": f"{account()}: {why}"})   # (only us: the
