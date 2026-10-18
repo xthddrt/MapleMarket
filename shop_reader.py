@@ -401,6 +401,18 @@ def move_mouse(x, y, keep_inside=True):
     gio.set_cursor_pos(x, y)
 
 
+def glide_to(x, y):
+    """move_mouse with the cursor gliding, even on a FAST trip: a tooltip only shows for a cursor that moves over the
+    item (owner, 2026-10-17: "you can't just shift the mouse to the item position for tooltip. you have to hover
+    over"; a buy order trip that reads a shop the old way, or checks an NX order's tooltip, runs in FAST)."""
+    global FAST
+    fast, FAST = FAST, False
+    try:
+        move_mouse(x, y)
+    finally:
+        FAST = fast
+
+
 def press_key(key):
     """Press and release a key, held a human-ish random time. key: a name from game_io.KEY_NAMES
     ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", or a letter/digit like "m")."""
@@ -2300,7 +2312,7 @@ def scan_live(hwnd, room=None, db=None):
             hx = anchor[0] + TEXT_X0 + random.randint(5, 120)
             dy = {"upper": (3, 14), "lower": (20, 32)}.get(band, (4, 30))
             hy = anchor[1] + ROW_TOP + it["position"] * ROW_H + random.randint(*dy)
-            move_mouse(left + hx, top + hy)
+            glide_to(left + hx, top + hy)   # (gliding even on a FAST buy order trip: no tooltip for a jump)
             it["hovered_at"] = (hx, hy)
             return wait_for_tooltip(hx, hy)
 

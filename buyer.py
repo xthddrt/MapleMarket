@@ -300,13 +300,15 @@ def nx_ready(hwnd, anchor, row, item_id, name):
     st = nx_trade.status(item_id)
     if st is None:
         left, top, _, _ = sr.client_rect(hwnd)
+        sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
+        time.sleep(0.25)
+        ref = sr.grab(hwnd)
+        a = sr.find_anchor(ref) or anchor
         for dy in (12, 24):
-            sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
-            time.sleep(0.25)
-            ref = sr.grab(hwnd)
-            a = sr.find_anchor(ref) or anchor
+            # (the second try glided to straight from the first, its reference kept: owner, 2026-10-18, "you don't have
+            # to move mouse out of the way then move back"; gliding even on a FAST buy order trip: no tooltip for a jump)
             cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
-            sr.move_mouse(left + cx, top + cy)
+            sr.glide_to(left + cx, top + cy)
             got = None
             end = time.time() + 1.6
             while time.time() < end and got is None:
