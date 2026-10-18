@@ -625,3 +625,15 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    runner: the pre-shop with what it holds. Its chain failed: tried again once the hour between swaps is up. Any shop
    set clears the pre-shop. Owner's choices: keep buying, every room, look for spots even without the swap.
    Tests: tests/test_three_runners.py (43), tests/test_preshop_rooms.py.
+
+44. **Two shops only on the owner's word, and how they end (2026-10-18)**: "two accounts can be both shops when i
+   manually say do so"; "by default it should be max shops 1. you never turn it to max shops 2. if i say two shops then
+   you do it and set it to 2. but once it goes back to 1 it stays there". The server's max shops (money_maxshops; python
+   money_swap.py max-shops 2, only on the owner's word) is 1 by default and drops back to 1 by itself when two shops
+   become one. Two shops and the runner at most 50k and at most half the richer shop's mesos: "richer shop closes, swaps
+   top 18 with only runner, and only runner takes the shop location of poorer shop" (money_chain with r2_shop: give18
+   richer shop -> runner, its store closed first and no handover wait, out of the shops when its step is done; then
+   take, the poorer shop's spot): one shop after. Both shops must be running. Two shops with max shops 1: the richer shop
+   closes at its hour mark ("Richer shop closes at its hour"). The runner's deals it can't pay with two shops and no
+   other runner: to the richer shop that can pay ("Richer shop buys them"), which closes its store, buys and opens again.
+   Tests: tests/test_three_runners.py (44).
