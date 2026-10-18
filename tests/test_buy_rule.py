@@ -185,6 +185,21 @@ check("live log has the rule's numbers (the saved parameters)", (rec["rule"], re
       ("mesos", BR.K_REF, buyer.trading_mesos(BR.SAVED)))
 os.remove(buyer.BUY_LOG)
 
+# -4 standard deviations or more below fair: always a buy (owner, 2026-10-17, OWNER_DECISIONS 38)
+SAV = dict(BR.SAVED)
+F_S, SIG = 10_000, 0.05                  # a cheap scroll: the margin rule never buys it near -4 sd (slot charge)
+p4, p39 = F_S * 10 ** (-4.05 * SIG), F_S * 10 ** (-3.9 * SIG)
+check("a cheap scroll at -4.05 sd: not a buy by the margin rule, a buy by the sigma trigger",
+      (BR.is_buy(SAV, True, F_S, p4, 4e6), BR.is_buy(SAV, True, F_S, p4, 4e6, SIG), BR.units_trigger(SAV, True, 7, F_S, p4, 4e6, SIG)),
+      (False, True, 7))
+check("... at -3.9 sd: not a buy (neither)", (BR.is_buy(SAV, True, F_S, p39, 4e6, SIG)), False)
+F_N, SIGN = 1_000_000, 0.02              # a tight-sigma NX item: -4 sd is above the 0.80 cap and still bought
+pn = F_N * 10 ** (-4.0 * SIGN - 1e-9)
+check("a tight-sigma NX item at -4 sd (0.83 x fair, over the 0.80 cap): bought, 1 piece",
+      (round(pn / F_N, 2), BR.is_buy(SAV, False, F_N, pn, 4e6), BR.units_trigger(SAV, False, 3, F_N, pn, 4e6, SIGN)), (0.83, False, 1))
+check("no sigma known: the margin rule alone", BR.is_buy(SAV, True, F_S, p4, 4e6, None), False)
+check("sd_below", round(BR.sd_below(100, 10 ** 1.8, 0.05), 6), -4.0)
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

@@ -176,7 +176,7 @@ def order_units(order):
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
     want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), row["fair"], each,
-                                  trading_mesos(mf))
+                                  trading_mesos(mf), row.get("sigma_log10"))
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
                    f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f})")
@@ -456,7 +456,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # (A stat scroll as if buy_rule.STACK_HELD were held, on every PC: owner, 2026-10-12.)
             M = trading_mesos(mf)
             stackable = row["kind"] == "stackable"
-            want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M)
+            want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M, row.get("sigma_log10"))
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue

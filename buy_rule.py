@@ -97,6 +97,10 @@ A_SCROLL_UNIT = 6_000   #  12,000 / 5,000, decision 32. The morning's 25,000 / 1
 #                          earns ~3,350; an NX piece holds its slot ~7.8 h, a scroll unit ~2.8 h; with empty slots that's
 #                          too dear. Before: 9,000 / 2,000)
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
+SIGMA_BUY = -4.0   # owner, 2026-10-17 (OWNER_DECISIONS 38): "always buy all items if they are -4 standard deviations or
+                   # less than fair price": an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
+                   # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
+                   # known sales, NX tradable after a transaction, our mesos). None: off
 # THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
 # we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,
 # A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
@@ -149,8 +153,28 @@ def factor(factors, kind, fair, var):
     return float(ys[-1])
 
 
-def is_buy(mf, stackable, fair, price, M):
-    """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above)."""
+def sd_below(fair, price, sigma):
+    """How many standard deviations the price is from fair (log10(price / fair) / sigma_log10; negative: below), or None."""
+    import math
+    try:
+        if fair and fair > 0 and price and price > 0 and sigma and sigma > 0:
+            return math.log10(price / fair) / sigma
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def sigma_buy(fair, price, sigma):
+    """True if the price is SIGMA_BUY standard deviations or more below fair (OWNER_DECISIONS 38)."""
+    z = sd_below(fair, price, sigma) if SIGMA_BUY is not None else None
+    return z is not None and z <= SIGMA_BUY
+
+
+def is_buy(mf, stackable, fair, price, M, sigma=None):
+    """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above); or, with
+    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair."""
+    if sigma_buy(fair, price, sigma):
+        return True
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return b is not None and price > 0 and price <= b * fair
@@ -169,11 +193,11 @@ def limit_price(mf, stackable, fair, M):
     return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
-def units_trigger(mf, stackable, qty, fair, price, M):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll: the WHOLE offer if one unit is a buy (owner, 2026-10-12: "there should be
     no limit"; only our mesos limit it, buyer.on_page)."""
-    if not is_buy(mf, stackable, fair, price, M):
+    if not is_buy(mf, stackable, fair, price, M, sigma):
         return 0
     return int(qty) if stackable else 1
 
