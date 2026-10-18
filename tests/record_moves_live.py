@@ -22,7 +22,7 @@ import win32gui
 import shop_reader as sr
 import room_mover as rm
 
-DURATION_S = 20 * 60
+DURATION_S = 60 * float(sys.argv[1]) if len(sys.argv) > 1 else 20 * 60   # (minutes on the command line)
 SAMPLE_S = 0.16        # the dot (or, hovering, the cursor) looked at this often (game in front)
 FRAME_S = 0.33         # a frame saved this often while moving
 AFTER_S = 1.5          # ...and for this long after the last key is let go

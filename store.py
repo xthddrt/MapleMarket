@@ -1384,6 +1384,81 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     return "nothing", None
 
 
+def _poll(fn, timeout, step=0.03):
+    """fn() until it returns something truthy (or timeout): that value, else None."""
+    end = time.time() + timeout
+    while True:
+        v = fn()
+        if v or time.time() >= end:
+            return v or None
+        time.sleep(step)
+
+
+def try_permit_fast(hwnd, keep_inventory=False):
+    """try_open_here, as fast as the owner does it (owner, 2026-10-18: "you shouldn't be slower than me ... a fast but
+    still fully accurate permit open logic"): every step waits only until the screen shows it happened, instead of fixed
+    pauses; the cursor glides at hover speed, never jumps (owner, 2026-10-18: "dont do mouse jumps. you still have to
+    hover. but just make it the faster hover speed we have"); the Cash tab clicked and scrolled only when the permit isn't in
+    view already. The same checks: the permit found by its icon before the double-click, the name box or the refusal
+    recognised by its picture before anything is pressed. Falls back to try_open_here when the icon isn't seen.
+    Returns as try_open_here: ("named", box), ("refused", None) or ("nothing", None)."""
+    if sys.platform == "darwin":   # (the Mac's boxes and wheel differ: its own careful way, as before)
+        return try_open_here(hwnd, keep_inventory=keep_inventory)
+    fast, sr.FAST = sr.FAST, False   # (glides, even on a FAST buy order trip)
+    try:
+        find_permit = lambda f, a: next((i for i in range(COLS * ROWS) if is_permit(f, a, i)), None)
+        inv = find_inventory(sr.grab(hwnd))
+        if inv is None:
+            if _store_window_up(sr.grab(hwnd)):
+                return try_open_here(hwnd, keep_inventory=keep_inventory)
+            sr.press_key("i")
+            inv = _poll(lambda: find_inventory(sr.grab(hwnd)), 1.0)
+            if inv is None:
+                raise RuntimeError("the ITEM INVENTORY didn't open")
+        f = sr.grab(hwnd)
+        slot = find_permit(f, inv)
+        if slot is None:   # (another tab, or the tab scrolled down: Cash, then its first rows)
+            sr.click(hwnd, inv[0] + TABS["cash"][0], inv[1] + TABS["cash"][1])
+            park(hwnd)
+            slot = _poll(lambda: find_permit(sr.grab(hwnd), inv), 0.4)
+            if slot is None and not tab_at_top(hwnd, inv):
+                left, top, _, _ = sr.client_rect(hwnd)
+                x, y = slot_xy(inv, COLS * ROWS // 2)
+                sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
+                time.sleep(0.05)
+                for _ in range(TAB_TOP_NOTCHES):
+                    sr.gio.wheel_up()
+                    time.sleep(0.03)
+                    if tab_at_top(hwnd, inv):
+                        break
+                park(hwnd)
+                slot = _poll(lambda: find_permit(sr.grab(hwnd), inv), 0.4)
+        if slot is None:
+            return try_open_here(hwnd, keep_inventory=keep_inventory)   # (the slow, careful way)
+        x, y = slot_xy(inv, slot)
+        sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True)
+        k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], BOX_WAIT_S)
+        if k == 0:
+            return "named", at
+        if k == 1:
+            sr.click(hwnd, at[0] + CANT_OPEN_OK[0], at[1] + CANT_OPEN_OK[1])
+            _poll(lambda: wait_for(hwnd, [CANT_OPEN], 0.01)[0] is None, 0.6)   # (the box gone)
+            if not keep_inventory and find_inventory(sr.grab(hwnd)) is not None:
+                sr.press_key("i")
+                _poll(lambda: find_inventory(sr.grab(hwnd)) is None, 0.6)
+            return "refused", None
+        import room_crawler   # (a box its pictures don't know: closed, as try_open_here does)
+        try:
+            room_crawler.dismiss_popup(hwnd)
+        except Exception:   # noqa: BLE001
+            pass
+        if not keep_inventory:
+            close_inventory(hwnd)
+        return "nothing", None
+    finally:
+        sr.FAST = fast
+
+
 CLOSE_CONFIRM = _template("store_close_confirm.png")    # "Are you sure you want to close your store?" (its text)
 CLOSE_STORE_BTN = (41, 59)                               # from the store window's anchor, under OPEN STORE
 CLOSE_OK = (160, 76)                                     # the close box's OK, from its text's top-left
