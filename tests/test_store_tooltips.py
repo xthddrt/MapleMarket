@@ -26,21 +26,18 @@ def screen(img, x, y):
 
 
 def read(case):
-    """What store.hover_name makes of one hover: "cut", "no tooltip" or the item's name (None: not identified)."""
+    """What store.hover_name makes of one hover (store.judge_tooltip): "cut", "no tooltip" or the item's name (None: not
+    identified). A case without a reference screenshot (the Mac's): the box found by its colours."""
     frame = screen(cv2.imread(os.path.join(FIX, case["case"] + ".png")), case["x"], case["y"])
-    ref = screen(cv2.imread(os.path.join(FIX, case["case"] + "_ref.png")), case["x"], case["y"])
+    rp = os.path.join(FIX, case["case"] + "_ref.png")
+    ref = screen(cv2.imread(rp), case["x"], case["y"]) if os.path.exists(rp) else None
     got = sr.find_tooltip(frame, case["cx"], case["cy"], ref)
     if got is None:
         return "no tooltip"
     box, bx, by = got
     line = sr.tooltip_title_line(box, (case["cx"] - bx, case["cy"] - by))
-    if store.cut_short(line, bx, by, case["cx"], case["cy"]):
-        # (as store.hover_name: the box found by its colours instead, its title checked the same way)
-        whole = store.whole_box(frame, case["cx"], case["cy"], box.shape[0])
-        line = sr.tooltip_title_line(whole[0], (case["cx"] - whole[1], case["cy"] - whole[2])) if whole else None
-        if whole is None or line is None or store.cut_short(line, whole[1], whole[2], case["cx"], case["cy"]):
-            return "cut"
-    return store.match_name(sr.tooltip_title_text(line) if line is not None else "")[0]
+    name, _, why, _ = store.judge_tooltip(frame, line, box, bx, by, case["cx"], case["cy"])
+    return "cut" if "cut short" in why else name
 
 
 CUT_TRUTH = {"use_03_2": "One-Handed Axe Attack Scroll: Intermediate", "use_04_0": "Overall Armor DEF Scroll: Greater",
@@ -56,6 +53,15 @@ for case in json.load(open(os.path.join(FIX, "index.json"), encoding="utf-8")):
                        CUT_TRUTH[case["case"]]))
     else:
         checks.append((f"{case['case']}: {case['want']}", got, case["want"]))
+
+# the Mac draws the longest titles 1 px from the box's right edge (2026-10-18: refused on all 9 tries, every read): a
+# whole box (both ways of finding it agree on its width, where a box opens) is read, its last word whole
+for case in json.load(open(os.path.join(FIX, "mac_edge.json"), encoding="utf-8")):
+    checks.append((f"{case['case']}: a title at the box's edge, the box whole: {case['want']}", read(case), case["want"]))
+checks.append(("a title at the edge with its last word cut ('Pet Equip Speed Scroll: Le') isn't Lesser",
+               store.matched_whole("Pet Equip Speed Scroll: Le", "Pet Equip Speed Scroll: Lesser"), False))
+checks.append(("... read whole, it is", store.matched_whole("Pet Equip Speed Scroll: Lesser", "Pet Equip Speed Scroll: Lesser"),
+               True))
 
 # the store permit on the Cash tab: told by its icon, so a Cash tab read leaves it out (owner, 2026-10-13: Cash items are
 # stock too, the permit never)

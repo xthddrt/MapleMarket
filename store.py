@@ -354,6 +354,13 @@ def match_name(title, tooltip_text=""):
     return None, f"title {title!r} fits {close[:4]} about equally"
 
 
+def matched_whole(title, name):
+    """True if the OCR'd title holds name's last word whole (Greater, Lesser, ...): a title cut at the box's edge can't
+    then pass for a longer name ('Pet Equip Speed Scroll: Le' for Lesser)."""
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    return bool(name.split()) and norm(name.split()[-1]) in norm(title)
+
+
 def park(hwnd):
     """The cursor on the bottom status bar (the level and name: nothing pops up there), off the inventory."""
     left, top, _, _ = sr.client_rect(hwnd)
@@ -373,11 +380,15 @@ def tooltip_at(hwnd, cx, cy, ref):
     while time.time() < end:
         time.sleep(0.1)
         f = sr.grab(hwnd)
-        got = sr.find_tooltip(f, cx, cy, ref)
-        if got is not None:
-            box, bx, by = got
-            if abs(bx - (cx + TOOLTIP_OFFSET[0])) <= TOOLTIP_TOL and abs(by - (cy + TOOLTIP_OFFSET[1])) <= TOOLTIP_TOL:
-                return sr.tooltip_title_line(box, (cx - bx, cy - by)), box, bx, by, f
+        # (against the tab's reference first; nothing where this slot's box opens: by its colours too, on the same
+        # screenshot. Players walking behind since the reference make the first find another patch, and the whole
+        # TOOLTIP_WAIT_S went by with a readable tooltip on screen: the Mac's swap reads, 2026-10-18)
+        for r in ((ref, None) if ref is not None else (None,)):
+            got = sr.find_tooltip(f, cx, cy, r)
+            if got is not None:
+                box, bx, by = got
+                if abs(bx - (cx + TOOLTIP_OFFSET[0])) <= TOOLTIP_TOL and abs(by - (cy + TOOLTIP_OFFSET[1])) <= TOOLTIP_TOL:
+                    return sr.tooltip_title_line(box, (cx - bx, cy - by)), box, bx, by, f
     return None
 
 
@@ -446,6 +457,34 @@ def _gliding(fn):
     return run
 
 
+def judge_tooltip(f, line, box, bx, by, hx, hy):
+    """(name, title OCR, why, box used) of a tooltip found at the cursor (hx, hy) (box at bx, by; line its title line): the
+    item's name, or None (cut short, or not a traded item)."""
+    at_edge = False
+    if cut_short(line, bx, by, hx, hy):
+        # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
+        whole = whole_box(f, hx, hy, box.shape[0])
+        line = sr.tooltip_title_line(whole[0], (hx - whole[1], hy - whole[2])) if whole else None
+        if whole is None or line is None or cut_short(line, whole[1], whole[2], hx, hy):
+            # (A title running into the box's right edge, with the box whole: both ways of finding it agree on its width,
+            # and it's exactly where a box opens. The Mac draws the longest titles 1 px from the edge (Two-handed /
+            # One-Handed Blunt Weapon Attack Scroll: Greater): refused 9 times on every read, ~12 s a slot, 2026-10-18.
+            # Its name then counts only with its last word read whole: matched_whole.)
+            if not (whole is not None and line is not None and abs(whole[0].shape[1] - box.shape[1]) <= 1
+                    and not cut_short(None, whole[1], whole[2], hx, hy)):
+                return None, "", "the tooltip's box was found cut short", None
+            at_edge = True
+        box = whole[0]
+    title = sr.tooltip_title_text(line) if line is not None else ""
+    name, why = match_name(title)
+    if name is None and "equally" in why:
+        res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+        name, why = match_name(title, " ".join(r[1] for r in (res or [])))
+    if name is not None and at_edge and not matched_whole(title, name):
+        name, why = None, f"title {title!r} at the box's edge, its last word not read whole"
+    return name, title, why, box
+
+
 @_gliding
 def hover_name(hwnd, anchor, i, ref, save_dir=None):
     """(name, title OCR, why) of slot i's item, from its tooltip. ref: the tab as seen without a tooltip (one
@@ -457,15 +496,15 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
     name, title, why = None, "", "no tooltip"
     for attempt in range(HOVER_TRIES):
         if attempt:
-            # (No tooltip where this slot's opens: 2026-10-11 23:56, Use slots 8 and 9, read fine before. The previous
-            # slot's, still fading, can run into this one's; off the inventory both go, then this slot again. A title
-            # misread, e.g. 'ne-HandeAxeAackScrll' (2026-10-12 00:12): hovered again too.)
+            # (No tooltip where this slot's opens: 2026-10-11 23:56, Use slots 8 and 9, read fine before. A title
+            # misread, e.g. 'ne-HandeAxeAackScrll' (2026-10-12 00:12): hovered again too, at the next point, glided to
+            # straight from this one (owner, 2026-10-18: "you don't have to move mouse out of the way then move back";
+            # was: parked off the inventory, 0.6 s, a fresh reference). The tab's reference stays: a box cut short
+            # against it (something moved behind) is found by its colours (whole_box); a stale tooltip is told by
+            # where it stands (tooltip_at).)
             miss = os.path.join(sr.CAPTURE_DIR, "inventory_misses")
             os.makedirs(miss, exist_ok=True)
             cv2.imwrite(os.path.join(miss, f"{time.strftime('%H%M%S')}_slot{i:02d}_try{attempt}.png"), sr.grab(hwnd))
-            park(hwnd)
-            time.sleep(0.6)
-            ref = sr.grab(hwnd)   # (a fresh reference: what moved behind the box since the tab's was taken cuts it short)
         hx, hy = cx + HOVER_POINTS[attempt][0], cy + HOVER_POINTS[attempt][1]
         sr.move_mouse(left + hx, top + hy)
         found = tooltip_at(hwnd, hx, hy, ref)
@@ -473,21 +512,9 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
             why = "no tooltip"
             continue
         line, box, bx, by, f = found
-        if cut_short(line, bx, by, hx, hy):
-            # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
-            whole = whole_box(f, hx, hy, box.shape[0])
-            line = sr.tooltip_title_line(whole[0], (hx - whole[1], hy - whole[2])) if whole else None
-            if whole is None or line is None or cut_short(line, whole[1], whole[2], hx, hy):
-                title, why = "", "the tooltip's box was found cut short"
-                continue
-            box = whole[0]
-        title = sr.tooltip_title_text(line) if line is not None else ""
-        if save_dir:
+        name, title, why, box = judge_tooltip(f, line, box, bx, by, hx, hy)
+        if save_dir and box is not None:
             cv2.imwrite(os.path.join(save_dir, f"slot{i:02d}_tooltip.png"), box)
-        name, why = match_name(title)
-        if name is None and "equally" in why:
-            res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
-            name, why = match_name(title, " ".join(r[1] for r in (res or [])))
         if name is not None:
             break
     return name, title, why

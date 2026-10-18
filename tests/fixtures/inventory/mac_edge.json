@@ -1,0 +1,18 @@
+[
+ {
+  "case": "mac_edge_use14",
+  "x": 150,
+  "y": 150,
+  "cx": 348,
+  "cy": 305,
+  "want": "Two-handed Blunt Weapon Attack Scroll: Greater"
+ },
+ {
+  "case": "mac_edge_use16",
+  "x": 150,
+  "y": 150,
+  "cx": 248,
+  "cy": 332,
+  "want": "One-Handed Blunt Weapon Attack Scroll: Greater"
+ }
+]

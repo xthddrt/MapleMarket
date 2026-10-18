@@ -1086,15 +1086,20 @@ def read_stock(hwnd, log=print):
     """Our stock in the inventory's Use, Deco and Cash tabs (the permit left out): ([{tab, slot, name, item_id, units}],
     [unknown slots])."""
     import store
+    inv = {}
+    for tab in ("use", "deco", "cash"):
+        inv[tab] = store.read_tab(hwnd, tab)   # (it opens the inventory, picks the tab and scrolls it to the top)
+    return _stock_from_tabs(inv)
+
+
+def _stock_from_tabs(inv, tag=None):
+    """read_stock's ([items], [unknown]) from {tab: store.read_tab()}; kept as the latest read (_last["stock_read"], with
+    tag: the chain whose step it ended; _stock_now reuses it)."""
+    import store
     items, unknown = [], []
     names = store.traded_names()
     for tab in ("use", "deco", "cash"):
-        a = store.ensure_open(hwnd)
-        if a is None:
-            raise RuntimeError("the inventory won't open")
-        store.click_tab(hwnd, a, tab)
-        store.tab_to_top(hwnd, a)
-        got = store.read_tab(hwnd, tab)
+        got = inv.get(tab) or []
         for s in got:
             iid = names.get(s["name"]) if s["name"] else None
             if iid is None:
@@ -1104,7 +1109,23 @@ def read_stock(hwnd, log=print):
         if len(got) >= store.COLS * store.ROWS - (tab == "cash"):   # (the permit fills one Cash slot)
             # (only the shown page is read: what's below it would be left behind, unseen; the review, 2026-10-12)
             unknown.append(f"{tab}: its first page is full ({len(got)} slots): items further down aren't read")
+    _last["stock_read"] = (time.time(), [dict(it) for it in items], list(unknown), tag)
     return items, unknown
+
+
+STOCK_REUSE_S = 120   # a chain's next step starting this soon after the read that ended our previous step of the same
+                      # chain (nothing traded, bought or listed since) takes that read, not another (owner, 2026-10-18:
+                      # "they both checked their entire inventory twice ... it seems like that is redundant")
+
+
+def _stock_now(hwnd, log, chain=None):
+    """read_stock, or the read that ended our previous step of this chain (chain: its id) when at most STOCK_REUSE_S
+    old."""
+    got = _last.get("stock_read")
+    if chain is not None and got and got[3] == chain and time.time() - got[0] <= STOCK_REUSE_S:
+        log(f"  the stock as read {time.time() - got[0]:.0f} s ago (nothing moved since): not read again")
+        return [dict(it) for it in got[1]], list(got[2])
+    return read_stock(hwnd, log)
 
 
 def free_slots(hwnd):
@@ -1147,12 +1168,13 @@ def _held_costs(items):
         return _costs()
 
 
-def _record(hwnd, reason, log):
+def _record(hwnd, reason, log, tag=None):
     import store
     inv = {}
     for tab in store.STOCK_TABS:
         inv[tab] = store.read_tab(hwnd, tab)
     store.close_inventory(hwnd)
+    _stock_from_tabs(inv, tag)   # (kept: a chain's next step starts from it, _stock_now)
     return store.record_inventory(inv, reason, log=log)
 
 
@@ -1237,7 +1259,8 @@ def _post_stock(hwnd, sw, log):
     import buyer
     import store
     import store_watch
-    items, unknown = read_stock(hwnd, log)
+    info = sw.get("info") or {}
+    items, unknown = _stock_now(hwnd, log, info.get("chain_id") if info.get("chain_step", 1) > 1 else None)
     costs = _held_costs(items)
     for it in items:
         it["cost_each"] = costs.get(it["item_id"])
@@ -1257,7 +1280,7 @@ def _post_stock(hwnd, sw, log):
     log(f"  our stock posted: {len(items)} inventory rows" + (f", {n_store} listed in our store" if n_store else "")
         + (f"; our store's spot: channel {spot['channel']} room {spot['room']}" if spot else ""))
     step(sw, "stock", info={"stock": rows, "spot": spot})
-    return items
+    return items, unknown
 
 
 def _ours_by_plan(plan_rows, items):
@@ -1503,22 +1526,35 @@ def give(hwnd, sw, log=print):
     return given
 
 
+def _again(hwnd, posted, moved, log):
+    """Our stock at the meeting spot: read again only if it moved since it was posted (posted: _post_stock's (items,
+    unknown); moved: a store closed or an order bought on the way). Otherwise the same read (owner, 2026-10-18: "they
+    both checked their entire inventory twice. one after they got the swap command ... and another right before the
+    swap"; walking to the spot moves no item)."""
+    if moved:
+        return read_stock(hwnd, log)
+    log("  the stock as posted (nothing moved since): not read again")
+    return [dict(it) for it in posted[0]], list(posted[1])
+
+
 def _give(hwnd, sw, log):
     import store
     import store_watch
     me, other = account(), sw["receiver"]
     log(f"=== SWAP {sw['id']}: giving the stock to {other} ({sw.get('reason')})")
-    _post_stock(hwnd, sw, log)
+    posted = _post_stock(hwnd, sw, log)
     plan = wait_plan(sw, log, WAIT_AT_SPOT_S)
     if plan is not None and not plan.get("trade"):
         return _give_nothing(hwnd, sw, plan, log)
     step(sw, "closing the store")
+    moved = bool(sw.get("order"))   # (the inventory changed since it was posted: an order bought, a store closed)
     if store_watch.own_store_open():
         _close_ours(hwnd, sw, log)
+        moved = True
     _buy_swap_order(hwnd, sw, log)
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
-    items, unknown = read_stock(hwnd, log)
+    items, unknown = _again(hwnd, posted, moved, log)
     costs = _held_costs(items)
     for it in items:
         it["cost_each"] = costs.get(it["item_id"])
@@ -1550,7 +1586,7 @@ def _give(hwnd, sw, log):
     store.close_inventory(hwnd)
     log(f"  all given to {other}: {len(given)} items in {k} rounds" + (f"; {len(got)} items from {other}" if got else ""))
     try:
-        _record(hwnd, f"swap {sw['id']}: gave everything to {other}", log)
+        _record(hwnd, f"swap {sw['id']}: gave everything to {other}", log, tag=(sw.get("info") or {}).get("chain_id"))
     except Exception as e:   # noqa: BLE001
         log(f"  (stock not recorded after giving: {e})")
     # (the receiver closes the swap once it has checked what it got; we're the buyer from now on)
@@ -1661,16 +1697,18 @@ def _receive(hwnd, sw, log):
     import store_watch
     me, other = account(), sw["giver"]
     log(f"=== SWAP {sw['id']}: taking the stock from {other} ({sw.get('reason')})")
-    _post_stock(hwnd, sw, log)
+    posted = _post_stock(hwnd, sw, log)
     plan = wait_plan(sw, log, WAIT_AT_SPOT_S)
     if plan is not None and not plan.get("trade"):
         return _take_over(hwnd, sw, plan, log)
+    moved = False   # (the inventory changed since it was posted: a store closed)
     if store_watch.own_store_open():   # (a trade: our store closed first; it opens again after, as any store)
         _close_ours(hwnd, sw, log)
+        moved = True
     step(sw, "going to the spot")
     _meet_twice(hwnd, sw, log)
     free = free_slots(hwnd)
-    before, _ = read_stock(hwnd, log)   # (what we hold now: what arrived is checked against it at the end)
+    before, _ = _again(hwnd, posted, moved, log)   # (what we hold now: what arrived is checked against it at the end)
     held_costs = _held_costs(before)
     for it in before:
         it["cost_each"] = held_costs.get(it["item_id"])
@@ -1713,7 +1751,7 @@ def _receive(hwnd, sw, log):
             fail(sw, str(e), log)
     rc.close_character_info(hwnd)
     try:
-        rec = _record(hwnd, f"swap {sw['id']}: received from {other}", log)
+        rec = _record(hwnd, f"swap {sw['id']}: received from {other}", log, tag=(sw.get("info") or {}).get("chain_id"))
         _check_arrival(sw, before, rec, received, log, gave=gave)
     except Exception as e:   # noqa: BLE001
         log(f"  (stock not recorded or checked after receiving: {e})")
