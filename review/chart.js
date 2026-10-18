@@ -77,13 +77,15 @@ function linTicks(lo, hi) {
 let marks = [];
 // The y range fits the item: the 2nd-98th percentile of its sales on the chart, the fair band and our trades,
 // with 10% padding (in log10 when the scale is log). Without sales: its quotes' 2nd-98th percentile.
-// "All points": every quote and sale too. Points outside are pinned to the top or bottom edge.
+// "All points": the same range extended down to every quote and sale below it (owner, 2026-10-17: "the current graph
+// plus everything below it. i care more about below than above"); points above stay pinned to the top edge.
+// Points outside are pinned to the top or bottom edge.
 function yRange(q, s, fair, ours, all, log) {
   const sp = s.map(p => p[2]).filter(v => v > 0), qp = q.map(p => p[1]).filter(v => v > 0);
   const base = sp.length ? sp : qp, vals = [...ours, ...fair.flatMap(p => [p[2], p[3]])].filter(v => v > 0);
-  if (base.length) vals.push(...(all || base.length < 5 ? [Math.min(...base), Math.max(...base)] : [quantile(base, .02), quantile(base, .98)]));
-  if (all) vals.push(...qp, ...sp);
+  if (base.length) vals.push(...(base.length < 5 ? [Math.min(...base), Math.max(...base)] : [quantile(base, .02), quantile(base, .98)]));
   let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (all) lo = [...qp, ...sp].reduce((m, v) => v < m ? v : m, lo);   // (everything below shown; above as before)
   if (!isFinite(lo) || !isFinite(hi)) { lo = 1; hi = 10; }
   if (log) {
     let a = Math.log10(lo), b = Math.log10(hi);
@@ -124,7 +126,7 @@ function drawChart(d) {
   const Yr = v => log ? M.t + ph - (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * ph : M.t + ph - (v - lo) / (hi - lo) * ph;
   const Y = v => Math.max(M.t, Math.min(M.t + ph, Yr(Math.max(v, log ? lo / 10 : -Infinity))));   // clamped to the plot
   const side = v => v > hi ? 1 : v < lo ? -1 : 0;
-  const offNote = v => side(v) ? `<br><span class="flag">off the scale (${side(v) > 0 ? "above" : "below"}): “All points” shows it</span>` : "";
+  const offNote = v => side(v) ? `<br><span class="flag">off the scale (${side(v) > 0 ? "above" : "below: “All points” shows it"})</span>` : "";
   const pin = (x, v, fill) => { const up = side(v) > 0, y = up ? M.t + 1 : M.t + ph - 1;   // a small triangle at the edge
     return `<path d="M${f1(x - 3.5)} ${f1(up ? y + 6 : y - 6)} L${f1(x)} ${f1(y)} L${f1(x + 3.5)} ${f1(up ? y + 6 : y - 6)} Z" fill="${fill}" opacity=".75"/>`; };
   const f1 = n => n.toFixed(1);
