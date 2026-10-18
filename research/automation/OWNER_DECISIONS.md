@@ -585,3 +585,8 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    items), 10+ known sales, an NX item tradable after a transaction, the mesos we hold. Each buy's record carries
    sd_below and sigma_trigger (bought only by this). Over 2026-10-16/17's 24 h of offers it would have added 69 offers,
    395k mesos, mostly cheap scrolls (the Deviation tab's simulator, "also buy at or below sigma").
+
+39. **Cushion 20% (2026-10-17 evening)**: "i want to increase cushion from 10 to 20%". buy_rule.K_REF = 0.20 (was 0.10,
+   decisions 32-33); the slot charges (6,000 / 15,000), the 0.80 cap, MIN_SALES 10 and the -4 sd trigger (decision 38)
+   unchanged. The margin rule's ceiling is now 0.97 x 0.92 / 1.2 = 0.744 x fair (under the cap); offers at -4 sd or more
+   still buy whatever the cushion.

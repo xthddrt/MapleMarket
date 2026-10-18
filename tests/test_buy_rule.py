@@ -146,10 +146,10 @@ check("... and falls as fair rises (scrolls 10k / 20k / 50k / 300k at 3M)",
 check("owner 2026-10-17: no 0.35 floor: a cheap NX piece (fair 10k, its margin can't pay the 9,000 slot charge) is not "
       "bought even at 65% off; nor nearly free",
       (BR.is_buy(MF, False, 10_000, 3_500, 2e6), BR.is_buy(MF, False, 10_000, 100, 2e6)), (False, False))
-check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's own limit (~81% at loc 0.92, K_REF 0.10) is cut to 0.80; "
-      "above 0.80 never",
+check("cap 0.80 x fair (owner, 2026-10-14): a 1M-fair scroll's limit is its own (0.97 x 0.92 / (1 + K_REF)) or 0.80, the "
+      "lower; above 0.80 never",
       (round(BR.limit_price(MF, True, 1_000_000, 2e6) / 1_000_000, 2), BR.is_buy(MF, True, 1_000_000, 810_000, 1e5)),
-      (0.8, False))
+      (round(min(0.80, (0.97 * BR.store_price(1_000_000, MF["loc"]) - BR.A_SCROLL_UNIT) / (1 + BR.K_REF) / 1_000_000), 2), False))
 lowFEED = dict(FEED)
 lowFEED[NXP] = dict(FEED[NXP], n_sales=5)
 buyer.feed = lambda: lowFEED

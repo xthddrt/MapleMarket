@@ -87,7 +87,7 @@ STACK_HELD = 3   # (the rule before 2026-10-14: a stat scroll decided as if 3 of
 # slots -> a slot-hour is worth more -> the charge grows with M (as its square root: more stock mostly displaces the
 # weakest listings). So the discount needed falls as fair rises and rises as M rises, most for cheap items.
 # Was (2026-10-14): A fixed, k = 0.20 x (1M / M)^0.6, never below 0.20 (looser with more mesos).
-K_REF = 0.10   # (owner, 2026-10-17: 10%, was 0.20; OWNER_DECISIONS 32, 33)
+K_REF = 0.20   # (owner, 2026-10-17 evening: 20%, OWNER_DECISIONS 39; 10% from the afternoon, decisions 32-33; 20% before that)
 M_ANCHOR = 2_000_000   # A_PIECE / A_SCROLL_UNIT are the slot charges at this M (the 2026-10-14 trigger's at 2M exactly)
 SLOT_POWER = 0.5
 FAIR_TAPER = 100_000   # at or over this fair the slot charge doesn't grow with the mesos (owner, 2026-10-16)
