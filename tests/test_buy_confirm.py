@@ -52,6 +52,22 @@ for tag in ("96809_86810", "86810_66811"):
     checks.append((f"a real buy's coin box ({tag.replace('_', ' -> ')}) counts as changed; the same box twice doesn't",
                    (buyer._box_changed(b0, b1), buyer._box_changed(b0, b0.copy())), (True, False)))
 
+# Brahma's buy that changed only 5 of the coin box's pixels (an 8 to a 3: 308,116 -> 303,116, 2026-10-17 22:59): logged
+# "sold before the click" and the unit left out of the ledger. Few pixels changed: the mesos read on both sides decide
+b0 = cv2.imread(os.path.join(fx, "308116_303116_before.png")).astype(np.int16)
+b1 = cv2.imread(os.path.join(fx, "308116_303116_after.png")).astype(np.int16)
+checks.append(("an 8 to a 3 (5 pixels): not enough for the pixel rule alone", buyer._box_changed(b0, b1), False))
+checks.append(("... the mesos read on both sides went down (308,116 -> 303,116): spent",
+               (buyer._box_mesos(b0), buyer._box_mesos(b1)), (308116, 303116)))
+frame = np.zeros((768, 1366, 3), np.uint8)
+frame[A[1] + 73:A[1] + 88, A[0] - 4:A[0] + 80] = b1.astype(np.uint8)
+checks.append(("... buyer._digits_down on the screen after the buy: True", buyer._digits_down(frame, A, b0), True))
+checks.append(("... the same box twice: False (nothing changed)",
+               buyer._digits_down(frame, A, b1.copy()), False))
+frame[A[1] + 73:A[1] + 88, A[0] - 4:A[0] + 80] = b0.astype(np.uint8)
+checks.append(("... a few pixels changed but the mesos went UP (303,116 -> 308,116): not a spend",
+               buyer._digits_down(frame, A, b1), False))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want
