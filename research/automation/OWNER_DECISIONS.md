@@ -590,3 +590,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    decisions 32-33); the slot charges (6,000 / 15,000), the 0.80 cap, MIN_SALES 10 and the -4 sd trigger (decision 38)
    unchanged. The margin rule's ceiling is now 0.97 x 0.92 / 1.2 = 0.744 x fair (under the cap); offers at -4 sd or more
    still buy whatever the cushion.
+
+40. **Work Gloves tracked with their stats (2026-10-17 evening)**: "start tracking Work Gloves 1082000. because they are
+   being scrolled and traded at prices that are super important to their stats. so we need to scrape them from now
+   on". Equipment isn't hovered (2026-10-11), except shop_reader.HOVER_EQUIPMENT_IDS = {1082000: "Work Gloves"}:
+   hovered on every scan, so each listing and sale carries its stats and remaining upgrade slots (a cut-off name that
+   could be Work Gloves is hovered too). Tracking only: equipment is still never bought.
