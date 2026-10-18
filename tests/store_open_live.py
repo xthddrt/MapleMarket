@@ -64,6 +64,12 @@ if os.path.exists(_loc_file):
         _owner_said = True
     except ValueError:
         print(f"store_location.txt didn't read as '<channel> <room>' ({_raw.strip()!r}): ignored", flush=True)
+_f0 = sr.grab(hwnd)
+_a0 = sr.find_anchor(_f0)
+if _a0 is not None and not store.is_own_store(_f0, _a0):   # (another seller's shop we were reading, not ours: left first;
+    import room_crawler                                    #  2026-10-18 AMWF, faeQrow's "NX" taken for our store window)
+    print("ANOTHER SELLER'S SHOP UP: leaving it" + ("" if room_crawler.leave_shop(hwnd) else " FAILED"), flush=True)
+    time.sleep(0.5)
 listed, store_window = store.store_all_rows(hwnd)   # (a store window already up: filled again after a stop)
 # (an OPENED store, OPEN STORE greyed: nothing to fill or open; it counts as opened. Review H2/M1, 2026-10-12: a
 # "reopen" of a store that was open all along clicked the greyed OPEN STORE, saw no confirmation and stopped the shop)
