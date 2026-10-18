@@ -1817,8 +1817,11 @@ def _ledger(sw, items, frm=None):
 
 # ---------- the shop ----------
 
-STORE_LOOK_S = 10 * 60   # how often the shop looks at its store (still open?)
-CASH_LOOK_S = 300        # how often the shop reads the mesos in its store window for the heartbeat (owner, 2026-10-16:
+STORE_LOOK_S = 15 * 60   # how often the shop looks at its store (still open? its rows) and, in the same look, reads the
+                         #   mesos in its store window (owner, 2026-10-17: "i want mesos read and store look to be every
+                         #   15min. and dont have two jobs do it all together in one": each look brings the game to the
+                         #   front; were every 10 min and every 5 min, apart)
+CASH_LOOK_S = STORE_LOOK_S   # (the mesos read: part of the store look; until 2026-10-17 its own, every 300 s; owner, 2026-10-16:
                          #   "lets do 5 mins instead of 2.5 mins": each read brings the game to the front; 2026-10-14:
                          #   "meso update on each account right now its 30 seconds, lets do every 2.5minutes"; first
                          #   "your meso tracker is stale": Thrifty had 226,349, the server said 159,421; read every 10
@@ -1934,6 +1937,7 @@ def shop_loop(hwnd, log=print):
         give_up_shop(hwnd, why, log, kind="shop_policy", alert=f"{account()}: {why}")
         return None
     _last["opening"] = 0
+    _last["relisted"] = False   # (a new shop turn: one relist allowed again, three accounts: _relist_check)
     try:
         if store_watch.own_store_state() != "opened":   # (None, or only set up: nothing for sale; review H2)
             open_store(hwnd, log, least())
@@ -1987,6 +1991,12 @@ def shop_loop(hwnd, log=print):
             import chat_box
             chat_box.keep_minimized(hwnd, log)   # (owner, 2026-10-13: the chat box always minimized)
             a = sr.find_anchor(sr.grab(hwnd))
+            if time.time() - cash_at > CASH_LOOK_S - 60:   # (the mesos in the same look: one trip to the game)
+                cash_at = time.time()
+                try:
+                    cash = _store_cash(hwnd, cash, log, a)
+                except Exception:   # noqa: BLE001
+                    pass
             if three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
                 standing = store_watch.still_own_store(hwnd, a)
                 if standing:
@@ -2073,12 +2083,6 @@ def shop_loop(hwnd, log=print):
                 if not _relist_check(hwnd, log, least):
                     return None
                 listed_at = time.time() - (RELIST_EVERY_S - 5 * 60 if undecided else 0)
-        if time.time() - cash_at > CASH_LOOK_S:
-            cash_at = time.time()
-            try:
-                cash = _store_cash(hwnd, cash, log)
-            except Exception:   # noqa: BLE001
-                pass
         time.sleep(3)
 
 
@@ -2106,8 +2110,28 @@ def _store_cash(hwnd, last, log, a=None):
 
 def _relist_check(hwnd, log, least):
     """The hour mark's relist check: more than RELIST_SOLD rows sold out -> closed and opened again on the same spot.
-    False if the store then had too few to list (the shop given up)."""
+    False if the store then had too few to list (the shop given up).
+    Three accounts (owner, 2026-10-17: "we don't end up in a situation where we try to relist but say have less than 12
+    items or some other logic that kicks you out of the shop ... make sure we don't lose shop spots"): a relist closes
+    the store, and a store that doesn't open again loses the spot (new stock comes in swaps, which list it anyway). So
+    at most once per shop turn (_last["relisted"]: a swap or a restart starts a new turn), with any number of listings:
+    never given up for too few (least None)."""
     sold = sold_out_rows(hwnd, log)
+    if three() and sold is not None and sold > RELIST_SOLD:
+        if _last.get("relisted"):
+            log(f"  hourly check: {sold} rows sold out, but this shop turn has relisted once already: kept as it is "
+                "(the spot kept)")
+            return True
+        _last["relisted"] = True
+        log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting, once this shop turn (closed and opened again "
+            "here, any number of listings)")
+        _mark_reprice()
+        try:
+            open_store(hwnd, log, None)
+        except TooFew as e:   # (least None: shouldn't happen; the store given up only if it really can't open)
+            give_up_shop(hwnd, str(e), log)
+            return False
+        return True
     if sold is not None and sold > RELIST_SOLD:
         log(f"  {sold} rows sold out (over {RELIST_SOLD}): relisting (closed and opened again here)")
         _mark_reprice()

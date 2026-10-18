@@ -413,6 +413,26 @@ check("take given (the old shop): back to running", handled("take", "Brahma", "A
 as_("Thrifty")
 check("give18 given: back to running", handled("give18", "Brahma", "Thrifty"), ["give"])
 
+# the hour mark's relist with three accounts (owner, 2026-10-17: "at most relist once ... make sure we don't lose shop
+# spots"): more than RELIST_SOLD rows sold out -> relisted once per shop turn, with any number of listings
+_saved = (ms.three, ms.sold_out_rows, ms.open_store, ms._mark_reprice, ms.give_up_shop)
+opened, gave = [], []
+ms.three = lambda: True
+ms.sold_out_rows = lambda hwnd, log=print: 5
+ms.open_store = lambda hwnd, log, least: opened.append(least)
+ms._mark_reprice = lambda: None
+ms.give_up_shop = lambda *a, **k: gave.append(a)
+ms._last["relisted"] = False
+r1, r2 = ms._relist_check(None, lambda *a: None, lambda: 12), ms._relist_check(None, lambda *a: None, lambda: 12)
+check("three accounts: 5 rows sold out -> relisted once, any number of listings (least None); the next hour kept, "
+      "never given up", (r1, r2, list(opened), list(gave)), (True, True, [None], []))
+ms._last["relisted"] = False   # (a new shop turn: shop_loop resets it)
+ms._relist_check(None, lambda *a: None, lambda: 12)
+check("a new shop turn may relist once again", list(opened), [None, None])
+(ms.three, ms.sold_out_rows, ms.open_store, ms._mark_reprice, ms.give_up_shop) = _saved
+check("the store look and the mesos read: one look every 15 min (owner 2026-10-17)", (ms.STORE_LOOK_S, ms.CASH_LOOK_S),
+      (900, 900))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

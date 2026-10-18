@@ -91,6 +91,7 @@ HARNESS = os.path.join(RESEARCH, "fairprice", "harness")
 BACKTEST = os.path.join(RESEARCH, "backtest")
 REQUIREMENTS = os.path.join(RESEARCH, "requirements.txt")
 TABLE_HOURS = (12, 24)                        # the fill tables the two windows use (strategy.WINDOWS)
+DEVIATION_EVERY_H = 12   # the Deviation tab's refresh (export_deviation.py: the last 24 h)
 STATS_EVERY_MIN = 60   # --feed: the item stats (export_item_stats.py) about every hour (strategy.STATS_EVERY_MIN)
 SAME_DATA_SKIP = ("realpath", "lean")         # fingerprint fields that say where a copy is, not what is in it
 _to_file = True                               # this PC: the log file; server mode: stdout only (journald)
@@ -481,12 +482,15 @@ def main(argv=None):
                 extras = threading.Thread(target=_extras, name="feed extras")
                 extras.start()
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
-            try:   # the Deviation tab, from the feed just made (never stops the feed: the last good file stays)
-                run("export deviation", [PY, os.path.join(HERE, "export_deviation.py")], env)
-                dev = True
-            except Exception as e:   # noqa: BLE001
-                log(f"  (the Deviation tab not refreshed: {e})")
-                dev = False
+            dev = False   # the Deviation tab: every DEVIATION_EVERY_H, the last 24 h (owner, 2026-10-17: "just update
+            #   it every 12 hours. for the last 24 hour period"), from the feed just made; never stops the feed
+            dpath = os.path.join(CENTRAL, "deviation_web", "quotes.json")
+            if not os.path.exists(dpath) or time.time() - os.path.getmtime(dpath) > DEVIATION_EVERY_H * 3600 - 300:
+                try:
+                    run("export deviation", [PY, os.path.join(HERE, "export_deviation.py")], env)
+                    dev = True
+                except Exception as e:   # noqa: BLE001
+                    log(f"  (the Deviation tab not refreshed: {e})")
             if args.push:
                 run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"] + (["deviation"] if dev else []), env)
             log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"

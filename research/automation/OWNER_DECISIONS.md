@@ -557,3 +557,16 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    never moves the past. Traded items: fair unchanged (348k points identical), sigma +0.1 pt median. The export: one
    quote-to-listing lookup for all items (was rebuilt per item: ~10 of its 22 minutes); 209 s instead of 1,194-1,450 s.
    The Fair refresh builds the quote readings incrementally, as the feed does (refresh_scalp.py).
+
+36. **The shop's looks and relist (2026-10-17)**: "the relist logic, lets do it where you at most relist once. or
+   whatever you recommend so that we don't end up in a situation where we try to relist but say have less than 12 items
+   or some other logic that kicks you out of the shop ... i want mesos read and store look to be every 15min. and dont
+   have two jobs do it all together in one".
+   - **One look every 15 min** (money_swap.STORE_LOOK_S = CASH_LOOK_S = 900): the store looked at (still open, its rows)
+     and its mesos read in the same trip to the game (were every 10 min and every 5 min, apart).
+   - **Relist, three accounts**: at the hour mark with more than 4 rows sold out, at most once per shop turn (a swap or
+     a restart starts a new turn), with any number of listings, never given up for too few. A relist closes the store
+     and opens it again on the spot; once is enough to reprice and clear the sold rows, and each one risks the spot.
+   - Unchanged: the store look's close at 12 or fewer items for sale across the accounts (decision 30), and a store
+     found gone gives up the shop (the no-shop rule decides).
+   - The Deviation tab: refreshed every 12 h, the last 24 h (refresh_scalp.DEVIATION_EVERY_H).
