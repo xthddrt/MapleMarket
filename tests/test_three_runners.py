@@ -120,11 +120,12 @@ got = cs.money_chain(ask)
 sw = got["swap"]
 info = sw["info"]
 # (owner, 2026-10-18, OWNER_DECISIONS 45: "1. r2 trades top 18 for rest with r1 2. r2 shop swaps with shop acc 3. shop
-# trades top 18 for rest with r1 4. r1 shop swaps with r2"; R1 Brahma, R2 Thrifty, the shop AMWF)
-check("step 1 opened: give18, R2 receives from R1; steps 2-4 kept (take, give18, take); chain_id its own id",
+# trades top 18 for rest with r1 4. r1 shop swaps with r2"; "the entire purpose is so that the eventual new shop account
+# has all the top 18 items from the other 2 accounts"; R1 Brahma, R2 Thrifty, the shop AMWF)
+check("step 1 opened: give18, R1 receives from R2; steps 2-4 kept (take, give18, take); chain_id its own id",
       (got["created"], info["mode"], sw["receiver"], sw["giver"], [s["mode"] for s in info["chain"]],
        info["chain_id"] == sw["id"]),
-      (True, "give18", "Thrifty", "Brahma", ["take", "give18", "take"], True))
+      (True, "give18", "Brahma", "Thrifty", ["take", "give18", "take"], True))
 check("asked again while it's open: the open swap back, nothing new",
       (cs.money_chain(ask)["created"], cs.money_chain(ask)["swap"]["id"]), (False, sw["id"]))
 
@@ -139,14 +140,16 @@ def run_step(sw, receiver_stock, giver_stock, status="done"):
 
 step = lambda nxt: nxt and (nxt["info"]["mode"], nxt["receiver"], nxt["giver"], nxt["info"]["chain_step"],
                             nxt["info"]["chain_id"], [s["mode"] for s in nxt["info"]["chain"]])
-done, nxt = run_step(sw, R2, R1)
-check("step 1's plan: the two runners' stock only (no third read): R2 takes R1's Scroll B (in the top), keeps all of "
-      "its own (all in the top: nothing back; R1's NX small stays, R2 holds a copy)",
-      (list(seen_shop), names(done["info"]["plan"]["giver_gives"]), done["info"]["plan"]["receiver_gives"]),
-      ([None], ["Scroll B"], []))
-check("step 1 done: the shops as they were; step 2 opened at once (take: the shop's spot to R2)",
+done, nxt = run_step(sw, R1, R2)
+check("step 1's plan: the two runners' stock only (no third read): R1 (the new shop) takes R2's NX mid and Scroll A "
+      "(in the top), keeps all of its own (all in the top: nothing back)",
+      (list(seen_shop), [nm[t["item_id"]] for t in done["info"]["plan"]["top"]][:3],
+       names(done["info"]["plan"]["giver_gives"]), done["info"]["plan"]["receiver_gives"]),
+      ([None], ["Scroll A", "NX mid", "Scroll B"], ["NX mid", "Scroll A"], []))
+check("step 1 done: the shops as they were; step 2 opened at once (take: the shop's spot to R2, holding it)",
       (shops_now(), step(nxt)), (["AMWF"], ("take", "Thrifty", "AMWF", 2, sw["id"], ["give18", "take"])))
-done, nxt = run_step(nxt, R2 + [row("use", 1, 12, "Scroll B", 10)], SHOP)
+R1_NOW = R1 + [row("use", 1, 11, "Scroll A", 3), row("deco", 1, 2, "NX mid", 1)]
+done, nxt = run_step(nxt, [row("deco", 0, 3, "NX small", 1)], SHOP)
 check("step 2 done: nothing traded; the old shop out, R2 the shop; step 3 opened (give18: the old shop -> R1)",
       (done["info"]["plan"]["trade"], shops_now(), step(nxt)),
       (False, ["Thrifty"], ("give18", "Brahma", "AMWF", 3, sw["id"], ["take"])))
@@ -154,14 +157,15 @@ check("step 3 ranks its two sides only (third None: the old shop isn't counted t
       None)
 SHOP_NOW = [row("deco", 0, 1, "NX big", 1), row("use", 0, 12, "Scroll B", 5)]   # (its store closed: back in its tabs)
 seen_shop.clear()
-done, nxt = run_step(nxt, [row("deco", 0, 3, "NX small", 1)], SHOP_NOW)
-check("step 3's plan: R1 takes the old shop's NX big and Scroll B (the top of the two), gives nothing back",
+done, nxt = run_step(nxt, R1_NOW, SHOP_NOW)
+check("step 3's plan: R1 takes the old shop's NX big and Scroll B (in the top of the two), gives nothing back: R1 holds "
+      "the top of all three",
       (list(seen_shop), [nm[t["item_id"]] for t in done["info"]["plan"]["top"]],
        names(done["info"]["plan"]["giver_gives"]), done["info"]["plan"]["receiver_gives"]),
-      ([None], ["NX big", "Scroll B", "NX small"], ["NX big", "Scroll B"], []))
+      ([None], ["NX big", "Scroll A", "Scroll B", "NX mid", "NX small"], ["NX big", "Scroll B"], []))
 check("step 3 done: the shops as they were (R2); step 4 opened (take: R2's spot to R1), the last",
       (shops_now(), step(nxt)), (["Thrifty"], ("take", "Brahma", "Thrifty", 4, sw["id"], [])))
-done, nxt = run_step(nxt, SHOP_NOW + [row("deco", 0, 3, "NX small", 1)], R2)
+done, nxt = run_step(nxt, R1_NOW + SHOP_NOW, [row("deco", 0, 3, "NX small", 1)])
 check("step 4 done: nothing traded; R2 out, R1 the one shop; the chain over",
       (done["info"]["plan"]["trade"], shops_now(), nxt), (False, ["Brahma"], None))
 check("each step's swap says which step of which chain",

@@ -1602,11 +1602,11 @@ def handover_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP):
 # ---- the three-runner chain (owner, 2026-10-17, OWNER_DECISIONS 28): one shop always; when a runner has at most half the
 # shop's mesos and at most 50k, the poorer such runner R1 becomes the shop. Its steps with one shop (owner, 2026-10-18,
 # OWNER_DECISIONS 45; was two: give18 R2 -> R1, then take shop -> R1):
-#   1 give18  R1 -> R2: R2 takes its items' and R1's top 18 (by liquidation value), gives R1 the rest
-#   2 take    shop -> R2: the spot handover (R2 under the shop's store, it closes, R2 opens there); nothing moves, the
-#             old shop is a runner with its stock
+#   1 give18  R2 -> R1: R1 takes the top 18 of R1's and R2's stock (by liquidation value), gives R2 the rest
+#   2 take    shop -> R2: the spot handover (R2 under the shop's store, it closes, R2 opens there, holding the spot);
+#             nothing moves, the old shop is a runner with its stock
 #   3 give18  shop -> R1: R1 takes the top 18 of its and the old shop's stock, gives the old shop the rest
-#   4 take    R2 -> R1: R1 under R2's store, it closes, R1 opens there
+#   4 take    R2 -> R1: R1 under R2's store, it closes, R1 opens there with the top 18 of all three
 # (Two shops, OWNER_DECISIONS 44: give18 R2 -> R1, R2 the richer shop closing, then take shop -> R1.)
 # The server opens each step as the one before is done (info "chain"); a failed step ends the chain. With no shop, the start chain
 # (money_start): one give18 per other running account (the top 18 of all three), the last one making the receiver the shop.
@@ -1812,10 +1812,12 @@ def money_chain(body):
     """The three-runner chain (OWNER_DECISIONS 28; its order OWNER_DECISIONS 45): {"r1", "r2" (None: one runner, the
     take alone), "shop", "reason", "r2_shop"} -> {"swap", "created"}: its first step opened, the rest to follow, each the
     moment the one before is done. One shop (owner, 2026-10-18):
-      1 give18  R1 -> R2: R2 takes the top 18 of R1's and R2's stock, gives R1 the rest
-      2 take    shop -> R2: R2 opens on the shop's spot (the old shop closes: a runner with its stock)
+      1 give18  R2 -> R1: R1 takes the top 18 of R1's and R2's stock, gives R2 the rest
+      2 take    shop -> R2: R2 opens on the shop's spot, holding it (the old shop closes: a runner with its stock)
       3 give18  shop -> R1: R1 takes the top 18 of its and the old shop's stock, gives it the rest
-      4 take    R2 -> R1: R1 opens on that spot (R2's store closes: a runner again)
+      4 take    R2 -> R1: R1 opens on that spot with the top 18 of all three (R2's store closes: a runner again)
+    (owner, 2026-10-18: "the entire purpose is so that the eventual new shop account has all the top 18 items from the
+    other 2 accounts")
     Every give18 ranks its two sides only ("third": None). Two shops (r2_shop, OWNER_DECISIONS 44): give18 R2 -> R1 (R2
     the richer shop, closing), then take shop -> R1. Refused (swap None, "refused") with the shop not the shop, or a
     runner a shop; with a swap open, that one is returned (created False)."""
@@ -1841,7 +1843,7 @@ def money_chain(body):
             steps = [{"step": 2, "mode": "take", "receiver": r2, "giver": shop},
                      {"step": 3, "mode": "give18", "receiver": r1, "giver": shop, "third": None},
                      {"step": 4, "mode": "take", "receiver": r1, "giver": r2}]
-            sid = _insert_swap(MONEY, r2, r1, f"{reason} [step 1: give18]",
+            sid = _insert_swap(MONEY, r1, r2, f"{reason} [step 1: give18]",
                                {"mode": "give18", "chain": steps, "chain_step": 1, "r1": r1, "r2": r2, "shop": shop,
                                 "third": None, "r2_closes": False})   # (each give18: its two sides' stock only)
         elif r2:
