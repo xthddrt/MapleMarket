@@ -72,9 +72,11 @@ def build(db_path, feed_path, hours=WINDOW_H):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit / {BR.A_PIECE:,} an NX piece slot charge, cushion "
                     f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair"
-                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair" if BR.SIGMA_BUY is not None else ""),
+                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair" if BR.SIGMA_BUY is not None else "")
+                    + (f"; any offer at or under {BR.RATIO_BUY:g} x fair" if getattr(BR, "RATIO_BUY", None) is not None else ""),
             "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "nx": BR.A_PIECE}, "cushion": BR.K_REF, "cap": BR.CAP,
-            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY}   # (the page's what-if controls start from these)
+            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY,
+            "ratio_buy": getattr(BR, "RATIO_BUY", None)}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out}
 
 
