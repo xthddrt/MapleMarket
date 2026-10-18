@@ -546,3 +546,14 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    timeLimited or whose Cash Shop version lasts nx_period_days (37 of the 3,220 tradeable items: the Mystery Palette,
    Hair, Face, Hair Color coupons, the Signature coupons, Founder's Mystery Fashion Crate, Safety Charm, some 10-day
    NX clothes). One still held is listed as usual (store.py's list is unchanged). Tests: tests/test_buyer_rules.py.
+
+35. **Fair tab: every item by fair_simple, a causal band, a faster refresh (2026-10-17)**: "move all items to
+   fair_simple methodolgy. also see if you can improve band so that it more or less is what it is but as little
+   calculation as possible per refresh". research/fairprice/export_fair.py prices every item by fair_simple (the items
+   we don't trade were fair_v3): the traded ones in their groups (stat scrolls, NX), the others grouped by kind
+   ("other equipment", "other stackable", "other NX") for their sigma_group. fair_simple.sigma_group is causal: at each
+   hour, the mesos-weighted 84th percentile miss of the group's sales in the 3 days before that hour (was one value from
+   the 3 days before the refresh, which moved every item's whole band at each refresh); nothing is fitted, so a refresh
+   never moves the past. Traded items: fair unchanged (348k points identical), sigma +0.1 pt median. The export: one
+   quote-to-listing lookup for all items (was rebuilt per item: ~10 of its 22 minutes); 209 s instead of 1,194-1,450 s.
+   The Fair refresh builds the quote readings incrementally, as the feed does (refresh_scalp.py).

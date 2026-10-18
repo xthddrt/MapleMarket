@@ -447,11 +447,11 @@ def main(argv=None):
             if not args.no_fetch:
                 run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")], env)
             freeze(os.path.join(CENTRAL, "central.db"), research_db)
-        # (the feed: from the last build, only what's new built again (owner, 2026-10-15; quote_book.OVERLAP_H); the
-        # 6-hourly Fair tab and the other runs build it all, which also checks the incremental builds start afresh)
+        # (the feed and the Fair tab: from the last build, only what's new built again (owner, 2026-10-15 / 10-17;
+        # quote_book.OVERLAP_H; anything that doesn't match builds it all); the other runs build it all)
         run("quote_events", [PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
             + (["--pkl-only"] if server or args.feed or args.fair else [])
-            + (["--incremental"] if args.feed and not server else []), env)
+            + (["--incremental"] if (args.feed or args.fair) and not server else []), env)
         if not args.fair:
             run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)

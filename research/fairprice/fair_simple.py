@@ -77,6 +77,9 @@ TICK = 15.0 / 1440    # the smoother's clock (days)
 ALPHA = 0.10          # level: share of a tick's surprise taken
 BETA = 0.05           # trend: share of the level's move
 SIG_ALPHA = 0.10      # sigma: share of a tick's raw sigma taken
+SG_STEP = 1.0 / 24    # sigma_group's clock (days): at each hour, from the GROUP_DAYS of sales before it (causal; owner,
+                      # 2026-10-17: was one value from the GROUP_DAYS before t_fit, refitted every refresh, which moved
+                      # every item's whole band each time)
 
 
 def traded_groups(db_path=None):
@@ -98,65 +101,120 @@ def _wmed(x, w):
     return float(x[o][np.searchsorted(c, 0.5 * c[-1])])
 
 
+def _wq(x, w, q):
+    """The w-weighted q-th percentile of x."""
+    o = np.argsort(x, kind='stable')
+    c = np.cumsum(w[o])
+    return float(x[o][np.searchsorted(c, q / 100 * c[-1])])
+
+
 class FairModel:
-    """Stat scrolls and NX by the formulation above; every other key by fair_v3 (self.base)."""
+    """Every key in `groups` by the formulation above (stat scrolls and NX; on the Fair tab every item, owner
+    2026-10-17); any other key by fair_v3 (self.base; None when the groups cover every item)."""
     name = 'fair_simple'
 
     def __init__(self, groups, base):
-        self.groups = groups          # key -> 'stat scroll' | 'NX'
-        self.base = base              # fair_v3.FairModel for the other items
+        self.groups = groups          # key -> group ('stat scroll', 'NX', or another group of the caller's)
+        self.base = base              # fair_v3.FairModel for the items not in groups, or None
         self.sigma_group = {}
         self.fit_info = {}
         self.events = None
         self._cache = {}
+        self._sg = None               # {group: (hours, sigma_group at each)}: the causal group sigma (_group_table)
 
     @classmethod
-    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, groups=None, events=None, item_events=None):
+    def from_db(cls, t_fit=T_CUTOFF, equip_stats=None, groups=None, events=None, item_events=None, base=True):
         """events: the harness events to fit on (export_fair.py's own, equipment without stats kept), else the cache.
-        item_events: fair_v3.item_events of those, already made by the caller (export_feed.py: not made twice)."""
+        item_events: fair_v3.item_events of those, already made by the caller (export_feed.py: not made twice).
+        base=False: no fair_v3 for the other items (the groups cover every item: export_fair.py)."""
         ev = item_events if item_events is not None else fair_v3.item_events(
             events if events is not None else load_events(index=False), equip_stats=equip_stats)
-        known = ev.truncate(t_fit)   # (once: fit would truncate again, item_events carry no t_known_max)
-        base = fair_v3.FairModel()
-        base.fit(known, t_fit)
-        base.prepare(ev)
-        m = cls(traded_groups() if groups is None else groups, base)
-        m.fit(known, t_fit)
-        return m.prepare(ev)
+        b = None
+        if base:
+            known = ev if t_fit > T_END else ev.truncate(t_fit)   # (item_events carry no t_known_max)
+            b = fair_v3.FairModel()
+            b.fit(known, t_fit)
+            b.prepare(ev)
+        m = cls(traded_groups() if groups is None else groups, b)
+        return m.prepare(ev).fit(ev, t_fit)
 
     def fit(self, events, t_cutoff):
-        """sigma_group: mesos-weighted 84th percentile miss of each group's sales in [t_cutoff - GROUP_DAYS, t_cutoff),
-        from the events as known before t_cutoff."""
-        known = events if events.t_known_max is not None and events.t_known_max <= t_cutoff else events.truncate(t_cutoff)
-        tmp = FairModel(self.groups, None).prepare(known)
-        rows = []
-        for key, g in self.groups.items():
-            st = tmp._state(key)
-            if st is None:
-                continue
-            m = (st['ts'] >= t_cutoff - GROUP_DAYS) & np.isfinite(st['miss'])
-            rows += [(g, x, w) for x, w in zip(st['miss'][m], st['mesos'][m])]
-        r = pd.DataFrame(rows, columns=['g', 'miss', 'w'])
-        for g in (SCROLLS, NX):
-            x = r[r.g == g]
-            if len(x):
-                o = np.argsort(x.miss.values)
-                c = np.cumsum(x.w.values[o])
-                self.sigma_group[g] = float(x.miss.values[o][np.searchsorted(c, MISS_Q / 100 * c[-1])])
-            else:
-                self.sigma_group[g] = SIGMA_DEFAULT
-        self.fit_info = {'t_cutoff': float(t_cutoff), 'sigma_group': dict(self.sigma_group),
-                         'n_group_sales': r.g.value_counts().to_dict()}
-        self.prepare(events)
+        """Nothing is fitted (owner, 2026-10-17): sigma_group is causal, at each hour from the GROUP_DAYS of the group's
+        sales before it (_group_table), so a refresh never moves the past bands. fit_info: sigma_group at t_cutoff
+        (each group's value from the sales in [its hour - GROUP_DAYS, its hour), the hour at or before t_cutoff)."""
+        if events is not self.events:
+            self.prepare(events)
+        self.sigma_group = {g: self._group_sigma(g, np.array([t_cutoff]))[0] for g in sorted(set(self.groups.values()))}
+        self.fit_info = {'t_cutoff': float(t_cutoff), 'sigma_group': dict(self.sigma_group), 'sigma_group_causal': True}
         return self
 
     def prepare(self, events):
         self.events = events
         self._cache = {}
+        self._sg = None
         return self
+
+    def _group_table(self):
+        """{group: (hours, sigma)}: at each hour h, the mesos-weighted MISS_Q percentile of the misses (fair just before
+        a sale - the sale) of the group's sales known in [h - GROUP_DAYS, h); SIGMA_DEFAULT with none. Only sales
+        before h: causal, so what's past never changes."""
+        if self._sg is not None:
+            return self._sg
+        per = {}
+        for key, g in self.groups.items():
+            st = self._core(key)
+            if st is None:
+                continue
+            ok = np.isfinite(st['miss'])
+            per.setdefault(g, []).append((st['ts'][ok], st['miss'][ok], st['mesos'][ok]))
+        end = (self.events.t_known_max or T_END) + 2 * SG_STEP
+        out = {}
+        for g, parts in per.items():
+            ts, ms, ws = (np.concatenate([p[i] for p in parts]) for i in range(3))
+            if not len(ts):
+                continue
+            o = np.argsort(ts, kind='stable')
+            ts, ms, ws = ts[o], ms[o], ws[o]
+            hours = np.arange(np.floor(ts[0] / SG_STEP), np.floor(end / SG_STEP) + 1) * SG_STEP
+            lo = np.searchsorted(ts, hours - GROUP_DAYS, side='left')
+            hi = np.searchsorted(ts, hours, side='left')
+            sig = np.array([_wq(ms[a:b], ws[a:b], MISS_Q) if b > a else SIGMA_DEFAULT for a, b in zip(lo, hi)])
+            out[g] = (hours, sig)
+        self._sg = out
+        return out
+
+    def _group_sigma(self, g, times):
+        """sigma_group of group g at times: its value at the last hour at or before each."""
+        tab = self._group_table().get(g)
+        if tab is None:
+            return np.full(len(times), SIGMA_DEFAULT)
+        hours, sig = tab
+        j = np.searchsorted(hours, times, side='right') - 1
+        return np.where(j >= 0, sig[np.maximum(j, 0)], SIGMA_DEFAULT)
 
     # ------------------------------------------------------------------ per item
     def _state(self, key):
+        """_core with the smoothed sigma at each tick (st['sig'])."""
+        key = str(key).split('|')[0]
+        st = self._core(key)
+        if st is not None and st.get('sig') is None:
+            # sigma at each tick (from the sales before it), smoothed; sigma_group as it was at that tick (causal)
+            ticks = st['ticks']
+            sgs = self._group_sigma(self.groups.get(key), ticks)
+            kk = np.searchsorted(st['ts'], ticks, side='left')
+            sig = np.empty(len(ticks))
+            cur = None
+            for i, (n_, sg) in enumerate(zip(kk, sgs)):
+                x = st['miss'][max(0, n_ - N_MISS):n_]
+                x = x[np.isfinite(x)]
+                r = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0) if len(x) >= 3 else sg
+                cur = r if cur is None else cur + SIG_ALPHA * (r - cur)
+                sig[i] = cur
+            st['sig'] = sig
+        return st
+
+    def _core(self, key):
+        """The item's fair on the 15-minute ticks (L, T) and each sale's miss; no sigma (_state adds it)."""
         key = str(key).split('|')[0]
         if key in self._cache:
             return self._cache[key]
@@ -182,18 +240,7 @@ class FairModel:
                 L[i], T[i] = lv, tr
             st['ticks'], st['L'], st['T'] = ticks, L, T
             st['miss'] = self._smoothed(st, st['ts']) - st['lp']      # fair just before each sale - the sale
-            # sigma at each tick (from the sales before it), smoothed
-            sg = self.sigma_group.get(self.groups.get(key), SIGMA_DEFAULT)
-            kk = np.searchsorted(st['ts'], ticks, side='left')
-            sig = np.empty(len(ticks))
-            cur = None
-            for i, n_ in enumerate(kk):
-                x = st['miss'][max(0, n_ - N_MISS):n_]
-                x = x[np.isfinite(x)]
-                r = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0) if len(x) >= 3 else sg
-                cur = r if cur is None else cur + SIG_ALPHA * (r - cur)
-                sig[i] = cur
-            st['sig'] = sig
+            st['sig'] = None
         self._cache[key] = st
         return st
 
@@ -237,6 +284,8 @@ class FairModel:
         times = np.atleast_1d(np.asarray(times, float))
         g = self.groups.get(str(key).split('|')[0])
         if g is None:
+            if self.base is None:   # (no fair_v3: an item outside the groups has no fair)
+                return np.full(len(times), np.nan), np.full(len(times), np.nan)
             return self.base.predict(key, times)
         st = self._state(key)
         if st is None:
@@ -256,9 +305,9 @@ class FairModel:
         return f + norm.ppf(p) * s
 
     def path(self, key, t0=None, t1=None, step_min=5.0):
-        if self.groups.get(str(key).split('|')[0]) is None:
-            return self.base.path(key, t0, t1, step_min)
         cols = ['t', 'fair_log10', 'sigma_log10', 'slope_d']
+        if self.groups.get(str(key).split('|')[0]) is None:
+            return self.base.path(key, t0, t1, step_min) if self.base is not None else pd.DataFrame(columns=cols)
         st = self._state(key)
         if st is None:
             return pd.DataFrame(columns=cols)

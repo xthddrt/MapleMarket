@@ -45,7 +45,9 @@ def write(tmp, ev, model, step_min, gen):
     sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
     import quote_book
     qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id", "t", "outcome"]]
-    q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))   # (a quote's listing: its copy's stats)
+    # (a quote's listing: its copy's stats; one lookup table for every item: a dict given to Series.map is turned into
+    #  one on each call, 1,164 times over hundreds of thousands of quotes: ~10 of the export's 22 minutes, 2026-10-17)
+    q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
     unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
     for key in ev.all_keys():
         info = ev.info(key).to_dict()
@@ -63,7 +65,7 @@ def write(tmp, ev, model, step_min, gen):
         sf = f_at(s.t_known.values)
         flags = ["".join(x) for x in zip(np.where(s.quantity_assumed.values == 1, "a", ""), np.where(s.fat_finger.values == 1, "x", ""))]
         k = [W.KIND.get(v, v) for v in s.kind]
-        src = ("simple" if key in getattr(model, "groups", {}) else "v3") if fair else None
+        src = "simple" if fair else None   # (every item by fair_simple, owner 2026-10-17)
         series = {
             "generated_ms": gen, "key": key, "name": info["item_name"], "fair_src": src,
             "q": [[W.ms(t), W.rnd(pe, 6), int(n)] for t, pe, n in zip(q.t, q.price_each, q.qty)],
@@ -124,7 +126,7 @@ def write(tmp, ev, model, step_min, gen):
             "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
             "first_seen": W.ms(t_first),
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple (stat scrolls, NX) / v3 (others; equipment on its prices as read, readings without stats included, no stat adjustment)",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); sigma_group causal (each hour from the 3 days of its group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
@@ -147,9 +149,16 @@ def main(argv=None):
     sales, quotes, keys = H._timed_build()
     raw = types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
     ev = fair_v3.item_events(raw, equip_stats=False)
-    # stat scrolls and NX by fair_simple (their sales and asks are never stat-adjusted), the rest by fair_v3 on the
-    # prices as they were; constants from all the data (history, not a backtest)
-    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev)   # (ev: item_events(raw, False))
+    # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
+    # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
+    # for their sigma_group. No fitted constants: every point uses only what was known before it, so a refresh adds the
+    # new data's points and never moves the past (sigma_group causal, fair_simple.SG_STEP).
+    groups = fair_simple.traded_groups()
+    for key in ev.all_keys():
+        k = str(key).split("|")[0]
+        if k not in groups:
+            groups[k] = "other " + kind_of(ev.info(key).to_dict())
+    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev, groups=groups, base=False)
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)
