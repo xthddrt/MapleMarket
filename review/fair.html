@@ -219,7 +219,7 @@ function salesTable(d) {
   return `<details style="margin-top:10px"><summary class="muted">Every sale (${fmt(rows.length)})</summary>
     <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>Seen</th><th>Kind</th><th class="num">Price each</th><th class="num">Qty</th>
     <th class="num">Total</th>${E ? "<th>Copy (stats, × typical)</th><th class=\"num\">Copy fair then</th>" : ""}<th class="num">Fair then</th><th class="num">vs fair</th><th class="num">Ch</th><th class="num">Rm</th><th>Sold after</th></tr></thead>
-    <tbody>${rows.map(([[t, sa, k, pe, n, b, ch, rm, fv, fl], i]) => `<tr><td>${when(t)}</td><td>${esc(KIND[k] || k)}${fl.includes("a") ? ' <span class="muted">qty assumed</span>' : ""}${fl.includes("x") ? ' <span class="flag">fat finger</span>' : ""}</td>
+    <tbody>${rows.map(([[t, sa, k, pe, n, b, ch, rm, fv, fl], i]) => `<tr><td>${when(t)}</td><td>${esc(KIND[k] || k)}${fl.includes("a") ? ' <span class="muted">qty assumed</span>' : ""}</td>
       <td class="num">${each(pe)}${b > 1 ? ` <span class="muted">(${fmt(b)} per bundle)</span>` : ""}</td><td class="num">${fmt(n)}</td><td class="num">${fmt(pe * n)}</td>
       ${E ? copyCell(E.sf[i], E.sd[i]) + `<td class="num">${E.sf[i] && fv ? each(fv * E.sf[i]) : "–"}</td>` : ""}<td class="num">${each(fv)}</td><td class="num">${E && E.sf[i] && fv ? vsFair(pe, fv * E.sf[i]) : vsFair(pe, fv)}</td><td class="num">${ch}</td><td class="num">${rm}</td><td>${sa ? when(sa) : "–"}</td></tr>`).join("")}</tbody></table></div></details>`;
 }

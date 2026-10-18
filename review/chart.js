@@ -177,12 +177,12 @@ function drawChart(d) {
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
   svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
-      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}${fl.includes("x") ? ' <span class="flag">fat finger</span>' : ""}<br>
+      html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}<br>
       ${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});
     if (side(v)) return pin(x, v, "var(--sale)");
     return `<circle cx="${f1(x)}" cy="${f1(y)}" r="3.6" ${first ? `fill="var(--panel)" stroke="var(--sale)" stroke-width="0.9"` : `fill="var(--sale)" stroke="var(--panel)" stroke-width="1"`}/>`
       + (S.rings && mu > 0 ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="6.5" fill="none" stroke="var(--ink)" stroke-width="0.8" opacity=".45"/>` : "")
-      + (fl.includes("x") ? `<path d="M${f1(x - 4)} ${f1(y - 4)} l8 8 m0 -8 l-8 8" stroke="var(--bad)" stroke-width="1.5"/>` : ""); }).join("");
+      ; }).join("");   // (no sale is crossed out: every one counts, owner 2026-10-17)
   // (our asks per lot are not drawn (owner, 2026-10-11: they covered everything; the ask follows fair, the blue
   // line); the trades table below the chart lists them)
   // our fills: teal diamonds

@@ -74,7 +74,11 @@ T_CUTOFF = T_START                   # hyperparameters may only use what is know
 ONE_SECOND = 1.0 / 86400
 N_DOUBLE_COUNT = 0                   # sales counted twice, as far as known (mm_paths.duplicate_sales checks it): none since sales.py
                                      # finds a later visit under a misread seller name (2026-10-11; were 3, then 11)
-EVENTS_VERSION = 'events v2'         # bump when _build changes what it writes (v2: duplicates found by content)
+EVENTS_VERSION = 'events v3'         # bump when _build changes what it writes (v2: duplicates found by content; v3: no
+                                     # sale flagged fat-finger, FAT_FINGER)
+FAT_FINGER = False   # owner, 2026-10-17: every sale is real ("it is always justified ... make sure there is no sales data that
+                     # is dropped out of fair pricing formula"): no sale flagged, so none is left out anywhere (fair_v3,
+                     # the eligibility counts) nor crossed out on the Fair tab. True: the >10x flag below, as before
 PLACEHOLDER = 10_000_000
 SEGMENTS = ('Etc', 'Use', 'Cash/NX', 'Equip', 'Setup')
 
@@ -89,7 +93,10 @@ def _segment(category, is_cash):
 
 def _running_fat_finger(keys, t, lp):
     """Causal fat-finger flag: |lp - median(earlier unflagged sales of the key)| > 1 (10x), with at least
-    3 of them, using only sales known STRICTLY before (sales seen in the same scan don't see each other)."""
+    3 of them, using only sales known STRICTLY before (sales seen in the same scan don't see each other).
+    Off (FAT_FINGER False, owner 2026-10-17): no sale flagged."""
+    if not FAT_FINGER:
+        return np.zeros(len(t), dtype=bool)
     order = np.lexsort((t, keys))
     flag = np.zeros(len(t), dtype=bool)
     k_s, t_s, lp_s = keys[order], t[order], lp[order]
