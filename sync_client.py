@@ -9,6 +9,16 @@ highest id below what was sent, or many rows gone) is refused: nothing is sent (
 from the last IMAGE_DAYS days (item rows, title, seller and tooltip images, and each room with its shops
 circled and as the game showed it, as JPEG) go up as zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
 
+Speed (owner, 2026-10-18: "room scraping has to be fast ... correctness needs to not be lowered at all"): the uploads
+run in their own low-priority process (start_background; a thread inside the scraper competed with the shop reading for
+Python's lock while each round re-read and fingerprinted all 1.2M listings: shops took up to 28 s to read instead of
+1-2), and a round only fingerprints the scans (with their listings) and crawl_shops rows that changed since the last
+round: triggers in market.db (ensure_change_log, installed by the scraper when it opens it) note every insert, update
+and delete there, whoever makes it (the scraper, sales.py, channel.py, reverify.py, a hand edit). Everything else is as
+before: the same rows go up, compared with the same fingerprints. A full round (every row, as before) the first time,
+once a day (FULL_EVERY_S), and whenever the change log can't be trusted (its triggers missing, a gap in it, a different
+database).
+
 Settings in config.local.json (not in git):
     {"machine": "desk1", "server": "https://...", "token": "...", "interval_s": 60}
 
@@ -21,12 +31,14 @@ Settings in config.local.json (not in git):
                                         machine name in config.local.json)
 """
 import argparse
+import atexit
 import hashlib
 import http.client
 import io
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import time
 import urllib.error
@@ -53,6 +65,11 @@ MAX_DELETIONS = 100   # rows of a table deleted since the last round, at most, w
 
 
 LOG = None   # a file to write progress to (when run inside the scraper's task), else the console
+LOCK_PATH = os.path.join(ROOT, "logs", "sync.lock")   # one uploading process at a time (run)
+CHANGE_TABLES = ("scans", "crawl_shops")   # sent by what changed (the change log); the other tables are small: every
+#   row compared every round, as before
+TRIGGERS = tuple(f"sync_{t}_{op}" for t in ("scans", "listings", "crawl_shops") for op in ("ins", "upd", "del"))
+FULL_EVERY_S = 24 * 3600   # a full round (every row compared) at least this often anyway
 
 
 def say(msg):
@@ -125,6 +142,81 @@ def bootstrap(cfg):
     say(f"bootstrap: {DB_PATH} ready for machine {cfg['machine']!r}")
 
 
+def ensure_change_log(db):
+    """The scraper, opening market.db: the change log (sync_changes) and its triggers: every insert, update and delete of
+    a scan or a listing notes the scan's id, of a crawl_shops row its rowid. Then what the uploader has already handled
+    (sync_state.db's last_seq) is cleared from it. Not the central server's database (it doesn't upload)."""
+    rows = []
+    for t, key, logged in (("scans", "id", "scans"), ("listings", "scan_id", "scans"), ("crawl_shops", "rowid", "crawl_shops")):
+        new, old = f"NEW.{key}", f"OLD.{key}"
+        rows.append(f"""
+            CREATE TRIGGER IF NOT EXISTS sync_{t}_ins AFTER INSERT ON {t} BEGIN
+                INSERT INTO sync_changes (tbl, key) VALUES ('{logged}', {new}); END;
+            CREATE TRIGGER IF NOT EXISTS sync_{t}_upd AFTER UPDATE ON {t} BEGIN
+                INSERT INTO sync_changes (tbl, key) VALUES ('{logged}', {new});
+                INSERT INTO sync_changes (tbl, key) SELECT '{logged}', {old} WHERE {old} IS NOT {new}; END;
+            CREATE TRIGGER IF NOT EXISTS sync_{t}_del AFTER DELETE ON {t} BEGIN
+                INSERT INTO sync_changes (tbl, key) VALUES ('{logged}', {old}); END;""")
+    db.executescript("CREATE TABLE IF NOT EXISTS sync_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, "
+                     "key INTEGER);" + "".join(rows))
+    done = handled_seq()
+    if done is not None:
+        db.execute("DELETE FROM sync_changes WHERE seq <= ?", (done,))
+    db.commit()
+
+
+def handled_seq():
+    """The change log's last entry the uploader has handled (sync_state.db), or None."""
+    if not os.path.exists(STATE_PATH):
+        return None
+    try:
+        st = sqlite3.connect(f"file:{STATE_PATH}?mode=ro", uri=True, timeout=10)
+        try:
+            row = st.execute("SELECT v FROM meta WHERE k = 'last_seq'").fetchone()
+        finally:
+            st.close()
+    except sqlite3.Error:
+        return None
+    return int(row[0]) if row and row[0] is not None else None
+
+
+def plan_round(db, st, full=False):
+    """(keys, mark): keys {table: {key, ...}} of the rows to compare this round (what the change log noted since the last
+    round, and the rows that waited for another to arrive), or None for a full round (every row); mark: the change log's
+    newest entry, read BEFORE any row (a change after it is noted after it: the next round's), or None without one."""
+    have = {n for (n,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_%'")}
+    if not set(TRIGGERS) <= have:
+        return None, None
+    # (the highest number ever given to an entry, not MAX(seq): an entry gone from the end would lower that unseen)
+    mark = (db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sync_changes'").fetchone() or (0,))[0]
+    meta = dict(st.execute("SELECT k, v FROM meta"))
+    last = int(meta["last_seq"]) if meta.get("last_seq") is not None else None
+    if full or last is None or time.time() - float(meta.get("full_at") or 0) > FULL_EVERY_S:
+        return None, mark
+    # (every entry since the last round still there: AUTOINCREMENT numbers them without gaps (a rolled-back insert's
+    # number is given again) and only handled ones are ever cleared; anything else, another database or entries gone
+    # unseen: a full round)
+    n = db.execute("SELECT COUNT(*) FROM sync_changes WHERE seq > ? AND seq <= ?", (last, mark)).fetchone()[0]
+    if mark < last or n != mark - last:
+        return None, mark
+    keys = {t: set() for t in CHANGE_TABLES}
+    for t, k in db.execute("SELECT tbl, key FROM sync_changes WHERE seq > ? AND seq <= ?", (last, mark)):
+        if k is not None:
+            keys.setdefault(t, set()).add(int(k))
+    for t, k in st.execute("SELECT tbl, key FROM pending"):
+        keys.setdefault(t, set()).add(int(k))
+    return keys, mark
+
+
+def _rows_in(db, sql, keys):
+    """sql ("... WHERE {col} IN ({qs}) ...") for every key, 500 at a time."""
+    ks, out = sorted(keys), []
+    for i in range(0, len(ks), 500):
+        chunk = ks[i:i + 500]
+        out += db.execute(sql.format(qs=", ".join("?" * len(chunk))), chunk).fetchall()
+    return out
+
+
 def fingerprint(row):
     return hashlib.sha1(json.dumps(row, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -135,6 +227,8 @@ def open_state():
         CREATE TABLE IF NOT EXISTS sent (tbl TEXT, key TEXT, hash TEXT, PRIMARY KEY (tbl, key));
         CREATE TABLE IF NOT EXISTS sent_files (path TEXT PRIMARY KEY, size INTEGER, mtime REAL);
         CREATE TABLE IF NOT EXISTS refused (id INTEGER PRIMARY KEY CHECK (id = 1), msg TEXT, at TEXT);  -- (check_ids)
+        CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);   -- last_seq, full_at (plan_round)
+        CREATE TABLE IF NOT EXISTS pending (tbl TEXT, key INTEGER, PRIMARY KEY (tbl, key));   -- rows waiting (_arrived)
     """)
     return st
 
@@ -273,31 +367,55 @@ class _State:
         return self.st.execute(*a)
 
 
-def send_rows(cfg, db, st):
+def send_rows(cfg, db, st, keys=None, waiting=None):
+    """New or changed rows up (keys: plan_round's, only those rows of CHANGE_TABLES; None: every row). waiting: a set the
+    keys of rows not sent because a row they point at hasn't arrived yet are added to, (table, key)."""
     db.row_factory = sqlite3.Row
     total = 0
     for tbl in TABLES:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone():
             continue
+        some = keys.get(tbl, set()) if keys is not None and tbl in CHANGE_TABLES else None
         if tbl == "scans":
             # A scan goes up with all its listings whenever it or any of them changed.
-            scans = {r["id"]: dict(r) for r in db.execute("SELECT * FROM scans ORDER BY id")}
+            if some is None:
+                scans = {r["id"]: dict(r) for r in db.execute("SELECT * FROM scans ORDER BY id")}
+                found = db.execute("SELECT * FROM listings ORDER BY scan_id, position")
+            else:
+                scans = {r["id"]: dict(r) for r in sorted(_rows_in(db, "SELECT * FROM scans WHERE id IN ({qs})", some),
+                                                          key=lambda r: r["id"])}
+                found = sorted(_rows_in(db, "SELECT * FROM listings WHERE scan_id IN ({qs})", scans),
+                               key=lambda r: (r["scan_id"], r["position"]))
             listings = {}
-            for r in db.execute("SELECT * FROM listings ORDER BY scan_id, position"):
+            for r in found:
                 listings.setdefault(r["scan_id"], []).append(dict(r))
             for s in scans.values():
                 for c in IMAGE_COLUMNS:
                     s[c] = relative(s.get(c))
                 s.pop("session_id", None), s.pop("session_note", None)   # worked out on the server
             state = _State(st, db)
-            bundles = [{"id": sid, "scan": s, "listings": listings.get(sid, [])} for sid, s in scans.items()
-                       if _arrived(s, {"crawl_id": "crawls"}, state)]
+            bundles = []
+            for sid, s in scans.items():
+                if _arrived(s, {"crawl_id": "crawls"}, state):
+                    bundles.append({"id": sid, "scan": s, "listings": listings.get(sid, [])})
+                elif waiting is not None:
+                    waiting.add(("scans", sid))
             items = changed_rows(db, st, "scans", bundles, lambda b: b["id"])
             payload = lambda chunk: [{"scan": b["scan"], "listings": b["listings"]} for _, _, b in chunk]
         elif tbl == "crawl_shops":
             state = _State(st, db)
-            rows = [dict(r) for r in db.execute("SELECT rowid AS rowid, * FROM crawl_shops ORDER BY rowid")]
-            rows = [r for r in rows if _arrived(r, {"scan_id": "scans", "crawl_id": "crawls"}, state)]
+            if some is None:
+                rows = [dict(r) for r in db.execute("SELECT rowid AS rowid, * FROM crawl_shops ORDER BY rowid")]
+            else:
+                rows = sorted((dict(r) for r in _rows_in(db, "SELECT rowid AS rowid, * FROM crawl_shops WHERE rowid IN ({qs})",
+                                                         some)), key=lambda r: r["rowid"])
+            ok = []
+            for r in rows:
+                if _arrived(r, {"scan_id": "scans", "crawl_id": "crawls"}, state):
+                    ok.append(r)
+                elif waiting is not None:
+                    waiting.add(("crawl_shops", r["rowid"]))
+            rows = ok
             items = changed_rows(db, st, tbl, rows, lambda r: r["rowid"])
             payload = lambda chunk: [r for _, _, r in chunk]
         elif tbl == "item_kinds":
@@ -395,16 +513,33 @@ def send_screenshots(cfg, st):
     return n
 
 
-def sync_db(cfg, db, st, accept_deletions=False):
-    """The database part of a round: (reference tables, rows, deleted rows) sent. Refused: nothing sent."""
+def sync_db(cfg, db, st, accept_deletions=False, full=False):
+    """The database part of a round: (reference tables, rows, deleted rows) sent. Refused: nothing sent. full: every row
+    compared even with a change log (plan_round)."""
+    keys, mark = plan_round(db, st, full)   # (first: the change log's mark before any row is read)
     gone = check_ids(db, st, accept_deletions)
     refs = send_reference(cfg, db, st)
-    rows = send_rows(cfg, db, st)
+    waiting = set()
+    rows = send_rows(cfg, db, st, keys, waiting)
     deleted = send_deletions(cfg, db, st, gone)
     if accept_deletions:   # (a held refusal is lifted only once this round has gone through: check_ids)
         st.execute("DELETE FROM refused")
         st.commit()
+    # (only now, every row of it sent: what the change log noted up to mark is done; the rows that waited, next round)
+    st.execute("DELETE FROM pending")
+    st.executemany("INSERT OR REPLACE INTO pending (tbl, key) VALUES (?, ?)", sorted(waiting))
+    if mark is not None:
+        st.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('last_seq', ?)", (str(mark),))
+        if keys is None:
+            st.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('full_at', ?)", (str(time.time()),))
+    else:   # (no change log: the next round with one starts with a full round)
+        st.execute("DELETE FROM meta WHERE k IN ('last_seq', 'full_at')")
+    st.commit()
+    LAST_ROUND[0] = "full" if keys is None else f"{sum(map(len, keys.values()))} changed"
     return refs, rows, deleted
+
+
+LAST_ROUND = [None]   # the last round's kind, for the log line
 
 
 def sync_once(cfg, accept_deletions=False):
@@ -426,15 +561,78 @@ def sync_once(cfg, accept_deletions=False):
         files = send_screenshots(cfg, st)
     finally:
         st.close()
-    say(f"sync: {rows} rows, {deleted} deleted, {files} screenshots, {refs} reference tables ({time.time() - t:.1f}s)")
+    say(f"sync: {rows} rows, {deleted} deleted, {files} screenshots, {refs} reference tables ({time.time() - t:.1f}s; "
+        f"{LAST_ROUND[0]})")
 
 
-def run(once=False, accept_deletions=False):
+def start_background(log_path):
+    """The uploads in their own process at low priority, for as long as this one runs (owner, 2026-10-18: a thread in
+    the scraper competed with the shop reading). Its output goes to log_path."""
+    args = [sys.executable, os.path.abspath(__file__), "--log", log_path, "--parent", str(os.getpid())]
+    kw = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW} \
+        if sys.platform == "win32" else {"preexec_fn": lambda: os.nice(10)}
+    err = open(log_path, "a", encoding="utf-8")
+    p = subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=err, stderr=err, **kw)
+    atexit.register(lambda: p.poll() is None and p.terminate())
+    return p
+
+
+def _alive(pid):
+    """Whether process pid still runs."""
+    if sys.platform == "win32":
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x00100000, False, pid)   # (SYNCHRONIZE)
+        if not h:
+            return False
+        try:
+            return k.WaitForSingleObject(h, 0) == 0x102   # (WAIT_TIMEOUT: still running)
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _lock(parent=None):
+    """The uploading lock (LOCK_PATH), held while this process lives: one uploader at a time (a scraper started again
+    while the last one's uploader finishes its round waits for it). The open file, or None if parent ended meanwhile."""
+    os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
+    f = open(LOCK_PATH, "a+")
+    said = False
+    while True:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if parent is not None and not _alive(parent):
+                return None
+            if not said:
+                say("sync: another upload is still running: waiting for it")
+                said = True
+            time.sleep(5)
+
+
+def run(once=False, accept_deletions=False, parent=None):
     """Upload every interval_s seconds (or once). Errors (server down, no network) are logged and
     tried again next round: the data waits safely in market.db. A refused round (check_ids) is logged
     every round until someone looks: nothing is sent meanwhile, and nothing is lost."""
     cfg = load_config()
+    lock = _lock(parent)
+    if lock is None:
+        return
     while True:
+        if parent is not None and not _alive(parent):
+            say("sync: the scraper has stopped: so does its upload")
+            return
         try:
             sync_once(cfg, accept_deletions)
         except Refused as e:
@@ -459,12 +657,17 @@ def main(argv):
     ap.add_argument("--accept-deletions", action="store_true",
                     help="with --once: rows deleted from market.db on purpose are deleted on the server too, "
                          "even the newest ones or many (otherwise refused: a restored backup looks the same)")
+    ap.add_argument("--log", help="write progress to this file (start_background)")
+    ap.add_argument("--parent", type=int, help="stop when this process has (start_background)")
     args = ap.parse_args(argv)
+    global LOG
+    if args.log:
+        LOG = args.log
     if args.accept_deletions and not args.once:
         ap.error("--accept-deletions only with --once (one round, looked at by someone)")
     if args.bootstrap:
         return bootstrap(load_config())
-    return run(args.once, args.accept_deletions)
+    return run(args.once, args.accept_deletions, args.parent)
 
 
 if __name__ == "__main__":

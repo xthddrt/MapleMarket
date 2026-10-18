@@ -2724,6 +2724,8 @@ def open_db():
     db.execute("PRAGMA journal_mode=WAL")
     schema.ensure(db)
     ensure_reuse_columns(db)
+    import sync_client
+    sync_client.ensure_change_log(db)   # (the uploader then compares only what changed: owner, 2026-10-18)
     ITEM_KINDS.update(db.execute("SELECT item_name, has_stats FROM item_kinds"))
     return db
 

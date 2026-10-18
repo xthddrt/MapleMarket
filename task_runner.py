@@ -111,10 +111,12 @@ try:
         print("Arguments:", " ".join(args))
     # Upload to the central server in the background while this runs (when this PC is set up for it).
     import sync_client
+    SYNC_PROC = [None]
     if sync_client.configured():
-        import threading
         sync_client.LOG = os.path.join(ROOT, "logs", "sync.log")
-        threading.Thread(target=sync_client.run, daemon=True).start()
+        # (its own process, at low priority: a thread here competed with the shop reading for Python's lock, shops
+        # took up to 28 s to read; owner, 2026-10-18: "room scraping has to be fast")
+        SYNC_PROC[0] = sync_client.start_background(sync_client.LOG)
         # (this run's log and failure screenshots to the server as they're written: pc_share.py; every PC's Claude can
         # read them there, owner 2026-10-12)
         import pc_share
@@ -363,6 +365,10 @@ except Exception:
     traceback.print_exc()
 try:
     if sync_client.configured():
+        p = (globals().get("SYNC_PROC") or [None])[0]
+        if p is not None and p.poll() is None:   # (the background uploader stopped first: it holds the upload lock;
+            p.terminate()                         #  a round it was in is redone, nothing is marked done unsent)
+            p.wait(timeout=30)
         sync_client.run(once=True)   # what the last minutes added, before the task ends
 except Exception:
     traceback.print_exc()
