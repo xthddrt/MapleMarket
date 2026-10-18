@@ -139,6 +139,7 @@ def tracker_listings(D, snaps):
                     continue
                 u = int(x.get('units') or 0)
                 rows.append({'machine': m, 'opened': t1, 'hours': (t2 - t1) / 3600, 'name': x.get('name'), 'kind': kind,
+                             'item_id': int(x['item_id']),
                              'fair': float(x['fair']), 'price': x['price'], 'r': x['price'] / float(x['fair']),
                              'units': u, 'sold': max(0, u - after[k]), 'source': 'tracker'})
     return rows, first
@@ -195,6 +196,7 @@ def listings():
                     continue
                 sold = min(li['units'], max(0, a['held'].get(key, 0) - end[1].get(key, 0)))
                 rows.append({'machine': m, 'opened': a['t'], 'hours': T, 'name': nm, 'kind': kind, 'fair': F,
+                             'item_id': int(key),
                              'price': li['price'], 'r': li['price'] / F, 'units': li['units'], 'sold': sold,
                              'source': 'backfill'})
     return pd.DataFrame(rows), unmatched

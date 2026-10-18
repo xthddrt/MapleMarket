@@ -63,6 +63,7 @@
     <h2>Try a buy rule</h2>
     <div class="bar">
       <label>Slot charge, scroll unit <input id="aS" type="number" step="500" min="0"></label>
+      <label>Slot charge, Lesser scroll unit <input id="aL" type="number" step="500" min="0"></label>
       <label>Slot charge, NX piece <input id="aN" type="number" step="500" min="0"></label>
       <label>Cushion % <input id="k" type="number" step="1" min="0"></label>
       <label>Cap × fair <input id="cap" type="number" step="0.01" min="0" max="1"></label>
@@ -108,21 +109,21 @@ const COLS = [
   ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
   ["limit", "Live limit"], ["buys", "Live buys"], ["my_limit", "Your limit"], ["my_disc", "Your discount"], ["my_buys", "Your buys"],
   ["s24", "Sales 24 h"]];
-let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aN: 15000, k: 10, cap: 0.8, fee: 0.03};
+let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aL: 3000, aN: 15000, k: 10, cap: 0.8, fee: 0.03};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fair : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
 function rule() {
   const z = parseFloat($("sdbuy").value);
-  return {aS: num("aS", LIVE.aS), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
+  return {aS: num("aS", LIVE.aS), aL: num("aL", LIVE.aL), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
           sd: isFinite(z) ? -Math.abs(z) : null,    // (any offer at or below this many σ under fair: bought, whatever the rule)
           ratio: (v => isFinite(v) && v > 0 ? v : null)(parseFloat($("ratiobuy").value))};   // (or at or under this x fair)
 }
 function recompute() {
   const R = rule(), keep = 1 - LIVE.fee;
   for (const r of DATA) {
-    const a = r.kind === "S" ? R.aS : R.aN;
+    const a = charge(r, R);
     r.my_limit = Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k)));
     r.my_disc = 100 * (1 - r.my_limit / r.fair);
     r.my_sd = R.sd != null && r.sd <= R.sd && r.price > r.my_limit;   // (bought only by the σ trigger)
@@ -132,18 +133,20 @@ function recompute() {
   summary(R);
   apply();
 }
-function totals(rows, aS, aN) {
+// (a scroll unit's charge: a Lesser stat scroll's its own, OWNER_DECISIONS 46; an NX piece's)
+const charge = (r, R) => r.kind === "S" ? (r.lesser ? R.aL : R.aS) : R.aN;
+function totals(rows, R) {
   const keep = 1 - LIVE.fee; let n = 0, spent = 0, atFair = 0, atList = 0, slot = 0;
   for (const r of rows) {
     const u = r.kind === "S" ? r.units : 1; n++;
     spent += u * r.price; atFair += u * (keep * r.fair - r.price); atList += u * (keep * r.list - r.price);
-    slot += u * (r.kind === "S" ? aS : aN);
+    slot += u * charge(r, R);
   }
   return {n, spent, atFair, atList, afterSlot: atList - slot};
 }
 function summary(R) {
-  const L = totals(DATA.filter(r => r.buys), LIVE.aS, LIVE.aN), Y = totals(DATA.filter(r => r.my_buys), R.aS, R.aN);
-  const A = totals(DATA.filter(r => r.my_buys && !r.buys), R.aS, R.aN), D = totals(DATA.filter(r => r.buys && !r.my_buys), LIVE.aS, LIVE.aN);
+  const L = totals(DATA.filter(r => r.buys), LIVE), Y = totals(DATA.filter(r => r.my_buys), R);
+  const A = totals(DATA.filter(r => r.my_buys && !r.buys), R), D = totals(DATA.filter(r => r.buys && !r.my_buys), LIVE);
   const roi = (p, s) => s > 0 ? (100 * p / s).toFixed(1) + "%" : "–";
   const delta = (y, l, f = fmt) => { const d = y - l; return `<td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${f(d)}</td>`; };
   const row = (lab, t) => `<tr><td class="l">${lab}</td><td>${fmt(t.n)}</td><td>${fmt(t.spent)}</td><td>${fmt(t.atFair)}</td><td>${roi(t.atFair, t.spent)}</td>
@@ -154,7 +157,7 @@ function summary(R) {
     `<tr><td class="l">Difference</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
     row("&nbsp;&nbsp;what your rule adds", A) + row("&nbsp;&nbsp;what your rule drops", D);
   const nsd = DATA.filter(r => r.my_sd).length, nra = DATA.filter(r => r.my_ratio).length;
-  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair` +
+  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} (Lesser ${fmt(R.aL)}) / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair` +
     (R.sd != null ? `, plus anything at or below ${R.sd} σ (${nsd} offers bought only by that)` : "") +
     (R.ratio != null ? `, plus anything at or under ${R.ratio} × fair (${nra} more)` : "");
 }
@@ -184,17 +187,18 @@ function draw() {
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-function setInputs(R) { $("aS").value = R.aS; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
+function setInputs(R) { $("aS").value = R.aS; $("aL").value = R.aL; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
   $("sdbuy").value = R.sd == null ? "" : R.sd; $("ratiobuy").value = R.ratio == null ? "" : R.ratio; }
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
-["aS", "aN", "k", "cap", "sdbuy", "ratiobuy"].forEach(id => $(id).addEventListener("input", recompute));
+["aS", "aL", "aN", "k", "cap", "sdbuy", "ratiobuy"].forEach(id => $(id).addEventListener("input", recompute));
 $("reset").onclick = () => { setInputs(LIVE); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   DATA = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   const m = j.meta;
-  if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aN: m.slot_charge.nx, k: Math.round((m.cushion ?? 0.1) * 100),
+  if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aL: m.slot_charge.lesser ?? m.slot_charge.scroll, aN: m.slot_charge.nx,
+                              k: Math.round((m.cushion ?? 0.1) * 100),
                               cap: m.cap ?? 0.8, fee: m.fee ?? 0.03, sd: m.sigma_buy ?? null, ratio: m.ratio_buy ?? null};
   setInputs(LIVE);
   $("meta").innerHTML = `Every offer of the items we buy seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +

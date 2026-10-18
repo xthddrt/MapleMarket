@@ -20,7 +20,7 @@ LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcom
 THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
 0.97 x our store price - price >= slot charge + K_REF x price, the slot charge buy_rule.A_PIECE an NX piece /
-A_SCROLL_UNIT a scroll unit, flat (owner 2026-10-17: 15,000 / 6,000, K_REF 0.10), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
+A_SCROLL_UNIT a scroll unit (A_SCROLL_LESSER a Lesser scroll's: OWNER_DECISIONS 46), flat (owner 2026-10-17: 15,000 / 6,000, K_REF 0.10), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The
 same answer on every PC.
 
 The filters (rule "limit"; the feed's meta, strategy.BUY_FILTER_*; a None one is off): the item's NET over the last 24 h
@@ -83,6 +83,19 @@ _held = {}                # item_id -> units that would have been bought this ru
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
 _refused = {"cost": None}  # the least the game refused for "not enough mesos" while our mesos couldn't be read
+
+
+_GAME_NAME = {}   # item id -> its game name (sr.GAME_ITEMS turned round, built when first needed)
+
+
+def game_name(item_id, name=None):
+    """An item's full game name by its id (a listing's can be cut short: "Dagger Attack Scroll: Les..."), else name: the
+    buy rule tells a Lesser scroll by it (buy_rule.slot_charge, OWNER_DECISIONS 46)."""
+    if not _GAME_NAME:
+        for n, entries in sr.GAME_ITEMS.items():
+            for e in entries:
+                _GAME_NAME.setdefault(e[0], n)
+    return _GAME_NAME.get(item_id, name) if item_id is not None else name
 
 
 def rule_params():
@@ -176,7 +189,8 @@ def order_units(order):
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
     want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), row["fair"], each,
-                                  trading_mesos(mf), row.get("sigma_log10"))
+                                  trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
+                                                                                       order.get("item_name")))
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
                    f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f})")
@@ -458,7 +472,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # (A stat scroll as if buy_rule.STACK_HELD were held, on every PC: owner, 2026-10-12.)
             M = trading_mesos(mf)
             stackable = row["kind"] == "stackable"
-            want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M, row.get("sigma_log10"))
+            want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M, row.get("sigma_log10"),
+                                          game_name(it["item_id"], it["item_name"]))
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue
@@ -496,8 +511,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
             rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
-                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"])),
-                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M), 1),
+                       rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"],
+                                                         game_name(it["item_id"], it["item_name"]))),
+                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M,
+                                                             game_name(it["item_id"], it["item_name"])), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
             _z = buy_rule.sd_below(row["fair"], each, row.get("sigma_log10"))   # (OWNER_DECISIONS 38)
@@ -645,7 +662,7 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
     "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
     so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
     try:
-        lim = buy_rule.limit_price(mf, stackable, row["fair"], M)
+        lim = buy_rule.limit_price(mf, stackable, row["fair"], M, game_name(it["item_id"], it["item_name"]))
         if not lim or each > NEAR_MISS * lim:
             return
         age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000

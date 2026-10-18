@@ -222,6 +222,32 @@ check("either trigger: -4 sd at 0.63 (sigma) and 0.60 (ratio) both buy",
 check("ratio_buy: no fair or no price, no buy", (BR.ratio_buy(0, 100), BR.ratio_buy(100, 0)), (False, False))
 
 bad = 0
+# ---- a Lesser stat scroll's own slot charge (owner, 2026-10-18, OWNER_DECISIONS 46: "split lesser scrolls out as another
+# slot hour price. and give it 3k instead of the 6k everything else has")
+check("slot charge: a Lesser scroll unit 3,000; a Greater / Intermediate one 6,000; an NX piece 15,000 whatever its name",
+      tuple(BR.slot_charge(st, 4e6, 20_000, nm) for st, nm in
+            ((True, "Dagger Attack Scroll: Lesser"), (True, "Dagger Attack Scroll: Greater"),
+             (True, "Hat Accuracy Scroll: Intermediate"), (False, "Something: Lesser"))),
+      (3_000.0, 6_000.0, 6_000.0, 15_000.0))
+check("... a name not known or cut short ('...: Les...'): the scroll charge, never the cheaper one",
+      (BR.slot_charge(True, 4e6, 20_000), BR.slot_charge(True, 4e6, 20_000, "Dagger Attack Scroll: Les...")), (6_000.0, 6_000.0))
+F_L = 40_000
+lim_l, lim_g = BR.limit_price(SAV, True, F_L, 4e6, "Dagger Attack Scroll: Lesser"), BR.limit_price(SAV, True, F_L, 4e6)
+mid = (lim_l + lim_g) / 2
+check("a Lesser scroll's limit is (6,000 - 3,000) / (1 + cushion) higher; an offer between the two limits is a buy as a "
+      "Lesser only (is_buy, units_trigger)",
+      (round(lim_l - lim_g), BR.is_buy(SAV, True, F_L, mid, 4e6, name="Dagger Attack Scroll: Lesser"),
+       BR.is_buy(SAV, True, F_L, mid, 4e6, name="Dagger Attack Scroll: Greater"),
+       BR.units_trigger(SAV, True, 4, F_L, mid, 4e6, None, "Dagger Attack Scroll: Lesser"),
+       BR.units_trigger(SAV, True, 4, F_L, mid, 4e6, None, "Dagger Attack Scroll: Greater")),
+      (round(3_000 / (1 + BR.K_REF)), True, False, 4, 0))
+import buyer   # noqa: E402
+buyer.sr.GAME_ITEMS = {"Dagger Attack Scroll: Lesser": [(2043300, 0, 0, 1)]}
+buyer._GAME_NAME.clear()
+check("the buyer names an item by its id (a listing's name cut short still gets the Lesser charge); unknown id: the name",
+      (buyer.game_name(2043300, "Dagger Attack Scroll: Les..."), buyer.game_name(999, "As read"), buyer.game_name(None, "x")),
+      ("Dagger Attack Scroll: Lesser", "As read", "x"))
+
 for name, got, want in checks:
     ok = got == want
     bad += not ok

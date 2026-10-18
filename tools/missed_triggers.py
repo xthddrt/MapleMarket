@@ -173,15 +173,17 @@ def main():
     if me:
         covered[me] = since
 
+    id_name = {i: n for i, n in db.execute("SELECT item_id, name FROM game_items")}
     qualifying, missed, unknown = [], [], []
     for (seller, item, each, bundle), reads in offers.items():
+        gname = id_name.get(int(item))   # (a Lesser scroll's own slot charge: OWNER_DECISIONS 46)
         hits = [r for r in reads if fair_at.get((item, r[0])) and
-                buy_rule.is_buy(MF, str(item) in stack, fair_at[(item, r[0])], each, M)]
+                buy_rule.is_buy(MF, str(item) in stack, fair_at[(item, r[0])], each, M, name=gname)]
         if not hits:
             continue
         first = hits[0]
         fair = fair_at[(item, first[0])]
-        lim = buy_rule.limit_price(MF, str(item) in stack, fair, M)
+        lim = buy_rule.limit_price(MF, str(item) in stack, fair, M, gname)
         found = {d for d in dec.get((seller, item), []) if any(abs(d[0] - r[0]) * 1440 <= MATCH_MIN for r in reads)}
         found |= {d for r in reads for d in by_slot.get((r[2], item, r[14] + 1), []) if abs(d[0] - r[0]) * 1440 <= 5}
         lines = [d for d in sorted(found) if not d[2].startswith(NOT_A_BUY)]
@@ -201,7 +203,7 @@ def main():
             "ORDER BY julianday(seen_at) LIMIT 1", (seller, item, each, first[0] - 1 / 1440, first[0])).fetchone()
         rec = dict(first_seen=first[1], machines=",".join(sorted({r[2] for r in hits})), reads=len(hits),
                    channel=first[3], room=first[4], item=first[7], item_id=item, price_each=each, bundle=bundle,
-                   qty=first[10], fair=round(fair), limit=round(lim), below_limit_pct=round(100 * (1 - each / lim), 1),
+                   qty=first[10], fair=round(fair), limit=round(lim), below_limit_pct=round(100 * (1 - each / lim), 1) if lim else None,
                    acted=bool(lines), checkable=bool(checkable), action=lines[0][2][:90] if lines else "", reasons="; ".join(why),
                    n_sales=n_sales, last_seen=max(r[1] for r in reads), read_by=",".join(sorted({r[2] for r in reads})),
                    sold_seen=f"{sold[0]} ({sold[1]}, {sold[2]})" if sold else "",

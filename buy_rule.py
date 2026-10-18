@@ -96,6 +96,9 @@ A_SCROLL_UNIT = 6_000   #  12,000 / 5,000, decision 32. The morning's 25,000 / 1
 #                          offers seen 00:00-12:15 with the stores near empty. Those came from our 3 stores' sales, 10-12 to 10-17, bt_store_sales.py: a slot-hour
 #                          earns ~3,350; an NX piece holds its slot ~7.8 h, a scroll unit ~2.8 h; with empty slots that's
 #                          too dear. Before: 9,000 / 2,000)
+A_SCROLL_LESSER = 3_000   # a Lesser stat scroll's unit (owner, 2026-10-18, OWNER_DECISIONS 46: "split lesser scrolls out as
+#   another slot hour price. and give it 3k instead of the 6k everything else has": our 3 stores' sales, all history,
+#   research/optimize/slot_charge_by_grade.py: a Lesser unit holds a slot 1.4-1.8 h, Greater 2.8-3.1, Intermediate 3.1-3.9)
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
 SIGMA_BUY = -4.0   # owner, 2026-10-17 (OWNER_DECISIONS 38): "always buy all items if they are -4 standard deviations or
                    # less than fair price": an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
@@ -123,12 +126,20 @@ def k_of(M):
     return K_REF
 
 
-def slot_charge(stackable, M, fair):
-    """The slot charge per unit: A_SCROLL_UNIT or A_PIECE, the same at any mesos and fair (owner, 2026-10-17: "drop
-    it": the sqrt(M / M_ANCHOR) growth under FAIR_TAPER fair is gone; A is measured from our store, a slot-hour's
-    earnings x the hours a unit holds the slot, which already reflects how scarce slots are). M and fair: kept for the
-    callers."""
-    return float(A_SCROLL_UNIT if stackable else A_PIECE)
+def is_lesser(name):
+    """True for a Lesser stat scroll, by its game name ("Dagger Attack Scroll: Lesser")."""
+    return bool(name) and str(name).rstrip().endswith(": Lesser")
+
+
+def slot_charge(stackable, M, fair, name=None):
+    """The slot charge per unit: A_SCROLL_LESSER a Lesser stat scroll's unit (name: the item's game name), A_SCROLL_UNIT
+    any other scroll's, A_PIECE an NX piece; the same at any mesos and fair (owner, 2026-10-17: "drop it": the
+    sqrt(M / M_ANCHOR) growth under FAIR_TAPER fair is gone; A is measured from our store, a slot-hour's earnings x the
+    hours a unit holds the slot, which already reflects how scarce slots are). M and fair: kept for the callers. A name
+    not known (or cut short): the scroll charge (the dearer one)."""
+    if not stackable:
+        return float(A_PIECE)
+    return float(A_SCROLL_LESSER if is_lesser(name) else A_SCROLL_UNIT)
 
 
 # THE FACTORS (owner, 2026-10-17, OWNER_DECISIONS 27: "implement this buying and selling factor into our production
@@ -179,9 +190,10 @@ def ratio_buy(fair, price):
     return bool(RATIO_BUY is not None and fair and fair > 0 and price and price > 0 and price <= RATIO_BUY * fair)
 
 
-def is_buy(mf, stackable, fair, price, M, sigma=None):
+def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
     """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above); or, with
-    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair; or at or under RATIO_BUY x fair."""
+    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair; or at or under RATIO_BUY x fair. name: the
+    item's game name (a Lesser scroll's slot charge)."""
     if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
         return True
     if USE_FACTORS and (mf or {}).get("factors"):
@@ -189,24 +201,24 @@ def is_buy(mf, stackable, fair, price, M, sigma=None):
         return b is not None and price > 0 and price <= b * fair
     if not fair or fair <= 0 or price <= 0 or price > CAP * fair:
         return False
-    return margin(mf, fair, price) >= slot_charge(stackable, M, fair) + k_of(M) * price
+    return margin(mf, fair, price) >= slot_charge(stackable, M, fair, name) + k_of(M) * price
 
 
-def limit_price(mf, stackable, fair, M):
+def limit_price(mf, stackable, fair, M, name=None):
     """The highest price per unit the trigger buys at (0: never a buy); with the factors (USE_FACTORS), b(fair) x
     fair (0: below the model's range)."""
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return 0.0 if b is None else b * fair
-    a = slot_charge(stackable, M, fair)
+    a = slot_charge(stackable, M, fair, name)
     return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
-def units_trigger(mf, stackable, qty, fair, price, M, sigma=None):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
     An NX piece: 1 if it's a buy. A stat scroll: the WHOLE offer if one unit is a buy (owner, 2026-10-12: "there should be
     no limit"; only our mesos limit it, buyer.on_page)."""
-    if not is_buy(mf, stackable, fair, price, M, sigma):
+    if not is_buy(mf, stackable, fair, price, M, sigma, name):
         return 0
     return int(qty) if stackable else 1
 

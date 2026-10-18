@@ -649,3 +649,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    R1: R1 opens on that spot with the top 18 of all three, R2 runs again. Each step opens the moment the one before is done; a failed
    step ends the chain. Every give18 ranks its two sides only. The two-shop chain (decision 44) and the one-runner take
    are as before. Tests: tests/test_three_runners.py.
+
+46. **Lesser scrolls their own slot charge, 3,000 (2026-10-18)**: "lets set it so we split lesser scrolls out as another
+   slot hour price. and give it 3k instead of the 6k everything else has ... update everything including deviations tab
+   to factor that in". buy_rule.A_SCROLL_LESSER = 3,000 a unit of a Lesser stat scroll (by its game name, the buyer's by
+   item id: a listing's name can be cut short; a name not known: the 6,000); Greater and Intermediate scrolls stay at
+   A_SCROLL_UNIT 6,000, NX pieces at A_PIECE 15,000. From our 3 stores' sales, all history (research/optimize/
+   slot_charge_by_grade.py): a Lesser unit holds a slot 1.4-1.8 h, Greater 2.8-3.1 h, Intermediate 3.1-3.9 h. The
+   Deviation tab marks Lesser offers (column "lesser") and its simulator has a Lesser slot charge of its own.
+   Tests: tests/test_buy_rule.py.
