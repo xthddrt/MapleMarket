@@ -1665,8 +1665,8 @@ def channel_ages(channels, rooms, db=None, log=print):
 
 
 def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
-    # (skip: the channels swept or refused this pass: each channel at most once a pass, the stalest first; code
-    # review 2026-10-11: a room that couldn't be entered kept its channel the stalest, re-picked again and again)
+    # (skip: the channels this PC couldn't change to this pass (refused); the swept ones aren't skipped any more, owner
+    # 2026-10-17: "remove channel repeat restriction"; was: each channel at most once a pass, code review 2026-10-11)
     """The channel to scrape next (--next oldest; owner, 2026-10-11): of `channels` (not in skip), the one whose
     stalest room was crawled longest ago by any PC, leaving out channels another PC is scraping now unless every
     channel is; ties: the channel we're on, then the lowest. None if there's nothing left to pick."""
@@ -1791,7 +1791,7 @@ def _main(argv=None):
     refused = set()   # (oldest: channels refused this pass, not picked again in it; retried once at the end)
     if oldest and args.no_crawl:
         raise SystemExit("--next oldest needs crawls to order by: not with --no-crawl")
-    swept = set()     # (oldest: channels swept this pass, not picked again in it)
+    swept = set()     # (the channels swept this pass: for the log only; owner 2026-10-17, no repeat restriction)
     pass_start = time.time()
     failed_in_a_row = 0   # channels in a row we couldn't change to: STUCK_CHANNELS -> the client restarted
     if oldest:
@@ -1800,10 +1800,14 @@ def _main(argv=None):
     while queue:
         ch = queue.pop(0)
         if oldest and ch == "pick":
-            ch = pick_oldest(channels, rooms, skip=refused | swept, current=channel.STATE.get("channel"),
+            # (no repeat restriction: the stalest unclaimed channel every time, even one this PC swept earlier in the
+            # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
+            # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. Channels this PC
+            # couldn't change to stay out until their retry at the end of the pass.)
+            ch = pick_oldest(channels, rooms, skip=refused, current=channel.STATE.get("channel"),
                              db=db if crawl is not None else None)
             if ch is None:
-                continue   # (every channel swept or refused this pass: only the retries queued at the end are left)
+                continue   # (every channel refused this pass: only the retries queued at the end are left)
         elif oldest and ch in retried:
             # (the end-of-pass retry of a refused channel: not if another PC has covered it since this pass began,
             # or is on it now)
@@ -1877,7 +1881,7 @@ def _main(argv=None):
                       + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         skipped = sweep(hwnd, todo, crawl)
-        swept.update({on, ch} - {None})   # (oldest: not picked again this pass, however the sweep went)
+        swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
         if skipped is None:
             print(f"Channel {on}: sweep stopped")
             if channel.MISMATCHES:
