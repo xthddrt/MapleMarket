@@ -75,12 +75,18 @@ R2 = [row("use", 0, 11, "Scroll A", 3), row("deco", 0, 2, "NX mid", 1), row("dec
 SHOP = [row("store", None, 1, "NX big", 1), row("use", 0, 12, "Scroll B", 5)]
 p = cs.give18_plan(R1, R2, FEED, slots=3, shop_stock=SHOP, meta=META)
 check("give18 (R2 -> R1): the top 3 of all three stocks are NX big (the shop's, 1M), Scroll A (3 x 100k), Scroll B "
-      "(15 x 10k, above NX mid's 100k): R2 gives its Scroll A only",
-      ([nm[t["item_id"]] for t in p["top"]], names(p["giver_gives"]), p["receiver_gives"], p["trade"], p["listings"]),
-      (["NX big", "Scroll A", "Scroll B"], ["Scroll A"], [], True, []))
+      "(15 x 10k, above NX mid's 100k): R2 gives its Scroll A only; R1 gives back its NX small, not in the top (owner "
+      "2026-10-18: the non-top items go to the other account)",
+      ([nm[t["item_id"]] for t in p["top"]], names(p["giver_gives"]), names(p["receiver_gives"]), p["trade"],
+       p["listings"]), (["NX big", "Scroll A", "Scroll B"], ["Scroll A"], ["NX small"], True, []))
 p = cs.give18_plan(R1, R2, FEED, slots=18, shop_stock=SHOP, meta=META)
-check("give18 with room for all: R2 gives everything of its in the top (an NX the receiver holds stays: its copy)",
-      names(p["giver_gives"]), ["NX mid", "Scroll A"])
+check("give18 with room for all: R2 gives everything of its in the top (an NX the receiver holds stays: its copy); "
+      "R1 gives back nothing (all its items in the top)", (names(p["giver_gives"]), p["receiver_gives"]),
+      (["NX mid", "Scroll A"], []))
+p = cs.give18_plan(R1 + [row("deco", 1, 3, "NX small", 1)], [], FEED, slots=18, meta=META)
+check("... a second copy of an NX top item goes back (one of each per store)", names(p["receiver_gives"]), ["NX small"])
+p = cs.give18_plan([row("store", None, 3, "NX small", 1), row("use", 0, 999, "Not in feed", 4)], [], FEED, slots=0)
+check("... never what's in a store, nor what the feed doesn't price", (p["receiver_gives"], p["trade"]), ([], False))
 p = cs.take_plan(R1 + R2, R2, FEED, slots=2, meta=META)
 check("take (shop -> R1): nothing moves; R1 lists the top 2 of its own stock (Scroll A 240k, NX mid 80k; not Scroll B 50k)",
       (p["trade"], p["giver_gives"], [l["name"] for l in p["listings"]]), (False, [], ["Scroll A", "NX mid"]))

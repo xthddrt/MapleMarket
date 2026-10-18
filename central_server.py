@@ -1607,11 +1607,20 @@ def liquidation_top(sides, feed_items, meta=None, slots=SWAP_KEEP):
 
 def give18_plan(receiver_stock, giver_stock, feed_items, slots=SWAP_KEEP, shop_stock=(), meta=None):
     """A give18 step: every item of the giver's in the top `slots` by liquidation value of the receiver's and giver's
-    stock (and shop_stock, a third account's latest record: the start chain's step 1); nothing moves the other way."""
+    stock (and shop_stock, a third account's latest record: the start chain's step 1); the other way, every item of the
+    receiver's NOT in that top (owner, 2026-10-18: "if you get the top 18, you should also trade away all non top 18
+    items to the other account": swap 68's second round failed with Brahma's Use tab full). As top18_plan's: items the
+    feed prices, not held (HOLD_IDS), not in a store."""
     top = liquidation_top({"receiver": receiver_stock, "giver": giver_stock, "shop": list(shop_stock)}, feed_items, meta,
                           slots)
     gives = [r for c in top for side, r in c[2] if side == "giver"]
-    return {"receiver_gives": [], "giver_gives": gives, "trade": bool(gives),
+    feed = {int(r["item_id"]) for r in feed_items if r.get("item_id") is not None}
+    kept = {id(r) for c in top for side, r in c[2] if side == "receiver"}
+    # (a stackable top item: all its stacks are the candidate's, kept; an NX top item: the receiver's one copy kept, a
+    # second copy of it goes back like any other non-top row)
+    back = [r for r in receiver_stock if id(r) not in kept and r.get("where") != "store" and int(r.get("units") or 0) > 0
+            and r.get("item_id") is not None and int(r["item_id"]) in feed and int(r["item_id"]) not in HOLD_IDS]
+    return {"receiver_gives": back, "giver_gives": gives, "trade": bool(gives or back),
             "top": [{"item_id": c[1], "value": round(c[0])} for c in top], "listings": []}
 
 

@@ -61,7 +61,7 @@ def side(account, role, base, scenario, tmp):
     ms._open_here = lambda hwnd, log, tries=3, **k: open(os.path.join(tmp, "opened_here.txt"), "w").write("1") and True
     ms._batch_gone = lambda hwnd, batch, log: scenario in ("missed_success", "both_missed")
     ms.free_slots = lambda hwnd: {"use": 30, "deco": 30, "cash": 29}
-    ms._record = lambda hwnd, reason, log: None
+    ms._record = lambda hwnd, reason, log, tag=None: None
     ms._costs = lambda: {2040001 + i: 1000.0 * (i + 1) for i in range(12)}
     store_watch.own_store_open = lambda: role == "giver"
     store.close_store = lambda hwnd: True

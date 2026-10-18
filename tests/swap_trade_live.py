@@ -43,7 +43,7 @@ def test_step(sw, name, info=None, status=None, result=None):
 ms.step = test_step
 if not opts.get("ledger"):
     ms._ledger = lambda sw, items: print(f"  (live test: {len(items)} items not written to the buy log)", flush=True)
-    ms._record = lambda hwnd, reason, log: print("  (live test: stock not recorded)", flush=True)
+    ms._record = lambda hwnd, reason, log, tag=None: print("  (live test: stock not recorded)", flush=True)
 else:   # ("ledger": true: the receiver writes its buy log and records its stock as a real swap does; the owner,
     # 2026-10-13, for the round trip's leg back to Thrifty, so the stock and its costs end up together)
     print("  (live test with the buy log and the stock record written)", flush=True)
