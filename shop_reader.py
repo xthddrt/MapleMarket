@@ -2273,7 +2273,10 @@ def scan_live(hwnd, room=None, db=None):
                 it["item_name"], it["name_checked"], cut = prev["item_name"], True, None
                 game = GAME_ITEMS.get(it["item_name"])
                 known_kind = max(e[1] for e in game) if game else ITEM_KINDS.get(it["item_name"])
-                if known_kind == 1 and same_listing["so_far"] and prev["stats"] and prev["stats_checked"]:
+                tracked_eq = any(e[0] in HOVER_EQUIPMENT_IDS for e in (game or []))   # (OWNER_DECISIONS 40: hovered on
+                #   EVERY scan, never copied from the last one; owner, 2026-10-18: Mexin's Work Gloves were read at 01:45
+                #   and copied at 04:02 and 07:11 "because if you didn't then why didn't you")
+                if known_kind == 1 and same_listing["so_far"] and prev["stats"] and prev["stats_checked"] and not tracked_eq:
                     # Equipment, and the whole shop so far (title, every slot's item, price and
                     # bundle; no quantity up, no sold item back) is exactly as last scan: the same
                     # listing, so the same copy. If the rest of the list shows a relist after all,
