@@ -570,3 +570,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    - Unchanged: the store look's close at 12 or fewer items for sale across the accounts (decision 30), and a store
      found gone gives up the shop (the no-shop rule decides).
    - The Deviation tab: refreshed every 12 h, the last 24 h (refresh_scalp.DEVIATION_EVERY_H).
+
+37. **The only shop keeps its spot (2026-10-17)**: asked "do you want the 12-or-fewer close removed as well?", the owner:
+   "Yes when there is only 1 spot". With three accounts and one shop, the store look never closes the store for 12 or
+   fewer items for sale across the accounts (decision 30's close stays when there are two shops or more), and doesn't
+   read the store's rows for that count (no scrolling). A store found gone still gives up the shop (the no-shop rule
+   decides, the top 18 first). With decision 36 (a relist at most once, never given up for too few), the only shop
+   ends only in a swap or a lost store.

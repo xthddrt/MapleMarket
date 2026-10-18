@@ -2004,8 +2004,12 @@ def shop_loop(hwnd, log=print):
                     cash = _store_cash(hwnd, cash, log, a)
                 except Exception:   # noqa: BLE001
                     pass
-            if three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
-                standing = store_watch.still_own_store(hwnd, a)
+            standing = store_watch.still_own_store(hwnd, a) if three() else True
+            if three() and standing and len(shops(st)) <= 1:
+                pass   # (the only shop keeps its spot whatever the items for sale, owner 2026-10-17, OWNER_DECISIONS 37:
+                #   "remove the 12-or-fewer close ... when there is only 1 spot"; its rows aren't read for the count: no
+                #   scrolling through the store)
+            elif three():   # (OWNER_DECISIONS 30: "if there is already a shop then you close it if theres 12 items or less")
                 if standing:
                     own = _shop_rows(hwnd, st)   # (the store's unsold rows read now, our inventory's from the record)
                 else:   # (sold out and closed by the game, or a disconnect: the unsold rows seen last are back in hand)
