@@ -171,7 +171,7 @@ function drawChart(d) {
   // quotes
   svg += q.map(p => { const v = av(p[1], p.cf), x = X(p[0]), y = Y(v);
     marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}${copyNote(p.cf, p.cd, p[1], p[0])}<br><span class="h">seen ${when(p[0])}</span>${offNote(v)}`});
-    return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.4" fill="var(--quote)" opacity=".85"/>`; }).join("");
+    return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.4" fill="var(--quote)" opacity=".7"/>`; }).join("");
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
   svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
@@ -198,8 +198,8 @@ function drawChart(d) {
       next best ${each(b.next_best)} · planned ask ${each(b.planned_ask)}<br>our edge ${signed(b.edge)} · lot P&amp;L ${signed(b.lot_pnl)}${E ? copyNote(b.cf, b.stats, b.price, b.t) : ""}<br><span class="h">${when(b.t)}</span>`});
     return `<path d="M${f1(x)} ${f1(y - 7)} L${f1(x + 6.5)} ${f1(y + 5)} L${f1(x - 6.5)} ${f1(y + 5)} Z" fill="var(--buy)" stroke="var(--panel)" stroke-width="1.5"/>`; }).join("");
   // the fair line over everything, with a dark outline so it reads over the points
-  if (fair.length) svg += `<polyline points="${fairPts}" fill="none" stroke="var(--bg)" stroke-width="5" stroke-linejoin="round" opacity=".85"/>
-    <polyline points="${fairPts}" fill="none" stroke="var(--fair)" stroke-width="2.2" stroke-linejoin="round"/>`;
+  if (fair.length) svg += `<polyline points="${fairPts}" fill="none" stroke="var(--panel)" stroke-width="5" stroke-linejoin="round"/>
+    <polyline points="${fairPts}" fill="none" stroke="var(--fair)" stroke-width="2" stroke-linejoin="round"/>`;
   svg += `</g><rect x="${M.l}" y="${M.t}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>
     <line id="cross" y1="${M.t}" y2="${M.t + ph}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/></svg><div id="tip"></div>`;
   el.innerHTML = svg;
