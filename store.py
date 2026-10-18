@@ -2450,6 +2450,47 @@ def go_to_spot(hwnd, spot, ch, log=print):
     return True, ch
 
 
+ALIGN_TOL_PX = 2      # a handover's spot: our sign point this close (screen px) to the old store's sign point
+ALIGN_MAX_DX = 80     # the old store: the sign within this far aside of ours, on our floor (ALIGN_MAX_DY)
+ALIGN_MAX_DY = 30
+
+
+def align_under_store(hwnd, log=print, tol=ALIGN_TOL_PX, tries=10):
+    """Stand exactly where the store just above us was set up (a handover, before the old shop closes; owner
+    2026-10-17: "the position you moved to was slightly right by a few pixels which is too close to the shop next to
+    you. You should have move to the exact location as the original shop owner": swap 65 stood 11 px right of
+    Thrifty's spot and was refused twice). go_to_spot gets onto the spot's minimap x, which is 16 screen px a pixel:
+    this then matches our sign point (our name tag + SIGN_FROM_TAG) to that store's sign point (room_crawler.find_shops)
+    on the same screen, with short taps (a tap's length from the gap at WALK_SPEED; halved after an overshoot). Name
+    tags can't be used: ours and the old owner's overlap there. (True, dx) within tol px; (False, dx or None) if the
+    store or our tag isn't seen, or it didn't get within tol."""
+    import room_crawler as rc
+    import room_mover as rm
+    dx, best, scale, last_sign = None, None, 1.0, 0
+    for _ in range(tries):
+        f = sr.grab(hwnd)
+        me = name_tag(f)
+        if me is None:
+            time.sleep(0.2)
+            continue
+        ox, oy = me[0] + SIGN_FROM_TAG[0], me[1] + SIGN_FROM_TAG[1]
+        near = [(x - ox, y - oy) for x, y in rc.find_shops(f) if abs(y - oy) <= ALIGN_MAX_DY and abs(x - ox) <= ALIGN_MAX_DX]
+        if not near:
+            log(f"  lining up: no store sign within {ALIGN_MAX_DX} px of ours on our floor")
+            return False, None
+        dx = min(near, key=lambda d: abs(d[0]))[0]
+        best = dx if best is None or abs(dx) < abs(best) else best
+        if abs(dx) <= tol:
+            return True, dx
+        sign = 1 if dx > 0 else -1
+        if last_sign and sign != last_sign:
+            scale *= 0.5   # (overshot: shorter taps)
+        last_sign = sign
+        sr.hold_key("right" if dx > 0 else "left", max(0.01, min(0.6, scale * abs(dx) / rm.WALK_SPEED)))
+        time.sleep(0.35)   # (stopped, the camera settled)
+    return False, best
+
+
 def try_here(hwnd, ch, log=print):
     """Where we stand, first (owner, 2026-10-12: "assess the map you are in right now for if theres a shop ... first":
     the owner had put us on a free spot and the search walked off to the last spot instead): in a room, the store opened

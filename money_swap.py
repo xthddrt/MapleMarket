@@ -1390,6 +1390,13 @@ def _take_over(hwnd, sw, plan, log):
         log(f"  handover: to {other}'s store (channel {spot['channel']} room {spot['room']}, minimap x {spot['dot'][0]})")
         ok, _ = store.go_to_spot(hwnd, spot, chan.STATE.get("channel"), log)
         if ok:
+            # (exactly under the old store, to the pixel, while it still stands: the minimap's x is 16 px a pixel;
+            # owner, 2026-10-17: swap 65 stood 11 px right of Thrifty's spot and the game refused it twice)
+            try:
+                lined, dx = store.align_under_store(hwnd, log)
+                log(f"  lined up under its store: {'exact' if lined else 'NOT exact'} (sign dx {dx} px)")
+            except Exception as e:   # noqa: BLE001  (the usual way on)
+                log(f"  (lining up failed: {type(e).__name__}: {e})")
             try:   # (our stock read now, while the old store still stands: tests/store_open_live.py takes it from
                 #   logs/store_preread.json, so after it closes only the permit, the listings and OPEN are left; owner,
                 #   2026-10-16: the handover ~40 s faster, "no inventory re-scan")
