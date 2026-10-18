@@ -6,8 +6,9 @@
 <title>Sweep Review</title>
 <style>
   :root {
-    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
-    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+    --bg: #121418; --panel: #1b1e24; --ink: #e7e5e0; --muted: #9b988f; --line: #30343c;
+    --accent: #7aa2ff; --ok: #4fc27e; --bad: #ff6f61; --warn: #e3a53c; --chip: #262a31;
+    --hover: #262a31; --sel: #23314f; --on-ink: #121418; --okchip: #1f3a2a; --badchip: #4a2420; --stats: #a9b4c2; --imgbg: #0e0f12; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -17,10 +18,10 @@
   #chanSel { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
                        border-radius: 6px; cursor: pointer; font: inherit; }
-  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tabs button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .btn.ok { border-color: var(--ok); color: var(--ok); }
   .btn.bad { border-color: var(--bad); color: var(--bad); }
-  .btn.ok.on { background: var(--ok); color: #fff; } .btn.bad.on { background: var(--bad); color: #fff; }
+  .btn.ok.on { background: var(--ok); color: var(--on-ink); } .btn.bad.on { background: var(--bad); color: var(--on-ink); }
   .spacer { flex: 1; }
   .muted { color: var(--muted); }
   .saved { font-size: 12px; color: var(--muted); }
@@ -30,7 +31,7 @@
   .strip span { min-width: 28px; text-align: center; padding: 3px 6px; border-radius: 4px; background: var(--chip);
                 cursor: pointer; font-size: 12px; }
   .strip span.cur { outline: 2px solid var(--ink); }
-  .strip span.ok { background: #d7ecdc; } .strip span.bad { background: #f6d6d3; }
+  .strip span.ok { background: var(--okchip); } .strip span.bad { background: var(--badchip); }
   .roomwrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; }
   .roomwrap img { display: block; max-width: 100%; height: auto; }
   .roomwrap svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -47,7 +48,7 @@
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .flag { color: var(--bad); font-weight: 600; }
   .sold td { color: var(--muted); text-decoration: line-through; }
-  .stats { font-size: 12px; color: #34495e; }
+  .stats { font-size: 12px; color: var(--stats); }
   .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
   .kv b { color: var(--muted); font-weight: 600; }
   footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line);
@@ -55,7 +56,7 @@
   footer textarea { flex: 1; min-height: 44px; max-height: 120px; resize: vertical; font: inherit; padding: 6px 8px;
                     border: 1px solid var(--line); border-radius: 6px; }
   #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; z-index: 20; }
-  #zoom img { max-width: 92vw; max-height: 92vh; image-rendering: pixelated; background: #fff; }
+  #zoom img { max-width: 92vw; max-height: 92vh; image-rendering: pixelated; background: var(--imgbg); }
   .split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(380px, 1fr); gap: 16px; align-items: start; }
   @media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }
   .filters input[type=search], .filters select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
@@ -67,12 +68,12 @@
   .tbl td { white-space: nowrap; }
   .tbl td.wrap { white-space: normal; min-width: 160px; }
   .tbl tbody tr { cursor: pointer; }
-  .tbl tbody tr:hover td { background: #f3f1ec; }
-  .tbl tbody tr.sel td { background: #e2eafb; }
+  .tbl tbody tr:hover td { background: var(--hover); }
+  .tbl tbody tr.sel td { background: var(--sel); }
   .tbl td.st { width: 18px; font-weight: 700; }
   .tbl td.st.ok { color: var(--ok); } .tbl td.st.issue { color: var(--bad); }
   .detail { position: sticky; top: 64px; max-height: calc(100vh - 150px); overflow: auto; }
-  .crop { overflow: hidden; border: 1px solid var(--line); background: #fff; }
+  .crop { overflow: hidden; border: 1px solid var(--line); background: var(--imgbg); }
   .crop img { display: block; image-rendering: pixelated; max-width: none; }
   .rowswrap { position: relative; display: inline-block; }
   .rowswrap svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -498,7 +499,7 @@ async function showDetail(t, r) {
       ${d.item_tooltips.map(x => `<img src="${img(x)}" data-big="${img(x)}" title="${esc(x.split("/").slice(-4).join("/"))}">`).join("")}</div></div>` : ""}
     ${same.length > 1 ? `<div class="card"><h3>All ${same.length} ${LS.quotes.f.set === "previous" ? "previously quoted " : ""}offers of this item</h3><table>
       <tr><th class="num">Each</th><th class="num">Qty</th><th>Seller</th><th class="num">Ch</th><th class="num">Rm</th></tr>
-      ${same.slice(0, 15).map(x => `<tr ${x === r ? 'style="font-weight:700;background:#e2eafb"' : ""}><td class="num">${each(x.price_each)}</td>
+      ${same.slice(0, 15).map(x => `<tr ${x === r ? 'style="font-weight:700;background:var(--sel)"' : ""}><td class="num">${each(x.price_each)}</td>
         <td class="num">${fmt(x.quantity)}</td><td>${esc(x.seller)}</td><td class="num">${x.channel}</td><td class="num">${x.room}</td></tr>`).join("")}</table>
       <p class="muted">${same.length > 15 ? `… ${same.length - 15} more. ` : ""}<span class="link" id="allOffers">List them all in the table</span></p></div>` : ""}
     ${d ? `<div class="card"><h3>Room · shop circled · click to enlarge</h3>${roomShot(d)}</div>` : ""}`;

@@ -7,8 +7,9 @@
 <style>
   /* the look of fair.html / factors.html */
   :root {
-    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
-    --accent: #2457c5; --ok: #1f7a3d; --okbg: #e3f1e7; --bad: #b3261e; --chip: #eceae4;
+    --bg: #121418; --panel: #1b1e24; --ink: #e7e5e0; --muted: #9b988f; --line: #30343c;
+    --accent: #7aa2ff; --ok: #4fc27e; --okbg: #1f3a2a; --bad: #ff6f61; --chip: #262a31;
+    --hover: #262a31; --sel: #23314f; --on-ink: #121418; --okchip: #1f3a2a; --badchip: #4a2420; --stats: #a9b4c2; --imgbg: #0e0f12; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -17,7 +18,7 @@
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
   .tabs button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
                  border-radius: 6px; cursor: pointer; font: inherit; }
-  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tabs button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
   .muted { color: var(--muted); }
@@ -35,7 +36,7 @@
   td.item { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
   td.neg { color: var(--bad); font-weight: 600; }
   tr.buy td { background: var(--okbg); }
-  .pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--ok); color: #fff; }
+  .pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--ok); color: var(--on-ink); }
   .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .pager button { font: inherit; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
   .pager button:disabled { opacity: .4; cursor: default; }

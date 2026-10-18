@@ -7,8 +7,9 @@
 <style>
   /* the look of market.html (its variables and buttons) */
   :root {
-    --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6860; --line: #dedad2;
-    --accent: #2457c5; --ok: #1f7a3d; --bad: #b3261e; --warn: #9a6400; --chip: #eceae4;
+    --bg: #121418; --panel: #1b1e24; --ink: #e7e5e0; --muted: #9b988f; --line: #30343c;
+    --accent: #7aa2ff; --ok: #4fc27e; --bad: #ff6f61; --warn: #e3a53c; --chip: #262a31;
+    --hover: #262a31; --sel: #23314f; --on-ink: #121418; --okchip: #1f3a2a; --badchip: #4a2420; --stats: #a9b4c2; --imgbg: #0e0f12; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -17,7 +18,7 @@
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
   .tabs button, .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
                        border-radius: 6px; cursor: pointer; font: inherit; }
-  .tabs button.on, .btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tabs button.on, .btn.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   .btn.ok.on { background: var(--ok); border-color: var(--ok); }
   .btn.space.on { background: var(--accent); border-color: var(--accent); }
   .spacer { flex: 1; }
@@ -31,7 +32,7 @@
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 12px; align-items: start; }
   @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
   .shot { position: relative; line-height: 0; cursor: crosshair; user-select: none; }
-  .shot img { width: 100%; height: auto; border-radius: 6px; display: block; aspect-ratio: 1366 / 768; background: #ddd; }
+  .shot img { width: 100%; height: auto; border-radius: 6px; display: block; aspect-ratio: 1366 / 768; background: var(--chip); }
   .shot.loading img { opacity: .25; }
   .shot .wait { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); line-height: 1.4; display: none;
                 background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
@@ -47,14 +48,14 @@
   .strip { display: flex; flex-wrap: wrap; gap: 3px; }
   .strip span { min-width: 30px; text-align: center; font-size: 11px; padding: 2px 3px; border-radius: 4px; background: var(--chip);
                 cursor: pointer; font-variant-numeric: tabular-nums; }
-  .strip span.none { background: #d6ecdc; } .strip span.space { background: #cfdcf7; color: var(--accent); font-weight: 700; }
+  .strip span.none { background: var(--okchip); } .strip span.space { background: var(--sel); color: var(--accent); font-weight: 700; }
   .strip span.cur { outline: 2px solid var(--ink); }
   .strip span.tried { border-bottom: 3px solid var(--warn); }
   .strip h4 { width: 100%; margin: 8px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
   textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-height: 54px; resize: vertical; }
   .saved { font-size: 12px; }
   .flag { color: var(--bad); font-weight: 600; margin: 0 0 6px; }
-  .why { margin: 0 0 8px; font-size: 13px; line-height: 1.45; background: #fff7e0; border: 1px solid #f0dca0; border-radius: 6px; padding: 6px 8px; }
+  .why { margin: 0 0 8px; font-size: 13px; line-height: 1.45; background: var(--whybg); border: 1px solid var(--whyline); border-radius: 6px; padding: 6px 8px; }
   #onSpotPics figure { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
   #onSpotPics img { width: 100%; height: auto; border-radius: 6px; display: block; }
 </style>
