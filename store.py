@@ -2103,6 +2103,72 @@ SPACE_ONLY = False   # a test: try the permit at the free spots, and CANCEL the 
 NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's recording, 2026-10-11)
 
 
+CENTRE_TOL_PX = 3   # rooms 7-11: on the planned spot within this many screen px (owner, 2026-10-18: "in the real shop
+#   finding logic you want to go exactly where you think you can open shop and not a few pixels left or right"; the
+#   minimap alone lands within +-8 px: one dot pixel is 16 screen px)
+
+
+TAPS = ((14, 0.08), (5, 0.06), (0, 0.03))   # (px off at least, the tap): 0.08 s moves ~16 px, 0.06 s ~7, 0.02-0.04 s 2
+#   (tests/move_calib_live.py, 2026-10-18 07:12, both ways)
+
+
+def centre_on_spot(hwnd, ref_from_tag, d, dot0, log=print, tries=6):
+    """After the minimap walk: onto the planned spot to the screen pixel. The spot was planned at the entrance as d px
+    right of a store's sign (ref: ref_from_tag px right of our name tag there, our dot dot0); that store is found again
+    (where it should be from how far our dot moved, on our floor), followed by its picture, and short taps line our sign
+    point (our name tag + SIGN_FROM_TAG) up on the spot. The px still off (+: the spot is to the right), or None (our tag
+    or the store not found: left where the minimap put us)."""
+    import room_mover as rm
+    import room_crawler as rc
+    track, off, sx, sy = None, None, None, None
+    for i in range(tries + 1):
+        f = sr.grab(hwnd)
+        me = name_tag(f)
+        if me is None:
+            log("  centring: our name tag isn't in view")
+            return None
+        if track is None:
+            p = rm.room_dot(f)
+            if p is None:
+                return None
+            expect = me[0] + ref_from_tag - (p[0] - dot0[0]) * rm.MINIMAP_SCALE
+            pts = [rc.STANDS_FOR.get(q, q) for q in rc.find_shops(f)]
+            near = [(x, y) for x, y in pts if 70 <= me[1] - y <= 120 and abs(x - expect) <= 60]
+            if not near:
+                log(f"  centring: the store the spot was planned from isn't near x {expect:.0f}")
+                return None
+            sx, sy = min(near, key=lambda s: abs(s[0] - expect))
+            y0, x0 = max(0, sy - 12), max(0, sx - 20)
+            track = (f[y0:sy + 12, x0:sx + 20].copy(), sx - x0, sy - y0)
+        else:   # (the same store followed by its picture, near where it was: the view scrolls a little with each tap;
+            #   booths look alike, the whole row matched a neighbour's, 2026-10-18 07:14: tapped away 27 px)
+            pic, ox, oy = track
+            y0, x0 = max(0, sy - 40), max(0, sx - 70)
+            r = cv2.matchTemplate(f[y0:sy + 40, x0:sx + 70], pic, cv2.TM_CCOEFF_NORMED)
+            _, best, _, at = cv2.minMaxLoc(r)
+            if best < 0.7:
+                log("  centring: lost the store")
+                return off
+            sx, sy = x0 + at[0] + ox, y0 + at[1] + oy
+        off = sx + d - SIGN_FROM_TAG[0] - me[0]
+        if abs(off) <= CENTRE_TOL_PX or i == tries:
+            break
+        key = "right" if off > 0 else "left"
+        sr.key_down(key)
+        time.sleep(next(t for at, t in TAPS if abs(off) >= at))
+        sr.key_up(key)
+        time.sleep(0.25)
+    log(f"  centring: {off:+d} px from the spot" + (f" ({i} taps)" if i else ""))
+    return off
+
+
+def planned_from(x, fy, signs):
+    """The store (its sign point, from the entrance view) a spot at sign x on floor fy is planned from: the nearest on
+    that floor, or None."""
+    on = [s for s in signs if abs(s[1] - fy) <= BAND_TOL and abs(s[0] - x) <= 400]
+    return min(on, key=lambda s: abs(s[0] - x)) if on else None
+
+
 def open_at_free_spot(hwnd, room, db, log=print):
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
@@ -2140,7 +2206,7 @@ def open_at_free_spot(hwnd, room, db, log=print):
         if room_mover.go_to_floor(hwnd, room, floor, log) is None:   # (its floor first: by the portals)
             log(f"  {where}: couldn't get to the {floor} floor")
             continue
-        got = room_mover.walk_to_x(hwnd, target, log)
+        got = (room_mover.fast_walk_to_x if room in room_mover.JUMP_ROOMS else room_mover.walk_to_x)(hwnd, target, log)
         if got is None or abs(got[0] - target) > 1.0 or room_mover.floor_of(room, got) != floor:
             log(f"  {where}: couldn't walk there ({got})")
             save_view(hwnd, room, "not_tried_couldnt_walk", log=log)
@@ -2149,6 +2215,12 @@ def open_at_free_spot(hwnd, room, db, log=print):
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         stood_dot = got
+        ref = planned_from(x, fy, signs) if room in room_mover.JUMP_ROOMS else None
+        if ref is not None:   # (rooms 7-11: onto the spot to the screen pixel, from a store beside it)
+            off = centre_on_spot(hwnd, ref[0] - tag[0], x - ref[0], dot, log)
+            if off is not None:
+                stood = x - off
+                stood_dot = room_mover.room_dot(sr.grab(hwnd)) or got
         if not spot_model.allowed(room, fy, stood) and spot_model.allowed(room, fy, x) and \
                 abs(got[0] - target) <= room_mover.AT_ENTRANCE_X / 2:
             # (within the minimap's resolution (one dot pixel = 16 px): we stand on the planned spot as far as the dot can
@@ -2501,7 +2573,7 @@ def try_last_spot(hwnd, ch, log=print):
     if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
         log(f"  couldn't get to its floor ({floor})")
         return "refused", ch, room
-    got = rm.walk_to_x(hwnd, dot[0], log)
+    got = (rm.fast_walk_to_x if room in rm.JUMP_ROOMS else rm.walk_to_x)(hwnd, dot[0], log)
     if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
         log(f"  couldn't get back onto it ({got} for {dot})")
         return "refused", ch, room
@@ -2545,7 +2617,7 @@ def go_to_spot(hwnd, spot, ch, log=print):
     if floor is not None and rm.go_to_floor(hwnd, room, floor, log) is None:
         log(f"  couldn't get to its floor ({floor})")
         return False, ch
-    got = rm.walk_to_x(hwnd, dot[0], log)
+    got = (rm.fast_walk_to_x if room in rm.JUMP_ROOMS else rm.walk_to_x)(hwnd, dot[0], log)
     if got is None or abs(got[0] - dot[0]) > 1.0 or abs(got[1] - dot[1]) > 2:
         log(f"  couldn't get onto it ({got} for {dot})")
         return False, ch

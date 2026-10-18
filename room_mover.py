@@ -945,6 +945,168 @@ def take_portal(hwnd, room, at_x, to_floor, log=print):
     return None
 
 
+# Rooms 7-11, the owner's routes (owner, 2026-10-18: "do you see how it is much faster than the portal logic we are
+# using. and can you upgrade it now. atleast for rooms 7 to 11 ... the exit from shop or any spot to portal as well is
+# slow"; recorded captures/moves_20261018_060217, _062532, _063019, _064208; replayed by tests/route_replay_live.py):
+# the rock -> the middle floor up the rope (a running jump onto it, Up); the middle -> the rock: Down + jump through the
+# middle floor right above the entrance; the rock -> the bottom: Down + jump; the bottom, left of the rock -> the rock:
+# a running jump onto it. Every walk held until a pixel short (the slide carries it on), the dot polled, no pauses.
+# The top floor and the bottom right of the rock still go the old way (no recording yet).
+ROPE_X, ROPE_JUMP_X = 83.5, 77.0   # the rope up to the middle floor, and where the running jump onto it starts (at full
+#   speed, as the owner: from 77 the rope is caught near its foot, y 69.5; from ~79 at full speed it was passed under,
+#   2026-10-18 06:59: ran off the rock to (91.5, 78.5); the replays' 78.5 worked only from a standing start)
+ROCK_JUMP_X = 58.5                 # the bottom, left of the rock: the running jump onto it starts here
+CARRY = 1.9                        # a walk let go this far short of its target slides onto it (at full speed: 30 screen
+#   px, tests/move_calib_live.py 2026-10-18 07:12, both ways; one minimap px = 16)
+
+
+def _dot_now(hwnd):
+    return room_dot(sr.grab(hwnd))
+
+
+def _wait_dot(hwnd, done, timeout):
+    """Poll our dot until done(dot) or timeout; the last dot seen."""
+    end, p = time.time() + timeout, None
+    while time.time() < end:
+        q = _dot_now(hwnd)
+        if q is not None:
+            p = q
+            if done(q):
+                break
+        time.sleep(0.02)
+    return p
+
+
+def _still_dot(hwnd, timeout=0.8):
+    """Our dot once it stops moving (the same for 0.1 s: a walk's slide or a landing over)."""
+    end, last, since = time.time() + timeout, None, time.time()
+    while time.time() < end:
+        p = _dot_now(hwnd)
+        if p != last:
+            last, since = p, time.time()
+        elif p is not None and time.time() - since >= 0.1:
+            break
+        time.sleep(0.02)
+    return last
+
+
+def fast_walk_to_x(hwnd, target, log=print, timeout=8.0, tol=AT_ENTRANCE_X / 2):
+    """walk_to_x the owner's way: the arrow held until CARRY short of target, the slide waited out; walk_to_x's taps
+    only if that missed by more than tol."""
+    pos = _dot_now(hwnd) or find_room_dot(hwnd)
+    if pos is None:
+        return None
+    if abs(target - pos[0]) > AT_ENTRANCE_X / 2:
+        key = "right" if target > pos[0] else "left"
+        carry = CARRY if abs(target - pos[0]) >= 8 else 1.0   # (a short walk isn't at full speed yet: it slides less;
+        #   6 px along the rock let go 1.9 short stopped short, 2026-10-18 07:13)
+        sr.key_down(key)
+        try:
+            _wait_dot(hwnd, (lambda q: q[0] >= target - carry) if key == "right" else (lambda q: q[0] <= target + carry),
+                      timeout)
+        finally:
+            sr.key_up(key)
+        pos = _still_dot(hwnd)
+    if pos is None or abs(target - pos[0]) > tol:
+        return walk_to_x(hwnd, target, log)
+    return pos
+
+
+def _drop(hwnd, room, to_floor, timeout=2.0):
+    """Down + jump: through the floor we stand on, onto to_floor below. Our dot there, or None."""
+    sr.key_down("down")
+    try:
+        sr.press_key("shift")
+        _wait_dot(hwnd, lambda q: floor_of(room, q) == to_floor, timeout)
+    finally:
+        sr.key_up("down")
+    pos = _still_dot(hwnd)
+    return pos if floor_of(room, pos) == to_floor else None
+
+
+def _rope_to_middle(hwnd, room, log=print):
+    """The rock -> the middle floor: Right held to ROPE_JUMP_X, the jump with Up onto the rope, Up held to the top."""
+    pos = _dot_now(hwnd)
+    if pos is None:
+        return None
+    if pos[0] > ROPE_JUMP_X - 3:   # (too close for the running jump: back a little first)
+        fast_walk_to_x(hwnd, ROPE_JUMP_X - 5, log)
+    floors = layout(room)["floors"]
+    sr.key_down("right")
+    held = ["right"]
+    try:
+        at = _wait_dot(hwnd, lambda q: q[0] >= ROPE_JUMP_X, 3.0)
+        sr.key_down("up")
+        held.append("up")
+        sr.press_key("shift")   # (the jump, Right and Up held: onto the rope)
+        on = _wait_dot(hwnd, lambda q: (abs(q[0] - ROPE_X) <= 1 and q[1] < floors["rock"] - 3) or q[0] > ROPE_X + 1.5, 1.0)
+        sr.key_up("right")   # (on the rope, or past it: a miss stops here rather than running off the rock)
+        held.remove("right")
+        log(f"  the rope: jumped at {at}, then {on}")
+        if on is None or on[0] > ROPE_X + 1.5:
+            return None
+        _wait_dot(hwnd, lambda q: q[1] <= floors["middle"] + 0.5, 3.5)   # (Up held: the climb)
+    finally:
+        for k in held:
+            sr.key_up(k)
+    pos = _still_dot(hwnd)
+    if floor_of(room, pos) != "middle":
+        log(f"  the rope: at {pos}, not on the middle floor")
+        return None
+    return pos
+
+
+def _jump_onto_rock(hwnd, room, log=print):
+    """The bottom, left of the rock -> the rock, the owner's way (captures/moves_20261018_063019): Right held, at
+    ROCK_JUMP_X the jump, Up pressed 0.2 s into it: the short ladder (UPSTAIRS_LADDER) caught in the air, on the rock at
+    once. (Up held before the jump, 2026-10-18 07:05/07:06: left at the ladder's foot both times.) Still at its foot:
+    Right let go, Up held: up the ladder."""
+    sr.key_down("right")
+    held = ["right"]
+    try:
+        at = _wait_dot(hwnd, lambda q: q[0] >= ROCK_JUMP_X, 4.0)
+        sr.press_key("shift")
+        time.sleep(0.2)
+        sr.key_down("up")
+        held.append("up")
+        rock = layout(room)["floors"]["rock"]   # (on it: its height exactly; floor_of's 2.5 px said "rock" mid-jump at y 74.5
+        #   and Up was let go before the ladder was caught, 2026-10-18 07:05-07:10)
+        on = _wait_dot(hwnd, lambda q: q[1] <= rock + 0.4, 1.2)
+        log(f"  the jump onto the rock: jumped at {at}, then {on}")
+        if floor_of(room, on) != "rock" and on is not None and abs(on[0] - UPSTAIRS_LADDER[0]) <= 1.5:
+            sr.key_up("right")   # (at the ladder's foot: up it, Right let go)
+            held.remove("right")
+            on = _wait_dot(hwnd, lambda q: q[1] <= rock + 0.4, 2.0)
+            log(f"  ... up the ladder: {on}")
+        sr.key_up("up")   # (let go well before the portal: Up there would take it)
+        held.remove("up")
+    finally:
+        for k in held:
+            sr.key_up(k)
+    pos = _still_dot(hwnd)
+    if floor_of(room, pos) != "rock":
+        log(f"  the jump onto the rock: at {pos}, not on it")
+        return None
+    return pos
+
+
+def _fast_floor_step(hwnd, room, here, pos, target, log=print):
+    """One of the owner's moves toward target from floor here (rooms 7-11), if there is one: our dot after it, or None
+    (no such move, or it missed: the old way then)."""
+    if here == "rock" and target in ("middle", "top"):
+        return _rope_to_middle(hwnd, room, log)
+    if here == "rock" and target == "bottom":
+        return _drop(hwnd, room, "bottom")
+    if here == "middle" and target in ("rock", "bottom"):
+        entrance = room_dots().get(str(room), {}).get("entrance") or LAYOUT_ENTRANCE["upstairs"]
+        if fast_walk_to_x(hwnd, entrance[0], log, tol=1.5) is None:   # (the drop only has to land on the rock)
+            return None
+        return _drop(hwnd, room, "rock")
+    if here == "bottom" and target == "rock" and pos[0] <= ROCK_JUMP_X - 2:
+        return _jump_onto_rock(hwnd, room, log)
+    return None
+
+
 def go_to_floor(hwnd, room, target, log=print):
     """From anywhere in the room (minimap open), onto the floor target: up by the up portals, down by the down portals
     (the rock of rooms 7-11: off it to the bottom first; onto it: the ladder). Our dot there, or None."""
@@ -979,6 +1141,9 @@ def go_to_floor(hwnd, room, target, log=print):
             if got is None:
                 return None
             continue
+        if room in JUMP_ROOMS and here in ("rock", "middle", "bottom"):   # (the owner's routes first; the old way if one misses)
+            if _fast_floor_step(hwnd, room, here, pos, target, log) is not None:
+                continue
         if here == "rock":
             pos = to_bottom_level(hwnd, log)
             continue
@@ -1017,6 +1182,17 @@ def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
             set_minimap(hwnd, "collapsed")
         return True
     log(f"  room {room}: at minimap {tuple(round(v, 1) for v in pos)}, entrance {tuple(entrance)}: walking back")
+    if room in JUMP_ROOMS and floor_of(room, pos) is not None:   # (the owner's routes: onto the rock, along it)
+        if floor_of(room, pos) != "rock":
+            pos = go_to_floor(hwnd, room, "rock", log) or _dot_now(hwnd)
+        if floor_of(room, pos) == "rock":
+            pos = fast_walk_to_x(hwnd, entrance[0], log)
+            if at_entrance(pos, entrance):
+                log(f"  room {room}: back on the entrance")
+                if not keep_minimap:
+                    set_minimap(hwnd, "collapsed")
+                return True
+        log(f"  room {room}: the quick way back missed (at {pos}): the old way")
     if floor_of(room, pos) not in (None, "rock", "bottom", "ground"):
         # (on an upper floor, e.g. our store's spot there: down by the portals first; owner, 2026-10-13)
         pos = go_to_floor(hwnd, room, "bottom" if room in JUMP_ROOMS else "ground", log) or pos
