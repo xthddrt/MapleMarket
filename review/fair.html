@@ -104,6 +104,8 @@ const COLS = [
   ["last_sale", "Last sale", r => r.last_sale ? `${each(r.last_price)} <span class="muted">${ago(r.last_sale)}</span>` : "–", "num", -1],
   ["offers_now", "Offers now", r => fmt(r.offers_now), "num", -1],
   ["ask_now", "Cheapest ask", r => each(r.ask_now), "num", 1],
+  // stock listed now, in days of sales (owner, 2026-10-17): the units still up over the units sold a day (last 7 days)
+  ["listed_days", "Listed now (days of sales)", r => r.listed_now == null ? "–" : `${fmt(r.listed_now)} <span class="muted">(${r.listed_days == null ? "no sales" : r.listed_days.toLocaleString(undefined, {maximumFractionDigits: 1}) + " d"})</span>`, "num", 1],
   ["sales", "Sales (all)", r => fmt(r.sales), "num", -1],
   ["first_seen", "First seen", r => when(r.first_seen), "num", 1],
 ];

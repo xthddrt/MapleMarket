@@ -110,6 +110,12 @@ def write(tmp, ev, model, step_min, gen):
         f_24 = f_at([T - 1])[0] if fair else np.nan
         d1 = s[s.t_known >= T - 1]
         live = q[q.valid_until.isna() | (q.valid_until >= T - 1e-9)] if len(q) else q   # (no later visit yet: still up)
+        # Stock listed now, in days of sales (owner, 2026-10-17: "i really like this stock listed now (days of sales)
+        # metric. add that into fair value tab"): the units of every offer still up (its latest reading's quantity), over
+        # the units sold a day across the last 7 days (fewer if the item is newer; at least 1 day)
+        listed = int(live.groupby("quote_id", sort=False).qty.last().sum()) if len(live) else 0
+        span = min(7.0, max(1.0, float(T - s.t_known.iloc[0]))) if len(s) else 7.0
+        per_day = float(s[s.t_known >= T - span].quantity.sum()) / span if len(s) else 0.0
         rows.append({
             "key": key, "name": info["item_name"], "category": info.get("category"), "kind": kind_of(info),
             "fair": W.rnd(f_now, 6), "lo": W.rnd(f_now * 10 ** -sg_now, 6) if fair else None,
@@ -124,6 +130,8 @@ def write(tmp, ev, model, step_min, gen):
             "last_price": W.rnd(s.price_each.iloc[-1], 6) if len(s) else None,
             "offers_now": int(live.quote_id.nunique()) if len(live) else 0,
             "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
+            "listed_now": listed, "units_day": W.rnd(per_day, 4),
+            "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
         })
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); sigma_group causal (each hour from the 3 days of its group's sales before it)",
