@@ -229,6 +229,8 @@ MACH = {"AMWF": "desk2", "Thrifty": "desk1", "Brahma": "mac"}
 ITEMS = [20]   # (the items for sale across the accounts: 18+ unless a check says otherwise; OWNER_DECISIONS 30)
 _real_items_for_sale = ms.items_for_sale
 ms.items_for_sale = lambda st, own=None: ITEMS[0]
+WAITING = [0]   # (the fresh buy orders not done yet: _orders_waiting)
+ms._orders_waiting = lambda accounts: WAITING[0]
 
 
 def S(m, shops=(), run=("AMWF", "Thrifty", "Brahma"), swap=None):
@@ -307,6 +309,15 @@ check("no shop, only one other running: the top 18 from that one", start(S(low, 
       ("swap", [("/api/money/start", "Brahma", ["AMWF"])]))
 check("no shop, nobody else running: we open with our own stock", start(S(low, run=("Brahma",))),
       ("ShopTime", [("/api/money/shop", "Brahma", "add")]))
+WAITING[0] = 1
+check("no shop, a buy order waiting to be bought: no top-18 chain yet (owner 2026-10-18: buy orders first)",
+      start(S(low)), (None, []))
+check("... nor an opening with our own stock", start(S(low, run=("Brahma",))), (None, []))
+WAITING[0] = None
+check("... the orders can't be checked: waited too", start(S(low)), (None, []))
+WAITING[0] = 0
+check("... the order done: the top 18 from the other two", start(S(low)),
+      ("swap", [("/api/money/start", "Brahma", ["AMWF", "Thrifty"])]))
 as_("Thrifty")
 check("no shop: not the poorest, nothing", policy(S(low)), (None, []))
 check("no shop, the poorest not running: the poorest running one asks the top 18 from the other running one",

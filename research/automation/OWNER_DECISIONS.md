@@ -602,3 +602,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    margin, the slot charge, the cushion or the cap, as the -4 sd trigger (decision 38); the same item checks stay (the
    buy list, 10+ known sales, NX tradable after a transaction, our mesos). Buy records carry price_to_fair and
    ratio_trigger (bought by the ratio while above the margin rule's limit). Tests: tests/test_buy_rule.py.
+
+42. **Buy orders first, then the no-shop swap (2026-10-18)**: "in these situations, i saw that you initiated the swap
+   first. thats wrong if there is a buy order, the scraping accounts always go for buy order first". With no shop, the
+   account that would set up shop (decision 31) first waits while any fresh buy order (orders.max_age_s) is open or
+   claimed and not done, for the other running accounts (money_swap._orders_waiting, asked between rooms); then the
+   top-18 chain from the other running accounts (or the opening with its own stock). Orders that can't be checked: it
+   waits too. (Swap 66, 05:27: Brahma started the chain a minute after sending order 528 for Thrifty.)
+   Tests: tests/test_three_runners.py.

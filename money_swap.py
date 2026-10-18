@@ -708,6 +708,25 @@ AFFORD_S = 15 * 60        # a buy order sent for a deal we couldn't pay for coun
 CLOSE_AT_ITEMS = 12       # a shop closes (back to scraping) when the items for sale across the accounts are this few
 
 
+def _orders_waiting(accounts):
+    """The fresh buy orders (orders.max_age_s) not done yet that the accounts could go for: open, or claimed and on the
+    way. Before a no-shop account starts its top-18 chain or opens (owner, 2026-10-18: "if there is a buy order, the
+    scraping accounts always go for buy order first"; swap 66 started a minute after Brahma's order 528 for Thrifty).
+    None if the server can't be asked (then not decided: waited)."""
+    import orders
+    import sync_client
+    from urllib.parse import quote
+    try:
+        cfg = sync_client.load_config()
+        age, me = f"{orders.max_age_s():.0f}", quote(str(cfg.get("machine") or ""))
+        # (race=1 with our machine: claimed ones count too, as long as another machine claimed them; our own orders are
+        # never claimed by us)
+        return sum(int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={age}&account={quote(a)}&race=1&machine={me}",
+                                       timeout=10).get("open") or 0) for a in accounts)
+    except Exception:   # noqa: BLE001
+        return None
+
+
 def _short_lately():
     """True if this account sent a buy order for a deal it couldn't pay for in the last AFFORD_S (buyer.for_shop)."""
     return time.time() - _last.get("couldnt_afford_at", 0) <= AFFORD_S
@@ -804,6 +823,13 @@ def _policy_three(st, log):
         can = [a for a in live if not _too_few(st, a) and (m[a] <= OPEN_AT_MESOS or (a == me and _short_lately()))]
         poorest = min(can, key=lambda a: (m[a], ACCOUNTS.index(a))) if can else None
         if poorest != me:
+            return None
+        waiting = _orders_waiting([a for a in live if a != me] or [me])
+        if waiting != 0:   # (buy orders first: the chain, or the opening, waits for them; asked again between rooms)
+            if time.time() - _last.get("said_orders", 0) > 300:
+                _last["said_orders"] = time.time()
+                log(f"  no shop: {me} would set up shop, but " + ("the buy orders can't be checked" if waiting is None
+                    else f"{waiting} buy order(s) wait to be bought") + ": buy orders first, the swap after")
             return None
         _, trig = _open_trigger(st, m)
         n = items_for_sale(st)
