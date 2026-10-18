@@ -274,10 +274,13 @@ def charinfo_name(frame, ci, partner):
     """(is it partner?, what it says) for the open CHARACTER INFO (title bar at ci)."""
     mask = text_mask(frame, _box(ci, CI_NAME))
     ref = _known("charinfo", partner)
-    if ref is not None:
-        return same_text(mask, ref), "picture " + ("matches" if same_text(mask, ref) else "differs")
+    if ref is not None and same_text(mask, ref):
+        return True, "picture matches"
+    # (a picture that differs: its text read too, as notice_name; the trade window's exact name check follows. Swap 66,
+    # 2026-10-18: the Mac draws AMWF's name 35 px wide, the Windows picture is 33, and AMWF's own CHARACTER INFO was
+    # refused 9 times)
     text = read_name(frame, _box(ci, CI_NAME))
-    return _close(text, _norm(partner)), text
+    return _close(text, _norm(partner)), ("picture differs, " if ref is not None else "") + f"text {text!r}"
 
 
 def name_tag_at(frame, name):
