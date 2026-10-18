@@ -481,8 +481,14 @@ def main(argv=None):
                 extras = threading.Thread(target=_extras, name="feed extras")
                 extras.start()
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
+            try:   # the Deviation tab, from the feed just made (never stops the feed: the last good file stays)
+                run("export deviation", [PY, os.path.join(HERE, "export_deviation.py")], env)
+                dev = True
+            except Exception as e:   # noqa: BLE001
+                log(f"  (the Deviation tab not refreshed: {e})")
+                dev = False
             if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"] + (["deviation"] if dev else []), env)
             log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"
                 + ("; the hourly item stats still running" if extras is not None and extras.is_alive() else ""))
             if extras is not None:

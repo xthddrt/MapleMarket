@@ -51,6 +51,10 @@ SPOT_FEEDBACK = os.path.join(ROOT, "review", "spot_feedback.json")
 # MARKET_ROOT/factors_web/factors.json; deploy/push_backtest.py factors copies it to the server)
 FACTORS = os.path.join(ROOT, "factors_web")
 FACTORS_PAGE = os.path.join(CODE, "review", "factors.html")
+# The Deviation tab: the last 24 h's offers by standard deviations below fair (research/optimize/export_deviation.py ->
+# MARKET_ROOT/deviation_web/quotes.json, with the pricing feed; deploy/push_backtest.py deviation; owner 2026-10-17)
+DEVIATION = os.path.join(ROOT, "deviation_web")
+DEVIATION_PAGE = os.path.join(CODE, "review", "deviation.html")
 
 
 def backtest_file(key, folder=BACKTEST):
@@ -320,8 +324,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/fair")
             self.end_headers()
-        elif url.path in ("/fair", "/spots", "/factors"):
-            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/factors": FACTORS_PAGE}[url.path]
+        elif url.path in ("/fair", "/spots", "/factors", "/deviation"):
+            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/factors": FACTORS_PAGE, "/deviation": DEVIATION_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
             self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
@@ -336,8 +340,8 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
-        elif url.path == "/api/factors":   # as exported (JSON)
-            path = os.path.join(FACTORS, "factors.json")
+        elif url.path in ("/api/factors", "/api/deviation"):   # as exported (JSON)
+            path = os.path.join(FACTORS, "factors.json") if url.path == "/api/factors" else os.path.join(DEVIATION, "quotes.json")
             data = None
             try:   # (a refresh can swap the folder while this reads: then 404, not an error)
                 with open(path, "rb") as fh:

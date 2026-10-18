@@ -1,0 +1,97 @@
+"""The website's Deviation tab (owner, 2026-10-17: "add Quotes by deviation from fair as another tab"): every distinct
+offer of the items we buy seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
+if bought and sold at our list price, and the live buy rule's limit and discount. Run by refresh_scalp.py --feed right
+after the feed (its fair and sigma); deploy/push_backtest.py deviation copies it to the server.
+
+    <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web]
+
+Writes deviation_web/quotes.json {"meta", "cols", "rows"}; no seller names. An offer: one seller's listing of an item at
+one price each (the first time it was seen); our own accounts' offers, items we don't buy (trade_items.buy_ids: time-
+limited ones left out), NX read as untradable after a transaction and items with fewer than buy_rule.MIN_SALES known
+sales are left out.
+"""
+import argparse
+import json
+import math
+import os
+import sqlite3
+import sys
+from datetime import datetime, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, REPO)
+import buy_rule as BR  # noqa: E402
+import trade_items  # noqa: E402
+
+CENTRAL = os.path.join(REPO, "central")
+OUT = os.path.join(CENTRAL, "deviation_web")
+WINDOW_H = 24
+OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "roi_slot", "limit", "disc",
+        "buys", "s24", "units"]
+
+
+def build(db_path, feed_path, hours=WINDOW_H):
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    feed = json.load(open(feed_path, encoding="utf-8"))
+    fi = {int(r["item_id"]): r for r in feed["items"] if r.get("item_id") is not None}
+    buy = {int(i) for i in trade_items.buy_ids(db)}
+    untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
+    mf, M = dict(BR.SAVED), BR.SAVED["trading_mesos"]   # (the live rule: buyer.rule_params / trading_mesos)
+    last = db.execute("SELECT max(scanned_at) FROM scans").fetchone()[0]
+    since = (datetime.fromisoformat(last) - timedelta(hours=hours)).isoformat()[:16]
+    rows = db.execute("""SELECT s.scanned_at, s.machine, s.seller, l.item_id, l.item_name, l.price, l.bundle_size, l.quantity
+        FROM listings l JOIN scans s ON s.id = l.scan_id
+        WHERE s.scanned_at >= ? AND l.item_id IS NOT NULL AND l.price > 0 AND l.sold = 0 ORDER BY s.scanned_at""",
+                      (since,)).fetchall()
+    seen, out = set(), []
+    for t, m, seller, iid, name, price, b, q in rows:
+        if seller in OURS or iid not in buy or iid not in fi or iid in untr:
+            continue
+        r = fi[iid]
+        sig = r.get("sigma_log10")
+        if r.get("kind") not in ("stackable", "NX piece") or (r.get("n_sales") or 0) < BR.MIN_SALES or not sig or not r.get("fair"):
+            continue
+        each = price / (b or 1)
+        if (seller, iid, each) in seen:
+            continue
+        seen.add((seller, iid, each))
+        F, st = float(r["fair"]), r["kind"] == "stackable"
+        sell = BR.store_price(F, mf["loc"])
+        lim = BR.limit_price(mf, st, F, M)
+        a = BR.slot_charge(st, M, F)
+        units = (q or 1) * (b or 1)
+        out.append([t[5:16].replace("T", " "), m, name, "S" if st else "N", round(each), round(F),
+                    round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
+                    round(100 * (0.97 * sell - each) / each, 1), round(100 * (0.97 * sell - each - a) / each, 1),
+                    round(lim), round(100 * (1 - lim / F), 1), 1 if BR.units_trigger(mf, st, units, F, each, M) > 0 else 0,
+                    r.get("sales_24h") or 0, units])
+    out.sort(key=lambda x: x[6])
+    meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
+            "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit / {BR.A_PIECE:,} an NX piece slot charge, cushion "
+                    f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair",
+            "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "nx": BR.A_PIECE}}
+    return {"meta": meta, "cols": COLS, "rows": out}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--hours", type=float, default=WINDOW_H)
+    ap.add_argument("--db", default=os.path.join(CENTRAL, "central.db"))
+    ap.add_argument("--feed", default=os.path.join(CENTRAL, "feed_web", "items.json"))
+    args = ap.parse_args(argv)
+    data = build(args.db, args.feed, args.hours)
+    os.makedirs(args.out, exist_ok=True)
+    tmp = os.path.join(args.out, "quotes.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, separators=(",", ":"))
+    os.replace(tmp, os.path.join(args.out, "quotes.json"))
+    print(f"deviation: {data['meta']['n']:,} offers ({data['meta']['since']} - {data['meta']['until']}) -> {args.out}",
+          flush=True)
+
+
+if __name__ == "__main__":
+    main()
