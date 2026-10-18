@@ -300,13 +300,15 @@ def nx_ready(hwnd, anchor, row, item_id, name):
     st = nx_trade.status(item_id)
     if st is None:
         left, top, _, _ = sr.client_rect(hwnd)
+        sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
+        time.sleep(0.25)
+        ref = sr.grab(hwnd)
+        a = sr.find_anchor(ref) or anchor
         for dy in (12, 24):
-            sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
-            time.sleep(0.25)
-            ref = sr.grab(hwnd)
-            a = sr.find_anchor(ref) or anchor
+            # (the second try glided to straight from the first, its reference kept: owner, 2026-10-18, "you don't have
+            # to move mouse out of the way then move back"; gliding even on a FAST buy order trip: no tooltip for a jump)
             cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
-            sr.move_mouse(left + cx, top + cy)
+            sr.glide_to(left + cx, top + cy)
             got = None
             end = time.time() + 1.6
             while time.time() < end and got is None:
@@ -1079,10 +1081,33 @@ def _spent(hwnd, anchor, before):
             _cancel(hwnd)
             time.sleep(0.2)
             continue
-        if _box_changed(_coin_box(f, sr.find_anchor(f) or anchor), before):
+        a = sr.find_anchor(f) or anchor
+        if _box_changed(_coin_box(f, a), before) or _digits_down(f, a, before):
             return True, said
         time.sleep(0.1)
     return False, said
+
+
+def _digits_down(frame, anchor, before):
+    """True if only a few of the coin box's pixels changed (1 to MESOS_BOX_PIXELS - 1) and its mesos, read by OCR, went
+    down from the reading of `before`: one digit for a look-alike (2026-10-17 22:59, Brahma: 308,116 -> 303,116 changed 5
+    pixels, an 8 to a 3; the buy of Hat Accuracy Scroll: Greater was logged "sold before the click", the unit left out
+    of the ledger and so never listed). No reading on either side: not decided here (False)."""
+    after = _coin_box(frame, anchor)
+    if before is None or after is None or before.shape != after.shape:
+        return False
+    n = int((np.abs(after - before).max(axis=2) > MESOS_PIXEL_DIFF).sum())
+    if not 0 < n < MESOS_BOX_PIXELS:
+        return False
+    was, now = _box_mesos(before), _box_mesos(after)
+    return was is not None and now is not None and now < was
+
+
+def _box_mesos(box):
+    """read_mesos of a coin box picture (_coin_box): the box put back where read_mesos looks for it."""
+    pad = np.zeros((box.shape[0] + 73, box.shape[1] + 4, 3), np.uint8)
+    pad[73:73 + box.shape[0], 4:4 + box.shape[1]] = np.clip(box, 0, 255).astype(np.uint8)
+    return read_mesos(pad, (4, 0), right=box.shape[1] - 4)
 
 
 def _confirm_bought(hwnd, anchor, before):
