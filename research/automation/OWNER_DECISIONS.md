@@ -596,3 +596,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    on". Equipment isn't hovered (2026-10-11), except shop_reader.HOVER_EQUIPMENT_IDS = {1082000: "Work Gloves"}:
    hovered on every scan, so each listing and sale carries its stats and remaining upgrade slots (a cut-off name that
    could be Work Gloves is hovered too). Tracking only: equipment is still never bought.
+41. **0.60 x fair or under is always a buy too (2026-10-17 evening)**: "for the buying logic i also want to add that if
+   price/fair is 0.6 or less then you automatically buy the item as well. so if -4 std or 0.6 or less price/fair ratio
+   then you auto buy". buy_rule.RATIO_BUY = 0.60 (ratio_buy): an offer at or under 0.60 x fair is a buy whatever the
+   margin, the slot charge, the cushion or the cap, as the -4 sd trigger (decision 38); the same item checks stay (the
+   buy list, 10+ known sales, NX tradable after a transaction, our mesos). Buy records carry price_to_fair and
+   ratio_trigger (bought by the ratio while above the margin rule's limit). Tests: tests/test_buy_rule.py.

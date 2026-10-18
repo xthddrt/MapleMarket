@@ -101,6 +101,10 @@ SIGMA_BUY = -4.0   # owner, 2026-10-17 (OWNER_DECISIONS 38): "always buy all ite
                    # less than fair price": an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
                    # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
                    # known sales, NX tradable after a transaction, our mesos). None: off
+RATIO_BUY = 0.60   # owner, 2026-10-17: "if price/fair is 0.6 or less then you automatically buy the item as well. so if -4
+                   # std or 0.6 or less price/fair ratio then you auto buy": an offer at or under RATIO_BUY x fair is a buy,
+                   # whatever the margin, the slot charge, the cushion or the cap; the same item checks as SIGMA_BUY stay.
+                   # None: off
 # THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
 # we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,
 # A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
@@ -170,10 +174,15 @@ def sigma_buy(fair, price, sigma):
     return z is not None and z <= SIGMA_BUY
 
 
+def ratio_buy(fair, price):
+    """True if the price is at or under RATIO_BUY x fair (owner, 2026-10-17)."""
+    return bool(RATIO_BUY is not None and fair and fair > 0 and price and price > 0 and price <= RATIO_BUY * fair)
+
+
 def is_buy(mf, stackable, fair, price, M, sigma=None):
     """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above); or, with
-    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair."""
-    if sigma_buy(fair, price, sigma):
+    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair; or at or under RATIO_BUY x fair."""
+    if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
         return True
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")

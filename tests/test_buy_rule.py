@@ -17,6 +17,7 @@ orders.sends_orders = lambda: False
 
 MF = json.load(open(os.path.join(ROOT, "research", "optimize", "mesos_filter_params.json"), encoding="utf-8"))
 MF.update(trading_mesos=400_000, rule="mesos")
+RATIO0, BR.RATIO_BUY = BR.RATIO_BUY, None   # (the margin rule's own limits first: the 0.60 trigger is checked at the end)
 checks = []
 
 
@@ -203,6 +204,22 @@ check("a tight-sigma NX item at -4 sd (0.83 x fair, over the 0.80 cap): bought, 
       (round(pn / F_N, 2), BR.is_buy(SAV, False, F_N, pn, 4e6), BR.units_trigger(SAV, False, 3, F_N, pn, 4e6, SIGN)), (0.83, False, 1))
 check("no sigma known: the margin rule alone", BR.is_buy(SAV, True, F_S, p4, 4e6, None), False)
 check("sd_below", round(BR.sd_below(100, 10 ** 1.8, 0.05), 6), -4.0)
+
+# 0.60 x fair or under: always a buy too (owner, 2026-10-17: "if -4 std or 0.6 or less price/fair ratio then you auto
+# buy")
+BR.RATIO_BUY = RATIO0
+check("the ratio trigger is on at 0.60", BR.RATIO_BUY, 0.60)
+check("the cheap NX piece the margin rule never buys (fair 10k): bought at 0.35 x fair now",
+      BR.is_buy(MF, False, 10_000, 3_500, 1e6), True)
+check("a cheap scroll at 0.60 x fair, no sigma known: the margin rule wouldn't, the ratio trigger buys the whole offer",
+      (BR.limit_price(SAV, True, F_S, 4e6) < 0.6 * F_S, BR.is_buy(SAV, True, F_S, 0.6 * F_S, 4e6),
+       BR.units_trigger(SAV, True, 5, F_S, 0.6 * F_S, 4e6)), (True, True, 5))
+check("... at 0.61 x fair: not a buy (neither trigger, nor the margin)", BR.is_buy(SAV, True, F_S, 0.61 * F_S, 4e6), False)
+check("an NX piece at 0.60 x fair: bought, 1 piece", (BR.is_buy(SAV, False, 50_000, 30_000, 4e6),
+                                                     BR.units_trigger(SAV, False, 2, 50_000, 30_000, 4e6)), (True, 1))
+check("either trigger: -4 sd at 0.63 (sigma) and 0.60 (ratio) both buy",
+      (BR.is_buy(SAV, True, F_S, p4, 4e6, SIG), BR.is_buy(SAV, True, F_S, 0.6 * F_S, 4e6, SIG)), (True, True))
+check("ratio_buy: no fair or no price, no buy", (BR.ratio_buy(0, 100), BR.ratio_buy(100, 0)), (False, False))
 
 bad = 0
 for name, got, want in checks:
