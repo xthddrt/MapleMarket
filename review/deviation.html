@@ -66,6 +66,7 @@
       <label>Slot charge, NX piece <input id="aN" type="number" step="500" min="0"></label>
       <label>Cushion % <input id="k" type="number" step="1" min="0"></label>
       <label>Cap × fair <input id="cap" type="number" step="0.01" min="0" max="1"></label>
+      <label>Also buy at or below σ <input id="sdbuy" type="number" step="0.5" max="0" placeholder="off, e.g. -4"></label>
       <button class="btn" id="reset">Back to the live rule</button>
       <span class="stat" id="ruletext"></span>
     </div>
@@ -92,6 +93,8 @@
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
     <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>Live limit</b> is the live
     buy rule's; <b>Your limit</b> is the rule set above: min(cap × fair, (0.97 × our list − slot charge) ÷ (1 + cushion)).
+    <b>Also buy at or below σ</b>: any offer at least that many standard deviations below fair is bought as well, whatever
+    its price against the limit or the cap (marked "(σ)"); blank turns it off.
     Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
     Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known sales), one row per
     seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
@@ -108,14 +111,19 @@ const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fair : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
-function rule() { return {aS: num("aS", LIVE.aS), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap)}; }
+function rule() {
+  const z = parseFloat($("sdbuy").value);
+  return {aS: num("aS", LIVE.aS), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
+          sd: isFinite(z) ? -Math.abs(z) : null};   // (any offer at or below this many σ under fair: bought, whatever the rule)
+}
 function recompute() {
   const R = rule(), keep = 1 - LIVE.fee;
   for (const r of DATA) {
     const a = r.kind === "S" ? R.aS : R.aN;
     r.my_limit = Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k)));
     r.my_disc = 100 * (1 - r.my_limit / r.fair);
-    r.my_buys = r.price <= r.my_limit ? 1 : 0;
+    r.my_sd = R.sd != null && r.sd <= R.sd && r.price > r.my_limit;   // (bought only by the σ trigger)
+    r.my_buys = r.price <= r.my_limit || r.my_sd ? 1 : 0;
   }
   summary(R);
   apply();
@@ -141,7 +149,9 @@ function summary(R) {
     row("Live rule", L) + row("Your rule", Y) +
     `<tr><td class="l">Difference</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
     row("&nbsp;&nbsp;what your rule adds", A) + row("&nbsp;&nbsp;what your rule drops", D);
-  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair`;
+  const nsd = DATA.filter(r => r.my_sd).length;
+  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair` +
+    (R.sd != null ? `, plus anything at or below ${R.sd} σ (${nsd} offers bought only by that)` : "");
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
@@ -160,7 +170,7 @@ function draw() {
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
-    <td>${fmt(r.my_limit)}</td><td>${r.my_disc.toFixed(1)}%</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}</span>` : ""}</td>
+    <td>${fmt(r.my_limit)}</td><td>${r.my_disc.toFixed(1)}%</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}${r.my_sd ? " (σ)" : ""}</span>` : ""}</td>
     <td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
@@ -171,8 +181,8 @@ function draw() {
 }
 function setInputs(R) { $("aS").value = R.aS; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap; }
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
-["aS", "aN", "k", "cap"].forEach(id => $(id).addEventListener("input", recompute));
-$("reset").onclick = () => { setInputs(LIVE); recompute(); };
+["aS", "aN", "k", "cap", "sdbuy"].forEach(id => $(id).addEventListener("input", recompute));
+$("reset").onclick = () => { setInputs(LIVE); $("sdbuy").value = ""; recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
