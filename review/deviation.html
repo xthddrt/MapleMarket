@@ -9,6 +9,7 @@
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
     --accent: #3987e5; --ok: #0ca30c; --okbg: #1f3a2a; --bad: #e66767; --chip: #262624;
+    --add: #c98500; --addbg: #3a2c12; --drop: #898781; --dropbg: #2a2a28;
     --hover: #242422; --sel: #1f2f45; --on-ink: #121212; --okchip: #17321c; --badchip: #3d1f1f; --stats: #c3c2b7; --imgbg: #0d0d0d; --whybg: #3a3118; --whyline: #6b5a26; color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -21,24 +22,31 @@
   .tabs button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
   main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .muted { color: var(--muted); }
   .bar { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
   .bar label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-  .bar label.chk { display: flex; align-items: center; gap: 6px; text-transform: none; font-size: 13px; color: var(--ink); letter-spacing: 0; }
-  input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-  input[type=number] { width: 90px; }
+  input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+  input[type=number] { width: 100px; }
+  .btn { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
   .stat { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .cmp { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .cmp th, .cmp td { padding: 5px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  .cmp th { color: var(--muted); font-weight: 600; font-size: 12px; position: static; cursor: default; }
+  .cmp th.l, .cmp td.l { text-align: left; }
+  .cmp td.up { color: var(--ok); } .cmp td.down { color: var(--bad); }
+  .tblwrap { overflow-x: auto; }
   .tbl { max-height: 72vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
-  th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
-  th.l, td.l { text-align: left; }
+  .tbl table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .tbl th, .tbl td { padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  .tbl th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
+  .tbl th.l, .tbl td.l { text-align: left; }
   td.item { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
   td.neg { color: var(--bad); font-weight: 600; }
-  tr.buy td { background: var(--okbg); }
+  tr.buy td { background: var(--okbg); } tr.add td { background: var(--addbg); } tr.drop td { background: var(--dropbg); }
   .pill { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--ok); color: var(--on-ink); }
+  .pill.add { background: var(--add); } .pill.drop { background: var(--drop); }
   .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-  .pager button { font: inherit; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
   .pager button:disabled { opacity: .4; cursor: default; }
   .err { color: var(--bad); }
 </style>
@@ -49,67 +57,133 @@
   <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button class="on">Deviation</button><button onclick="location.href='/factors'">Factors</button></div>
 </header>
 <main>
+  <div class="card"><div id="meta" class="muted">Loading the offers…</div></div>
+
   <div class="card">
-    <div id="meta" class="muted">Loading the offers…</div>
+    <h2>Try a buy rule</h2>
+    <div class="bar">
+      <label>Slot charge, scroll unit <input id="aS" type="number" step="500" min="0"></label>
+      <label>Slot charge, NX piece <input id="aN" type="number" step="500" min="0"></label>
+      <label>Cushion % <input id="k" type="number" step="1" min="0"></label>
+      <label>Cap × fair <input id="cap" type="number" step="0.01" min="0" max="1"></label>
+      <button class="btn" id="reset">Back to the live rule</button>
+      <span class="stat" id="ruletext"></span>
+    </div>
+    <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
+    <p class="muted" style="margin:8px 0 0">Mesos spent: each offer bought whole (a scroll stack's every unit, one NX piece).
+      <b>At fair</b>: every unit sold at fair, the 3% fee taken. <b>At our list</b>: sold at our list price (about 0.92 × fair),
+      the 3% fee taken. <b>After slot charges</b>: the list profit less each unit's slot charge (the rule's own). Expected,
+      not realised: what these offers would make if they sold at those prices.</p>
   </div>
+
   <div class="card">
     <div class="bar">
       <label>Item <input id="q" type="search" placeholder="e.g. White Label Ring"></label>
       <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option></select></label>
       <label>At least σ below fair <input id="minsd" type="number" step="0.5" placeholder="any"></label>
-      <label class="chk"><input id="onlybuy" type="checkbox"> Only what the rule buys</label>
+      <label>Show <select id="show"><option value="">Every offer</option><option value="add">What your rule adds</option>
+        <option value="drop">What your rule drops</option><option value="alt">Everything your rule buys</option>
+        <option value="live">Everything the live rule buys</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
   <div class="tbl"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
-  <div class="pager"><button id="prev">Previous</button><span id="pg"></span><button id="next">Next</button></div>
+  <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
-    <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>ROI after slot</b> also
-    takes off the slot charge. <b>Buy limit</b> and <b>buy discount</b> (1 − limit ÷ fair) are the live buy rule's; green rows
-    are offers it buys. Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known
-    sales), one row per seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
-    Code: research/optimize/export_deviation.py, refreshed with the pricing feed.</p>
+    <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>Live limit</b> is the live
+    buy rule's; <b>Your limit</b> is the rule set above: min(cap × fair, (0.97 × our list − slot charge) ÷ (1 + cushion)).
+    Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
+    Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known sales), one row per
+    seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
+    Code: research/optimize/export_deviation.py, refreshed every 12 h.</p>
 </main>
 <script>
 const COLS = [
   ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price"], ["fair", "Fair"],
   ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
-  ["roi_slot", "ROI after slot"], ["limit", "Buy limit"], ["disc", "Buy discount"], ["buys", "Rule buys"], ["s24", "Sales 24 h"]];
-let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1;
-const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : n.toLocaleString("en-US");
+  ["limit", "Live limit"], ["buys", "Live buys"], ["my_limit", "Your limit"], ["my_disc", "Your discount"], ["my_buys", "Your buys"],
+  ["s24", "Sales 24 h"]];
+let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aN: 15000, k: 10, cap: 0.8, fee: 0.03};
+const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fair : r[k];
+const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
+function rule() { return {aS: num("aS", LIVE.aS), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap)}; }
+function recompute() {
+  const R = rule(), keep = 1 - LIVE.fee;
+  for (const r of DATA) {
+    const a = r.kind === "S" ? R.aS : R.aN;
+    r.my_limit = Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k)));
+    r.my_disc = 100 * (1 - r.my_limit / r.fair);
+    r.my_buys = r.price <= r.my_limit ? 1 : 0;
+  }
+  summary(R);
+  apply();
+}
+function totals(rows, aS, aN) {
+  const keep = 1 - LIVE.fee; let n = 0, spent = 0, atFair = 0, atList = 0, slot = 0;
+  for (const r of rows) {
+    const u = r.kind === "S" ? r.units : 1; n++;
+    spent += u * r.price; atFair += u * (keep * r.fair - r.price); atList += u * (keep * r.list - r.price);
+    slot += u * (r.kind === "S" ? aS : aN);
+  }
+  return {n, spent, atFair, atList, afterSlot: atList - slot};
+}
+function summary(R) {
+  const L = totals(DATA.filter(r => r.buys), LIVE.aS, LIVE.aN), Y = totals(DATA.filter(r => r.my_buys), R.aS, R.aN);
+  const A = totals(DATA.filter(r => r.my_buys && !r.buys), R.aS, R.aN), D = totals(DATA.filter(r => r.buys && !r.my_buys), LIVE.aS, LIVE.aN);
+  const roi = (p, s) => s > 0 ? (100 * p / s).toFixed(1) + "%" : "–";
+  const delta = (y, l, f = fmt) => { const d = y - l; return `<td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${f(d)}</td>`; };
+  const row = (lab, t) => `<tr><td class="l">${lab}</td><td>${fmt(t.n)}</td><td>${fmt(t.spent)}</td><td>${fmt(t.atFair)}</td><td>${roi(t.atFair, t.spent)}</td>
+    <td>${fmt(t.atList)}</td><td>${roi(t.atList, t.spent)}</td><td>${fmt(t.afterSlot)}</td><td>${roi(t.afterSlot, t.spent)}</td></tr>`;
+  $("cmp").innerHTML = `<tr><th class="l"></th><th>Offers</th><th>Mesos spent</th><th>Profit at fair</th><th>ROI at fair</th>
+    <th>Profit at our list</th><th>ROI at list</th><th>After slot charges</th><th>ROI after slot</th></tr>` +
+    row("Live rule", L) + row("Your rule", Y) +
+    `<tr><td class="l">Difference</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
+    row("&nbsp;&nbsp;what your rule adds", A) + row("&nbsp;&nbsp;what your rule drops", D);
+  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair`;
+}
 function apply() {
-  const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), ob = $("onlybuy").checked;
+  const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
+  const pass = r => !sh || (sh === "add" ? r.my_buys && !r.buys : sh === "drop" ? r.buys && !r.my_buys : sh === "alt" ? r.my_buys : r.buys);
   VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q)) && (!kind || r.kind === kind) &&
-    (isNaN(ms) || r.sd <= -Math.abs(ms)) && (!ob || r.buys));
+    (isNaN(ms) || r.sd <= -Math.abs(ms)) && pass(r));
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
   page = 0; draw();
 }
 function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
-  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${r.buys ? "buy" : ""}"><td class="l">${r.seen}</td><td class="l">${r.pc}</td>
+  const cls = r => r.buys && r.my_buys ? "buy" : r.my_buys ? "add" : r.buys ? "drop" : "";
+  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${cls(r)}"><td class="l">${r.seen}</td><td class="l">${r.pc}</td>
     <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${r.kind === "S" ? "Scroll" : "NX"}</td><td>${fmt(r.price)}</td>
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
-    <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td><td>${r.roi_slot.toFixed(1)}%</td>
-    <td>${fmt(r.limit)}</td><td>${r.disc.toFixed(1)}%</td><td>${r.buys ? '<span class="pill">BUY</span>' : ""}</td><td>${r.s24}</td></tr>`).join("");
+    <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
+    <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
+    <td>${fmt(r.my_limit)}</td><td>${r.my_disc.toFixed(1)}%</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}</span>` : ""}</td>
+    <td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
   $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
-  $("stat").textContent = `${fmt(VIEW.length)} offers · ${fmt(VIEW.filter(r => r.buys).length)} the rule buys`;
+  $("stat").textContent = `${fmt(VIEW.length)} offers shown`;
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-["q", "kind", "minsd", "onlybuy"].forEach(id => $(id).addEventListener("input", apply));
+function setInputs(R) { $("aS").value = R.aS; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap; }
+["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
+["aS", "aN", "k", "cap"].forEach(id => $(id).addEventListener("input", recompute));
+$("reset").onclick = () => { setInputs(LIVE); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   DATA = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   const m = j.meta;
+  if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aN: m.slot_charge.nx, k: Math.round((m.cushion ?? 0.1) * 100),
+                              cap: m.cap ?? 0.8, fee: m.fee ?? 0.03};
+  setInputs(LIVE);
   $("meta").innerHTML = `Every offer of the items we buy seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +
     `(local, the last ${m.hours} h): <b>${fmt(m.n)}</b> offers, most standard deviations below fair first. Live buy rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.`;
-  apply();
+  recompute();
 }).catch(e => { $("meta").innerHTML = `<span class="err">No deviation data yet (${e}).</span>`; });
 </script>
 </body>

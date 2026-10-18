@@ -72,7 +72,8 @@ def build(db_path, feed_path, hours=WINDOW_H):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit / {BR.A_PIECE:,} an NX piece slot charge, cushion "
                     f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair",
-            "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "nx": BR.A_PIECE}}
+            "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "nx": BR.A_PIECE}, "cushion": BR.K_REF, "cap": BR.CAP,
+            "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out}
 
 
