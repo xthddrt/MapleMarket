@@ -2117,7 +2117,6 @@ ROOM_ONLY = None     # (room, the crawl's look of it): tests/store_open_live.py 
 NAME_CANCEL = (218, 76)   # the name box's CANCEL, from its prompt (owner's recording, 2026-10-11)
 
 
-<<<<<<< Updated upstream
 CENTRE_TOL_PX = 3   # rooms 7-11: on the planned spot within this many screen px (owner, 2026-10-18: "in the real shop
 #   finding logic you want to go exactly where you think you can open shop and not a few pixels left or right"; the
 #   minimap alone lands within +-8 px: one dot pixel is 16 screen px)
@@ -2184,10 +2183,7 @@ def planned_from(x, fy, signs):
     return min(on, key=lambda s: abs(s[0] - x)) if on else None
 
 
-def open_at_free_spot(hwnd, room, db, log=print):
-=======
 def open_at_free_spot(hwnd, room, db, log=print, look=None):
->>>>>>> Stashed changes
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
     turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
