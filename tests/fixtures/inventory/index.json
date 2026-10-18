@@ -78,5 +78,13 @@
   "cx": 163,
   "cy": 135,
   "want": "cut"
+ },
+ {
+  "case": "deco_03_ink",
+  "x": 250,
+  "y": 190,
+  "cx": 312,
+  "cy": 237,
+  "want": "Ink-and-Wash Painting Name Tag Ring"
  }
 ]

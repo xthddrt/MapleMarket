@@ -461,6 +461,7 @@ def judge_tooltip(f, line, box, bx, by, hx, hy):
     """(name, title OCR, why, box used) of a tooltip found at the cursor (hx, hy) (box at bx, by; line its title line): the
     item's name, or None (cut short, or not a traded item)."""
     at_edge = False
+    ox, oy = bx, by   # (where the box used stands: its title's 2nd line read from it)
     if cut_short(line, bx, by, hx, hy):
         # (cut short against the reference: the box found by its colours instead, and its title checked the same way)
         whole = whole_box(f, hx, hy, box.shape[0])
@@ -474,9 +475,18 @@ def judge_tooltip(f, line, box, bx, by, hx, hy):
                     and not cut_short(None, whole[1], whole[2], hx, hy)):
                 return None, "", "the tooltip's box was found cut short", None
             at_edge = True
-        box = whole[0]
+        box, ox, oy = whole
     title = sr.tooltip_title_text(line) if line is not None else ""
     name, why = match_name(title)
+    if name is None and line is not None and "equally" not in why:
+        # (a long name wraps onto a 2nd line: the first alone isn't a traded item; owner, 2026-10-18: AMWF's
+        #  "Ink-and-wash Painting" (Name Tag Ring) never listed)
+        line2 = sr.tooltip_title_line(box, (hx - ox, hy - oy), second=True)
+        title2 = sr.tooltip_title_text(line2) if line2 is not None else ""
+        if title2:
+            name2, why2 = match_name(f"{title} {title2}")
+            if name2 is not None or "equally" in why2:
+                title, name, why = f"{title} {title2}", name2, why2
     if name is None and "equally" in why:
         res, _ = sr.stats_ocr(cv2.resize(box, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
         name, why = match_name(title, " ".join(r[1] for r in (res or [])))
