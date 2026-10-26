@@ -8,6 +8,8 @@ config.local.json, per PC (never print it: it holds the upload token):
     "money_account": true       this PC holds the mesos: it buys what it sees itself ("buy_live": true) and serves
                                 orders from the other PCs
     "send_buy_orders": true     a scraping PC without the mesos ("buy_live" false): its buys become orders
+    "scrape_only": true         scrape and send buy orders, nothing else (owner, 2026-10-25): overrides the keys above
+                                and "account" (never the money account, never buys, no store, no swaps)
     "money_channel_retry_min"   how long the money account keeps trying a full or busy channel for an order
                                 (default 30): then that order is reported failed, so one dead channel can't hold it
 
@@ -38,13 +40,18 @@ def _cfg():
         return {}
 
 
+def scrape_only():
+    return bool(_cfg().get("scrape_only"))
+
+
 def is_money():
-    return bool(_cfg().get("money_account"))
+    c = _cfg()
+    return bool(c.get("money_account")) and not c.get("scrape_only")
 
 
 def sends_orders():
     c = _cfg()
-    return bool(c.get("send_buy_orders")) and not c.get("money_account")
+    return bool(c.get("scrape_only")) or (bool(c.get("send_buy_orders")) and not c.get("money_account"))
 
 
 def max_age_s():

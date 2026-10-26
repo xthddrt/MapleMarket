@@ -369,6 +369,9 @@ there; it starts serving orders once the server below is deployed and its scrape
 4. **This PC sends orders, doesn't buy**: in `config.local.json` (never print it: it holds the upload token) set
    `"send_buy_orders": true` and `"buy_live": false`, e.g.
    `.venv\Scripts\python -c "import json; p='config.local.json'; c=json.load(open(p)); c.update(send_buy_orders=True, buy_live=False); json.dump(c, open(p, 'w'), indent=2)"`.
+   **Scrape-only** (2026-10-25): `"scrape_only": true` instead does all of this in one key and overrides
+   `money_account`, `buy_live` and `account`: the PC only scrapes and sends buy orders (never buys, no store, no
+   swaps); the runner's log starts `=== scrape-only`. Test: `.venv\Scripts\python tests/test_scrape_only.py`.
 5. Start the scraper again: all 18 channels, stalest first (the owner's setup for all three PCs):
    `Set-Content task_args.txt "--mover --channel 1-20 --next oldest --repeat"`, then `schtasks /Run /TN MapleMarketCrawler`.
 6. Check: when an offer qualifies, the crawl log shows `BUY ORDER sent: <item> ...` and `logs/orders.jsonl` a

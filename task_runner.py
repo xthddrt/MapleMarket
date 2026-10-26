@@ -135,6 +135,9 @@ try:
         import orders
         import money_swap
         dual = orders.is_money() and money_swap.dual()   # two money accounts, one shop at a time (money_swap.py)
+        if orders.scrape_only():
+            print("=== scrape-only (config scrape_only): scraping and sending buy orders; no buying, store or swaps",
+                  flush=True)
         hwnd = None
         turn_errors = 0
         if dual:

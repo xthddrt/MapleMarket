@@ -127,7 +127,7 @@ def settings():
         cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return False, False
-    return bool(cfg.get("buy_live")), bool(cfg.get("buy_keep_trying"))
+    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only"), bool(cfg.get("buy_keep_trying"))
 
 
 def held_recent(item_id):

@@ -95,7 +95,9 @@ def _cfg():
 
 
 def account():
-    """This PC's money account name ("Thrifty" / "AMWF"), or None: not in the two-account setup."""
+    """This PC's money account name ("Thrifty" / "AMWF"), or None: not in the two-account setup (nor "scrape_only")."""
+    if _cfg().get("scrape_only"):
+        return None
     a = _cfg().get("account")
     return a if a in ACCOUNTS else None
 
