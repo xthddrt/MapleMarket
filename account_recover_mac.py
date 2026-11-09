@@ -15,10 +15,19 @@ captures/desktop_20261014_031501/, local only):
 Same rules as account_recover.py (its STOP_WORDS, the 30-minute guard in the same file, LAUNCH_TRIES): nothing is
 ever typed; a page that wants a password or a code stops it for the owner. Every step's screen is saved
 (captures/<day>/account_fix/). Needs the input permission (a Terminal tab's), like the scraper.
+
+Linux runs the same Nexon launcher under Wine, so the same steps (see LINUX_PORT.md), with Linux's own ways where the
+Mac's are macOS's: the launcher's windows told by their program (WM_CLASS "nexon_client.exe", ...), not an app name;
+started by config.local.json "launcher_command" (else wine with nexon_launcher.exe in the "wine_prefix"); closed by
+its windows' close request (the game's too), then what keeps running ended; the browser's sign-in page in Chrome,
+Chromium or Firefox, read from its own window (game_io.capture: under XWayland a screenshot of the screen is black).
+The browser must be an X11 window for that (under Wayland: Chrome with --ozone-platform=x11, Firefox with
+MOZ_ENABLE_WAYLAND=0, or an Xorg session); a sign-in page that can't be seen is a Stuck, alerted like any other.
 """
 import difflib
 import json
 import os
+import shlex
 import subprocess
 import time
 
@@ -30,9 +39,12 @@ import game_io as gio
 import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+LINUX = gio.PLATFORM == "linux"
 LAUNCHER_APP = "MapleStory Launcher"
 LAUNCHER_PATH = "/Applications/MapleStory Launcher.app"
 LAUNCHER_PROCESSES = ("nexon_launcher", "nexon_client", "nexon_runtime")   # (its Windows-layer processes, by name)
+LINUX_LAUNCHER = r"C:\Program Files (x86)\Nexon\Nexon Launcher\nexon_launcher.exe"   # (in the Wine prefix)
+BROWSERS = ("chrome", "chromium", "firefox") if LINUX else ("chrome",)   # (window owners: WM_CLASS on Linux)
 GAME_TITLE = "MapleStory"
 STEP_TIMEOUT_S = 90
 BROWSER_TOP = 140   # the browser's tabs, address bar and bookmarks bar: above this (window points), never clicked
@@ -113,13 +125,24 @@ def _launcher_windows():
     """The launcher's windows that draw something (its page, its What's New popup). Not its invisible helper window:
     read as part of the launcher, the app behind it was read too (2026-10-15: the Claude window's text, its 'PLAY'
     could have been clicked)."""
-    return [w for w in _windows(lambda o: o == LAUNCHER_APP)
+    owner = (lambda o: any(p in o.lower() for p in LAUNCHER_PROCESSES)) if LINUX else (lambda o: o == LAUNCHER_APP)
+    return [w for w in _windows(owner)
             if w["title"] != HIDDEN_LAUNCHER_WINDOW and not (not w["title"] and (w["w"], w["h"]) == (800, 300))]
 
 
+def _is_browser(owner):
+    return any(b in owner.lower() for b in BROWSERS)
+
+
+def _page(title):
+    """The page's title: Chrome on Linux adds " - Google Chrome" to every window's title (the Mac's carry only the
+    page's), which would make any Chrome window a "google" one."""
+    return title.lower().replace("google chrome", "")
+
+
 def _chrome_signin():
-    return _windows(lambda o: "chrome" in o.lower(),
-                    lambda t: "google" in t.lower() and ("sign in" in t.lower() or "choose" in t.lower()))
+    return _windows(_is_browser,
+                    lambda t: "google" in _page(t) and ("sign in" in _page(t) or "choose" in _page(t)))
 
 
 _grabber = {"s": None}
@@ -131,6 +154,16 @@ def _grab(wins):
     l, t = min(w["x"] for w in wins), min(w["y"] for w in wins)
     r, b = max(w["x"] + w["w"] for w in wins), max(w["y"] + w["h"] for w in wins)
     l, t, r, b = int(max(0, l)), int(max(0, t)), int(r), int(b)
+    if LINUX:   # (each window's own picture, back to front: under XWayland a screenshot of the screen is black)
+        img = np.zeros((b - t, r - l, 3), np.uint8)
+        for w in reversed(wins):
+            x0, y0 = max(int(w["x"]), l), max(int(w["y"]), t)
+            x1, y1 = min(int(w["x"] + w["w"]), r), min(int(w["y"] + w["h"]), b)
+            try:
+                img[y0 - t:y1 - t, x0 - l:x1 - l] = gio.capture(w["id"], (x0, y0, x1 - x0, y1 - y0))
+            except RuntimeError:   # (gone, or minimised, meanwhile: left black)
+                pass
+        return img, l, t
     if _grabber["s"] is None:
         _grabber["s"] = mss.mss()
     shot = np.array(_grabber["s"].grab({"left": l, "top": t, "width": r - l, "height": b - t}))
@@ -202,6 +235,9 @@ def _press_close_button(hwnd):
     """The game window's red close button, by Accessibility (as the owner clicked it); else a click where it is."""
     info = gio.window_info(hwnd)
     if info is None:
+        return
+    if LINUX:   # (the window's close request, as its title bar's close button sends it)
+        gio.close_window(hwnd)
         return
     try:
         import HIServices as H
@@ -275,11 +311,16 @@ def _launcher_running():
 
 
 def close_launcher(log):
-    """The app quit (as the owner did: the Dock's Quit); whatever of it keeps running ended, so it opens fresh."""
+    """The app quit (as the owner did: the Dock's Quit; Linux: its windows' close request); whatever of it keeps running
+    ended, so it opens fresh."""
     if _launcher_windows() or _launcher_running():
-        log("  account fix: quitting the MapleStory Launcher")
-        subprocess.run(["osascript", "-e", f'tell application "{LAUNCHER_APP}" to quit'], capture_output=True,
-                       timeout=20)
+        log("  account fix: quitting the " + ("Nexon launcher" if LINUX else "MapleStory Launcher"))
+        if LINUX:
+            for w in _launcher_windows():
+                gio.close_window(w["id"])
+        else:
+            subprocess.run(["osascript", "-e", f'tell application "{LAUNCHER_APP}" to quit'], capture_output=True,
+                           timeout=20)
     end = time.time() + 10
     while time.time() < end and (_launcher_windows() or _launcher_running()):
         time.sleep(POLL_S)
@@ -290,11 +331,35 @@ def close_launcher(log):
         time.sleep(1)
 
 
+def _open_linux_launcher(log):
+    """config.local.json "launcher_command" (a command line, e.g. a wrapper script or "lutris lutris:rungame/..."), else
+    wine with nexon_launcher.exe in the game's prefix; started on its own (it outlives this run, as on the Mac)."""
+    cmd, env = _cfg().get("launcher_command"), dict(os.environ)
+    if cmd:
+        cmd = shlex.split(os.path.expanduser(cmd)) if isinstance(cmd, str) else [os.path.expanduser(c) for c in cmd]
+        if _cfg().get("wine_prefix"):   # (else the command's own: a wrapper may pick its prefix itself)
+            env["WINEPREFIX"] = gio.linux.WINE_PREFIX
+    else:
+        exe = os.path.join(gio.linux.WINE_PREFIX, "drive_c", *LINUX_LAUNCHER[3:].split("\\"))
+        if not os.path.exists(exe):
+            raise Stuck(f"the launcher isn't at {exe} (set \"wine_prefix\" or \"launcher_command\" in config.local.json)")
+        cmd, env["WINEPREFIX"] = ["wine", LINUX_LAUNCHER], gio.linux.WINE_PREFIX
+    log("  account fix: opening the Nexon launcher")
+    try:
+        subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        raise Stuck(f"the launcher didn't start ({' '.join(cmd)}: {e})") from e
+
+
 def open_launcher(log):
-    if not os.path.exists(LAUNCHER_PATH):
+    if LINUX:
+        _open_linux_launcher(log)
+    elif not os.path.exists(LAUNCHER_PATH):
         raise Stuck(f"the launcher isn't at {LAUNCHER_PATH}")
-    log("  account fix: opening the MapleStory Launcher")
-    subprocess.run(["open", "-a", LAUNCHER_PATH], capture_output=True, timeout=20)
+    else:
+        log("  account fix: opening the MapleStory Launcher")
+        subprocess.run(["open", "-a", LAUNCHER_PATH], capture_output=True, timeout=20)
     end = time.time() + LAUNCHER_WAIT_S
     while time.time() < end:
         if _launcher_windows():
@@ -340,7 +405,7 @@ def sign_in_with_google(account, log):
                     stop_words=STOP_WORDS, ready="choose an account", min_y=BROWSER_TOP)
     end = time.time() + 20
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
-        wins = _windows(lambda o: "chrome" in o.lower(), lambda t: "google" in t.lower() or "nexon" in t.lower())
+        wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
         if not wins:
             break
         img, _, _ = _grab(wins[:1])
@@ -442,8 +507,13 @@ def play(log):
                     plays, last_play, updating = plays + 1, time.time(), False
                     end = min(hard_end, time.time() + GAME_START_S)
         time.sleep(1)
-    with mss.mss() as s:
-        _shot(cv2.cvtColor(np.array(s.grab(s.monitors[1])), cv2.COLOR_BGRA2BGR), "no_game")
+    if LINUX:   # (the launcher's own picture: under XWayland a screenshot of the screen is black)
+        wins = _launcher_windows()
+        if wins:
+            _shot(_grab(wins)[0], "no_game")
+    else:
+        with mss.mss() as s:
+            _shot(cv2.cvtColor(np.array(s.grab(s.monitors[1])), cv2.COLOR_BGRA2BGR), "no_game")
     raise Stuck(f"the game didn't start in {GAME_START_S} s")
 
 

@@ -12,7 +12,6 @@ Up again leads back to the Entrance.
 import json
 import os
 import re
-import sys
 import time
 
 import cv2
@@ -37,9 +36,10 @@ COLLAPSED_BUTTONS_MIN_X = 150   # after a map's name ("Hidden Street : Free Mark
 MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titlebar.png"), cv2.IMREAD_GRAYSCALE)
 # The title bar's left part only, before the panel's -/+ buttons: on a room with a narrow minimap (FM4, seen on the
 # Mac 2026-10-10) the buttons sit inside the whole template's width and it scored 0.66; this part 0.999 (on a
-# bright or a dim title bar alike: the match ignores brightness). macOS only, so the Windows PCs' matching stays
-# as it was (they may well need it too, in rooms with a narrow minimap: not checked there yet).
-MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR] + ([np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])] if sys.platform == "darwin" else [])
+# bright or a dim title bar alike: the match ignores brightness). macOS and Linux only, so the Windows PCs' matching
+# stays as it was (they may well need it too, in rooms with a narrow minimap: not checked there yet; Linux needs it in
+# FM1, whole template 0.64, 2026-11-08).
+MINIMAP_TITLEBARS = [MINIMAP_TITLEBAR] + ([np.ascontiguousarray(MINIMAP_TITLEBAR[:, :70])] if sr.gio.WINE else [])
 MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_header_icon.png"), cv2.IMREAD_GRAYSCALE)
 MINIMAP_BOTTOM_EDGE = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_bottom_edge.png"), cv2.IMREAD_GRAYSCALE)
 BOTTOM_EDGE_BELOW = {"compact": 93, "full": 137}   # bottom edge template's y minus the title bar's y
@@ -48,8 +48,9 @@ PICTURE_OFFSET = (17, 25)     # the map picture's top-left, from the title bar t
 WALK_SPEED = 160     # map pixels per second while an arrow key is held (measured)
 TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
 PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
-if sys.platform == "darwin":   # each PC learns its own (one shared file would get conflicting counts from three PCs)
-    PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots_mac.json")   # (started as a copy of the shared one)
+if sr.gio.WINE:   # each PC learns its own (one shared file would get conflicting counts from the PCs): _mac, _linux
+    PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
+                                                                                             #  the shared one)
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
 JUMP_ROOMS = range(7, 12)   # upstairs rooms: jump (Shift) on arrival to see the top row of shops
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
@@ -730,10 +731,11 @@ def leave_room(hwnd, log=print, keep_minimap=False):
 # Positions are the character's dot on the room's minimap (minimap pixels): the entrance is recorded
 # each time we arrive in a room (templates/room_dots.json); rooms 7-11 share one layout, ladder included.
 ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots.json")
-if sys.platform == "darwin":
+if sr.gio.WINE:
     # The Mac sees rooms' entrances elsewhere on the minimap (rooms 1 and 2: 111.5, 83.5 instead of 102.5, 74.5,
-    # 2026-10-11; leaving by them worked), so it keeps its own file: one shared file would flip between the PCs.
-    ROOM_DOTS = os.path.join(sr.ROOT, "templates", "room_dots_mac.json")
+    # 2026-10-11; leaving by them worked), so it keeps its own file: one shared file would flip between the PCs. So does
+    # Linux (room_dots_linux.json, started as a copy of the shared one).
+    ROOM_DOTS = os.path.join(sr.ROOT, "templates", f"room_dots_{sr.gio.PLATFORM}.json")
 LAYOUT_ENTRANCE = {"downstairs": (102.5, 74.5), "upstairs": (70.5, 72.5)}   # rooms 1-6 / 7-11 (recorded
                                                                            # on arrival in every room, 2026-10-09)
 UPSTAIRS_LADDER = (64.5, 78.5)   # the ladder's foot on rooms 7-11's minimap (shown by the owner, 2026-10-09)

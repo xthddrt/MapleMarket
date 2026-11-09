@@ -1,4 +1,4 @@
-"""Does mouse input reach the game on this Mac? Moves the mouse to the game window's centre (a glide, like the
+"""Does mouse input reach the game on this Mac (or Linux PC)? Moves the mouse to the game window's centre (a glide, like the
 scraper's) and nothing else: no click, no key. Then checks the game drew its own cursor there.
 
     .venv/bin/python tools/mac_input_test.py --yes [--activate]   # game in front (click on it), or --activate brings it there

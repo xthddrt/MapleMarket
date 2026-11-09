@@ -95,6 +95,7 @@ def main(argv):
         sec["server"] = f"https://{domain}"
         with open(SECRETS, "w") as f:
             json.dump(sec, f, indent=1)
+        os.chmod(SECRETS, 0o600)   # (Linux, macOS: the upload token and password readable by this user only)
         # A bare domain (example.com) also answers on www.example.com, redirected to the bare name.
         www = f"www.{domain} {{\n    redir https://{domain}{{uri}} permanent\n}}" if domain.count(".") == 1 else ""
         script = SETUP.format(app=APP, data=DATA, token=sec["token"], password=sec["password"], host=domain, www=www)

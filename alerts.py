@@ -42,6 +42,10 @@ def _notify(title, text):
     elif sys.platform == "darwin":
         subprocess.run(["osascript", "-e", "display notification (system attribute \"MM_ALERT_TEXT\") with title "
                         "(system attribute \"MM_ALERT_TITLE\")"], env=env, timeout=20, capture_output=True)
+    else:   # Linux: the desktop's notifications (libnotify's notify-send); a cron job has no session bus address
+        env.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
+        subprocess.run(["notify-send", "-a", "Maple Market", title, text[:250]], env=env, timeout=20,
+                       capture_output=True, check=True)   # (not shown: raised, so the log says shown false)
 
 
 def _shown_recently(kind):

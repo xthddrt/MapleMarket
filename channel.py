@@ -155,8 +155,8 @@ def open_window(hwnd, log=print):
         if not menu_open(f):
             _key("esc")
             # (the Mac: the menu can show later than 1.5 s; the next Esc then closed it again: two "didn't open" tries
-            # at every one-off script's start, 2026-10-16; 3 s there)
-            ok, f = _wait_for(hwnd, menu_open, 3.0 if sys.platform == "darwin" else 1.5)
+            # at every one-off script's start, 2026-10-16; 3 s there, and on Linux, also under Wine)
+            ok, f = _wait_for(hwnd, menu_open, 3.0 if sr.gio.WINE else 1.5)
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue

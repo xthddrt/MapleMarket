@@ -88,6 +88,16 @@ def this_machine():
         return None
 
 
+def mac_look_machines():
+    """The PCs whose screenshots are drawn the Mac's way (Wine): "mac", and those in config.local.json
+    "mac_look_machines" (a Linux PC's name, unless its "look" is "win")."""
+    try:
+        extra = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("mac_look_machines", [])
+    except FileNotFoundError:
+        extra = []
+    return {"mac", *extra}
+
+
 def row_image(l):
     p = image(l["machine"], l["image_path"])
     im = cv2.imread(p) if p else None
@@ -219,7 +229,8 @@ def main(argv):
     db.row_factory = sqlite3.Row
     every = [m for (m,) in db.execute("SELECT DISTINCT machine FROM scans")]
     machines = machines or every
-    kinds = {"mac" if m == "mac" else "win" for m in machines}
+    mac_look = mac_look_machines()
+    kinds = {"mac" if m in mac_look else "win" for m in machines}
     if kinds != {sr.READ_AS}:
         raise SystemExit(f"these screenshots ({', '.join(machines)}) are read as {'/'.join(sorted(kinds))}, but this run reads "
                          f"as {sr.READ_AS}: run the Mac's rows and the Windows PCs' rows separately (MM_READ_AS=win for "

@@ -18,7 +18,6 @@ both show 0 (we never trade mesos: OWNER_DECISIONS 4).
 """
 import os
 import re
-import sys
 import time
 
 import cv2
@@ -32,11 +31,11 @@ T = os.path.join(sr.ROOT, "templates")
 LEARNED = os.path.join(sr.ROOT, "logs", "trade_names")   # name pictures learned live (CHARACTER INFO / notice)
 
 
-# This PC's own pictures first (<name>_mac.png on the Mac): the game's names and boxes are drawn differently there
-# (2026-10-16, Brahma's trade tests: Thrifty's trade-window name 31x10 on Windows, 30x10 on the Mac; "Are you sure you
-# want to trade?" scored 0.567 with the Windows picture). MM_PICTURES=windows (set before importing: the tests of
-# Windows recordings) uses Windows' everywhere.
-PICTURE_SUFFIX = "" if os.environ.get("MM_PICTURES") == "windows" else ("_mac" if sys.platform == "darwin" else "")
+# This PC's own pictures first (<name>_mac.png on the Mac, and on Linux unless its "look" is "win": game_io.LOOK): the
+# game's names and boxes are drawn differently by Wine (2026-10-16, Brahma's trade tests: Thrifty's trade-window name
+# 31x10 on Windows, 30x10 on the Mac; "Are you sure you want to trade?" scored 0.567 with the Windows picture).
+# MM_PICTURES=windows (set before importing: the tests of Windows recordings) uses Windows' everywhere.
+PICTURE_SUFFIX = "" if os.environ.get("MM_PICTURES") == "windows" else ("_mac" if sr.gio.LOOK == "mac" else "")
 
 
 def _tpl(name, gray=False):

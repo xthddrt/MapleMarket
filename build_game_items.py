@@ -16,9 +16,24 @@ import sys
 
 import wz_reader
 
+
+def _linux_data():
+    """The Data folder in the game's Wine prefix: config.local.json "wine_prefix", else $WINEPREFIX, else ~/.wine (as
+    game_io/linux.py WINE_PREFIX; not imported from there: research/optimize/strategy.py imports this module, and the
+    research packages don't include python-xlib)."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.local.json"), encoding="utf-8") as f:
+            prefix = json.load(f).get("wine_prefix")
+    except (OSError, ValueError):
+        prefix = None
+    prefix = os.path.expanduser(prefix or os.environ.get("WINEPREFIX") or "~/.wine")
+    return os.path.join(prefix, "drive_c", "Nexon", "Library", "maplestorycw", "appdata", "Data")
+
+
 DATA = os.environ.get("MM_GAME_DATA") or (
     os.path.expanduser("~/Library/Application Support/MapleStoryNA/Bottles/maplestory/drive_c/Nexon/Library/"
                        "maplestorycw/appdata/Data") if sys.platform == "darwin"
+    else _linux_data() if sys.platform.startswith("linux")
     else r"C:\Nexon\Library\maplestorycw\appdata\Data")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 

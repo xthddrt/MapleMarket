@@ -56,9 +56,10 @@ def channel_lit(frame, x, y):
 
 
 def recover_module():
-    """account_recover (Windows) or account_recover_mac (the Mac): the same run(log, why)."""
+    """account_recover (Windows) or account_recover_mac (the Mac, and Linux: the same launcher under Wine): the same
+    run(log, why)."""
     import sys
-    if sys.platform == "darwin":
+    if sys.platform != "win32":
         import account_recover_mac
         return account_recover_mac
     import account_recover

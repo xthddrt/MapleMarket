@@ -39,6 +39,12 @@ def hardware():
     except (OSError, ValueError):
         pass
     print("machine name:", machine)
+    if sys.platform.startswith("linux"):
+        cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "?")
+        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30
+        print(f"CPU: {cpu} | threads {os.cpu_count()}\nRAM: {ram:.1f} GB\nLinux: {platform.freedesktop_os_release().get('PRETTY_NAME', '?')} "
+              f"(kernel {platform.release()}), session {os.environ.get('XDG_SESSION_TYPE', '?')}")
+        return
     print(ps("Get-CimInstance Win32_Processor | ForEach-Object { 'CPU: ' + $_.Name.Trim() + ' | cores ' + $_.NumberOfCores "
              "+ ', threads ' + $_.NumberOfLogicalProcessors + ', max ' + $_.MaxClockSpeed + ' MHz' }"))
     print(ps("'RAM: ' + [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1) + ' GB'"))

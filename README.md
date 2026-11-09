@@ -47,7 +47,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `room_crawler.py` | Finds and opens every shop in a Free Market room |
 | `room_mover.py`, `channel.py` | Walks between the Entrance and the 11 rooms; changes channel (only in the Entrance) and confirms it |
 | `task_runner.py` | Entry point of the scraper's scheduled task (runs as administrator); starts the uploads |
-| `game_io/` | The game's window, screenshots, mouse and keys: `win.py` (Windows), `mac.py` (macOS); see [MAC_PORT.md](MAC_PORT.md) |
+| `game_io/` | The game's window, screenshots, mouse and keys: `win.py` (Windows), `mac.py` (macOS), `linux.py` (Linux, the game under Wine); see [MAC_PORT.md](MAC_PORT.md), [LINUX_PORT.md](LINUX_PORT.md) |
 | `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
 | `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers, previous_offers...); shared by scraper and server |
 | `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
@@ -151,6 +151,22 @@ The same scraper runs on a Mac with the game's Mac client (CrossOver inside); ev
 - Status (2026-10-11): tested live on ch12 rooms 1-2: enter, crawl (22/22 shops, every name and price read
   exactly), leave; a room's crawl ~80 s (desk2: 65-90 s). The Mac's own font shapes, minimap entrances and portal
   counts are in `templates/*_mac.*` (Mac only). Not yet run: a whole channel, `--repeat`, channel changes.
+
+### Linux (a Linux PC as scraping PC)
+The same scraper runs on Linux with the Windows client under Wine; everything is in [LINUX_PORT.md](LINUX_PORT.md).
+In short:
+- Game: under Wine, 1366 x 768 windowed, Wine's virtual desktop off, this PC's own character with the same key
+  settings. An Xorg session is the plainest (a Wayland session works through XWayland; LINUX_PORT.md has its limits).
+- **Owner**: screen blank, automatic suspend and screen lock off.
+- `sudo apt install python3.12-venv python3.12-dev build-essential`, then
+  `python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements-linux.txt` (not requirements.txt).
+- `config.local.json` as above, plus `"wine_prefix"` and `"launcher_command"` for the client restart (LINUX_PORT.md).
+- Check: `.venv/bin/python tools/linux_probe.py` (read-only; run it again with a shop window open to check that this
+  PC's Wine draws the text like the Mac's: `"look"`), then `tools/mac_input_test.py --yes` (moves the mouse only).
+- Run from a terminal in the desktop session: `.venv/bin/python task_runner.py --mover --channel 1-9 --repeat`; stop
+  after the pass with `stop_after_pass.txt`, now with Ctrl+C or `tools/stop_runner.py`.
+- Status (2026-11-08): checked read-only on the real game (window, screenshots, minimap, shop signs) and against a
+  real Wine window in Xvfb (every input). Not yet run against the live game.
 
 ---
 

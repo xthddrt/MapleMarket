@@ -29,7 +29,7 @@ from rapidocr_onnxruntime import RapidOCR
 import nx_trade
 
 import font_reader
-import game_io as gio   # the window, screenshots, mouse and keys (Windows: game_io/win.py; macOS: game_io/mac.py)
+import game_io as gio   # the window, screenshots, mouse and keys (Windows: game_io/win.py; macOS: game_io/mac.py; Linux: game_io/linux.py)
 import sales
 import schema
 
@@ -101,9 +101,10 @@ def load_digits():
 
 DIGITS = load_digits()
 FONT = font_reader.load_font()
-# Whose screenshots are read: "mac" (the Mac's own) or "win" (desk1's, desk2's). Each PC reads its own; the website PC
-# (the Mac) checking the desks' uploaded screenshots (deploy/verify_central.py) sets MM_READ_AS=win for them.
-READ_AS = os.environ.get("MM_READ_AS") or ("mac" if sys.platform == "darwin" else "win")
+# Whose screenshots are read: "mac" (the Mac's own, or a Linux PC's: Wine draws the game there too; game_io.LOOK) or
+# "win" (desk1's, desk2's). Each PC reads its own; the website PC (the Mac) checking the desks' uploaded screenshots
+# (deploy/verify_central.py) sets MM_READ_AS=win for them.
+READ_AS = os.environ.get("MM_READ_AS") or gio.LOOK
 if READ_AS == "mac":
     # On the Mac the game draws a few shapes differently: "d" with a rounder bottom, and some letter pairs touch
     # ("st", "sy", "mw"); 29% of name lines didn't read exactly (2026-10-11). Learned from the Mac's own shop
@@ -1179,7 +1180,7 @@ RE_LABEL = (cv2.imread(os.path.join(ROOT, "templates", "remaining_enhancements.p
 # variant cut from a Mac tooltip: 1.000 on 12 Mac equipment tooltips, 0.32 on the 3 without the line.
 RE_LABELS = [RE_LABEL] + ([(cv2.imread(os.path.join(ROOT, "templates", "remaining_enhancements_mac.png"),
                                        cv2.IMREAD_GRAYSCALE) > 0).astype(np.float32)]
-                          if sys.platform == "darwin" else [])
+                          if gio.LOOK == "mac" else [])
 RE_LABEL_MIN_MATCH = 0.8   # tooltips whose stats OCR read the line score 1.0 (a few over pale backgrounds ~0.35); without it, at most 0.36
 
 

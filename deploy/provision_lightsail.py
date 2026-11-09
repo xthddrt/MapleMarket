@@ -30,6 +30,7 @@ def main():
         os.makedirs(os.path.dirname(KEY), exist_ok=True)
         with open(KEY, "w") as f:
             f.write(key["privateKeyBase64"])
+        os.chmod(KEY, 0o600)   # (Linux, macOS: ssh refuses a key others can read)
         print(f"SSH key saved to {KEY}")
     names = [i["name"] for i in ls.get_instances()["instances"]]
     if NAME not in names:

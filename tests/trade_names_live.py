@@ -36,7 +36,7 @@ import trade
 
 role, me, partner, spot_x = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
 assert role in ("request", "accept"), "role: request or accept"
-SUFFIX = "_mac" if sys.platform == "darwin" else ""
+SUFFIX = "_mac" if sr.gio.LOOK == "mac" else ""   # (the Mac, and Linux unless its "look" is "win")
 out = os.path.join(sr.CAPTURE_DIR, "trade_names_" + time.strftime("%Y%m%d_%H%M%S"))
 os.makedirs(out, exist_ok=True)
 log = lambda m: print(m, flush=True)

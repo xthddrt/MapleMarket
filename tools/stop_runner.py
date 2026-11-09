@@ -1,12 +1,14 @@
 """Stop this PC's runner NOW (owner, 2026-10-15: "i need the runner script to stop asap when i request stop in the chat.
 there was way too long of a delay earlier"): the scheduled task ended at once (not stop_now.txt, which waits for the
 room or the buy-order trip in hand to finish: ~20 min on 10-15 17:40), then every movement key let go in the game (a
-runner ended mid-walk otherwise leaves an arrow held: AMWF 08:46), and the task's state shown. Windows only; the Mac
-stops its own runner its own way.
+runner ended mid-walk otherwise leaves an arrow held: AMWF 08:46), and the task's state shown. Windows, and Linux
+(no scheduled task there: the Python processes running task_runner.py ended, as `schtasks /End` does); the Mac stops
+its own runner its own way.
 
-    .venv\\Scripts\\python.exe tools\\stop_runner.py
+    .venv\\Scripts\\python.exe tools\\stop_runner.py       (Linux: .venv/bin/python tools/stop_runner.py)
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -16,14 +18,33 @@ sys.path.insert(0, ROOT)
 TASK = "MapleMarketCrawler"
 
 
+LINUX = sys.platform.startswith("linux")
+
+
+def _runner_pids():
+    """Python running task_runner.py (its flags allowed), not a shell, editor or pager whose arguments name it."""
+    out = subprocess.run(["pgrep", "-f", r"^[^ ]*python[^ ]*( -[^ ]+)* ([^ ]*/)?task_runner\.py( |$)"],
+                         capture_output=True, text=True).stdout
+    return [int(p) for p in out.split()]
+
+
 def task_status():
+    if LINUX:
+        return "Running" if _runner_pids() else "Ended"
     out = subprocess.run(["schtasks", "/Query", "/TN", TASK, "/FO", "LIST"], capture_output=True, text=True).stdout
     return next((l.split(":", 1)[1].strip() for l in out.splitlines() if l.lower().startswith("status")), "?")
 
 
 def main():
     t0 = time.time()
-    subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True, text=True)
+    if LINUX:
+        for pid in _runner_pids():
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+    else:
+        subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True, text=True)
     for _ in range(20):   # (the task ends within a second or two)
         if task_status() != "Running":
             break

@@ -1,0 +1,12 @@
+# Tested versions (Python 3.12.3, Ubuntu 24.04, x86_64, X11/XWayland; 2026-11-08). Install:
+#   sudo apt install python3.12-venv python3.12-dev build-essential   # (venv; pynput's evdev is compiled from source)
+#   python3.12 -m venv .venv && .venv/bin/python -m pip install -r requirements-linux.txt
+# (requirements.txt is the Windows list: pywin32 doesn't exist on Linux. Python 3.12 or older: rapidocr-onnxruntime
+# 1.4.4 doesn't install on 3.13.)
+numpy==2.5.3
+opencv-python==5.0.0.93
+mss==10.2.0
+rapidocr-onnxruntime==1.4.4
+onnxruntime==1.30.0
+python-xlib==0.33             # game_io/linux.py: windows, screenshots, XTest input
+pynput==1.8.2                 # the F8/F10 hotkeys (its X11 backend; it also installs evdev)

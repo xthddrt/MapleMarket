@@ -1,5 +1,5 @@
 """Entry point for the MapleMarketCrawler scheduled task (runs as administrator, no console window).
-On macOS it is started by hand (see MAC_PORT.md): python task_runner.py --mover --channel 1-9 --repeat
+On macOS and Linux it is started by hand (see MAC_PORT.md, LINUX_PORT.md): python task_runner.py --mover --channel 1-9 --repeat
 
 Runs the room crawler and writes everything it prints to logs/crawler.log, ending with a
 FINISHED line so whoever started the task knows it's done.
@@ -105,7 +105,9 @@ try:
         with open(args_file, encoding="utf-8") as f:
             text = f.read()
         # (quoted words kept together, e.g. an item name for a --script: only when there are quotes, so a Windows
-        # path's backslashes are left as they are otherwise)
+        # path's backslashes are left as they are otherwise; elsewhere a "tests\x.py" is "tests/x.py")
+        if sys.platform != "win32":
+            text = text.replace("\\", "/")
         args = shlex.split(text.replace("\\", "/")) if '"' in text else text.split()
         os.remove(args_file)
         print("Arguments:", " ".join(args))

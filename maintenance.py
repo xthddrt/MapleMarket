@@ -16,7 +16,8 @@ which opens a browser page) and keep trying to get back in every half hour until
 waiting for the owner (login.ensure_in_game's rounds: the launcher restart on each round's first try, 30 minutes
 between rounds). Every sighting: logged, its picture saved (captures/<day>/maintenance/), an alert ("maintenance").
 
-The Mac only for now (find() returns None elsewhere); the Windows PCs may see the same box in a window of their own.
+The Mac and Linux only for now (find() returns None on Windows); the Windows PCs may see the same box in a window of
+their own.
 """
 import os
 import sys
@@ -39,7 +40,7 @@ def says_maintenance(text):
 
 def find():
     """(window, words, picture) of the maintenance popup if it's up, else None."""
-    if sys.platform != "darwin":
+    if sys.platform == "win32":
         return None
     import account_recover_mac as arm
     import game_io as gio

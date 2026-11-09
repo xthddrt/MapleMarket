@@ -24,7 +24,7 @@ _state = {"failed_at": 0.0}
 def client_started_at():
     """When the game client's process started (epoch seconds), or None (no game, or it can't be told)."""
     try:
-        if sys.platform == "darwin":
+        if sys.platform != "win32":   # (the Mac, Linux: the game window's process by ps)
             return _started_mac()
         return _started_windows()
     except Exception:   # noqa: BLE001  (not known: no restart decided on it)

@@ -15,7 +15,6 @@ import os
 import random
 import re
 import threading
-import sys
 import time
 
 import cv2
@@ -225,8 +224,8 @@ def tab_to_top(hwnd, anchor):
     sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
     time.sleep(0.25)   # (the game sees the cursor over the tab before the wheel turns)
     for _ in range(TAB_TOP_NOTCHES):
-        if sys.platform == "darwin" and tab_at_top(hwnd, anchor):
-            break   # (the Mac's wheel: 1.2 s a notch, so 15 took 17.5 s a tab, 2026-10-16: stopped once at the top)
+        if sr.gio.WINE and tab_at_top(hwnd, anchor):
+            break   # (the Mac's and Linux's wheel: 1.2 s a notch, so 15 took 17.5 s a tab, 2026-10-16: stopped once at the top)
         sr.gio.wheel_up()
         time.sleep(0.04)
     time.sleep(0.25)
@@ -849,9 +848,9 @@ def plan(inventory, feed, buys, listed=(), split=()):
 
 # ---------- stage 3: filling the store (before it's opened) ----------
 def _template(name):
-    # (on the Mac its own picture first, <name>_mac.png: the game's boxes are drawn differently there, as trade._tpl;
-    # MM_PICTURES=windows for tests of Windows recordings)
-    if sys.platform == "darwin" and os.environ.get("MM_PICTURES") != "windows":
+    # (on the Mac, and Linux unless its "look" is "win", the Mac's picture first, <name>_mac.png: the game's boxes are
+    # drawn differently by Wine, as trade._tpl; MM_PICTURES=windows for tests of Windows recordings)
+    if sr.gio.LOOK == "mac" and os.environ.get("MM_PICTURES") != "windows":
         mac = os.path.join(sr.ROOT, "templates", name.replace(".png", "_mac.png"))
         if os.path.exists(mac):
             return cv2.imread(mac)
@@ -1402,8 +1401,8 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
             click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
     sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
-    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sys.platform == "darwin" else BOX_WAIT_S)
-    if k is None:   # (the Mac: the store window at once, or a box its pictures don't know: read by its text)
+    k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sr.gio.WINE else BOX_WAIT_S)
+    if k is None:   # (the Mac, Linux: the store window at once, or a box its pictures don't know: read by its text)
         got = _box_by_text(hwnd)
         if got is not None:
             if got[0] == "refused" and not keep_inventory:
@@ -1412,7 +1411,7 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
     if k == 0:
         return "named", at
     if k == 1:
-        if sys.platform == "darwin":   # (the Mac: OK hovered then pressed; its own picture, store_cant_open_here_mac.png:
+        if sr.gio.WINE:   # (the Mac, and Linux: OK hovered then pressed; its own picture, store_cant_open_here_mac.png:
             import trade               #   Windows' scored 0.50 there, the box stayed up and every key after it was
             trade._click_rel(hwnd, at, CANT_OPEN_OK, jitter_x=2, jitter_y=1)   # lost, Brahma 2026-10-16 16:13)
         else:
@@ -1449,7 +1448,7 @@ def try_permit_fast(hwnd, keep_inventory=False):
     view already. The same checks: the permit found by its icon before the double-click, the name box or the refusal
     recognised by its picture before anything is pressed. Falls back to try_open_here when the icon isn't seen.
     Returns as try_open_here: ("named", box), ("refused", None) or ("nothing", None)."""
-    if sys.platform == "darwin":   # (the Mac's boxes and wheel differ: its own careful way, as before)
+    if sr.gio.WINE:   # (the Mac's boxes and wheel differ, and Linux's under Wine: the Mac's careful way, as before)
         return try_open_here(hwnd, keep_inventory=keep_inventory)
     fast, sr.FAST = sr.FAST, False   # (glides, even on a FAST buy order trip)
     try:
@@ -1557,8 +1556,8 @@ def close_store(hwnd):
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
         return False
-    if sys.platform == "darwin":   # (the Mac: OK hovered then pressed, as the open box's; its picture the Mac's own,
-        import trade               #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
+    if sr.gio.WINE:   # (the Mac, Linux: OK hovered then pressed, as the open box's; its picture the Mac's own,
+        import trade  #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
         trade._click_rel(hwnd, at, CLOSE_OK, jitter_x=2, jitter_y=1)
     else:
         sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
@@ -1612,7 +1611,7 @@ def name_store(hwnd, at, log=print):
     """The name box is up (at: its prompt): type store_name(), Enter. "open" once the store window shows; "refused" when
     the game says "You can't open a store here" only now (its OK clicked: the name box comes for a spot it then
     refuses, 2026-10-12 00:55, booths 167 and 171 px either side); "error" when neither shows."""
-    if at is not None and sys.platform != "darwin":   # (the Mac, or found by its text: no click, the field has the
+    if at is not None and not sr.gio.WINE:   # (the Mac, Linux, or found by its text: no click, the field has the
         sr.click(hwnd, at[0] + NAME_FIELD[0], at[1] + NAME_FIELD[1], jitter_x=10, jitter_y=1)   # keys already)
     name = store_name()
     log(f"  the store's name: {name}")
@@ -1625,7 +1624,7 @@ def name_store(hwnd, at, log=print):
             return "open"
         box = find(f, CANT_OPEN)
         if box is not None:
-            if sys.platform == "darwin":
+            if sr.gio.WINE:
                 import trade
                 trade._click_rel(hwnd, box, CANT_OPEN_OK, jitter_x=2, jitter_y=1)
             else:
@@ -1662,8 +1661,8 @@ def open_store(hwnd):
     if at is None:
         return False
     for _ in range(3):
-        if sys.platform == "darwin":   # (the Mac: a plain click on the box's OK didn't take, Brahma 2026-10-16 14:20;
-            import trade               #  hovered until lit, then pressed and held, as the trade's buttons: it did)
+        if sr.gio.WINE:   # (the Mac, Linux: a plain click on the box's OK didn't take, Brahma 2026-10-16 14:20;
+            import trade  #  hovered until lit, then pressed and held, as the trade's buttons: it did)
             trade._click_rel(hwnd, at, CONFIRM_OK, jitter_x=2, jitter_y=1)
         else:
             sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
@@ -1691,9 +1690,9 @@ def open_store(hwnd):
 # doesn't work you should save it and improve spot finding logic"). Our own sign lands SIGN_FROM_TAG from our name tag
 # (owner's store, 2026-10-11: sign (359, 494), name tag centre (401, 582)).
 def _tag_picture(n):
-    """n's name-tag picture: on the Mac its own first (name_tag_<n>_mac.png), else the shared one (trade._known_tag's
-    rule; MM_PICTURES=windows: the Windows ones)."""
-    mac = sys.platform == "darwin" and os.environ.get("MM_PICTURES") != "windows"
+    """n's name-tag picture: on the Mac (and Linux, game_io.LOOK) its own first (name_tag_<n>_mac.png), else the shared
+    one (trade._known_tag's rule; MM_PICTURES=windows: the Windows ones)."""
+    mac = sr.gio.LOOK == "mac" and os.environ.get("MM_PICTURES") != "windows"
     for fname in ([f"name_tag_{n}_mac.png"] if mac else []) + [f"name_tag_{n}.png"]:
         p = os.path.join(sr.ROOT, "templates", fname)
         if os.path.exists(p):

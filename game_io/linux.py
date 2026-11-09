@@ -1,0 +1,471 @@
+"""Linux backend of game_io (python-xlib: EWMH window properties + XTest input), for the game's Windows client run by
+Wine on an X11 desktop: an Xorg session, or XWayland under a Wayland session (Wine draws through X11 either way).
+Wine's own "virtual desktop" (winecfg > Graphics > Emulate a virtual desktop) must be off: the game's window is then
+not an X window of its own.
+
+The game's window: the X window titled as on Windows ("MapleStory": _NET_WM_NAME, else WM_NAME) among the window
+manager's _NET_CLIENT_LIST (no window manager: the root window's mapped children), larger than 500 x 300 (not the
+game's maintenance popup), the largest if several. Its handle is the X window id.
+
+In front: the window manager's _NET_ACTIVE_WINDOW (no window manager: the window with the keyboard focus), and not
+minimised. Brought back with a _NET_ACTIVE_WINDOW request (as a pager/taskbar sends it, which window managers honour)
+and, failing that, a raise and the keyboard focus.
+
+Coordinates: root-window pixels, as on Windows. Client area: Wine's X window IS the game's client area when the window
+manager draws the title bar (Wine's default). When Wine draws the Windows frame itself (winecfg > Graphics > "Allow the
+window manager to decorate the windows" off) the frame is inside the X window: measured from its size (1366 + 2 border
+wide, 768 + title bar + border high). "linux_client_offset": [x, y] in config.local.json sets the client area's offset
+inside the X window instead.
+
+Screenshots: XGetImage of the game's own window (~5 ms for 1366 x 768, pixel-exact), not of the screen: under XWayland
+a screenshot of the screen is black. Other windows over the game don't show in it on a compositing desktop.
+
+Mouse and keys: XTest (as a real device: the game under Wine can't tell them apart). Wine turns the X key events into
+the Windows VK codes the game reads (arrows as extended keys) and makes double-clicks itself from the timing (its
+DoubleClickSpeed, 500 ms by default). The wheel: X buttons 4 (up) and 5 (down), one notch each.
+
+Idle (the pause rule): the MIT-SCREEN-SAVER extension (Xorg). XWayland has none: under GNOME, Mutter's IdleMonitor over
+D-Bus (gdbus) instead. Neither: idle can't be told and reads as 0 s, so after a pause the game is never taken back on
+its own (bring it to the front by hand); a warning says so.
+"""
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+
+import numpy as np
+from Xlib import X, XK, display, error
+from Xlib.ext import xtest
+from Xlib.protocol import event
+
+PLATFORM = "linux"
+__all__ = ["PLATFORM", "KEYS", "find_window", "game_is_in_front", "is_foreground", "foreground_title",
+           "seconds_since_input", "client_rect", "capture", "activate", "title_bar_point", "cursor_pos",
+           "set_cursor_pos", "mouse_down", "mouse_up", "wheel_down", "wheel_up", "key_down", "key_up", "double_click_seconds",
+           "set_dpi_aware", "prepare_process", "input_permission_warning", "list_windows", "window_info",
+           "close_window", "LOOK"]
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOGICAL_W, LOGICAL_H = 1366, 768   # the game's client area
+WINE_DOUBLE_CLICK_S = 0.5   # Wine's default DoubleClickSpeed (HKCU\Control Panel\Mouse), 500 ms
+
+
+def _config():
+    try:
+        with open(os.path.join(ROOT, "config.local.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+_CFG = _config()
+CLIENT_OFFSET = _CFG.get("linux_client_offset")   # None: measured (see client_rect)
+# How the game's text and boxes look here (game_io.LOOK): Wine draws them, as on the Mac, so the Mac's pictures and font
+# shapes by default; "look": "win" in config.local.json if tools/linux_probe.py finds this PC's Wine draws like Windows.
+LOOK = _CFG.get("look", "mac")
+if LOOK not in ("mac", "win"):
+    raise ValueError(f'config.local.json "look" must be "mac" or "win", not {LOOK!r}')
+# The game's Wine prefix (its C: drive: the launcher, the game's data files): "wine_prefix" in config.local.json, else
+# $WINEPREFIX, else Wine's default.
+WINE_PREFIX = os.path.expanduser(_CFG.get("wine_prefix") or os.environ.get("WINEPREFIX") or "~/.wine")
+
+_warned = set()
+
+
+def _warn_once(key, msg):
+    if key not in _warned:
+        _warned.add(key)
+        print(f"  warning (Linux): {msg}", flush=True)
+
+
+# ---------- the X connection ----------
+
+_local = threading.local()
+
+
+def _d():
+    """This thread's X connection (python-xlib's Display isn't thread-safe; the scraper reads from worker threads too).
+    Opened on first use, not at import: offline tools import this module on machines without a display."""
+    d = getattr(_local, "d", None)
+    if d is None:
+        try:
+            d = _local.d = display.Display()
+        except Exception as e:   # noqa: BLE001  (Xlib raises several kinds: no DISPLAY, refused, bad auth)
+            raise RuntimeError(f"Can't open the X display ({os.environ.get('DISPLAY')!r}): run this from the desktop "
+                               f"session the game is on ({e})") from e
+    return d
+
+
+def _root():
+    return _d().screen().root
+
+
+def _win(wid):
+    return _d().create_resource_object("window", wid)
+
+
+_atoms = {}
+
+
+def _atom(name):
+    if name not in _atoms:
+        _atoms[name] = _d().intern_atom(name)   # (atoms are the same for every connection to one X server)
+    return _atoms[name]
+
+
+def _prop(win, name):
+    """A window property's value, or None (not set, or no such window)."""
+    try:
+        p = win.get_full_property(_atom(name), X.AnyPropertyType)
+    except error.XError:
+        return None
+    return None if p is None else p.value
+
+
+# ---------- windows ----------
+
+def _title(win):
+    v = _prop(win, "_NET_WM_NAME")
+    if v is None:
+        v = _prop(win, "WM_NAME")
+    if v is None:
+        return ""
+    return v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else str(v)
+
+
+def _pid(wid):
+    v = _prop(_win(wid), "_NET_WM_PID")
+    return int(v[0]) if v is not None and len(v) else None
+
+
+def _clients():
+    """The top-level windows, front to back (the window manager's stacking list, bottom to top, reversed)."""
+    ids = _prop(_root(), "_NET_CLIENT_LIST_STACKING")
+    if ids is None:
+        ids = _prop(_root(), "_NET_CLIENT_LIST")
+    if ids is not None:
+        return [int(i) for i in reversed(ids)]
+    try:   # no window manager: the root's mapped children (also bottom to top)
+        return [w.id for w in reversed(_root().query_tree().children) if w.get_attributes().map_state == X.IsViewable]
+    except error.XError:
+        return []
+
+
+def window_info(hwnd):
+    """That X window as a dict, or None if it's gone: id, title, owner (WM_CLASS: under Wine the program's file
+    name, e.g. "maplestory.exe"), pid, x, y (its top-left in root pixels), w, h, onscreen (shown, not minimised),
+    layer (always 0: the keys mac.list_windows has, for the code shared with the Mac)."""
+    w = _win(hwnd)
+    try:
+        g = w.get_geometry()
+        at = _root().translate_coords(w, 0, 0)
+        cls = w.get_wm_class()
+    except error.XError:
+        return None
+    return {"id": hwnd, "title": _title(w), "owner": cls[1] if cls else "", "pid": _pid(hwnd), "x": at.x, "y": at.y,
+            "w": g.width, "h": g.height, "onscreen": not _minimised(hwnd), "layer": 0}
+
+
+def list_windows(onscreen_only=True):
+    """Every top-level window, front to back, as window_info dicts (onscreen_only: not the minimised ones)."""
+    return [i for i in map(window_info, _clients()) if i is not None and (i["onscreen"] or not onscreen_only)]
+
+
+def find_window(title):
+    # (not a small window of the game's: its maintenance popup, 344 x 175, has the game's title too; maintenance.py)
+    found = [w for w in list_windows(False) if w["title"] == title and w["w"] > 500 and w["h"] > 300]
+    return max(found, key=lambda w: w["w"] * w["h"])["id"] if found else None
+
+
+def close_window(hwnd):
+    """Ask the window to close, as its title bar's close button does: WM_DELETE_WINDOW, sent to the window itself (with
+    or without a window manager). Wine gives the program WM_CLOSE; the game then asks "Are you ready to exit?"."""
+    w = _win(hwnd)
+    try:
+        msg = event.ClientMessage(window=w, client_type=_atom("WM_PROTOCOLS"),
+                                  data=(32, [_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0]))
+        w.send_event(msg)
+        _d().sync()
+    except error.XError:
+        pass
+
+
+def _active():
+    """The window in front (0: none of X's, e.g. a Wayland app under XWayland)."""
+    v = _prop(_root(), "_NET_ACTIVE_WINDOW")
+    if v is not None:
+        return int(v[0]) if len(v) else 0
+    # No window manager: the window with the keyboard focus, as the root's child it is in.
+    w = _d().get_input_focus().focus
+    if not hasattr(w, "query_tree") or w.id == _root().id:   # (None, PointerRoot, or the root: the focus reverted)
+        return 0
+    try:
+        while True:
+            parent = w.query_tree().parent
+            if parent.id == _root().id:
+                return w.id
+            w = parent
+    except error.XError:
+        return 0
+
+
+def _minimised(hwnd):
+    w = _win(hwnd)
+    if _atom("_NET_WM_STATE_HIDDEN") in (_prop(w, "_NET_WM_STATE") or ()):
+        return True
+    try:
+        return w.get_attributes().map_state != X.IsViewable
+    except error.XError:
+        return True
+
+
+def game_is_in_front(hwnd, game_hwnd, title):
+    fg = _active()
+    if fg == hwnd:
+        return not _minimised(hwnd), game_hwnd
+    # While loading a map the game can briefly show another window of its own.
+    if fg and _pid(fg) is not None and _pid(fg) == _pid(hwnd):
+        new = find_window(title)
+        if new and new != hwnd:
+            game_hwnd = new
+        return fg == game_hwnd, game_hwnd
+    return False, game_hwnd
+
+
+def is_foreground(hwnd):
+    return _active() == hwnd
+
+
+def foreground_title():
+    fg = _active()
+    return _title(_win(fg)) if fg else ""
+
+
+def activate(hwnd):
+    """A _NET_ACTIVE_WINDOW request with source 2 (a pager or taskbar: window managers honour it, where an
+    application's own request can be refused as focus stealing); it also un-minimises. Failing that (no window
+    manager), a raise and the keyboard focus. True once it's in front and not minimised."""
+    w = _win(hwnd)
+    for _ in range(5):
+        if _active() == hwnd and not _minimised(hwnd):
+            return True
+        msg = event.ClientMessage(window=w, client_type=_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
+        try:
+            w.get_geometry()   # (a request with a reply: a gone window raises here; the ones below don't)
+            _root().send_event(msg, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            _d().sync()
+        except error.XError:
+            return False   # (gone)
+        time.sleep(0.3)
+        if _active() == hwnd and not _minimised(hwnd):
+            return True
+        ce = error.CatchError()   # (their errors come later, unasked: kept out of the crawler's log)
+        w.map(onerror=ce)
+        w.configure(stack_mode=X.Above, onerror=ce)
+        w.set_input_focus(X.RevertToParent, X.CurrentTime, onerror=ce)
+        _d().sync()
+        time.sleep(0.2)
+    return False
+
+
+def _client_offset(w, h):
+    """Where the game's 1366 x 768 client area starts inside its X window (see the module docstring)."""
+    if CLIENT_OFFSET is not None:
+        return int(CLIENT_OFFSET[0]), int(CLIENT_OFFSET[1])
+    border, extra_h = (w - LOGICAL_W) // 2, h - LOGICAL_H
+    if (w, h) != (LOGICAL_W, LOGICAL_H) and (w - LOGICAL_W) % 2 == 0 and 0 <= border <= 20 and border < extra_h <= 80:
+        _warn_once("frame", f"the game's X window is {w}x{h}: taken as Wine's own Windows frame around a 1366x768 "
+                            f"client area (border {border}, title bar {extra_h - 2 * border}); set "
+                            "\"linux_client_offset\" in config.local.json if that's wrong")
+        return border, extra_h - border
+    return 0, 0
+
+
+def client_rect(hwnd):
+    info = window_info(hwnd)
+    if info is None:
+        raise RuntimeError(f"The game window ({hwnd}) is gone")
+    ox, oy = _client_offset(info["w"], info["h"])
+    if (ox, oy) == (0, 0):
+        if (info["w"], info["h"]) != (LOGICAL_W, LOGICAL_H):
+            _warn_once("size", f"the game's window is {info['w']}x{info['h']}, not 1366x768 (set the game to 1366x768 "
+                               "windowed)")
+        return info["x"], info["y"], info["w"], info["h"]
+    return info["x"] + ox, info["y"] + oy, LOGICAL_W, LOGICAL_H
+
+
+def title_bar_point(hwnd):
+    """A point on the window's own title bar, outside the game: the window manager's (_NET_FRAME_EXTENTS: left,
+    right, top, bottom), or Wine's own frame inside the X window."""
+    info = window_info(hwnd)
+    if info is None:
+        raise RuntimeError(f"The game window ({hwnd}) is gone")
+    ext = _prop(_win(hwnd), "_NET_FRAME_EXTENTS")
+    if ext is not None and len(ext) == 4 and ext[2] > 0:
+        return info["x"] + 300, info["y"] - int(ext[2]) // 2
+    ox, oy = _client_offset(info["w"], info["h"])
+    if oy > 0:
+        return info["x"] + 300, info["y"] + oy // 2
+    raise RuntimeError("The game window has no title bar to click")
+
+
+# ---------- screenshots ----------
+
+def capture(hwnd, rect):
+    left, top, w, h = rect
+    win = _win(hwnd)
+    try:
+        at = _root().translate_coords(win, 0, 0)
+        img = win.get_image(left - at.x, top - at.y, w, h, X.ZPixmap, 0xFFFFFFFF)
+    except error.XError as e:   # (BadMatch: the area isn't all inside the window and on screen, or it's minimised)
+        raise RuntimeError(f"Couldn't take a screenshot of the game window ({type(e).__name__}): it must be whole on "
+                           "screen and not minimised") from e
+    if img.depth not in (24, 32) or len(img.data) != w * h * 4 or _d().display.info.image_byte_order != X.LSBFirst:
+        raise RuntimeError(f"Unexpected screenshot format: depth {img.depth}, {len(img.data)} bytes for {w}x{h} "
+                           "(needs a 24-bit colour display)")
+    return np.frombuffer(img.data, np.uint8).reshape(h, w, 4)[..., :3].copy()   # (B, G, R, x in memory)
+
+
+# ---------- mouse ----------
+
+def _fake(kind, detail=0, x=0, y=0):
+    xtest.fake_input(_d(), kind, detail, x=x, y=y)
+    _d().sync()
+
+
+def cursor_pos():
+    p = _root().query_pointer()
+    return p.root_x, p.root_y
+
+
+def set_cursor_pos(x, y):
+    _fake(X.MotionNotify, x=int(x), y=int(y))
+
+
+def mouse_down():
+    _fake(X.ButtonPress, 1)
+
+
+def mouse_up():
+    _fake(X.ButtonRelease, 1)
+
+
+WHEEL_MIN_GAP_S = 1.2   # between two notches, as on the Mac (game_io/mac.py wheel_down: the game under Wine ignored a
+_last_wheel = [0.0]     # notch 0.2-0.9 s after the last). shortcut: copied from the Mac, not measured on Linux; lower
+                        # it if page turns here never need a retry with less
+
+
+def _wheel(button):
+    wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _fake(X.ButtonPress, button)
+    _fake(X.ButtonRelease, button)
+    _last_wheel[0] = time.monotonic()
+
+
+def wheel_down():
+    _wheel(5)
+
+
+def wheel_up():
+    _wheel(4)
+
+
+def double_click_seconds():
+    return WINE_DOUBLE_CLICK_S
+
+
+# ---------- keyboard ----------
+
+# Platform-neutral key names -> X keysyms (letters and digits: their own keysym).
+KEYS = {"left": XK.XK_Left, "right": XK.XK_Right, "up": XK.XK_Up, "down": XK.XK_Down, "shift": XK.XK_Shift_L,
+        "esc": XK.XK_Escape, "enter": XK.XK_Return, "alt": XK.XK_Alt_L, "ctrl": XK.XK_Control_L, "space": XK.XK_space,
+        "tab": XK.XK_Tab, "f8": XK.XK_F8, "f10": XK.XK_F10, "backspace": XK.XK_BackSpace}
+
+
+def _keycode(key):
+    if isinstance(key, int):
+        raise ValueError(f"key {key}: on Linux keys are given by name (e.g. 'left', 'esc', 'm'), not Windows VK codes")
+    k = key.lower()
+    sym = KEYS.get(k) or (XK.string_to_keysym(k) if len(k) == 1 and k.isalnum() else 0)
+    code = _d().keysym_to_keycode(sym) if sym else 0
+    if not code:
+        raise ValueError(f"unknown key {key!r}" if not sym else f"no key for {key!r} on this keyboard layout")
+    return code
+
+
+NO_REPEAT_TOUCH = ("shift", "alt", "ctrl")   # (modifiers don't auto-repeat in X's keymaps: left as they are)
+
+
+def key_down(key):
+    """Held keys don't repeat, as on Windows and the Mac: X auto-repeats a key held through XTest (a Left held 1.5 s
+    gave the program 22 WM_KEYDOWN, Xvfb 2026-11-08), so that key's auto-repeat is off until key_up turns it on
+    again (the runner's start lets go of every movement key: a run ended mid-walk doesn't leave it off)."""
+    code = _keycode(key)
+    if key not in NO_REPEAT_TOUCH:
+        _d().change_keyboard_control(key=code, auto_repeat_mode=X.AutoRepeatModeOff)
+    _fake(X.KeyPress, code)
+
+
+def key_up(key):
+    code = _keycode(key)
+    _fake(X.KeyRelease, code)
+    if key not in NO_REPEAT_TOUCH:
+        _d().change_keyboard_control(key=code, auto_repeat_mode=X.AutoRepeatModeOn)
+        _d().sync()
+
+
+# ---------- the rest ----------
+
+def _mutter_idle_ms():
+    try:
+        out = subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path",
+                              "/org/gnome/Mutter/IdleMonitor/Core", "--method",
+                              "org.gnome.Mutter.IdleMonitor.GetIdletime"], capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"uint64 (\d+)", out.stdout)   # "(uint64 51454,)"
+    return int(m.group(1)) if out.returncode == 0 and m else None
+
+
+def seconds_since_input():
+    """How long since the last keyboard or mouse input on this PC (anyone's); 0 if it can't be told (see the module
+    docstring)."""
+    if _d().has_extension("MIT-SCREEN-SAVER"):
+        return _root().screensaver_query_info().idle / 1000
+    ms = _mutter_idle_ms()
+    if ms is not None:
+        return ms / 1000
+    _warn_once("idle", "can't tell how long the keyboard and mouse have been idle (no MIT-SCREEN-SAVER extension, no "
+                       "GNOME idle monitor): after a pause the game isn't brought back on its own; bring it to the "
+                       "front yourself")
+    return 0.0
+
+
+def set_dpi_aware():
+    pass   # X11: coordinates and screenshots are pixels already
+
+
+def input_permission_warning():
+    """A warning if input can't reach the game (no X display, or no XTEST), else None."""
+    if not os.environ.get("DISPLAY"):
+        return "Warning: no X display (DISPLAY isn't set): run this from the desktop session the game is on."
+    try:
+        if not _d().has_extension("XTEST"):
+            return "Warning: the X server has no XTEST extension: mouse and key input can't be sent to the game."
+    except RuntimeError as e:
+        return f"Warning: {e}"
+    return None
+
+
+def prepare_process():
+    warning = input_permission_warning()
+    if warning:
+        print(warning)
+    elif os.environ.get("WAYLAND_DISPLAY"):
+        print("Note: a Wayland session: the game (Wine, under XWayland) gets its input through XTest, which the desktop "
+              "may ask once to allow (\"remote control\"); typing in a Wayland app may not count as input for the pause "
+              "rule's idle time outside GNOME. An Xorg session is the plainer setup.")
