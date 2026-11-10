@@ -11,6 +11,10 @@ because the Mac's client is the same Windows game under Wine. Windows is unchang
    launcher wrapper `~/.local/bin/nexon-launcher`). Log in on this PC's own character with the same key settings as
    the other PCs (M minimap, Shift jump, arrows, Esc menu > Change Channel). **1366 x 768 windowed.**
    **winecfg > Graphics > "Emulate a virtual desktop" off**: the game's window must be an X window of its own.
+   **The real Windows fonts in the prefix** (game and launcher closed):
+   `WINEPREFIX=~/.wine-nexon winetricks -q corefonts tahoma`. Without them Wine draws Arial as Liberation Sans and
+   Tahoma as its own look-alike, and no shop name or price reads exactly (2026-11-09: 0 of 19 before; 233 of 233
+   names and prices, 19 of 19 titles after, with the default look "mac").
 2. **The desktop session**: an **Xorg session** is the plainest ("Ubuntu on Xorg" at the login screen's gear). A
    Wayland session works for the scraper itself, because the game draws through XWayland. That was checked on this PC:
    the window is found, screenshots are exact, and idle time comes from GNOME. Its limits are under Known risks below.
