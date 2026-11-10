@@ -406,7 +406,8 @@ def sign_in_with_google(account, log):
     if not _chrome_signin():
         raise Stuck("Google's sign-in page didn't open in the browser")
     _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
-                    stop_words=STOP_WORDS, ready="choose an account", min_y=BROWSER_TOP)
+                    # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
+                    stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
     end = time.time() + 20
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
         wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
