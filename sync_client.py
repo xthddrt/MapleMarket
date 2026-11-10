@@ -40,8 +40,10 @@ import os
 import sqlite3
 import subprocess
 import sys
+import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timedelta
@@ -92,6 +94,24 @@ def load_config():
         if not cfg.get(key):
             raise SystemExit(f"{CONFIG}: missing {key!r}")
     return cfg
+
+
+def _pin_server_ip():
+    """config "server_ip": the server's name resolves to that IP in this process, for a network whose DNS can't find
+    the name (Linux PC, 2026-11-09: the router answered SERVFAIL after the server was rebuilt). HTTPS still checks the
+    certificate against the name. shortcut: the IP is fixed by hand, remove the key once the network's DNS finds it."""
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return
+    ip, host = cfg.get("server_ip"), urllib.parse.urlparse(cfg.get("server") or "").hostname
+    if ip and host:
+        real = socket.getaddrinfo
+        socket.getaddrinfo = lambda h, *a, **k: real(ip if h == host else h, *a, **k)
+
+
+_pin_server_ip()   # (every module that talks to the server imports this one)
 
 
 def post(cfg, path, data, ctype="application/json", extra=None, timeout=120):

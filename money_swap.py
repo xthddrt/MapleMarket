@@ -1162,7 +1162,7 @@ def meet(hwnd, log=print):
     # (both spots are on the ground floor: the upper floor's right end is at the same minimap x as AMWF's ledge spot,
     # and from up there the double-click on the partner misses; swap 20, 2026-10-14: AMWF stood up there "at the spot")
     pos = room_mover.find_dot(hwnd)
-    if pos is not None and pos[1] == room_mover.UPPER_Y:
+    if pos is not None and pos[1] != room_mover.GROUND_Y:   # (any of the upper floors, since 2026-11)
         log("  on the Entrance's upper floor: down to the ground floor first")
         if not room_mover.change_floor(hwnd, room_mover.GROUND_Y, log):
             log(f"  couldn't get down to the ground floor; screenshot: {_shot(hwnd, 'meet_floor')}")

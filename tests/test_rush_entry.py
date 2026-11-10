@@ -22,7 +22,7 @@ def check(name, got, want):
 def run(where, careful_ok=True, room=4):
     calls = {"careful": 0}
     rm.set_minimap = lambda h, want: True
-    floor = rm.GROUND_Y if rm.ENTRANCE_PORTALS[room][1] > -100 else rm.UPPER_Y
+    floor = rm.entrance_floor(room)
     rm.find_dot = lambda h, tries=4: (60.0, floor)
     rm.rush_through_portal = lambda h, target, arrived, log=print, **k: False   # (the fade not seen)
     rm.where_am_i = lambda h, fresh=False, log=print: where
@@ -65,7 +65,7 @@ def run_enter(rush_ok, where=None, room=2):
     importlib.reload(rm)
     calls = {"careful": 0, "rush": []}
     rm.set_minimap = lambda h, want: True
-    floor = rm.GROUND_Y if rm.ENTRANCE_PORTALS[room][1] > -100 else rm.UPPER_Y
+    floor = rm.entrance_floor(room)
     rm.find_dot = lambda h, tries=12: (60.0, floor)
     rm.record_entrance = lambda h, r, log=print: None
     rm.map_name_now = lambda h, expect=None, log=print: room
@@ -92,16 +92,59 @@ ok, calls, _ = run_enter(False, where=5)
 check("enter_room: another room -> not entered, no Up", (ok, calls["careful"]), (False, 0))
 
 importlib.reload(rm)
-got = {"careful": 0}
-rm.rush_through_portal = lambda h, target, arrived, log=print, floor=None, **k: floor == rm.GROUND_Y
-rm.go_through_portal = lambda h, key, wt, log=print: got.__setitem__("careful", got["careful"] + 1) or True
+got = {"careful": 0, "keys": [], "drops": 0}
+at = {"floor": rm.GROUND_Y}   # (our dot's floor: each portal or drop that works moves it a floor)
+rm.find_dot = lambda h, tries=12: (60.0, at["floor"])
+
+
+def _moved(key):
+    i = rm.FLOORS.index(at["floor"])
+    at["floor"] = rm.FLOORS[i + (1 if key.startswith("up") else -1)]
+    got["keys"].append(key)
+    return True
+
+
+def rush_from_ground(h, target, arrived, log=print, floor=None, **k):
+    return floor == rm.GROUND_Y and _moved(f"up{rm.FLOORS.index(floor)}")
+
+
+rm.rush_through_portal = rush_from_ground
+rm.go_through_portal = lambda h, key, wt, log=print: got.__setitem__("careful", got["careful"] + 1) or _moved(key)
 check("change_floor: rushed from the ground floor up, no careful way",
       (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["careful"]), (True, 0))
+at["floor"] = rm.GROUND_Y
 rm.rush_through_portal = lambda *a, **k: False
 check("change_floor: rush missed -> the careful way", (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["careful"]),
       (True, 1))
+at["floor"] = rm.GROUND_Y
 check("change_floor(rush=False): no rush", (rm.change_floor(None, rm.UPPER_Y, lambda m: None, rush=False), got["careful"]),
       (True, 2))
+# The four-floor Entrance (2026-11): up a floor at a time by each floor's up portal; down by a drop (Down + Shift), its
+# down portal only if the drop missed.
+at["floor"], got["keys"] = rm.GROUND_Y, []
+rm._drop_floor = lambda h, to: got.__setitem__("drops", got["drops"] + 1) or bool(at.__setitem__("floor", to)) or True
+check("change_floor: ground -> 3rd floor, three up portals in a row",
+      (rm.change_floor(None, rm.FLOORS[3], lambda m: None), list(got["keys"]), at["floor"]), (True, ["up0", "up1", "up2"], -717))
+at["floor"], got["keys"], careful_before = rm.GROUND_Y, [], got["careful"]
+saved_up_here = rm._up_here
+rm._up_here = lambda h, to: bool(at.__setitem__("floor", to)) or True   # (Up where we landed works)
+check("change_floor: after the first up portal, Up again where we land (only the ground floor's portal walked to)",
+      (rm.change_floor(None, rm.FLOORS[3], lambda m: None), list(got["keys"]), got["careful"] - careful_before, at["floor"]),
+      (True, ["up0"], 1, -717))
+rm._up_here = saved_up_here
+check("change_floor: 3rd floor -> ground, three drops, no portal",
+      (rm.change_floor(None, rm.GROUND_Y, lambda m: None), got["drops"], got["keys"][3:]), (True, 3, []))
+at["floor"] = rm.FLOORS[2]
+rm._drop_floor = lambda h, to: False
+check("change_floor: a drop that missed -> that floor's down portal",
+      (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["keys"][-1], at["floor"]), (True, "down2", rm.UPPER_Y))
+check("the rooms' floors (map data): 1-6 ground, 7-12 1st, 13-16 2nd, 17-20 3rd",
+      [rm.FLOORS.index(rm.entrance_floor(r)) for r in range(1, 21)], [0] * 6 + [1] * 6 + [2] * 4 + [3] * 4)
+route = [r for part in rm.ROUTE.split(",") for a, _, b in [part.partition("-")]
+         for r in (range(int(a), int(b or a) + 1) if int(a) <= int(b or a) else range(int(a), int(b) - 1, -1))]
+check("the route: every room once, 17-20, 16-13, 7-12, 6-1", (sorted(route) == list(range(1, 21)), route[:5], route[-6:]),
+      (True, [17, 18, 19, 20, 16], [6, 5, 4, 3, 2, 1]))
+check("the rock layout's rooms (a jump on arrival)", sorted(rm.JUMP_ROOMS), [7, 8, 9, 10, 11, 12, 17, 18, 19, 20])
 
 importlib.reload(rm)
 dots = iter([(40.0, 78.5), (41.5, 57.5)])
@@ -112,6 +155,14 @@ rm.walk_to_x = lambda h, x, log=print: walked.append(x)
 check("take_portal: rushed up a floor, no careful walk", (rm.take_portal(None, 8, 39.5, "middle", lambda m: None), walked),
       ((41.5, 57.5), []))
 time.sleep = time_sleep
+
+# The room's name as OCR reads it on Linux: this font's "1" comes out as "l" (2026-11-09: room 17 read "<l7>", 15 "<l5>")
+check("map names: '1' read as 'l' in a room number",
+      [rm.parse_map_name(t) for t in ("HiddenStreet:FreeMarket<l7> | Hidden Street:Free Market-17> WORLO",
+                                      "Free Market <l5>", "Free Market <l>", "Free Market <ll>", "Free Market <10=")],
+      [17, 15, 1, 11, 10])
+check("map names: still not a room without the brackets, or past 20",
+      [rm.parse_map_name(t) for t in ("Free Market <2006> sale", "FreeMarket2096", "Free Market <25>")], [None, None, None])
 
 bad = 0
 for name, got, want in checks:

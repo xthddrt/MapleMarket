@@ -327,6 +327,8 @@ def close_launcher(log):
     left = _launcher_running()
     if left:
         log(f"  account fix: the launcher is still running ({len(left)} processes): ended")
+        if LINUX:
+            gio.linux.note_closing()   # (the focus going to another app next is the window manager's, not the owner's)
         subprocess.run(["kill", "-9"] + left, capture_output=True)
         time.sleep(1)
 
@@ -392,6 +394,8 @@ def sign_in_with_google(account, log):
             if any(is_google_button(w) for w, _, _ in ws):
                 break
         time.sleep(POLL_S)
+    if not account:   # (needed only now: a launcher that stays signed in restarts without one)
+        raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
     _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log, timeout=5)
     end = time.time() + STEP_TIMEOUT_S
     while time.time() < end and not _chrome_signin():
@@ -427,10 +431,18 @@ def _whats_new_close(ws):
 
 def play(log):
     """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window."""
-    end = time.time() + LAUNCHER_WAIT_S
+    end, reopened = time.time() + LAUNCHER_WAIT_S, False
     while time.time() < end:
         wins = _launcher_windows()
         if not wins:
+            if LINUX and not reopened and not _launcher_running():
+                # (2026-11-09 22:26: after Google's "Returning to the Launcher" the launcher was gone, no window and no
+                # process, and the wait ran out; the sign-in is kept by the browser, so a fresh launcher comes up
+                # signed in, with PLAY)
+                log("  account fix: the launcher closed after the sign-in: opening it again")
+                open_launcher(log)
+                reopened, end = True, time.time() + LAUNCHER_WAIT_S
+                continue
             time.sleep(POLL_S)
             continue
         _front(wins[0])
@@ -453,6 +465,12 @@ def play(log):
         wins = _launcher_windows()
         if wins:
             _shot(_grab(wins)[0], "no_play")
+        if LINUX:   # (what was there instead: the launcher's and the browser's windows, minimised ones too)
+            seen = [(w["owner"], w["title"][:50], "shown" if w["onscreen"] else "minimised") for w in gio.list_windows(False)
+                    if any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES) or _is_browser(w["owner"])]
+            log(f"  account fix: no PLAY; windows: {seen}; launcher processes: {len(_launcher_running())}")
+            for w in [w for w in gio.list_windows(True) if _is_browser(w["owner"])][:1]:
+                _shot(_grab([w])[0], "no_play_browser")
         raise Stuck("the launcher's PLAY button didn't show (its page didn't load)")
     # After PLAY (as account_recover.play, desk1 ab84277; owner, 2026-10-15, after the maintenance: PLAY first
     # downloaded the patch, the launcher showing its %, then PLAY came back and a second PLAY started the game): the
@@ -533,10 +551,7 @@ def _last_restart():
 def run(log=print, why="the account isn't verified", pause_s=0):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
     finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
-    account = _cfg().get("google_account")
-    if not account:
-        _alert(f"{why}, and there's no google_account in config.local.json: can't restart the game by myself", log)
-        return None
+    account = _cfg().get("google_account")   # (None: fine while the launcher stays signed in; see sign_in_with_google)
     # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
     # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
     # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
@@ -554,7 +569,7 @@ def run(log=print, why="the account isn't verified", pause_s=0):
         json.dump({"at": _state["last"], "why": why}, open(GUARD_FILE, "w", encoding="utf-8"))
     except OSError:
         pass
-    log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account}, PLAY)")
+    log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
     try:
         close_game(log)
         close_launcher(log)

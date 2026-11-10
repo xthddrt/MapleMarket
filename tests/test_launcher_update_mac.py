@@ -57,6 +57,18 @@ check("no update seen: PLAY again only after PLAY_AGAIN_S", (got, n), (77, 2))
 got, n, _ = run([["PLAY"]], game_after_clicks=1)
 check("the game starts after the first PLAY: one click", (got, n), (77, 1))
 
+if a.LINUX:   # (2026-11-09: the launcher gone after Google's "Returning to the Launcher": opened again at once, once)
+    shown, opened = {"n": 0}, []
+    win = {"id": 1, "x": 0, "y": 0, "w": 1024, "h": 720, "title": "Nexon Global Launcher"}
+    saved = a._launcher_windows, a._launcher_running, a.open_launcher
+    a._launcher_windows = lambda: [win] if opened else []
+    a._launcher_running = lambda: []
+    a.open_launcher = lambda log: opened.append(1)
+    got, n, lines = run([["PLAY"]], game_after_clicks=1)
+    check("launcher gone after the sign-in: opened again once, then PLAY", (got, n, len(opened)), (77, 1, 1))
+    check("...and said so", any("opening it again" in l for l in lines), True)
+    a._launcher_windows, a._launcher_running, a.open_launcher = saved
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

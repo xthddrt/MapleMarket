@@ -22,6 +22,42 @@ checks = [
     ("Linux takes the Mac's ways (Wine)", (gio.PLATFORM, gio.WINE), ("linux", True)),
     ("look: the config's, or the Mac's", gio.LOOK in ("mac", "win"), True),
 ]
+# The owner's pause (2026-11-09): an app with no X window in front (the Claude app) pauses all input and every
+# bring-to-front, decided once a spell; within CLOSE_GRACE_S of our own close of a window (or the start) it's the window
+# manager handing it the focus, not the owner.
+import time  # noqa: E402
+saved_env, saved_active = os.environ.get("WAYLAND_DISPLAY"), L._active
+os.environ["WAYLAND_DISPLAY"] = "wayland-0"
+front = {"id": 0x2600003}
+L._active = lambda: front["id"]
+L._last_close[0] = time.monotonic() - 60
+checks.append(("the game in front: no pause", L._owner_took_over(), False))
+front["id"] = 0
+checks.append(("Claude clicked while the game runs (even mid-walk): paused", L._owner_took_over(), True))
+front["id"] = 0x2600003
+L._owner_took_over()
+L.note_closing()   # (we close the launcher; the window manager hands the focus to Claude)
+front["id"] = 0
+checks.append(("Claude in front right after our own close: no pause (the window manager's doing)", L._owner_took_over(),
+               False))
+L._last_close[0] = time.monotonic() - 60
+checks.append(("...decided once for that spell (still no pause later in it)", L._owner_took_over(), False))
+front["id"] = 0x2600003
+L._owner_took_over()
+front["id"] = 0
+checks.append(("a new spell (the game was in front, then Claude clicked): paused", L._owner_took_over(), True))
+fronts, slept = iter([0, 0, 0x2600003]), []
+L._spell["owner"] = None
+L._active = lambda: next(fronts, 0x2600003)
+saved_sleep, time.sleep = time.sleep, (lambda s: slept.append(s))
+L._hold_for_owner()
+time.sleep = saved_sleep
+checks.append(("paused until a game-side window is in front again (one look still Claude, then the game)", len(slept), 1))
+L._active = saved_active
+if saved_env is None:
+    os.environ.pop("WAYLAND_DISPLAY")
+else:
+    os.environ["WAYLAND_DISPLAY"] = saved_env
 L.CLIENT_OFFSET = [5, 30]
 checks.append(("linux_client_offset in config.local.json wins", L._client_offset(1372, 800), (5, 30)))
 L.CLIENT_OFFSET = saved

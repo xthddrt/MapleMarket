@@ -66,7 +66,7 @@ sr.CHANNEL = ms.MEET_CHANNEL
 rm.set_location("entrance")
 rm.set_minimap(hwnd, "compact")
 pos = rm.find_dot(hwnd)
-if pos is not None and pos[1] == rm.UPPER_Y:
+if pos is not None and pos[1] != rm.GROUND_Y:
     rm.change_floor(hwnd, rm.GROUND_Y, log)
 rm.walk_to_dot(hwnd, spot_x, lambda m: None)
 time.sleep(0.8)

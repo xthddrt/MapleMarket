@@ -183,6 +183,7 @@ def close_window(hwnd):
     """Ask the window to close, as its title bar's close button does: WM_DELETE_WINDOW, sent to the window itself (with
     or without a window manager). Wine gives the program WM_CLOSE; the game then asks "Are you ready to exit?"."""
     w = _win(hwnd)
+    note_closing()
     try:
         msg = event.ClientMessage(window=w, client_type=_atom("WM_PROTOCOLS"),
                                   data=(32, [_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0]))
@@ -248,6 +249,7 @@ def activate(hwnd):
     application's own request can be refused as focus stealing); it also un-minimises. Failing that (no window
     manager), a raise and the keyboard focus. True once it's in front and not minimised."""
     w = _win(hwnd)
+    _hold_for_owner()   # (never pulls a window over an app the owner just clicked)
     for _ in range(5):
         if _active() == hwnd and not _minimised(hwnd):
             return True
@@ -328,11 +330,65 @@ def capture(hwnd, rect):
     return np.frombuffer(img.data, np.uint8).reshape(h, w, 4)[..., :3].copy()   # (B, G, R, x in memory)
 
 
+# ---------- the owner's pause ----------
+
+CLOSE_GRACE_S = 15   # after we close a window of ours (or start): another app taking the focus is the window manager's
+_last_close = [time.monotonic()]   # our own last close (from the start: the click in Claude that started this run)
+_spell = {"owner": None}   # this spell of an app with no X window in front: the owner's (True) or the WM's (False)
+_held = set()              # (event kind, key or button) we have pressed and not yet let go
+
+
+def note_closing():
+    """A window of ours is being closed, or its program ended: the window manager hands the focus to whatever is
+    behind it, maybe the Claude app (see _owner_took_over)."""
+    _last_close[0] = time.monotonic()
+
+
+def _owner_took_over():
+    """The owner has an app with no X window in front (owner, 2026-11-09: "when i click claude i want it to be up in
+    front ... script ends immediately or paused"): under Wayland this PC's Claude app (also Settings, Files ...; the
+    game, the launcher and Chrome are X windows). Decided once a spell, when it starts: within CLOSE_GRACE_S of our
+    own close of a window (or of the start) it's the window manager's doing, not the owner's."""
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return False
+    if _active() != 0:
+        _spell["owner"] = None
+        return False
+    if _spell["owner"] is None:
+        _spell["owner"] = time.monotonic() - _last_close[0] > CLOSE_GRACE_S
+    return _spell["owner"]
+
+
+def _hold_for_owner():
+    """Before any press, move, click, wheel notch or bring-to-front: while the owner has taken over (see above), every
+    key and button we hold let go, then wait right here, with no timeout, until a game-side window (the game, the
+    launcher, Chrome) is in front again: nothing is pulled in front of the owner's app meanwhile."""
+    if not _owner_took_over():
+        return
+    if _held:
+        for kind, detail in list(_held):
+            xtest.fake_input(_d(), X.KeyRelease if kind == X.KeyPress else X.ButtonRelease, detail)
+        _held.clear()
+        _d().sync()
+    print("  paused: another app (e.g. Claude) is in front; carrying on once the game (or the launcher, or Chrome) is "
+          "clicked again", flush=True)
+    t = time.monotonic()
+    while _active() == 0:
+        time.sleep(0.5)
+    print(f"  carrying on (paused {time.monotonic() - t:.0f} s)", flush=True)
+
+
 # ---------- mouse ----------
 
 def _fake(kind, detail=0, x=0, y=0):
+    if kind in (X.KeyPress, X.ButtonPress, X.MotionNotify):
+        _hold_for_owner()
     xtest.fake_input(_d(), kind, detail, x=x, y=y)
     _d().sync()
+    if kind in (X.KeyPress, X.ButtonPress):
+        _held.add((kind, detail))
+    elif kind in (X.KeyRelease, X.ButtonRelease):
+        _held.discard((X.KeyPress if kind == X.KeyRelease else X.ButtonPress, detail))
 
 
 def cursor_pos():

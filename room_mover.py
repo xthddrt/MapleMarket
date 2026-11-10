@@ -1,7 +1,9 @@
 """Moving between Free Market rooms (prototype).
 
-The Free Market Entrance (map 080002000) has a portal to each room: rooms 1-6 on the ground floor,
-7-11 upstairs. Portal positions come from the game's own map data. The character's position is
+The Free Market Entrance (map 080002000) has a portal to each room, on four floors since the game's update (seen
+2026-11-09; 20 rooms, was 11 on two floors): rooms 1-6 on the ground floor, 7-12 on the 1st, 13-16 on the 2nd, 17-20
+on the 3rd; each floor's up portal at its left end, its down portal at its right end. Portal positions come from the
+game's own map data. The character's position is
 read from the minimap (toggled with M): the compact "MINI MAP" panel draws the map at 1/16 scale
 with our character as the yellow dot. Each portal is entered from the exact dot position where it
 has always worked (learned from every entry, templates/portal_dots.json). Walking is holding
@@ -19,18 +21,26 @@ import numpy as np
 
 import shop_reader as sr
 
-# Free Market Entrance, from Map0_000.wz 080002000.img (portal x, floor y)
-ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (980, 3), 5: (1189, 3), 6: (1344, 3),
-                    7: (575, -267), 8: (727, -268), 9: (884, -267), 10: (1142, -267), 11: (1291, -265)}
-# The route through the rooms: room 1 is next to the up portal (left end of the ground floor), then
-# 7-11 along the upper floor to the down portal at its right end, then 6-2 back along the ground floor.
-ROUTE = "1,7-11,6-2"
-UP_PORTAL = 415      # ground floor: Up here leads upstairs (to x=462)
-DOWN_PORTAL = 1413   # upper floor: Up here leads down (to x=1455)
-GROUND_Y, UPPER_Y = 3, -267
-MINIMAP_CENTER = (478, 866)   # the entrance's miniMap centerX / centerY
+# Free Market Entrance, from Map0_000.wz 080002000.img (portal x, floor y), the 2026-11 layout
+ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (1028, 3), 5: (1189, 3), 6: (1344, 3),
+                    7: (525, -237), 8: (671, -237), 9: (827, -236), 10: (1029, -237), 11: (1193, -237), 12: (1346, -237),
+                    13: (707, -477), 14: (854, -477), 15: (1019, -477), 16: (1174, -477),
+                    17: (706, -717), 18: (853, -717), 19: (1021, -717), 20: (1173, -717)}
+FLOORS = (3, -237, -477, -717)                   # ground, 1st, 2nd, 3rd floor (their y)
+UP_PORTALS = {3: 415, -237: 416, -477: 596}      # a floor's up portal (its left end): Up leads to the next floor up
+DOWN_PORTALS = {-237: 1475, -477: 1294, -717: 1295}   # a floor's down portal (its right end): to the next floor down
+# The route through the rooms (owner, 2026-11-09, recorded: "up portal 3 times. then left to right. then drop down ...
+# then right to left, then down shift left to right, down shift right to left"): up the up portals to the 3rd floor,
+# 17-20, a drop (Down + Shift) to the 2nd, 16-13, a drop, 7-12, a drop, 6-1, ending by the ground floor's up portal
+# for the next channel's climb. (Each upper floor lies over the next one down: map data, 547-1343 over 367-1523.)
+ROUTE = "17-20,16-13,7-12,6-1"
+GROUND_Y, UPPER_Y = FLOORS[0], FLOORS[1]
+UP_PORTAL, DOWN_PORTAL = UP_PORTALS[GROUND_Y], DOWN_PORTALS[UPPER_Y]   # (the ground <-> 1st floor pair: store.py)
+MINIMAP_CENTER = (478, 1076)  # the entrance's miniMap centerX / centerY
 MINIMAP_SCALE = 16            # miniMap mag 4: one minimap pixel = 16 map pixels
-MINIMAP_SIZE = (133, 68)      # the entrance's miniMap width / height (2126 x 1090) at that scale
+MINIMAP_SIZE = (133, 81)      # the entrance's miniMap width / height (2126 x 1300) at that scale
+DOT_ABOVE_FLOOR = 110         # map pixels: the minimap draws a dot ~7 px above its floor's line (measured 2026-11-09: our
+                              # dot read y -107 on the ground floor, y 3); with floors 240 apart it must be allowed for
 COLLAPSED_BUTTONS = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_collapsed_buttons.png"))
 COLLAPSED_BUTTONS_MIN_X = 150   # after a map's name ("Hidden Street : Free Market <1>" is ~200 px)
 MINIMAP_TITLEBAR = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_titlebar.png"), cv2.IMREAD_GRAYSCALE)
@@ -52,7 +62,8 @@ if sr.gio.WINE:   # each PC learns its own (one shared file would get conflictin
     PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
                                                                                              #  the shared one)
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
-JUMP_ROOMS = range(7, 12)   # upstairs rooms: jump (Shift) on arrival to see the top row of shops
+JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms (map data, 2026-11): jump (Shift) on
+                                                     # arrival to see the top row of shops; 1-6, 13-16: the ground layout
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
 
 
@@ -177,9 +188,13 @@ def my_dot(frame):
     k = 1 + int(np.argmax(stats[1:, 4]))   # the dot is the biggest yellow blob
     if stats[k, 4] < 8:
         return None
-    my = centers[k][1] * MINIMAP_SCALE - MINIMAP_CENTER[1]
-    floor = GROUND_Y if abs(my - GROUND_Y) < abs(my - UPPER_Y) else UPPER_Y
-    return round(centers[k][0] * 2) / 2, floor
+    my = centers[k][1] * MINIMAP_SCALE - MINIMAP_CENTER[1] + DOT_ABOVE_FLOOR
+    return round(centers[k][0] * 2) / 2, min(FLOORS, key=lambda f: abs(my - f))
+
+
+def entrance_floor(room):
+    """The Entrance floor (its y) of this room's portal."""
+    return min(FLOORS, key=lambda f: abs(ENTRANCE_PORTALS[room][1] - f))
 
 
 def find_dot(hwnd, tries=12):
@@ -223,7 +238,9 @@ def portal_dots(key):
     entries = _portal_data().get(str(key), {})
     tried = sorted(((float(d), ok, bad) for d, (ok, bad) in entries.items() if ok > 0),
                    key=lambda e: (-(e[1] - 3 * e[2]), e[0]))
-    x = ENTRANCE_PORTALS[key][0] if isinstance(key, int) else (UP_PORTAL if key == "up" else DOWN_PORTAL)
+    # (a floor portal's key: "up0".."up2", "down1".."down3": that floor's (FLOORS index) up or down portal)
+    x = ENTRANCE_PORTALS[key][0] if isinstance(key, int) else \
+        (UP_PORTALS if key.startswith("up") else DOWN_PORTALS)[FLOORS[int(key[-1])]]
     from_map = round((x + MINIMAP_CENTER[0]) / MINIMAP_SCALE * 2) / 2
     best = tried[0][0] if tried else from_map   # (then a step either side of the best: room 3 had only 81.5, where Up
     #  failed 25 of 477 times with nothing else to try, e.g. order 420; other rooms' second spots let us in 11 of 14)
@@ -308,21 +325,21 @@ def go_through_portal(hwnd, key, went_through, log=print):
 # as "≤1>" or "<10="), "... Free Market Entrance". Only that, with a room 1-11, is a map name: any digits
 # after "Market" were taken before, and the scrolling announcement or a sign under the title gave rooms
 # 2006, 2096, 0 and 2995000 (2026-10-09), one of them taken for a room and walked out of with Up.
-ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*(\d{1,2})\s*[>≥»›)\]}=]")
+ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*([\dlI|]{1,2})\s*[>≥»›)\]}=]")
+ONE_LIKE = str.maketrans("lI|", "111")   # (OCR reads this font's "1" as "l": "Free Market<l7>" for room 17, 2026-11-09)
 ENTRANCE_TITLE = re.compile(r"Free\s*Market\s*Entrance")
-ROOMS = range(1, 12)
+ROOMS = range(1, 21)   # (20 rooms since 2026-11; 11 before)
 MAP_READ_GAP_S = 0.2   # two readings of the map's name must agree this far apart (not one frame read twice; was 0.5)
 MAP_READ_TRIES = 10
 
 
 def parse_map_name(text):
-    """"entrance", a room number (1-11), or None for anything else (unknown)."""
+    """"entrance", a room number (1-20), or None for anything else (unknown)."""
     if ENTRANCE_TITLE.search(text or ""):
         return "entrance"
     m = ROOM_TITLE.search(text or "")
-    if m and int(m.group(1)) in ROOMS:
-        return int(m.group(1))
-    return None
+    room = int(m.group(1).translate(ONE_LIKE)) if m else None
+    return room if room in ROOMS else None
 
 
 def read_map_text(frame):
@@ -410,25 +427,64 @@ def up_into_new_map(hwnd, wait=3.0, log=print):
 
 
 def change_floor(hwnd, to_floor, log=print, rush=True):
-    """Use the Entrance's up portal (ground floor, left end) or down portal (upper floor, right
-    end). Same map, so the minimap stays open and the dot shows which floor we're on. Rushed first (as a buy order's
+    """To that Entrance floor, a floor at a time: each floor's up portal (its left end) or down portal (its right end).
+    Same map, so the minimap stays open and the dot shows which floor we're on. Each step rushed first (as a buy order's
     trip: straight at it, Up on every look near it; owner, 2026-10-16: "i hate this shuffle in front of portal"), the
     careful way (go_through_portal: onto the learned spot, then Up) only if that missed."""
-    key = "up" if to_floor == UPPER_Y else "down"
-    log(f"  to the {'upper' if to_floor == UPPER_Y else 'ground'} floor")
-    if rush:
-        start = GROUND_Y if to_floor == UPPER_Y else UPPER_Y
-        if rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(to_floor), log, floor=start):
-            return True
-        log("  rush to the floor portal missed; the careful way")
+    pos, came_up = find_dot(hwnd), False
+    while pos is not None and pos[1] != to_floor:
+        here = FLOORS.index(pos[1])
+        step = FLOORS[here + (1 if FLOORS.index(to_floor) > here else -1)]
+        key = f"{'up' if FLOORS.index(step) > here else 'down'}{here}"
+        log(f"  to floor {FLOORS.index(step)} ({'a drop' if key.startswith('down') else key})")
+        if key.startswith("down") and _drop_floor(hwnd, step):   # (down: a drop; its portal only if that missed)
+            pos, came_up = find_dot(hwnd), False
+            continue
+        # (just up an up portal: we stand on this floor's up portal, as the owner's recording shows ("up portal 3
+        # times"): Up again where we are; 2026-11-09 the walk onto its spot missed on the 1st and 2nd floors)
+        if not (came_up and _up_here(hwnd, step)) and not (rush and _rush_floor(hwnd, key, pos[1], step, log)) \
+                and not _careful_floor(hwnd, key, step, log):
+            return False
+        pos, came_up = find_dot(hwnd), key.startswith("up")
+    return pos is not None
 
-    def went_through():
-        sr.press_key("up")
-        time.sleep(0.6)
-        pos = find_dot(hwnd)
-        return pos is not None and pos[1] == to_floor
 
-    return go_through_portal(hwnd, key, went_through, log)
+def _up_here(hwnd, to):
+    """Up where we stand; True once our dot is on floor `to`."""
+    sr.press_key("up")
+    time.sleep(0.6)
+    pos = find_dot(hwnd)
+    return pos is not None and pos[1] == to
+
+
+def _drop_floor(hwnd, to, timeout=2.0):
+    """Down + jump through this Entrance floor onto the one below (owner, 2026-11-09: "drop down which is hold down
+    shift"; as _drop in a room). True once our dot is on it."""
+    sr.key_down("down")
+    try:
+        sr.press_key("shift")
+        end = time.time() + timeout
+        while time.time() < end:
+            d = my_dot(sr.grab(hwnd))
+            if d is not None and d[1] == to:
+                break
+            time.sleep(0.05)
+    finally:
+        sr.key_up("down")
+    time.sleep(0.3)   # (landed and still)
+    pos = find_dot(hwnd)
+    return pos is not None and pos[1] == to
+
+
+def _rush_floor(hwnd, key, frm, to, log):
+    if rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(to), log, floor=frm):
+        return True
+    log("  rush to the floor portal missed; the careful way")
+    return False
+
+
+def _careful_floor(hwnd, key, to, log):
+    return go_through_portal(hwnd, key, lambda: _up_here(hwnd, to), log)
 
 
 def enter_room(hwnd, room, log=print, keep_minimap=False):
@@ -442,7 +498,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False):
     if not set_minimap(hwnd, "compact"):
         log("  couldn't open the minimap")
         return False
-    floor = GROUND_Y if ENTRANCE_PORTALS[room][1] > -100 else UPPER_Y
+    floor = entrance_floor(room)
     pos = find_dot(hwnd)
     if pos is None:
         log("  can't see our dot on the minimap")
@@ -604,18 +660,14 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
     if not set_minimap(hwnd, "compact"):
         log("  couldn't open the minimap")
         return False
-    floor = GROUND_Y if ENTRANCE_PORTALS[room][1] > -100 else UPPER_Y
+    floor = entrance_floor(room)
     pos = find_dot(hwnd, tries=4)
     if pos is None:
         log("  can't see our dot on the minimap")
         return False
-    if pos[1] != floor:
-        key = "up" if floor == UPPER_Y else "down"
-        if not rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(floor), log):
-            log("  rush to the floor portal missed; the careful way")
-            if not change_floor(hwnd, floor, log, rush=False):
-                log("  couldn't change floor")
-                return False
+    if pos[1] != floor and not change_floor(hwnd, floor, log):   # (each floor's portal rushed, the careful way if missed)
+        log("  couldn't change floor")
+        return False
     t_floor = time.time()
     set_location(None)
     if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log, floor=floor):

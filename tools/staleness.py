@@ -17,7 +17,7 @@ ROUTE = [1, 7, 8, 9, 10, 11, 6, 5, 4, 3, 2]
 
 
 def main():
-    spec = sys.argv[1] if len(sys.argv) > 1 else "1-20"
+    spec = sys.argv[1] if len(sys.argv) > 1 else "1-40"
     a, _, b = spec.partition("-")
     channels = list(range(int(a), int(b or a) + 1))
     cov = sync_client.get(sync_client.load_config(), "/api/coverage", timeout=20)

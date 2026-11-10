@@ -2388,7 +2388,7 @@ def space_chances(db, prior_weight=5.0, into=None):
         n = sum(h[1] for (c, r), h in seen.items() if r == room)
         rate[room] = hits / n if n else 0.5
     chances = {}
-    for ch in range(1, 21):   # (20 channels since 2026-10-14)
+    for ch in range(1, 41):   # (40 channels since 2026-11; 20 from 2026-10-14)
         for room in range(1, 12):
             hits, n = seen.get((ch, room), (0, 0))
             chances[(ch, room)] = (hits + prior_weight * rate[room]) / (n + prior_weight)
