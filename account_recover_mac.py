@@ -55,7 +55,7 @@ LAUNCHER_WAIT_S = float(os.environ.get("MM_LAUNCHER_WAIT_S", 30))   # (monitor-f
 POLL_S = 0.3
 CLOSE_TRIES = 3
 CLOSE_WAIT_S = 30
-GUARD_S = 30 * 60
+GUARD_S = float(os.environ.get("MM_RESTART_GUARD_MIN", 30)) * 60   # (monitor-filter's live block testing sets 0: it restarts the game every few minutes by design)
 GUARD_FILE = os.path.join(ROOT, "logs", "client_restart.json")
 _state = {"last": 0.0}
 
