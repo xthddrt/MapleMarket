@@ -140,6 +140,31 @@ def _page(title):
     return title.lower().replace("google chrome", "")
 
 
+def _chrome_profile(account):
+    """The Chrome profile folder signed in as `account` (Chrome's own list in Local State), or None."""
+    try:
+        with open(os.path.expanduser("~/.config/google-chrome/Local State"), encoding="utf-8") as f:
+            profiles = json.load(f)["profile"]["info_cache"]
+    except (OSError, ValueError, KeyError):
+        return None
+    return next((d for d, p in profiles.items() if (p.get("user_name") or "").lower() == account.lower()), None)
+
+
+def _account_profile_in_front(account, log):
+    """Linux: the launcher hands Google's page to Chrome, which opens it in its last active profile window (2026-11-11:
+    Richard's Default profile, after a re-login). A window of the account's own profile, opened just before, makes it
+    that one (owner: "go to the one you are supposed to")."""
+    profile = _chrome_profile(account)
+    if not profile:
+        log(f"  account fix: no Chrome profile is signed in as {account}; the page opens where Chrome puts it")
+        return
+    # (--ozone-platform=x11: a Chrome started here must be an X11 window, which _windows finds under XWayland)
+    subprocess.Popen(["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")
+    time.sleep(2)
+
+
 def _chrome_signin():
     return _windows(_is_browser,
                     lambda t: "google" in _page(t) and ("sign in" in _page(t) or "choose" in _page(t)))
@@ -396,6 +421,8 @@ def sign_in_with_google(account, log):
         time.sleep(POLL_S)
     if not account:   # (needed only now: a launcher that stays signed in restarts without one)
         raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
+    if LINUX:
+        _account_profile_in_front(account, log)
     _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log, timeout=5)
     end = time.time() + STEP_TIMEOUT_S
     while time.time() < end and not _chrome_signin():
