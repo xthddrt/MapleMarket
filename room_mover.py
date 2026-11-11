@@ -13,6 +13,7 @@ Up again leads back to the Entrance.
 """
 import json
 import os
+import random
 import re
 import time
 
@@ -1915,16 +1916,18 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     # 2026-10-17: "remove channel repeat restriction"; was: each channel at most once a pass, code review 2026-10-11)
     """The channel to scrape next (--next oldest; owner, 2026-10-11): of `channels` (not in skip), the one whose
     stalest room was crawled longest ago by any PC, leaving out channels another PC is scraping now unless every
-    channel is; ties: the channel we're on, then the lowest. None if there's nothing left to pick."""
+    channel is; ties: the channel we're on, then a random one (owner, 2026-11-11: with the 40 channels all 'never'
+    crawled, the lowest-numbered won every time). None if there's nothing left to pick."""
     ages = channel_ages([c for c in channels if c not in skip], rooms, db, log)
     if not ages:
         return None
     free = {c: a for c, a in ages.items() if not a[1]} or ages
-    pick = min(free, key=lambda c: (free[c][0], c != current, c))
+    tie = {c: random.random() for c in ages}
+    pick = min(free, key=lambda c: (free[c][0], c != current, tie[c]))
     # The server hands the channel out (claim_channel; owner, 2026-10-11: two PCs must never scrape one channel at once):
     # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
     # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
-    claimed, why = claim_channel(sorted(ages, key=lambda c: (ages[c][0], c != current, c)))
+    claimed, why = claim_channel(sorted(ages, key=lambda c: (ages[c][0], c != current, tie[c])))
     if claimed is not None:
         pick = claimed
     now = time.time()
