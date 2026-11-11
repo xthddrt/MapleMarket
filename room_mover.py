@@ -857,12 +857,25 @@ def record_entrance(hwnd, room, log=print):
     if pos is None:
         return
     dots = room_dots()
-    old = dots.get(str(room), {}).get("entrance")
-    if old is None or abs(old[0] - pos[0]) > AT_ENTRANCE_X or abs(old[1] - pos[1]) > AT_ENTRANCE_Y:
+    entry = dots.setdefault(str(room), {})
+    old, here = entry.get("entrance"), [round(pos[0], 1), round(pos[1], 1)]
+    near = lambda a: a is not None and abs(a[0] - pos[0]) <= AT_ENTRANCE_X and abs(a[1] - pos[1]) <= AT_ENTRANCE_Y
+    if near(old):
+        if entry.pop("candidate", None) is not None:
+            _write_json(ROOM_DOTS, dots)
+        return
+    # A different spot replaces the known one only when the next arrival lands there too: one odd arrival (a fall, a
+    # misread dot) set room 7's to (80.5, 82.5), off its layout's portal at (70.5, 72.5); walking back there, Up did
+    # nothing, and every login put the character back in that room (owner, 2026-11-11).
+    if old is None or near(entry.get("candidate")):
         if old is not None:
-            log(f"  room {room}: arrived at minimap {pos}, not {old} as before; using the new spot")
-        dots.setdefault(str(room), {})["entrance"] = [round(pos[0], 1), round(pos[1], 1)]
-        _write_json(ROOM_DOTS, dots)
+            log(f"  room {room}: arrived at minimap {pos} twice, not {old} as before; using the new spot")
+        entry.pop("candidate", None)
+        entry["entrance"] = here
+    else:
+        log(f"  room {room}: arrived at minimap {pos}, not {old} as before; kept until an arrival there again")
+        entry["candidate"] = here
+    _write_json(ROOM_DOTS, dots)
 
 
 def walk_to_x(hwnd, target, log=print):
