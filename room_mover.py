@@ -1663,7 +1663,7 @@ LAGGING_ROOM_S = 3 * 3600   # a room this much older than a channel's STALE_ROOM
 LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms crawled this recently are skipped in its pass
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) >= {FRESH_SHARE} * shops_found)")
-ROOM_FRESH_MIN = 30   # a room crawled completely this recently in the same channel is skipped when the channel starts
+ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 30))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
 
 
 def recently_crawled(db, ch, minutes, log=print):
