@@ -121,9 +121,10 @@ LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every ite
 # it's saved without its stats (not read: stats and stats_checked NULL), and a cut-off name that several equipment
 # names fit stays cut off, unverified. True: hovered for its stats as before.
 HOVER_EQUIPMENT = False
-# ... except these, hovered for their stats on every scan (owner, 2026-10-17: "start tracking Work Gloves 1082000.
-# because they are being scrolled and traded at prices that are super important to their stats"); not bought
-HOVER_EQUIPMENT_IDS = {1082000: "Work Gloves"}
+# ... except a sold one: hovered for its stats, which are what its price paid for (owner, 2026-11-12: "if it is a item that
+# is sold and it is an equipment which can have altered stats, please hover it. and stop hovering all work gloves. just
+# hover work gloves that have been sold"; until then Work Gloves 1082000 were hovered on every scan, 2026-10-17)
+HOVER_SOLD_EQUIPMENT = True
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
 CURRENT_SIGN = None   # the sign point of the shop being read (set by room_crawler; for buy orders)
@@ -2315,8 +2316,8 @@ def scan_live(hwnd, room=None, db=None):
                 # equipment: a cut-off name that could also be a scroll or an NX item, or a name shared with an NX
                 # item (Black Cat Gloves, Red Headband, Rose, ...: the hover tells them apart), is hovered as before.
                 names = (it.get("candidates") or game_names_starting(shown)) if cut else [it["item_name"]]
-                tracked = any(e[0] in HOVER_EQUIPMENT_IDS for n in names for e in GAME_ITEMS.get(n, []))
-                if names and not tracked and all(n in GAME_ITEMS and all(e[1] == 1 for e in GAME_ITEMS[n]) for n in names):
+                sold = HOVER_SOLD_EQUIPMENT and it["sold"]
+                if names and not sold and all(n in GAME_ITEMS and all(e[1] == 1 for e in GAME_ITEMS[n]) for n in names):
                     if cut:
                         it["name_checked"] = False   # (several equipment names fit: which one isn't known)
                     set_game_item(it)
