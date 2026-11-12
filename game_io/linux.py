@@ -193,8 +193,30 @@ def close_window(hwnd):
         pass
 
 
+# MM_NESTED: the game on an X display of its own (a rootful Xwayland window: relax/live_nested.sh in monitor-filter).
+# The owner using another app takes the desktop's keyboard focus from that window, and with it the X focus of every
+# window inside it (none has it): not someone using the game, so the focus goes back to the window that last had it.
+NESTED = bool(os.environ.get("MM_NESTED"))
+_LAST_ACTIVE = [0]
+
+
 def _active():
     """The window in front (0: none of X's, e.g. a Wayland app under XWayland)."""
+    w = _active_x()
+    if not NESTED or w:
+        _LAST_ACTIVE[0] = w or _LAST_ACTIVE[0]
+        return w
+    if _LAST_ACTIVE[0]:
+        try:
+            _win(_LAST_ACTIVE[0]).set_input_focus(X.RevertToParent, X.CurrentTime)
+            _d().sync()
+            return _active_x() or _LAST_ACTIVE[0]
+        except error.XError:   # (gone)
+            _LAST_ACTIVE[0] = 0
+    return 0
+
+
+def _active_x():
     v = _prop(_root(), "_NET_ACTIVE_WINDOW")
     if v is not None:
         return int(v[0]) if len(v) else 0
@@ -250,6 +272,9 @@ def activate(hwnd):
     manager), a raise and the keyboard focus. True once it's in front and not minimised."""
     w = _win(hwnd)
     _hold_for_owner()   # (never pulls a window over an app the owner just clicked)
+    if NESTED:   # (no window manager there: a window can have the focus under another, which then takes the clicks)
+        w.configure(stack_mode=X.Above, onerror=error.CatchError())
+        _d().sync()
     for _ in range(5):
         if _active() == hwnd and not _minimised(hwnd):
             return True
@@ -317,6 +342,14 @@ def title_bar_point(hwnd):
 
 def capture(hwnd, rect):
     left, top, w, h = rect
+    # (X takes no picture of a window's part off the screen: a window sticking out of it, e.g. Chrome's cascaded windows on
+    # a display of the game's own (MM_NESTED), gets its on-screen part, black elsewhere)
+    sw, sh = _root().get_geometry().width, _root().get_geometry().height
+    l, t, r, b = max(left, 0), max(top, 0), min(left + w, sw), min(top + h, sh)
+    if NESTED and (l, t, r, b) != (left, top, left + w, top + h) and r > l and b > t:
+        out = np.zeros((h, w, 3), np.uint8)
+        out[t - top:b - top, l - left:r - left] = capture(hwnd, (l, t, r - l, b - t))
+        return out
     win = _win(hwnd)
     try:
         at = _root().translate_coords(win, 0, 0)

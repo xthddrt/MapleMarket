@@ -140,10 +140,15 @@ def _page(title):
     return title.lower().replace("google chrome", "")
 
 
+# MM_CHROME_DIR: a Chrome data folder of its own, for a game run on a display of its own (a Chrome already open on the
+# desktop would otherwise take Google's page, out of reach of that display)
+CHROME_DIR = os.environ.get("MM_CHROME_DIR") or os.path.expanduser("~/.config/google-chrome")
+
+
 def _chrome_profile(account):
     """The Chrome profile folder signed in as `account` (Chrome's own list in Local State), or None."""
     try:
-        with open(os.path.expanduser("~/.config/google-chrome/Local State"), encoding="utf-8") as f:
+        with open(os.path.join(CHROME_DIR, "Local State"), encoding="utf-8") as f:
             profiles = json.load(f)["profile"]["info_cache"]
     except (OSError, ValueError, KeyError):
         return None
@@ -159,7 +164,8 @@ def _account_profile_in_front(account, log):
         log(f"  account fix: no Chrome profile is signed in as {account}; the page opens where Chrome puts it")
         return
     # (--ozone-platform=x11: a Chrome started here must be an X11 window, which _windows finds under XWayland)
-    subprocess.Popen(["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"],
+    subprocess.Popen(["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"]
+                     + ([f"--user-data-dir={CHROME_DIR}"] if os.environ.get("MM_CHROME_DIR") else []),
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")
     time.sleep(2)
@@ -224,7 +230,7 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
     timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
     account_recover: desk1's bookmark matched the account while the page loaded). Raises Stuck (screen saved) if it
     never shows, or OwnersTurn if a stop word shows."""
-    end, img = time.time() + timeout, None
+    end, img, poked = time.time() + timeout, None, False
     while time.time() < end:
         wins = get_wins()
         if not wins:
@@ -233,6 +239,12 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
+        if LINUX and gio.linux.NESTED and not ws and not poked:
+            # (a display of its own, no window manager: the launcher's page stays white until it gets input, 2026-11-12
+            # 13:40, the owner's click drew it; a click on its title bar, which does nothing else)
+            poked = True
+            _click(wins[0]["x"] + wins[0]["w"] // 2, wins[0]["y"] + 10)
+            end += 5
         joined = " ".join(w for w, _, _ in ws).lower()
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
