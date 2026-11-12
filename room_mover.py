@@ -68,13 +68,31 @@ JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms 
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
 
 
+# PINNED (config.local.json "minimap_pinned": true; owner, 2026-11-12: "keep the minimap bottom right ... have it on the
+# most descriptive toggle and keep using it"): the minimap stays open in its full state (the map's name in its header,
+# the map under it) wherever the owner put it, and M is never pressed: the name and our dot are read from that panel.
+# Its place is found on every look: the game keeps it on screen, so it sits higher in the full state, and per map size.
+PINNED = bool(sr._local_setting("minimap_pinned", False))
+# The full state's map, from where the compact state's is (its header above), measured 2026-11-12: the Entrance's
+# map, compact at (17, 25) from the title bar, full at (20, 68); a room's, from the owner's walk through every room
+# (tools/record_portals.py): arrivals read the recorded entrances' y (74.5 downstairs, 72.5 upstairs) at 39, and their
+# x 3 short of them (99.5, 67.5) at 3, so 0.
+FULL_PICTURE_SHIFT = (3, 43)
+FULL_ROOM_SHIFT = (0, 39)
+
+
+def _panel_search_area(frame):
+    """(area, x, y): where the panel's title bar is looked for: the top-left corner, or the whole screen when pinned."""
+    return (frame, 0, 0) if PINNED else (frame[0:300, 0:400], 0, 0)
+
+
 def minimap_panel(frame):
     """Top-left of the open minimap panel's "MINI MAP" title bar, or None (collapsed or hidden).
     The panel is see-through; its title bar isn't, so that's what's matched. The server's
     scrolling announcement can pass over the title bar: then the panel's bottom edge gives its
     height, and its left edge is where the title bar was last seen (the panel doesn't move by itself)."""
     global LAST_PANEL_X
-    area = cv2.cvtColor(frame[0:300, 0:400], cv2.COLOR_BGR2GRAY)
+    area = cv2.cvtColor(_panel_search_area(frame)[0], cv2.COLOR_BGR2GRAY)
     score, (x, y) = max(cv2.minMaxLoc(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED))[1::2] for tpl in MINIMAP_TITLEBARS)
     if score >= 0.9:
         LAST_PANEL_X = x
@@ -104,7 +122,9 @@ def minimap_picture(frame):
         return None
     px, py = panel
     if _has_header(frame, px, py):
-        return None   # the full state
+        if not PINNED:
+            return None   # the full state
+        px, py = px + FULL_PICTURE_SHIFT[0], py + FULL_PICTURE_SHIFT[1]   # (pinned: the full state's map)
     x0, y0 = px + PICTURE_OFFSET[0], py + PICTURE_OFFSET[1]
     w, h = MINIMAP_SIZE
     return x0, y0, x0 + w - 1, y0 + h - 1
@@ -139,6 +159,10 @@ def set_minimap(hwnd, want):
     press showing within 0.03 s (2026-10-11 probe). The quick way first: after each press only the picture checks
     (no OCR: in a room, whose own minimap panel the pictures don't know, every look fell back to OCR, 0.5-1.3 s,
     and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful)."""
+    if PINNED:   # (always the full state: a look, and M only if it isn't; no toggling)
+        want = "full"
+        if minimap_state(sr.grab(hwnd), ocr=False) == want:
+            return True
     for _ in range(4):
         if minimap_state(sr.grab(hwnd), ocr=False) == want:
             time.sleep(0.04)
@@ -347,6 +371,9 @@ def read_map_text(frame):
     """(map name or None, the OCR text): one OCR of the minimap title's letters (black when it's
     collapsed; white when open, tried second), which also leaves out the yellow announcement."""
     x0, y0, x1, y1 = sr.MINIMAP_BOX
+    panel = minimap_panel(frame) if PINNED else None
+    if panel is not None:   # (pinned: the full state's header, wherever the panel is)
+        x0, y0, x1, y1 = panel[0], panel[1], panel[0] + x1 - x0, panel[1] + y1 - y0
     area = frame[y0:y1, x0:x1]
     texts = []
     for mask in (area.max(axis=2) < 60, area.min(axis=2) > 190):
@@ -811,7 +838,11 @@ def room_dot(frame):
     if minimap_state(frame, ocr=False) == "collapsed":
         return None
     y0, y1, x0, x1 = ROOM_DOT_AREA
-    a = frame[y0:y1, x0:x1].astype(np.int16)
+    dx = dy = 0
+    panel = minimap_panel(frame) if PINNED else None
+    if panel is not None:   # (pinned: the area under the full state's header, wherever the panel is; the dot is given
+        dx, dy = panel[0] + FULL_ROOM_SHIFT[0], panel[1] + FULL_ROOM_SHIFT[1]   # as on a top-left compact panel)
+    a = frame[y0 + dy:y1 + dy, x0 + dx:x1 + dx].astype(np.int16)
     ours = np.zeros(a.shape[:2], np.uint8)
     for c in DOT_COLOURS:
         ours |= (np.abs(a - c).max(axis=2) <= DOT_TOLERANCE).astype(np.uint8)
@@ -838,7 +869,7 @@ def show_room_minimap(hwnd):
     so it's told by the dot). Our dot, or None."""
     for _ in range(3):
         pos = find_room_dot(hwnd, tries=3)
-        if pos is not None:
+        if pos is not None or PINNED:
             return pos
         sr.press_key("m")
         time.sleep(0.5)
@@ -1284,6 +1315,8 @@ def room_by_clicks(hwnd, log=print):
     """"entrance", a room number or None: the map's name read with mouse clicks only, the minimap's own - collapsing
     it and its + opening it again (no M: with a store window up letters go into its title; owner 2026-10-16: a store
     set up by hand must have its room recorded too)."""
+    if PINNED:   # (the name is in the open panel's header: no clicks)
+        return map_name_now(hwnd, log=log)
     if MINIMAP_MINUS is None or MINIMAP_PLUS is None:
         return None
     was = minimap_state(sr.grab(hwnd), ocr=False)
@@ -1785,7 +1818,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         elif crawl is not None:
             log(f"  in room {room}")
             # The open minimap panel would cover any shop sign under it: collapse it first.
-            if minimap_state(sr.grab(hwnd)) != "collapsed":   # it could hide a shop sign
+            if not PINNED and minimap_state(sr.grab(hwnd)) != "collapsed":   # it could hide a shop sign
                 problem = "the minimap isn't collapsed"
             else:
                 # (the pre-shop, OWNER_DECISIONS 43: the room's look checked for a free store spot first)

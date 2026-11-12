@@ -19,16 +19,19 @@
 #  * linux/nexon-launcher draws the launcher's page without the GPU and with Chromium's occlusion check off here.
 cd "$(dirname "$0")/.." || exit 1
 MM=$PWD
-NESTED=:5   # (linux/xdg-open and linux/nexon-launcher check for this display by name: the launcher runs under sudo,
-            #  which drops every other variable)
+NESTED=${MM_DISPLAY:-:5}   # (another scraper on the same PC: MM_DISPLAY=:6 from its own checkout, with its own
+    # config.local.json and wine_prefix; linux/xdg-open and linux/nexon-launcher tell :5-:9 apart by DISPLAY alone, as
+    # the launcher runs under sudo, which drops every other variable)
 if ! DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1; then
-    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only)
-    setsid Xwayland "$NESTED" -geometry 1400x820 -decorate -ac >logs/xwayland.log 2>&1 < /dev/null &
+    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
+    # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
+    setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac >logs/xwayland.log 2>&1 < /dev/null &
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
 fi
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
     >/dev/null 2>&1
-export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$HOME/.config/google-chrome-maple}
+CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
+export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
 unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
 exec "$@"

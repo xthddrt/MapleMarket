@@ -1,10 +1,13 @@
 #!/bin/bash
-# Wine's browser in the game's prefix (set by linux/own_display.sh): on the game's own display (:5) web pages the
-# launcher hands out (Google's sign-in) open in the Chrome kept for it there; anywhere else, and for anything else, the
-# real xdg-open. Decided by DISPLAY: the launcher runs under sudo, which drops every other variable.
+# Wine's browser in the game's prefix (set by linux/own_display.sh): on a game's own display (:5-:9) web pages the
+# launcher hands out (Google's sign-in) open in the Chrome kept for that display (~/.config/google-chrome-maple for :5,
+# ...-maple-6 for :6, ...); anywhere else, and for anything else, the real xdg-open. Decided by DISPLAY: the launcher
+# runs under sudo, which drops every other variable.
 echo "$(date '+%F %T') DISPLAY=$DISPLAY ${1:0:80}" >> "$(dirname "$0")/../logs/xdg-open.log"
 case "$DISPLAY:$1" in
-  :5:http://*|:5:https://*) exec google-chrome --ozone-platform=x11 --user-data-dir="$HOME/.config/google-chrome-maple" \
-                                --profile-directory="Profile 2" "$@" >/dev/null 2>&1 ;;
+  :[5-9]:http://*|:[5-9]:https://*)
+    dir=$HOME/.config/google-chrome-maple; [ "$DISPLAY" = ":5" ] || dir=$dir-${DISPLAY#:}
+    profile=Default; [ -d "$dir/Profile 2" ] && profile="Profile 2"   # (:5's was a copy of the desktop's Profile 2)
+    exec google-chrome --ozone-platform=x11 --user-data-dir="$dir" --profile-directory="$profile" "$@" >/dev/null 2>&1 ;;
   *) exec /usr/bin/xdg-open "$@" ;;
 esac

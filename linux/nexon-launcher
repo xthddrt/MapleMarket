@@ -36,7 +36,7 @@ args=(--disable-blink-features=TextDecoratingBox)
 # that display's window, when the desktop hides it, holds GPU drawing back and the page stayed white (2026-11-12 13:40).
 # (and Chromium's occlusion check off: under Wine with no window manager it took the page for hidden and never drew it
 # until a real click; 2026-11-12 13:58)
-[ "${DISPLAY:-}" = ":5" ] && args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
+[[ "${DISPLAY:-}" == :[5-9] ]] && args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding)
 for a in "$@"; do
   case "$a" in
