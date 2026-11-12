@@ -1885,9 +1885,11 @@ def channel_ages(channels, rooms, db=None, log=print):
     except Exception as e:   # (an older server without /api/coverage, or no network: this PC's own crawls only)
         log(f"  channel order: the server's coverage couldn't be read ({type(e).__name__}: {e}); using this PC's crawls")
     con = db or sr.open_db()
-    own = con.execute(   # (only crawls that read most of the room's shops: FRESH_SQL)
+    own = con.execute(   # (any finished crawl: a room with a full shop never reads "most of its shops" (FRESH_SQL),
+        # so its channel stayed 'never' and was picked again and again, channel 29 room 6 eleven times in a row,
+        # 2026-11-12 02:28-02:32; for the order a visit is a visit, the room list still skips only fresh rooms)
         "SELECT channel, room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(finished_at))) FROM crawls "
-        f"WHERE channel IS NOT NULL AND room IS NOT NULL AND {FRESH_SQL} "
+        "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
         "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
     if db is None:
         con.close()
