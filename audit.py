@@ -4,8 +4,9 @@
 - equipment stats against a fresh read of the saved tooltip, and against the item's base stats
 Prints every disagreement. Read-only: it doesn't change the database.
 
-    python audit.py
+    python audit.py [--since 2026-11-12T15:43]
 """
+import sys
 import glob
 import json
 import os
@@ -24,7 +25,10 @@ def main():
         "max_mp, accuracy, evasion, speed, jump, critical_rate, critical_damage, knockback_chance, "
         "upgrade_slots FROM game_items")}
     problems = defaultdict(list)
-    scans = db.execute("SELECT id, scanned_at, channel, room, seller, shop_title, image_path FROM scans ORDER BY id").fetchall()
+    # (--since 2026-11-12T15:43: only the scans from then on, e.g. one run's; default: all)
+    since = sys.argv[sys.argv.index("--since") + 1] if "--since" in sys.argv else ""
+    scans = db.execute("SELECT id, scanned_at, channel, room, seller, shop_title, image_path FROM scans "
+                       "WHERE scanned_at >= ? ORDER BY id", (since,)).fetchall()
     total = 0
     for sid, at, ch, room, seller, title, img in scans:
         listings = db.execute("SELECT id, position, item_name, quantity, bundle_size, price, sold, name_checked, "
