@@ -1,0 +1,34 @@
+#!/bin/bash
+# Runs a command (the scraper, or monitor-filter's live loop) with the game on an X display of its own, so the owner
+# can use the PC meanwhile (owner, 2026-11-12: "the entire computer is unavailable to me").
+#
+#   linux/own_display.sh .venv/bin/python task_runner.py --mover ...
+#
+# The display: a rootful Xwayland window on the desktop, "Xwayland on :5" (GPU-accelerated: the game's Vulkan draws
+# there). The game, the launcher and the sign-in Chrome open inside it; the scraper's clicks, keys and screenshots stay
+# inside it, and a window over it on the desktop doesn't stop them. Don't click inside it while the scraper runs.
+#
+# Set up with it:
+#  * MM_NESTED=1: game_io/linux.py gives back the X focus the desktop takes when the owner clicks another app (no
+#    pause), and raises a window it brings forward (no window manager on the display).
+#  * MM_CHROME_DIR: a Chrome data folder of its own for the sign-in, on this display (a Chrome open on the desktop
+#    would otherwise take Google's page). Sign it in once by hand, in this window: a copy of a signed-in profile is
+#    signed out by Google (2026-11-12 13:47) and puts a hold on new sign-ins.
+#  * Wine's browser in the prefix (HKCU\Software\Wine\WineBrowser) is linux/xdg-open: on this display web pages go to
+#    that Chrome; anywhere else to the real xdg-open, so runs on the desktop are unchanged.
+#  * linux/nexon-launcher draws the launcher's page without the GPU and with Chromium's occlusion check off here.
+cd "$(dirname "$0")/.." || exit 1
+MM=$PWD
+NESTED=:5   # (linux/xdg-open and linux/nexon-launcher check for this display by name: the launcher runs under sudo,
+            #  which drops every other variable)
+if ! DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1; then
+    # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only)
+    setsid Xwayland "$NESTED" -geometry 1400x820 -decorate -ac >logs/xwayland.log 2>&1 < /dev/null &
+    for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
+fi
+PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
+WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
+    >/dev/null 2>&1
+export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$HOME/.config/google-chrome-maple}
+unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
+exec "$@"

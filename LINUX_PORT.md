@@ -84,6 +84,26 @@ the third is the backup on the other PCs. Make `.venv-research` with Python 3.12
 3.13). `./refresh_tabs.sh` is `refresh_tabs.cmd`. The SSH key `~/.ssh/maple-lightsail.pem` must be `chmod 600`;
 `deploy/provision_lightsail.py` and `deploy/push_server.py` now write their key and secrets that way.
 
+## Running on a display of its own
+
+`linux/own_display.sh <command>` runs the scraper (or monitor-filter's live loop) with the game in its own window,
+"Xwayland on :5", so the PC stays free: the scraper's clicks, keys and screenshots stay inside it, and a window over it
+on the desktop doesn't stop them. Don't click inside it while the scraper runs.
+
+```
+linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat
+```
+
+- **Once**: sign the display's own Chrome (`~/.config/google-chrome-maple`, profile "Profile 2") in to the
+  `google_account` by hand, in that window. Don't copy a signed-in profile there: Google signs the copy out and holds
+  new sign-ins for hours (2026-11-12).
+- It sets `MM_NESTED=1` (game_io/linux.py: the focus the desktop takes is given back, no pause; a window brought
+  forward is raised, since there's no window manager), `MM_CHROME_DIR` (the sign-in's Chrome), and Wine's browser in
+  the prefix to `linux/xdg-open` (web pages go to that Chrome on :5, to the normal browser anywhere else).
+- `linux/nexon-launcher` (linked from `~/.local/bin`) draws the launcher's page without the GPU and with Chromium's
+  occlusion check off on :5: otherwise the page stayed white until a real click.
+- `tools/record_display.py` records clicks, keys, focus and a screenshot a second on :5 (`DISPLAY=:5`).
+
 ## How the Linux backend works
 
 - **Window**: the window manager's `_NET_CLIENT_LIST_STACKING`, front to back, matched on the title "MapleStory"
