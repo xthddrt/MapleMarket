@@ -1961,6 +1961,8 @@ def channel_ages(channels, rooms, db=None, log=print):
     out = {}
     for ch in channels:
         ts = sorted(last.get((ch, r), 0.0) for r in rooms)
+        # (for ties: rooms never crawled, and the newest crawl of any room; see pick_oldest)
+        TIE_DETAIL[ch] = (sum(1 for t in ts if not t), ts[-1] if ts else 0.0)
         nth = ts[min(STALE_ROOMS, len(ts)) - 1] if ts else 0.0   # (the STALE_ROOMS-th oldest room's last fresh crawl)
         if ts and nth - ts[0] > LAGGING_ROOM_S:
             # (owner, 2026-10-16, "A": a room left LAGGING_ROOM_S behind the rest makes the channel as stale as it (rooms
@@ -1974,6 +1976,9 @@ def channel_ages(channels, rooms, db=None, log=print):
     return out
 
 
+TIE_DETAIL = {}   # channel -> (rooms never crawled, newest crawl of any room), from channel_ages
+
+
 def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     # (skip: the channels this PC couldn't change to this pass (refused); the swept ones aren't skipped any more, owner
     # 2026-10-17: "remove channel repeat restriction"; was: each channel at most once a pass, code review 2026-10-11)
@@ -1985,7 +1990,10 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     if not ages:
         return None
     free = {c: a for c, a in ages.items() if not a[1]} or ages
-    tie = {c: random.random() for c in ages}
+    # Ties (owner, 2026-11-12: "correctly choosing the most oldest channel"; with rooms 13-20 new, 35 of 40 channels tied
+    # at 'never' and the random pick took channels ranked 25th and 32nd): the one with more rooms never crawled, then the
+    # one whose newest crawl is oldest, then at random
+    tie = {c: (-TIE_DETAIL.get(c, (0, 0.0))[0], TIE_DETAIL.get(c, (0, 0.0))[1], random.random()) for c in ages}
     # (no preference for the channel we're on: a room with a full shop never counts as fresh, so with every channel
     # 'never' the current one won every tie and the run kept redoing its rooms; owner, 2026-11-11: "choose a
     # different channel each time")
