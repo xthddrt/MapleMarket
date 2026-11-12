@@ -230,12 +230,30 @@ def _click(x, y):
     gio.mouse_up()
 
 
+_BLANK = {"since": None, "clicked": 0.0}
+
+
+def _nudge_if_blank(win, ws):
+    """A display of its own (MM_NESTED): the launcher's page can stay white until it's clicked (owner, 2026-11-12: "if
+    you click it it will load and you can move forward"; a click on its title bar didn't). Blank (no words read) for 2 s:
+    a click in its page, as the owner's, at most every 4 s; never once it shows anything (no button under it)."""
+    if not (LINUX and gio.linux.NESTED) or ws:
+        _BLANK["since"] = None
+        return
+    now = time.time()
+    if _BLANK["since"] is None:
+        _BLANK["since"] = now
+    elif now - _BLANK["since"] >= 2 and now - _BLANK["clicked"] >= 4:
+        _BLANK["clicked"] = now
+        _click(win["x"] + win["w"] // 2, win["y"] + 100)
+
+
 def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0):
     """Click the first text that test() accepts on the windows get_wins() returns (brought in front); waits up to
     timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
     account_recover: desk1's bookmark matched the account while the page loaded). Raises Stuck (screen saved) if it
     never shows, or OwnersTurn if a stop word shows."""
-    end, img, poked = time.time() + timeout, None, False
+    end, img = time.time() + timeout, None
     while time.time() < end:
         wins = get_wins()
         if not wins:
@@ -244,12 +262,8 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
-        if LINUX and gio.linux.NESTED and not ws and not poked:
-            # (a display of its own, no window manager: the launcher's page stays white until it gets input, 2026-11-12
-            # 13:40, the owner's click drew it; a click on its title bar, which does nothing else)
-            poked = True
-            _click(wins[0]["x"] + wins[0]["w"] // 2, wins[0]["y"] + 10)
-            end += 5
+        if get_wins is _launcher_windows:
+            _nudge_if_blank(wins[0], ws)
         joined = " ".join(w for w, _, _ in ws).lower()
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
@@ -430,6 +444,7 @@ def sign_in_with_google(account, log):
             _front(wins[0])
             img, _, _ = _grab(wins)
             ws = _words(img)
+            _nudge_if_blank(wins[0], ws)
             if any(w.strip().upper() == "PLAY" for w, _, _ in ws):
                 log("  account fix: the launcher is signed in already")
                 return
@@ -496,6 +511,7 @@ def play(log):
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
+        _nudge_if_blank(wins[0], ws)
         close = _whats_new_close(ws)
         if close:
             log("  account fix: closing the What's New popup")
