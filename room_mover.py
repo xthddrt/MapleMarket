@@ -486,9 +486,16 @@ def change_floor(hwnd, to_floor, log=print, rush=True):
 
 
 def _up_here(hwnd, to):
-    """Up where we stand; True once our dot is on floor `to`."""
+    """Up where we stand; True once our dot is on floor `to`. Watched for 1.5 s, not looked at once after 0.6 s: with two
+    games on the PC the floor came later, and the walk to the portal's learned spot went on though the Up had worked
+    (owner, 2026-11-12: "on second floor it just walks left a little then press up. you can skip the extra walk")."""
     sr.press_key("up")
-    time.sleep(0.6)
+    end = time.time() + 1.5
+    while time.time() < end:
+        time.sleep(0.15)
+        pos = my_dot(sr.grab(hwnd))
+        if pos is not None and pos[1] == to:
+            return True
     pos = find_dot(hwnd)
     return pos is not None and pos[1] == to
 
@@ -598,7 +605,7 @@ def _rush_into_room(hwnd, room, floor, log=print):
     if now is not None and now[1] != floor and not change_floor(hwnd, floor, log):
         log("  couldn't change floor")
         return False
-    if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+    if not go_through_portal(hwnd, room, lambda: up_into_new_map(hwnd, wait=4.0, log=log), log):
         log("  Up at the portal didn't take us anywhere")
         return False
     return True
@@ -724,7 +731,7 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
                     log("  couldn't change floor")
                     return False
             if here not in ("entrance", None) or not go_through_portal(
-                    hwnd, room, lambda: up_into_new_map(hwnd, wait=2.5, log=log), log):
+                    hwnd, room, lambda: up_into_new_map(hwnd, wait=4.0, log=log), log):
                 log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
                     else f"  in room {here}, not room {room}: not pressing Up here")
                 return False

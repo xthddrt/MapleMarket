@@ -362,8 +362,22 @@ def close_game(log):
 
 def _launcher_running():
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-    return [line.split(None, 1)[0] for line in out.splitlines()
+    pids = [line.split(None, 1)[0] for line in out.splitlines()
             if any(p in line.lower() for p in LAUNCHER_PROCESSES) or f"{LAUNCHER_APP}.app/Contents/MacOS/" in line]
+    # Linux: only this game copy's (its Wine prefix): a second scraper on the same PC has a launcher of its own, and
+    # ending that one (2026-11-12 15:21: the :6 scraper's sign-in ended the :5 launcher just after its PLAY) left the
+    # other game unstarted
+    return [p for p in pids if _own_prefix(p)] if LINUX else pids
+
+
+def _own_prefix(pid):
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as f:
+            env = dict(kv.split(b"=", 1) for kv in f.read().split(b"\0") if b"=" in kv)
+    except OSError:
+        return False
+    prefix = env.get(b"WINEPREFIX", os.path.expanduser("~/.wine").encode()).decode()
+    return os.path.realpath(prefix) == os.path.realpath(gio.linux.WINE_PREFIX)
 
 
 def close_launcher(log):
