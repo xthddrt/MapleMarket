@@ -81,7 +81,7 @@ def main():
         "upgrade_slots FROM game_items")}
     for lid, name, stats, checked, seller, item_id in db.execute(
             "SELECT l.id, l.item_name, l.stats, l.stats_checked, s.seller, l.item_id FROM listings l JOIN scans s "
-            "ON s.id = l.scan_id WHERE l.stats IS NOT NULL"):
+            "ON s.id = l.scan_id WHERE l.stats IS NOT NULL AND s.scanned_at >= ?", (since,)):
         st = json.loads(stats)
         label = f"listing {lid} {seller} {name!r}"
         if not checked:

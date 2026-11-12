@@ -1800,6 +1800,7 @@ def game_name_same_glyphs(name):
 
 def game_names_starting(prefix):
     """Game item names that start with prefix."""
+    prefix = prefix.replace("''", '"')   # (as set_game_item: the font's double quote read as two apostrophes)
     i = bisect.bisect_left(GAME_SORTED, prefix)
     out = []
     while i < len(GAME_SORTED) and GAME_SORTED[i].startswith(prefix):
@@ -1821,6 +1822,10 @@ def set_game_item(it):
     by what was seen: stats in the tooltip (non-NX equipment) or a hover with none (not that), and
     more than one for sale (stackable, so not equipment). If several still fit, take the non-NX
     one; it["item_id_checked"] is False only if those left differ in category."""
+    if it.get("item_name") and "''" in it["item_name"]:
+        # (the shop font's double quote reads as two apostrophes: Black ''Hit Me'' Shirt, 41 listings from 2026-11-11, is
+        # the game's Black "Hit Me" Shirt)
+        it["item_name"] = it["item_name"].replace("''", '"')
     entries = sorted(GAME_ITEMS.get(it["item_name"], []))
     if not entries:
         it["item_id"], it["item_id_checked"] = None, False
