@@ -107,9 +107,16 @@ def minimap_panel(frame):
 
 
 def _has_header(frame, px, py):
-    """The full state's header with the map's emblem, under the title bar at (px, py)."""
+    """The full state's header with the map's emblem, under the title bar at (px, py). The emblem picture is the
+    Entrance's; other maps have their own (room 17's a sun, 2026-11-12: the pinned minimap's full state read as compact,
+    and M was pressed on and on), so also the header's band beside it: an even light blue (B, G, R about 205, 189, 159)
+    on every map, where the compact state shows the map picture (dark and uneven, about 96, 100, 97)."""
     header = cv2.cvtColor(frame[py:py + 70, px:px + 60], cv2.COLOR_BGR2GRAY)
-    return header.shape[0] >= MINIMAP_HEADER_ICON.shape[0] and         cv2.matchTemplate(header, MINIMAP_HEADER_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.8
+    if header.shape[0] >= MINIMAP_HEADER_ICON.shape[0] and \
+            cv2.matchTemplate(header, MINIMAP_HEADER_ICON, cv2.TM_CCOEFF_NORMED).max() >= 0.8:
+        return True
+    band = frame[py + 18:py + 58, px + 44:px + 150].reshape(-1, 3).astype(np.float32)
+    return band.shape[0] == 40 * 106 and band[:, 0].mean() > 170 and band.std(axis=0).max() < 45
 
 
 def minimap_picture(frame):
