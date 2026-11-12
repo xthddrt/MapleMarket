@@ -365,13 +365,22 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     x, y, w, h = button_box(anchor, ch)
     sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
     t1 = time.time()
-    deadline, darkest, closed, f = t1 + CHANGE_TIMEOUT_S, 255.0, False, None
+    deadline, darkest, closed, f, again = t1 + CHANGE_TIMEOUT_S, 255.0, False, None, 0
     while time.time() < deadline:
         f = sr.grab(hwnd)
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
         closed = closed or find_window(f) is None
         if darkest >= room_mover.FADE_DARK and time.time() - t1 > CHANGE_REFUSED_S:
+            # The window still open with the current channel selected: neither click was taken (2026-11-12 15:01, a
+            # display of its own: the pointer on CH.38, CH.27 still selected; by hand it went), not a refusal: again.
+            if not closed and again < 2 and [c for c, s in button_states(f, anchor).items() if s == "blue"] == [now]:
+                again += 1
+                log(f"  the double-click on channel {ch} wasn't taken (channel {now} still selected; in front: "
+                    f"{sr.gio.foreground_title()!r}): again")
+                sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
+                t1, deadline, darkest = time.time(), time.time() + CHANGE_TIMEOUT_S, 255.0
+                continue
             break   # (never went dark: the game didn't start loading a channel)
         if closed and darkest < room_mover.FADE_DARK and level > 2 * room_mover.FADE_DARK:
             time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
