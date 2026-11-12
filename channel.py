@@ -160,6 +160,12 @@ def open_window(hwnd, log=print):
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue
+        if getattr(sr.gio.linux, "NESTED", False) if hasattr(sr.gio, "linux") else False:
+            # (a display of its own: a key let go while the desktop had its focus never reaches the game, which then
+            # takes it as held; Alt so, Enter here was Alt+Enter, the game went full screen and its window was gone,
+            # 2026-11-12 15:07. Alt tapped first: the game sees it go up)
+            sr.key_down("alt")
+            sr.key_up("alt")
         _key("enter")
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:

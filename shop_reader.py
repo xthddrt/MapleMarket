@@ -469,7 +469,11 @@ def press():
     """One left press and release, held for a human-ish random time."""
     require_game_in_front()
     gio.mouse_down()
-    time.sleep(FAST_PRESS_S if FAST else random.uniform(0.04, 0.09))
+    # (a game on a display of its own, with another game running: held as long as the owner's own presses, 52-104 ms,
+    # 2026-11-12 15:05; at 40-90 ms the game missed whole double-clicks on a channel and on shops under load)
+    nested = getattr(getattr(gio, "linux", None), "NESTED", False)
+    hold = random.uniform(0.08, 0.13) if nested else FAST_PRESS_S if FAST else random.uniform(0.04, 0.09)
+    time.sleep(hold)
     gio.mouse_up()
 
 
