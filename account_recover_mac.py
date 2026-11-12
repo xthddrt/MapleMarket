@@ -163,6 +163,11 @@ def _account_profile_in_front(account, log):
     if not profile:
         log(f"  account fix: no Chrome profile is signed in as {account}; the page opens where Chrome puts it")
         return
+    open_ = _windows(_is_browser) if LINUX and gio.linux.NESTED else []
+    if open_:   # (a display of its own: its one Chrome is this profile's; another window each try only piled them up)
+        _front(open_[0])
+        log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")
+        return
     # (--ozone-platform=x11: a Chrome started here must be an X11 window, which _windows finds under XWayland)
     subprocess.Popen(["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"]
                      + ([f"--user-data-dir={CHROME_DIR}"] if os.environ.get("MM_CHROME_DIR") else []),
@@ -435,7 +440,10 @@ def sign_in_with_google(account, log):
         raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
     if LINUX:
         _account_profile_in_front(account, log)
-    _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log, timeout=5)
+    # (a display of its own: the launcher's first page after the display came up took over 30 s, 2026-11-12 14:07;
+    # quitting and opening it again only showed the owner more launchers)
+    _find_and_click(_launcher_windows, is_google_button, "Continue with Google", log,
+                    timeout=30 if LINUX and gio.linux.NESTED else 5)
     end = time.time() + STEP_TIMEOUT_S
     while time.time() < end and not _chrome_signin():
         if _launcher_shows_play():   # (Google may sign in without asking)
