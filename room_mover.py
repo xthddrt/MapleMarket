@@ -357,8 +357,9 @@ def go_through_portal(hwnd, key, went_through, log=print):
 # as "≤1>" or "<10="), "... Free Market Entrance". Only that, with a room 1-11, is a map name: any digits
 # after "Market" were taken before, and the scrolling announcement or a sign under the title gave rooms
 # 2006, 2096, 0 and 2995000 (2026-10-09), one of them taken for a room and walked out of with Up.
-ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*([\dlI|]{1,2})\s*[>≥»›)\]}=]")
-ONE_LIKE = str.maketrans("lI|", "111")   # (OCR reads this font's "1" as "l": "Free Market<l7>" for room 17, 2026-11-09)
+ROOM_TITLE = re.compile(r"Free\s*Market\s*[<≤«‹(\[{]\s*([\dlIi|!]{1,2})\s*[>≥»›)\]}=]")
+ONE_LIKE = str.maketrans("lIi|!", "11111")   # (OCR reads this font's "1" as "l": "Free Market<l7>" for room 17, 2026-11-09;
+                                             #  the pinned panel's white header as "i": "FreeMarket<i7>", 2026-11-12)
 ENTRANCE_TITLE = re.compile(r"Free\s*Market\s*Entrance")
 ROOMS = range(1, 21)   # (20 rooms since 2026-11; 11 before)
 MAP_READ_GAP_S = 0.2   # two readings of the map's name must agree this far apart (not one frame read twice; was 0.5)
