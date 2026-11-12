@@ -160,13 +160,14 @@ def open_window(hwnd, log=print):
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue
-        if getattr(sr.gio.linux, "NESTED", False) if hasattr(sr.gio, "linux") else False:
-            # (a display of its own: a key let go while the desktop had its focus never reaches the game, which then
-            # takes it as held; Alt so, Enter here was Alt+Enter, the game went full screen and its window was gone,
-            # 2026-11-12 15:07. Alt tapped first: the game sees it go up)
-            sr.key_down("alt")
-            sr.key_up("alt")
-        _key("enter")
+        title = _find(f, MENU_TITLE) if getattr(getattr(sr.gio, "linux", None), "NESTED", False) else None
+        if title is not None:
+            # (a display of its own: CHANGE CHANNEL clicked, as the owner does, not Enter: an Alt let go while the desktop
+            # had the focus stays held for the game, and Enter was Alt+Enter, full screen, the window gone, 2026-11-12
+            # 15:07. Not an Alt tap first: Alt is the second account's jump, and a channel isn't changed mid-jump)
+            sr.click(hwnd, title[0] + 40, title[1] + 32, jitter_x=4, jitter_y=2)
+        else:
+            _key("enter")
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:
             return anchor
