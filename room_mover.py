@@ -380,10 +380,21 @@ def read_map_text(frame):
     collapsed; white when open, tried second), which also leaves out the yellow announcement."""
     x0, y0, x1, y1 = sr.MINIMAP_BOX
     panel = minimap_panel(frame) if PINNED else None
-    if panel is not None:   # (pinned: the full state's header, wherever the panel is)
-        x0, y0, x1, y1 = panel[0], panel[1], panel[0] + x1 - x0, panel[1] + y1 - y0
-    area = frame[y0:y1, x0:x1]
     texts = []
+    if panel is not None:
+        # (pinned: the full state's header text alone, beside its emblem, twice the size, white from 170: read whole
+        # panels gave "FreeMarket<i7>", "<ib>" for 17, 10; this read the Entrance, 6, 10 and 17 exactly, 2026-11-12)
+        px, py = panel
+        text = frame[py + 18:py + 58, px + 44:min(frame.shape[1], px + 260)]
+        clean = cv2.cvtColor(np.where(text.min(axis=2) > 170, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+        clean = cv2.copyMakeBorder(cv2.resize(clean, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC),
+                                   10, 10, 10, 10, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        texts.append(sr.ocr_text(clean))
+        name = parse_map_name(texts[-1])
+        if name is not None:
+            return name, texts[-1]
+        x0, y0, x1, y1 = px, py, px + x1 - x0, py + y1 - y0   # (else the whole panel, as before)
+    area = frame[y0:y1, x0:x1]
     for mask in (area.max(axis=2) < 60, area.min(axis=2) > 190):
         texts.append(sr.ocr_text(cv2.cvtColor(np.where(mask, 0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)))
         name = parse_map_name(texts[-1])
