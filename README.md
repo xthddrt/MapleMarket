@@ -214,25 +214,25 @@ changes the value. What has no proof left in the uploads stays flagged for the n
 
 ### 4. Deploy
 ```
-python deploy/push_server.py --host 99.79.85.228
+python deploy/push_server.py --host maplestory-market.com
 ```
 Copies `central_server.py`, `review_server.py`, `sales.py`, `schema.py`, `review/review.html`,
 `review/market.html` (the public page: Sales and Quotes) and restarts the service. A new file the server
 needs must be added to `FILES` in `deploy/push_server.py`.
-Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@99.79.85.228 "sudo journalctl -u market -n 50"`
+Logs: `ssh -i ~/.ssh/maple-lightsail.pem ubuntu@maplestory-market.com "sudo journalctl -u market -n 50"`
 
 ---
 
 ## The central server
 
 - AWS Lightsail instance `maple-market`, Canada Central (ca-central-1), Ubuntu 24.04, $12/month plan,
-  static IP **99.79.85.228**, daily automatic snapshots (the backups).
+  static IP **16.55.71.78** (99.79.85.228 until 2026-11-12; scripts use the name), daily automatic snapshots (the backups).
 - Domain **maplestory-market.com** (registered through Lightsail, DNS zone in Lightsail: A records for the
   bare domain and www point to the IP). Caddy serves HTTPS (Let's Encrypt, automatic) and proxies to the app on
   127.0.0.1:8765; www redirects to the bare domain.
 - On the server: code `/srv/market/app`, data `/srv/market/data` (`central.db`, `images/`), settings
   `/srv/market/env` (`MARKET_ROOT`, `INGEST_TOKEN`, `REVIEW_PASSWORD`), systemd service `market`, user `market`.
-- Switching the server's name: `python deploy/push_server.py --setup --host 99.79.85.228 --domain <name>`
+- Switching the server's name: `python deploy/push_server.py --setup --host maplestory-market.com --domain <name>`
   (keeps the token and password).
 - Data: one SQLite database with the same tables as the scraper's, plus `origin` (each machine's row ids ->
   central ids) and `uploads` (last upload per machine). Sales are worked out in visit order: new and
@@ -378,7 +378,7 @@ there; it starts serving orders once the server below is deployed and its scrape
    `python -c "import json; json.load(open('templates/portal_dots.json'))"`).
 2. Tests, all `FAILURES: 0`: `.venv\Scripts\python tests/test_orders.py` and `.venv\Scripts\python tests/test_buyer_rules.py`.
 3. **Deploy the server** (the buy-order queue, and since 2026-10-11 night the channel claims):
-   `python deploy/push_server.py --host 99.79.85.228`, **again** if it was deployed before the channel claims (commit
+   `python deploy/push_server.py --host maplestory-market.com`, **again** if it was deployed before the channel claims (commit
    "Channel claims"). Check from any PC: `.venv\Scripts\python tests/test_channel_claims.py` -> `FAILURES: 0` (offline),
    then on the live server `.venv\Scripts\python -c "import sync_client as s; c=s.load_config(); print(s.get(c, '/api/coverage')['active'])"`
    works, and a scraper's crawl log shows `next: channel N (claimed on the server)`.
@@ -453,7 +453,7 @@ offer isn't ordered twice while its order is open or claimed, or for 30 min afte
   (`central_server.py`, table `buy_orders`, the PCs' token). Logs: `logs/orders.jsonl` (sent, claimed, results),
   `logs/buys.jsonl` (the money account's buys). Tests: `tests/test_orders.py` (13 checks).
 - **Before it works**: (1) deploy the server (website PC / desk1: `git pull`, `python deploy/push_server.py --host
-  99.79.85.228`); (2) the owner picks the money account's PC and sets the config keys above on each PC; (3) a first
+  maplestory-market.com`); (2) the owner picks the money account's PC and sets the config keys above on each PC; (3) a first
   supervised test with the owner watching: one scraping PC sends an order for a cheap stat scroll or NX item, the
   money account goes and buys it (watch both logs). Not yet run in the game.
 

@@ -17,7 +17,7 @@ import sqlite3
 import subprocess
 import sys
 
-HOST = "99.79.85.228"
+HOST = "maplestory-market.com"   # (by name: the server moved from 99.79.85.228 to 16.55.71.78, 2026-11-12, and the fixed address went nowhere)
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEST = os.path.join(ROOT, "central", "central.db")
