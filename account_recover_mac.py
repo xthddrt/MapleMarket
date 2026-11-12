@@ -672,5 +672,28 @@ def run(log=print, why="the account isn't verified", pause_s=0):
         _alert(str(e), log)
         return None
     sr.GAME_HWND = hwnd
+    if LINUX:
+        close_signin_browser(log)
     log("  account fix: done; logging in from the game's login screen")
     return hwnd
+
+
+SIGNIN_TITLES = ("google accounts", "nexon account", "returning to the launcher")   # (Google's and Nexon's pages only)
+
+
+def close_signin_browser(log):
+    """The sign-in's browser, once the game is starting (owner, 2026-11-12: "close all sign-in chromes after you are in
+    the client", ~1.7 GB each). On a display of its own (MM_CHROME_DIR): that display's Chrome, all of it (it's only
+    for the sign-in; the next one starts it again). On the desktop: only the sign-in's windows (Google's and Nexon's
+    pages), never the owner's own browsing."""
+    data = os.environ.get("MM_CHROME_DIR")
+    if data and gio.linux.NESTED:
+        pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", f"--user-data-dir={data}"],
+                              capture_output=True, text=True).stdout.split()
+        if pids:
+            subprocess.run(["kill", "-TERM"] + pids, capture_output=True)
+            log(f"  account fix: the sign-in's Chrome closed ({len(pids)} processes)")
+        return
+    for w in _windows(_is_browser, lambda t: any(k in _page(t) for k in SIGNIN_TITLES)):
+        gio.close_window(w["id"])
+        log(f"  account fix: the sign-in page closed ({w['title'][:40]!r})")
