@@ -919,7 +919,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         raise RuntimeError("Every look at the room came out black; not crawling (a room that seems empty "
                            "would count as completely crawled)")
     previous = previous_found(db, sr.CHANNEL, room)
-    if relook_needed(len(look["shops"]), previous):
+    # (no shop found and no other player on the minimap: an empty room, no second look; owner, 2026-11-12: "if you see
+    # no red dot ... skip that room"; the second look cost ~4 s of an empty room's 5)
+    empty = not look["shops"] and room_mover.other_players(look["frame"]) == 0
+    if empty:
+        print("  note: no other player on the minimap: an empty room, not looked at again")
+    if not empty and relook_needed(len(look["shops"]), previous):
         print(f"  note: found {len(look['shops'])} shops; the room's last complete crawl found {previous}: "
               f"looking again in {RELOOK_WAIT_S:.1f}s")
         jumped = room in room_mover.JUMP_ROOMS

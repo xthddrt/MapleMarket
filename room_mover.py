@@ -883,6 +883,21 @@ def room_dot(frame):
     return float(centers[k][0]) + x0, float(centers[k][1]) + y0
 
 
+def other_players(frame):
+    """How many other players' markers (red) are on the room's open minimap, or None if it isn't open (pinned only:
+    where the full panel is). Every shop's owner stands in the room (rooms 1-20 on channels 14 and 39, 2026-11-12: never
+    fewer red markers than shops; a room with none had no shop), so none means no shop there."""
+    panel = minimap_panel(frame) if PINNED else None
+    if panel is None or not _has_header(frame, *panel):
+        return None
+    dx, dy = panel[0] + FULL_ROOM_SHIFT[0], panel[1] + FULL_ROOM_SHIFT[1]
+    y0, y1, x0, x1 = ROOM_DOT_AREA
+    a = frame[y0 + dy:y1 + dy, x0 + dx:x1 + dx].astype(np.int16)
+    red = ((a[..., 2] > 200) & (a[..., 1] < 80) & (a[..., 0] < 80)).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(red)
+    return sum(1 for k in range(1, n) if stats[k, 4] >= 6)
+
+
 def find_room_dot(hwnd, tries=6):
     for _ in range(tries):
         pos = room_dot(sr.grab(hwnd))
