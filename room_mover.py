@@ -309,7 +309,9 @@ def walk_to_dot(hwnd, target, log=print):
             log(f"  can't see our dot on the minimap; screenshot: {path}")
             return False
         diff = target - pos[0]
-        if abs(diff) < 0.25:
+        # (within half a minimap pixel, 8 map pixels: a portal is far wider. A quarter (exactly on it) wasn't met in 30
+        # tries at room 12's 114.0 with two games on the PC, 2026-11-12: the taps overshot one way and the other)
+        if abs(diff) <= 0.5:
             return True
         if last is not None and abs(last) <= 2:
             if diff * last < 0:
@@ -344,7 +346,7 @@ def go_through_portal(hwnd, key, went_through, log=print):
     whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
     for dot in portal_dots(key)[:3]:
         if not walk_to_dot(hwnd, dot, log):
-            return False
+            continue   # (that spot not reached: the next one, not the room given up)
         entered = went_through()
         record_portal(key, dot, entered)
         if entered:
