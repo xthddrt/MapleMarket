@@ -33,5 +33,9 @@ WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d 
     >/dev/null 2>&1
 CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
 export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
+# (a frozen client, disconnected but still drawing, only comes back by restarting it (owner, 2026-11-12): restarted
+#  when needed unless that was done in the last 5 min, not 30: both clients froze in a network drop at 15:12, and the
+#  scrapers stopped "for the owner" instead)
+export MM_RESTART_GUARD_MIN=${MM_RESTART_GUARD_MIN:-5}
 unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
 exec "$@"
