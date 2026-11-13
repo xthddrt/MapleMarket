@@ -1153,6 +1153,18 @@ def _drop(hwnd, room, to_floor, timeout=2.0):
     return pos if floor_of(room, pos) == to_floor else None
 
 
+def _drop_to_ground(hwnd, room, drops=3):
+    """The ground rooms (1-6, 13-16): Down + Shift through whatever we stand on until on the ground. Our dot there, or
+    None."""
+    for _ in range(drops):
+        pos = _drop(hwnd, room, "ground")
+        if pos is not None:
+            return pos
+        if floor_of(room, _dot_now(hwnd)) == "ground":
+            return _dot_now(hwnd)
+    return None
+
+
 def _rope_to_middle(hwnd, room, log=print):
     """The rock -> the middle floor: Right held to ROPE_JUMP_X, the jump with Up onto the rope, Up held to the top."""
     pos = _dot_now(hwnd)
@@ -1322,6 +1334,21 @@ def back_to_room_entrance(hwnd, room, log=print, keep_minimap=False):
                     set_minimap(hwnd, "collapsed")
                 return True
         log(f"  room {room}: the quick way back missed (at {pos}): the old way")
+    if room not in JUMP_ROOMS and pos[1] < entrance[1] - AT_ENTRANCE_Y:
+        # (the ground rooms, above the exit's level, e.g. where a login puts us: Down + Shift onto the ground, then
+        # straight to the portal; owner, 2026-11-12: "shift down and then walk to the portal". The floors' way below
+        # took ~10 s and once stopped short of it, 19:41)
+        landed = _drop_to_ground(hwnd, room)
+        if landed is not None:
+            pos = fast_walk_to_x(hwnd, entrance[0], log)
+            pos = _still_dot(hwnd) or pos
+            if at_entrance(pos, entrance):
+                log(f"  room {room}: dropped and walked back to the entrance")
+                if not keep_minimap:
+                    set_minimap(hwnd, "collapsed")
+                return True
+        log(f"  room {room}: the drop and walk missed (at {pos}): the old way")
+        pos = _dot_now(hwnd) or pos
     if floor_of(room, pos) not in (None, "rock", "bottom", "ground"):
         # (on an upper floor, e.g. our store's spot there: down by the portals first; owner, 2026-10-13)
         pos = go_to_floor(hwnd, room, "bottom" if room in JUMP_ROOMS else "ground", log) or pos
