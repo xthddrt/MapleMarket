@@ -174,7 +174,7 @@ def _login_try(hwnd, log=print, may_restart=True):
     "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
     from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
     behind the box). may_restart: stuck at the login, the client restarted once (else just False)."""
-    deadline, last, restarted = time.time() + LOAD_TIMEOUT_S, None, False
+    deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
@@ -220,6 +220,15 @@ def _login_try(hwnd, log=print, may_restart=True):
             if w:
                 sr.click(hwnd, w[1], w[2])
         elif now == "channels":
+            if find(ws, lambda t: "connecting" in t):
+                # (a channel picked already, the server answering: no more clicks. A double-click on another channel
+                # every 2.5 s kept it "Connecting to server" for 2 min, 18 and 2 picked in turn, 2026-11-12 19:28)
+                if not connecting:
+                    log("  login: connecting to the server; waiting")
+                connecting = True
+                time.sleep(1.0)
+                continue
+            connecting = False
             tiles = {}
             for t, x, y in ws:
                 t = t.replace(" ", "").upper()
