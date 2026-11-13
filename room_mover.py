@@ -2091,6 +2091,7 @@ def main(argv=None):
         print("Run summary: stopped: a message box is stuck open in the game (close it by hand)")
 
 
+HOP_STUCK_WAIT_S = 15   # --rooms none: after STUCK_CHANNELS refused changes in a row
 HOP_PAUSE_S = 4    # --rooms none: seconds in each channel before the next change (a change every ~10 s with its ~6 s; owner, 2026-11-12)
 
 
@@ -2204,6 +2205,13 @@ def _main(argv=None):
                 problems.append("channel mismatch: see the channel_log table")
                 break
             failed_in_a_row = 0 if changed else failed_in_a_row + 1
+            if failed_in_a_row >= STUCK_CHANNELS and not rooms:
+                # (--rooms none: refusals without the screen darkening are the server's (full channels, the change
+                # cooldown; 12 of 49 with nothing blocked, 20:43): a pause, not a game restart, which also blamed a
+                # block for it in monitor-filter's tests, 22:34)
+                print(f"Couldn't change channel {failed_in_a_row} times in a row: waiting {HOP_STUCK_WAIT_S} s", flush=True)
+                time.sleep(HOP_STUCK_WAIT_S)
+                failed_in_a_row = 0
             if failed_in_a_row >= STUCK_CHANNELS:
                 # (stuck, owner 2026-10-14: "run this protocol anytime you just get stuck and nothing is fixing it";
                 # 14:31 four channels in a row failed on a menu the cursor hid)
