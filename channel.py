@@ -421,7 +421,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     if f is not None:
         cv2.imwrite(sr.capture_path("failed", what=f"channel_{ch}"), f)
     close_window(hwnd, log)
-    room_mover.set_location(None)   # (whatever happened, read the map before doing anything else)
+    if darkest < room_mover.FADE_DARK:   # (the screen went dark: something happened, read the map before anything
+        room_mover.set_location(None)    # else; never dark, a refusal: still where we were, no read before the retry)
     STATE.update(channel=None, since=None)   # (read again before any crawl)
     return False
 

@@ -2197,8 +2197,7 @@ def _main(argv=None):
                 login.restart_or_stop("couldn't get to the Entrance", print)
                 break
             changed = channel.change_channel(hwnd, ch)
-            if not changed and not channel.MISMATCHES:
-                time.sleep(2)   # (owner, 2026-11-12: 2 s before the second try, not 5)
+            if not changed and not channel.MISMATCHES:   # (the second try at once; owner, 2026-11-12: no delay)
                 changed = to_entrance(hwnd) and channel.change_channel(hwnd, ch)
             if channel.MISMATCHES:
                 print("A channel read didn't match what the data was labelled with; stopping")
