@@ -477,7 +477,10 @@ def sign_in_with_google(account, log):
         time.sleep(POLL_S)
     if not account:   # (needed only now: a launcher that stays signed in restarts without one)
         raise OwnersTurn("the launcher wants a Google sign-in and there's no google_account in config.local.json")
-    if LINUX:
+    if LINUX and not gio.linux.NESTED:
+        # (a display of its own: no Chrome opened first; the launcher's page opens in that display's own Chrome, its one
+        # profile, through linux/xdg-open; owner, 2026-11-12: "just go from launcher to signin with google to gmail
+        # click login")
         _account_profile_in_front(account, log)
     # (a display of its own: the launcher's first page after the display came up took over 30 s, 2026-11-12 14:07;
     # quitting and opening it again only showed the owner more launchers)
