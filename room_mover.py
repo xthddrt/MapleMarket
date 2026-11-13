@@ -2091,7 +2091,7 @@ def main(argv=None):
         print("Run summary: stopped: a message box is stuck open in the game (close it by hand)")
 
 
-HOP_PAUSE_S = 10   # --rooms none: seconds in each channel before the next change
+HOP_PAUSE_S = 4    # --rooms none: seconds in each channel before the next change (a change every ~10 s with its ~6 s; owner, 2026-11-12)
 
 
 def _main(argv=None):
