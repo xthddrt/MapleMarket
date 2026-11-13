@@ -125,6 +125,7 @@ HOVER_EQUIPMENT = False
 # is sold and it is an equipment which can have altered stats, please hover it. and stop hovering all work gloves. just
 # hover work gloves that have been sold"; until then Work Gloves 1082000 were hovered on every scan, 2026-10-17)
 HOVER_SOLD_EQUIPMENT = True
+HOVER_SOLD_MIN_PRICE = 100_000   # sold equipment hovered only at this price or more (owner, 2026-11-12)
 ITEM_KINDS = {}   # item name -> 1 if its tooltip has stats, 0 if not (loaded by open_db)
 REUSE_PREVIOUS = True   # reuse full names of unchanged listings from the seller's last scan
 CURRENT_SIGN = None   # the sign point of the shop being read (set by room_crawler; for buy orders)
@@ -2325,7 +2326,7 @@ def scan_live(hwnd, room=None, db=None):
                 # equipment: a cut-off name that could also be a scroll or an NX item, or a name shared with an NX
                 # item (Black Cat Gloves, Red Headband, Rose, ...: the hover tells them apart), is hovered as before.
                 names = (it.get("candidates") or game_names_starting(shown)) if cut else [it["item_name"]]
-                sold = HOVER_SOLD_EQUIPMENT and it["sold"]
+                sold = HOVER_SOLD_EQUIPMENT and it["sold"] and (it["price"] is None or it["price"] >= HOVER_SOLD_MIN_PRICE)
                 if names and not sold and all(n in GAME_ITEMS and all(e[1] == 1 for e in GAME_ITEMS[n]) for n in names):
                     if cut:
                         it["name_checked"] = False   # (several equipment names fit: which one isn't known)
