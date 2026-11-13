@@ -219,7 +219,16 @@ def _login_try(hwnd, log=print, may_restart=True):
             w = find(ws, lambda t: t == "windia")
             if w:
                 sr.click(hwnd, w[1], w[2])
-        elif now == "channels":
+        if find(ws, lambda t: "connecting" in t):
+            # (a step taken, the server answering, on any screen: no more clicks. The character screen kept "Connecting
+            # to server" for 15 s+ after a game was ended outright, 2026-11-13 03:08-03:10)
+            if not connecting:
+                log("  login: connecting to the server; waiting")
+            connecting = True
+            time.sleep(1.0)
+            continue
+        connecting = False
+        if now == "channels":
             if find(ws, lambda t: "connecting" in t):
                 # (a channel picked already, the server answering: no more clicks. A double-click on another channel
                 # every 2.5 s kept it "Connecting to server" for 2 min, 18 and 2 picked in turn, 2026-11-12 19:28)
