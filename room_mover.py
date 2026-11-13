@@ -161,12 +161,38 @@ def minimap_state(frame, ocr=True):
 QUICK_PRESS_WAIT_S = 0.35   # after an M press, how long the quick way looks for the wanted state (it shows in 0.03 s)
 
 
+def keep_minimap_bottom_right(hwnd, log=print):
+    """(PINNED) The open minimap panel dragged by its title bar to the screen's bottom right, wherever it is seen
+    elsewhere (owner, 2026-11-13: "anytime you see it it should be most bottom right"; a fresh game puts it top left).
+    The drag aims past the corner: the game keeps the panel on screen, so it lands flush in the corner. True if it's
+    there (or not open: nothing to move)."""
+    frame = sr.grab(hwnd)
+    panel = minimap_panel(frame)
+    h, w = frame.shape[:2]
+    if panel is None or (panel[0] >= w // 2 and panel[1] >= h // 2):
+        return True
+    left, top, _, _ = sr.client_rect(hwnd)
+    sr.move_mouse(left + panel[0] + 30, top + panel[1] + 8)   # (on "MINI MAP", the bar's left part: not its buttons)
+    sr.require_game_in_front()
+    sr.gio.mouse_down()
+    time.sleep(0.1)
+    sr.move_mouse(left + w - 1, top + h - 1)
+    time.sleep(0.1)
+    sr.gio.mouse_up()
+    time.sleep(0.2)
+    moved = minimap_panel(sr.grab(hwnd))
+    ok = moved is not None and moved[0] >= w // 2 and moved[1] >= h // 2
+    log(f"  the minimap {'moved' if ok else 'did not move'} to the bottom right (title bar at {panel} -> {moved})")
+    return ok
+
+
 def set_minimap(hwnd, want):
     """Press M until the minimap is in the wanted state. M cycles compact -> full -> collapsed -> compact, each
     press showing within 0.03 s (2026-10-11 probe). The quick way first: after each press only the picture checks
     (no OCR: in a room, whose own minimap panel the pictures don't know, every look fell back to OCR, 0.5-1.3 s,
     and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful)."""
     if PINNED:   # (always the full state: a look, and M only if it isn't; no toggling)
+        keep_minimap_bottom_right(hwnd)
         want = "full"
         if minimap_state(sr.grab(hwnd), ocr=False) == want:
             return True
@@ -2246,6 +2272,8 @@ def _main(argv=None):
         # and confirmed by the next read of the game's window (the next change, or the end of the run).
         on = channel.STATE["channel"]
         sr.CHANNEL = on
+        if PINNED:   # (on every channel: a fresh game puts the minimap top left; owner: always bottom right)
+            keep_minimap_bottom_right(hwnd)
         if not rooms:   # --rooms none: channel changes only (monitor-filter's block tests; owner, 2026-11-12: "no more
             # scraping ... just channel change to a random one"), a short stay in each for the blocks of steady play
             print(f"Channel {on}: channel change only (--rooms none); next in {HOP_PAUSE_S} s", flush=True)
