@@ -701,7 +701,8 @@ def close_signin_browser(log):
     pages), never the owner's own browsing."""
     data = os.environ.get("MM_CHROME_DIR")
     if data and gio.linux.NESTED:
-        pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", f"--user-data-dir={data}"],
+        pids = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "--", f"--user-data-dir={data}"],   # ("--": the
+                              # pattern starts with "--"; without it pgrep took it for an option and found nothing)
                               capture_output=True, text=True).stdout.split()
         if pids:
             subprocess.run(["kill", "-TERM"] + pids, capture_output=True)

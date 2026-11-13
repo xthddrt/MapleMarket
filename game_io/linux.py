@@ -278,6 +278,16 @@ def activate(hwnd):
     for _ in range(5):
         if _active() == hwnd and not _minimised(hwnd):
             return True
+        if NESTED:
+            # (no window manager there: a _NET_ACTIVE_WINDOW request reached the desktop instead, and the display's whole
+            # window kept popping up over the owner's, 2026-11-12 18:30; the raise and the X focus alone do it there)
+            ce = error.CatchError()
+            w.map(onerror=ce)
+            w.configure(stack_mode=X.Above, onerror=ce)
+            w.set_input_focus(X.RevertToParent, X.CurrentTime, onerror=ce)
+            _d().sync()
+            time.sleep(0.2)
+            continue
         msg = event.ClientMessage(window=w, client_type=_atom("_NET_ACTIVE_WINDOW"), data=(32, [2, X.CurrentTime, 0, 0, 0]))
         try:
             w.get_geometry()   # (a request with a reply: a gone window raises here; the ones below don't)

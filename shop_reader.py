@@ -236,7 +236,11 @@ def find_game_window():
 
 
 def _seconds_since_input():
-    """How long since the last keyboard or mouse input on this PC (anyone's)."""
+    """How long since the last keyboard or mouse input on this PC (anyone's). On a display of the game's own
+    (MM_NESTED) the owner's input never reaches it: whatever came in front there (the sign-in's Chrome, 18:26) is put
+    behind the game at once, not after a pause waiting for an idle owner."""
+    if getattr(getattr(gio, "linux", None), "NESTED", False):
+        return float("inf")
     return gio.seconds_since_input()
 
 
