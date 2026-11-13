@@ -2198,7 +2198,7 @@ def _main(argv=None):
                 break
             changed = channel.change_channel(hwnd, ch)
             if not changed and not channel.MISMATCHES:
-                time.sleep(5)
+                time.sleep(2)   # (owner, 2026-11-12: 2 s before the second try, not 5)
                 changed = to_entrance(hwnd) and channel.change_channel(hwnd, ch)
             if channel.MISMATCHES:
                 print("A channel read didn't match what the data was labelled with; stopping")
