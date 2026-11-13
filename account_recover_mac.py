@@ -428,8 +428,10 @@ def _open_linux_launcher(log):
         cmd, env["WINEPREFIX"] = ["wine", LINUX_LAUNCHER], gio.linux.WINE_PREFIX
     log("  account fix: opening the Nexon launcher")
     try:
-        subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        # MM_WINE_LOG: Wine's own output (with WINEDEBUG, e.g. warn+seh,+loaddll: where a crash happened) appended there,
+        # not thrown away (monitor-filter, 2026-11-13: the game crashed under the block loop and left no trace)
+        out = open(os.environ["MM_WINE_LOG"], "ab") if os.environ.get("MM_WINE_LOG") else subprocess.DEVNULL
+        subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
     except OSError as e:
         raise Stuck(f"the launcher didn't start ({' '.join(cmd)}: {e})") from e
 
