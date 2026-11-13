@@ -2064,12 +2064,15 @@ def main(argv=None):
         print("Run summary: stopped: a message box is stuck open in the game (close it by hand)")
 
 
+HOP_PAUSE_S = 10   # --rooms none: seconds in each channel before the next change
+
+
 def _main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--channel", help='channel(s) to sweep, e.g. "3" or "1,3-5" (changes channel first); '
                                       "default: whichever channel the game is on (read from the game)")
-    ap.add_argument("--rooms", default=ROUTE, help='e.g. "1,7-11,6-2" (the default route) or "4,5,7"')
+    ap.add_argument("--rooms", default=ROUTE, help='e.g. "1,7-11,6-2" (the default route) or "4,5,7"; "none": change channel only')
     ap.add_argument("--no-crawl", action="store_true", help="only move between rooms (testing the mover)")
     ap.add_argument("--next", choices=("list", "oldest"), default="list",
                     help="list: the --channel channels in order (and --rotate); oldest: after each channel, the "
@@ -2079,7 +2082,7 @@ def _main(argv=None):
                          "each start one channel later")
     args = ap.parse_args(argv)
     rooms = []
-    for part in args.rooms.split(","):
+    for part in ([] if args.rooms == "none" else args.rooms.split(",")):
         a, _, b = part.partition("-")
         a, b = int(a), int(b or a)
         rooms += list(range(a, b + 1)) if a <= b else list(range(a, b - 1, -1))
@@ -2207,6 +2210,11 @@ def _main(argv=None):
         # and confirmed by the next read of the game's window (the next change, or the end of the run).
         on = channel.STATE["channel"]
         sr.CHANNEL = on
+        if not rooms:   # --rooms none: channel changes only (monitor-filter's block tests; owner, 2026-11-12: "no more
+            # scraping ... just channel change to a random one"), a short stay in each for the blocks of steady play
+            print(f"Channel {on}: channel change only (--rooms none); next in {HOP_PAUSE_S} s", flush=True)
+            time.sleep(HOP_PAUSE_S)
+            continue
         todo = rooms
         if crawl is not None:
             # Room memory (owner, 2026-10-12): a room crawled completely in this channel in the last ROOM_FRESH_MIN
