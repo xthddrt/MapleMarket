@@ -43,7 +43,9 @@ display_up
 KEEPER=$!
 trap 'kill $KEEPER 2>/dev/null' EXIT
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
-WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
+# (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
+#  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)
+DISPLAY=$NESTED WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
     >/dev/null 2>&1
 CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
 export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
