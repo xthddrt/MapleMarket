@@ -2211,7 +2211,9 @@ def _main(argv=None):
                 print(f"Couldn't change channel {failed_in_a_row} times in a row: restarting the game")
                 login.restart_or_stop(f"couldn't change channel {failed_in_a_row} times in a row", print)
                 failed_in_a_row = 0
-            if not changed and ch not in retried:
+            if not changed and ch not in retried and rooms:   # (--rooms none: a refused channel isn't retried at
+                # the pass's end: full channels, 3 and 7, retried back to back made 3 failures in a row and a needless
+                # game restart, 20:55; the next pass tries them again anyway)
                 # Refused twice ("cannot move to the requested channel at this time": full or busy): tried once
                 # more at the end of this pass, after the other channels (owner, 2026-10-11: every channel in
                 # every pass, none missing).
