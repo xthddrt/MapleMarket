@@ -26,8 +26,17 @@ display_up() {
     DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
     # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
     # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
-    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac \
-        >>logs/xwayland.log 2>&1 < /dev/null &
+    # Xephyr (MM_XEPHYR=1): an ordinary window on the desktop that never asks to come to the front, whatever the game,
+    # the launcher and Chrome do inside, and keeps its own focus (owner, 2026-11-12 18:40: the Xwayland window "pops up
+    # above me" at every relaunch). It has no DRI3: the game's Vulkan presents through Mesa's software path
+    # (MESA_VK_WSI_DEBUG=sw, set again by linux/nexon-launcher past sudo), the launcher draws without the GPU already.
+    if [ "${MM_XEPHYR:-}" = 1 ]; then
+        setsid Xephyr "$NESTED" -screen 1440x900 -br -ac -glamor -title "MapleStory display $NESTED" \
+            >>logs/xwayland.log 2>&1 < /dev/null &
+    else
+        WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac \
+            >>logs/xwayland.log 2>&1 < /dev/null &
+    fi
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
 }
 display_up
@@ -43,6 +52,7 @@ WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d 
     >/dev/null 2>&1
 CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
 export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
+[ "${MM_XEPHYR:-}" = 1 ] && export MESA_VK_WSI_DEBUG=sw
 # (a frozen client, disconnected but still drawing, only comes back by restarting it (owner, 2026-11-12): restarted
 #  when needed unless that was done in the last 5 min, not 30: both clients froze in a network drop at 15:12, and the
 #  scrapers stopped "for the owner" instead)

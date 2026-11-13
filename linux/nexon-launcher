@@ -38,6 +38,9 @@ args=(--disable-blink-features=TextDecoratingBox)
 # until a real click; 2026-11-12 13:58)
 [[ "${DISPLAY:-}" == :[5-9] ]] && args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
     --disable-backgrounding-occluded-windows --disable-renderer-backgrounding)
+# (a display with no DRI3, Xephyr: the game's Vulkan presents through Mesa's software path; sudo dropped the variable)
+[[ "${DISPLAY:-}" == :[5-9] ]] && ! xdpyinfo -display "$DISPLAY" -queryExtensions 2>/dev/null | grep -q DRI3 &&
+    export MESA_VK_WSI_DEBUG=sw
 for a in "$@"; do
   case "$a" in
     nxl://*) args+=("--nxl=$a") ;;
