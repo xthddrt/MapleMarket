@@ -22,12 +22,22 @@ MM=$PWD
 NESTED=${MM_DISPLAY:-:5}   # (another scraper on the same PC: MM_DISPLAY=:6 from its own checkout, with its own
     # config.local.json and wine_prefix; linux/xdg-open and linux/nexon-launcher tell :5-:9 apart by DISPLAY alone, as
     # the launcher runs under sudo, which drops every other variable)
-if ! DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1; then
+display_up() {
+    DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
     # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
     # 1366 x 768 game wherever Wine puts it: at 1400 x 820 it once sat at y 62, its bottom cut off, 2026-11-12 14:40)
-    setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac >logs/xwayland.log 2>&1 < /dev/null &
+    WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid Xwayland "$NESTED" -geometry 1440x900 -decorate -ac \
+        >>logs/xwayland.log 2>&1 < /dev/null &
     for _ in $(seq 20); do DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && break; sleep 0.5; done
-fi
+}
+display_up
+# Kept up while the command runs: its window closed on the desktop ends the display and every game in it (14:20,
+# 18:13), and nothing brought it back; reopened within 5 s (the scraper's next sign-in starts the game again)
+( while sleep 5; do
+      DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 || { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; }
+  done ) &
+KEEPER=$!
+trap 'kill $KEEPER 2>/dev/null' EXIT
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
     >/dev/null 2>&1
@@ -38,4 +48,4 @@ export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
 #  scrapers stopped "for the owner" instead)
 export MM_RESTART_GUARD_MIN=${MM_RESTART_GUARD_MIN:-5}
 unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
-exec "$@"
+"$@"   # (not exec: the keeper above stops with it)
