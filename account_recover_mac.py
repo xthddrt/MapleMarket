@@ -233,11 +233,21 @@ def _click(x, y):
 _BLANK = {"since": None, "clicked": 0.0}
 
 
-def _nudge_if_blank(win, ws):
+def _page_white(img):
+    """The launcher's page area (its middle) mostly white: drawn around, not loaded (2026-11-12 18:10: after the sign-in
+    the frame and its title showed, the page stayed white, no PLAY, three launches in a row)."""
+    if img is None or img.size == 0:
+        return False
+    h, w = img.shape[:2]
+    mid = img[h // 4:h * 3 // 4, w // 4:w * 3 // 4]
+    return float((mid.min(axis=2) > 235).mean()) > 0.9
+
+
+def _nudge_if_blank(win, ws, img=None):
     """A display of its own (MM_NESTED): the launcher's page can stay white until it's clicked (owner, 2026-11-12: "if
     you click it it will load and you can move forward"; a click on its title bar didn't). Blank (no words read) for 2 s:
     a click in its page, as the owner's, at most every 4 s; never once it shows anything (no button under it)."""
-    if not (LINUX and gio.linux.NESTED) or ws:
+    if not (LINUX and gio.linux.NESTED) or (ws and not _page_white(img)):
         _BLANK["since"] = None
         return
     now = time.time()
@@ -263,7 +273,7 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         img, l, t = _grab(wins)
         ws = _words(img)
         if get_wins is _launcher_windows:
-            _nudge_if_blank(wins[0], ws)
+            _nudge_if_blank(wins[0], ws, img)
         joined = " ".join(w for w, _, _ in ws).lower()
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
@@ -458,7 +468,7 @@ def sign_in_with_google(account, log):
             _front(wins[0])
             img, _, _ = _grab(wins)
             ws = _words(img)
-            _nudge_if_blank(wins[0], ws)
+            _nudge_if_blank(wins[0], ws, img)
             if any(w.strip().upper() == "PLAY" for w, _, _ in ws):
                 log("  account fix: the launcher is signed in already")
                 return
@@ -525,7 +535,7 @@ def play(log):
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
-        _nudge_if_blank(wins[0], ws)
+        _nudge_if_blank(wins[0], ws, img)
         close = _whats_new_close(ws)
         if close:
             log("  account fix: closing the What's New popup")
