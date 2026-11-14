@@ -1,0 +1,13 @@
+{
+  "scrape_only": true,
+  "wine_prefix": "~/.wine-nexon",
+  "launcher_command": "/home/bob/.local/bin/nexon-launcher",
+  "google_account": "remathrepa@gmail.com",
+  "machine": "linux",
+  "server": "https://maplestory-market.com",
+  "token": "<the owner's server token: copy it from ~/MapleMarket/config.local.json on the main PC; never commit it>",
+  "interval_s": 60,
+  "server_ip": "16.55.71.78",
+  "minimap_pinned": true,
+  "ocr_threads": 3
+}

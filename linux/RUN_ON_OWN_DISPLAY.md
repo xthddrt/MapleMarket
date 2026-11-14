@@ -4,6 +4,26 @@ This is how the MapleStory client, its Nexon launcher and the Google sign-in run
 desktop, so the owner can keep using the PC. Everything the scraper does (clicks, keys, screenshots) stays inside
 that window. It is written so another agent can repeat it exactly.
 
+## Quick start (this PC)
+
+```
+cd ~/MapleMarket && git pull
+linux/setup_own_display.sh        # checks everything, fixes what it can, lists what's left
+linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat
+```
+
+- **Google account:** `remathrepa@gmail.com`. The launcher signs in with "Continue with Google", and the scraper
+  picks this account in "Choose an account" (`google_account` in `config.local.json`). Its Chrome for display `:5`
+  is `~/.config/google-chrome-maple`, profile "Profile 2", already signed in on this PC. Only the owner types its
+  password, if a sign-in is ever needed again.
+- **Files git doesn't hold:** `config.local.json` (with the server `token`) and `.venv/` live in `~/MapleMarket`.
+  In a worktree or fresh clone, `setup_own_display.sh` links them from there. On another PC, start from
+  `linux/config.local.example.json` (all keys, except the token, which the owner provides).
+- **Always run from `~/MapleMarket`,** or a worktree set up by the script. Other copies have no config or venv, and
+  then "not set up" errors appear.
+- `setup_own_display.sh` also catches the one problem a killed block loop leaves behind: `launcher_command` still
+  pointing at monitor-filter's `kf-launcher`.
+
 ## What it looks like
 
 - The owner's desktop is a GNOME **Wayland** session (display `:0` is the desktop's own Xwayland).

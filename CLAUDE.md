@@ -14,3 +14,7 @@ Working rules (also in README.md):
 - Trading strategy and pricing are settled (README "Research"; research/automation/OWNER_DECISIONS.md;
   constants in research/optimize/strategy.py): don't change them without asking.
 - `git pull` before work; commit and push small changes often (two PCs share this repository).
+
+Linux PC (this one, 2026-11-14): the game runs on its own nested display. Start with `linux/setup_own_display.sh`
+(it checks everything, links config.local.json and .venv from ~/MapleMarket into a worktree, and says what's left),
+then follow **linux/RUN_ON_OWN_DISPLAY.md**. Never run the scraper without `linux/own_display.sh`.
