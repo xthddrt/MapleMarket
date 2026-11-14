@@ -86,6 +86,8 @@ the third is the backup on the other PCs. Make `.venv-research` with Python 3.12
 
 ## Running on a display of its own
 
+(Full step-by-step guide, for another agent to repeat: `linux/RUN_ON_OWN_DISPLAY.md`.)
+
 `linux/own_display.sh <command>` runs the scraper (or monitor-filter's live loop) with the game in its own window,
 "Xwayland on :5", so the PC stays free: the scraper's clicks, keys and screenshots stay inside it, and a window over it
 on the desktop doesn't stop them. Don't click inside it while the scraper runs.

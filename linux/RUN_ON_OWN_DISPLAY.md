@@ -1,0 +1,178 @@
+# Running the game on its own display (nested Xwayland)
+
+This is how the MapleStory client, its Nexon launcher and the Google sign-in run inside their own window on the
+desktop, so the owner can keep using the PC. Everything the scraper does (clicks, keys, screenshots) stays inside
+that window. It is written so another agent can repeat it exactly.
+
+## What it looks like
+
+- The owner's desktop is a GNOME **Wayland** session (display `:0` is the desktop's own Xwayland).
+- A second, separate X server runs as a normal window on that desktop: **"Xwayland on :5"**, 1440 x 900.
+- The game, the launcher and a dedicated Chrome all open *inside* that window, on display `:5`.
+- The scraper talks only to `:5`. A window over it on the desktop does not stop it.
+- A second scraper on the same PC uses `:6` the same way (its own checkout, prefix and Chrome folder).
+
+## The pieces (all in this repo)
+
+| File | What it does |
+|---|---|
+| `linux/own_display.sh` | Starts `:5` if it isn't up, keeps it up, points Wine's browser at `linux/xdg-open`, sets the environment, then runs the command you give it. **Always start runs through this.** |
+| `linux/nexon-launcher` | Starts the Nexon launcher under Wine. On `:5` it adds flags so the launcher page draws (no GPU, no occlusion check). `~/.local/bin/nexon-launcher` is a link to it. |
+| `linux/xdg-open` | Wine's browser inside the game's prefix. On `:5`-`:9`, web pages (Google's sign-in) open in that display's own Chrome. Anywhere else it calls the real `xdg-open`. |
+| `game_io/linux.py` | The scraper's X11 input and screenshots. With `MM_NESTED=1` it takes the focus back when the desktop steals it and raises windows itself (there is no window manager on `:5`). |
+| `room_mover.py` | With `"minimap_pinned": true`, drags the in-game minimap to the bottom right whenever it sees it elsewhere. |
+
+## Requirements (this PC)
+
+- Ubuntu with GNOME on Wayland.
+- `Xwayland` 23.2 (`/usr/bin/Xwayland`), plus `xdpyinfo` and `xwininfo` (package `x11-utils`).
+- Wine 11 in `/opt/wine-stable` (`wine` on the PATH).
+- Google Chrome (`/usr/bin/google-chrome`).
+- A Wine prefix with the Nexon launcher and MapleStory installed: `~/.wine-nexon`.
+- `~/.local/bin/nexon-launcher` linked to this repo's `linux/nexon-launcher`:
+  ```
+  ln -sf ~/MapleMarket/linux/nexon-launcher ~/.local/bin/nexon-launcher
+  ```
+- The repo's Python venv: `.venv/` (see README.md).
+- `config.local.json` with at least these keys (other keys as in README.md; never copy its `token` anywhere):
+
+  | Key | Value on this PC |
+  |---|---|
+  | `wine_prefix` | `"~/.wine-nexon"` |
+  | `launcher_command` | `"/home/bob/.local/bin/nexon-launcher"` (monitor-filter's loop swaps this to `relax/kf-launcher` while it runs, and puts it back) |
+  | `google_account` | the Google account the sign-in picks in "Choose an account" |
+  | `minimap_pinned` | `true` (keep the minimap open, bottom right) |
+  | `scrape_only` | `true` on this PC |
+
+## One-time setup: sign the display's Chrome in
+
+The launcher's "Continue with Google" opens Google's page in a Chrome that belongs to `:5`
+(`~/.config/google-chrome-maple`, profile "Profile 2"). That Chrome has to be signed in to `google_account` once,
+**by the owner, by hand**. Agents never type passwords.
+
+1. Start the display on its own:
+   ```
+   cd ~/MapleMarket && linux/own_display.sh true
+   ```
+   This opens the "Xwayland on :5" window and returns. The display stays up.
+2. Open that Chrome inside it:
+   ```
+   DISPLAY=:5 google-chrome --ozone-platform=x11 --user-data-dir="$HOME/.config/google-chrome-maple" --profile-directory="Profile 2" https://accounts.google.com
+   ```
+3. The owner signs in, in that window, then closes Chrome.
+
+Do **not** copy a signed-in Chrome profile into that folder instead. Google signs the copy out and blocks new
+sign-ins for hours (seen 2026-11-12).
+
+## Running the scraper on `:5`
+
+```
+cd ~/MapleMarket
+linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat
+```
+
+What `own_display.sh` does, in order:
+
+1. **Starts the display** if `xdpyinfo -display :5` fails:
+   ```
+   WAYLAND_DISPLAY=wayland-0 setsid Xwayland :5 -geometry 1440x900 -decorate -ac -noreset
+   ```
+   - `-geometry 1440x900`: leaves room around the 1366 x 768 game window wherever Wine puts it.
+   - `-decorate`: a normal desktop window with a title bar.
+   - `-ac`: no X cookie; the socket is local only.
+   - **`-noreset` is essential.** Without it the server resets every time its last client disconnects (between
+     games, after every `xdpyinfo`), and each reset makes a new desktop window that GNOME raises over the owner's
+     work. That was the "Xwayland keeps popping up" problem.
+   - `setsid`: the display outlives the command, so restarts of the game don't touch it.
+   - Its output goes to `logs/xwayland.log`.
+2. **Keeps it up.** A small loop checks every 5 s and reopens `:5` if its window was closed (that would end every
+   game inside it). It writes `"... :5 was gone: opened again"` to `logs/xwayland.log`.
+3. **Points Wine's browser at `linux/xdg-open`**, run *on* `:5` so the prefix's background programs start there,
+   not on the desktop:
+   ```
+   DISPLAY=:5 WINEPREFIX=~/.wine-nexon wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$HOME/MapleMarket/linux/xdg-open,xdg-open" /f
+   ```
+4. **Sets the environment** for the command:
+   - `DISPLAY=:5`
+   - `MM_NESTED=1`
+   - `MM_CHROME_DIR=~/.config/google-chrome-maple`
+   - `MM_RESTART_GUARD_MIN=5`
+   - It also **unsets `WAYLAND_DISPLAY`**, so Wine and the scraper don't treat the desktop as theirs.
+5. **Runs your command.** When it ends, the keeper loop stops; the display stays.
+
+During a run:
+
+- The scraper's client restart (`account_recover_mac.py`) runs `launcher_command`. On `:5`, `linux/nexon-launcher`
+  adds `--disable-gpu --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows
+  --disable-renderer-backgrounding`. Without these the launcher page stayed white until a real click.
+- "Continue with Google" calls Wine's browser, which is `linux/xdg-open`. On `:5` it opens the sign-in in the `:5`
+  Chrome, and the scraper picks `google_account` in "Choose an account". Every call is logged to `logs/xdg-open.log`
+  with its `DISPLAY`.
+- The game draws with the GPU (Vulkan through DRI3) inside `:5`.
+
+## Running a second scraper on `:6`
+
+Use a separate checkout (here `~/MapleMarket-2`) with its own `config.local.json` and `wine_prefix`, then:
+
+```
+cd ~/MapleMarket-2 && MM_DISPLAY=:6 linux/own_display.sh .venv/bin/python task_runner.py --mover ...
+```
+
+Its Chrome folder is `~/.config/google-chrome-maple-6`, which needs its own one-time sign-in. `linux/xdg-open` and
+`linux/nexon-launcher` tell `:5`-`:9` apart by `DISPLAY` alone, because the launcher runs under `sudo`, which drops
+other variables.
+
+## Running monitor-filter's block loop on `:5`
+
+The loop (`~/monitor-filter/relax/live_supervise.sh`) must also run inside the wrapper. `live_block.py` refuses to
+start without `MM_NESTED`. On 2026-11-13 it was once started from a plain shell, and the game opened on the owner's
+desktop.
+
+```
+cd ~/monitor-filter && rm -f relax/live/STOP && setsid nohup \
+  ~/MapleMarket/linux/own_display.sh bash -c 'cd ~/monitor-filter && exec relax/live_supervise.sh --observe --soak 10 --no-msmon' \
+  > relax/live/supervise.log 2>&1 < /dev/null &
+```
+
+- While it runs, the loop sets `launcher_command` to `relax/kf-launcher`, which starts the launcher under kfilter.
+  It puts the old value back when it stops cleanly.
+- **If the loop was killed** (not stopped with `relax/live/STOP`), check `config.local.json` and set
+  `launcher_command` back to `/home/bob/.local/bin/nexon-launcher`. Otherwise a normal scrape tries to use kfilter.
+- To stop the loop cleanly:
+  ```
+  touch relax/live/STOP
+  ```
+  then send `kill -INT` to the `python3 relax/live_block.py` process.
+
+## Checking it works
+
+| Check | Command | Good result |
+|---|---|---|
+| The display is up | `xdpyinfo -display :5 >/dev/null && echo up` | `up` |
+| The game is on `:5`, not the desktop | `xwininfo -root -tree -display :5 \| grep -i maplestory` | a `"MapleStory"` window |
+| Nothing of the game on the desktop | `xwininfo -root -tree -display :0 \| grep -i -E "maplestory\|nexon"` | nothing |
+| A process's display | `tr '\0' '\n' < /proc/<pid>/environ \| grep ^DISPLAY` | `DISPLAY=:5` |
+| No popping window | `grep -c "at reset" logs/xwayland.log` (twice, minutes apart) | the number doesn't grow |
+| Sign-in went to `:5` | `tail logs/xdg-open.log` | lines start with `DISPLAY=:5` |
+| A screenshot of the game | `DISPLAY=:5 MM_NESTED=1 .venv/bin/python -c "import shop_reader as sr, cv2; cv2.imwrite('shot.png', sr.grab(sr.find_game_window()))"` | `shot.png` shows the game |
+
+## Rules and things that went wrong
+
+- **Never start the scraper or the loop without `own_display.sh`.** Started from a plain shell, the launcher, the
+  game and a Chrome open on the owner's desktop.
+- **Keep `-noreset`** on every nested display. Anything that opens a new top-level window on `:0` (a `wine` run or
+  `xdg-open` with `DISPLAY=:0`) also pops over the owner.
+- **Don't use Xephyr instead.** It has no DRI3, so the game took 30 s or more to start after PLAY and the runs gave
+  up.
+- **Don't click inside the `:5` window** while a run is going.
+- **Don't close the `:5` window.** It ends every game inside; the keeper reopens it within 5 s.
+- **The owner signs in to Google.** Agents never type passwords and never accept terms for the owner.
+- **The launcher page is white:** check `linux/nexon-launcher` is the one linked and `DISPLAY` is `:5` (its flags
+  only apply on `:5`-`:9`).
+- **Google's page opened on the desktop:** the WineBrowser key wasn't set from `:5`, or Chrome was started with
+  the desktop's `DISPLAY`. Rerun through `own_display.sh` and check `logs/xdg-open.log`.
+- **The game window is cut off at the bottom:** the display was smaller than 1440 x 900.
+- **The minimap is top left:** a fresh game puts it there. With `minimap_pinned` the scraper drags it to the bottom
+  right on its first channel; already-running scrapers pick this up at their next start.
+- **Login waits at "Connecting to server":** normal after a game was ended outright. The server holds the old
+  session for a short while; the scraper waits.
