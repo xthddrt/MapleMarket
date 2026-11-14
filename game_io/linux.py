@@ -443,7 +443,37 @@ def set_cursor_pos(x, y):
     _fake(X.MotionNotify, x=int(x), y=int(y))
 
 
+STUCK_WAIT_S = 600   # how long a click waits for a stuck button to be let go before giving up
+
+
+def _stuck_button():
+    """A mouse button held down on this display that our own clicks didn't press: on the game's own display (MM_NESTED)
+    a real click or drag into its window whose release never arrived (2026-11-14 17:14: from then on every click was
+    ignored, shops stopped opening and the launcher's "Continue with Google" did nothing, and the client was restarted
+    over and over). Our fake release can't let it go: it is the real mouse's, so only a click into the window does."""
+    try:
+        mask = _root().query_pointer().mask
+    except error.XError:
+        return None
+    for n, bit in ((1, X.Button1Mask), (2, X.Button2Mask), (3, X.Button3Mask)):
+        if mask & bit and (X.ButtonPress, n) not in _held:
+            return n
+    return None
+
+
 def mouse_down():
+    stuck = _stuck_button()
+    if stuck:
+        print(f"  mouse button {stuck} is held down on the game's display {os.environ.get('DISPLAY', '')} (a click into its "
+              f"window that never let go): every click is ignored until it is released. Click once inside that window "
+              f"to let it go; waiting up to {STUCK_WAIT_S // 60} min", flush=True)
+        end = time.time() + STUCK_WAIT_S
+        while _stuck_button() and time.time() < end:
+            time.sleep(1)
+        if _stuck_button():
+            raise RuntimeError(f"mouse button {stuck} stayed held down on the game's display for {STUCK_WAIT_S // 60} min: "
+                               "click once inside its window, then start the scraper again")
+        print("  the mouse button was let go: carrying on", flush=True)
     _fake(X.ButtonPress, 1)
 
 
