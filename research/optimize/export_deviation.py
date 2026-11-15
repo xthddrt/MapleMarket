@@ -52,7 +52,7 @@ def build(db_path, feed_path, hours=WINDOW_H):
             continue
         r = fi[iid]
         sig = r.get("sigma_log10")
-        if r.get("kind") not in ("stackable", "NX piece") or (r.get("n_sales") or 0) < BR.MIN_SALES or not sig or not r.get("fair"):
+        if r.get("kind") not in ("stackable", "NX piece") or (r.get("n_sales") or 0) < BR.MIN_SALES or not sig or float(sig) <= 0 or not r.get("fair"):   # (a sigma at or below 0 flips the z-score)
             continue
         each = price / (b or 1)
         if (seller, iid, each) in seen:

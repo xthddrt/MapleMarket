@@ -72,6 +72,10 @@ N0 = 100              # sigma_group's weight, in sales
 MISS_Q = 84.0         # sigma = the 84th percentile miss (1 sale in 6 below fair x 10^-sigma)
 GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
 SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
+SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab marked Pet Equip Speed Scroll: Greater at 999,999
+                      # against a fair of 8,184 as a buy): an item whose sales all land above its fair has a negative 84th
+                      # percentile miss, and its sigma went below zero (-0.0003), which flips every z-score; the lowest
+                      # real sigma then was 0.006
 SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
 ALPHA = 0.10          # level: share of a tick's surprise taken
@@ -209,7 +213,7 @@ class FairModel:
                 x = x[np.isfinite(x)]
                 r = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0) if len(x) >= 3 else sg
                 cur = r if cur is None else cur + SIG_ALPHA * (r - cur)
-                sig[i] = cur
+                sig[i] = max(cur, SIGMA_MIN)
             st['sig'] = sig
         return st
 
