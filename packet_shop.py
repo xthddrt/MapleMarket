@@ -311,6 +311,12 @@ def listing(slot, position):
     return it
 
 
+def _same_glyphs(name):
+    """A name as the shop window's font shows it: a small L and a capital i are drawn alike, so the exact reading can't
+    tell them apart ('langbamsg' read as 'Iangbamsg', 2026-11-15 15:48); the server's spelling is the true one."""
+    return (name or "").replace("I", "l")
+
+
 def _alike(a, b):
     return difflib.SequenceMatcher(None, sales._norm(a), sales._norm(b)).ratio()
 
@@ -368,7 +374,8 @@ def _scan(hwnd, room, since, log):
     sr.park_cursor(hwnd, anchor)
     frame, anchor, _ = sr.parked_screen(hwnd, anchor)
     title, seller, title_checked, title_img, seller_checked, seller_img = sr.read_header(frame, anchor)
-    if seller_checked and seller != header["seller"] or not seller_checked and _alike(seller, header["seller"]) < SAME_SELLER_MIN:
+    if (seller_checked and _same_glyphs(seller) != _same_glyphs(header["seller"])
+            or not seller_checked and _alike(seller, header["seller"]) < SAME_SELLER_MIN):
         log(f"      server data is {header['seller']!r}'s shop, the screen shows {seller!r}; reading the screen")
         return None
     if title_checked and _alike(title, header["title"]) < SAME_TITLE_MIN:

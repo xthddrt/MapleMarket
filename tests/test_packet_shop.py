@@ -198,6 +198,12 @@ try:
     screen["seller"] = ("NotAmi", True)
     check("scan: another seller on screen (read exactly): the screen is read", ps.scan(None, 17, since, log=logs.append),
           None)
+    real = ps.parse_header
+    ps.parse_header = lambda b: dict(real(b), seller="langbamsg")
+    screen["seller"] = ("Iangbamsg", True)
+    check("scan: a capital i read for a small L (the font draws them alike): the server's spelling",
+          ps.scan(None, 17, since, log=logs.append)["seller"], "langbamsg")
+    ps.parse_header = real
     screen["seller"] = ("N0tAmy", False)
     check("scan: a seller not read exactly, alike: the server's", ps.scan(None, 17, since, log=logs.append)["seller"],
           "NotAmy")
