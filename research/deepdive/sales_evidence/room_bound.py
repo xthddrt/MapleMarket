@@ -39,7 +39,7 @@ print(f'1) complete crawls between two scans of one continuing session: {tot}; s
 # 2) bound first-visit SOFS
 s = q("""select s.id, s.scan_id, s.channel, s.room, lower(s.seller) who, julianday(s.seen_at) se, s.crawl_id,
                 sc.sign_x, sc.sign_y from sales s join scans sc on sc.id = s.scan_id
-         where s.kind = 'sold_on_first_sight' and s.sold_after is null""")
+         where s.kind IN ('sold_on_first_sight', 'partial_on_first_sight') and s.sold_after is null""")
 res = []
 for r in s.itertuples():
     cr = c_by.get((r.channel, r.room))

@@ -69,7 +69,10 @@ SALE_COLUMNS = ("kind", "quantity", "quantity_assumed", "unit_price", "bundle_si
                 "nx_price", "nx_period_days", "stats", "stats_checked",
                 "name_verified", "price_verified", "item_id_verified", "seller_verified", "title_verified",
                 "sold_after", "seen_at", "session_id", "session_first_seen",
-                "scan_id", "prev_scan_id", "listing_id", "prev_listing_id", "crawl_id")
+                "scan_id", "prev_scan_id", "listing_id", "prev_listing_id", "crawl_id",
+                "listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "source")
+# (the last seven: what the game server's data has for the listing, packet_shop; NULL for a screen reading)
+SERVER_FIELDS = ("listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name")
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "market.db")
 
 
@@ -85,7 +88,7 @@ def ensure_table(db):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS sales (
             id INTEGER PRIMARY KEY,
-            kind TEXT NOT NULL,          -- sold, partial, sold_on_first_sight
+            kind TEXT NOT NULL,          -- sold, partial, sold_on_first_sight, partial_on_first_sight
             quantity INTEGER,            -- items sold
             quantity_assumed INTEGER,    -- 1: not seen, assumed (one bundle sold on first sight)
             unit_price INTEGER,          -- mesos per bundle
@@ -122,7 +125,14 @@ def ensure_table(db):
             prev_scan_id INTEGER REFERENCES scans(id),
             listing_id INTEGER REFERENCES listings(id),
             prev_listing_id INTEGER REFERENCES listings(id),
-            crawl_id INTEGER
+            crawl_id INTEGER,
+            listed_quantity INTEGER,     -- items first put up in the slot (server data; NULL: not known)
+            serial TEXT,                 -- the copy's own id (server data): the same copy sold again has the same one
+            upgrades INTEGER,            -- scrolls that took on this copy (server data)
+            expires_at TEXT,             -- when a time-limited item ends (server data; NULL: never or not known)
+            tag TEXT,                    -- a name on the item (server data)
+            pet_name TEXT,               -- a pet's name (server data)
+            source TEXT                  -- 'server': the scan that saw it was the game server's data
         );
         CREATE INDEX IF NOT EXISTS idx_sales_item ON sales(item_name, seen_at);
         CREATE INDEX IF NOT EXISTS idx_sales_scan ON sales(scan_id);
@@ -336,7 +346,8 @@ def _flag(*values):
 def _event(db, kind, qty, assumed, cur_scan, cur, prev_scan, prev, session_id, session_first_seen):
     # The item: from the row as it was before it sold when that reading was verified (a greyed row
     # is fainter), else from this scan.
-    item = prev if prev is not None and prev["name_checked"] else cur
+    # (the game server's data names it exactly: that over an earlier screen reading)
+    item = prev if prev is not None and prev["name_checked"] and _get(cur_scan, "source") != "server" else cur
     stats_row = next((r for r in (cur, prev) if r is not None and r["stats"] and r["stats_checked"]),
                      next((r for r in (cur, prev) if r is not None and r["stats"]), None))
     bundle, price = cur["bundle_size"], cur["price"]
@@ -365,9 +376,19 @@ def _event(db, kind, qty, assumed, cur_scan, cur, prev_scan, prev, session_id, s
         "scan_id": cur_scan["id"], "prev_scan_id": prev_scan["id"] if prev_scan is not None else None,
         "listing_id": cur["id"], "prev_listing_id": prev["id"] if prev is not None else None,
         "crawl_id": cur_scan["crawl_id"],
+        # 'server' only when every reading it rests on is the server's (one from the screen before: not exact)
+        "source": _get(cur_scan, "source") if prev_scan is None or _get(prev_scan, "source") == _get(cur_scan, "source")
+        else None,
     }
+    for key in SERVER_FIELDS:   # (this reading's, else the one before's: a greyed row keeps them)
+        ev[key] = _get(cur, key) if _get(cur, key) is not None else _get(prev, key)
     ev.update(_game_info(db, ev["item_id"]))
     return ev
+
+
+def _get(row, key):
+    """A column of a row (None when the row is None or older than the column)."""
+    return row[key] if row is not None and key in row.keys() else None
 
 
 def _first_sight_quantity(db, row):
@@ -378,6 +399,52 @@ def _first_sight_quantity(db, row):
     if category in ("Equip", "Pet") and row["name_checked"] and row["item_id_checked"] != 0:
         return 1, False   # these never stack: a listing holds exactly one
     return (row["bundle_size"] or 1), True   # at least one bundle sold
+
+
+def _capped(p, c):
+    """What the previous reading had left of a slot, at most what the server's data says it was put up with (a screen
+    misread of 7 as 70 made a 68-item "exact" sale: review 2026-11-15)."""
+    if p["quantity"] is not None and _get(c, "listed_quantity"):
+        return min(p["quantity"], c["listed_quantity"])
+    return p["quantity"]
+
+
+def same_slots(prev_rows, rows):
+    """{id of a row in rows: the row of prev_rows that is the same slot}, one for one: the same copy (serial), else the
+    same item, price and bundle, put up with as many (listed_quantity, when both know it), with no more left now than
+    then and no more then than were put up (a screen misread of the quantity: review 2026-11-15). Rows of a new session:
+    the shop changed (title, a slot added), but slots that stayed are the same listing. Of several alike, the one at the
+    least left that still covers this one's, the same position on a tie (two identical slots that swapped). A last pass takes an
+    unsold row alike in everything but the quantity (a misread then): the same slot, nothing counted for it."""
+    taken, out = set(), {}
+
+    def alike(p, c):
+        return ((p["price"], p["bundle_size"]) == (c["price"], c["bundle_size"])
+                # (the id, or the name: a screen reading took the other of two same-named items' ids)
+                and ((p["item_id"] and p["item_id"] == c["item_id"])
+                     or _same_text(p["item_name"], c["item_name"], bool(p["name_checked"]) and bool(c["name_checked"])))
+                and _get(p, "listed_quantity") in (None, c["listed_quantity"])
+                and not (_get(p, "serial") and _get(c, "serial")))   # (two copies with their own ids)
+
+    def counts(p, c):
+        return (p["quantity"] is not None and (c["quantity"] or 0) <= p["quantity"]
+                and (not c["listed_quantity"] or p["quantity"] <= c["listed_quantity"]))
+
+    for rule in ("copy", "alike", "misread"):
+        for c in sorted(rows, key=lambda r: -(r["quantity"] or 0)):   # (most left first: see below)
+            if c["id"] in out:
+                continue
+            fits = [i for i, p in enumerate(prev_rows) if i not in taken and (
+                (rule == "copy" and _get(c, "serial") is not None and _get(p, "serial") == _get(c, "serial") and counts(p, c))
+                or (rule == "alike" and alike(p, c) and counts(p, c))
+                or (rule == "misread" and alike(p, c) and not p["sold"]))]
+            if fits:
+                # (the least left then that still covers what's left now, taken most-left first, is the one way two
+                #  identical slots pair consistently; the same position only breaks ties)
+                i = min(fits, key=lambda i: (prev_rows[i]["quantity"] or 0, prev_rows[i]["position"] != c["position"]))
+                taken.add(i)
+                out[c["id"]] = prev_rows[i]
+    return out
 
 
 def _sold_before(sold_before, sold_now):
@@ -452,12 +519,12 @@ def record_for_scan(db, scan_id):
         session_first_seen = first["scanned_at"] if first is not None else prev_scan["scanned_at"]
         for p, c in zip(_rows(db, prev_scan["id"]), cur_rows):
             if c["sold"] and not p["sold"]:
-                qty, assumed = (p["quantity"], False) if p["quantity"] else (1, True)
+                qty, assumed = (_capped(p, c), False) if p["quantity"] else (1, True)
                 events.append(_event(db, "sold", qty, assumed, cur_scan, c, prev_scan, p,
                                      session_id, session_first_seen))
             elif (not c["sold"] and p["quantity"] is not None and c["quantity"] is not None
-                  and c["quantity"] < p["quantity"]):
-                events.append(_event(db, "partial", p["quantity"] - c["quantity"], False, cur_scan, c,
+                  and c["quantity"] < _capped(p, c)):
+                events.append(_event(db, "partial", _capped(p, c) - c["quantity"], False, cur_scan, c,
                                      prev_scan, p, session_id, session_first_seen))
     else:
         # A new listing: anything already greyed out sold since it was listed (after the seller's
@@ -466,10 +533,31 @@ def record_for_scan(db, scan_id):
         # is compared as same_session compares names: a greyed row is fainter, and one reading a
         # letter off ('Red Hwarang Shirl') was counted again when names had to be equal (2026-10-09).
         session_id, session_first_seen = scan_id, cur_scan["scanned_at"]
-        sold_before = [r for r in _rows(db, prev_scan["id"]) if r["sold"]] if prev_scan is not None else []
-        counted = _sold_before(sold_before, [c for c in cur_rows if c["sold"]])
+        prev_rows = _rows(db, prev_scan["id"]) if prev_scan is not None else []
+        # The game server's data says how many each slot was put up with (listed_quantity): what has sold of it is
+        # exact. A slot the seller's previous scan had too (same_slots) sold what it had then minus what's left now,
+        # between the two visits (sold / partial); one not seen before sold it all since it was put up
+        # (sold_on_first_sight / partial_on_first_sight, part of it). Until 2026-11-15 only greyed rows counted, as
+        # one bundle "assumed" when the amount wasn't shown (56% of them), and part-sold slots seen first not at all.
+        exact = [c for c in cur_rows if _get(c, "listed_quantity")]
+        before = same_slots(prev_rows, exact)
+        for c in exact:
+            p = before.get(c["id"])
+            left = c["quantity"] or 0
+            then = c["listed_quantity"] if p is None or p["quantity"] is None else min(p["quantity"], c["listed_quantity"])
+            qty = then - left
+            if qty <= 0:
+                continue
+            kind = ("sold" if c["sold"] else "partial") if p is not None else (
+                "sold_on_first_sight" if c["sold"] else "partial_on_first_sight")
+            events.append(_event(db, kind, qty, False, cur_scan, c, prev_scan, p, session_id, session_first_seen))
+        # Screen readings: anything already greyed out sold since it was listed (after the seller's previous scan, if
+        # any). How many isn't shown. A sold row the previous scan already showed sold was counted then (relisting
+        # clears sold rows), so it's skipped, one for one.
+        sold_before = [r for r in prev_rows if r["sold"]]
+        counted = _sold_before(sold_before, [c for c in cur_rows if c["sold"] and not _get(c, "listed_quantity")])
         for c in cur_rows:
-            if c["sold"] and c["id"] not in counted:
+            if c["sold"] and c["id"] not in counted and not _get(c, "listed_quantity"):
                 qty, assumed = _first_sight_quantity(db, c)
                 events.append(_event(db, "sold_on_first_sight", qty, assumed, cur_scan, c, prev_scan, None,
                                      session_id, session_first_seen))

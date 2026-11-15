@@ -14,7 +14,7 @@ db = sqlite3.connect(DB, uri=True)
 s = pd.read_sql_query("""SELECT item_name, category, is_cash, nx_price, kind, unit_price * 1.0 / bundle_size AS each,
                                 julianday(seen_at) AS t FROM sales WHERE price_verified = 1 AND name_verified = 1
                                 AND item_id / 10000 NOT IN (207, 233)""", db)
-for label, d in (("timed (sold+partial)", s[s.kind != "sold_on_first_sight"]), ("all kinds", s)):
+for label, d in (("timed (sold+partial)", s[~s.kind.isin(("sold_on_first_sight", "partial_on_first_sight"))]), ("all kinds", s)):
     pre = d[d.t < T0].groupby("item_name").each.agg(["median", "size"])
     post = d[d.t >= T0].groupby("item_name").each.agg(["median", "size"])
     m = pre.join(post, lsuffix="_pre", rsuffix="_test", how="inner")

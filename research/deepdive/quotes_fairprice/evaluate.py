@@ -77,7 +77,7 @@ def main():
     print(m.round(4).to_string())
     m.to_csv(f'{OUT}/metrics_test_all.csv')
     for name, sub in (('sold/partial (quote was visible before)', te[te.kind.isin(['sold', 'partial'])]),
-                      ('sold_on_first_sight', te[te.kind == 'sold_on_first_sight']),
+                      ('sold_on_first_sight', te[te.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))]),
                       ('Equip', te[te.category == 'Equip']),
                       ('non-Equip', te[te.category != 'Equip'])):
         print(f'\n--- {name}: n = {len(sub)}')

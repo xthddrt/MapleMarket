@@ -2871,26 +2871,28 @@ def save_scan(db, scan):
             cv2.imwrite(seller_path.replace("_seller.png", "_sellerbox.png"), scan["seller_box_img"])
     cur = db.execute(
         "INSERT INTO scans (scanned_at, channel, room, seller, shop_title, image_path, title_checked, title_image, "
-        "sign_x, sign_y, crawl_id, complete, started_at, seller_checked, seller_image) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "sign_x, sign_y, crawl_id, complete, started_at, seller_checked, seller_image, source, seller_id, shop_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (now.isoformat(timespec="seconds"), CHANNEL, room, seller, title, image_path,
          int(scan["title_checked"]), title_path, *(scan.get("sign") or (None, None)), scan.get("crawl_id"),
          int(scan.get("complete", True)), scan.get("started_at"),
-         None if scan.get("seller_checked") is None else int(scan["seller_checked"]), seller_path))
+         None if scan.get("seller_checked") is None else int(scan["seller_checked"]), seller_path,
+         scan.get("source"), scan.get("seller_id"), scan.get("shop_id")))
     scan_id = cur.lastrowid
     ensure_reuse_columns(db)
     db.executemany(
         "INSERT INTO listings (scan_id, position, item_name, quantity, bundle_size, price, sold, raw_price, "
         "name_checked, stats, stats_checked, item_id, price_checked, reused_from, item_id_checked, "
-        "reused_name, reused_stats) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "reused_name, reused_stats, listed_quantity, serial, upgrades, expires_at, tag, pet_name, pet_level) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [(scan_id, it["position"], it["item_name"], it["quantity"], it["bundle_size"], it["price"],
           int(it["sold"]), it["raw_price"], int(it["name_checked"]),
           json.dumps(it["stats"]) if it.get("stats") else None,
           None if it.get("stats_checked") is None else int(it["stats_checked"]), it.get("item_id"),
           int(it.get("price_checked", False)), (it.get("reused") or {}).get("listing_id"),
           int(bool(it.get("item_id_checked"))),
-          *((int(it["reused"]["name"]), int(it["reused"]["stats"])) if it.get("reused") else (None, None)))
+          *((int(it["reused"]["name"]), int(it["reused"]["stats"])) if it.get("reused") else (None, None)),
+          *(it.get(k) for k in ("listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "pet_level")))
          for it in items])
     db.executemany("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)",
                    [(it["item_name"], int(it["has_stats"])) for it in items

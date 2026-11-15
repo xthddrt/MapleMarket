@@ -33,9 +33,10 @@ def s(text):
 EXPIRY = bytes.fromhex("008005bb46e61702")
 
 
-def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=None, cash=False):
+def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=None, cash=False, expiry=EXPIRY,
+         tag=b"", serial=bytes(8)):
     out = struct.pack("<HHIIQ", kind, 1, bundles, per, price) + bytes([1, kind]) + struct.pack("<I", item_id)
-    out += bytes([1 if cash else 0]) + (bytes(8) if cash else b"") + EXPIRY + b"\xff\xff\xff\xff"
+    out += bytes([1 if cash else 0]) + (serial if cash else b"") + expiry + b"\xff\xff\xff\xff"
     if kind == 1:
         mask, values = 0, b""
         for name, v in (stats or {}).items():
@@ -48,7 +49,11 @@ def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=N
         for bit, v in sorted((extra or {}).items()):
             emask |= 1 << bit
             evalues += v.to_bytes(ps.EXTRA_SIZES[bit], "little")
-        out += struct.pack("<I", emask) + evalues + bytes(92 if cash else 99)
+        tail = bytearray(92 if cash else 99)
+        tail[:len(tag)] = tag
+        if not cash:
+            tail[26:34] = serial
+        out += struct.pack("<I", emask) + evalues + bytes(tail)
     elif kind == 2:
         out += b"\x01" + struct.pack("<H", qty) + bytes(20) + (bytes(8) if item_id // 10000 in ps.RECHARGEABLE else b"")
     else:
@@ -81,11 +86,13 @@ sr.ITEM_TYPES["Pan Lid"] = "Shield"
 sr.BASE_STATS["Pan Lid"] = {"weapon_def": 44}
 sr.UPGRADE_SLOTS["Pan Lid"] = 7
 
-LIST = item_list(slot(1092002, 1, price=339999, stats={"Weapon Def.": 48, "Accuracy": 2}, extra={0: 7, 18: 255}),
+LIST = item_list(slot(1092002, 1, price=339999, stats={"Weapon Def.": 48, "Accuracy": 2}, extra={0: 7, 18: 255},
+                      tag=b"XiaoMeng", serial=bytes.fromhex("25e387eb5ab81e05")),
                  slot(1092002, 1, bundles=0, price=99999, stats={"Weapon Def.": 44}, extra={1: 7, 18: 255}),
                  slot(2060000, 2, bundles=3, per=441, price=220, qty=1323),
                  slot(2070001, 2, bundles=1, per=1, price=500000, qty=500),
-                 slot(5000001, 3, price=79999, cash=True))
+                 slot(5000001, 3, price=79999, cash=True, serial=bytes.fromhex("0b3fcf0000000000"),
+                      expiry=struct.pack("<Q", 116444736000000000 + 1796000000 * 10_000_000)))
 
 slots = ps.parse_items(LIST)
 check("five slots", len(slots), 5)
@@ -103,6 +110,15 @@ check("scrolled copy: 0 slots left", items[1]["stats"]["Remaining Enhancements"]
 check("exact: names, ids, prices, stats", {(i["name_checked"], i["item_id_checked"], i["price_checked"]) for i in items},
       {(True, True, True)})
 check("pet: no stats", (items[4]["item_name"], items[4]["stats"], items[4]["has_stats"]), ("Brown Puppy", None, False))
+check("what only the server's data has: equipment",
+      {k: items[0][k] for k in ("listed_quantity", "serial", "upgrades", "expires_at", "tag")},
+      {"listed_quantity": 1, "serial": "25e387eb5ab81e05", "upgrades": 0, "expires_at": None, "tag": "XiaoMeng"})
+check("... a scrolled copy: 7 upgrades", items[1]["upgrades"], 7)
+check("... a stack: put up 1323, stars: not known (one stack per slot)",
+      (items[2]["listed_quantity"], items[3]["listed_quantity"]), (1323, None))
+check("... a time-limited pet: its NX serial, end date, name and level",
+      (items[4]["serial"], items[4]["expires_at"][:10], items[4]["pet_name"], items[4]["pet_level"]),
+      ("0b3fcf0000000000", time.strftime("%Y-%m-%d", time.localtime(1796000000)), "Brown Puppy", 0))
 
 
 def unknown_header(body):
@@ -132,8 +148,39 @@ try:
 except ps.Unknown:
     check("an item not in game_items: not understood", True, True)
 
-check("header", ps.parse_header(header("123", "NotAmy")), {"object_id": 0x5231, "title": "123", "seller": "NotAmy"})
+check("header", ps.parse_header(header("123", "NotAmy")),
+      {"object_id": 0x5231, "title": "123", "seller": "NotAmy", "seller_id": 0x0B9E71FC})
 check("sign", (ps.parse_sign(player(7, "S> Spot 20k")), ps.parse_sign(player(8))), ("S> Spot 20k", None))
+
+
+# --- the shop on screen vs the server's: the 18 cases sent to the screen on 2026-11-15 15:48-16:10, all the same shop ---
+cases = [  # (server seller, server title, screen seller, its exact?, screen title, its exact?)
+    ("langbamsg", "trash", "Iangbamsg", True, "trash", True),
+    ("KnifeIssues", "x", "Knifelssues", True, "x", True),
+    ("WorkGIoves", "x", "WorkGloves", True, "x", True),
+    ("lishy", "x", "Iishy", True, "x", True),
+    ("Seller", ";", "Seller", True, ":", True),
+    ("Susxn", "stuff", "Sun", False, "stuff", False),
+    ("RRaZz", "stuff", "RRa", False, "stuff", False),
+    ("Netx", "stuff", "Ne", False, "stuff", False),
+    ("EspoirCity", "stuff", "Esp0irC1", False, "stuff", False),
+    ("Someone", "Shinkita&EQ40-50&Scroll", "S0me", False, "…&EQ40-50&Scroll", True),
+    ("Someone", "best you need", "S0me", False, "…u need", True),
+    ("Someone", "Equips", "S0me", False, "…", True),
+]
+for sv_seller, sv_title, seller, s_ok, title, t_ok in cases:
+    check(f"same shop: server {sv_seller!r} {sv_title!r}, screen {seller!r} {title!r}",
+          ps.same_shop({"seller": sv_seller, "title": sv_title}, title, seller, t_ok, s_ok)[0], True)
+for sv_seller, sv_title, seller, s_ok, title, t_ok in [
+        ("NotAmy", "NX", "Daddy69", True, "NX", True),            # another seller read exactly
+        ("NotAmy", "NX", "N0tAmy", False, "Cheap scrolls", True),  # another title read exactly
+        ("NotAmy", "NX", "Zx", False, "…scrolls", True),           # a cut title that isn't this one
+        ("NotAmy", "NX", "Daddy69", False, "Cheap", False),        # nothing alike
+        ("NotAmy", "stuff", "Daddy69", False, "stuff", True),      # a common title, but clearly another seller
+        ("NotAmy", "cheap stuff", "Zx", False, "…s", True),        # a cut title's 1 letter: no evidence, nor the seller
+        ("NotAmy", "cheap stuff", "Zx", False, "…apo", True)]:     # a cut title's end not this title's end
+    check(f"another shop: server {sv_seller!r} {sv_title!r}, screen {seller!r} {title!r}",
+          ps.same_shop({"seller": sv_seller, "title": sv_title}, title, seller, t_ok, s_ok)[0], False)
 
 
 # --- the recording ---
@@ -154,10 +201,10 @@ with open(rec, "w") as f:
     f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
 feed = ps.Feed(tmp)
 ps.FEED = feed
-check("room signs", sorted(ps.room_shops()), ["NX", "cheap"])
+check("room signs: owner -> title", ps.room_shops(), {1: "NX", 2: "cheap"})
 with open(rec, "a") as f:
     f.write(line("0x22e", struct.pack("<HI", 0x22E, 2), t0 + 4 * MS))
-check("a player left: their shop gone", ps.room_shops(), ["NX"])
+check("a player left: their shop gone", ps.room_shops(), {1: "NX"})
 with open(rec, "a") as f:
     f.write(line("0x57a", header("NX", "NotAmy"), t0 + 10 * MS))
     f.write(line("0x57b", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)
@@ -175,8 +222,9 @@ saved = (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.par
          sr.BUY_HOOK, buyer.settings, nx_trade.status)
 sr.grab = lambda hwnd: FRAME
 sr.find_anchor = lambda frame: (100, 100)
-sr.park_cursor = lambda hwnd, anchor: None
-sr.parked_screen = lambda hwnd, anchor: (FRAME, anchor, True)
+moved = []   # (owner, 2026-11-15: no mouse move to the scrollbar for a shop read from the server's data)
+sr.park_cursor = lambda hwnd, anchor: moved.append("park")
+sr.parked_screen = lambda hwnd, anchor: moved.append("parked") or (FRAME, anchor, True)
 screen = {"seller": ("NotAmy", True), "title": ("NX", True)}
 sr.read_header = lambda frame, anchor: (screen["title"][0], screen["seller"][0], screen["title"][1], FRAME[:10],
                                         screen["seller"][1], FRAME[:10])
@@ -207,16 +255,21 @@ try:
     screen["seller"] = ("N0tAmy", False)
     check("scan: a seller not read exactly, alike: the server's", ps.scan(None, 17, since, log=logs.append)["seller"],
           "NotAmy")
-    screen["seller"] = ("Zx", False)
-    check("scan: a seller not read exactly, not alike: the screen is read", ps.scan(None, 17, since, log=logs.append),
+    screen["seller"], screen["title"] = ("Zx", False), ("Scr", False)
+    check("scan: nothing read exactly, nothing alike: the screen is read", ps.scan(None, 17, since, log=logs.append),
           None)
-    screen["seller"] = ("NotAmy", True)
+    screen["title"] = ("NX", True)
+    screen["seller"] = ("N0tAmy", False)
     screen["title"] = ("Scrolls 4 sale", True)
-    check("scan: another title on screen (read exactly): the screen is read", ps.scan(None, 17, since, log=logs.append),
-          None)
+    check("scan: seller not exact, another title on screen (read exactly): the screen is read",
+          ps.scan(None, 17, since, log=logs.append), None)
     screen["title"] = ("N X", True)
     check("scan: the exact font's slips in a title ('N X'): the server's", ps.scan(None, 17, since, log=logs.append)["title"],
           "NX")
+    screen["seller"] = ("NotAmy", True)
+    screen["title"] = ("Scrolls 4 sale", True)
+    check("scan: the seller read exactly decides (a title misread doesn't send it to the screen)",
+          ps.scan(None, 17, since, log=logs.append)["title"], "NX")
     screen["title"] = ("NX", True)
     buyer.settings = lambda: (True, False)
     check("scan: live buying: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
@@ -233,10 +286,14 @@ try:
         f.write(line("0x57a", header("NX", "NotAmy"), t0 + 30 * MS))
         f.write(line("0x57b", nx_list, t0 + 31 * MS))
     nx_trade.status = lambda item_id: None
-    check("scan: an NX item not yet checked, on page 2: the screen is read",
-          ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append), None)
+    hooked.clear()
+    got = ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)
+    check("scan: an NX item not yet checked, on page 2: saved, but left out of the buy check (it would hover off screen)",
+          (len(got["items"]), [h[0] for h in hooked]), (7, [6]))
     nx_trade.status = lambda item_id: True
-    check("scan: ... once known: the server's", len(ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)["items"]), 7)
+    hooked.clear()
+    ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)
+    check("scan: ... once known: in the buy check", [h[0] for h in hooked], [7])
 
     # garbled and cut-short lines never stop a crawl
     with open(rec, "a") as f:
@@ -278,6 +335,7 @@ try:
         ps._setting = real_setting
     ps.FEED = None
     check("scan: no recording: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
+    check("scan: the mouse is never moved to the scrollbar", moved, [])
 finally:
     (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.park_cursor, sr.parked_screen, sr.BUY_HOOK,
      buyer.settings, nx_trade.status) = saved

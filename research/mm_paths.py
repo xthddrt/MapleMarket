@@ -107,7 +107,7 @@ _CONTENT_SUMS = (   # (fingerprint field, table, the column it reads, SQL); juli
     ("sales_listing_sum", "sales", "listing_id", "TOTAL(listing_id)"),
     ("sales_sold_n", "sales", "kind", "TOTAL(kind = 'sold')"),
     ("sales_partial_n", "sales", "kind", "TOTAL(kind = 'partial')"),
-    ("sales_first_sight_n", "sales", "kind", "TOTAL(kind = 'sold_on_first_sight')"),
+    ("sales_first_sight_n", "sales", "kind", "TOTAL(kind IN ('sold_on_first_sight', 'partial_on_first_sight'))"),
 )
 
 

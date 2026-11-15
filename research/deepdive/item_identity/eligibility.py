@@ -56,7 +56,10 @@ def add_key(d, type_col='item_type'):
     d['key'] = d.item_id.astype(str)
     d.loc[eq, 'key'] = d.loc[eq, 'item_id'].astype(str) + '|' + sign[eq].fillna('?')
     d['equip_nostats'] = eq & d.d_total.isna()
-    d['scrolled'] = eq & (d.slots_used.fillna(0) > 0)
+    # scrolls that took, from the game server's data when known (2026-11-15: exact); a copy with slots used up by failed
+    # scrolls stays scrolled (slots_used: fewer slots left than the item has), as before
+    up = d.upgrades if 'upgrades' in d else pd.Series(np.nan, index=d.index)
+    d['scrolled'] = eq & ((d.slots_used.fillna(0) > 0) | (pd.to_numeric(up).fillna(0) > 0))
     return d
 
 
@@ -143,7 +146,7 @@ def main():
     top = el.groupby('key').agg(
         item=('item_name', 'first'), category=('category', 'first'), nx=('is_cash', 'first'),
         sales=('id', 'size'), sales_test=('in_test', 'sum'), exact_test=('exact_qty', lambda x: x[el.loc[x.index, 'in_test']].sum()),
-        sofs_share=('kind', lambda k: (k == 'sold_on_first_sight').mean()),
+        sofs_share=('kind', lambda k: k.isin(('sold_on_first_sight', 'partial_on_first_sight')).mean()),
         items_sold_exact=('quantity', lambda x: x[el.loc[x.index, 'exact_qty']].sum()),
         sellers=('seller', 'nunique'),
         top_seller_share=('seller', lambda x: x.value_counts(normalize=True).iloc[0]),

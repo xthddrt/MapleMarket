@@ -20,7 +20,7 @@ SALES (ev.sales, one row per recorded sale)
     Dropped: the sales counted twice (mm_paths.duplicate_sales: a shop listing compared twice, found by
     content, not by id: 26087/26088 in the 2026-10-10 research.db, 46676/46677 in research_s1.db), Pet,
     rechargeable stars/bullets (item_id // 10000 in 207, 233), regular equipment without stats or scrolled,
-    rows without an item_id.
+    time-limited copies (expires_at; KEEP_TIMED), rows without an item_id.
 
 QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable scan)
     obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
@@ -33,7 +33,7 @@ QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable 
     a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
     "know" a reading will survive. ev.truncate(t) masks it for you (valid_until >= t -> NaN).
     Dropped: placeholders (price per bundle >= 10,000,000), Pet, rechargeables, regular equipment
-    without stats or scrolled, rows without an item_id. Next-look outcome columns of quote_book are
+    without stats or scrolled, time-limited copies, rows without an item_id. Next-look outcome columns of quote_book are
     deliberately not exposed (they are future information).
 
 KEYS (ev.keys, one row per key; static attributes only, nothing computed from the future)
@@ -74,8 +74,9 @@ T_CUTOFF = T_START                   # hyperparameters may only use what is know
 ONE_SECOND = 1.0 / 86400
 N_DOUBLE_COUNT = 0                   # sales counted twice, as far as known (mm_paths.duplicate_sales checks it): none since sales.py
                                      # finds a later visit under a misread seller name (2026-10-11; were 3, then 11)
-EVENTS_VERSION = 'events v3'         # bump when _build changes what it writes (v2: duplicates found by content; v3: no
-                                     # sale flagged fat-finger, FAT_FINGER)
+EVENTS_VERSION = 'events v4'         # bump when _build changes what it writes (v2: duplicates found by content; v3: no
+                                     # sale flagged fat-finger, FAT_FINGER; v4: time-limited copies left out, scrolls
+                                     # that took from the game server's data, expires_at)
 FAT_FINGER = False   # owner, 2026-10-17: every sale is real ("it is always justified ... make sure there is no sales data that
                      # is dropped out of fair pricing formula"): no sale flagged, so none is left out anywhere (fair_v3,
                      # the eligibility counts) nor crossed out on the Fair tab. True: the >10x flag below, as before
@@ -197,13 +198,39 @@ def check_quote_events():
 KEEP_NOSTATS = False   # equipment read without its stats kept (owner, 2026-10-12, the website's Fair tab only:
                        # equipment isn't hovered since 2026-10-11, so every new reading of it has none and the tab's
                        # equipment stopped updating; export_fair.py builds its own events with this on, never the cache)
+KEEP_TIMED = False     # time-limited copies (expires_at, from the game server's data, 2026-11-15) kept: for an item
+                       # that also comes permanent they are another product, so never in its fair price; export_fair.py
+                       # keeps them to list them (permanent_items says which items that is)
+
+
+def permanent_items(db_path=None):
+    """The items the game server's data has shown permanent (a listing with listed_quantity, i.e. server data, and no
+    expires_at): only for these is a time-limited copy another product, set apart. An item only ever seen time-limited
+    is priced from those copies, they are the item: on 2026-11-15, 13 NX items (hair/face coupons, Item Megaphone,
+    Water of Life, Safety Charm) came only time-limited and none both ways. Empty on a snapshot without the columns."""
+    import sqlite3
+    db = sqlite3.connect(f"file:{db_path or mm_paths.DB}?mode=ro", uri=True)
+    try:
+        have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}
+        if not {"listed_quantity", "expires_at"} <= have:
+            return set()
+        return {r[0] for r in db.execute("SELECT DISTINCT item_id FROM listings WHERE listed_quantity IS NOT NULL "
+                                         "AND expires_at IS NULL AND item_id IS NOT NULL")}
+    finally:
+        db.close()
+
+
+def timed_apart(df, perm):
+    """Rows of df (with item_id, expires_at) that are time-limited copies of an item also seen permanent."""
+    return df.expires_at.notna() & df.item_id.isin(perm)
 
 
 def _build():
     import item_key           # research/deepdive/item_identity (read-only on research.db)
     check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
     s, q = item_key.keyed(lean=mm_paths.LEAN)
-    qk = q[['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type']]
+    perm = permanent_items()
+    qk = q[['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type', 'expires_at']]
     del q                     # (memory: the rest of it isn't used)
 
     # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
@@ -215,7 +242,7 @@ def _build():
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
     s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
-          & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
+          & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
     s['segment'] = _segment(s.category, s.is_cash)
     s['fat_finger'] = _running_fat_finger(s.key.values.astype(str), s.t_seen.values, s.lp.values)
@@ -227,7 +254,7 @@ def _build():
         'quantity': s.quantity.values, 'quantity_assumed': s.quantity_assumed.fillna(0).astype(int).values,
         'bundle_size': s.bundle_size.values, 'channel': s.channel.values, 'room': s.room.values,
         'category': s.category.values, 'is_cash': s.is_cash.values, 'segment': s.segment.values,
-        'main_delta': s.main_delta.values, 'fat_finger': s.fat_finger.values,
+        'main_delta': s.main_delta.values, 'fat_finger': s.fat_finger.values, 'expires_at': s.expires_at.values,
     }).sort_values(['t_known', 'sale_id']).reset_index(drop=True)
 
     # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
@@ -243,7 +270,7 @@ def _build():
     if abs(ev.t.max() - T_END) > ONE_SECOND:
         raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
     ev = ev[(ev.price_bundle < PLACEHOLDER) & (ev.category != 'Pet') & ~ev.recharge & (KEEP_NOSTATS | ~ev.equip_nostats)
-            & ~ev.scrolled & ev.item_id.notna() & (ev.price_each > 0)].copy()
+            & ~ev.scrolled & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
     ev['segment'] = _segment(ev.category, ev.is_cash)
     quotes = pd.DataFrame({
         'obs_id': ev.listing_id.astype(int).values, 'key': ev.key.astype(str).values,
@@ -253,6 +280,7 @@ def _build():
         'quote_id': ev.quote_id.values, 'lineage_id': ev.lineage_id.values,
         'shop_session': ev.session_id.values, 'channel': ev.channel.values, 'room': ev.room.values,
         'liftable': ev.liftable.values, 'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
+        'expires_at': ev.expires_at.values,
     }).sort_values(['t', 'obs_id']).reset_index(drop=True)
 
     # ---------------- keys (static attributes)

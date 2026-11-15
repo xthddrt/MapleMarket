@@ -32,14 +32,18 @@ OUT = os.path.join(mm_paths.WORK, "fair_web") if mm_paths.WORK else os.path.join
 KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
 
 
+PERM = set()   # items the game server's data has shown permanent (H.permanent_items), set by main
+
 def kind_of(info):
     if info.get("is_cash"):
         return "NX"
     return "equipment" if info.get("category") == "Equip" else "stackable"
 
 
-def write(tmp, ev, model, step_min, gen):
+def write(tmp, ev, model, step_min, gen, ev_all=None):
+    """ev: the events the fair price is from; ev_all: those and the time-limited copies (listed apart, never priced)."""
     T = H.T_END
+    ev_all = ev_all or ev
     rows = []
     W.load_equip_labels()
     sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
@@ -49,10 +53,16 @@ def write(tmp, ev, model, step_min, gen):
     #  one on each call, 1,164 times over hundreds of thousands of quotes: ~10 of the export's 22 minutes, 2026-10-17)
     q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
     unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
-    for key in ev.all_keys():
-        info = ev.info(key).to_dict()
-        s = ev.sales_of(key).sort_values(["t_known", "sale_id"])
-        q = ev.quotes_of(key).sort_values("t")
+    for key in ev_all.all_keys():
+        info = ev_all.info(key).to_dict()
+        s = ev_all.sales_of(key).sort_values(["t_known", "sale_id"])
+        q = ev_all.quotes_of(key).sort_values("t")
+        # Time-limited copies (the game server's expires_at, 2026-11-15): another product than the permanent item, so
+        # out of everything below (the fair line, the tables, the row's numbers) and listed on their own, flagged
+        # (only for an item also seen permanent: one only ever time-limited is priced from those, H.permanent_items)
+        st = s[H.timed_apart(s, PERM)] if "expires_at" in s else s.iloc[:0]
+        qt = q[H.timed_apart(q, PERM)] if "expires_at" in q else q.iloc[:0]
+        s, q = s.drop(st.index), q.drop(qt.index)
         q = q.assign(listing_id=q.quote_id.map(q2l))
         t_first = min([v for v in (s.t_known.min() if len(s) else np.nan, q.t.min() if len(q) else np.nan) if np.isfinite(v)], default=T)
         # fair line and band over the whole history
@@ -95,6 +105,12 @@ def write(tmp, ev, model, step_min, gen):
             offers = [[W.ms(a), W.ms(z) if np.isfinite(z) else None, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm)]
                       for a, z, pe, n, b, ch, rm in zip(g.t0, g.t1, g.pe, g.n, g.b, g.ch, g.rm)]
         series["quotes"] = offers
+        # [seen, "sale" | "offer", price each, quantity, expires_at, ch, rm]: each time-limited sale, and each such offer once
+        qt1 = qt.drop_duplicates("quote_id", keep="last") if len(qt) else qt
+        series["timed"] = sorted([[W.ms(t), "sale", W.rnd(pe, 6), int(n), str(x), int(ch), int(rm)]
+                                  for t, pe, n, x, ch, rm in zip(st.t_known, st.price_each, st.quantity, st.expires_at, st.channel, st.room)]
+                                 + [[W.ms(t), "offer", W.rnd(pe, 6), int(n), str(x), int(ch), int(rm)]
+                                    for t, pe, n, x, ch, rm in zip(qt1.t, qt1.price_each, qt1.qty, qt1.expires_at, qt1.channel, qt1.room)])
         eq = W.equip_details(key, q, s)
         if eq is not None:   # each copy's stats and factor: the chart's points, the sales table (same order as s) and offers
             series["eq"] = eq
@@ -133,6 +149,7 @@ def write(tmp, ev, model, step_min, gen):
             "listed_now": listed, "units_day": W.rnd(per_day, 4),
             "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
+            "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         })
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); sigma_group causal (each hour from the 3 days of its group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
@@ -154,21 +171,27 @@ def main(argv=None):
     # they were. This tab's own events (data.KEEP_NOSTATS), never the shared cache (the feed and backtests keep theirs).
     import types
     H.KEEP_NOSTATS = True
+    H.KEEP_TIMED = True   # (listed on the tab, flagged; the fair price is from the permanent copies only)
     sales, quotes, keys = H._timed_build()
     raw = types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
-    ev = fair_v3.item_events(raw, equip_stats=False)
+    ev_all = fair_v3.item_events(raw, equip_stats=False)
+    global PERM
+    PERM = H.permanent_items()
+    perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, PERM)], quotes=quotes[~H.timed_apart(quotes, PERM)],
+                                 keys=keys)
+    ev = fair_v3.item_events(perm, equip_stats=False)
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
     # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
     # for their sigma_group. No fitted constants: every point uses only what was known before it, so a refresh adds the
     # new data's points and never moves the past (sigma_group causal, fair_simple.SG_STEP).
     groups = fair_simple.traded_groups()
-    for key in ev.all_keys():
+    for key in ev_all.all_keys():
         k = str(key).split("|")[0]
         if k not in groups:
-            groups[k] = "other " + kind_of(ev.info(key).to_dict())
+            groups[k] = "other " + kind_of(ev_all.info(key).to_dict())
     model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev, groups=groups, base=False)
     gen = int(time.time() * 1000)
-    n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen))
+    n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen, ev_all))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)
 
 

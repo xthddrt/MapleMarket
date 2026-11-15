@@ -342,7 +342,7 @@ def main():
         for k, xx in x.groupby('speed'):
             rows.append({'grp': grp, 'cut': k, **stats(xx.lp - xx.fair0, xx.key)})
         if grp == FS.SCROLLS:
-            for k, xx in x[x.kind != 'sold_on_first_sight'].groupby('sgrp'):
+            for k, xx in x[~x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))].groupby('sgrp'):
                 if len(xx) >= 30:
                     rows.append({'grp': grp, 'cut': f'watched: {k}', **stats(xx.lp - xx.fair0, xx.key)})
             for k, xx in x.groupby('sgrp'):
@@ -389,7 +389,7 @@ def room_bounds(sales):
     db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
     c = pd.read_sql('SELECT id, julianday(started_at) st, channel, room, shops_found, shops_logged, shops_failed, '
                     'finished_all FROM crawls', db)
-    sx = pd.read_sql('SELECT id sale_id, crawl_id, seller_verified FROM sales WHERE kind = "sold_on_first_sight" '
+    sx = pd.read_sql('SELECT id sale_id, crawl_id, seller_verified FROM sales WHERE kind IN ("sold_on_first_sight", "partial_on_first_sight") '
                      'AND prev_scan_id IS NULL', db)
     db.close()
     c['clean'] = (c.finished_all == 1) & (c.shops_failed.fillna(0) == 0) & (c.shops_logged == c.shops_found)
@@ -408,7 +408,7 @@ def room_bounds(sales):
 def contemporaneous(sales, STATE):
     rb, sv = room_bounds(sales)
     x = sales.copy()
-    fv = (x.kind == 'sold_on_first_sight') & x.t_after.isna()
+    fv = (x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))) & x.t_after.isna()
     x['lo'] = np.where(fv, x.sale_id.map(rb), x.t_after)
     x['win_h'] = (x.t_known - x.lo) * 24
     x['cls'] = np.where(x.kind.isin(['sold', 'partial']), 'watched',

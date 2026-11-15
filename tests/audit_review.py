@@ -86,7 +86,7 @@ for s in sales:
         err = same(s["item_name"], s["bundle_size"], s["unit_price"], shown(s["prev_scan_id"], s["prev_pos"]))
         if err:
             bad("sale previous picture", f"sale {s['id']} {s['item_name']!r} ({s['seller']}): {err}")
-    elif s["kind"] != "sold_on_first_sight":
+    elif s["kind"] not in ("sold_on_first_sight", "partial_on_first_sight"):
         bad("sale without previous listing", f"sale {s['id']} {s['kind']}")
 
 # empty rows in the middle of a list: listing positions would no longer be image rows

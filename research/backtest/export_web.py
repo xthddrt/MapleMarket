@@ -66,7 +66,7 @@ OPTIMIZE = os.path.join(RESEARCH, "optimize")
 OUT = os.path.join(mm_paths.WORK, "backtest_web") if mm_paths.WORK else os.path.join(REPO, "central", "backtest_web")
 JD_UNIX = 2440587.5
 DAY_MS = 86_400_000
-KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f"}
+KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}   # (pf: 2026-11-15, sales.py)
 FEE = 0.03   # the market's sales fee, as in the backtest (fee=0.03)
 FAIR_TOL = 1e-6   # the chart's fair line may differ from the run's recorded values by at most this (relative)
 AT_FAIR = 1e-9    # a sale within this (relative) of fair is AT fair: neither below nor above it (market edge). fair_v3

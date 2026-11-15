@@ -135,7 +135,7 @@ def main(argv=None):
     # ------------------------------------------------------------------ sales
     s = ev.sales[(ev.sales.item_id >= LO) & (ev.sales.item_id <= HI)].copy()
     s['seen'] = s.kind.isin(['sold', 'partial'])
-    bounded = s[(s.kind == 'sold_on_first_sight') & s.t_after.notna() & (s.t_known >= W0) & (s.t_known < W1)]
+    bounded = s[(s.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))) & s.t_after.notna() & (s.t_known >= W0) & (s.t_known < W1)]
     hw = float(((bounded.t_known - bounded.t_after) / 2).median())
     s['t_est'] = np.where(s.t_after.notna(), (s.t_after + s.t_known) / 2, s.t_known - hw)
     s['fair'] = np.nan

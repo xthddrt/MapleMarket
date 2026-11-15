@@ -66,19 +66,33 @@ def ensure(db):
         DROP VIEW IF EXISTS listing_log;
         CREATE VIEW listing_log AS
             SELECT s.scanned_at, s.channel, s.room, s.seller, s.shop_title, l.position, l.item_name,
-                   l.quantity, l.bundle_size, l.price, l.sold
+                   l.quantity, l.bundle_size, l.price, l.sold,
+                   l.listed_quantity, l.serial, l.upgrades, l.expires_at, l.tag, l.pet_name, l.pet_level,
+                   s.source, s.seller_id
             FROM listings l JOIN scans s ON s.id = l.scan_id;
     """)
-    if "channel_confirmed" not in [r[1] for r in db.execute("PRAGMA table_info(crawls)")]:
-        db.execute("ALTER TABLE crawls ADD COLUMN channel_confirmed INTEGER")
+    crawl_columns = [r[1] for r in db.execute("PRAGMA table_info(crawls)")]
+    # server_shop_count / server_shops: the shops the game server listed in the room when it was entered (packet_shop,
+    # 2026-11-15): their count, and [{"owner_id", "title"}] as JSON; NULL without client-server's recording.
+    for col, kind in (("channel_confirmed", "INTEGER"), ("server_shop_count", "INTEGER"), ("server_shops", "TEXT")):
+        if col not in crawl_columns:
+            db.execute(f"ALTER TABLE crawls ADD COLUMN {col} {kind}")
     scan_columns = [r[1] for r in db.execute("PRAGMA table_info(scans)")]
+    # source 'server': read from the game server's data (packet_shop), else NULL (the screen); seller_id: the seller's
+    # character id there (stays the same when the name is read differently); shop_id: the shop's id in the room.
     for col, kind in (("title_checked", "INTEGER"), ("title_image", "TEXT"), ("seller_checked", "INTEGER"),
-                      ("seller_image", "TEXT")):
+                      ("seller_image", "TEXT"), ("source", "TEXT"), ("seller_id", "INTEGER"), ("shop_id", "INTEGER")):
         if col not in scan_columns:
             db.execute(f"ALTER TABLE scans ADD COLUMN {col} {kind}")
     columns = [r[1] for r in db.execute("PRAGMA table_info(listings)")]
+    # From the game server's data (packet_shop), else NULL: listed_quantity, the items first put up in the slot (sold or
+    # not; not for throwing stars and bullets, whose slot is one stack); serial, the copy's own id (equipment, NX items,
+    # stars: the same copy in another shop later is the same serial); upgrades, scrolls that took; expires_at, when a
+    # time-limited item ends (NULL: never); tag, the name on an item; pet_name / pet_level.
     for col, kind in (("name_checked", "INTEGER"), ("stats", "TEXT"), ("stats_checked", "INTEGER"),
-                      ("item_id", "INTEGER"), ("reused_from", "INTEGER")):
+                      ("item_id", "INTEGER"), ("reused_from", "INTEGER"), ("listed_quantity", "INTEGER"),
+                      ("serial", "TEXT"), ("upgrades", "INTEGER"), ("expires_at", "TEXT"), ("tag", "TEXT"),
+                      ("pet_name", "TEXT"), ("pet_level", "INTEGER")):
         if col not in columns:   # databases made before these columns existed
             db.execute(f"ALTER TABLE listings ADD COLUMN {col} {kind}")
     sales.ensure_table(db)   # also adds the scans and listings columns sales reads
@@ -87,6 +101,7 @@ def ensure(db):
     # 9.5 s -> 0.9 s with these (2026-10-09). After ensure_table: old databases get scans.crawl_id there.
     db.executescript("""
         CREATE INDEX IF NOT EXISTS idx_listings_scan ON listings(scan_id);
+        CREATE INDEX IF NOT EXISTS idx_listings_serial ON listings(serial);   -- a copy's history (the server's data)
         CREATE INDEX IF NOT EXISTS idx_scans_crawl ON scans(crawl_id);
     """)
     # Each item's prices by channel and room (offers now, and sales), to compare locations: e.g.
@@ -232,6 +247,8 @@ def ensure_views(db):
         -- (only one game item has that name; the id is still a guess when the name isn't checked),
         -- seller_checked, title_checked (the scan). NULL: not known (older readings): not verified.
         -- (Added at the end of both views, 2026-10-09: what read them by position keeps working.)
+        -- The game server's data (packet_shop, 2026-11-15), also at the end: listed_quantity, serial, upgrades,
+        -- expires_at, tag, pet_name, pet_level (NULL for screen readings), and the scan's source / seller_id.
         -- "+li.item_id": game_items copied from the server has untyped columns, and comparing them with
         -- an INTEGER column converts them, so no index (not even an automatic one) could be used: 0.38 s
         -- for desk2's 2,486 offers on 2026-10-09, 0.01 s with "+" (the ids are integers on both sides).
@@ -245,7 +262,9 @@ def ensure_views(db):
                    li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
                    li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
                    o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
-                   s.seller_checked, s.title_checked, li.item_id_checked
+                   s.seller_checked, s.title_checked, li.item_id_checked,
+                   li.listed_quantity, li.serial, li.upgrades, li.expires_at, li.tag, li.pet_name, li.pet_level,
+                   s.source, s.seller_id
             FROM offer_scans o
             CROSS JOIN scans s ON s.id = o.scan_id
             CROSS JOIN listings li ON li.scan_id = s.id
@@ -262,7 +281,9 @@ def ensure_views(db):
                    li.position + 1 AS slot, li.item_id, g.category, g.item_type, g.is_cash, li.stats,
                    li.name_checked, li.price_checked, li.stats_checked, s.id AS scan_id, li.id AS listing_id,
                    o.last_visit_unopened, o.last_visit_outcome, o.room_visit_complete, o.room_visited_at,
-                   s.scanned_at AS last_seen, o.reason, s.seller_checked, s.title_checked, li.item_id_checked
+                   s.scanned_at AS last_seen, o.reason, s.seller_checked, s.title_checked, li.item_id_checked,
+                   li.listed_quantity, li.serial, li.upgrades, li.expires_at, li.tag, li.pet_name, li.pet_level,
+                   s.source, s.seller_id
             FROM offer_scans o
             CROSS JOIN scans s ON s.id = o.scan_id
             CROSS JOIN listings li ON li.scan_id = s.id

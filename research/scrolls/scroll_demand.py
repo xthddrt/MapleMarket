@@ -70,7 +70,7 @@ def main(argv=None):
         ss = sales.get(iid, [])
         seen = [(q, p) for k, q, p in ss if k in ("sold", "partial")]
         u_seen = sum(q for q, _ in seen)
-        u_fs = sum(q for k, q, _ in ss if k == "sold_on_first_sight")
+        u_fs = sum(q for k, q, _ in ss if k in ("sold_on_first_sight", "partial_on_first_sight"))
         at_ours = sum(q for q, p in seen if f and p >= 0.94 * f * 0.995)
         rows.append({"item_id": iid, "name": name, "group": group_of(name), "fair": round(f) if f else None,
                      "offered": offered.get(iid, 0), "sold_seen": u_seen, "sold_first_sight": u_fs,

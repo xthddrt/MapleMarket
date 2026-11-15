@@ -128,26 +128,28 @@ def copy_labels(db):
     """For the website's equipment details (owner, 2026-10-11): ({sale_id: (factor, label)}, {listing_id: (factor,
     label)}, {item_id: typical label}) of regular equipment copies with stats, factor against the item's typical copy
     (the median score of its sold unscrolled copies, all of them: a display, not a decision) or None (scrolled, too
-    few sold copies to know the typical one), label = describe() (+ " (scrolled)")."""
+    few sold copies to know the typical one), label = describe() (+ " (scrolled)", or " (scrolled n×)" with the game
+    server's count of scrolls that took, 2026-11-15)."""
     slots = load_slots(db)
     typ = typical_scores(db)
     rows = {}
-    for table in ("sales", "listings"):
+    have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}   # (a snapshot from before listings.upgrades: NULL)
+    for table, up in (("sales", "(SELECT upgrades FROM listings WHERE listings.id = sales.listing_id)"), ("listings", "upgrades")):
         out = {}
-        for i, iid, st, ok in db.execute(f"SELECT id, item_id, stats, stats_checked FROM {table} "
-                                         "WHERE stats IS NOT NULL AND item_id IS NOT NULL"):
+        for i, iid, st, ok, n_up in db.execute(f"SELECT id, item_id, stats, stats_checked, {up if 'upgrades' in have else 'NULL'} "
+                                               f"FROM {table} WHERE stats IS NOT NULL AND item_id IS NOT NULL"):
             if iid not in slots:
                 continue
             x = json.loads(st)
             lab = describe(x)
             if lab is None:
                 continue
-            sc = scrolled(x, slots[iid])
+            sc = True if n_up else scrolled(x, slots[iid])
             f = None
             if sc is False and ok == 1 and iid in typ:
                 v = score(x)
                 f = None if v is None else 10 ** (v - typ[iid])
-            out[int(i)] = (f, lab + (" (scrolled)" if sc else "") + ("" if ok == 1 else " (unverified)"))
+            out[int(i)] = (f, lab + (f" (scrolled {n_up}×)" if n_up else " (scrolled)" if sc else "") + ("" if ok == 1 else " (unverified)"))
         rows[table] = out
     # the typical copy in words: the median stat values of the item's sold unscrolled verified copies
     by = {}

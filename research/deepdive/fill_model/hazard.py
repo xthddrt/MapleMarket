@@ -53,7 +53,7 @@ def run():
     ub = {k: x for k, x in u.groupby("key")}
     # trailing fair reference
     ev = book.sale_events()
-    ts = ev[ev.kind != "sold_on_first_sight"].sort_values("se")
+    ts = ev[~ev.kind.isin(("sold_on_first_sight", "partial_on_first_sight"))].sort_values("se")
     tsb = {k: (x.se.values, x.pe.values) for k, x in ts.groupby("key")}
     cols = {f"{a}_{s}": np.full(len(iv), np.nan) for a in ("rank", "ratio", "nask") for s in ("room", "chan", "any")}
     fair = np.full(len(iv), np.nan)

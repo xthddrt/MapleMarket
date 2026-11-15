@@ -62,7 +62,7 @@ tid = trade_items.tradeable_ids(db)
 s = q("SELECT kind, COALESCE(quantity, 1) qty, unit_price * 1.0 / bundle_size price, mesos, item_id, category, "
       "req_level, is_cash, seen_at, julianday(seen_at) jd, channel FROM sales")
 s['day'] = s.seen_at.str[:10]
-s['seen'] = s.kind != 'sold_on_first_sight'
+s['seen'] = ~s.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
 s['lp'] = np.log10(s.price)
 
 

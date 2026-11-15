@@ -92,11 +92,11 @@ def room_bound(r):
         return np.nan, 'unopened shop at its spot'
     return p.t0, 'absent'
 
-rb = [room_bound(r) if r.kind == 'sold_on_first_sight' else (np.nan, '') for r in s.itertuples()]
+rb = [room_bound(r) if r.kind in ('sold_on_first_sight', 'partial_on_first_sight') else (np.nan, '') for r in s.itertuples()]
 s['room_lb'] = [x[0] for x in rb]; s['room_lb_why'] = [x[1] for x in rb]
 same = (s.p_ch == s.channel) & (s.p_rm == s.room)
 s['t_lo'] = np.nan; s['t_lo_src'] = 'none'
-k = s.kind != 'sold_on_first_sight'
+k = ~s.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
 s.loc[k, 't_lo'] = s.sa[k]; s.loc[k, 't_lo_src'] = 'prev_scan'
 f = ~k
 for cond, src, val in ((f & same & s.sa.notna(), 'prev_scan_same_room', None),):

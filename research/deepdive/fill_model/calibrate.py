@@ -33,7 +33,7 @@ def tape(include_first_sight=False, max_fs_window_h=3.0):
     ev = book.sale_events()
     m = ev.kind.isin(["sold", "partial"])
     if include_first_sight:
-        m |= (ev.kind == "sold_on_first_sight") & ev.sa.notna() & (ev.win_h <= max_fs_window_h)
+        m |= ev.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')) & ev.sa.notna() & (ev.win_h <= max_fs_window_h)
     t = ev[m & ev.sa.notna()].copy()
     t["mid"] = (t.sa + t.se) / 2
     return t

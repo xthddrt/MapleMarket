@@ -12,7 +12,7 @@ for h in range(0, 12):
     cert = x.t_lo >= t0
     frac = np.where(cert, 1.0, np.where(x.t_lo.notna(), (x.t_hi - t0) / (x.t_hi - x.t_lo), 0.0))
     for kind in ('sold/partial', 'first sight'):
-        m = (x.kind != 'sold_on_first_sight') if kind == 'sold/partial' else (x.kind == 'sold_on_first_sight')
+        m = ~x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')) if kind == 'sold/partial' else x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
         out.append(dict(h=h, kind=kind, optimistic=int(m.sum()), fractional=round(float(frac[m.values].sum())), certain=int((cert & m).sum()),
                         unbounded=int((m & x.t_lo.isna()).sum())))
 r = pd.DataFrame(out)

@@ -420,7 +420,9 @@ for view, before_cols in (("current_offers", old_cols), ("previous_offers", old_
     cur = cs.DB.execute(f"SELECT * FROM {view}")
     names = [d[0] for d in cur.description]
     checks.append((f"{view}: the flags added at the end, the older columns as they were",
-                   names, before_cols + ["seller_checked", "title_checked", "item_id_checked"]))
+                   names, before_cols + ["seller_checked", "title_checked", "item_id_checked",   # (+ the game server's data, 2026-11-15)
+                                         "listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "pet_level",
+                                         "source", "seller_id"]))
 offers = {r[0]: r[1:] for r in cs.DB.execute("SELECT item_name, name_checked, item_id_checked, seller_checked, title_checked FROM current_offers")}
 checks.append(("current_offers: the flags as read", offers, {"Arrows": (1, 1, 1, 1), "Iron Ore": (0, 1, 0, None)}))
 

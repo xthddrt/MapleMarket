@@ -123,7 +123,7 @@ def main():
         xe = x[x.elig]
         print('\nby kind (elig): fair bias')
         print(pd.DataFrame([{'kind': k, **bias_row(s, 'fair')} for k, s in xe.groupby('kind')]).round(1).to_string(index=False))
-        so = xe[xe.kind == 'sold_on_first_sight']
+        so = xe[xe.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))]
         gap = (so.t - so.t_after) * 24
         so = so.assign(gap=pd.cut(gap, [0, 1, 3, 12, 1e9], labels=['<1h', '1-3h', '3-12h', '>12h']).astype(str))
         print('SOFS fair bias by hours since the shop was last seen (nan: first visit / unknown)')

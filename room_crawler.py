@@ -4,6 +4,7 @@ Usage (stand in a Free Market room with no shop open; run as administrator):
     python room_crawler.py
 """
 import difflib
+import json
 import os
 import random
 import re
@@ -981,6 +982,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                            len(shops))).lastrowid
     # Each spot's row is written now and updated as its outcome is decided, so a run that's killed
     # still shows what each spot came to (it was all written at the end before).
+    if listed is not None:   # (every shop the server listed here, full ones too: packet_shop)
+        db.execute("UPDATE crawls SET server_shop_count = ?, server_shops = ? WHERE id = ?",
+                   (len(listed), json.dumps([{"owner_id": k, "title": v} for k, v in listed.items()]), crawl_id))
     rowid = {p: db.execute("INSERT INTO crawl_shops (crawl_id, x, y, outcome, scan_id) VALUES (?, ?, ?, ?, NULL)",
                            (crawl_id, *location.get(p, p), "not_tried")).lastrowid for p in shops}
     db.commit()
@@ -1008,7 +1012,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         scanned.append(scan)
         print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
               + ("" if scan["title_checked"] else " (title read by OCR)")
-              + (f" ({scan['source']})" if scan.get("source") else "")
+              + (" (server data)" if scan.get("source") == "server" else "")
               + (f" (saved without a spot: {why_no_spot})" if spot is None else "")
               + "".join("\n      " + sr.sales.describe(ev) for ev in events))
         done += 1

@@ -154,23 +154,42 @@ def rooms(db, channel):
              "fb_key": room_key(c["channel"], c["room"], c["started_at"]),
              "shops_found": c["shops_found"], "shops_logged": c["shops_logged"],
              "shops_failed": c["shops_failed"], "finished_all": c["finished_all"],
+             # the shops the game server listed in the room (packet_shop, 2026-11-15; NULL without its recording):
+             # full ones the crawl couldn't open too, so more than shops_found means signs it didn't find
+             "server_shop_count": c["server_shop_count"] if "server_shop_count" in c.keys() else None,
              "image": room_image(c, roots=crawl_roots(db, c))} for c in latest_crawls(db, channel)]
 
 
 OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
 
 
-def scan_detail(db, scan_id, offers=None):
+def scan_detail(db, scan_id, offers=None, history=True):
     """Everything recorded from one scan, with the screenshots it came from. offers: every current offer
-    by lower-case seller, when already looked up (for many scans at once)."""
+    by lower-case seller, when already looked up (for many scans at once). history: each listing with a serial gets
+    its copy's other listings (serial_history; off for many scans at once: a lookup per listing)."""
     s = db.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
     if s is None:
         return None
+    # (upgrade_slots: the item's scroll slots, for "n failed"; a game_items made without it gives NULL)
+    slots = "g.upgrade_slots" if "upgrade_slots" in {r[1] for r in db.execute("PRAGMA table_info(game_items)")} else "NULL"
     listings = [dict(r) for r in db.execute(
-        "SELECT l.*, g.category, g.is_cash FROM listings l LEFT JOIN game_items g ON g.item_id = l.item_id "
+        f"SELECT l.*, g.category, g.is_cash, {slots} AS upgrade_slots FROM listings l LEFT JOIN game_items g ON g.item_id = l.item_id "
         "WHERE scan_id = ? ORDER BY position", (scan_id,))]
     for it in listings:
         it["stats"] = json.loads(it["stats"]) if it["stats"] else None
+    # The same physical copy elsewhere (2026-11-15: the game server's serial stays with a copy across shops): its other
+    # listings, oldest first, so the page can say where this copy was seen before (or after).
+    serials = sorted({it["serial"] for it in listings if it.get("serial")}) if history else []
+    seen = {}
+    if serials:
+        for r in db.execute(
+                "SELECT l.serial, s.id AS scan_id, s.seller, s.channel, s.room, s.scanned_at, l.price, l.bundle_size, "
+                f"l.quantity, l.sold FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.serial IN ({','.join('?' * len(serials))}) "
+                "AND l.scan_id != ? ORDER BY julianday(s.scanned_at), s.id", (*serials, scan_id)):
+            seen.setdefault(r["serial"], []).append({k: r[k] for k in r.keys() if k != "serial"})
+    for it in listings:
+        if it.get("serial") and history:
+            it["serial_history"] = seen.get(it["serial"], [])
     sales = [dict(r) for r in db.execute(
         "SELECT kind, item_name, quantity, quantity_assumed, unit_price, bundle_size, mesos, name_verified, "
         f"price_verified, item_id_verified, stats, stats_checked, {sale_flags(db, '')}, sold_after, seen_at "
@@ -189,6 +208,9 @@ def scan_detail(db, scan_id, offers=None):
             "seller": s["seller"], "seller_checked": s["seller_checked"],
             "shop_title": s["shop_title"], "title_checked": s["title_checked"], "room": s["room"],
             "channel": s["channel"], "scanned_at": s["scanned_at"], "session_note": s["session_note"],
+            # 'server': read from the game server's data (its one screenshot holds only the first rows), else NULL
+            "source": s["source"] if "source" in s.keys() else None,
+            "seller_id": s["seller_id"] if "seller_id" in s.keys() else None,
             "complete": s["complete"], "rows_image": rel(s["image_path"]), "title_image": rel(s["title_image"]),
             "seller_image": rel(s["seller_image"]), "tooltips": tooltips,
             "room_image": room_image(crawl, clean=True, roots=crawl_roots(db, crawl)),   # only this shop circled (by the page)
@@ -226,7 +248,7 @@ def shops(db, channel):
     offers = {}   # the offers view is worked out whole: once, not once per shop
     for r in db.execute(f"SELECT seller, {OFFER_COLUMNS} FROM current_offers ORDER BY slot"):
         offers.setdefault(r["seller"].lower(), []).append({k: r[k] for k in r.keys() if k != "seller"})
-    return [scan_detail(db, sid, offers) for (sid,) in db.execute(
+    return [scan_detail(db, sid, offers, history=False) for (sid,) in db.execute(
         f"SELECT id FROM scans WHERE crawl_id IN ({q}) ORDER BY julianday(scanned_at), id", crawl_ids).fetchall()]
 
 
@@ -237,14 +259,22 @@ def sale_flags(db, prefix):
     return ", ".join(f"{prefix}{c}" if c in have else f"NULL AS {c}" for c in ("seller_verified", "title_verified"))
 
 
+# What the game server's data adds to a listing (packet_shop, 2026-11-15; NULL for screen readings).
+SERVER_LISTING_COLUMNS = ("listed_quantity", "serial", "upgrades", "expires_at", "tag", "pet_name", "pet_level")
+
+
 def sales_list(db):
     rows = db.execute(
         "SELECT s.id, s.kind, s.item_name, s.quantity, s.quantity_assumed, s.unit_price, s.bundle_size, s.mesos, "
         "1.0 * s.unit_price / s.bundle_size AS price_each, s.seller, s.shop_title, s.channel, s.room, "
         "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
         f"s.stats_checked, s.item_id, s.item_id_verified, {sale_flags(db, 's.')}, "
-        "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos "
+        "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos, "
+        # the game server's data (2026-11-15), from the listing seen sold (sales.py copies most of it too; read here so
+        # sales of the older layout have it): the same copy, the same shop
+        + ", ".join(f"COALESCE(l.{c}, pl.{c}) AS {c}" for c in SERVER_LISTING_COLUMNS) + ", sc.source "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
+        "LEFT JOIN scans sc ON sc.id = s.scan_id "
         "ORDER BY julianday(s.seen_at) DESC, s.id DESC").fetchall()
     return [dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"])) for r in rows]
 
@@ -255,7 +285,8 @@ def quotes_list(db, previous=False):
         "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
         "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked, "
         "item_id, item_id_checked, seller_checked, title_checked, "
-        "last_visit_unopened, last_visit_outcome, room_visit_complete, room_visited_at"
+        "last_visit_unopened, last_visit_outcome, room_visit_complete, room_visited_at, "
+        + ", ".join(SERVER_LISTING_COLUMNS) + ", source, seller_id"
         + (", last_seen, reason FROM previous_offers" if previous else " FROM current_offers")).fetchall()
     return [dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows]
 

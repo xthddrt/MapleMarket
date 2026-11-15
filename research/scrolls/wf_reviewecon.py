@@ -53,7 +53,7 @@ print(c0[(c0.n_sales == 0) & (c0.n_offers > 0)].sort_values('n_offers', ascendin
 s = q("SELECT kind, COALESCE(quantity, 1) qty, unit_price * 1.0 / bundle_size price, mesos, item_id, category, "
       "req_level, seen_at, julianday(seen_at) jd, channel, room, seller FROM sales")
 s['day'] = s.seen_at.str[:10]
-s['seen'] = s.kind != 'sold_on_first_sight'
+s['seen'] = ~s.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
 s['lp'] = np.log10(s.price)
 s['seg'] = np.select([s.item_id.between(2040000, 2049999), s.item_id.isin(nx_ids), s.category.eq('Equip'),
                       s.category.eq('Etc')], ['scroll', 'NX', 'Equip', 'Etc'], 'other')

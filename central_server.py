@@ -2342,14 +2342,14 @@ class Handler(review_server.Handler):
                 rows = db.execute(
                     "SELECT c.id, (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) AS machine, "
                     "c.channel, c.room, c.started_at, c.finished_at, c.shops_found, c.shops_logged, c.shops_failed, "
-                    "c.finished_all, c.channel_confirmed, "
+                    "c.finished_all, c.channel_confirmed, c.server_shop_count, "
                     "(SELECT COUNT(*) FROM scans s WHERE s.crawl_id = c.id) AS scans, "
                     "(SELECT COUNT(*) FROM listings l JOIN scans s ON s.id = l.scan_id WHERE s.crawl_id = c.id) AS listings "
                     "FROM crawls c WHERE julianday(c.started_at) >= julianday(COALESCE(?, datetime('now', '-1 day'))) "
                     "AND julianday(c.started_at) < julianday(COALESCE(?, datetime('now', '+1 day'))) "
                     "ORDER BY julianday(c.started_at), c.id", (since, until)).fetchall()
                 cols = ("id", "machine", "channel", "room", "started_at", "finished_at", "shops_found", "shops_logged",
-                        "shops_failed", "finished_all", "channel_confirmed", "scans", "listings")
+                        "shops_failed", "finished_all", "channel_confirmed", "server_shop_count", "scans", "listings")
                 body = {"crawls": [dict(zip(cols, r)) for r in rows]}
             finally:
                 db.close()

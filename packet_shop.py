@@ -21,6 +21,7 @@ import difflib
 import glob
 import json
 import os
+import re
 import struct
 import time
 from datetime import datetime
@@ -39,7 +40,9 @@ RECHARGEABLE = (207, 233)   # throwing stars and bullets: one slot is one stack,
 EQUIP_STATS = ["STR", "DEX", "INT", "LUK", "MaxHP", "MaxMP", "Speed", "Jump", None, "Magic Attack", "Weapon Def.",
                "Magic Def.", "Accuracy", "Evasion", "Critical Rate", "Critical Damage", "Weapon Attack"]
 EXTRA_SIZES = {0: 1, 1: 1, 2: 1, 18: 1, 20: 4}   # the second flag word: 0 slots left, 1 upgrades done, others unknown
-SAME_SELLER_MIN = 0.8   # a seller name not read exactly this alike the server's (room_crawler.SAME_SELLER_MIN)
+OTHER_SELLER_MAX = 0.4  # a seller read loosely (3 letters or more) less alike than this is another shop's
+LOOSE_MIN = 0.6         # nothing read exactly: the seller or the title read at least this alike the server's ('Sun' for
+                        # 'Susxn' 0.75, 'Ne' for 'Netx' 0.67; two different names are mostly well under 0.5)
 SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the exact font reading still slips ("1 23" for
                         # "123", "Iv50" for "lv50": 65 of 657 on 2026-11-15)
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
@@ -80,13 +83,31 @@ def parse_header(b):
     if kind != 3:
         raise Unknown(f"room kind {kind}")
     title, off = _string(b, 18)
+    seller_id = struct.unpack_from("<I", b, off + 8)[0]   # (the seller's character id, as players in the room have it)
     seller, _ = _string(b, off + 12)
-    return {"object_id": obj, "title": title, "seller": seller}
+    return {"object_id": obj, "title": title, "seller": seller, "seller_id": seller_id}
+
+
+PERMANENT = 0x0217E646BB058000   # the expiry FILETIME of an item that never expires (year 2079)
+
+
+def _expiry(filetime):
+    """ISO date a time-limited item ends, None for a permanent one."""
+    if filetime in (0, PERMANENT) or filetime > PERMANENT:
+        return None
+    return datetime.fromtimestamp((filetime - 116444736000000000) / 1e7).astimezone().isoformat(timespec="seconds")
+
+
+def _text13(raw):
+    """A name in a fixed 13-byte field (a tag on an item, a pet's name), None if empty or not plain text."""
+    raw = raw.split(b"\0")[0]
+    return raw.decode("ascii") if raw and all(32 <= c < 127 for c in raw) else None
 
 
 def parse_items(b):
     """0x57b: the slots in order. Each: bundles (0: sold), per (items per bundle), price, item_id, kind (1 equipment,
-    2 other, 3 pet), qty (the item's own quantity), stats {tooltip name: value}, slots_left, upgrades."""
+    2 other, 3 pet), qty (the item's own quantity: the items first put up in the slot), stats {tooltip name: value},
+    slots_left, upgrades, serial (the copy's own id, hex), expires_at, tag, pet_name, pet_level."""
     if len(b) < 8 or struct.unpack_from("<H", b, 0)[0] != 0x57B:
         raise Unknown("not an item list")
     n = struct.unpack_from("<H", b, 6)[0]
@@ -95,9 +116,14 @@ def parse_items(b):
         for _ in range(n):
             _tab, _slot, bundles, per, price = struct.unpack_from("<HHIIQ", b, off)
             kind, item_id, cash = b[off + 21], struct.unpack_from("<I", b, off + 22)[0], b[off + 26]
-            off += 27 + (8 if cash else 0) + 8 + 4   # (header, kind, id, cash flag [+ serial], expiry, -1)
+            off += 27
+            cash_serial = b[off:off + 8].hex() if cash else None   # (an NX item's own serial number)
+            off += 8 if cash else 0
+            expires_at = _expiry(struct.unpack_from("<Q", b, off)[0])
+            off += 8 + 4   # (expiry, -1)
             it = {"bundles": bundles, "per": per, "price": price, "item_id": item_id, "kind": kind, "qty": None,
-                  "stats": {}, "slots_left": 0, "upgrades": 0}
+                  "stats": {}, "slots_left": 0, "upgrades": None, "serial": cash_serial, "expires_at": expires_at,
+                  "tag": None, "pet_name": None, "pet_level": None}
             if kind == 1:
                 if b[off] != 1:
                     raise Unknown("equipment record")
@@ -111,6 +137,7 @@ def parse_items(b):
                         off += 2
                 extra = struct.unpack_from("<I", b, off)[0]
                 off += 4
+                it["upgrades"] = 0
                 for bit in range(32):
                     if extra >> bit & 1:
                         if bit not in EXTRA_SIZES:
@@ -121,15 +148,25 @@ def parse_items(b):
                             it["slots_left"] = value
                         elif bit == 1:
                             it["upgrades"] = value
+                tail = b[off:off + (92 if cash else 99)]
+                # The rest: a name on the item (13 bytes, empty mostly), then, on regular equipment, the copy's own id
+                # at 26 (10,380 different in 10,422 records; the same copy in another shop later has the same one).
+                it["tag"] = _text13(tail[:13])
+                if not cash:
+                    it["serial"] = tail[26:34].hex()
                 off += 92 if cash else 99
             elif kind == 2:
                 if b[off] != 1:
                     raise Unknown("item record")
                 it["qty"] = struct.unpack_from("<H", b, off + 1)[0]
-                off += 3 + 20 + (8 if item_id // 10000 in RECHARGEABLE else 0)
+                off += 3 + 20
+                if item_id // 10000 in RECHARGEABLE:   # (a stack of stars or bullets has its own id after)
+                    it["serial"] = it["serial"] or b[off:off + 8].hex()
+                    off += 8
             elif kind == 3:
                 if b[off] != 1:
                     raise Unknown("pet record")
+                it["pet_name"], it["pet_level"] = _text13(b[off + 1:off + 14]), b[off + 14]
                 off += 1 + 48
             else:
                 raise Unknown(f"item kind {kind}")
@@ -260,14 +297,14 @@ def start(log=print):
 
 
 def room_shops():
-    """The shops the server listed in the current room (titles), or None when not known."""
+    """The shops the server listed in the current room: {owner's character id: title}, or None when not known."""
     try:
         if FEED is None or not FEED.fresh():
             return None
         FEED.poll()
     except OSError:
         return None
-    return None if FEED.room_at is None else list(FEED.signs.values())
+    return None if FEED.room_at is None else dict(FEED.signs)
 
 
 # ---------- the scan ----------
@@ -293,7 +330,12 @@ def listing(slot, position):
     it = {"position": position, "item_name": name, "item_id": slot["item_id"], "quantity": slot["bundles"] * bundle,
           "bundle_size": bundle, "price": slot["price"], "sold": slot["bundles"] == 0,
           "raw_price": f"{bundle} for {slot['price']} mesos (server data)", "name_checked": True,
-          "price_checked": True, "item_id_checked": True, "stats": None, "stats_checked": None, "has_stats": False}
+          "price_checked": True, "item_id_checked": True, "stats": None, "stats_checked": None, "has_stats": False,
+          # (what only the server's data has: schema.ensure explains each)
+          "listed_quantity": (None if slot["item_id"] // 10000 in RECHARGEABLE else
+                              slot["qty"] if slot["kind"] == 2 else slot["per"]),
+          "serial": slot["serial"], "upgrades": slot["upgrades"], "expires_at": slot["expires_at"], "tag": slot["tag"],
+          "pet_name": slot["pet_name"], "pet_level": slot["pet_level"]}
     if slot["kind"] == 1:
         stats = {}
         if sr.ITEM_TYPES.get(name):
@@ -311,14 +353,48 @@ def listing(slot, position):
     return it
 
 
-def _same_glyphs(name):
-    """A name as the shop window's font shows it: a small L and a capital i are drawn alike, so the exact reading can't
-    tell them apart ('langbamsg' read as 'Iangbamsg', 2026-11-15 15:48); the server's spelling is the true one."""
-    return (name or "").replace("I", "l")
+def _exact_form(text):
+    """Text as the shop window's font draws it: a small L and a capital i look alike, as do ';' and ':', so an exact
+    reading can't tell them apart ('langbamsg' read as 'Iangbamsg', 'KnifeIssues' as 'Knifelssues', 2026-11-15)."""
+    return (text or "").replace("I", "l").replace(";", ":")
+
+
+def _loose_form(text):
+    """A reading that isn't exact: also 0/O and 1/l mixed up ('Esp0irC1' for 'EspoirCity'), case and spaces ignored."""
+    return re.sub(r"\s+", "", _exact_form(text).lower().replace("0", "o").replace("1", "l").replace("|", "l"))
 
 
 def _alike(a, b):
-    return difflib.SequenceMatcher(None, sales._norm(a), sales._norm(b)).ratio()
+    return difflib.SequenceMatcher(None, _loose_form(a), _loose_form(b)).ratio()
+
+
+def same_shop(header, title, seller, title_checked, seller_checked):
+    """Is the server's shop the one on screen? (True, "") or (False, why). The click and the one shop opened right after
+    it already tie them; the screen only has to not contradict that. A seller read exactly decides (one shop per
+    character). Else a seller read loosely must not be clearly another name, and a title read exactly must agree (when
+    the window cuts it with "…", its visible end or start, at least 3 letters); with neither exact, the seller or the
+    title read loosely alike. 2026-11-15 15:48-16:10: 18 of 399 shops went to the screen on this check, every one a font
+    look-alike, a cut title or a half-read name; none was another shop."""
+    if seller_checked:
+        if _exact_form(seller) == _exact_form(header["seller"]):
+            return True, ""
+        return False, f"the screen shows the seller {seller!r}"
+    if len(_loose_form(seller)) >= 3 and _alike(seller, header["seller"]) < OTHER_SELLER_MAX:
+        return False, f"the screen shows the seller {seller!r}"
+    shown, server_title = _loose_form(title), _loose_form(header["title"])
+    if title_checked and "…" not in (title or ""):
+        if _alike(title, header["title"]) >= SAME_TITLE_MIN:
+            return True, ""
+        return False, f"the screen shows the shop {title!r}"
+    visible = shown.strip("…")
+    if title_checked and len(visible) >= 3 and "…" not in visible:   # (cut at one end)
+        if (shown.startswith("…") and server_title.endswith(visible)) or (
+                shown.endswith("…") and server_title.startswith(visible)):
+            return True, ""
+        return False, f"the screen shows the shop {title!r}"
+    if max(_alike(seller, header["seller"]), _alike(title, header["title"])) >= LOOSE_MIN:
+        return True, ""
+    return False, f"the screen shows {seller!r}'s shop {title!r}"
 
 
 def scan(hwnd, room, since, log=print):
@@ -350,16 +426,6 @@ def _scan(hwnd, room, since, log):
     except Unknown as e:
         log(f"      server data not understood ({e}); reading the screen")
         return None
-    if sr.BUY_HOOK is not None:
-        import nx_trade
-        # (the dry-run buy check hovers an NX item whose tradability isn't known yet, at its row: only the first page's
-        #  rows are on screen)
-        unseen = [i["item_name"] for i in items[sr.VISIBLE_ROWS:]
-                  if not i["sold"] and sr.ITEM_IS_CASH.get(i["item_id"]) and nx_trade.status(i["item_id"]) is None]
-        if unseen:
-            log(f"      NX items past the first page not checked for trading yet ({', '.join(unseen[:3])}): "
-                "reading the screen")
-            return None
     anchor = None
     for _ in range(45):   # (the window is open: wait_for_shop saw it)
         frame = sr.grab(hwnd)
@@ -369,26 +435,30 @@ def _scan(hwnd, room, since, log):
         time.sleep(0.05)
     if anchor is None:
         return None
-    # One screenshot as evidence, with the cursor off the list (as scan_live reads it); its header read exactly checks
-    # that the server's shop is the one on screen.
-    sr.park_cursor(hwnd, anchor)
-    frame, anchor, _ = sr.parked_screen(hwnd, anchor)
+    # One screenshot as evidence, as the window opened: nothing is read from its rows, so the cursor isn't moved off
+    # them (owner, 2026-11-15: no mouse move to the scrollbar). Its header checks the server's shop is the one on screen.
     title, seller, title_checked, title_img, seller_checked, seller_img = sr.read_header(frame, anchor)
-    if (seller_checked and _same_glyphs(seller) != _same_glyphs(header["seller"])
-            or not seller_checked and _alike(seller, header["seller"]) < SAME_SELLER_MIN):
-        log(f"      server data is {header['seller']!r}'s shop, the screen shows {seller!r}; reading the screen")
-        return None
-    if title_checked and _alike(title, header["title"]) < SAME_TITLE_MIN:
-        log(f"      server data is the shop {header['title']!r}, the screen shows {title!r}; reading the screen")
+    same, why = same_shop(header, title, seller, title_checked, seller_checked)
+    if not same:
+        log(f"      server data is {header['seller']!r}'s shop {header['title']!r}, but {why}; reading the screen")
         return None
     sr.CURRENT_TITLE = header["title"]   # (sent with buy orders: the money account finds the shop by it)
     if sr.BUY_HOOK is not None:
+        import nx_trade
+        # The dry-run buy check hovers an NX item whose tradability isn't known yet, at its row: only the first page is
+        # on screen, so such an item further down is left out of it (saved all the same); it's learnt on a first page.
+        hover_safe = [i for i in items if i["position"] < sr.VISIBLE_ROWS or i["sold"]
+                      or not sr.ITEM_IS_CASH.get(i["item_id"]) or nx_trade.status(i["item_id"]) is not None]
+        if len(hover_safe) < len(items):
+            log(f"      buy check: {len(items) - len(hover_safe)} NX item(s) past the first page not checked for "
+                "trading yet left out of it")
         try:   # (a dry run: prices and records orders; nothing is clicked)
-            sr.BUY_HOOK(items, 0, hwnd, anchor, header["seller"], room)
+            sr.BUY_HOOK(hover_safe, 0, hwnd, anchor, header["seller"], room)
         except Exception as e:   # a failed check never stops the shop being saved
             log(f"  warning: buy check failed: {type(e).__name__}: {e}")
     return {"title": header["title"], "title_checked": True, "title_img": title_img, "seller": header["seller"],
             "seller_checked": True, "seller_img": seller_img,
             "seller_box_img": sr.crop(frame, anchor, sr.SELLER_BOX).copy(), "room": room, "items": items,
-            "rows_img": np.vstack(sr.row_images(frame, anchor)), "complete": True, "source": "server data",
+            "rows_img": np.vstack(sr.row_images(frame, anchor)), "complete": True, "source": "server",
+            "seller_id": header["seller_id"], "shop_id": header["object_id"],
             "started_at": datetime.fromtimestamp(since).astimezone().isoformat(timespec="seconds")}

@@ -574,8 +574,8 @@ def main():
     hs = pd.DataFrame(dict(
         key=su.key, key_v1=su.key_v1, item_id=su.item_id, item_name=su.item_name, category=su.category,
         group=su.universe, sale_id=su.id, kind=su.kind, t_known=su.t_seen, sold_after=su.t_after, seen_at=su.t_seen,
-        sofs_bounded_t_lo=np.where(su.kind == "sold_on_first_sight", su.t_lo, np.nan),
-        sofs_t_lo_source=np.where(su.kind == "sold_on_first_sight", su.t_lo_src, None),
+        sofs_bounded_t_lo=np.where(su.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')), su.t_lo, np.nan),
+        sofs_t_lo_source=np.where(su.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')), su.t_lo_src, None),
         price_each=su.price_each, quantity=su.quantity, quantity_assumed=su.quantity_assumed,
         channel=su.channel, room=su.room, fat_finger=su.fat_finger.astype(int),
         in_fair=(~su.fat_finger).astype(int), in_tape_default=su.kind.isin(["sold", "partial"]).astype(int),

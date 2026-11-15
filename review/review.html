@@ -124,7 +124,9 @@ function renderRooms() {
     return `<span class="${i === ri ? "cur" : ""} ${s === "ok" ? "ok" : s === "missed" ? "bad" : ""}" data-i="${i}">${x.room}</span>`;
   }).join("");
   $("#main").innerHTML = `
-    <div class="bar"><b>Room ${r.room}</b><span class="muted">${r.shops_found} shops found (red circles), ${r.shops_logged ?? "?"} logged,
+    <div class="bar"><b>Room ${r.room}</b><span class="muted">${r.shops_found} shops found (red circles)${r.server_shop_count == null ? ""
+      : r.server_shop_count > r.shops_found ? ` <span class="flag" title="The game server listed this many shops in the room (full ones too): the crawl found fewer signs">of ${r.server_shop_count} the server listed</span>`
+      : ` of ${r.server_shop_count} the server listed`}, ${r.shops_logged ?? "?"} logged,
       ${r.shops_failed ?? "?"} didn't open · ${r.started_at.slice(11, 19)}${r.finished_all === 0 ? ' · <span class="flag">stopped early</span>'
       : r.finished_all == null ? ' · <span class="flag">not finished</span>' : ""}</span><div class="spacer"></div><div class="strip">${strip}</div></div>
     <p class="muted">Click on any shop the crawler <b>missed</b> to drop a blue circle (click a blue circle to remove it).
@@ -252,7 +254,7 @@ const checks = (t, r) => t === "sales"
 const FLAG_LABEL = {id: "game id", title: "shop title"};
 const flags = (t, r, ...keys) => keys.map(k => flagIf(notOk(checks(t, r)[k]), FLAG_LABEL[k] || k)).join("");
 const priceText = (bundle, price) => `${bundle > 1 ? fmt(bundle) + " for " : ""}${fmt(price)}`;
-const KIND = {sold: "sold", partial: "partial", sold_on_first_sight: "first sight"};
+const KIND = {sold: "sold", partial: "partial", sold_on_first_sight: "first sight", partial_on_first_sight: "partial, first sight"};
 // why the latest visit couldn't read a shop (crawl_shops.outcome; left_out: read, but the reading was left out)
 const OUTCOME = {full: "full", not_opened: "didn't open", opens_another_shop: "its sign opened another shop",
                  under_minimap: "under the minimap", not_read: "didn't read", not_tried: "not tried", left_out: "reading left out"};
@@ -325,7 +327,7 @@ function filtered(t) {
   let out = L.rows.filter(r => {
     if (exact != null ? r.item_name.toLowerCase() !== exact
         : q && !`${r.item_name} ${r.seller} ${r.shop_title}`.toLowerCase().includes(q)) return false;
-    if (f.kind && (f.kind === "real" ? r.kind === "sold_on_first_sight" : r.kind !== f.kind)) return false;
+    if (f.kind && (f.kind === "real" ? r.kind.endsWith("_on_first_sight") : r.kind !== f.kind)) return false;
     if (f.ch && String(r.channel) !== f.ch) return false;
     if (f.rm && String(r.room) !== f.rm) return false;
     if (f.cat && String(r.category ?? "?") !== f.cat) return false;
@@ -356,7 +358,7 @@ async function renderList(t) {
   if (!LS[t]) { $("#main").innerHTML = `<p class="muted">Loading…</p>`; $("#foot").innerHTML = ""; }
   const L = await loadList(t), f = L.f, cfg = LISTS[t];
   if (view !== t) return;
-  const kinds = [["real", "Real sales (seen listed, then sold)"], ["sold", "sold"], ["partial", "partial"], ["sold_on_first_sight", "sold on first sight"]];
+  const kinds = [["real", "Real sales (seen listed, then sold)"], ["sold", "sold"], ["partial", "partial"], ["sold_on_first_sight", "sold on first sight"], ["partial_on_first_sight", "partly sold on first sight"]];
   const revs = [["", "Reviewed or not"], ["none", "Not reviewed yet"], ["ok", "Marked correct"], ["issue", "Marked with issues"]];
   const opt = ([v, l], cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
   const sets = [["current", "Current offers"], ["previous", "Previously quoted"]];
@@ -435,19 +437,34 @@ function step(t, d) {
   select(t, keys[i]);
 }
 
-// One row of the shop's item list (rows are 38 px tall, slot k at y = 38k), cut out and enlarged.
-function slotCrop(rowsImage, slot, scale = 2) {
-  if (slot == null) return "";
-  if (!rowsImage) return `<p class="flag">No item-rows screenshot.</p>`;
-  return `<div class="crop" style="width:${204 * scale}px;height:${38 * scale}px">
-    <img src="${img(rowsImage)}" style="width:${204 * scale}px;margin-top:${-slot * 38 * scale}px" alt="slot ${slot + 1}"></div>`;
+const VISIBLE_ROWS = 6;   // a server-data scan's one screenshot: its first rows as the shop opened (packet_shop, 2026-11-15)
+// One row of the shop's item list (rows are 38 px tall, slot k at y = 38k), cut out and enlarged. A row the scan's
+// screenshot doesn't hold (a server-data scan keeps only the first VISIBLE_ROWS; any image shorter than the row) says so
+// instead of an empty crop.
+const NO_SHOT = d => d.source === "server" ? `<p class="muted">Row from the game server's data (no screenshot): the scan's one screenshot shows only the first ${VISIBLE_ROWS} rows.</p>`
+  : `<p class="flag">This row isn't in the scan's item-rows screenshot.</p>`;
+const inShot = (d, slot) => !(d.source === "server" && slot >= VISIBLE_ROWS);
+function rowFits(im, slot, server) {   // (onload: the image turned out shorter than the row)
+  if (im.naturalHeight >= (slot + 1) * 38) return;
+  const box = im.closest(".crop");
+  if (box) box.outerHTML = NO_SHOT({source: server ? "server" : null});
+  else { const r = im.nextElementSibling.querySelector("rect"); r && r.remove(); }
 }
-// The whole item list with this slot boxed.
-function rowsBoxed(rowsImage, slot) {
-  if (!rowsImage) return "";
-  return `<details style="margin-top:8px" ${slot == null ? "open" : ""}><summary class="muted">Whole item list of this scan</summary><div class="rowswrap">
-    <img class="px" src="${img(rowsImage)}" style="width:306px" onload="this.nextElementSibling.setAttribute('viewBox','0 0 '+this.naturalWidth+' '+this.naturalHeight)">
-    <svg preserveAspectRatio="none">${slot == null ? "" : `<rect x="1" y="${slot * 38 + 1}" width="202" height="36" fill="none" stroke="#e01e1e" stroke-width="3"/>`}</svg></div></details>`;
+function slotCrop(d, slot, scale = 2) {
+  if (slot == null) return "";
+  if (!inShot(d, slot)) return NO_SHOT(d);
+  if (!d.rows_image) return `<p class="flag">No item-rows screenshot.</p>`;
+  return `<div class="crop" style="width:${204 * scale}px;height:${38 * scale}px">
+    <img src="${img(d.rows_image)}" style="width:${204 * scale}px;margin-top:${-slot * 38 * scale}px" alt="slot ${slot + 1}"
+      onload="rowFits(this, ${slot}, ${d.source === "server"})"></div>`;
+}
+// The whole item list with this slot boxed (no box for a row the screenshot doesn't hold).
+function rowsBoxed(d, slot) {
+  if (!d.rows_image) return "";
+  const box = slot != null && inShot(d, slot);
+  return `<details style="margin-top:8px" ${slot == null ? "open" : ""}><summary class="muted">Whole item list of this scan${d.source === "server" ? ` (first ${VISIBLE_ROWS} rows, as the shop opened)` : ""}</summary><div class="rowswrap">
+    <img class="px" src="${img(d.rows_image)}" style="width:306px" onload="this.nextElementSibling.setAttribute('viewBox','0 0 '+this.naturalWidth+' '+this.naturalHeight)${box ? `; rowFits(this, ${slot}, ${d.source === "server"})` : ""}">
+    <svg preserveAspectRatio="none">${box ? `<rect x="1" y="${slot * 38 + 1}" width="202" height="36" fill="none" stroke="#e01e1e" stroke-width="3"/>` : ""}</svg></div></details>`;
 }
 function roomShot(d) {
   if (!d.room_image) return `<p class="muted">No room screenshot for this visit: the scraping PC hasn't uploaded it yet, or it's older than the 14 days screenshots are kept (or from before room screenshots were saved, Oct 7 and the Oct 8 morning crawl).</p>`;
@@ -461,11 +478,11 @@ function scanBlock(label, d, slot) {
       <b>Shop</b><span>${esc(d.shop_title)}${d.title_checked ? "" : ' <span class="flag">unverified</span>'}</span>
       <b>Scanned</b><span>${esc(d.scanned_at)} · ch ${d.channel} · FM${d.room}${d.complete ? "" : ' · <span class="flag">not read to end</span>'}</span>
       <b>Slot</b><span>${slot == null ? "not in this scan" : slot + 1}</span></div>
-    ${slotCrop(d.rows_image, slot)}
+    ${slotCrop(d, slot)}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
       ${d.title_image ? `<img class="px" style="width:${2 * 284}px;max-width:100%" src="${img(d.title_image)}" alt="title">` : ""}
       ${d.seller_image ? `<img class="px" style="width:${2 * 83}px" src="${img(d.seller_image)}" alt="seller">` : ""}</div>
-    ${rowsBoxed(d.rows_image, slot)}</div>`;
+    ${rowsBoxed(d, slot)}</div>`;
 }
 let detailSeq = 0;
 async function showDetail(t, r) {

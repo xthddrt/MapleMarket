@@ -35,7 +35,7 @@ s['grp'] = s.item_id.map(tid).fillna('other')
 print(pd.crosstab([s.grp, s.day], s.kind, margins=True))
 x = s[s.grp != 'other'].copy()
 x['lp'] = np.log10(x.unit_price / x.bundle_size)
-x['seen'] = x.kind != 'sold_on_first_sight'
+x['seen'] = ~x.kind.isin(('sold_on_first_sight', 'partial_on_first_sight'))
 print('SOFS share:', x.groupby('grp').seen.apply(lambda v: round(1 - v.mean(), 3)).to_dict())
 print('SOFS with no earlier visit of the seller:',
       x[~x.seen].groupby('grp').prev_scan_id.apply(lambda v: round(v.isna().mean(), 3)).to_dict())

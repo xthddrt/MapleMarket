@@ -124,7 +124,7 @@ def load():
     notes = pd.read_sql("SELECT id AS scan_id, session_id, session_note FROM scans", db)
     sofs = pd.read_sql("SELECT id AS sale_id, item_id, unit_price, bundle_size, quantity, listing_id, scan_id, "
                        "julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen, seller, channel, room "
-                       "FROM sales WHERE kind = 'sold_on_first_sight' AND sold_after IS NOT NULL", db)
+                       "FROM sales WHERE kind IN ('sold_on_first_sight', 'partial_on_first_sight') AND sold_after IS NOT NULL", db)
     bo = pd.read_sql("SELECT seen_at, lower(seller) AS who, slot, item_id, price, result "
                      "FROM buy_orders WHERE result LIKE 'bought%'", db)
     db.close()
@@ -400,7 +400,7 @@ def main():
     sa.loc[m, :] = add_fair(model, sa[m].copy(), 't_mid', 'f_mid')
     sa['r_seen'] = sa.pe / 10 ** sa.f_seen
     sa['r_mid'] = sa.pe / 10 ** sa.f_mid
-    sa['cls'] = np.where(sa.kind != 'sold_on_first_sight', 'seen happening',
+    sa['cls'] = np.where(~sa.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')), 'seen happening',
                          np.where(sa.t_after.notna(), 'first sight, shop seen before', 'first sight, first visit'))
     sa['window_h'] = (sa.t_seen - sa.t_after) * 24
     rows = []

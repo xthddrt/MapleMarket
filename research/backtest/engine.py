@@ -338,7 +338,7 @@ def _merge_sales_evidence(s, log):
     m.loc[~hit, ["t_lo", "win_h"]] = np.nan
     m.loc[~hit, "t_lo_src"] = None
     m.index = s.index
-    fs = (m.kind == "sold_on_first_sight").values
+    fs = m.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')).values
     log.append(f"sales_evidence: {int(hit.sum())} of {len(s)} sales matched on (listing_id, scan_id), item and price "
                f"agree; first-sight sales with a usable bound {int((fs & m.t_lo_src.isin(FILL_SRC).values).sum())} "
                f"of {int(fs.sum())}")
@@ -744,7 +744,7 @@ def build_keys(prep, key_start=None):
         tp = g[g.kind.isin(["sold", "partial"])].copy()
         tp["sa_eff"] = tp.t_after
         # (every bounded first-sight sale; sim_key keeps those within cfg['sofs_max_h'] under sofs_tape: review ENG-8)
-        fs = g[(g.kind == "sold_on_first_sight") & g.t_lo.notna() & g.t_lo_src.isin(FILL_SRC)].copy()
+        fs = g[g.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')) & g.t_lo.notna() & g.t_lo_src.isin(FILL_SRC)].copy()
         fs["sa_eff"] = fs.t_lo
         tp["is_sofs"] = False
         fs["is_sofs"] = True

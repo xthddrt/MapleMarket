@@ -104,8 +104,8 @@ print("partial sales with quantity not a multiple of bundle_size:",
 print("partial: bundles bought per sale:", pct(pr.quantity / pr.bundle_size))
 sd = sa[sa.kind == "sold"]
 print("'sold' (row went grey) bundles per sale:", pct(sd.quantity / sd.bundle_size))
-print("sold_on_first_sight with quantity_assumed:", int(sa[(sa.kind == 'sold_on_first_sight')].quantity_assumed.sum()),
-      "of", int((sa.kind == "sold_on_first_sight").sum()))
+print("sold_on_first_sight with quantity_assumed:", int(sa[(sa.kind.isin(('sold_on_first_sight', 'partial_on_first_sight')))].quantity_assumed.sum()),
+      "of", int((sa.kind.isin(("sold_on_first_sight", "partial_on_first_sight"))).sum()))
 print("sales by category:\n", sa.groupby(sa.category.fillna("?")).agg(n=("id", "size"), mesos=("mesos", "sum")).sort_values("n", ascending=False).to_string())
 print("sales in test window by kind:\n", sa[sa.jb >= T0].kind.value_counts().to_string())
 
@@ -184,11 +184,11 @@ print("items with >= 1 / 5 / 20 sales in the test window:", int((g.sales >= 1).s
       int((g.sales >= 20).sum()))
 print("top by mesos:\n", g.sort_values("mesos", ascending=False).head(10).to_string())
 print("mesos traded in test window (all kinds):", int(tw.mesos.sum()), " excluding sold_on_first_sight:",
-      int(tw[tw.kind != "sold_on_first_sight"].mesos.sum()))
+      int(tw[~tw.kind.isin(("sold_on_first_sight", "partial_on_first_sight"))].mesos.sum()))
 # trade-fee tier exposure: share of sale mesos per transaction size bucket (per-sale mesos, a proxy for one purchase)
 bins = [0, 1e5, 1e6, 5e6, 1e7, 2.5e7, 1e8, 1e15]
 lab = ["<100k", "100k-1M", "1M-5M", "5M-10M", "10M-25M", "25M-100M", ">=100M"]
-tw2 = sa[sa.kind != "sold_on_first_sight"].copy()
+tw2 = sa[~sa.kind.isin(("sold_on_first_sight", "partial_on_first_sight"))].copy()
 tw2["bucket"] = pd.cut(tw2.mesos, bins, labels=lab, right=False)
 print("sales (sold+partial) by per-sale mesos bucket:\n",
       tw2.groupby("bucket", observed=False).agg(n=("id", "size"), mesos=("mesos", "sum")).to_string())

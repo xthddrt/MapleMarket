@@ -77,12 +77,12 @@ def main(mode='all', out_name='bt_liq.json', from_h=0, quad=False, bands=False):
     Q = pd.DataFrame({'kind': q.key.map(kind).values, 'r': q.price_each.values / fair, 'fair': fair, 'e': expo})
     S = D['sales'].assign(r=lambda x: x.price / x.fair)
     S = S[S.h >= from_h]
-    fs = (S.skind == 'sold_on_first_sight').values
+    fs = S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight')).values
     if mode == 'seen':
         S = S[~fs]
     W = np.where(np.isfinite(S.t_after), (S.t - S.t_after) * 24, np.nan)
     S = S.assign(W=np.where(np.isfinite(W) & (W > 0), np.minimum(W, 48.0), 12.0),
-                 fs=(S.skind == 'sold_on_first_sight').values)
+                 fs=S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight')).values)
     out = {}
     for kd in ('nx', 'scroll'):
         def binned(df, w):

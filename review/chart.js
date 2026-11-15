@@ -12,7 +12,7 @@ const short = v => { const a = Math.abs(v);
 const pad2 = n => String(n).padStart(2, "0");
 const hm = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const when = t => t == null ? "–" : new Date(t).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
-const KIND = {s: "sold", p: "partial", f: "sold on first sight"};
+const KIND = {s: "sold", p: "partial", f: "sold on first sight", pf: "partly sold on first sight"};
 const pct = v => v == null ? "–" : `${(100 * v).toLocaleString(undefined, {maximumFractionDigits: Math.abs(v) < 0.1 ? 1 : 0})}%`;
 const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 60 ? `${m} min ago` : m < 2880 ? `${(m / 60).toFixed(1)} h ago` : `${Math.round(m / 1440)} days ago`; };
 
@@ -175,7 +175,7 @@ function drawChart(d) {
     marks.push({x, y, r: 2, html: `<b>Quote</b> ${each(p[1])} each × ${fmt(p[2])}${copyNote(p.cf, p.cd, p[1], p[0])}<br><span class="h">seen ${when(p[0])}</span>${offNote(v)}`});
     return side(v) ? pin(x, v, "var(--quote)") : `<circle cx="${f1(x)}" cy="${f1(y)}" r="2.4" fill="var(--quote)" opacity=".7"/>`; }).join("");
   // sales: filled = seen happening (sold, partial), hollow = sold on first sight
-  svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f";
+  svg += s.map(p => { const [t, sa, pe, n, k, fv, fl = "", mu = 0, mg = 0] = p, v = av(pe, p.cf), x = X(t), y = Y(v), first = k === "f" || k === "pf";
     marks.push({x, y, r: 4, span: first && sa ? [X(sa), x, y, "var(--sale)"] : null,
       html: `<b>Sale · ${KIND[k] || esc(k)}</b> ${each(pe)} each × ${fmt(n)}${fl.includes("a") ? ' <span class="flag">quantity assumed</span>' : ""}<br>
       ${edgeText(fv, pe, n, mu, mg, t >= w0)}${copyNote(p.cf, p.cd, pe, t)}<br><span class="h">seen ${when(t)}${sa ? `<br>sold after ${when(sa)}` : ""}${t < w0 ? "<br>before the test window" : ""}</span>${offNote(v)}`});

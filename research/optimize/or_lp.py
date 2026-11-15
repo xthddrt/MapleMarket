@@ -205,7 +205,7 @@ def build(h0, h1, M, deals_mode='all', liq_file='bt_liq.json', hold_ids=(), unit
         deals['d'] = deals['T']                              # (q <= T x V, V <= the curve of B)
         deals['Dall'] = deals['T'] * vis[3]
     else:
-        Sd = S if deals_mode == 'all' else S[S.skind != 'sold_on_first_sight']   # ('seen': only listings our scrapers saw)
+        Sd = S if deals_mode == 'all' else S[~S.skind.isin(('sold_on_first_sight', 'partial_on_first_sight'))]   # ('seen': only listings our scrapers saw)
         deals = Sd[Sd.r <= CAP].groupby(['key', 'bin']).agg(d=('per_scraper', 'sum'), Dall=('units', 'sum')).reset_index()
         deals['d'] /= H
         deals['Dall'] /= H

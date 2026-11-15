@@ -123,13 +123,25 @@ def _add_quality(df, db):
     return pd.concat([df, q], axis=1)
 
 
+def server_columns(db, alias="l."):
+    """upgrades (scrolls that took) and expires_at (a time-limited copy's end) of a listing, from the game server's data
+    (packet_shop, 2026-11-15; NULL for screen readings), as SELECT columns: NULL AS ... on a snapshot made before
+    listings had them."""
+    have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}
+    return ", ".join(f"{alias}{c}" if c in have else f"NULL AS {c}" for c in ("upgrades", "expires_at"))
+
+
 def sales_df(db=None, quality=True):
     db = db or connect()
-    s = read_sql("""
+    # (the sale's own listing: the copy seen sold; sales of the older layout don't carry these)
+    extra = server_columns(db, "")
+    extra = ", ".join(c if c.startswith("NULL") else f"(SELECT {c} FROM listings WHERE listings.id = sales.listing_id) AS {c}"
+                      for c in extra.split(", "))
+    s = read_sql(f"""
         SELECT id, kind, quantity, quantity_assumed, unit_price, bundle_size, mesos, item_name, item_id, category,
                item_type, is_cash, nx_period_days, req_level, stats, stats_checked, name_verified, price_verified,
                item_id_verified, seller, channel, room, session_id, scan_id, listing_id,
-               julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen
+               julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen, {extra}
         FROM sales""", db)
     s["price_each"] = s["unit_price"] / s["bundle_size"]
     s["in_test"] = s["t_seen"] >= T_TEST
@@ -144,7 +156,7 @@ def quotes_df(db=None, quality=False, lean=False):
     db = db or connect()
     if lean:
         l = read_sql(f"""
-        SELECT l.id AS listing_id, l.item_id, l.bundle_size, l.price, l.stats, g.category, g.is_cash
+        SELECT l.id AS listing_id, l.item_id, l.bundle_size, l.price, l.stats, g.category, g.is_cash, {server_columns(db)}
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
@@ -154,7 +166,7 @@ def quotes_df(db=None, quality=False, lean=False):
         SELECT l.id AS listing_id, l.scan_id, l.position, l.item_name, l.item_id, l.quantity, l.bundle_size, l.price,
                l.stats, l.stats_checked, l.name_checked, l.price_checked, l.item_id_checked,
                s.session_id, s.seller, s.channel, s.room, julianday(s.scanned_at) AS t, s.machine,
-               c.channel_confirmed, g.category, g.is_cash
+               c.channel_confirmed, g.category, g.is_cash, {server_columns(db)}
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
