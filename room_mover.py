@@ -524,36 +524,29 @@ def change_floor(hwnd, to_floor, log=print, rush=True):
     return pos is not None
 
 
+UP_HERE_S = 2.0      # Up where we stand: for this long at most
+UP_AGAIN_S = 0.5     # ... pressed again after this long without our dot leaving the floor (an Up the game ignored)
+
+
 def _up_here(hwnd, to):
-    """Up where we stand; True once our dot is on floor `to`. Watched for 1.5 s, not looked at once after 0.6 s: with two
-    games on the PC the floor came later, and the walk to the portal's learned spot went on though the Up had worked
-    (owner, 2026-11-12: "on second floor it just walks left a little then press up. you can skip the extra walk")."""
-    sr.press_key("up")
-    end = time.time() + 1.5
+    """Up where we stand, and again every UP_AGAIN_S while our dot is still on the floor we started on; True once it's
+    on floor `to`. Watched, not looked at once: with two games on the PC the floor came later, and the walk to the
+    portal's learned spot went on though the Up had worked (owner, 2026-11-12: "on second floor it just walks left a
+    little then press up. you can skip the extra walk"). Pressed again: one Up right after the last portal can be
+    ignored, and the walk to the spot followed, a step left and back (owner, 2026-11-15: "remove the left move and move
+    back. we should directly just go up next portal"). Only while still on the starting floor: the up portals are
+    stacked, so an Up on the next floor would climb one too many (the floors share one map: the dot moves at once)."""
+    start = find_dot(hwnd)
+    frm = start[1] if start is not None else None
+    end, last_up = time.time() + UP_HERE_S, 0.0
     while time.time() < end:
-        time.sleep(0.15)
         pos = my_dot(sr.grab(hwnd))
         if pos is not None and pos[1] == to:
             return True
-    pos = find_dot(hwnd)
-    return pos is not None and pos[1] == to
-
-
-def _drop_floor(hwnd, to, timeout=2.0):
-    """Down + jump through this Entrance floor onto the one below (owner, 2026-11-09: "drop down which is hold down
-    shift"; as _drop in a room). True once our dot is on it."""
-    sr.key_down("down")
-    try:
-        sr.press_key("shift")
-        end = time.time() + timeout
-        while time.time() < end:
-            d = my_dot(sr.grab(hwnd))
-            if d is not None and d[1] == to:
-                break
-            time.sleep(0.05)
-    finally:
-        sr.key_up("down")
-    time.sleep(0.3)   # (landed and still)
+        if time.time() - last_up >= UP_AGAIN_S and (pos is None and last_up == 0.0 or pos is not None and pos[1] == frm):
+            sr.press_key("up")
+            last_up = time.time()
+        time.sleep(0.05)
     pos = find_dot(hwnd)
     return pos is not None and pos[1] == to
 
