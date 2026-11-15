@@ -619,6 +619,9 @@ def park_for_room_shot(hwnd):
     game's interface in every room, so no shop can be under it, and nothing pops up there)."""
     left, top, _, _ = sr.client_rect(hwnd)
     x0, y0, x1, y1 = ROOM_PARK
+    cx, cy = sr.gio.cursor_pos()
+    if x0 <= cx - left <= x1 and y0 <= cy - top <= y1:
+        return   # (already there: parked when the last room was done; owner, 2026-11-15: one glide, not two)
     sr.move_mouse(left + random.randint(x0, x1), top + random.randint(y0, y1))
     time.sleep(random.uniform(0.15, 0.25))
 
