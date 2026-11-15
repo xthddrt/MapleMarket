@@ -48,6 +48,11 @@ checks.append(("the first Up ignored: pressed again, up without walking", run(1)
 checks.append(("the floor comes 0.4 s late: no second press meanwhile", run(0, takes_s=0.4), (True, 1, 0)))
 checks.append(("every Up ignored: gives up after UP_HERE_S (the walk to the spot follows)", run(99)[0], False))
 
+# change_floor's steps all still exist (2026-11-15: an edit of _up_here deleted _drop_floor; every drop to a lower floor
+# raised NameError and ended the pass)
+checks.append(("change_floor's helpers exist", all(callable(getattr(rm, n, None)) for n in
+                                                   ("_up_here", "_drop_floor", "_rush_floor", "_careful_floor")), True))
+
 bad = 0
 for name, got, want in checks:
     good = got == want

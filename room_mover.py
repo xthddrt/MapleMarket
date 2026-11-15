@@ -551,6 +551,25 @@ def _up_here(hwnd, to):
     return pos is not None and pos[1] == to
 
 
+def _drop_floor(hwnd, to, timeout=2.0):
+    """Down + jump through this Entrance floor onto the one below (owner, 2026-11-09: "drop down which is hold down
+    shift"; as _drop in a room). True once our dot is on it."""
+    sr.key_down("down")
+    try:
+        sr.press_key("shift")
+        end = time.time() + timeout
+        while time.time() < end:
+            d = my_dot(sr.grab(hwnd))
+            if d is not None and d[1] == to:
+                break
+            time.sleep(0.05)
+    finally:
+        sr.key_up("down")
+    time.sleep(0.3)   # (landed and still)
+    pos = find_dot(hwnd)
+    return pos is not None and pos[1] == to
+
+
 def _rush_floor(hwnd, key, frm, to, log):
     if rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(to), log, floor=frm):
         return True
