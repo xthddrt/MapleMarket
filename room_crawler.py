@@ -887,6 +887,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     import room_mover
     import buyer
     sr.BUY_HOOK = buyer.on_page   # the buy check on each page read (buyer.py; live per config.local.json "buy_live")
+    import packet_shop
+    packet_shop.start()   # shops read from the game server's messages when client-server's proxy records them
     if channel.STATE["channel"] != sr.CHANNEL:
         raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
                            f"({channel.STATE['channel']})")
@@ -951,6 +953,13 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
         SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
+    import packet_shop
+    listed = packet_shop.room_shops()
+    if listed is not None:
+        # (2026-11-15, 53 rooms: the server's count equalled the signs found in 47; in 5 it had one more: a shop not
+        #  found on screen)
+        print(f"  the server lists {len(listed)} shops in this room"
+              + (f": {len(listed) - len(shops)} not found on screen" if len(listed) > len(shops) else ""))
     # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
     marked = frame.copy()
     for i, (x, y) in enumerate(shops, 1):
@@ -999,6 +1008,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         scanned.append(scan)
         print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
               + ("" if scan["title_checked"] else " (title read by OCR)")
+              + (f" ({scan['source']})" if scan.get("source") else "")
               + (f" (saved without a spot: {why_no_spot})" if spot is None else "")
               + "".join("\n      " + sr.sales.describe(ev) for ev in events))
         done += 1
@@ -1074,6 +1084,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                     set_outcome((x, y), "under_minimap")
                     continue
+            t_before_click = time.time()   # (the server's answer can come before the click call returns: packet_shop)
             if (x, y) in tail_clicks:
                 # Only the bottom of a balloon and its tail show (its sign above the screen): click
                 # the balloon's message box, a few rows at the top edge, without up/down wobble
@@ -1144,7 +1155,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             print(f"      {time.strftime('%H:%M:%S')} opened ({t_waited:.2f}s), scanning")
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
-                scan = sr.scan_live(hwnd, room, db)
+                # The game server's own data for this shop (packet_shop), else the screen as before.
+                scan = packet_shop.scan(hwnd, room, t_before_click) or sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
                 print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting{_noticed()}: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")

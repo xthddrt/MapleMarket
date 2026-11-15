@@ -45,7 +45,12 @@ def main():
                 problems["name not a game item"].append(f"{where}: slot {l[1] + 1} {name!r}")
             elif not l[7]:
                 problems["name is a game item but marked unverified"].append(f"{where}: {name!r}")
-        # 2. fields against a fresh read of the saved row image
+        # 2. fields against a fresh read of the saved row image (not for a shop read from the game server's data,
+        #    packet_shop: its image is only the first page as evidence, and nothing in its rows was read from it)
+        from_server = db.execute("SELECT COUNT(*) FROM listings WHERE scan_id = ? AND raw_price LIKE '%(server data)'",
+                                 (sid,)).fetchone()[0]
+        if listings and from_server == len(listings):
+            continue
         if not img or not os.path.exists(img):
             problems["row image missing"].append(where)
             continue

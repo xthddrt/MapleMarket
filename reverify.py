@@ -79,8 +79,10 @@ def main(argv):
     if os.path.exists(os.path.join(ROOT, "config.local.json")):
         machine = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8")).get("machine")
     labels = json.load(open(LABELS, encoding="utf-8")) if os.path.exists(LABELS) and machine in (None, LABELS_MACHINE) else {}
+    # (not a shop read from the game server's data, packet_shop: its seller, title and rows are exact, and its images
+    #  are only one screenshot kept as evidence)
     for s in db.execute("SELECT id, seller, seller_checked, seller_image, scanned_at, channel, room FROM scans "
-                        "WHERE seller_image IS NOT NULL"):
+                        "WHERE seller_image IS NOT NULL AND NOT EXISTS (SELECT 1 FROM listings sl WHERE sl.scan_id = scans.id AND sl.raw_price LIKE '%(server data)')"):
         label = labels.get(str(s["id"]))
         if s["seller_checked"] and hand_checked(s, "seller", s["seller"]):
             continue   # checked by eye (a covered or cut name the reader can't confirm, e.g. Mambaout)
@@ -139,7 +141,7 @@ def main(argv):
 
     # ---- shop titles ----
     for s in db.execute("SELECT id, shop_title, title_checked, title_image, scanned_at, channel, room FROM scans "
-                        "WHERE title_image IS NOT NULL"):
+                        "WHERE title_image IS NOT NULL AND NOT EXISTS (SELECT 1 FROM listings sl WHERE sl.scan_id = scans.id AND sl.raw_price LIKE '%(server data)')"):
         if s["title_checked"] and hand_checked(s, "shop_title", s["shop_title"]):
             continue   # checked by eye
         im = cv2.imread(s["title_image"])
@@ -157,6 +159,8 @@ def main(argv):
     images = {}
     for l in db.execute("""SELECT l.*, s.image_path, s.seller, s.channel, s.room, s.scanned_at, s.started_at, s.session_note FROM listings l
                            JOIN scans s ON s.id = l.scan_id ORDER BY l.id"""):
+        if (l["raw_price"] or "").endswith("(server data)"):
+            continue   # (read from the game server's data, packet_shop: nothing in it came from the row image)
         row = None   # (every listing's row: verified names and prices are checked against it too)
         if l["image_path"] not in images:
             im = cv2.imread(l["image_path"]) if l["image_path"] else None

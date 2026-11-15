@@ -1,0 +1,299 @@
+"""packet_shop: a shop read from the game server's messages (client-server's recording) instead of the screen.
+Messages are built here in the layout read from the 2026-11-15 recording (see packet_shop's docstring for how it was
+checked); the scan's screen parts are faked. Offline: no game, no clicks.
+
+    python tests/test_packet_shop.py      ends with FAILURES: n
+"""
+import json
+import os
+import struct
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import numpy as np  # noqa: E402
+
+import buyer  # noqa: E402
+import packet_shop as ps  # noqa: E402
+import shop_reader as sr  # noqa: E402
+
+checks = []
+
+
+def check(name, got, want):
+    checks.append((name, got, want))
+
+
+def s(text):
+    raw = text.encode("latin1")
+    return struct.pack("<H", len(raw)) + raw
+
+
+EXPIRY = bytes.fromhex("008005bb46e61702")
+
+
+def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=None, cash=False):
+    out = struct.pack("<HHIIQ", kind, 1, bundles, per, price) + bytes([1, kind]) + struct.pack("<I", item_id)
+    out += bytes([1 if cash else 0]) + (bytes(8) if cash else b"") + EXPIRY + b"\xff\xff\xff\xff"
+    if kind == 1:
+        mask, values = 0, b""
+        for name, v in (stats or {}).items():
+            mask |= 1 << ps.EQUIP_STATS.index(name)
+        for bit, name in enumerate(ps.EQUIP_STATS):
+            if name in (stats or {}):
+                values += struct.pack("<H", stats[name])
+        out += b"\x01" + struct.pack("<I", mask) + values
+        emask, evalues = 0, b""
+        for bit, v in sorted((extra or {}).items()):
+            emask |= 1 << bit
+            evalues += v.to_bytes(ps.EXTRA_SIZES[bit], "little")
+        out += struct.pack("<I", emask) + evalues + bytes(92 if cash else 99)
+    elif kind == 2:
+        out += b"\x01" + struct.pack("<H", qty) + bytes(20) + (bytes(8) if item_id // 10000 in ps.RECHARGEABLE else b"")
+    else:
+        out += b"\x01" + b"Brown Puppy".ljust(13, b"\0") + bytes(35)
+    return out
+
+
+def item_list(*slots):
+    return struct.pack("<HIH", 0x57B, 0, len(slots)) + b"".join(slots)
+
+
+def header(title, seller, obj=0x5231):
+    body = struct.pack("<HB", 0x57A, 2) + bytes(7) + struct.pack("<II", 3, obj) + s(title)
+    return body + struct.pack("<III", 2, 0x0A455C, 0x0B9E71FC) + s(seller) + b" nN\x00" + bytes(40)
+
+
+def player(pid, title=None):
+    body = struct.pack("<HI", 0x22D, pid) + bytes(60)
+    if title is not None:
+        body += struct.pack("<III", 3, 0x5231, 2) + s(title) + b" " + b"nN\x00" + bytes(39)
+    return body + (b"" if title is not None else bytes(42))
+
+
+# --- the fake game data: Pan Lid (equipment, 7 slots), Arrows, Wolbi Throwing Stars, a pet ---
+sr.GAME_ITEMS.clear()
+sr.GAME_ITEMS.update({"Pan Lid": [(1092002, 1, 0, 0)], "Arrows for Bows": [(2060000, 0, 0, 1)],
+                      "Wolbi Throwing Stars": [(2070001, 0, 0, 1)], "Brown Puppy": [(5000001, 0, 1, 0)]})
+ps._NAMES.clear()
+sr.ITEM_TYPES["Pan Lid"] = "Shield"
+sr.BASE_STATS["Pan Lid"] = {"weapon_def": 44}
+sr.UPGRADE_SLOTS["Pan Lid"] = 7
+
+LIST = item_list(slot(1092002, 1, price=339999, stats={"Weapon Def.": 48, "Accuracy": 2}, extra={0: 7, 18: 255}),
+                 slot(1092002, 1, bundles=0, price=99999, stats={"Weapon Def.": 44}, extra={1: 7, 18: 255}),
+                 slot(2060000, 2, bundles=3, per=441, price=220, qty=1323),
+                 slot(2070001, 2, bundles=1, per=1, price=500000, qty=500),
+                 slot(5000001, 3, price=79999, cash=True))
+
+slots = ps.parse_items(LIST)
+check("five slots", len(slots), 5)
+check("equipment stats", slots[0]["stats"], {"Weapon Def.": 48, "Accuracy": 2})
+check("slots left / upgrades", (slots[0]["slots_left"], slots[1]["slots_left"], slots[1]["upgrades"]), (7, 0, 7))
+items = [ps.listing(x, k) for k, x in enumerate(slots)]
+check("price and sold", [(i["price"], i["sold"]) for i in items],
+      [(339999, False), (99999, True), (220, False), (500000, False), (79999, False)])
+check("arrows: 3 bundles of 441", (items[2]["quantity"], items[2]["bundle_size"]), (1323, 441))
+check("stars: one slot is a stack of 500", (items[3]["quantity"], items[3]["bundle_size"]), (500, 500))
+check("stats as a tooltip shows them", items[0]["stats"],
+      {"Type": "Shield", "Weapon Def.": {"value": 48, "base": 44}, "Accuracy": {"value": 2},
+       "Remaining Enhancements": {"value": 7}})
+check("scrolled copy: 0 slots left", items[1]["stats"]["Remaining Enhancements"], {"value": 0})
+check("exact: names, ids, prices, stats", {(i["name_checked"], i["item_id_checked"], i["price_checked"]) for i in items},
+      {(True, True, True)})
+check("pet: no stats", (items[4]["item_name"], items[4]["stats"], items[4]["has_stats"]), ("Brown Puppy", None, False))
+
+
+def unknown_header(body):
+    try:
+        ps.parse_header(body)
+    except ps.Unknown as e:
+        return str(e)
+    return None
+
+
+def unknown(body):
+    try:
+        ps.parse_items(body)
+    except ps.Unknown as e:
+        return str(e)
+    return None
+
+
+check("bytes left after the last slot: not understood", unknown(LIST + b"\0") is not None, True)
+odd = bytearray(slot(1092002, 1, stats={"Weapon Def.": 48}))
+struct.pack_into("<I", odd, 40, (1 << 8) | (1 << 10))   # stat bit 8: never seen (the flags follow 39 bytes and a 1)
+check("an unknown stat bit: not understood", unknown(item_list(bytes(odd))), "equipment stat bit 8")
+check("an unknown item kind: not understood", unknown(item_list(slot(1092002, 4))), "item kind 4")
+try:
+    ps.listing(dict(slots[0], item_id=9999999), 0)
+    check("an item not in game_items: not understood", False, True)
+except ps.Unknown:
+    check("an item not in game_items: not understood", True, True)
+
+check("header", ps.parse_header(header("123", "NotAmy")), {"object_id": 0x5231, "title": "123", "seller": "NotAmy"})
+check("sign", (ps.parse_sign(player(7, "S> Spot 20k")), ps.parse_sign(player(8))), ("S> Spot 20k", None))
+
+
+# --- the recording ---
+def line(op, body, t_ns, direction="server_to_client"):
+    return json.dumps({"kind": "message", "direction": direction, "opcode": op, "time_ns": t_ns,
+                       "body_hex": body.hex()}) + "\n"
+
+
+tmp = tempfile.mkdtemp()
+rec = os.path.join(tmp, "proxy-20261115-140000.jsonl")
+t0 = time.time_ns()
+MS = 1_000_000   # (offsets in ms: a click time is a float of seconds, ~0.2 us precise)
+with open(rec, "w") as f:
+    f.write(line("0x1a9", b"\xa9\x01", t0))
+    f.write(line("0x22d", player(1, "NX"), t0 + 1 * MS))
+    f.write(line("0x22d", player(2, "cheap"), t0 + 2 * MS))
+    f.write(line("0x22d", player(3), t0 + 3 * MS))
+    f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
+feed = ps.Feed(tmp)
+ps.FEED = feed
+check("room signs", sorted(ps.room_shops()), ["NX", "cheap"])
+with open(rec, "a") as f:
+    f.write(line("0x22e", struct.pack("<HI", 0x22E, 2), t0 + 4 * MS))
+check("a player left: their shop gone", ps.room_shops(), ["NX"])
+with open(rec, "a") as f:
+    f.write(line("0x57a", header("NX", "NotAmy"), t0 + 10 * MS))
+    f.write(line("0x57b", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)
+check("half a line isn't read", feed.opened_since(t0, 0), [])
+with open(rec, "a") as f:
+    f.write(line("0x57b", LIST, t0 + 11 * MS)[40:])
+check("the shop opened", len(feed.opened_since(t0, 0)), 1)
+check("not before the click", feed.opened_since(t0 + 12 * MS, 0), [])
+
+# --- scan(): the screen parts faked ---
+import nx_trade  # noqa: E402
+
+FRAME = np.zeros((768, 1366, 3), np.uint8)
+saved = (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.park_cursor, sr.parked_screen,
+         sr.BUY_HOOK, buyer.settings, nx_trade.status)
+sr.grab = lambda hwnd: FRAME
+sr.find_anchor = lambda frame: (100, 100)
+sr.park_cursor = lambda hwnd, anchor: None
+sr.parked_screen = lambda hwnd, anchor: (FRAME, anchor, True)
+screen = {"seller": ("NotAmy", True), "title": ("NX", True)}
+sr.read_header = lambda frame, anchor: (screen["title"][0], screen["seller"][0], screen["title"][1], FRAME[:10],
+                                        screen["seller"][1], FRAME[:10])
+sr.row_images = lambda frame, anchor: [FRAME[:40, :200]] * 6
+sr.crop = lambda frame, anchor, box: FRAME[:20, :100]
+hooked = []
+sr.BUY_HOOK = lambda page, first, hwnd, anchor, seller, room: hooked.append((len(page), first, seller, sr.CURRENT_TITLE))
+buyer.settings = lambda: (False, False)
+logs = []
+since = t0 / 1e9
+try:
+    sr.CURRENT_TITLE = "the previous shop's"
+    got = ps.scan(None, 17, since, log=logs.append)
+    check("scan: seller, title, exact", (got["seller"], got["title"], got["seller_checked"], got["title_checked"],
+                                         got["complete"]), ("NotAmy", "NX", True, True, True))
+    check("scan: every slot", [i["position"] for i in got["items"]], [0, 1, 2, 3, 4])
+    check("scan: the buy check sees the whole list once (dry run), with this shop's title", list(hooked),
+          [(5, 0, "NotAmy", "NX")])
+    screen["seller"] = ("NotAmi", True)
+    check("scan: another seller on screen (read exactly): the screen is read", ps.scan(None, 17, since, log=logs.append),
+          None)
+    screen["seller"] = ("N0tAmy", False)
+    check("scan: a seller not read exactly, alike: the server's", ps.scan(None, 17, since, log=logs.append)["seller"],
+          "NotAmy")
+    screen["seller"] = ("Zx", False)
+    check("scan: a seller not read exactly, not alike: the screen is read", ps.scan(None, 17, since, log=logs.append),
+          None)
+    screen["seller"] = ("NotAmy", True)
+    screen["title"] = ("Scrolls 4 sale", True)
+    check("scan: another title on screen (read exactly): the screen is read", ps.scan(None, 17, since, log=logs.append),
+          None)
+    screen["title"] = ("N X", True)
+    check("scan: the exact font's slips in a title ('N X'): the server's", ps.scan(None, 17, since, log=logs.append)["title"],
+          "NX")
+    screen["title"] = ("NX", True)
+    buyer.settings = lambda: (True, False)
+    check("scan: live buying: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
+    buyer.settings = lambda: (False, False)
+    check("scan: nothing opened since the click: the screen is read",
+          ps.scan(None, 17, (t0 + 12 * MS) / 1e9 + 1, log=logs.append), None)
+
+    # NX items past the first page whose tradability isn't known: the buy check would hover rows not on screen
+    sr.GAME_ITEMS["Item Megaphone"] = [(5070026, 0, 1, 1)]
+    ps._NAMES.clear()
+    sr.ITEM_IS_CASH[5070026] = True
+    nx_list = item_list(*[slot(2060000, 2, qty=1)] * 6 + [slot(5070026, 2, qty=1)])
+    with open(rec, "a") as f:
+        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 30 * MS))
+        f.write(line("0x57b", nx_list, t0 + 31 * MS))
+    nx_trade.status = lambda item_id: None
+    check("scan: an NX item not yet checked, on page 2: the screen is read",
+          ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append), None)
+    nx_trade.status = lambda item_id: True
+    check("scan: ... once known: the server's", len(ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)["items"]), 7)
+
+    # garbled and cut-short lines never stop a crawl
+    with open(rec, "a") as f:
+        f.write('{"kind":"message","opcode":"0x57a" garbled\n')
+        f.write(line("0x22e", b"\x2e\x02", t0 + 40 * MS))   # (too short for a player id)
+        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 41 * MS))
+        f.write(line("0x57b", nx_list[:30], t0 + 42 * MS))     # (a list cut short)
+    check("scan: a list cut short: the screen is read, no exception",
+          ps.scan(None, 17, (t0 + 39 * MS) / 1e9, log=logs.append), None)
+    check("scan: non-ASCII text isn't taken as exact", unknown_header(header("caf\xe9", "NotAmy")) is not None, True)
+
+    with open(rec, "a") as f:
+        f.write(line("0x57a", header("cheap", "Other"), t0 + 50 * MS))
+        f.write(line("0x57b", LIST, t0 + 51 * MS))
+        f.write(line("0x57a", header("cheap2", "Other2"), t0 + 52 * MS))
+        f.write(line("0x57b", LIST, t0 + 53 * MS))
+    check("scan: two shops opened since the click: the screen is read",
+          ps.scan(None, 17, (t0 + 49 * MS) / 1e9, log=logs.append), None)
+
+    # a new recording (the proxy started again) is followed from its start
+    rec2 = os.path.join(tmp, "proxy-20261115-150000.jsonl")
+    with open(rec2, "w") as f:
+        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 60 * MS))
+        f.write(line("0x57b", LIST, t0 + 61 * MS))
+    os.utime(rec2, (time.time() + 5, time.time() + 5))
+    check("scan: a new recording is followed", len(ps.scan(None, 17, (t0 + 59 * MS) / 1e9, log=logs.append)["items"]), 5)
+
+    # stale recordings: packet reading turns itself off (no 1.5 s wait per shop)
+    for f in (rec, rec2):
+        os.utime(f, (time.time() - 3600, time.time() - 3600))
+    t = time.time()
+    check("scan: a stale recording: the screen is read at once",
+          (ps.scan(None, 17, since, log=logs.append), time.time() - t < 0.5), (None, True))
+    real_setting = ps._setting
+    ps._setting = lambda key, default: tmp if key == "packet_capture_dir" else default
+    try:
+        check("start: a stale recording: off", (ps.start(log=logs.append), ps.FEED), (None, None))
+    finally:
+        ps._setting = real_setting
+    ps.FEED = None
+    check("scan: no recording: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
+finally:
+    (sr.grab, sr.find_anchor, sr.read_header, sr.row_images, sr.crop, sr.park_cursor, sr.parked_screen, sr.BUY_HOOK,
+     buyer.settings, nx_trade.status) = saved
+
+# the first look at a long recording: its last TAIL_BYTES, from a whole line
+big = tempfile.mkdtemp()
+with open(os.path.join(big, "proxy-20261115-160000.jsonl"), "w") as f:
+    f.write(line("0x1a9", b"\xa9\x01", t0) * 2000)   # (an old room, long before)
+    f.write(line("0x1a9", b"\xa9\x01", t0 + 70 * MS))
+    f.write(line("0x22d", player(9, "late shop"), t0 + 71 * MS))
+saved_tail, ps.TAIL_BYTES = ps.TAIL_BYTES, 4096
+try:
+    tail_feed = ps.Feed(big)
+    tail_feed.poll()
+    check("first look: only the end of a long recording, cut at a whole line",
+          (tail_feed.room_at, list(tail_feed.signs.values())), (t0 + 70 * MS, ["late shop"]))
+finally:
+    ps.TAIL_BYTES = saved_tail
+
+bad = 0
+for name, got, want in checks:
+    good = got == want
+    bad += not good
+    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
+print("FAILURES:", bad)
