@@ -686,3 +686,9 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    fair +3.70% -> +1.44%. Scrolls: 2.54% -> 2.50% and 4.89% -> 4.85% (flat across weights). Not changed: S (the
    last 20 sales), A (the 10th percentile ask, which in a book of under 10 asks is the cheapest one), the trend
    smoother. Tests: tests/test_fair_mix.py.
+
+50. **The sigma buy trigger at -3 sd (2026-11-15)**: "lets set buy trigger to be sigma -3 and 0.8 or better. instead of
+   -4" and "update everything deviations tab and everything with that". buy_rule.SIGMA_BUY -4.0 -> -3.0; still needs
+   the price at or under SIGMA_BUY_MAX_RATIO 0.80 x fair (decision 47); the 0.70 x fair ratio trigger as before. The
+   sigma is the item's own, both sides (decision 48). The Deviation tab's rule line and its "Also buy at or below σ"
+   box start from -3. Tests: tests/test_buy_rule.py.

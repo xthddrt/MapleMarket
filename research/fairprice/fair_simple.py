@@ -46,7 +46,7 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
                         should be by item only. and it should look at both sides")
           sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before the hour,
                         weighted by mesos (price x units): only for an item too new to measure (and such an item is
-                        under buy_rule.MIN_SALES, so never a -4 sd buy)
+                        under buy_rule.MIN_SALES, so never a sigma-trigger buy)
           Was (2026-10-11 to 2026-11-15): raw = (n x sigma_item + 100 x sigma_group) / (n + 100), each the 84th
           percentile of the misses alone. One-sided, it measured how far sales fall below fair, not their spread:
           when fair lagged a rising price most sales printed above it and sigma fell to ~0 or below (Pet Equip
@@ -85,7 +85,7 @@ MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
 THIN_BOOK = np.log10(1.05)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
 N_MISS = 50           # sales in sigma_item
-MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a -4 sd buy)
+MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a sigma-trigger buy)
 MISS_LO, MISS_HI = 16.0, 84.0   # sigma = half the gap between these percentiles of the misses (+-1 sd of a normal)
 GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
 SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
