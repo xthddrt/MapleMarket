@@ -1613,6 +1613,8 @@ def order_trip(hwnd, batch, log=print, db=None):
                     if not leave_room(hwnd, log) or not enter_room_rush(hwnd, room, sign, log):
                         raise RuntimeError(f"couldn't get from room {here} into room {room}")
                     left = room_crawler.fast_order_visit(hwnd, room, left)
+            except room_crawler.login.Disconnected:
+                raise   # (the runner's next pass logs back in)
             except Exception as e:
                 log(f"  buy order visit failed: {e}")
                 room_crawler.dismiss_popup(hwnd)
@@ -1921,8 +1923,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 room_crawler.SPACE_CHECK = money_swap.space_check if money and swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
-                except (money_swap.ShopTime, money_swap.Stop):
-                    raise   # (our store opened in this room: the shop from now; or the owner's needed)
+                except (money_swap.ShopTime, money_swap.Stop, room_crawler.login.Disconnected):
+                    raise   # (our store opened in this room: the shop from now; the owner's needed; or disconnected)
                 except room_crawler.SpaceTried:
                     room_crawler.SPACE_CHECK = None   # (the spots tried, back at the entrance: the room crawled as usual)
                     try:

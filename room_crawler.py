@@ -13,6 +13,7 @@ import time
 import cv2
 import numpy as np
 
+import login
 import shop_reader as sr
 
 # Every shop sign has gold coins in its bottom-left corner: two coins on booths, one on signs
@@ -1123,6 +1124,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                         failed.append((x, y))
                     continue
                 print(f"      didn't open; screenshot saved to {path}")
+                if not login.in_game(shot):
+                    # (no status bar: the game is on its login screen or a box, not in the room; the rest of the
+                    # room would only fail the same way)
+                    raise login.Disconnected("the game isn't in the room any more (lost its connection to the server?)")
                 set_outcome((x, y), "not_opened")
                 missed += 1
                 if done == 0 and missed >= 3:

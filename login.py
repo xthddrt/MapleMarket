@@ -101,6 +101,23 @@ def says_unverified(words_text):
     return "notbeenverified" in t or ("verification" in t and "email" in t)
 
 
+class Disconnected(Exception):
+    """The game left the field mid-pass (its connection to the server lost): the crawl stops at once, and the runner's
+    next pass logs back in (ensure_in_game). Not a RuntimeError, which the crawl's own handlers catch. (2026-11-15
+    13:21: the channel connection was cut; 20 shops "didn't open" for 4 min behind the login screen's box.)"""
+
+
+LOST_BOX = ("unabletoconnect", "disconnected", "connectionwiththeserver", "lostconnection")
+LOST_BOX_OK_TRIES = 2   # the box closed with OK and the login tried again this often, then the client restarted
+
+
+def connection_lost(words_text):
+    """The game's lost-connection box, e.g. "Unable to connect to the game server. Please try again later." with an
+    OK button (2026-11-15 13:21, over the login screen after the channel connection was cut)."""
+    t = (words_text or "").lower().replace(" ", "")
+    return any(k in t for k in LOST_BOX)
+
+
 class GameRestarted(Exception):
     """The game was closed and started again (account_recover) and we're back in it: its window is new, so the runner
     starts its next turn (task_runner) instead of going on with the old window."""
@@ -175,9 +192,28 @@ def _login_try(hwnd, log=print, may_restart=True):
     from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
     behind the box). may_restart: stuck at the login, the client restarted once (else just False)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
+    lost = 0
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
+        if connection_lost(" ".join(w for w, _, _ in ws)):
+            # (the owner, 2026-11-15: click OK and sign in again, or restart through the launcher: OK first, as it's
+            # quick; the box back again means the login itself fails (a passport already used?): a fresh sign-in)
+            lost += 1
+            if lost > LOST_BOX_OK_TRIES and not restarted:
+                log(f"  login: the game still can't connect after OK and {LOST_BOX_OK_TRIES} logins: restarting it")
+                new = restart_client("the game lost its connection to the server", log)
+                if new is None:
+                    return False
+                hwnd, restarted, last, lost = new, True, None, 0
+                deadline = time.time() + LOAD_TIMEOUT_S
+                continue
+            ok = find(ws, lambda t: t == "ok")
+            log(f"  login: the game says it lost its connection to the server ({lost}): OK, then signing in again")
+            if ok:
+                sr.click(hwnd, ok[1], ok[2])
+            time.sleep(2.0)
+            continue
         if says_unverified(" ".join(w for w, _, _ in ws)):
             log("  login: the game says this account has not been verified")
             new = restart_client("the account isn't verified", log)
