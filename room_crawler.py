@@ -1066,6 +1066,17 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 full.append(i)
                 queue.append((i, (x, y), True))
                 continue
+            if retry and i in full:
+                # A full shop's one more try at the end: only if its sign no longer shows it's full on a fresh look.
+                # Clicked anyway, a full shop cost ~4 s (the click, the wait for a window that never opens, the box
+                # closed), and 559 of 632 such tries on 2026-11-14/15 were still full (owner, 2026-11-15: "too long of a
+                # wait between finish scraping all room and then exiting")
+                now = sr.grab(hwnd)
+                if not sr.is_blank(now) and (sign_is_full(now, x, y) or sign_is_full(now, *location.get((x, y), (x, y)))):
+                    print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) still shows it's full; skipping")
+                    failed.append((x, y))
+                    set_outcome((x, y), "full")
+                    continue
             close_character_info(hwnd)   # it blocks clicks on the shops behind it
             # A shop window still open (one that didn't close) would be read as this shop: close it first.
             if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
