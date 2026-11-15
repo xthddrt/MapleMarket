@@ -32,13 +32,21 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
           20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
           and biases fair low, scrolls -3.8% / NX -6.1%; a damped trend also biased it low)
   sigma = smoothed on the same 15-minute ticks: s_i = s_{i-1} + 0.10 x (raw_i - s_{i-1}) (owner, 2026-10-11 night;
-          sigma moves ~60% less, the line's score within 0.2%), raw = (n x sigma_item + 100 x sigma_group) / (n + 100)
-          from the sales before the tick
-          sigma_item  = 84th percentile of the item's misses (fair just before a sale - the sale) over its last 50
-                        sales, n of them (sigma_item unused when n < 3)
-          sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before t_fit,
-                        weighted by mesos (price x units)
-So about 1 sale in 6 trades below fair x 10^-sigma. Why (evidence: the owner's review, 2026-10-11): sales happen
+          sigma moves ~60% less, the line's score within 0.2%), raw from the sales before the tick:
+          raw = sigma_item when the item has MIN_ITEM_SALES (10) or more sales, else sigma_group
+          sigma_item  = half the gap between the 84th and 16th percentiles of the item's misses (fair just before a
+                        sale - the sale) over its last 50 sales: both sides, the item's own (owner, 2026-11-15: "std
+                        should be by item only. and it should look at both sides")
+          sigma_group = the same over every sale of the group (stat scrolls / NX) in the GROUP_DAYS before the hour,
+                        weighted by mesos (price x units): only for an item too new to measure (and such an item is
+                        under buy_rule.MIN_SALES, so never a -4 sd buy)
+          Was (2026-10-11 to 2026-11-15): raw = (n x sigma_item + 100 x sigma_group) / (n + 100), each the 84th
+          percentile of the misses alone. One-sided, it measured how far sales fall below fair, not their spread:
+          when fair lagged a rising price most sales printed above it and sigma fell to ~0 or below (Pet Equip
+          Speed Scroll: Greater at the 0.005 floor, 1.2%, its sales' real spread 17-30%); and the group, mesos-
+          weighted so the dear, tightly traded scrolls led it (0.017, ~4%), had 2/3 of the weight on every item
+          (stat scrolls under 20k spread ~21%).
+So about 1 sale in 6 trades below the item's median miss x 10^-sigma. Why (evidence: the owner's review, 2026-10-11): sales happen
 when buyers take the cheaper asks, so the low end of the book says where the next sale can be; the median of the
 last sales says what buyers actually pay and can't be moved by one dump or overpay; asks run ~11% above sales and
 the sales median lags ~5-10%, and half of each cancels (a free fit chose ~50/50 with no correction). On the last
@@ -68,8 +76,8 @@ MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
 THIN_BOOK = np.log10(1.05)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
 N_MISS = 50           # sales in sigma_item
-N0 = 100              # sigma_group's weight, in sales
-MISS_Q = 84.0         # sigma = the 84th percentile miss (1 sale in 6 below fair x 10^-sigma)
+MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a -4 sd buy)
+MISS_LO, MISS_HI = 16.0, 84.0   # sigma = half the gap between these percentiles of the misses (+-1 sd of a normal)
 GROUP_DAYS = 3.0      # sigma_group from the sales of this many days before t_fit
 SIGMA_DEFAULT = 0.1   # sigma_group of a group with no sales in that window
 SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab marked Pet Equip Speed Scroll: Greater at 999,999
@@ -97,6 +105,13 @@ def traded_groups(db_path=None):
         return {str(i): g for i, g in trade_items.tradeable_ids(db).items()}
     finally:
         db.close()
+
+
+def item_sigma(miss):
+    """Half the gap between the MISS_HI and MISS_LO percentiles of an item's misses: their spread on both sides, so a
+    fair that sits off the sales (all above it, say) doesn't shrink it."""
+    lo, hi = np.percentile(miss, [MISS_LO, MISS_HI])
+    return float(hi - lo) / 2
 
 
 def _wmed(x, w):
@@ -159,8 +174,8 @@ class FairModel:
         return self
 
     def _group_table(self):
-        """{group: (hours, sigma)}: at each hour h, the mesos-weighted MISS_Q percentile of the misses (fair just before
-        a sale - the sale) of the group's sales known in [h - GROUP_DAYS, h); SIGMA_DEFAULT with none. Only sales
+        """{group: (hours, sigma)}: at each hour h, half the gap between the mesos-weighted MISS_HI and MISS_LO
+        percentiles of the misses (fair just before a sale - the sale) of the group's sales known in [h - GROUP_DAYS, h); SIGMA_DEFAULT with none. Only sales
         before h: causal, so what's past never changes."""
         if self._sg is not None:
             return self._sg
@@ -182,7 +197,8 @@ class FairModel:
             hours = np.arange(np.floor(ts[0] / SG_STEP), np.floor(end / SG_STEP) + 1) * SG_STEP
             lo = np.searchsorted(ts, hours - GROUP_DAYS, side='left')
             hi = np.searchsorted(ts, hours, side='left')
-            sig = np.array([_wq(ms[a:b], ws[a:b], MISS_Q) if b > a else SIGMA_DEFAULT for a, b in zip(lo, hi)])
+            sig = np.array([(_wq(ms[a:b], ws[a:b], MISS_HI) - _wq(ms[a:b], ws[a:b], MISS_LO)) / 2 if b > a else SIGMA_DEFAULT
+                            for a, b in zip(lo, hi)])
             out[g] = (hours, sig)
         self._sg = out
         return out
@@ -202,7 +218,8 @@ class FairModel:
         key = str(key).split('|')[0]
         st = self._core(key)
         if st is not None and st.get('sig') is None:
-            # sigma at each tick (from the sales before it), smoothed; sigma_group as it was at that tick (causal)
+            # sigma at each tick (from the sales before it), smoothed: the item's own; sigma_group (as it was at that
+            # tick, causal) only for an item with too few sales
             ticks = st['ticks']
             sgs = self._group_sigma(self.groups.get(key), ticks)
             kk = np.searchsorted(st['ts'], ticks, side='left')
@@ -211,7 +228,7 @@ class FairModel:
             for i, (n_, sg) in enumerate(zip(kk, sgs)):
                 x = st['miss'][max(0, n_ - N_MISS):n_]
                 x = x[np.isfinite(x)]
-                r = (len(x) * np.percentile(x, MISS_Q) + N0 * sg) / (len(x) + N0) if len(x) >= 3 else sg
+                r = item_sigma(x) if len(x) >= MIN_ITEM_SALES else sg
                 cur = r if cur is None else cur + SIG_ALPHA * (r - cur)
                 sig[i] = max(cur, SIGMA_MIN)
             st['sig'] = sig

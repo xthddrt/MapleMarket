@@ -665,3 +665,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    a price at or under 0.80 x fair (a tight-sigma item at -4 sd but 0.83 x fair is no longer a must-buy). Decision 41's
    RATIO_BUY 0.60 -> 0.70. The Deviation tab shows both and has a "... and at or under x fair" what-if box.
    Tests: tests/test_buy_rule.py.
+
+48. **Sigma by the item only, both sides (2026-11-15)**: asked why Pet Equip Speed Scroll: Greater showed a sigma of 1.2%,
+   the owner: "std should be by item only. and it should look at both sides". fair_simple sigma = half the gap between
+   the 84th and 16th percentiles of the item's misses (fair just before a sale - the sale) over its last 50 sales, smoothed
+   as before; the group's (the same, mesos-weighted, 3 days) only for an item with under 10 sales (MIN_ITEM_SALES =
+   buy_rule.MIN_SALES: never a -4 sd buy). Was: (n x the item's 84th percentile miss + 100 x the group's) / (n + 100):
+   one-sided (it measured how far sales fall below fair, so a fair lagging a rising price drove it to ~0: that scroll
+   sat at the 0.005 floor, its real spread 17-30%), and 2/3 the group's, led by the dear, tightly traded scrolls (~4%).
+   On the 405 traded items now: median sigma 4.5% -> 11.9% (stat scrolls 4.4% -> 6.0%, NX 4.5% -> 14.3%); 375 wider,
+   30 narrower; that scroll 4.3% -> 26.8%. Tests: tests/test_sigma_item.py.

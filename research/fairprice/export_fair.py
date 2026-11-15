@@ -151,7 +151,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "first_seen": W.ms(t_first),
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); sigma_group causal (each hour from the 3 days of its group's sales before it)",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
