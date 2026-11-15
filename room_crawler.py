@@ -1293,6 +1293,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         db.executemany("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?",
                        [(what, scan_id, rowid[p]) for p, (what, scan_id) in outcome.items()])
         db.commit()
+    # The cursor off the signs before the room is left: left on the last sign double-clicked (packet_shop no longer
+    # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
+    # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
+    park_for_room_shot(hwnd)
     print(f"Done: {done} of {len(shops)} shops logged, {len(failed)} didn't open"
           + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
 
