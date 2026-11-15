@@ -89,6 +89,15 @@ def _d():
     """This thread's X connection (python-xlib's Display isn't thread-safe; the scraper reads from worker threads too).
     Opened on first use, not at import: offline tools import this module on machines without a display."""
     d = getattr(_local, "d", None)
+    if d is not None and getattr(d.display, "socket_error", None) is not None:
+        # The display went away and came back (2026-11-14 18:51: out of memory, the game's own display :5 died with
+        # the game, linux/own_display.sh opened it again within seconds, and every login try after that failed on the
+        # old, closed connection for 6 h): a new connection, and nothing kept from the old server.
+        print(f"  the X display {os.environ.get('DISPLAY', '')} closed our connection ({d.display.socket_error}): "
+              "connecting again", flush=True)
+        _local.d = d = None
+        _held.clear()
+        _LAST_ACTIVE[0] = 0
     if d is None:
         try:
             d = _local.d = display.Display()
