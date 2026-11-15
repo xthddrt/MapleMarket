@@ -86,11 +86,14 @@ def build(db_path, feed_path, hours=WINDOW_H):
             "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit ({BR.A_SCROLL_LESSER:,} a Lesser scroll's) / {BR.A_PIECE:,} an "
                     f"NX piece slot charge, cushion "
                     f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair"
-                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair" if BR.SIGMA_BUY is not None else "")
+                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair"
+                       + (f" and at or under {BR.SIGMA_BUY_MAX_RATIO:g} x fair"
+                          if getattr(BR, "SIGMA_BUY_MAX_RATIO", None) is not None else "")
+                       if BR.SIGMA_BUY is not None else "")
                     + (f"; any offer at or under {BR.RATIO_BUY:g} x fair" if getattr(BR, "RATIO_BUY", None) is not None else ""),
             "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "lesser": BR.A_SCROLL_LESSER, "nx": BR.A_PIECE},
             "cushion": BR.K_REF, "cap": BR.CAP,
-            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY,
+            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY, "sigma_buy_max_ratio": getattr(BR, "SIGMA_BUY_MAX_RATIO", None),
             "ratio_buy": getattr(BR, "RATIO_BUY", None)}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 

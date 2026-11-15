@@ -104,10 +104,14 @@ SIGMA_BUY = -4.0   # owner, 2026-10-17 (OWNER_DECISIONS 38): "always buy all ite
                    # less than fair price": an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
                    # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
                    # known sales, NX tradable after a transaction, our mesos). None: off
-RATIO_BUY = 0.60   # owner, 2026-10-17: "if price/fair is 0.6 or less then you automatically buy the item as well. so if -4
-                   # std or 0.6 or less price/fair ratio then you auto buy": an offer at or under RATIO_BUY x fair is a buy,
-                   # whatever the margin, the slot charge, the cushion or the cap; the same item checks as SIGMA_BUY stay.
-                   # None: off
+SIGMA_BUY_MAX_RATIO = 0.80   # owner, 2026-11-15: "you must buy if -4 std should be -4std AND atleast 0.8 or less of
+                             # fair" (0.8, not 0.85: the owner's choice when asked): the SIGMA_BUY trigger also needs the
+                             # price at or under this x fair (an item with a tight sigma reached -4 sd only a little under
+                             # fair). None: -4 sd alone
+RATIO_BUY = 0.70   # owner, 2026-11-15: "you must buy if 0.7 or less of fair instead of the 0.6" (2026-10-17: 0.60, "if
+                   # price/fair is 0.6 or less then you automatically buy the item as well"): an offer at or under RATIO_BUY
+                   # x fair is a buy, whatever the margin, the slot charge, the cushion or the cap; the same item checks as
+                   # SIGMA_BUY stay. None: off
 # THE SAVED BUY PARAMETERS (owner, 2026-10-17: "no fall back on any old rules, we only use the parameters discussed. but
 # we will save one and update at my manual request"): the buyer decides with these and the constants above (CAP, K_REF,
 # A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
@@ -180,9 +184,11 @@ def sd_below(fair, price, sigma):
 
 
 def sigma_buy(fair, price, sigma):
-    """True if the price is SIGMA_BUY standard deviations or more below fair (OWNER_DECISIONS 38)."""
+    """True if the price is SIGMA_BUY standard deviations or more below fair (OWNER_DECISIONS 38) and at or under
+    SIGMA_BUY_MAX_RATIO x fair (owner, 2026-11-15)."""
     z = sd_below(fair, price, sigma) if SIGMA_BUY is not None else None
-    return z is not None and z <= SIGMA_BUY
+    return (z is not None and z <= SIGMA_BUY
+            and (SIGMA_BUY_MAX_RATIO is None or price <= SIGMA_BUY_MAX_RATIO * fair))
 
 
 def ratio_buy(fair, price):

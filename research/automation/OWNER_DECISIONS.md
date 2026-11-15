@@ -658,3 +658,10 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    slot_charge_by_grade.py): a Lesser unit holds a slot 1.4-1.8 h, Greater 2.8-3.1 h, Intermediate 3.1-3.9 h. The
    Deviation tab marks Lesser offers (column "lesser") and its simulator has a Lesser slot charge of its own.
    Tests: tests/test_buy_rule.py.
+
+47. **The -4 sd buy also needs 0.80 x fair; the ratio buy at 0.70 (2026-11-15)**: "you must buy if -4 std should be -4std
+   AND atleast 0.8 or less of fair" and "you must buy if 0.7 or less of fair instead of the 0.6"; asked 0.8 or 0.85, the
+   owner: "0.8 of fair". buy_rule.SIGMA_BUY_MAX_RATIO = 0.80: decision 38's trigger now needs -4 sd or more below fair AND
+   a price at or under 0.80 x fair (a tight-sigma item at -4 sd but 0.83 x fair is no longer a must-buy). Decision 41's
+   RATIO_BUY 0.60 -> 0.70. The Deviation tab shows both and has a "... and at or under x fair" what-if box.
+   Tests: tests/test_buy_rule.py.
