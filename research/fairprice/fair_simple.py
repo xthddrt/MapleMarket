@@ -11,7 +11,14 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
   S     = median of the item's last 20 sales, each weighted by its units (fat fingers included)
   A     = 10th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
           by t; each listing once
-  raw   = 0.4 S + 0.6 A  (S^0.4 x A^0.6 in prices)  when >= 3 asks are live,  else  S + log10(1.05);
+  raw   = (1 - w) S + w A  when >= 3 asks are live,  else  S + log10(1.05);  w, A's weight: 0.5 stat scrolls,
+          0.8 NX, 0.6 other items (owner, 2026-11-15: "for scrolls and nx you split the formulation up. see what
+          percent of S or A is best for each ... lets keep 20 sales", then "NX 80% A, scrolls 50%". On the last 3
+          days' sales, weights 0-1 by 0.1, research/fairprice/fair_simple.py as is: NX typical miss mesos-weighted
+          7.61% -> 6.76%, each sale equal 6.47% -> 6.37%, the middle sale over fair +3.70% -> +1.44%; scrolls flat,
+          2.54% -> 2.50% mesos-weighted (best 2.45% at 0.9), 4.89% -> 4.85% each sale equal (best 4.59% at 0): 0.5
+          between the two, and less exposed to one cheap ask in a thin book)
+          (was 0.6 for every group, 2026-10-16 to 2026-11-15:)
           (owner, 2026-10-16: A from the 20th to the 10th percentile and 60% on it, was 40%: fair ran high; fit on all
           8.5 days of stat scroll and NX sales over ask weights 0.15-0.80 x percentiles 5/10/15/20,
           research/scrolls/wf_fairvariants.py: median bias against the next sale scrolls -3.3% -> -0.2%, NX -0.9% ->
@@ -71,7 +78,9 @@ from data import load_events, T_END, T_CUTOFF, ONE_SECOND  # noqa: E402
 
 N_SALES = 20          # sales in S
 ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
-ASK_W = 0.6           # A's weight in raw (S's: 1 - ASK_W); 0.4 until 2026-10-16, 0.6 until 2026-10-12
+ASK_W = 0.6           # A's weight in raw (S's: 1 - ASK_W) for an item outside ASK_W_GROUP; 0.4 until 2026-10-16, 0.6
+                      # until 2026-10-12
+ASK_W_GROUP = {'stat scroll': 0.5, 'NX': 0.8}   # A's weight by group (owner, 2026-11-15: "NX 80% A, scrolls 50%")
 MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
 THIN_BOOK = np.log10(1.05)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
@@ -251,7 +260,7 @@ class FairModel:
             end = max(st['ts'][-1], st['qt'][-1] if len(st['qt']) else st['ts'][-1],
                       self.events.t_known_max or T_END) + TICK
             ticks = np.arange(np.floor(st['ts'][0] / TICK) + 1, np.floor(end / TICK) + 2) * TICK
-            raw = self._fair(st, ticks)
+            raw = self._fair(st, ticks, ASK_W_GROUP.get(self.groups.get(key), ASK_W))
             L, T = np.empty(len(raw)), np.empty(len(raw))
             lv, tr = raw[0], 0.0
             for i, x in enumerate(raw):
@@ -273,8 +282,9 @@ class FairModel:
         jj = np.maximum(j, 0)
         return np.where(ok, st['L'][jj] + st['T'][jj] * (times - ticks[jj]) / TICK, np.nan)
 
-    def _fair(self, st, times):
-        """The raw fair (S + A) / 2 at times, from the data strictly before each."""
+    def _fair(self, st, times, w=None):
+        """The raw fair (1 - w) S + w A at times (w: A's weight, ASK_W if None), from the data strictly before each."""
+        w = ASK_W if w is None else w
         ts, lp, u = st['ts'], st['lp'], st['u']
         qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
         out = np.full(len(times), np.nan)
@@ -292,7 +302,7 @@ class FairModel:
                 x = np.sort(qlp[idx[qvu[idx] > t]])
                 if len(x) >= MIN_ASKS:
                     A = x[min(int(ASK_Q * len(x)), len(x) - 1)]
-            out[i] = (1 - ASK_W) * S + ASK_W * A if A is not None else S + THIN_BOOK
+            out[i] = (1 - w) * S + w * A if A is not None else S + THIN_BOOK
         return out
 
     def _sigma(self, st, g, times):

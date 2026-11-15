@@ -675,3 +675,14 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    sat at the 0.005 floor, its real spread 17-30%), and 2/3 the group's, led by the dear, tightly traded scrolls (~4%).
    On the 405 traded items now: median sigma 4.5% -> 11.9% (stat scrolls 4.4% -> 6.0%, NX 4.5% -> 14.3%); 375 wider,
    30 narrower; that scroll 4.3% -> 26.8%. Tests: tests/test_sigma_item.py.
+
+49. **Fair price: A's weight by group, NX 0.8, stat scrolls 0.5 (2026-11-15)**: after the Pet Equip Speed Scroll:
+   Greater dip (one ask at 2,000, 0.22 x fair, was the "cheapest 10%" of 7-9 live asks for ~2 h and set 60% of the raw
+   fair), the owner first asked for "0.5 S where S is the middle price of the last 30 sales. and 0.5 A"; tested on the
+   last 3 days' sales it left scrolls the same and NX worse (typical miss 7.61% -> 8.41%), so: "for scrolls and nx you
+   split the formulation up. see what percent of S or A is best for each with A being bottom 10% of quotes. and lets
+   keep 20 sales"; from the sweep (A's weight 0-1 by 0.1), "NX 80% A, scrolls 50%". fair_simple.ASK_W_GROUP; other
+   items keep 0.6. NX: typical miss mesos-weighted 7.61% -> 6.76%, each sale equal 6.47% -> 6.37%, the middle sale over
+   fair +3.70% -> +1.44%. Scrolls: 2.54% -> 2.50% and 4.89% -> 4.85% (flat across weights). Not changed: S (the
+   last 20 sales), A (the 10th percentile ask, which in a book of under 10 asks is the cheapest one), the trend
+   smoother. Tests: tests/test_fair_mix.py.
