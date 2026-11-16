@@ -687,10 +687,14 @@ def look_round(hwnd):
 # learned per room from screen looks; a room is then crawled from the messages and one screenshot (the coins checked
 # only around each expected point), and looked at on screen as before whenever anything is unsure.
 VIEWS_PATH = os.path.join(sr.ROOT, "room_views.json")   # {room: [dx, dy, signs agreeing, when]} (this PC's view)
-VIEW_TOL = (3, 12)        # a sign found on screen belongs to an owner within this (x, y) of the offset (y: the screen
-                          # finder's 4-px steps)
+VIEW_TOL = (3, 30)        # a sign found on screen belongs to an owner within this (x, y) of the offset: x within a pixel or
+                          # two; y loosely, booths and balloons stand at other heights over their owners (ch8 FM8,
+                          # 2026-11-15: -16 and +10 px from the room's offset; with 12 px two signs weren't matched and
+                          # were added again from the server's list, each opened three times). A sign is ~50 px tall:
+                          # no two in one column within 30 px
 VIEW_MIN_SIGNS = 3        # signs agreeing on an offset, at least, to learn it (and half of those that can agree)
-COIN_SEARCH = (3, 12)     # around an expected click point, how far its coins are looked for
+COIN_SEARCH = (3, 30)     # around an expected click point, how far its coins are looked for (y: VIEW_TOL's)
+SAME_COLUMN = (6, 40)     # a sign found within this (x, y) of where the server puts a shop is that shop's
 PACKET_FRAMES = 3         # screenshots ~0.3 s apart at most, for coins hidden a moment (an effect, a chat bubble)
 KNOWN_HOURS = 24          # a shop read within this (same channel, seller and shop number) isn't opened again
 
@@ -1200,8 +1204,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 click = edge_click(q, frame.shape)
                 if click is None:
                     continue
-            if any(abs(q[0] - a) <= SAME_SHOP_PX and abs(q[1] - b) <= SAME_SHOP_PX for a, b in shops):
-                continue
+            if any(abs(q[0] - a) <= SAME_COLUMN[0] and abs(q[1] - b) <= SAME_COLUMN[1]
+                   for a, b in [location.get(p, p) for p in shops] + shops):
+                continue   # (a sign found on screen stands there: that shop's, not another)
             shops.append(q)
             location[q], seen_in[q], board_clicks[q], ids[q] = q, frame, click, oid
             added.append(view[oid]["title"])
@@ -1281,6 +1286,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         scan["crawl_id"] = crawl_id
         events = sr.save_scan(db, scan)
         scan_id = db.execute("SELECT MAX(id) FROM scans WHERE crawl_id = ?", (crawl_id,)).fetchone()[0]
+        scan["scan_id"] = scan_id
         scanned.append(scan)
         print(f"      {time.strftime('%H:%M:%S')} {scan['seller']} - {scan['title']!r}: {len(scan['items'])} items"
               + ("" if scan["title_checked"] else " (title read by OCR)")
@@ -1470,6 +1476,14 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                 continue
             dup = next((s for s in scanned if same_shop(scan, s)), None)
+            if dup is not None and ids.get((x, y)) is not None and ids.get((x, y)) == scan.get("seller_id"):
+                # The server says this sign IS that shop (read already from another point): nothing more to read here
+                print(f"      {scan['seller']}'s shop, read already: this sign is the same shop (the server's list)")
+                if not leave_shop(hwnd):
+                    print("  LEAVE STORE didn't close the shop; stopping")
+                    break
+                set_outcome((x, y), "logged", dup.get("scan_id"))
+                continue
             if dup is not None:
                 # This shop was already scanned in this crawl: the double-click landed on a
                 # neighbouring sign. Don't save it again; try this sign once more on its coins.

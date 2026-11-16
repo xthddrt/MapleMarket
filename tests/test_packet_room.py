@@ -110,6 +110,12 @@ checks.append(("... too few signs, at an offset no room has: not learned",
                rc.learn_view(8, view, [(x + 100, y) for x, y in pts[:2]]), None))
 checks.append(("... unless they agree with another room's layout (learned from 3 or more)",
                rc.learn_view(8, {1: view[1]}, [(406, 56)]), (-306, -456)))
+# ch8 FM8, 2026-11-15: booths and balloons stand at other heights over their owners (-16 and +10 px from the room's
+# offset); 12 px of slack left two signs unmatched, and they were added again from the server's list and opened 3 times
+fm8 = {13: (151 - 591, 1425 + 974), 15: (-565 - 591, 1515 + 974), 18: (-216 - 591, 1515 + 974)}
+checks.append(("_agree: signs 16 px above and 10 px below where the server puts them: each matched to its owner",
+               rc._agree({o: (x, y) for o, (x, y) in fm8.items()}, [(742, 437), (26, 527), (374, 553)], (-591 * 2, 974 * 2)),
+               {(742, 437): 13, (26, 527): 15, (374, 553): 18}))
 checks.append(("_agree: each sign its owner, one each", rc._agree({1: (100, -400), 2: (110, -400)}, [(406, 56)], OFF), {(406, 56): 1}))
 
 # coin_near and packet_look on a made-up screenshot with coins at the signs' points
@@ -128,6 +134,7 @@ for p in exact.values():
 checks.append(("coin_near: the coins' exact point from an expected one 2 px / 8 px off", rc.coin_near(frame, (408, 64)),
                (406, 56)))
 checks.append(("... nothing there: None", rc.coin_near(frame, (600, 400)), None))
+checks.append(("... a sign 16 px above where expected (a booth): found", rc.coin_near(frame, (706, 76)), (706, 60)))
 
 view2 = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": p[0] + OFF[0], "y": p[1] + OFF[1] + 4}
          for oid, p in exact.items()}
