@@ -50,3 +50,10 @@ Read this first if you are a Claude session picking up the trading work. Then: `
 ## Pending owner go-ahead (never do without asking)
 - Deploying the Backtest/Scalp tabs and `review/chart.js` to maplestory-market.com (`deploy/push_server.py`), and the
   hourly refresh on the server (`deploy/setup_scalp_server.py`: venv, 2 GB swap, systemd timer).
+
+## Equipment pricing by copy (2026-11-16): research, not wired in
+`research/equip_scrolled/README.md`: a first-principles fair price for each equipment copy (scrolled copies, clean
+copies with unusual rolls), what was tried, the scores and what is left. The model is `research/equip_scrolled/ov.py`
+(a copy is worth what it can still become; the ladder's level solved from the scrolls' fair prices at the time).
+Scrolled copies: 28.5% price-weighted miss against 55% before; the equipment fair line misses clean typical copies
+by 51%, the median of the item's last 50 clean typical sales by 29%. Two days of data. Nothing changed in buying.
