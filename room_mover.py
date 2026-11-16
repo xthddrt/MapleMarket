@@ -483,17 +483,22 @@ def known_location():
     return where if pauses == sr.PAUSES else None
 
 
-def up_into_new_map(hwnd, wait=3.0, log=print):
+def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None):
     """Press Up and wait for a new map. A map change fades the screen to black for a moment, which
     walking or other players never do, so watch for that (no need to touch the minimap). True if
-    the map changed."""
+    the map changed. again_s: Up pressed again every again_s until the screen starts to darken (a room left the moment
+    it was entered: the game ignores a portal's Up just after arriving; 2026-11-15, room 20: the one Up missed and
+    leaving took 6.2 s)."""
     set_location(None)   # wherever this leads, it's to be confirmed
     sr.press_key("up")
-    deadline, darkest = time.time() + wait, 255.0
+    deadline, darkest, last_up = time.time() + wait, 255.0, time.time()
     while time.time() < deadline:
         f = sr.grab(hwnd)
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
+        if again_s and darkest >= FADE_DARK and level > FADE_DARK * 2 and time.time() - last_up >= again_s:
+            sr.press_key("up")   # (not once it has started to darken: that Up could take the next map's portal)
+            last_up = time.time()
         if darkest < FADE_DARK and level > FADE_DARK * 2:   # went dark, and the new map is showing
             time.sleep(0.4)   # let it finish fading in
             return True
@@ -715,6 +720,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     direction = "right" if target > pos[0] else "left"
     sign = 1 if direction == "right" else -1
     end = time.time() + abs(target - pos[0]) * MINIMAP_SCALE / WALK_SPEED + 2.0
+    ups, why, last, past = [], "out of time", None, 0
     sr.key_down(direction)
     try:
         while time.time() < end:
@@ -724,13 +730,22 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
             d = dot_of(f)
             if d is None:
                 continue
+            last = d
             to_go = (target - d[0]) * sign
-            if to_go < -RUSH_PASS:
+            # (passed: two readings in a row; one alone can be another dot drawn over ours, a player at the portal:
+            #  rooms 9 and 19 missed 13 of 31 rushes on 2026-11-15 with no portal message sent at all)
+            past = past + 1 if to_go < -RUSH_PASS else 0
+            if past >= 2:
+                why = "passed the spot"
                 break
+            if past:
+                continue
             if ok_floor is not None and not ok_floor(d):
                 log("  not on the portal's floor: the rush stopped")
+                why = "off the portal's floor"
                 break
             if to_go <= RUSH_UP_WITHIN:
+                ups.append(d[0])
                 sr.key_down("up")
                 time.sleep(0.03)
                 sr.key_up("up")
@@ -742,6 +757,8 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         if arrived(sr.grab(hwnd)):
             return True
         time.sleep(0.03)
+    log(f"  rush missed: from {pos[0]} toward {target}, {why}; Up pressed {len(ups)} times"
+        + (f" at {min(ups)}-{max(ups)}" if ups else "") + f"; last dot {last}")
     return False
 
 
@@ -853,11 +870,11 @@ def leave_room_rush(hwnd, log=print):
     return ok
 
 
-def leave_room(hwnd, log=print, keep_minimap=False):
+def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
     the Entrance, read its name while the minimap is still collapsed, then open it for walking.
     keep_minimap (the minimap open throughout): the Entrance is told by its own compact minimap's picture."""
-    if not up_into_new_map(hwnd, log=log):
+    if not up_into_new_map(hwnd, log=log, again_s=again_s):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
@@ -1977,7 +1994,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             queue.append(room)
         if problem is None:
             if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED
-                    else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED)):   # (still open)
+                    else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED,   # (still open)
+                                    again_s=0.4 if entered == "empty" else None)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
                 continue

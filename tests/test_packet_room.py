@@ -157,9 +157,19 @@ try:
     checks.append(("... 3 of 4 signs not where expected: the screen look, and why",
                    (look, why), (None, "3 of 4 signs not where expected ('g11', 'g12', 'g13')")))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "edge", "shop_id": 9, "users": 0,
-                                                 "x": 3 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
-    checks.append(("... a sign to open at the screen's edge: the screen look", (look, why),
+                                                 "x": -300 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
+    checks.append(("... a sign to open at the screen's edge, its board too far left to click: the screen look", (look, why),
                    (None, "'edge' is at the screen's edge")))
+    # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
+    checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
+                   (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
+                    rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape)),
+                   ((1, 457), None, None, None)))
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
+                                                     "x": -90 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
+    checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
+                   (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
+                   (None, (1, 457), True)))
     look, why = rc.packet_look(None, 8, view2, {})
     checks.append(("... a shop read before whose message has no place: the screen look (it would drop from the offers)",
                    rc.packet_look(None, 7, {**view2, 4: dict(view2[4], x=None, y=None)}, {4: (1, 2, "x")})[1],

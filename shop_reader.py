@@ -368,7 +368,8 @@ def bring_to_front(hwnd):
         raise RuntimeError("Couldn't bring the game window to the front")
 
 
-GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.1, 0.35, 4000   # a glide's duration: min + distance / speed, capped
+GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.074, 0.26, 5400   # a glide's duration: min + distance / speed, capped
+# (owner, 2026-11-15: "move roughly 35% faster": every glide's time / 1.35; was 0.1, 0.35, 4000)
 FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
 FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
@@ -376,14 +377,14 @@ FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game 
 FAST_PRESS_S, FAST_GAP_S = 0.06, 0.09   # (FAST) a press held, and the gap between a double-click's two presses
 
 
-def move_mouse(x, y, keep_inside=True):
+def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN):
     """Glide the cursor from where it is to screen point (x, y) along a slightly curved path,
     speeding up then slowing down, with a randomized duration and bend. The point is kept inside
     the game window (a few pixels in from its edges): outside it, clicks and hovers go nowhere."""
     if keep_inside and GAME_HWND:
         left, top, w, h = client_rect(GAME_HWND)
-        x = min(max(x, left + MOUSE_MARGIN), left + w - 1 - MOUSE_MARGIN)
-        y = min(max(y, top + MOUSE_MARGIN), top + h - 1 - MOUSE_MARGIN)
+        x = min(max(x, left + margin), left + w - 1 - margin)
+        y = min(max(y, top + margin), top + h - 1 - margin)
     if FAST:
         gio.set_cursor_pos(round(x), round(y))
         return
@@ -486,7 +487,7 @@ def press():
 _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
 
 
-def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
+def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN):
     """Glide to client coordinates (x, y), give or take a couple of pixels (jitter_x sideways,
     jitter_y up and down), and
     left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel)."""
@@ -495,7 +496,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
     if FAST:
         jitter_x = jitter_y = 0
     tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
-    move_mouse(tx, ty)
+    move_mouse(tx, ty, margin=margin)
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
@@ -512,7 +513,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2):
         time.sleep(FAST_GAP_S if FAST else random.uniform(0.06, 0.1))
         if not FAST and random.random() < 0.4:
             drift = random.choice((-1, 1)) if jitter_x else 0
-            move_mouse(tx + drift, ty + random.choice((-1, 0, 1)))   # (stays inside the window)
+            move_mouse(tx + drift, ty + random.choice((-1, 0, 1)), margin=margin)   # (stays inside the window)
         press()
     _last_click = (time.time(), tx, ty)
 

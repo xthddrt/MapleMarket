@@ -800,6 +800,24 @@ def in_plain_view(point, shape):
     return 10 <= x <= w - 60 and TOP_BAR_H + 7 <= y <= h - 50 and not on_minimap_bar(x, y)
 
 
+EDGE_SIGN_REACH = 95   # a sign's board reaches this far right of its click point (balloons ~97 px, booths ~100)
+EDGE_CLICK_UP = 25     # ... and lies this far above it (a booth's roof higher still): where a sign cut off at the left
+                       # edge is double-clicked (2026-11-15, ch35 FM2: 'cheap slop' at (-90, 482), only its roof's right
+                       # end showing, x 0-25 y 440-478, was never found on screen nor clicked)
+
+
+def edge_click(point, shape):
+    """Where to double-click a sign whose click point is off the screen's left edge but whose board reaches into it:
+    x 1, its board's height. None when it doesn't reach in, or that height is off the playfield."""
+    x, y = point
+    if not -EDGE_SIGN_REACH + 3 <= x < 10:
+        return None
+    cy = y - EDGE_CLICK_UP
+    if not TOP_BAR_H + 3 <= cy <= shape[0] - 50 or on_minimap_bar(1, cy):
+        return None
+    return 1, cy
+
+
 def packet_look(hwnd, room, view, known):
     """The room's shops from the server's list and one screenshot (look_round's dict, plus "ids": {point: owner id}),
     or (None, why) when the screen has to be looked at instead: the room's view not learned, a shop to open without a
@@ -814,7 +832,7 @@ def packet_look(hwnd, room, view, known):
         expect[oid] = (s["x"] - off[0], s["y"] - off[1])
     if len(set(expect.values())) < len(expect):
         return None, "two shops at one point"
-    frame, found = None, {}
+    frame, found, edge = None, {}, {}
     todo = [oid for oid in expect if oid not in known]
     for n in range(PACKET_FRAMES):
         if n:
@@ -824,16 +842,24 @@ def packet_look(hwnd, room, view, known):
             continue
         frame = shot
         for oid in todo:
+            if oid in edge:
+                continue
             if not in_plain_view(expect[oid], frame.shape):
-                return None, f"{view[oid]['title']!r} is at the screen's edge"
+                # (cut off at the left edge: clicked on the part that shows, by where the server puts it)
+                e = edge_click(expect[oid], frame.shape)
+                if e is None:
+                    return None, f"{view[oid]['title']!r} is at the screen's edge"
+                edge[oid] = e
+                continue
             if oid not in found:
                 q = coin_near(frame, expect[oid])
                 if q is not None:
                     found[oid] = q
-        if len(found) == len(todo):
+        if len(found) + len(edge) == len(todo):
             break
     if frame is None:
         return None, "every screenshot came out black"
+    todo = [oid for oid in todo if oid not in edge]
     if 2 * len(found) < len(todo):
         # (most coins where expected: the view is right, and a sign hidden a moment, by a player in front, an effect
         #  or a chat bubble, is clicked where it stands; the shop that opens is checked by its owner's id)
@@ -843,9 +869,10 @@ def packet_look(hwnd, room, view, known):
         print(f"  note: {len(todo) - len(found)} of {len(todo)} signs hidden (coins not seen): clicked where they stand")
     points = {oid: found.get(oid, p) for oid, p in expect.items()}
     shops = in_visit_order(list(points.values()))
-    return {"shops": shops, "location": {p: p for p in shops},
-            "board_clicks": {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
-                             if p[1] - 7 + BOARD_FROM_COINS[1] >= 3},
+    clicks = {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
+              if p[1] - 7 + BOARD_FROM_COINS[1] >= 3}
+    clicks.update({points[oid]: e for oid, e in edge.items()})
+    return {"shops": shops, "location": {p: p for p in shops}, "board_clicks": clicks,
             "tail_clicks": {}, "seen_in": {p: frame for p in shops}, "frame": frame,
             "ids": {p: oid for oid, p in points.items()}}, None
 
@@ -1159,6 +1186,28 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         owners = {oid: (v["x"], v["y"]) for oid, v in view.items() if v.get("x") is not None}
         mine = {} if off is None else _agree(owners, [location.get(p, p) for p in shops], off)
         ids = {p: mine[location.get(p, p)] for p in shops if location.get(p, p) in mine}
+        # Shops the server lists that the screen look didn't find: by where the server puts them (a sign hidden in
+        # every look, or cut off at the left edge with only a corner showing)
+        added = []
+        for oid, (ox, oy) in owners.items():
+            if off is None or oid in ids.values():
+                continue
+            q = (ox - off[0], oy - off[1])
+            if in_plain_view(q, frame.shape):
+                q = coin_near(frame, q) or q
+                click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
+            else:
+                click = edge_click(q, frame.shape)
+                if click is None:
+                    continue
+            if any(abs(q[0] - a) <= SAME_SHOP_PX and abs(q[1] - b) <= SAME_SHOP_PX for a, b in shops):
+                continue
+            shops.append(q)
+            location[q], seen_in[q], board_clicks[q], ids[q] = q, frame, click, oid
+            added.append(view[oid]["title"])
+        if added:
+            shops[:] = in_visit_order(shops)
+            print(f"  added from the server's list ({len(added)} not found on screen): {', '.join(map(repr, added))}")
     ids = ids or {}
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
@@ -1333,8 +1382,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             elif x < 10:
                 # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
                 # wobble; on its board if known (its slot icons are buttons that don't open the shop).
+                # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
+                #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
                 edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
-                sr.click(hwnd, 2, edge_y + random.randint(-2, 2), double=True, jitter_x=0)
+                sr.click(hwnd, 1, edge_y + random.randint(-2, 2), double=True, jitter_x=0, margin=1)
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             t_click = time.time()
