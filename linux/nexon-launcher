@@ -13,6 +13,8 @@
 # Usage: nexon-launcher            start the launcher
 #        nexon-launcher nxl://...  hand an nxl:// link to the (running) launcher
 #        nexon-launcher --update   run Nexon's updater once, re-apply the patch, start
+# (the game's own display, set up by linux/own_display.sh: inside its sandbox, linux/sandbox.sh)
+[ -n "${MM_SANDBOX:-}" ] && [ -z "${MM_IN_SANDBOX:-}" ] && exec "$MM_SANDBOX" "$(readlink -f "$0")" "$@"
 export WINEPREFIX="${WINEPREFIX:-$HOME/.wine-nexon}"
 export WINEDEBUG="${WINEDEBUG:--all}"
 DIR='C:\Program Files (x86)\Nexon\Nexon Launcher'

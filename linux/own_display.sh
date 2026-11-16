@@ -45,8 +45,17 @@ trap 'kill $KEEPER 2>/dev/null' EXIT
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 # (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
 #  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)
-DISPLAY=$NESTED WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
-    >/dev/null 2>&1
+# The display's Wine and sign-in Chrome run walled in (linux/sandbox.sh; owner, 2026-11-16): the reg add starts it,
+# linux/nexon-launcher and the scraper's sign-in Chrome go there through MM_SANDBOX. MM_NO_SANDBOX=1: as before, for
+# monitor-filter's block loop, whose kf-launcher starts Wine through sudo, outside (stop the sandbox first: --stop).
+if [ -z "${MM_NO_SANDBOX:-}" ]; then
+    export MM_SANDBOX=$MM/linux/sandbox.sh
+    DISPLAY=$NESTED "$MM_SANDBOX" wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
+        >/dev/null
+else
+    DISPLAY=$NESTED WINEPREFIX=$PREFIX wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d "$MM/linux/xdg-open,xdg-open" /f \
+        >/dev/null 2>&1
+fi
 CHROME=$HOME/.config/google-chrome-maple; [ "$NESTED" = ":5" ] || CHROME=$CHROME-${NESTED#:}   # (as linux/xdg-open)
 export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
 # (a frozen client, disconnected but still drawing, only comes back by restarting it (owner, 2026-11-12): restarted

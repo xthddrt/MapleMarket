@@ -169,7 +169,9 @@ def _account_profile_in_front(account, log):
         log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")
         return
     # (--ozone-platform=x11: a Chrome started here must be an X11 window, which _windows finds under XWayland)
-    subprocess.Popen(["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"]
+    # (MM_SANDBOX: inside the display's sandbox, with the launcher it signs in for: linux/sandbox.sh)
+    subprocess.Popen(([os.environ["MM_SANDBOX"]] if os.environ.get("MM_SANDBOX") else [])
+                     + ["google-chrome", "--ozone-platform=x11", f"--profile-directory={profile}"]
                      + ([f"--user-data-dir={CHROME_DIR}"] if os.environ.get("MM_CHROME_DIR") else []),
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     log(f"  account fix: Chrome's {account} profile ({profile}) in front, for Google's page")

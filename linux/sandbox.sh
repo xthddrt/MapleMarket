@@ -1,0 +1,102 @@
+#!/bin/bash
+# The game's own display's Wine (the launcher, the game, its anti-cheat) and the sign-in Chrome they open, walled in by
+# bubblewrap inside a private network of pasta's (owner, 2026-11-16: "i don't want programs in the wayland monitor
+# accessing anything outside of it"; "is the sandbox maximum blockage for privacy ... my hardware id").
+#
+#   linux/sandbox.sh <command> [args]   run it inside the sandbox of $DISPLAY (:5-:9), starting the sandbox if needed
+#   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
+#
+# Inside: the X sockets (the desktop's :0 refuses them: its cookie isn't inside), the Wine prefix, this display's Chrome
+# folder, the repo's linux/ (read-only) and logs/, the desktop's nxl:// handler (read-only), /usr /etc /opt /sys and the
+# GPU read-only, and the internet through pasta: its own interface, address (10.0.2.15) and MAC; no route to this PC's
+# localhost services, the LAN's neighbour table or other programs' abstract sockets.
+# Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
+# audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside.
+# Hardware IDs: a machine-id and MAC of the sandbox's own (made once, kept in ~/.config/maple-sandbox-N, outside),
+# hostname "maple", the user list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
+# monitor EDIDs, the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU
+# model (the cpuid instruction), the GPU (the game draws with it), the public IP.
+#
+# One sandbox per display, kept up like the display: every Wine program of a prefix must share one wineserver, and a
+# process can't join a sandbox's namespaces later (nsenter, pasta PID: EPERM), so a loop inside runs what it's sent
+# through a FIFO. linux/own_display.sh sets MM_SANDBOX to this script; linux/nexon-launcher and the scraper's sign-in
+# Chrome come here when it's set. Process numbers inside are the sandbox's own: game_io/linux.py maps windows' back.
+set -u
+N=${DISPLAY:-}; N=${N#:}; N=${N%%.*}
+case "$N" in [5-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:9)" >&2; exit 1 ;; esac
+[ -n "${MM_IN_SANDBOX:-}" ] && exec "$@"   # (already inside)
+MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$N
+FIFO=$RUN/requests
+STATE=$HOME/.config/maple-sandbox-$N   # (the sandbox's own IDs, outside it)
+
+up() { [ -p "$FIFO" ] && kill -0 "$(cat "$RUN/pid" 2>/dev/null)" 2>/dev/null; }
+
+if [ "${1:-}" = "--stop" ]; then
+    up && kill -9 "$(cat "$RUN/pid")"   # (its first process: the kernel ends every other one inside, pasta follows)
+    rm -f "$FIFO" "$RUN/pid"; exit 0
+fi
+[ $# -gt 0 ] || { echo "usage: DISPLAY=:5 linux/sandbox.sh <command> [args] | --stop" >&2; exit 2; }
+
+if ! up; then
+    command -v pasta >/dev/null || { echo "sandbox.sh: pasta is missing: sudo apt install passt" >&2; exit 1; }
+    read -r PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
+    CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
+    mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" &&
+        mkfifo -m 600 "$FIFO" || exit 1
+    [ -s "$STATE/machine-id" ] || od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$STATE/machine-id"
+    [ -s "$STATE/mac" ] || od -An -tu1 -N5 /dev/urandom | xargs printf '02:%02x:%02x:%02x:%02x:%02x' > "$STATE/mac"
+    echo maple > "$STATE/hostname"
+    printf '127.0.0.1 localhost\n127.0.1.1 maple\n' > "$STATE/hosts"
+    getent passwd | awk -F: -v OFS=: '{$5=""; print}' > "$STATE/passwd"   # (no real names)
+    echo "nameserver 10.0.2.3" > "$STATE/resolv.conf"                      # (pasta's --dns-forward below)
+    # (a wineserver of this prefix outside: a second one on the same prefix breaks it; ends a game started outside)
+    WINEPREFIX=$PREFIX wineserver -k 2>/dev/null
+    extra=()
+    for p in "$HOME/.local/share/applications" "$HOME/.config/mimeapps.list" "$HOME/.local/bin/nexon-launcher"; do
+        [ -e "$p" ] && extra+=(--ro-bind "$p" "$p")   # (Chrome hands Nexon's nxl:// link back through these)
+    done
+    for f in /sys/class/nvme/*/serial /sys/block/*/device/serial /sys/block/*/device/wwid /sys/bus/usb/devices/*/serial \
+             /sys/class/ieee80211/*/macaddress /sys/class/net/*/address /sys/class/bluetooth/*/address /sys/class/drm/*/edid; do
+        [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
+    done
+    [ -e /sys/class/dmi/id ] && extra+=(--tmpfs "$(readlink -f /sys/class/dmi/id)")
+    # (pasta: its own namespace for the network, bubblewrap inside it for the rest; -T/-U none and --no-map-gw: nothing
+    #  of this PC's own localhost reachable. The FIFO loop's first process is pasta > bwrap > bwrap (the pid namespace's
+    #  first) > bash: that third one is "pid", whose end ends everything inside)
+    # shellcheck disable=SC2016
+    setsid pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 --dns-forward 10.0.2.3 \
+        --ns-mac-addr "$(cat "$STATE/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
+      bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
+        --hostname maple --new-session \
+        --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
+        --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+        --symlink usr/lib32 /lib32 \
+        --ro-bind "$STATE/machine-id" /etc/machine-id --ro-bind "$STATE/hostname" /etc/hostname \
+        --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
+        --ro-bind /sys /sys --tmpfs /sys/firmware --proc /proc --ro-bind /dev/null /proc/cmdline \
+        --dev /dev --dev-bind /dev/dri /dev/dri \
+        --tmpfs /tmp --ro-bind /tmp/.X11-unix /tmp/.X11-unix \
+        --tmpfs /run --perms 0700 --dir "/run/user/$(id -u)" --bind "$RUN" /run/maple-sandbox \
+        --ro-bind "$STATE/resolv.conf" "$(readlink -f /etc/resolv.conf)" \
+        --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
+        --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs" "$MM/logs" "${extra[@]}" \
+        --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
+        --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv DISPLAY ":$N" \
+        --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
+        --setenv MM_IN_SANDBOX 1 --setenv MM_GOOGLE_ACCOUNT "$ACCOUNT" --chdir / \
+        bash -c 'while :; do while IFS= read -r line; do
+                     eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
+                 done < /run/maple-sandbox/requests; done' \
+        </dev/null >>"$MM/logs/sandbox-$N.log" 2>&1 &
+    for _ in $(seq 100); do   # (pasta > bwrap > the pid namespace's first process)
+        p=$(cat "$RUN/pasta.pid" 2>/dev/null) && p=$(pgrep -P "$p" -x bwrap) && p=$(pgrep -P "$p" -x bwrap) &&
+            echo "$p" > "$RUN/pid" && break
+        sleep 0.1
+    done
+    up || { echo "sandbox.sh: the sandbox for :$N didn't start (logs/sandbox-$N.log)" >&2; exit 1; }
+    echo "$(date '+%F %T') sandbox for :$N started (pid $(cat "$RUN/pid"))" >> "$MM/logs/sandbox-$N.log"
+fi
+# (one line per request, shell-quoted; a FIFO write that small is atomic)
+timeout 10 bash -c 'printf "%s\n" "$1" > "$2"' _ "$(printf '%q ' "$@")" "$FIFO" ||
+    { echo "sandbox.sh: the sandbox for :$N didn't take the request" >&2; exit 1; }

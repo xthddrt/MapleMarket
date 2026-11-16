@@ -12,7 +12,7 @@ linux/setup_own_display.sh        # checks everything, fixes what it can, lists 
 linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat
 ```
 
-- **Google account:** `remathrepa@gmail.com`. The launcher signs in with "Continue with Google", and the scraper
+- **Google account:** `physics11rz@gmail.com`. The launcher signs in with "Continue with Google", and the scraper
   picks this account in "Choose an account" (`google_account` in `config.local.json`). Its Chrome for display `:5`
   is `~/.config/google-chrome-maple`, profile "Profile 2", already signed in on this PC. Only the owner types its
   password, if a sign-in is ever needed again.
@@ -38,6 +38,7 @@ linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --ne
 |---|---|
 | `linux/own_display.sh` | Starts `:5` if it isn't up, keeps it up, points Wine's browser at `linux/xdg-open`, sets the environment, then runs the command you give it. **Always start runs through this.** |
 | `linux/nexon-launcher` | Starts the Nexon launcher under Wine. On `:5` it adds flags so the launcher page draws (no GPU, no occlusion check). `~/.local/bin/nexon-launcher` is a link to it. |
+| `linux/sandbox.sh` | Walls in the display's Wine (launcher, game, anti-cheat) and the sign-in Chrome: one bubblewrap sandbox per display, kept up. See "The sandbox" below. |
 | `linux/xdg-open` | Wine's browser inside the game's prefix. On `:5`-`:9`, web pages (Google's sign-in) open in that display's own Chrome. Anywhere else it calls the real `xdg-open`. |
 | `game_io/linux.py` | The scraper's X11 input and screenshots. With `MM_NESTED=1` it takes the focus back when the desktop steals it and raises windows itself (there is no window manager on `:5`). |
 | `room_mover.py` | With `"minimap_pinned": true`, drags the in-game minimap to the bottom right whenever it sees it elsewhere. |
@@ -129,6 +130,34 @@ During a run:
   Chrome, and the scraper picks `google_account` in "Choose an account". Every call is logged to `logs/xdg-open.log`
   with its `DISPLAY`.
 - The game draws with the GPU (Vulkan through DRI3) inside `:5`.
+
+## The sandbox
+
+Owner, 2026-11-16: programs in the game's display must not reach anything outside it. `own_display.sh` sets
+`MM_SANDBOX=linux/sandbox.sh`; `linux/nexon-launcher`, its `wine reg add` and the scraper's sign-in Chrome then run
+inside one bubblewrap sandbox per display (started on first use, kept up like the display; `logs/sandbox-5.log`).
+
+- **Inside:** the X sockets (the desktop's `:0` refuses: its cookie isn't inside), the Wine prefix, the display's Chrome
+  folder, the repo's `linux/` (read-only) and `logs/`, the desktop's `nxl://` handler files (read-only), `/usr` `/etc`
+  `/opt` `/sys` read-only, the GPU, and the internet through pasta (package `passt`): its own interface, address
+  10.0.2.15 and MAC; no route to this PC's localhost services, no LAN neighbour table, no abstract sockets outside.
+- **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
+  `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, monitor EDIDs,
+  the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU model, the GPU,
+  the public IP.
+- **Not inside:** the rest of the home folder (`~/.ssh`, the desktop's Chrome, `config.local.json` and its token),
+  `/run/user` (D-Bus, keyring, SSH agent, audio, Wayland, the desktop's X cookie), `/tmp`, `/var`, every other process.
+  No sound from the game.
+- The scraper stays outside and works through the display as before. Process numbers inside are the sandbox's own;
+  `game_io/linux.py` maps windows' `_NET_WM_PID` back.
+- `xdg-open` gets the account as `MM_GOOGLE_ACCOUNT` (the sandbox has no `config.local.json`). After changing
+  `google_account` or `wine_prefix`, restart the sandbox: `DISPLAY=:5 linux/sandbox.sh --stop` (ends the game too).
+- Starting it ends a wineserver of the prefix running outside (two on one prefix break it).
+- **monitor-filter's block loop** starts Wine through sudo (`kf-launcher`), outside: stop the sandbox first and start
+  the loop with `MM_NO_SANDBOX=1` in front of `own_display.sh`.
+- `nexon-launcher --update` runs inside too, where `~/.local/bin/nexon-launcher-patch` isn't: run updates with the
+  sandbox stopped and `MM_NO_SANDBOX=1`.
+- Not walled: another game display (`:6`, started with `-ac`) is reachable from inside.
 
 ## Running a second scraper on `:6`
 

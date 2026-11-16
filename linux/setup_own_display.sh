@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.." || exit 1
 HERE=$PWD
 MAIN=${MM_MAIN:-$HOME/MapleMarket}          # the checkout that holds this PC's config.local.json and .venv
 DISPLAY_N=${MM_DISPLAY:-:5}
-ACCOUNT=remathrepa@gmail.com                # the Google account the game signs in with (owner, 2026-11-14)
+ACCOUNT=physics11rz@gmail.com               # the Google account the game signs in with (owner, 2026-11-16)
 PREFIX=$HOME/.wine-nexon
 CHROME=$HOME/.config/google-chrome-maple; [ "$DISPLAY_N" = ":5" ] || CHROME=$CHROME-${DISPLAY_N#:}
 ok() { echo "  ok    $*"; }
@@ -21,8 +21,8 @@ TODO=0
 echo "== MapleMarket on its own display ($DISPLAY_N), checkout $HERE"
 
 echo "-- programs"
-for p in Xwayland xdpyinfo xwininfo wine google-chrome python3; do
-    command -v "$p" >/dev/null && ok "$p" || todo "$p is missing: sudo apt install xwayland x11-utils python3-venv (Wine 11: winehq-stable; Chrome: google.com/chrome)"
+for p in Xwayland xdpyinfo xwininfo wine google-chrome python3 bwrap pasta; do
+    command -v "$p" >/dev/null && ok "$p" || todo "$p is missing: sudo apt install xwayland x11-utils python3-venv bubblewrap passt (Wine 11: winehq-stable; Chrome: google.com/chrome)"
 done
 command -v wine >/dev/null && { v=$(wine --version 2>/dev/null); case "$v" in wine-1[01].*) ok "$v";; *) todo "Wine is $v: Wine 10 or 11 is needed";; esac; }
 
@@ -77,7 +77,7 @@ echo "-- the sign-in Chrome for $DISPLAY_N ($CHROME)"
 python3 - "$CHROME" "$ACCOUNT" <<'EOF' || TODO=$((TODO+1))
 import json, os, sys
 d, account = sys.argv[1], sys.argv[2]
-for prof in ('Profile 2', 'Default'):
+for prof in sorted(os.listdir(d)) if os.path.isdir(d) else []:
     p = os.path.join(d, prof, 'Preferences')
     if os.path.exists(p):
         emails = [a.get('email') for a in json.load(open(p)).get('account_info', [])]

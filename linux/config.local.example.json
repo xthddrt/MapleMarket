@@ -2,7 +2,7 @@
   "scrape_only": true,
   "wine_prefix": "~/.wine-nexon",
   "launcher_command": "/home/bob/.local/bin/nexon-launcher",
-  "google_account": "remathrepa@gmail.com",
+  "google_account": "physics11rz@gmail.com",
   "machine": "linux",
   "server": "https://maplestory-market.com",
   "token": "<the owner's server token: copy it from ~/MapleMarket/config.local.json on the main PC; never commit it>",

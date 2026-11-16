@@ -146,7 +146,42 @@ def _title(win):
 
 def _pid(wid):
     v = _prop(_win(wid), "_NET_WM_PID")
-    return int(v[0]) if v is not None and len(v) else None
+    pid = int(v[0]) if v is not None and len(v) else None
+    return _host_pid(pid) if pid and os.environ.get("MM_SANDBOX") else pid
+
+
+def _nspid(pid):
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            return [int(x) for line in f if line.startswith("NSpid:") for x in line.split()[1:]]
+    except (OSError, ValueError):
+        return []
+
+
+_HOST_PID = {}
+
+
+def _host_pid(pid):
+    """A window's _NET_WM_PID from inside linux/sandbox.sh, which numbers its processes its own way, as this side's
+    number: the process in this display's sandbox (its pid namespace) whose innermost number it is. As is if none."""
+    host = _HOST_PID.get(pid)
+    if host and _nspid(host)[-1:] == [pid]:
+        return host
+    try:
+        run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        with open(f"{run}/maple-sandbox-{os.environ.get('DISPLAY', '')[1:2]}/pid") as f:
+            ns = os.readlink(f"/proc/{int(f.read())}/ns/pid")
+    except (OSError, ValueError):
+        return pid
+    for d in filter(str.isdigit, os.listdir("/proc")):
+        n = _nspid(d)
+        try:
+            if len(n) > 1 and n[-1] == pid and os.readlink(f"/proc/{d}/ns/pid") == ns:
+                _HOST_PID[pid] = int(d)
+                return int(d)
+        except OSError:
+            pass
+    return pid
 
 
 def _clients():
