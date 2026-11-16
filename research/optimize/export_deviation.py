@@ -6,8 +6,8 @@ after the feed (its fair and sigma); deploy/push_backtest.py deviation copies it
     <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web]
 
 Writes deviation_web/quotes.json {"meta", "cols", "rows"}; no seller names. An offer: one seller's listing of an item at
-one price each (the first time it was seen); our own accounts' offers, items we don't buy (trade_items.buy_ids: time-
-limited ones left out), NX read as untradable after a transaction and items with fewer than buy_rule.MIN_SALES known
+one price each, the first time it was seen (every slot of that shop at that price in that visit together: 'units'); our
+own accounts' offers, items we don't buy (trade_items.buy_ids: time-limited ones left out), NX read as untradable after a transaction and items with fewer than buy_rule.MIN_SALES known
 sales are left out. A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
 fair price is for: left out of the rows and listed apart, flagged ("timed": [seen, pc, item, price each, expires_at]).
 """
@@ -44,7 +44,7 @@ def build(db_path, feed_path, hours=WINDOW_H):
     last = db.execute("SELECT max(scanned_at) FROM scans").fetchone()[0]
     since = (datetime.fromisoformat(last) - timedelta(hours=hours)).isoformat()[:16]
     have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}   # (a copy from before listings had expires_at)
-    rows = db.execute(f"""SELECT s.scanned_at, s.machine, s.seller, l.item_id, l.item_name, l.price, l.bundle_size, l.quantity,
+    rows = db.execute(f"""SELECT s.id, s.scanned_at, s.machine, s.seller, l.item_id, l.item_name, l.price, l.bundle_size, l.quantity,
                {"l.expires_at" if "expires_at" in have else "NULL"}
         FROM listings l JOIN scans s ON s.id = l.scan_id
         WHERE s.scanned_at >= ? AND l.item_id IS NOT NULL AND l.price > 0 AND l.sold = 0 ORDER BY s.scanned_at""",
@@ -53,18 +53,24 @@ def build(db_path, feed_path, hours=WINDOW_H):
     #  ever time-limited, e.g. Item Megaphone, is compared with its fair price as usual: fairprice/harness/data.py)
     perm = ({r[0] for r in db.execute("SELECT DISTINCT item_id FROM listings WHERE listed_quantity IS NOT NULL "
                                       "AND expires_at IS NULL")} if {"listed_quantity", "expires_at"} <= have else set())
-    seen, out, timed = set(), [], []
-    for t, m, seller, iid, name, price, b, q, expires in rows:
+    offers, out, timed = {}, [], []
+    for scan, t, m, seller, iid, name, price, b, q, expires in rows:
         if seller in OURS or iid not in buy or iid not in fi or iid in untr:
             continue
         r = fi[iid]
         sig = r.get("sigma_log10")
         if r.get("kind") not in ("stackable", "NX piece") or (r.get("n_sales") or 0) < BR.MIN_SALES or not sig or float(sig) <= 0 or not r.get("fair"):   # (a sigma at or below 0 flips the z-score)
             continue
-        each = price / (b or 1)
-        if (seller, iid, each) in seen:   # (one offer, read from the screen once and the server's data once: once)
-            continue
-        seen.add((seller, iid, each))
+        each, units = price / (b or 1), (q or 1) * (b or 1)
+        o = offers.get((seller, iid, each))
+        if o is None:
+            offers[(seller, iid, each)] = [scan, t, m, name, expires, units]
+        elif o[0] == scan:   # (several slots of one shop at the same price each: one offer, their units together; owner
+            o[5] += units    #  2026-11-16, 26k such slot groups a day were counted as their first slot only)
+        # (else: the same offer read again, from the screen and the server's data or by a later visit: kept as first seen)
+    for (seller, iid, each), (_, t, m, name, expires, units) in offers.items():
+        r = fi[iid]
+        sig = r["sigma_log10"]
         if expires and iid in perm:
             timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
@@ -73,7 +79,6 @@ def build(db_path, feed_path, hours=WINDOW_H):
         nm = gname.get(iid, name)
         lim = BR.limit_price(mf, st, F, M, nm)
         a = BR.slot_charge(st, M, F, nm)
-        units = (q or 1) * (b or 1)
         out.append([t[5:16].replace("T", " "), m, name, "S" if st else "N", round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), round(100 * (0.97 * sell - each - a) / each, 1),

@@ -106,7 +106,7 @@
 </main>
 <script>
 const COLS = [
-  ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price"], ["fair", "Fair"],
+  ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price each"], ["units", "Qty"], ["fair", "Fair"],
   ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
   ["limit", "Live limit"], ["buys", "Live buys"], ["my_limit", "Your limit"], ["my_disc", "Your discount"], ["my_buys", "Your buys"],
   ["s24", "Sales 24 h"]];
@@ -176,7 +176,7 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   const cls = r => r.buys && r.my_buys ? "buy" : r.my_buys ? "add" : r.buys ? "drop" : "";
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${cls(r)}"><td class="l">${r.seen}</td><td class="l">${r.pc}</td>
-    <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${r.kind === "S" ? "Scroll" : "NX"}</td><td>${fmt(r.price)}</td>
+    <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${r.kind === "S" ? "Scroll" : "NX"}</td><td>${fmt(r.price)}</td><td>${fmt(r.units)}</td>
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
