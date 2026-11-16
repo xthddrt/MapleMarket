@@ -64,6 +64,12 @@ def main():
             if gio.game_is_in_front(h, h, "MapleStory")[0]:   # (only into the game: never another window)
                 for k in gio.MOVE_KEYS:
                     gio.key_up(k)
+                if LINUX:
+                    # A runner stopped mid-click leaves its button down on the game's display (XTest's: our release
+                    # lets it go), and every click after is ignored (2026-11-15 18:18: the next run waited on it)
+                    from game_io import linux as gl
+                    if gl._stuck_button() == 1:
+                        gio.mouse_up()
                 released = "keys released"
             else:
                 released = "keys not released (the game wouldn't come to the front)"
