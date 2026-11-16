@@ -271,10 +271,17 @@ checks.append(("known_shops: only seller 1 (2: other channel, 3: relisted, 4: 30
                sorted(rc.known_shops(db, 5, v)), [1]))
 
 # freshness: shops read before count as read
-db.execute("CREATE TABLE crawls (finished_at, shops_found, shops_logged, shops_known)")
-db.executemany("INSERT INTO crawls VALUES ('x', ?, ?, ?)", [(10, 3, 5), (10, 3, 4), (10, 8, None)])
-checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is",
-               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls")], [1, 0, 1]))
+# and shops still full at the end (no PC can get in) are left out of the count (owner, 2026-11-16)
+db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, finished_at, shops_found, shops_logged, shops_known)")
+db.executemany("INSERT INTO crawls VALUES (?, 'x', ?, ?, ?)",
+               [(1, 10, 3, 5), (2, 10, 3, 4), (3, 10, 8, None), (4, 3, 0, 2), (5, 6, 2, 2), (6, 6, 2, 1), (7, 1, 0, 0)])
+db.execute("CREATE TABLE IF NOT EXISTS crawl_shops (crawl_id, x, y, outcome, scan_id)")
+db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)",
+               [(4, "full"), (5, "full"), (5, "full"), (6, "full"), (6, "not_opened"), (7, "full"), (2, "not_opened")])
+checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is; 2 read before "
+               "of 3 with 1 full is; 2 + 2 of 6 with 2 full is; 2 + 1 of 6 with 1 full and 1 not opened isn't; "
+               "a room whose only shop is full is",
+               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
 
 # an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
 db.execute("DROP TABLE crawls")

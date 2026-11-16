@@ -2197,7 +2197,9 @@ class Handler(review_server.Handler):
                     # was 80%)
                     # (shops a PC had read before and didn't open again, shops_known, count as read: owner 2026-11-15)
                     "AND (COALESCE(c.shops_found, 0) = 0 OR "
-                    "COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * c.shops_found) "
+                    # (shops still full at the end, crawl_shops outcome 'full', left out of the count: owner 2026-11-16)
+                    "COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * (c.shops_found - "
+                    "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = c.id AND f.outcome = 'full'))) "
                     "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
                     "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
                 active = db.execute(
