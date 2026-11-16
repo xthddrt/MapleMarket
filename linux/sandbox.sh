@@ -12,8 +12,9 @@
 # route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
 # Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
 # audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside.
-# Hardware IDs: a machine-id and MAC of the sandbox's own (made once, kept in ~/.config/maple-sandbox-N, outside),
-# hostname "maple", the user list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
+# Hardware IDs: one identity per account (linux/sandbox_identity.py, the identity protocol): its own machine-id, MAC,
+# host name, Windows MachineGuid and InstallDate, kept in ~/.config/maple-sandbox-N/id/<account>/, outside; the user
+# list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
 # /etc/fstab (disk UUIDs), the SSH host keys,
 # monitor EDIDs, the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU
 # model (the cpuid instruction), the GPU (the game draws with it), the public IP.
@@ -46,15 +47,6 @@ if ! up; then
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
     mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" &&
         mkfifo -m 600 "$FIFO" || exit 1
-    [ -s "$STATE/machine-id" ] || od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$STATE/machine-id"
-    [ -s "$STATE/mac" ] || od -An -tu1 -N5 /dev/urandom | xargs printf '02:%02x:%02x:%02x:%02x:%02x' > "$STATE/mac"
-    echo maple > "$STATE/hostname"
-    # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
-    { printf '127.0.0.1 localhost\n127.0.1.1 maple\n'
-      for h in www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com \
-               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com; do
-          printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
-      done; } > "$STATE/hosts"
     # (uptime and the tick count read 1 hour when the sandbox starts, a time namespace: linux/packet_redirect.sh;
     #  owner, 2026-11-16: "set uptime to 1 hour")
     boot_offset=$(( 3600 - $(cut -d. -f1 /proc/uptime) ))
@@ -62,6 +54,18 @@ if ! up; then
     echo "nameserver 10.0.2.3" > "$STATE/resolv.conf"                      # (pasta's --dns-forward below)
     # (a wineserver of this prefix outside: a second one on the same prefix breaks it; ends a game started outside)
     WINEPREFIX=$PREFIX wineserver -k 2>/dev/null
+    # The account's identity (the identity protocol, linux/RUN_ON_OWN_DISPLAY.md: one per account, kept, never shared):
+    # its machine-id, MAC, host name, and its MachineGuid, InstallDate and ComputerName written into the prefix's
+    # registry now, with no wineserver running to write over them. No identity, no sandbox.
+    ID=$(python3 "$MM/linux/sandbox_identity.py" "$STATE" "$ACCOUNT" "$PREFIX") && [ -s "$ID/hostname" ] ||
+        { echo "sandbox.sh: no identity for '$ACCOUNT' (linux/sandbox_identity.py)" >&2; exit 1; }
+    HN=$(cat "$ID/hostname")
+    # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
+    { printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$HN"
+      for h in www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com \
+               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com; do
+          printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
+      done; } > "$STATE/hosts"
     extra=()
     for p in "$HOME/.local/share/applications" "$HOME/.config/mimeapps.list" "$HOME/.local/bin/nexon-launcher"; do
         [ -e "$p" ] && extra+=(--ro-bind "$p" "$p")   # (Chrome hands Nexon's nxl:// link back through these)
@@ -91,14 +95,14 @@ if ! up; then
     #  bwrap > bwrap (the pid namespace's first) > bash: that fourth one is "pid", whose end ends everything inside)
     # shellcheck disable=SC2016
     MM_BOOT_OFFSET=$boot_offset setsid pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 --dns-forward 10.0.2.3 \
-        --ns-mac-addr "$(cat "$STATE/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
+        --ns-mac-addr "$(cat "$ID/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
       "$MM/linux/packet_redirect.sh" \
       bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
-        --hostname maple --new-session \
+        --hostname "$HN" --new-session \
         --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
         --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
         --symlink usr/lib32 /lib32 \
-        --ro-bind "$STATE/machine-id" /etc/machine-id --ro-bind "$STATE/hostname" /etc/hostname \
+        --ro-bind "$ID/machine-id" /etc/machine-id --ro-bind "$ID/hostname" /etc/hostname \
         --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
         "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline \
         --dev /dev --dev-bind /dev/dri /dev/dri \

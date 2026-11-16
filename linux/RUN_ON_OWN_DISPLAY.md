@@ -176,22 +176,30 @@ The rule for every made-up identifier the sandbox shows the game (owner: "one id
 please record that as the protocol"):
 
 - **Each account gets its own identity**, made once (random) when that account is first used in the sandbox and kept
-  for good: the machine-id, the MAC, the host name, the Windows machine ID (`MachineGuid`), product ID and install date
-  (the prefix's registry), and the user name (Linux and Wine's `C:\users\…`). The account is the `google_account` the
-  game signs in with.
+  for good: the machine-id, the MAC, the host name (Windows' `ComputerName` with it), the Windows machine ID
+  (`MachineGuid`), and the user name (Linux and Wine's `C:\users\…`). The account is the `google_account` the game
+  signs in with.
 - **The same account always shows the same identity**, every login and every restart, so Nexon's "new device" check
   (an emailed code the scraper can't type) doesn't fire again.
 - **Two accounts never share an identity**, so these identifiers can't link them.
 - **Not a new identity per login**: every login would look like a new device and wait for a code.
-- **Uptime is not part of an identity**: it reads 1 hour at every sandbox start, whatever the account.
+- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
+  `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
+  one would stand out).
 - **What can't be per account** (the same real values for every account): CPU and GPU models, RAM size, kernel version,
   timezone, the public IP.
 
-**Status (2026-11-16): not built yet.** Today there is one identity for the whole display, whatever the account: the
-machine-id and MAC made once in `~/.config/maple-sandbox-5/`, host name `maple`, the Windows IDs from when the prefix
-was made, the real user name. Building the rule means keeping a set per account (e.g.
-`~/.config/maple-sandbox-5/<account>/`) and having `linux/sandbox.sh` bind that set, and write the Windows IDs into the
-prefix's registry, for the account in `config.local.json` at each start.
+**How (2026-11-16):** `linux/sandbox_identity.py`, run by `linux/sandbox.sh` at each start for the account in
+`config.local.json`, keeps each account's set in `~/.config/maple-sandbox-5/id/<account>/` (`identity.json`, and the
+`machine-id`, `mac`, `hostname` files the sandbox binds) and writes its `MachineGuid` and `ComputerName` into the
+prefix's `system.reg` before Wine starts. The identity in use before the protocol went to physics11rz (host name
+`maple`), the only account that had used the sandbox, so it didn't look like a new device (checked: logged in with no
+verification). Switching accounts: change `google_account`, then `DISPLAY=:5 linux/sandbox.sh --stop`.
+`tests/test_sandbox_identity.py`.
+
+**Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
+drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process
+checks rely on those paths, so it needs the game's home moved inside the sandbox, tested on its own.
 
 ## Running a second scraper on `:6`
 
