@@ -229,6 +229,16 @@ def _owner_xy(b, sign_at):
 FM_MAP = 80002000   # the Free Market Entrance's map id; room n is FM_MAP + n (95 of 95 crawls, 2026-11-15)
 
 
+def channel_of(b):
+    """The channel a "set field" (0x1a9) is on: its byte 10 is channel - 1, in both forms (1,524 of 1,524 set fields
+    of 2026-11-15 against the crawls' channels, the Change Channel window's reads). None if it isn't there."""
+    try:
+        ch = struct.unpack_from("<H", b, 10)[0] + 1
+    except struct.error:
+        return None
+    return ch if 1 <= ch <= 40 else None
+
+
 def map_id(b):
     """The map a "set field" (0x1a9) goes to: at 36 in the short form (a map change), at 247 in the long one (a
     channel's first)."""
@@ -247,6 +257,7 @@ class Feed:
         self.pending = {}          # per connection: a header waiting for its list
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: parse_shop}
         self.map = None            # that set field's map id (None: not read)
+        self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x22d), time_ns
 
     def newest(self):
@@ -294,6 +305,7 @@ class Feed:
                 self.map = map_id(body)
             except struct.error:
                 self.map = None
+            self.channel = channel_of(body)
         elif op == "0x22d":
             self.player_at = r["time_ns"]
             shop = parse_shop(body)
@@ -353,6 +365,29 @@ def room_shops():
     except OSError:
         return None
     return None if FEED.room_at is None else dict(FEED.signs)
+
+
+def channel_now(since=0.0, wait_s=0.0):
+    """The channel the game is on by the recording's latest "set field" (every map load, a channel change and a login
+    included, sends one), when the recording is fresh and that set field came after `since` (time.time()); waits up to
+    wait_s for one. None if not known: the Change Channel window is read instead (owner, 2026-11-15: "from the packet
+    we should also know what channel we are on ... to speed up maplemarket")."""
+    global FEED
+    if FEED is None:
+        start(log=lambda *a: None)
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        if FEED.room_at is not None and FEED.room_at / 1e9 > since and FEED.channel is not None:
+            return FEED.channel
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.05)
 
 
 VIEW_SETTLE_S = 1.2   # the room's players come in batches after its "set field": in one entry to room 3 on 2026-11-15,

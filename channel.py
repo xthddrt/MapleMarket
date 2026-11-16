@@ -328,9 +328,13 @@ def read_by_clicks(hwnd, log=print):
 
 
 def current_channel(hwnd, log=print):
-    """Read the channel the game is on (read_window). None if it can't be read. Each read is
+    """Read the channel the game is on: from the game server's latest "set field" (packet_shop.channel_now, no window
+    opened, ~2 s saved), else the Change Channel window (read_window). None if it can't be read. Each read is
     recorded, and confirms the channel of the crawls since the last change."""
-    read = read_window(hwnd, log)
+    import packet_shop
+    read = packet_shop.channel_now()
+    if read is None:
+        read = read_window(hwnd, log)
     if read is not None:
         _record_read(read, log)
     return read
@@ -398,10 +402,14 @@ def change_channel(hwnd, ch, log=print, confirm=True):
                 log(f"  channel {now} -> {ch}: {time.time() - t0:.1f}s (window and double-click {t1 - t0:.1f}s, "
                     f"loading {t2 - t1:.1f}s; not read again)")
                 return True
-            # The fade only says the game loaded a map, not which channel: read the window now (~2 s), so
-            # every crawl on this channel has a real read before it (confirm_from_earlier_reads, for a
-            # run that's stopped before the read after them).
-            read = read_window(hwnd, log)
+            # The fade only says the game loaded a map, not which channel: read it now, so every crawl on this
+            # channel has a real read before it (confirm_from_earlier_reads, for a run that's stopped before the read
+            # after them): from the new channel's "set field" (the game server's own message, no window: ~1.8 s
+            # saved a change), else the window (~2 s)
+            import packet_shop
+            read = packet_shop.channel_now(since=t1, wait_s=1.0)
+            if read is None:
+                read = read_window(hwnd, log)
             if read is not None and read != ch:
                 log(f"  !!! the screen faded after the change to channel {ch}, but the game is on channel {read}")
                 _log_db("read", read, ch, note="right after a change that seemed to happen").commit()
