@@ -681,7 +681,10 @@ def _rush_into_room(hwnd, room, floor, log=print):
 
 # ---- the rush to a buy order (owner, 2026-10-12: "walk to rooms is slow ... it should be direct no shuffling ... if you
 # keep pressing up leading up to the portal theres a chance you will get in sooner"; only for the buy order trip) ----
-RUSH_UP_WITHIN = 1.5    # minimap pixels before the portal's spot: from here Up is pressed on every look while walking on
+RUSH_UP_WITHIN = 2.5    # minimap pixels before the portal's spot: from here Up is pressed on every look while walking on
+                        # (1.5 until 2026-11-15: room 19 missed 7 of 16 rushes, Up pressed 4 times with the dot at 93.5-94.5,
+                        #  its learned spot 93.5, where standing at 94.5 had failed: the walking dot lags the character, so
+                        #  the Ups came past the portal's zone; neighbouring portals are ~10 px apart)
 RUSH_PASS = 1.5         # this far past the spot without getting through: stop (then the careful way)
 ROOM_MINIMAP_COVER = (165, 125)   # a room's compact minimap panel covers x < 165, y < 125: a sign there needs it collapsed
 SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around the order's sign to stop moving
