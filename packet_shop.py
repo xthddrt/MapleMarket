@@ -415,6 +415,28 @@ def channel_now(since=0.0, wait_s=0.0):
         time.sleep(0.05)
 
 
+def map_now(since=0.0, wait_s=0.0):
+    """The map the game is on by the recording's latest "set field", when the recording is fresh and that set field came
+    after `since` (time.time()); waits up to wait_s for one. None if not known (owner, 2026-11-15: the step back from a
+    room to the Free Market map was slow: the map's name was read twice off the screen)."""
+    global FEED
+    if FEED is None:
+        start(log=lambda *a: None)
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        if FEED.room_at is not None and FEED.room_at / 1e9 > since and FEED.map is not None:
+            return FEED.map
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.05)
+
+
 VIEW_SETTLE_S = 1.2   # the room's players come in batches after its "set field": in one entry to room 3 on 2026-11-15,
                       # 4 at once and 17 more 0.46-0.92 s later (code review): read the list this long after at least
 VIEW_QUIET_S = 0.4    # ... and this long after the last player came

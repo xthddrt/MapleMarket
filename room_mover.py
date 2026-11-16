@@ -906,7 +906,11 @@ def leave_room_rush(hwnd, log=print):
 def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     """We stand on the room's exit portal (where we arrived; crawling doesn't move us): Up. Back in
     the Entrance, read its name while the minimap is still collapsed, then open it for walking.
-    keep_minimap (the minimap open throughout): the Entrance is told by its own compact minimap's picture."""
+    keep_minimap (the minimap open throughout): the Entrance is told by its own compact minimap's picture.
+    With client-server's recording running, the game server's "set field" for the Entrance (after the Up) tells it
+    instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
+    the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
+    t_up = time.time()
     if not up_into_new_map(hwnd, log=log, again_s=again_s):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
@@ -922,6 +926,11 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
                 return True
             time.sleep(0.1)
         log("  the Entrance's minimap isn't showing: reading the map's name")
+    else:
+        import packet_shop
+        if packet_shop.map_now(since=t_up, wait_s=0.3) == packet_shop.FM_MAP:
+            set_location("entrance")
+            return set_minimap(hwnd, "compact")
     where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
         log(f"  expected the Entrance, but the map reads {where!r}")

@@ -23,8 +23,9 @@ checks.append(("channel_of: byte 10 + 1 (channel 13); a body too short: None", (
 
 
 class Feed:
-    def __init__(self, ch, age, fresh=True):
+    def __init__(self, ch, age, fresh=True, map_=None):
         self.channel, self.room_at, self.signs, self._fresh = ch, (time.time() - age) * 1e9, {}, fresh
+        self.map = map_
 
     def fresh(self):
         return self._fresh
@@ -49,6 +50,11 @@ try:
     ps.FEED = Feed(21, 3.0, fresh=False)
     checks.append(("current_channel: no recording: the Change Channel window as before", (channel.current_channel(None), list(reads)),
                    (7, ["window"])))
+    ps.FEED = Feed(13, 0.5, map_=ps.FM_MAP)
+    checks.append(("map_now: the latest set field's map", ps.map_now(), ps.FM_MAP))
+    checks.append(("... only one after `since`", ps.map_now(since=time.time(), wait_s=0.1), None))
+    ps.FEED = Feed(13, 0.5, fresh=False, map_=ps.FM_MAP)
+    checks.append(("... the recording not running: not known", ps.map_now(), None))
 finally:
     ps.FEED, channel.read_window, channel._record_read = saved
 
