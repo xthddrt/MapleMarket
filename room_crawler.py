@@ -719,6 +719,7 @@ def _inside(px, qx):
     """Could a sign point at x px belong to the sign whose coins the server puts at x qx (at the same height)?"""
     return -SAME_COLUMN[0] <= px - qx <= (EDGE_SIGN_RIGHT if px < 20 else SAME_SIGN_RIGHT)
 PACKET_FRAMES = 3         # screenshots ~0.3 s apart at most, for coins hidden a moment (an effect, a chat bubble)
+KNOWN_ASK_S = 5            # the longest a room waits for the server's answer (known_shops)
 KNOWN_HOURS = 24          # a shop read within this (same channel, seller and shop number) isn't opened again
 
 
@@ -794,10 +795,12 @@ def learn_view(room, view, points):
     return dx, dy
 
 
-def known_shops(db, channel, view):
-    """{owner id: (sign_x, sign_y, scanned_at)} of the listed shops this PC has read before: the same channel, seller
-    and shop number within KNOWN_HOURS, a usable reading (owner, 2026-11-15: "we don't open the stores of any stores
-    that we already went in ... relist you will visit like usual": a relisted shop has a new number)."""
+def known_shops(db, channel, view, log=print):
+    """{owner id: (sign_x, sign_y, scanned_at)} of the listed shops read before: the same channel, seller and shop number
+    within KNOWN_HOURS, a usable reading (owner, 2026-11-15: "we don't open the stores of any stores that we already went
+    in ... relist you will visit like usual": a relisted shop has a new number). Read by this PC (its database) or by
+    any other (the server's /api/known_shops; owner, 2026-11-15: "they all share the same database and save time not
+    rescraping previously scrapped data"); without the server, this PC's own only."""
     out = {}
     for oid, s in view.items():
         row = db.execute("SELECT sign_x, sign_y, scanned_at FROM scans WHERE channel = ? AND seller_id = ? AND shop_id = ? "
@@ -807,6 +810,19 @@ def known_shops(db, channel, view):
                          (channel, oid, s["shop_id"], KNOWN_HOURS)).fetchone()
         if row:
             out[oid] = row
+    rest = {oid: s for oid, s in view.items() if oid not in out}
+    if rest:
+        try:
+            import sync_client
+            if sync_client.configured():
+                shops = ",".join(f"{oid}:{s['shop_id']}" for oid, s in rest.items())
+                got = sync_client.get(sync_client.load_config(), f"/api/known_shops?channel={channel}"
+                                      f"&hours={KNOWN_HOURS:g}&shops={shops}", timeout=KNOWN_ASK_S)
+                for oid, (x, y, at, machine) in got.get("known", {}).items():
+                    if int(oid) in rest:
+                        out[int(oid)] = (x, y, at)
+        except (Exception, SystemExit) as e:   # noqa: BLE001  (the server out of reach: this PC's own readings only)
+            log(f"  (the other PCs' readings couldn't be asked: {type(e).__name__}: {e}; this PC's own only)")
     return out
 
 

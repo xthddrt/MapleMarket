@@ -834,6 +834,23 @@ def post_inventory(body):
     return {"id": cur.lastrowid}
 
 
+KNOWN_SQL = ("SELECT sign_x, sign_y, scanned_at, machine FROM scans WHERE channel = ? AND seller_id = ? AND shop_id = ? "
+             "AND source = 'server' AND excluded IS NULL AND complete IS NOT 0 AND sign_x IS NOT NULL "
+             "AND julianday(scanned_at) > julianday('now') - ? / 24.0 ORDER BY id DESC LIMIT 1")
+
+
+def known_shops(db, channel, pairs, hours):
+    """room_crawler.known_shops for every PC (owner, 2026-11-15: "they all share the same database and save time not
+    rescraping previously scrapped data"): of the (seller id, shop number) pairs in `channel`, those any PC read from the
+    game server's data within `hours`, as {seller id: [sign_x, sign_y, scanned_at, machine]} (the newest reading)."""
+    out = {}
+    for seller, shop in pairs[:200]:
+        row = db.execute(KNOWN_SQL, (channel, seller, shop, hours)).fetchone()
+        if row:
+            out[str(seller)] = list(row)
+    return out
+
+
 def claim_channel(body):
     """--next oldest (room_mover.pick_oldest; owner, 2026-10-11: two PCs must never scrape one channel at once):
     {"machine": name, "candidates": [channels, stalest first]} -> {"channel": the first candidate no other PC holds
@@ -2150,6 +2167,21 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
+        if url.path == "/api/known_shops":   # for the PCs: shops any PC read lately (known_shops; ?channel=c&hours=h
+            # &shops=seller:shop,...): a PC doesn't open again a shop another PC has read
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            try:
+                ch, hours = int(q["channel"][0]), float((q.get("hours") or ["24"])[0])
+                pairs = [tuple(int(v) for v in p.split(":")) for p in (q.get("shops") or [""])[0].split(",") if p]
+            except (KeyError, ValueError):
+                return self.send({"error": "needs channel and shops=seller:shop,..."}, code=400)
+            db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                return self.send({"known": known_shops(db, ch, pairs, hours)})
+            finally:
+                db.close()
         if url.path == "/api/coverage":   # for the PCs: when each channel's rooms were last crawled, by any PC
             # (room_mover --next oldest picks the channel whose stalest room is oldest; owner, 2026-10-11)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
