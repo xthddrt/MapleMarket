@@ -802,12 +802,12 @@ def known_shops(db, channel, view):
 def coin_near(frame, point):
     """The click point of the sign whose coins are within COIN_SEARCH of `point` (find_shops' point: coins' top-left
     + (10, 7)), or None."""
-    x0, y0 = point[0] - 10 - COIN_SEARCH[0], point[1] - 7 - COIN_SEARCH[1]
-    if x0 < 0 or y0 < 0:
-        return None
+    # (a box past the top or left edge: its part on screen; ch13 FM6, 2026-11-15: the box began above the top, the
+    #  coins at (243, 15) weren't looked for, and the click went 20 px under the sign twice)
+    x0, y0 = max(0, point[0] - 10 - COIN_SEARCH[0]), max(0, point[1] - 7 - COIN_SEARCH[1])
     best = None
     for coin in COINS:
-        crop = frame[y0:y0 + coin.shape[0] + 2 * COIN_SEARCH[1], x0:x0 + coin.shape[1] + 2 * COIN_SEARCH[0]]
+        crop = frame[y0:point[1] - 7 + COIN_SEARCH[1] + coin.shape[0], x0:point[0] - 10 + COIN_SEARCH[0] + coin.shape[1]]
         if crop.shape[0] < coin.shape[0] or crop.shape[1] < coin.shape[1]:
             continue
         _, score, _, (lx, ly) = cv2.minMaxLoc(cv2.matchTemplate(crop, coin, cv2.TM_CCOEFF_NORMED))
@@ -823,10 +823,11 @@ def in_plain_view(point, shape):
     return 10 <= x <= w - 60 and TOP_BAR_H + 7 <= y <= h - 50 and not on_minimap_bar(x, y)
 
 
-EDGE_SIGN_REACH = 95   # a sign's board reaches this far right of its click point (balloons ~97 px, booths ~100)
-EDGE_CLICK_UP = 25     # ... and lies this far above it (a booth's roof higher still): where a sign cut off at the left
-                       # edge is double-clicked (2026-11-15, ch35 FM2: 'cheap slop' at (-90, 482), only its roof's right
-                       # end showing, x 0-25 y 440-478, was never found on screen nor clicked)
+EDGE_SIGN_REACH = 115  # a sign reaches this far right of its click point (balloons ~97 px, booths' roofs ~118: ch13 FM13
+                       # 'Stuff' at (-106, 484) showed its roof's tip at x 0-13, and was left out at 95)
+EDGE_CLICK_UP = 37     # ... where a sign cut off at the left edge is double-clicked, this far above it: a booth's roof tip
+                       # (FM13: y 440-454 for 484; ch35 FM2 'cheap slop' at (-90, 482): roof y 440-478), a balloon's
+                       # board (from 46 above its click point to 11 below)
 
 
 def edge_click(point, shape):

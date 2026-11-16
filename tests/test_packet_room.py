@@ -157,6 +157,10 @@ checks.append(("coin_near: the coins' exact point from an expected one 2 px / 8 
                (406, 56)))
 checks.append(("... nothing there: None", rc.coin_near(frame, (600, 400)), None))
 checks.append(("... a sign 16 px above where expected (a booth): found", rc.coin_near(frame, (706, 76)), (706, 60)))
+top = np.full((768, 1366, 3), 60, np.uint8)
+put_coin(top, (243, 15))
+checks.append(("... at the top edge (ch13 FM6: the box would start above the screen): the coins at (243, 15) found from "
+               "(245, 35)", rc.coin_near(top, (245, 35)), (243, 15)))
 
 view2 = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": p[0] + OFF[0], "y": p[1] + OFF[1] + 4}
          for oid, p in exact.items()}
@@ -192,13 +196,14 @@ try:
     # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
     checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
                    (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
-                    rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape)),
-                   ((1, 457), None, None, None)))
+                    rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape),
+                    rc.edge_click((-106, 484), frame.shape)),
+                   ((1, 445), None, None, None, (1, 447))))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
                                                      "x": -90 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
-                   (None, (1, 457), True)))
+                   (None, (1, 445), True)))
     # not_found_on_screen: the shops the server lists that no sign found on screen is
     O = (-591, 974)
     own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-90 + O[0], 300 + O[1]),
@@ -206,7 +211,7 @@ try:
     got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
-                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 275), 16), ((900, 300), (940, 278), 17)]))
+                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 263), 16), ((900, 300), (940, 278), 17)]))
     own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
     checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
                    "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",
