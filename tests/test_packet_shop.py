@@ -201,10 +201,11 @@ with open(rec, "w") as f:
     f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
 feed = ps.Feed(tmp)
 ps.FEED = feed
-check("room signs: owner -> title", ps.room_shops(), {1: "NX", 2: "cheap"})
+titles = lambda d: {k: v["title"] for k, v in d.items()}
+check("room signs: owner -> title", titles(ps.room_shops()), {1: "NX", 2: "cheap"})
 with open(rec, "a") as f:
     f.write(line("0x22e", struct.pack("<HI", 0x22E, 2), t0 + 4 * MS))
-check("a player left: their shop gone", ps.room_shops(), {1: "NX"})
+check("a player left: their shop gone", titles(ps.room_shops()), {1: "NX"})
 with open(rec, "a") as f:
     f.write(line("0x57a", header("NX", "NotAmy"), t0 + 10 * MS))
     f.write(line("0x57b", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)
@@ -351,7 +352,7 @@ try:
     tail_feed = ps.Feed(big)
     tail_feed.poll()
     check("first look: only the end of a long recording, cut at a whole line",
-          (tail_feed.room_at, list(tail_feed.signs.values())), (t0 + 70 * MS, ["late shop"]))
+          (tail_feed.room_at, [v["title"] for v in tail_feed.signs.values()]), (t0 + 70 * MS, ["late shop"]))
 finally:
     ps.TAIL_BYTES = saved_tail
 

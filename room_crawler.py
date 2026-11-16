@@ -679,6 +679,168 @@ def look_round(hwnd):
             "tail_clicks": tail_clicks, "seen_in": seen_in, "frame": frame}
 
 
+# ---------- the room from the game server's messages (packet_shop; owner, 2026-11-15) ----------
+# "the skip screen look and click spots right from messages packets": entering a room, the server sends each shop's
+# number, title and where its owner stands. A sign's click point is the owner's place minus the room view's offset
+# (the character arrives at the same spot, so the view is the same on every visit: two layouts, rooms 1-6/13-15 and
+# 7-12/17-18 on 2026-11-15's crawls; 97% of 2,149 signs within 2 px, the rest cut off at the left edge). The offset is
+# learned per room from screen looks; a room is then crawled from the messages and one screenshot (the coins checked
+# only around each expected point), and looked at on screen as before whenever anything is unsure.
+VIEWS_PATH = os.path.join(sr.ROOT, "room_views.json")   # {room: [dx, dy, signs agreeing, when]} (this PC's view)
+VIEW_TOL = (3, 12)        # a sign found on screen belongs to an owner within this (x, y) of the offset (y: the screen
+                          # finder's 4-px steps)
+VIEW_MIN_SIGNS = 3        # signs agreeing on an offset, at least, to learn it (and half of those that can agree)
+COIN_SEARCH = (3, 12)     # around an expected click point, how far its coins are looked for
+PACKET_FRAMES = 3         # screenshots ~0.3 s apart at most, for coins hidden a moment (an effect, a chat bubble)
+KNOWN_HOURS = 24          # a shop read within this (same channel, seller and shop number) isn't opened again
+
+
+def _views():
+    try:
+        with open(VIEWS_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def view_offset(room):
+    """The room's learned offset (dx, dy): click point = owner's place - offset; None if not learned."""
+    v = _views().get(str(room))
+    return None if not v else (v[0], v[1])
+
+
+def _agree(owners, points, off):
+    """{point: owner id} for the points with an owner within VIEW_TOL of point + offset, nearest first, one each."""
+    out, taken = {}, set()
+    pairs = sorted((abs(ox - off[0] - px) + abs(oy - off[1] - py), (px, py), oid) for oid, (ox, oy) in owners.items()
+                   for px, py in points if abs(ox - off[0] - px) <= VIEW_TOL[0] and abs(oy - off[1] - py) <= VIEW_TOL[1])
+    for _, p, oid in pairs:
+        if p not in out and oid not in taken:
+            out[p] = oid
+            taken.add(oid)
+    return out
+
+
+def learn_view(room, view, points):
+    """From a screen look's sign points and the server's list: the offset most signs agree on, saved when
+    VIEW_MIN_SIGNS or more (and at least half of the points) agree. Returns (dx, dy) or None."""
+    owners = {oid: (s["x"], s["y"]) for oid, s in view.items() if s.get("x") is not None}
+    if len(owners) < VIEW_MIN_SIGNS or len(points) < VIEW_MIN_SIGNS:
+        return None
+    O = np.array(list(owners.values()), float)
+    P = np.array(points, float)
+    cands = (O[:, None, :] - P[None, :, :]).reshape(-1, 2)          # every owner-sign pair's offset
+    pred = O[None, :, None, :] - cands[:, None, None, :]           # (cand, owner, 1, 2) - sign points
+    near = (np.abs(pred[..., 0] - P[None, None, :, 0]) <= VIEW_TOL[0]) & \
+           (np.abs(pred[..., 1] - P[None, None, :, 1]) <= VIEW_TOL[1])
+    support = near.any(axis=2).sum(axis=1)
+    best = int(np.argmax(support))
+    if support[best] < max(VIEW_MIN_SIGNS, len(points) / 2):
+        return None
+    pairs = _agree(owners, [tuple(p) for p in points], tuple(cands[best]))
+    dx = int(round(float(np.median([owners[o][0] - p[0] for p, o in pairs.items()]))))
+    dy = int(round(float(np.median([owners[o][1] - p[1] for p, o in pairs.items()]))))
+    views = _views()
+    if views.get(str(room), [None, None])[:2] != [dx, dy]:
+        print(f"  room view learned: Free Market {room}'s signs are at the owners' places - ({dx}, {dy}) "
+              f"({len(pairs)} signs agree)")
+    views[str(room)] = [dx, dy, len(pairs), datetime.now().astimezone().isoformat(timespec="seconds")]
+    try:
+        tmp = VIEWS_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(views, f, indent=1, sort_keys=True)
+        os.replace(tmp, VIEWS_PATH)
+    except OSError as e:
+        print(f"  note: the room view couldn't be saved ({e})")
+    return dx, dy
+
+
+def known_shops(db, channel, view):
+    """{owner id: (sign_x, sign_y, scanned_at)} of the listed shops this PC has read before: the same channel, seller
+    and shop number within KNOWN_HOURS, a usable reading (owner, 2026-11-15: "we don't open the stores of any stores
+    that we already went in ... relist you will visit like usual": a relisted shop has a new number)."""
+    out = {}
+    for oid, s in view.items():
+        row = db.execute("SELECT sign_x, sign_y, scanned_at FROM scans WHERE channel = ? AND seller_id = ? AND shop_id = ? "
+                         "AND source = 'server' AND excluded IS NULL AND complete IS NOT 0 AND sign_x IS NOT NULL "
+                         # (a reading saved without a spot can't stand for the shop in the offers views: opened again)
+                         "AND julianday(scanned_at) > julianday('now') - ? / 24.0 ORDER BY id DESC LIMIT 1",
+                         (channel, oid, s["shop_id"], KNOWN_HOURS)).fetchone()
+        if row:
+            out[oid] = row
+    return out
+
+
+def coin_near(frame, point):
+    """The click point of the sign whose coins are within COIN_SEARCH of `point` (find_shops' point: coins' top-left
+    + (10, 7)), or None."""
+    x0, y0 = point[0] - 10 - COIN_SEARCH[0], point[1] - 7 - COIN_SEARCH[1]
+    if x0 < 0 or y0 < 0:
+        return None
+    best = None
+    for coin in COINS:
+        crop = frame[y0:y0 + coin.shape[0] + 2 * COIN_SEARCH[1], x0:x0 + coin.shape[1] + 2 * COIN_SEARCH[0]]
+        if crop.shape[0] < coin.shape[0] or crop.shape[1] < coin.shape[1]:
+            continue
+        _, score, _, (lx, ly) = cv2.minMaxLoc(cv2.matchTemplate(crop, coin, cv2.TM_CCOEFF_NORMED))
+        if score >= COIN_MIN_MATCH and (best is None or score > best[0]):
+            best = (score, (x0 + lx + 10, y0 + ly + 7))
+    return None if best is None else best[1]
+
+
+def in_plain_view(point, shape):
+    """A click point whose sign shows whole: not at the screen's edges, the minimap's title bar or the status bar."""
+    x, y = point
+    h, w = shape[:2]
+    return 10 <= x <= w - 60 and TOP_BAR_H + 7 <= y <= h - 50 and not on_minimap_bar(x, y)
+
+
+def packet_look(hwnd, room, view, known):
+    """The room's shops from the server's list and one screenshot (look_round's dict, plus "ids": {point: owner id}),
+    or (None, why) when the screen has to be looked at instead: the room's view not learned, a shop to open without a
+    place or at the screen's edge, or its coins not where expected after PACKET_FRAMES screenshots."""
+    off = view_offset(room)
+    if off is None:
+        return None, "this room's view isn't learned yet"
+    expect = {}
+    for oid, s in view.items():
+        if s.get("x") is None:   # (2% of 2026-11-15's messages: a layout not known; it stays so for that owner)
+            return None, f"the message for {s['title']!r} has no place in it"
+        expect[oid] = (s["x"] - off[0], s["y"] - off[1])
+    if len(set(expect.values())) < len(expect):
+        return None, "two shops at one point"
+    frame, found = None, {}
+    todo = [oid for oid in expect if oid not in known]
+    for n in range(PACKET_FRAMES):
+        if n:
+            time.sleep(random.uniform(0.25, 0.35))
+        shot = sr.grab(hwnd)
+        if sr.is_blank(shot):
+            continue
+        frame = shot
+        for oid in todo:
+            if not in_plain_view(expect[oid], frame.shape):
+                return None, f"{view[oid]['title']!r} is at the screen's edge"
+            if oid not in found:
+                q = coin_near(frame, expect[oid])
+                if q is not None:
+                    found[oid] = q
+        if len(found) == len(todo):
+            break
+    if frame is None:
+        return None, "every screenshot came out black"
+    if len(found) < len(todo):
+        missing = [view[o]["title"] for o in todo if o not in found]
+        return None, f"{len(missing)} of {len(todo)} signs not where expected ({', '.join(map(repr, missing[:3]))})"
+    points = {oid: found.get(oid, p) for oid, p in expect.items()}
+    shops = in_visit_order(list(points.values()))
+    return {"shops": shops, "location": {p: p for p in shops},
+            "board_clicks": {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
+                             if p[1] - 7 + BOARD_FROM_COINS[1] >= 3},
+            "tail_clicks": {}, "seen_in": {p: frame for p in shops}, "frame": frame,
+            "ids": {p: oid for oid, p in points.items()}}, None
+
+
 def relook_needed(found, previous):
     """Should the room be looked at again? found: shops this look found; previous: shops_found of the
     room's last complete crawl on this channel (None if there's none). No shops at all, or under half
@@ -887,11 +1049,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     global LAST_INTERRUPTED
     LAST_INTERRUPTED = False
     t_look = time.time()
+    import packet_shop
     import channel
     import room_mover
     import buyer
     sr.BUY_HOOK = buyer.on_page   # the buy check on each page read (buyer.py; live per config.local.json "buy_live")
-    import packet_shop
     packet_shop.start()   # shops read from the game server's messages when client-server's proxy records them
     if channel.STATE["channel"] != sr.CHANNEL:
         raise RuntimeError(f"Not crawling: the channel label ({sr.CHANNEL}) isn't the channel read from the game "
@@ -921,49 +1083,78 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         return
     pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
     park_for_room_shot(hwnd)   # the game draws its cursor into screenshots: it hid a sign's coins in FM7
-    look = look_round(hwnd)
-    if look is None:
-        raise RuntimeError("Every look at the room came out black; not crawling (a room that seems empty "
-                           "would count as completely crawled)")
-    previous = previous_found(db, sr.CHANNEL, room)
-    # (no shop found and no other player on the minimap: an empty room, no second look; owner, 2026-11-12: "if you see
-    # no red dot ... skip that room"; the second look cost ~4 s of an empty room's 5)
-    empty = not look["shops"] and room_mover.other_players(look["frame"]) == 0
-    if empty:
-        print("  note: no other player on the minimap: an empty room, not looked at again")
-    if not empty and relook_needed(len(look["shops"]), previous):
-        print(f"  note: found {len(look['shops'])} shops; the room's last complete crawl found {previous}: "
-              f"looking again in {RELOOK_WAIT_S:.1f}s")
-        jumped = room in room_mover.JUMP_ROOMS
-        if jumped:
-            # The jump on arrival is pressed while the room fades in, unseen: if the game missed it, the
-            # camera is still low and the top row of shops out of view. The same jump in place again.
-            print("  note: jumping in place again (the jump on arrival may not have been seen)")
-            sr.press_key("shift")
-        time.sleep(RELOOK_WAIT_S)
-        again = look_round(hwnd)
-        if again is not None:
-            # The look with the most shops (a tie: the later one, the camera surely settled). After a jump,
-            # the first look's points are only good if the camera came back to where it was.
-            use_again = len(again["shops"]) >= len(look["shops"])
-            if not use_again and jumped and share_still_there(look["shops"], again["shops"]) < STILL_THERE_MIN_SHARE:
-                print("  note: the view changed with the jump: using the new look")
-                use_again = True
-            look = again if use_again else look
-        print(f"  note: looked again: using the look that found {len(look['shops'])} shops"
-              + (" (a room with no shops: two looks agree)" if not look["shops"] else ""))
+    # The server's list of the room's shops (packet_shop): a buy-order visit looks on screen as before (its shops are
+    # found by their sign points and boards).
+    view = packet_shop.room_view(room) if targets is None else None
+    known = {} if view is None else known_shops(db, sr.CHANNEL, view)
+    look, why = packet_look(hwnd, room, view, known) if view is not None else (None, None)
+    if look is not None:
+        # The list is the server's, but a list read too early is short (the room's players come in batches): a list
+        # well under the room's last complete crawl, or none with other players on the minimap, is looked at on screen
+        previous = previous_found(db, sr.CHANNEL, room)
+        if view and relook_needed(len(view), previous):
+            look, why = None, f"the server lists {len(view)} shops, the room's last complete crawl found {previous}"
+        elif not view and room_mover.other_players(look["frame"]) > 0:
+            look, why = None, "the server lists no shops, but the minimap shows other players"
+    if look is not None:
+        print(f"  the room from the server's list: {len(view)} shops, {len(known)} read before "
+              f"({time.time() - t_look:.2f}s)")
+    else:
+        if why:
+            print(f"  looking at the room on screen: {why}")
+        look = look_round(hwnd)
+        if look is None:
+            raise RuntimeError("Every look at the room came out black; not crawling (a room that seems empty "
+                               "would count as completely crawled)")
+        previous = previous_found(db, sr.CHANNEL, room)
+        # (no shop found and no other player on the minimap: an empty room, no second look; owner, 2026-11-12: "if you see
+        # no red dot ... skip that room"; the second look cost ~4 s of an empty room's 5)
+        empty = not look["shops"] and room_mover.other_players(look["frame"]) == 0
+        if empty:
+            print("  note: no other player on the minimap: an empty room, not looked at again")
+        if not empty and relook_needed(len(look["shops"]), previous):
+            print(f"  note: found {len(look['shops'])} shops; the room's last complete crawl found {previous}: "
+                  f"looking again in {RELOOK_WAIT_S:.1f}s")
+            jumped = room in room_mover.JUMP_ROOMS
+            if jumped:
+                # The jump on arrival is pressed while the room fades in, unseen: if the game missed it, the
+                # camera is still low and the top row of shops out of view. The same jump in place again.
+                print("  note: jumping in place again (the jump on arrival may not have been seen)")
+                sr.press_key("shift")
+            time.sleep(RELOOK_WAIT_S)
+            again = look_round(hwnd)
+            if again is not None:
+                # The look with the most shops (a tie: the later one, the camera surely settled). After a jump,
+                # the first look's points are only good if the camera came back to where it was.
+                use_again = len(again["shops"]) >= len(look["shops"])
+                if not use_again and jumped and share_still_there(look["shops"], again["shops"]) < STILL_THERE_MIN_SHARE:
+                    print("  note: the view changed with the jump: using the new look")
+                    use_again = True
+                look = again if use_again else look
+            print(f"  note: looked again: using the look that found {len(look['shops'])} shops"
+                  + (" (a room with no shops: two looks agree)" if not look["shops"] else ""))
     shops, location, frame = look["shops"], look["location"], look["frame"]
     board_clicks, tail_clicks, seen_in = look["board_clicks"], look["tail_clicks"], look["seen_in"]
+    ids = look.get("ids")   # sign point -> its owner's character id (the server's list)
+    if ids is None and view is not None:
+        # A screen look: learn the room's view from it, and tell which sign is whose
+        off = learn_view(room, view, [location.get(p, p) for p in shops]) or view_offset(room)
+        owners = {oid: (v["x"], v["y"]) for oid, v in view.items() if v.get("x") is not None}
+        mine = {} if off is None else _agree(owners, [location.get(p, p) for p in shops], off)
+        ids = {p: mine[location.get(p, p)] for p in shops if location.get(p, p) in mine}
+    ids = ids or {}
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
         SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
-    import packet_shop
-    listed = packet_shop.room_shops()
+    listed = view if view is not None else packet_shop.room_shops()
     if listed is not None:
         # (2026-11-15, 53 rooms: the server's count equalled the signs found in 47; in 5 it had one more: a shop not
         #  found on screen)
         print(f"  the server lists {len(listed)} shops in this room"
               + (f": {len(listed) - len(shops)} not found on screen" if len(listed) > len(shops) else ""))
+    # Shops read before (the same channel, seller and shop number): not opened again, counted as read for the room's
+    # freshness (owner, 2026-11-15)
+    skip = {p: ids[p] for p in shops if ids.get(p) in known}
     # Keep the room as the crawler saw it, with the shops it found circled in visiting order.
     marked = frame.copy()
     for i, (x, y) in enumerate(shops, 1):
@@ -987,10 +1178,22 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # still shows what each spot came to (it was all written at the end before).
     if listed is not None:   # (every shop the server listed here, full ones too: packet_shop)
         db.execute("UPDATE crawls SET server_shop_count = ?, server_shops = ? WHERE id = ?",
-                   (len(listed), json.dumps([{"owner_id": k, "title": v} for k, v in listed.items()]), crawl_id))
+                   (len(listed), json.dumps([{"owner_id": k, "title": v["title"], "shop_id": v["shop_id"]}
+                                             for k, v in listed.items()]), crawl_id))
+    # (a shop read before: its row at the spot it was read at, outcome 'known', so the offers views keep that reading
+    #  as its listing now, as for any shop a complete crawl didn't open)
+    spot = {p: (known[skip[p]][0], known[skip[p]][1]) if p in skip and known[skip[p]][0] is not None
+            else location.get(p, p) for p in shops}
     rowid = {p: db.execute("INSERT INTO crawl_shops (crawl_id, x, y, outcome, scan_id) VALUES (?, ?, ?, ?, NULL)",
-                           (crawl_id, *location.get(p, p), "not_tried")).lastrowid for p in shops}
+                           (crawl_id, *spot[p], "known" if p in skip else "not_tried")).lastrowid for p in shops}
+    db.execute("UPDATE crawls SET shops_known = ? WHERE id = ?", (len(skip), crawl_id))
     db.commit()
+    for i, p in enumerate(shops, 1):
+        if p in skip:
+            outcome[p] = ("known", None)
+            v = view[skip[p]]
+            print(f"  [{i}/{len(shops)}] skipped, read before: {v['title']!r} (channel {sr.CHANNEL}, seller "
+                  f"{skip[p]}, shop {v['shop_id']}; read {known[skip[p]][2][11:19]})")
 
     def set_outcome(p, what, scan_id=None):
         outcome[p] = (what, scan_id)
@@ -1037,7 +1240,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         print(f"  buy orders: {len(targets)} for {len({o['seller'] for o in targets})} shop(s); "
               f"{len(wanted)} sign(s) here match them")
     try:
-        queue = [(i, p, False) for i, p in enumerate(shops, 1) if wanted is None or p in wanted]   # (number, click point, is a retry)
+        queue = [(i, p, False) for i, p in enumerate(shops, 1)
+                 if (wanted is None or p in wanted) and p not in skip]   # (number, click point, is a retry)
         missed = 0   # signs whose double-click opened nothing (first tries and retries)
         misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
@@ -1218,9 +1422,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # that opened the shop next door must not save it at this sign's spot, where it would
             # stand for this sign's shop (which the offers views then retire) while this one is never read.
             title = scan["title"]
-            verdict, other = judge_title(title, board((x, y)), {})
-            by_spot = False
-            if verdict == "own" and len(_norm(board((x, y)))) < SIGN_TEXT_MIN_CHARS:
+            # The server's list says whose sign each is: the shop that opened is told by its owner, not its title
+            got = scan.get("seller_id")
+            by_id = next((q for q, o in ids.items() if o == got), None) if got is not None and ids.get((x, y)) else None
+            if by_id is not None and (by_id == (x, y) or outcome[by_id][0] != "logged"):
+                verdict, other, by_spot = ("own", None, True) if by_id == (x, y) else ("other", by_id, True)
+            else:
+                verdict, other = judge_title(title, board((x, y)), {})
+                by_spot, by_id = False, None
+            if verdict == "own" and not by_spot and len(_norm(board((x, y)))) < SIGN_TEXT_MIN_CHARS:
                 # This sign's board can't be read (above the screen, cut off): where did this shop stand
                 # on its last visit? Another sign found now, not read yet: the click opened that one.
                 prev = remembered_spot(db, scan, sr.CHANNEL, room, location, (x, y), crawl_id)
@@ -1259,7 +1469,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     continue
             if verdict == "other":
                 j = shops.index(other) + 1
-                if by_spot:
+                if by_id is not None:
+                    print(f"      note: this is sign {j}'s shop by the server's list ({scan['seller']}): the click opened "
+                          "that shop; saved at its spot")
+                elif by_spot:
                     print(f"      note: {scan['seller']}'s shop stood at sign {j}'s spot on its last visit and this "
                           "sign's board can't be read: the click opened that shop; saved at its spot")
                 else:
@@ -1290,9 +1503,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             if not any(same_shop(scan, s) for s in scanned):
                 save(scan, None, "opened from another sign whose board it doesn't match")
     finally:
-        db.execute("UPDATE crawls SET finished_at = ?, shops_logged = ?, shops_failed = ?, finished_all = ? "
-                   "WHERE id = ?", (datetime.now().astimezone().isoformat(timespec="seconds"), done,
-                                    len(failed), int(finished_all), crawl_id))
+        # (shops_known: those still not opened; one opened by a neighbour's click counts as logged only)
+        db.execute("UPDATE crawls SET finished_at = ?, shops_logged = ?, shops_failed = ?, finished_all = ?, "
+                   "shops_known = ? WHERE id = ?",
+                   (datetime.now().astimezone().isoformat(timespec="seconds"), done, len(failed), int(finished_all),
+                    sum(1 for what, _ in outcome.values() if what == "known"), crawl_id))
         db.executemany("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?",
                        [(what, scan_id, rowid[p]) for p, (what, scan_id) in outcome.items()])
         db.commit()
@@ -1300,7 +1515,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
     park_for_room_shot(hwnd)
-    print(f"Done: {done} of {len(shops)} shops logged, {len(failed)} didn't open"
+    print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
+          + f", {len(failed)} didn't open"
           + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
 
 

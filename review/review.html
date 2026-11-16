@@ -126,7 +126,7 @@ function renderRooms() {
   $("#main").innerHTML = `
     <div class="bar"><b>Room ${r.room}</b><span class="muted">${r.shops_found} shops found (red circles)${r.server_shop_count == null ? ""
       : r.server_shop_count > r.shops_found ? ` <span class="flag" title="The game server listed this many shops in the room (full ones too): the crawl found fewer signs">of ${r.server_shop_count} the server listed</span>`
-      : ` of ${r.server_shop_count} the server listed`}, ${r.shops_logged ?? "?"} logged,
+      : ` of ${r.server_shop_count} the server listed`}, ${r.shops_logged ?? "?"} logged,${r.shops_known ? ` ${r.shops_known} read before (not opened),` : ""}
       ${r.shops_failed ?? "?"} didn't open · ${r.started_at.slice(11, 19)}${r.finished_all === 0 ? ' · <span class="flag">stopped early</span>'
       : r.finished_all == null ? ' · <span class="flag">not finished</span>' : ""}</span><div class="spacer"></div><div class="strip">${strip}</div></div>
     <p class="muted">Click on any shop the crawler <b>missed</b> to drop a blue circle (click a blue circle to remove it).

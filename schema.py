@@ -73,8 +73,11 @@ def ensure(db):
     """)
     crawl_columns = [r[1] for r in db.execute("PRAGMA table_info(crawls)")]
     # server_shop_count / server_shops: the shops the game server listed in the room when it was entered (packet_shop,
-    # 2026-11-15): their count, and [{"owner_id", "title"}] as JSON; NULL without client-server's recording.
-    for col, kind in (("channel_confirmed", "INTEGER"), ("server_shop_count", "INTEGER"), ("server_shops", "TEXT")):
+    # 2026-11-15): their count, and [{"owner_id", "title", "shop_id"}] as JSON; NULL without client-server's recording.
+    # shops_known: shops not opened because this PC had read them before (the same channel, seller and shop number;
+    # crawl_shops outcome 'known'): they count as read for the room's freshness with shops_logged (owner, 2026-11-15)
+    for col, kind in (("channel_confirmed", "INTEGER"), ("server_shop_count", "INTEGER"), ("server_shops", "TEXT"),
+                      ("shops_known", "INTEGER")):
         if col not in crawl_columns:
             db.execute(f"ALTER TABLE crawls ADD COLUMN {col} {kind}")
     scan_columns = [r[1] for r in db.execute("PRAGMA table_info(scans)")]
@@ -84,6 +87,7 @@ def ensure(db):
                       ("seller_image", "TEXT"), ("source", "TEXT"), ("seller_id", "INTEGER"), ("shop_id", "INTEGER")):
         if col not in scan_columns:
             db.execute(f"ALTER TABLE scans ADD COLUMN {col} {kind}")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_scans_shop ON scans(seller_id, shop_id)")   # (a shop read before)
     columns = [r[1] for r in db.execute("PRAGMA table_info(listings)")]
     # From the game server's data (packet_shop), else NULL: listed_quantity, the items first put up in the slot (sold or
     # not; not for throwing stars and bullets, whose slot is one stack); serial, the copy's own id (equipment, NX items,

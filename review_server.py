@@ -157,6 +157,8 @@ def rooms(db, channel):
              # the shops the game server listed in the room (packet_shop, 2026-11-15; NULL without its recording):
              # full ones the crawl couldn't open too, so more than shops_found means signs it didn't find
              "server_shop_count": c["server_shop_count"] if "server_shop_count" in c.keys() else None,
+             # shops not opened because the PC had read them before (owner, 2026-11-15)
+             "shops_known": c["shops_known"] if "shops_known" in c.keys() else None,
              "image": room_image(c, roots=crawl_roots(db, c))} for c in latest_crawls(db, channel)]
 
 

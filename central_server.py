@@ -2162,7 +2162,9 @@ class Handler(review_server.Handler):
                     "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND c.finished_at IS NOT NULL "
                     # (and only crawls that read most of the room's shops: room_mover.FRESH_SQL, 75%; owner 2026-10-14,
                     # was 80%)
-                    "AND (COALESCE(c.shops_found, 0) = 0 OR COALESCE(c.shops_logged, 0) >= 0.75 * c.shops_found) "
+                    # (shops a PC had read before and didn't open again, shops_known, count as read: owner 2026-11-15)
+                    "AND (COALESCE(c.shops_found, 0) = 0 OR "
+                    "COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * c.shops_found) "
                     "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
                     "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
                 active = db.execute(
@@ -2341,7 +2343,7 @@ class Handler(review_server.Handler):
             try:
                 rows = db.execute(
                     "SELECT c.id, (SELECT o.machine FROM origin o WHERE o.tbl = 'crawls' AND o.central_id = c.id) AS machine, "
-                    "c.channel, c.room, c.started_at, c.finished_at, c.shops_found, c.shops_logged, c.shops_failed, "
+                    "c.channel, c.room, c.started_at, c.finished_at, c.shops_found, c.shops_logged, c.shops_known, c.shops_failed, "
                     "c.finished_all, c.channel_confirmed, c.server_shop_count, "
                     "(SELECT COUNT(*) FROM scans s WHERE s.crawl_id = c.id) AS scans, "
                     "(SELECT COUNT(*) FROM listings l JOIN scans s ON s.id = l.scan_id WHERE s.crawl_id = c.id) AS listings "
@@ -2349,7 +2351,7 @@ class Handler(review_server.Handler):
                     "AND julianday(c.started_at) < julianday(COALESCE(?, datetime('now', '+1 day'))) "
                     "ORDER BY julianday(c.started_at), c.id", (since, until)).fetchall()
                 cols = ("id", "machine", "channel", "room", "started_at", "finished_at", "shops_found", "shops_logged",
-                        "shops_failed", "finished_all", "channel_confirmed", "server_shop_count", "scans", "listings")
+                        "shops_known", "shops_failed", "finished_all", "channel_confirmed", "server_shop_count", "scans", "listings")
                 body = {"crawls": [dict(zip(cols, r)) for r in rows]}
             finally:
                 db.close()

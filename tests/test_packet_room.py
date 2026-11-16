@@ -1,0 +1,176 @@
+"""Crawling a room from the game server's messages (owner, 2026-11-15: "the skip screen look and click spots right from
+messages packets ... skip shops by channel seller shop number. and consider them scanned for channel staleness"):
+packet_shop.parse_shop / map_id / room_view, and room_crawler's learn_view, coin_near, packet_look, known_shops and
+the freshness rule. Offline: messages built in the layouts of 2026-11-15's recording, screenshots made up.
+
+    python tests/test_packet_room.py      ends with FAILURES: n
+"""
+import os
+import sqlite3
+import struct
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import packet_shop as ps  # noqa: E402
+import room_crawler as rc  # noqa: E402
+import room_mover as rm  # noqa: E402
+import shop_reader as sr  # noqa: E402
+
+checks = []
+
+
+def player(char_id, x, y, title, shop_id, users=0, pet=None):
+    """A 0x22d: a player in the room with a shop, its owner at (x, y), a pet out when pet = its name."""
+    head = struct.pack("<HI", 0x22D, char_id) + bytes(40)
+    pos = struct.pack("<hhBH", x, y, 4, 3)
+    if pet is None:
+        mid = b"\x01\x01\x00\x00\x00"
+    else:
+        petid = struct.pack("<I", 5000033)
+        mid = (b"\x01\x01\x00\x01\x00\x00\x00\x00" + petid + struct.pack("<H", len(pet)) + pet.encode()
+               + bytes(8) + struct.pack("<hhBH", x + 20, y, 0x18, 0x11) + b"\xff\xff\xff\xff" + petid
+               + b"\x00\x00\x64\x00\x00\x00\x00\x00")
+    sign = struct.pack("<IIIH", 3, shop_id, users, len(title)) + title.encode()
+    return head + pos + mid + b"\x01" + bytes(16) + sign + b"\x00nN\x00" + bytes(39)
+
+
+s = ps.parse_shop(player(77, -120, -416, "Stuff", 23456, 1))
+checks.append(("a shop, no pet: title, shop number, visitors, owner's place", s,
+               {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416}))
+s = ps.parse_shop(player(78, 1500, 1188, "cheap scrolls", 23457, pet="Brown Puppy"))
+checks.append(("a pet out: the owner's place, not the pet's", (s["x"], s["y"], s["shop_id"]), (1500, 1188, 23457)))
+checks.append(("no shop sign: None", ps.parse_shop(player(79, 0, 0, "x", 1)[:-43] + bytes(43)), None))
+setfield = bytearray(103)
+setfield[0:2] = struct.pack("<H", 0x1A9)
+struct.pack_into("<I", setfield, 36, ps.FM_MAP + 7)
+checks.append(("set field: the map (Free Market room 7)", ps.map_id(bytes(setfield)), 80002007))
+
+# room_view: only once the recording's latest set field is this room's, and settled
+
+
+class FakeFeed:
+    def __init__(self, map_, age, signs):
+        self.map, self.room_at, self.signs, self.player_at = map_, (time.time() - age) * 1e9, signs, None
+
+    def fresh(self):
+        return True
+
+    def poll(self):
+        pass
+
+
+saved_feed = ps.FEED
+try:
+    ps.FEED = FakeFeed(ps.FM_MAP + 7, 1.5, {77: {"title": "a"}})
+    checks.append(("room_view: the room's list", ps.room_view(7, wait_s=0.1), {77: {"title": "a"}}))
+    f = FakeFeed(ps.FM_MAP + 7, 1.0, {77: {"title": "a"}})
+    f.player_at = time.time() * 1e9   # (a player came just now: more may follow)
+    ps.FEED = f
+    checks.append(("room_view: players still coming: waits, then None", ps.room_view(7, wait_s=0.1), None))
+    ps.FEED = FakeFeed(ps.FM_MAP + 7, 0.5, {77: {"title": "a"}})
+    checks.append(("room_view: the set field only 0.5 s old: None (players come in batches up to ~0.9 s)",
+                   ps.room_view(7, wait_s=0.1), None))
+    ps.FEED = FakeFeed(ps.FM_MAP + 6, 1.0, {77: {"title": "a"}})
+    checks.append(("room_view: still the last room's (or the Entrance's) list: None", ps.room_view(7, wait_s=0.1), None))
+finally:
+    ps.FEED = saved_feed
+
+# learn_view: the offset most signs agree on, saved per room
+tmp = tempfile.mkdtemp()
+rc.VIEWS_PATH = os.path.join(tmp, "room_views.json")
+owners = {1: (100, -400), 2: (400, -400), 3: (700, -280), 4: (1000, -280), 5: (50, 900)}   # 5: off screen
+OFF = (-306, -456)
+pts = [(ox - OFF[0], oy - OFF[1] + d) for (ox, oy), d in zip(list(owners.values())[:4], (0, 4, -8, 4))] + [(1200, 300)]
+view = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": x, "y": y} for oid, (x, y) in owners.items()}
+got = rc.learn_view(7, view, pts)
+checks.append(("learn_view: the offset 4 signs agree on (one stray sign, one owner off screen)", got, (-306, -458)))
+checks.append(("... saved for the room", rc.view_offset(7), (-306, -458)))
+checks.append(("... too few signs: not learned", rc.learn_view(8, view, pts[:2]), None))
+checks.append(("_agree: each sign its owner, one each", rc._agree({1: (100, -400), 2: (110, -400)}, [(406, 56)], OFF), {(406, 56): 1}))
+
+# coin_near and packet_look on a made-up screenshot with coins at the signs' points
+frame = np.full((768, 1366, 3), 60, np.uint8)
+coin = rc.COINS[1]
+
+
+def put_coin(f, point):
+    x, y = point[0] - 10, point[1] - 7
+    f[y:y + coin.shape[0], x:x + coin.shape[1]] = coin
+
+
+exact = {1: (406, 56), 2: (706, 60), 3: (1006, 168)}
+for p in exact.values():
+    put_coin(frame, p)
+checks.append(("coin_near: the coins' exact point from an expected one 2 px / 8 px off", rc.coin_near(frame, (408, 64)),
+               (406, 56)))
+checks.append(("... nothing there: None", rc.coin_near(frame, (600, 400)), None))
+
+view2 = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": p[0] + OFF[0], "y": p[1] + OFF[1] + 4}
+         for oid, p in exact.items()}
+view2[4] = {"title": "t4", "shop_id": 104, "users": 0, "x": 50 + OFF[0], "y": -500}   # read before; off screen
+rc._views_saved = None
+with open(rc.VIEWS_PATH, "w") as f:
+    f.write('{"7": [-306, -456, 4, "now"]}')
+saved = (sr.grab, sr.is_blank, rc.time.sleep)
+shots = []
+sr.grab = lambda hwnd: shots.append(1) or frame
+sr.is_blank = lambda f: False
+rc.time.sleep = lambda s: None
+try:
+    look, why = rc.packet_look(None, 7, view2, {4: (None, None, "x")})
+    checks.append(("packet_look: one screenshot, the coins' exact points, whose each is",
+                   (why, len(shots), sorted((p, o) for p, o in look["ids"].items() if o != 4),
+                    [p for p in look["shops"] if look["ids"][p] != 4]),
+                   (None, 1, [((406, 56), 1), ((706, 60), 2), ((1006, 168), 3)], [(406, 56), (706, 60), (1006, 168)])))
+    checks.append(("... the shop read before is listed (to be skipped), not looked for", 4 in look["ids"].values(), True))
+    shots.clear()
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "gone", "shop_id": 9, "users": 0,
+                                                 "x": 300 + OFF[0], "y": 500 + OFF[1]}}, {4: (None, None, "x")})
+    checks.append(("... a sign to open not where expected after 3 screenshots: the screen look, and why",
+                   (look, len(shots), why), (None, 3, "1 of 4 signs not where expected ('gone')")))
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "edge", "shop_id": 9, "users": 0,
+                                                 "x": 3 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
+    checks.append(("... a sign to open at the screen's edge: the screen look", (look, why),
+                   (None, "'edge' is at the screen's edge")))
+    look, why = rc.packet_look(None, 8, view2, {})
+    checks.append(("... a shop read before whose message has no place: the screen look (it would drop from the offers)",
+                   rc.packet_look(None, 7, {**view2, 4: dict(view2[4], x=None, y=None)}, {4: (1, 2, "x")})[1],
+                   "the message for 't4' has no place in it"))
+    checks.append(("... a room whose view isn't learned: the screen look", (look, why),
+                   (None, "this room's view isn't learned yet")))
+finally:
+    sr.grab, sr.is_blank, rc.time.sleep = saved
+
+# known_shops: the same channel, seller and shop number, a usable reading within KNOWN_HOURS
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE scans (id INTEGER PRIMARY KEY, channel, seller_id, shop_id, source, excluded, complete, sign_x, "
+           "sign_y, scanned_at)")
+now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+old = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 30 * 3600))
+db.executemany("INSERT INTO scans (channel, seller_id, shop_id, source, excluded, complete, sign_x, sign_y, scanned_at) "
+               "VALUES (?, ?, ?, 'server', ?, ?, 400, 50, ?)",
+               [(5, 1, 101, None, 1, now), (6, 2, 102, None, 1, now), (5, 3, 999, None, 1, now),
+                (5, 4, 104, None, 1, old), (5, 5, 105, 1, 1, now)])
+db.execute("INSERT INTO scans (channel, seller_id, shop_id, source, complete, scanned_at) VALUES (5, 6, 106, 'server', 1, ?)",
+           (now,))   # (saved without a spot)
+v = {i: {"shop_id": 100 + i} for i in range(1, 7)}
+checks.append(("known_shops: only seller 1 (2: other channel, 3: relisted, 4: 30 h ago, 5: its reading left out, "
+               "6: read without a spot)",
+               sorted(rc.known_shops(db, 5, v)), [1]))
+
+# freshness: shops read before count as read
+db.execute("CREATE TABLE crawls (finished_at, shops_found, shops_logged, shops_known)")
+db.executemany("INSERT INTO crawls VALUES ('x', ?, ?, ?)", [(10, 3, 5), (10, 3, 4), (10, 8, None)])
+checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is",
+               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls")], [1, 0, 1]))
+
+bad = 0
+for name, got, want in checks:
+    good = got == want
+    bad += not good
+    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
+print("FAILURES:", bad)

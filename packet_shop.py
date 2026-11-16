@@ -182,16 +182,57 @@ def parse_items(b):
 
 def parse_sign(b):
     """The shop sign at the end of a 0x22d (a player in the room): its title, else None (no shop)."""
+    shop = parse_shop(b)
+    return None if shop is None else shop["title"]
+
+
+PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x22d between its owner's place and the sign)
+
+
+def parse_shop(b):
+    """A shop owner's 0x22d: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
+    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known)}, else
+    None (no shop). Checked on 2026-11-15's recording against 363 signs found on screen: the owner's x is the sign's
+    click point + the room view's offset, within 1 px; y within 8 px (the screen finder's own steps)."""
     if len(b) < 70 or b[-42:-39] != b"nN\x00":
         return None
     end = len(b) - 43
     for n in range(0, 81):
         s = end - n
         if s >= 14 and struct.unpack_from("<H", b, s - 2)[0] == n:
-            kind, _obj, users = struct.unpack_from("<III", b, s - 14)
+            kind, obj, users = struct.unpack_from("<III", b, s - 14)
             if kind in (3, 4) and users < 10:
-                return b[s:end].decode("latin1")
+                xy = _owner_xy(b, s - 14)
+                return {"title": b[s:end].decode("latin1"), "shop_id": obj, "users": users,
+                        "x": xy[0] if xy else None, "y": xy[1] if xy else None}
     return None
+
+
+def _owner_xy(b, sign_at):
+    """The owner's (x, y) before the sign block at sign_at: x, y (int16), stance, foothold, then with no pet out
+    01 01 00 00 00 and 17 bytes to the sign; with a pet out, 8 flag bytes (01 01 ?? ?? 00 00 00 00) and the pet
+    (its item id, name, serial, place, ...). None if neither."""
+    p = sign_at - 29
+    if p >= 0 and b[p + 7:p + 12] == b"\x01\x01\x00\x00\x00":
+        return struct.unpack_from("<hh", b, p)
+    for p in range(sign_at - 40, max(-1, sign_at - 400), -1):
+        if b[p + 7:p + 9] != b"\x01\x01" or b[p + 11:p + 15] != b"\x00\x00\x00\x00":
+            continue
+        pet = struct.unpack_from("<I", b, p + 15)[0]
+        n = struct.unpack_from("<H", b, p + 19)[0]
+        if PET_IDS[0] <= pet < PET_IDS[1] and 1 <= n <= 13 and p + 21 + n <= sign_at \
+                and all(32 <= c < 127 for c in b[p + 21:p + 21 + n]):
+            return struct.unpack_from("<hh", b, p)
+    return None
+
+
+FM_MAP = 80002000   # the Free Market Entrance's map id; room n is FM_MAP + n (95 of 95 crawls, 2026-11-15)
+
+
+def map_id(b):
+    """The map a "set field" (0x1a9) goes to: at 36 in the short form (a map change), at 247 in the long one (a
+    channel's first)."""
+    return struct.unpack_from("<I", b, 36 if len(b) == 103 else 247)[0]
 
 
 # ---------- the recording ----------
@@ -204,7 +245,9 @@ class Feed:
         self.path, self.handle, self.rest = None, None, b""
         self.opens = []            # (time_ns, header body, list body), newest last
         self.pending = {}          # per connection: a header waiting for its list
-        self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: title}
+        self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: parse_shop}
+        self.map = None            # that set field's map id (None: not read)
+        self.player_at = None      # when the last player in the room came (0x22d), time_ns
 
     def newest(self):
         files = [f for f in glob.glob(os.path.join(self.folder, "proxy-*.jsonl"))
@@ -247,10 +290,15 @@ class Feed:
         body, op, conn = bytes.fromhex(r["body_hex"]), r["opcode"], r.get("conn")
         if op == "0x1a9":
             self.room_at, self.signs = r["time_ns"], {}
+            try:
+                self.map = map_id(body)
+            except struct.error:
+                self.map = None
         elif op == "0x22d":
-            sign = parse_sign(body)
-            if sign is not None:
-                self.signs[struct.unpack_from("<I", body, 2)[0]] = sign
+            self.player_at = r["time_ns"]
+            shop = parse_shop(body)
+            if shop is not None:
+                self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
         elif op == "0x22e":
             self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
         elif op == "0x57a":
@@ -297,7 +345,7 @@ def start(log=print):
 
 
 def room_shops():
-    """The shops the server listed in the current room: {owner's character id: title}, or None when not known."""
+    """The shops the server listed in the current room: {owner's character id: parse_shop}, or None when not known."""
     try:
         if FEED is None or not FEED.fresh():
             return None
@@ -305,6 +353,33 @@ def room_shops():
     except OSError:
         return None
     return None if FEED.room_at is None else dict(FEED.signs)
+
+
+VIEW_SETTLE_S = 1.2   # the room's players come in batches after its "set field": in one entry to room 3 on 2026-11-15,
+                      # 4 at once and 17 more 0.46-0.92 s later (code review): read the list this long after at least
+VIEW_QUIET_S = 0.4    # ... and this long after the last player came
+
+
+def room_view(room, wait_s=2.5):
+    """The shops the server listed in Free Market room `room`, {owner's character id: parse_shop}, once the recording's
+    latest "set field" is that room's (map FM_MAP + room), VIEW_SETTLE_S old and no player came in VIEW_QUIET_S; waits
+    up to wait_s for it. None when there's no fresh recording, or it shows another map (still on the way, or the room
+    not known)."""
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        here = FEED.room_at is not None and FEED.map == FM_MAP + room
+        if here and time.time() - FEED.room_at / 1e9 >= VIEW_SETTLE_S \
+                and time.time() - (FEED.player_at or 0) / 1e9 >= VIEW_QUIET_S:
+            return dict(FEED.signs)
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.05)
 
 
 # ---------- the scan ----------

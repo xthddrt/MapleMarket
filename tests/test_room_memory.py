@@ -25,7 +25,7 @@ def iso(minutes_ago):
 
 db = sqlite3.connect(":memory:")
 db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, channel INTEGER, room INTEGER, "
-           "shops_found INTEGER, shops_logged INTEGER, shops_failed INTEGER, finished_all INTEGER, channel_confirmed INTEGER)")
+           "shops_found INTEGER, shops_logged INTEGER, shops_known INTEGER, shops_failed INTEGER, finished_all INTEGER, channel_confirmed INTEGER)")
 # this PC: room 1 of channel 5 crawled completely 5 min ago
 db.execute("INSERT INTO crawls (finished_at, channel, room, shops_found, shops_logged, shops_failed, finished_all) "
            "VALUES (?, 5, 1, 20, 20, 0, 1)", (iso(5),))
