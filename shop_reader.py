@@ -368,8 +368,9 @@ def bring_to_front(hwnd):
         raise RuntimeError("Couldn't bring the game window to the front")
 
 
-GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.074, 0.26, 5400   # a glide's duration: min + distance / speed, capped
-# (owner, 2026-11-15: "move roughly 35% faster": every glide's time / 1.35; was 0.1, 0.35, 4000)
+GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.081, 0.286, 4900   # a glide's duration: min + distance / speed, capped
+# (owner, 2026-11-15: "move roughly 35% faster" (0.074, 0.26, 5400: every glide's time / 1.35; was 0.1, 0.35, 4000), then
+#  "roughly 10% slower than what it does now. its moving just a little too fast": x 1.1)
 FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
 FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
