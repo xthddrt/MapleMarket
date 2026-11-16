@@ -834,6 +834,20 @@ def edge_click(point, shape):
     return 1, cy
 
 
+def _agree_inside(owners, points, off, taken):
+    """{point: owner id} for sign points that didn't match an owner exactly (a sign cut off at the left edge is clicked
+    inside it): the one owner not taken whose sign starts at the point's height, a few px left to SAME_SIGN_RIGHT left
+    of it (ch40 FM8, 2026-11-15: RedTomato's sign at (8, 518), its coins at (-50, 528), unmatched; its shop was taken
+    for another sign's by an old spot and that sign, the bottom-right one, was never opened)."""
+    out = {}
+    for px, py in points:
+        cands = [oid for oid, (ox, oy) in owners.items() if oid not in taken and oid not in out.values()
+                 and -SAME_COLUMN[0] <= px - (ox - off[0]) <= SAME_SIGN_RIGHT and abs(py - (oy - off[1])) <= SAME_COLUMN[1]]
+        if len(cands) == 1:
+            out[(px, py)] = cands[0]
+    return out
+
+
 def not_found_on_screen(owners, off, matched, found_at, frame):
     """[(click point, where to double-click, owner id)] for the shops the server lists ({owner: its place}) that no sign
     found on screen (found_at: their points and stand-in points) is: by where the server puts them (a sign hidden in
@@ -1227,6 +1241,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         owners = {oid: (v["x"], v["y"]) for oid, v in view.items() if v.get("x") is not None}
         mine = {} if off is None else _agree(owners, [location.get(p, p) for p in shops], off)
         ids = {p: mine[location.get(p, p)] for p in shops if location.get(p, p) in mine}
+        if off is not None:   # (signs cut off at the left edge: their points are stand-ins inside them)
+            ids.update(_agree_inside(owners, [p for p in shops if p not in ids], off, set(ids.values())))
         # Shops the server lists that the screen look didn't find: by where the server puts them (a sign hidden in
         # every look, or cut off at the left edge with only a corner showing)
         added = []
@@ -1548,6 +1564,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 verdict, other = judge_title(title, board((x, y)), {q: board(q) for q in shops if q != (x, y)})
                 if verdict == "other" and outcome[other][0] == "logged":
                     verdict, other = "doubt", None   # (that sign's shop was read already: it can't be both)
+            if verdict == "other" and got is not None and ids.get(other) not in (None, got):
+                # (the server's list says that sign is another seller's: the title or an old spot misled; this sign's)
+                print(f"      note: sign {shops.index(other) + 1} is another seller's by the server's list: "
+                      f"{scan['seller']}'s shop is this sign's")
+                verdict, other, by_spot = "own", None, False
             if verdict == "doubt":
                 if not leave_shop(hwnd):
                     print("  LEAVE STORE didn't close the shop; stopping")

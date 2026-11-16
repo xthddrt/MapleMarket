@@ -116,6 +116,13 @@ fm8 = {13: (151 - 591, 1425 + 974), 15: (-565 - 591, 1515 + 974), 18: (-216 - 59
 checks.append(("_agree: signs 16 px above and 10 px below where the server puts them: each matched to its owner",
                rc._agree({o: (x, y) for o, (x, y) in fm8.items()}, [(742, 437), (26, 527), (374, 553)], (-591 * 2, 974 * 2)),
                {(742, 437): 13, (26, 527): 15, (374, 553): 18}))
+# ch40 FM8: RedTomato's sign cut off at the left edge, found at (8, 518), its coins at (-50, 528) by the server
+checks.append(("_agree_inside: an edge sign's stand-in point matched to the owner whose sign starts 58 px left of it; "
+               "not to one 130 px left, nor one already taken",
+               (rc._agree_inside({1: (-50 - 591, 528 + 974), 2: (300, 300)}, [(8, 518)], (-591, 974), set()),
+                rc._agree_inside({1: (-122 - 591, 528 + 974)}, [(8, 518)], (-591, 974), set()),
+                rc._agree_inside({1: (-50 - 591, 528 + 974)}, [(8, 518)], (-591, 974), {1})),
+               ({(8, 518): 1}, {}, {})))
 checks.append(("_agree: each sign its owner, one each", rc._agree({1: (100, -400), 2: (110, -400)}, [(406, 56)], OFF), {(406, 56): 1}))
 
 # coin_near and packet_look on a made-up screenshot with coins at the signs' points
