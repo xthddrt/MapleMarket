@@ -356,6 +356,11 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         log(f"  not changing channel: only done in the Free Market Entrance, and the map reads {where!r}")
         return False
     t0 = time.time()
+    import packet_shop
+    if packet_shop.channel_now() == ch:   # (the game server's latest set field: already there, no window opened)
+        _record_read(ch, log)
+        log(f"  already on channel {ch} (the game server's message)")
+        return True
     anchor = open_window(hwnd, log)
     if anchor is None:
         return False
