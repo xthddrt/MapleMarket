@@ -49,7 +49,15 @@ if ! up; then
     [ -s "$STATE/machine-id" ] || od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$STATE/machine-id"
     [ -s "$STATE/mac" ] || od -An -tu1 -N5 /dev/urandom | xargs printf '02:%02x:%02x:%02x:%02x:%02x' > "$STATE/mac"
     echo maple > "$STATE/hostname"
-    printf '127.0.0.1 localhost\n127.0.1.1 maple\n' > "$STATE/hosts"
+    # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
+    { printf '127.0.0.1 localhost\n127.0.1.1 maple\n'
+      for h in www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com \
+               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com; do
+          printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
+      done; } > "$STATE/hosts"
+    # (uptime and the tick count read 1 hour when the sandbox starts, a time namespace: linux/packet_redirect.sh;
+    #  owner, 2026-11-16: "set uptime to 1 hour")
+    boot_offset=$(( 3600 - $(cut -d. -f1 /proc/uptime) ))
     getent passwd | awk -F: -v OFS=: '{$5=""; print}' > "$STATE/passwd"   # (no real names)
     echo "nameserver 10.0.2.3" > "$STATE/resolv.conf"                      # (pasta's --dns-forward below)
     # (a wineserver of this prefix outside: a second one on the same prefix breaks it; ends a game started outside)
@@ -58,20 +66,31 @@ if ! up; then
     for p in "$HOME/.local/share/applications" "$HOME/.config/mimeapps.list" "$HOME/.local/bin/nexon-launcher"; do
         [ -e "$p" ] && extra+=(--ro-bind "$p" "$p")   # (Chrome hands Nexon's nxl:// link back through these)
     done
-    for f in /sys/class/nvme/*/serial /sys/block/*/device/serial /sys/block/*/device/wwid /sys/bus/usb/devices/*/serial \
-             /sys/class/ieee80211/*/macaddress /sys/class/net/*/address /sys/class/bluetooth/*/address /sys/class/drm/*/edid; do
+    # /sys: only the GPU and the CPU (owner, 2026-11-16: monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
+    # the ACPI tree, input, sound and disk models in the whole /sys): each render node's device, the drm and char-device
+    # links to it, its PCI bus link, /sys/devices/system/cpu (Wine's processor topology). Monitors' EDIDs blank.
+    sysargs=(--dir /sys --ro-bind /sys/devices/system/cpu /sys/devices/system/cpu)
+    for r in /sys/class/drm/renderD*; do
+        g=$(readlink -f "$r/device") && [ -d "$g" ] || continue
+        sysargs+=(--ro-bind "$g" "$g")
+        [ -L "/sys/bus/pci/devices/${g##*/}" ] && sysargs+=(--symlink "$(readlink "/sys/bus/pci/devices/${g##*/}")" "/sys/bus/pci/devices/${g##*/}")
+    done
+    for l in /sys/class/drm/* /sys/dev/char/226:*; do
+        [ -L "$l" ] && [ -e "$l" ] && sysargs+=(--symlink "$(readlink "$l")" "$l")
+    done
+    [ -f /sys/class/drm/version ] && sysargs+=(--ro-bind /sys/class/drm/version /sys/class/drm/version)
+    for f in /sys/class/drm/*/edid; do
         [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
     done
     : > "$STATE/empty"   # (an empty file, not /dev/null, which reads as "permission denied" on a read-only mount)
     for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub; do   # (disk UUIDs, host keys: monitor-filter saw fstab read)
         [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")
     done
-    [ -e /sys/class/dmi/id ] && extra+=(--tmpfs "$(readlink -f /sys/class/dmi/id)")
     # (pasta: its own namespace for the network, bubblewrap inside it for the rest; -T/-U none and --no-map-gw: nothing
-    #  of this PC's own localhost reachable. The FIFO loop's first process is pasta > bwrap > bwrap (the pid namespace's
-    #  first) > bash: that third one is "pid", whose end ends everything inside)
+    #  of this PC's own localhost reachable. The FIFO loop's first process is pasta > python3 (the time namespace) >
+    #  bwrap > bwrap (the pid namespace's first) > bash: that fourth one is "pid", whose end ends everything inside)
     # shellcheck disable=SC2016
-    setsid pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 --dns-forward 10.0.2.3 \
+    MM_BOOT_OFFSET=$boot_offset setsid pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 --dns-forward 10.0.2.3 \
         --ns-mac-addr "$(cat "$STATE/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
       "$MM/linux/packet_redirect.sh" \
       bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
@@ -81,7 +100,7 @@ if ! up; then
         --symlink usr/lib32 /lib32 \
         --ro-bind "$STATE/machine-id" /etc/machine-id --ro-bind "$STATE/hostname" /etc/hostname \
         --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
-        --ro-bind /sys /sys --tmpfs /sys/firmware --proc /proc --ro-bind /dev/null /proc/cmdline \
+        "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline \
         --dev /dev --dev-bind /dev/dri /dev/dri \
         --tmpfs /tmp --ro-bind /tmp/.X11-unix /tmp/.X11-unix \
         --tmpfs /run --perms 0700 --dir "/run/user/$(id -u)" --bind "$RUN" /run/maple-sandbox \
@@ -96,9 +115,9 @@ if ! up; then
                      eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
                  done < /run/maple-sandbox/requests; done' \
         </dev/null >>"$MM/logs/sandbox-$N.log" 2>&1 &
-    for _ in $(seq 100); do   # (pasta > bwrap > the pid namespace's first process)
-        p=$(cat "$RUN/pasta.pid" 2>/dev/null) && p=$(pgrep -P "$p" -x bwrap) && p=$(pgrep -P "$p" -x bwrap) &&
-            echo "$p" > "$RUN/pid" && break
+    for _ in $(seq 100); do   # (pasta > python3 (the time namespace) > bwrap > the pid namespace's first, a bwrap too)
+        p=$(cat "$RUN/pasta.pid" 2>/dev/null) && p=$(pgrep -P "$p" -x python3) && p=$(pgrep -P "$p" -x bwrap) &&
+            p=$(pgrep -P "$p" -x bwrap) && echo "$p" > "$RUN/pid" && break
         sleep 0.1
     done
     up || { echo "sandbox.sh: the sandbox for :$N didn't start (logs/sandbox-$N.log)" >&2; exit 1; }

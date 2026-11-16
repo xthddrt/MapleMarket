@@ -149,6 +149,13 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   (disk UUIDs), the SSH host keys, monitor EDIDs,
   the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU model, the GPU,
   the public IP.
+- **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
+  the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
+  and `/sys/devices/system/cpu`. Nothing else of `/sys` exists inside.
+- **Uptime 1 hour**: a time namespace (`linux/packet_redirect.sh`) moves boot time and the tick count so they read
+  1 hour when the sandbox starts (then they count up as usual); the wall clock is real.
+- **Trackers named to nowhere** in the sandbox's `/etc/hosts` (IPv4 and IPv6): Google Analytics, Tag Manager,
+  DoubleClick, Facebook (the launcher's web page loads them). Nexon's own analytics connect by address and still go out.
 - **Not inside:** the rest of the home folder (`~/.ssh`, the desktop's Chrome, `config.local.json` and its token),
   `/run/user` (D-Bus, keyring, SSH agent, audio, Wayland, the desktop's X cookie), `/tmp`, `/var`, every other process.
   No sound from the game.

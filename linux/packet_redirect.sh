@@ -56,4 +56,19 @@ EOF
 then echo "$(date '+%F %T') packet_redirect: the game's ports 8400-8999 go through packet_proxy.py" >>"$LOG"
 else echo "$(date '+%F %T') packet_redirect: no redirect (proxy not listening, or nft failed): shops read from the screen" >>"$LOG"
 fi
-exec "$@"
+# The rest in a time namespace of its own: uptime and the tick count (CLOCK_BOOTTIME, CLOCK_MONOTONIC: /proc/uptime,
+# sysinfo, GetTickCount) shifted by MM_BOOT_OFFSET seconds (linux/sandbox.sh: what makes them read 1 hour at the start);
+# the wall clock is untouched (owner, 2026-11-16: monitor-filter's audit saw ~1,500 uptime reads; "set uptime to 1
+# hour"). The offset is mostly negative, which util-linux's unshare refuses ("out of range"), so written to
+# /proc/self/timens_offsets directly. Not possible: no sandbox.
+exec python3 -c '
+import os, sys
+off = int(sys.argv[1])
+os.unshare(os.CLONE_NEWTIME)
+with open("/proc/self/timens_offsets", "w") as f:
+    f.write(f"monotonic {off} 0\nboottime {off} 0\n")
+pid = os.fork()
+if pid == 0:
+    os.execvp(sys.argv[2], sys.argv[2:])
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+' "${MM_BOOT_OFFSET:-0}" "$@"
