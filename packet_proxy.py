@@ -1,0 +1,226 @@
+"""The game's channel-server messages recorded for packet_shop.py: the bare minimum of client-server's proxy
+(github.com/xthddrt/client-server: traffic/proxy.py, traffic/stream.py, traffic/transport.py,
+foundations/transport-cipher.py), so this repo stands alone (owner, 2026-11-16).
+
+A transparent TCP proxy: linux/packet_redirect.sh sends the game's connections to ports 8400-8999 here (an nftables
+redirect inside the game's sandbox network); each goes on to where the game meant it to go (SO_ORIGINAL_DST), its
+bytes passed through as they are. Only the server's side is decoded, and only on channel servers, where shops are:
+  - the server speaks first, unencrypted: u16 length + body (19 bytes on channel servers; 52 on the login server,
+    whose replies are AES and aren't read here); two 4-byte windows of the body are the starting IVs, and the server's
+    is the one that fits its first frame header;
+  - each frame: u16 w0 = IV's high short ^ 0xFFFE, u16 w1 = w0 ^ length, then the body, each byte minus iv[0];
+    the IV rolls after every frame (get_new_iv).
+The messages packet_shop.py reads (OPCODES) go to captures/packets/proxy-<time>.jsonl as client-server wrote them
+({"kind": "message", "direction": "server_to_client", "conn", "time_ns", "opcode": "0x57a", "body_hex"}); the file is
+touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
+
+    python packet_proxy.py [--port 18400] [--until-gone PID]   (linux/packet_redirect.sh starts it)
+    python packet_proxy.py --selfcheck
+"""
+import argparse
+import asyncio
+import json
+import os
+import socket
+import struct
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.join(ROOT, "captures", "packets")
+MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
+SO_ORIGINAL_DST = 80
+OPCODES = {0x1A9, 0x22D, 0x22E, 0x1B8, 0x57A, 0x57B}   # the ones packet_shop.py reads
+RECV_MASK = 0xFFFE
+LOGIN_HANDSHAKE_BYTES = 52
+CHECK_FRAMES = 4         # frames whose opcodes must all look like opcodes (below 0x1000) before decoding
+SHUFFLE = bytes.fromhex(
+    "ec3f77a445d071bfb79820fc4be9b3e15c22f70c441b81bd638dd4c3f21019e0fba16e66eaaed6ce06184eeb7895dbba"
+    "b6427a2a830b54676de865e72f07f3aa277b85b026fd8ba9fabea8d7cbcc92daf993602dddd2a29b395f82214c69f831"
+    "87ee8ead8c6abcb56b5913f10400f65a3579488f15cd9757123e37ff9d4f51f5a370bb1475c2b872c0ed7d68c92e0d62"
+    "4617114d6cc47e53c125c79a1c88582c89dc026440015d38a5e2af55d5ef1a7ca75ba66f869f73e60ade2b994a479cdf"
+    "09769e300ee4b294a03b341d280f36e323b403d890c83cfe5e3224501f3a438a964174ac5233f0d92980b116d3ab91b9"
+    "847f611ecfc5d1563dcaf405c6e50849")
+
+
+def get_new_iv(iv):
+    """The next 4-byte IV (client-server foundations/transport-cipher.py getNewIv)."""
+    new = bytearray((0xF2, 0x53, 0x50, 0xC6))
+    for b in iv:
+        new[0] = (new[0] + SHUFFLE[new[1]] - b) & 0xFF
+        new[1] = (new[1] - (new[2] ^ SHUFFLE[b])) & 0xFF
+        new[2] = (new[2] ^ ((SHUFFLE[new[3]] + b) & 0xFF)) & 0xFF
+        new[3] = (new[3] - new[0] + SHUFFLE[b]) & 0xFF
+        v = int.from_bytes(new, "little")
+        new[:] = (((v << 3) | (v >> 29)) & 0xFFFFFFFF).to_bytes(4, "little")
+    return bytes(new)
+
+
+def header_of(iv):
+    return ((iv[3] << 8) | iv[2]) ^ RECV_MASK
+
+
+def decrypt(iv, body):
+    return bytes((b - iv[0]) & 0xFF for b in body)
+
+
+class ServerSide:
+    """A channel server's replies, from the connection's first byte: feed() returns (opcode, body) per message.
+    Anything that doesn't fit (not a channel server, a frame of 0xff00 bytes or more, a header off) ends the
+    decoding of that connection; its bytes are still passed through by the proxy."""
+
+    def __init__(self):
+        self.buf, self.pending, self.iv, self.handshake, self.dead = bytearray(), [], None, None, False
+
+    def feed(self, data):
+        if self.dead:
+            return []
+        self.buf.extend(data)
+        if self.handshake is None:
+            if len(self.buf) < 2:
+                return []
+            n = struct.unpack_from("<H", self.buf)[0]
+            if not 8 <= n <= 0x200 or n == LOGIN_HANDSHAKE_BYTES:
+                self.dead = True
+                return []
+            if len(self.buf) < 2 + n:
+                return []
+            self.handshake = bytes(self.buf[2:2 + n])
+            del self.buf[:2 + n]
+        while len(self.buf) >= 4:
+            w0, w1 = struct.unpack_from("<HH", self.buf)
+            n = w0 ^ w1
+            if not 2 <= n < 0xFF00:
+                self.dead = True
+                return []
+            if len(self.buf) < 4 + n:
+                break
+            self.pending.append((w0, bytes(self.buf[4:4 + n])))
+            del self.buf[:4 + n]
+        if self.iv is None:
+            if len(self.pending) < CHECK_FRAMES:
+                return []
+            fits = {self.handshake[i:i + 4] for i in range(len(self.handshake) - 3)}
+            fits = [iv for iv in fits if self._plausible(iv)]
+            if len(fits) != 1:
+                self.dead = True
+                return []
+            self.iv = fits[0]
+        out = []
+        for w0, body in self.pending:
+            if header_of(self.iv) != w0:
+                self.dead = True
+                break
+            body = decrypt(self.iv, body)
+            out.append((struct.unpack_from("<H", body)[0], body))
+            self.iv = get_new_iv(self.iv)
+        self.pending = []
+        return out
+
+    def _plausible(self, iv):
+        """iv fits the first frames' headers, and their bodies start with opcodes below 0x1000."""
+        for w0, body in self.pending[:CHECK_FRAMES]:
+            if header_of(iv) != w0 or struct.unpack_from("<H", decrypt(iv, body[:2]))[0] >= 0x1000:
+                return False
+            iv = get_new_iv(iv)
+        return True
+
+
+class Recording:
+    def __init__(self):
+        os.makedirs(OUT_DIR, exist_ok=True)
+        self.path = os.path.join(OUT_DIR, time.strftime("proxy-%Y%m%d-%H%M%S.jsonl"))
+        self.f = open(self.path, "a", buffering=1)
+
+    def write(self, conn, opcode, body):
+        self.f.write(json.dumps({"kind": "message", "direction": "server_to_client", "conn": conn,
+                                 "time_ns": time.time_ns(), "opcode": f"0x{opcode:x}", "body_hex": body.hex()}) + "\n")
+
+    def touch(self):
+        os.utime(self.path)
+
+
+async def serve(port, until_gone, log):
+    rec, count = Recording(), 0
+    log(f"packet_proxy: listening on 127.0.0.1:{port}, recording to {rec.path}")
+
+    async def handle(reader, writer):
+        nonlocal count
+        count += 1
+        conn = count
+        try:
+            raw = writer.get_extra_info("socket").getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
+            dport, addr = struct.unpack_from("!2xH4s", raw)
+            host = socket.inet_ntoa(addr)
+            up = socket.socket()
+            up.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, MARK)
+            up.setblocking(False)
+            await asyncio.get_running_loop().sock_connect(up, (host, dport))
+            ur, uw = await asyncio.open_connection(sock=up)
+        except OSError as e:
+            log(f"packet_proxy: connection {conn}: {e}")
+            writer.close()
+            return
+        log(f"packet_proxy: connection {conn} to {host}:{dport}")
+        side = ServerSide()
+
+        async def pipe(src, dst, decode):
+            try:
+                while data := await src.read(65536):
+                    dst.write(data)          # passed on first: decoding never holds the game up
+                    await dst.drain()
+                    if decode:
+                        try:
+                            for op, body in side.feed(data):
+                                if op in OPCODES:
+                                    rec.write(conn, op, body)
+                        except Exception as e:   # (never let a decoding error cut the game's connection)
+                            side.dead = True
+                            log(f"packet_proxy: connection {conn}: decoding stopped ({e!r})")
+            except OSError:
+                pass
+            finally:
+                dst.close()
+
+        await asyncio.gather(pipe(reader, uw, False), pipe(ur, writer, True))
+
+    server = await asyncio.start_server(handle, "127.0.0.1", port)
+    async with server:
+        while True:   # (until_gone: ends with the sandbox that started it)
+            if until_gone:
+                try:
+                    os.kill(until_gone, 0)
+                except ProcessLookupError:
+                    return
+            rec.touch()
+            await asyncio.sleep(20)
+
+
+def _selfcheck():
+    """A made-up channel connection, encrypted the way the server does, comes back out as its messages."""
+    iv = bytes((1, 2, 3, 4))
+    hs = struct.pack("<HH", 19, 83) + b"x" * 7 + bytes(4) + iv + b"yy"   # (u16 length + a 19-byte body, IV inside)
+    stream, msgs, v = bytearray(hs), [(0x1A9, b"map"), (0x57A, b"shop"), (0x10, b""), (0x57B, b"slots")], iv
+    for op, payload in msgs:
+        body = struct.pack("<H", op) + payload
+        w0 = header_of(v)
+        stream += struct.pack("<HH", w0, w0 ^ len(body)) + bytes((b + v[0]) & 0xFF for b in body)
+        v = get_new_iv(v)
+    side, got = ServerSide(), []
+    for i in range(0, len(stream), 7):   # (in pieces, as TCP delivers it)
+        got += side.feed(bytes(stream[i:i + 7]))
+    assert [(op, body[2:]) for op, body in got] == msgs, got
+    assert ServerSide().feed(struct.pack("<H", 52) + bytes(52)) == [] and get_new_iv(iv) != iv
+    print("packet_proxy self-check: ok")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=18400)
+    ap.add_argument("--until-gone", type=int, default=0, help="exit once this process is gone")
+    ap.add_argument("--selfcheck", action="store_true")
+    a = ap.parse_args()
+    if a.selfcheck:
+        _selfcheck()
+    else:
+        asyncio.run(serve(a.port, a.until_gone, lambda s: print(time.strftime("%F %T ") + s, flush=True)))

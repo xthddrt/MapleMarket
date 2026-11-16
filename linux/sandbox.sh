@@ -67,6 +67,7 @@ if ! up; then
     # shellcheck disable=SC2016
     setsid pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 --dns-forward 10.0.2.3 \
         --ns-mac-addr "$(cat "$STATE/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
+      "$MM/linux/packet_redirect.sh" \
       bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
         --hostname maple --new-session \
         --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \

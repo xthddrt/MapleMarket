@@ -167,15 +167,16 @@ In short:
   after the pass with `stop_after_pass.txt`, now with Ctrl+C or `tools/stop_runner.py`.
 - Status (2026-11-08): checked read-only on the real game (window, screenshots, minimap, shop signs) and against a
   real Wine window in Xvfb (every input). Not yet run against the live game.
-- **Shops from the game server's own data** (`packet_shop.py`, 2026-11-15): with client-server's proxy recording the
-  game's traffic on this PC (`~/client-server/analysis/game-proxy.sh`, github.com/xthddrt/client-server), each shop
+- **Shops from the game server's own data** (`packet_shop.py`, 2026-11-15): with `packet_proxy.py` recording the
+  channel servers' messages to `captures/packets/` (the bare minimum of github.com/xthddrt/client-server's proxy; on
+  Linux it runs inside the game's sandbox, `linux/packet_redirect.sh`, no sudo; 2026-11-16), each shop
   opened is saved from the server's messages instead of scrolling, OCR and hovering: exact seller, title, item ids
   and names, quantities, prices, sold rows and equipment stats (`raw_price` ends "(server data)"; one screenshot of
   the shop is kept as evidence). Anything unsure (no fresh recording, no message after the click, an unknown item or
   stat, the exactly read seller not the server's, live buying) reads the screen as before. The crawl also prints the
   server's shop count for the room. `"packet_shops": false` in config.local.json turns it off;
-  `"packet_capture_dir"` (default `~/client-server/captures`). Check a recording against what was saved:
-  `.venv/bin/python tools/check_packet_shops.py ~/client-server/captures/proxy-<time>.jsonl`.
+  `"packet_capture_dir"` (default `captures/packets`; client-server's own `~/client-server/captures` works too). Check
+  a recording against what was saved: `.venv/bin/python tools/check_packet_shops.py captures/packets/proxy-<time>.jsonl`.
 
 ---
 

@@ -1,7 +1,9 @@
 """A shop's whole listing from the game server's own messages, instead of scrolling, OCR and hovering.
 
-client-server (github.com/xthddrt/client-server) runs a proxy on this PC that decrypts the game's traffic and writes
-every message to captures/proxy-<time>.jsonl (analysis/game-proxy.sh). When a shop is opened, the server sends:
+packet_proxy.py (the bare minimum of client-server's proxy, github.com/xthddrt/client-server; on Linux started inside
+the game's sandbox by linux/packet_redirect.sh) records the channel servers' messages to
+captures/packets/proxy-<time>.jsonl ("packet_capture_dir": another folder, e.g. client-server's captures). When a
+shop is opened, the server sends:
   0x57a  the shop's header: its object id, title and the seller's name, as text
   0x57b  every slot: bundles left, items per bundle, price, and the item (game id, quantity, equipment stats)
 and, when the room is entered, each player with a shop with the shop's sign (in 0x22d, after 0x1a9 "set field").
@@ -368,7 +370,7 @@ def start(log=print):
     if not _setting("packet_shops", True):
         FEED = None
         return None
-    folder = os.path.expanduser(_setting("packet_capture_dir", "~/client-server/captures"))
+    folder = os.path.expanduser(_setting("packet_capture_dir", os.path.join(ROOT, "captures", "packets")))
     try:
         feed = FEED if FEED is not None and FEED.folder == folder else Feed(folder)
         if not feed.fresh():
