@@ -651,7 +651,13 @@ def run(once=False, accept_deletions=False, parent=None):
         return
     while True:
         if parent is not None and not _alive(parent):
-            say("sync: the scraper has stopped: so does its upload")
+            # (one last round first: the readings of its last minute would otherwise wait for its next run, and every
+            # other scraper's shared skip (/api/known_shops) would open those shops again; 2026-11-15 23:04: 38 rows)
+            try:
+                sync_once(cfg, accept_deletions)
+                say("sync: the scraper has stopped: its last readings uploaded; so does its upload")
+            except Exception as e:   # noqa: BLE001  (server down: they wait in market.db for the next run, as before)
+                say(f"sync: the scraper has stopped: its last readings not uploaded ({type(e).__name__}: {e})")
             return
         try:
             sync_once(cfg, accept_deletions)
