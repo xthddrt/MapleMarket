@@ -29,8 +29,55 @@ try:
     checks.append(("from further left: the jump at once", step(45.5), [("jump",)]))
     checks.append(("right of the rock, under the entrance (74.5): back to the run-up, then the jump", step(74.5),
                    [("walk", rm.ROCK_RUNUP_X), ("jump",)]))
+
+    # a missed jump (2026-11-16 14:37): landed on the bottom -> back to the run-up and once more; not on the bottom ->
+    # no more tries (the old way then)
+    saved_still = rm._still_dot
+    try:
+        tries = iter([None, (64.5, 72.5)])
+        rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or next(tries)
+        rm._still_dot = lambda hwnd, timeout=0.8: (60.5, 78.5)
+        checks.append(("a miss that lands on the bottom: back to the run-up, the jump again", step(56.5),
+                       [("walk", rm.ROCK_RUNUP_X), ("jump",), ("walk", rm.ROCK_RUNUP_X), ("jump",)]))
+        rm._jump_onto_rock = lambda hwnd, room, log=print: calls.append(("jump",)) or None
+        rm._still_dot = lambda hwnd, timeout=0.8: (61.5, 70.5)
+        checks.append(("a miss that isn't on the bottom: no second try", step(rm.ROCK_RUNUP_X), [("jump",)]))
+        rm._still_dot = lambda hwnd, timeout=0.8: (50.5, 78.5)
+        checks.append(("two misses: two tries, then the old way", step(rm.ROCK_RUNUP_X), [("jump",), ("jump",)]))
+    finally:
+        rm._still_dot = saved_still
 finally:
     rm.fast_walk_to_x, rm._jump_onto_rock = saved
+
+# _jump_onto_rock itself, with the keys and the minimap faked: Up only once past the earlier ladder
+saved_io = (rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm.sr.hold_key, rm._wait_dot, rm._still_dot)
+keys = []
+try:
+    rm.sr.key_down = lambda k: keys.append(("down", k))
+    rm.sr.key_up = lambda k: keys.append(("up", k))
+    rm.sr.press_key = lambda k: keys.append(("press", k))
+    rm.sr.hold_key = lambda k, s: keys.append(("hold", k))
+
+    def jump(path, still):
+        """path: the dots _wait_dot returns in turn; still: where it settles."""
+        keys.clear()
+        it = iter(path)
+        rm._wait_dot = lambda hwnd, done, timeout: next(it, None)
+        rm._still_dot = lambda hwnd, timeout=0.8: still
+        return rm._jump_onto_rock(None, 19, log=lambda *a: None), keys[:]
+
+    got, k = jump([(58.5, 78.5), (63.0, 75.0), (64.5, 72.5)], (66.5, 72.5))
+    checks.append(("past the earlier ladder: Up, on the rock", (got, ("down", "up") in k), ((66.5, 72.5), True)))
+    got, k = jump([(58.5, 78.5), (61.0, 75.0)], (61.0, 78.5))
+    checks.append(("never past the earlier ladder: no Up, None", (got, ("down", "up") in k), (None, False)))
+    got, k = jump([(58.5, 78.5), (62.5, 75.0), (61.5, 72.5)], (61.5, 72.5))
+    checks.append(("on the earlier ladder at the rock's height: not the rock, down it", (got, ("hold", "down") in k),
+                   (None, True)))
+    got, k = jump([(58.5, 78.5), (63.0, 75.0), (64.5, 72.5)], (66.5, 72.5))
+    checks.append(("every key held is let go", [x for x in k if x[0] == "down"] and
+                   all(("up", key) in k for d, key in k if d == "down"), True))
+finally:
+    (rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm.sr.hold_key, rm._wait_dot, rm._still_dot) = saved_io
 
 bad = 0
 for name, got, want in checks:

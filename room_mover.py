@@ -1198,6 +1198,8 @@ ROCK_RUNUP_X = 52.5                # ... from a run starting here or further lef
 #   from 52.5 landed on the rock; from 56.5, where a login puts us in room 19, the slow jump caught the ladder before
 #   UPSTAIRS_LADDER and stayed on it, twice in a row, 2026-11-16 01:24/01:26 (owner: "jumped too early and hit the
 #   earlier ladder"))
+EARLY_LADDER_X = 61.5              # the ladder left of UPSTAIRS_LADDER, which a slow jump caught (room 19, 2026-11-16
+#   01:24, 01:26 and, from the run-up, 14:37: on it at (61.5, 72.5); owner: "went on the left ladder instead")
 CARRY = 1.9                        # a walk let go this far short of its target slides onto it (at full speed: 30 screen
 #   px, tests/move_calib_live.py 2026-10-18 07:12, both ways; one minimap px = 16)
 
@@ -1312,15 +1314,20 @@ def _rope_to_middle(hwnd, room, log=print):
 
 def _jump_onto_rock(hwnd, room, log=print):
     """The bottom, left of the rock -> the rock, the owner's way (captures/moves_20261018_063019): Right held, at
-    ROCK_JUMP_X the jump, Up pressed 0.2 s into it: the short ladder (UPSTAIRS_LADDER) caught in the air, on the rock at
-    once. (Up held before the jump, 2026-10-18 07:05/07:06: left at the ladder's foot both times.) Still at its foot:
-    Right let go, Up held: up the ladder."""
+    ROCK_JUMP_X the jump, Up pressed once past the earlier ladder (EARLY_LADDER_X): the short ladder (UPSTAIRS_LADDER)
+    caught in the air, on the rock at once. (Up held before the jump, 2026-10-18 07:05/07:06: left at the ladder's foot
+    both times. Up 0.2 s into the jump: a slower one was still at the earlier ladder and caught it, 2026-11-16 14:37.)
+    A jump that never gets past it: no Up, it lands on the bottom (None: tried again). Still at UPSTAIRS_LADDER's foot:
+    Right let go, Up held: up the ladder. On the earlier ladder all the same: down it to the bottom (None)."""
     sr.key_down("right")
     held = ["right"]
     try:
         at = _wait_dot(hwnd, lambda q: q[0] >= ROCK_JUMP_X, 4.0)
         sr.press_key("shift")
-        time.sleep(0.2)
+        past = _wait_dot(hwnd, lambda q: q[0] >= EARLY_LADDER_X + 1.0, 0.6)
+        if past is None or past[0] < EARLY_LADDER_X + 1.0:
+            log(f"  the jump onto the rock: jumped at {at}, not past the earlier ladder ({past}): no Up, landing")
+            return None   # (the finally lets go of Right; the caller tries again from the run-up)
         sr.key_down("up")
         held.append("up")
         rock = layout(room)["floors"]["rock"]   # (on it: its height exactly; floor_of's 2.5 px said "rock" mid-jump at y 74.5
@@ -1338,8 +1345,13 @@ def _jump_onto_rock(hwnd, room, log=print):
         for k in held:
             sr.key_up(k)
     pos = _still_dot(hwnd)
-    if floor_of(room, pos) != "rock":
+    # (the earlier ladder passes the rock's height: floor_of alone took (61.5, 72.5) on it for the rock, and the walk to
+    #  the entrance went nowhere, 2026-11-16 14:37; the rock starts right of it)
+    if floor_of(room, pos) != "rock" or pos[0] <= EARLY_LADDER_X + 1.0:
         log(f"  the jump onto the rock: at {pos}, not on it")
+        if pos is not None and abs(pos[0] - EARLY_LADDER_X) <= 1.0 and floor_of(room, pos) != "bottom":
+            sr.hold_key("down", 2.0)   # (on the earlier ladder: down it to the bottom, for another try)
+            log(f"  ... down the earlier ladder: {_still_dot(hwnd)}")
         return None
     return pos
 
@@ -1357,12 +1369,19 @@ def _fast_floor_step(hwnd, room, here, pos, target, log=print):
             return None
         return _drop(hwnd, room, "rock")
     if here == "bottom" and target == "rock":
-        if pos[0] > ROCK_RUNUP_X:   # (too close for a full-speed jump, or right of it: back to the run-up spot first;
-            #   from under the entrance (74.5) the ladder's old way missed too, 2026-11-16 01:27)
-            log(f"  the jump onto the rock: at {pos}, no run-up from here: back to {ROCK_RUNUP_X} first")
-            if fast_walk_to_x(hwnd, ROCK_RUNUP_X, log, tol=1.0) is None:
+        for _ in range(2):   # (a jump that missed lands on the bottom, or is taken down the earlier ladder: once more)
+            if pos[0] > ROCK_RUNUP_X:   # (too close for a full-speed jump, or right of it: back to the run-up spot first;
+                #   from under the entrance (74.5) the ladder's old way missed too, 2026-11-16 01:27)
+                log(f"  the jump onto the rock: at {pos}, no run-up from here: back to {ROCK_RUNUP_X} first")
+                if fast_walk_to_x(hwnd, ROCK_RUNUP_X, log, tol=1.0) is None:
+                    return None
+            on = _jump_onto_rock(hwnd, room, log)
+            if on is not None:
+                return on
+            pos = _still_dot(hwnd)
+            if floor_of(room, pos) != "bottom":
                 return None
-        return _jump_onto_rock(hwnd, room, log)
+        return None
     return None
 
 
