@@ -930,9 +930,17 @@ def _noticed():
     return orders.noticed_note()
 
 
-def crawl_room(hwnd, db, room=None, targets=None):
+def crawl_room(hwnd, db, room=None, targets=None, empty=False):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
-    screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops."""
+    screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops. empty: the game
+    server listed no shop in the room (room_mover.enter_room): only saved, as a complete crawl that found none."""
+    if empty:
+        now = datetime.now().astimezone().isoformat(timespec="seconds")
+        db.execute("INSERT INTO crawls (started_at, finished_at, channel, room, shops_found, shops_logged, shops_failed, "
+                   "finished_all, server_shop_count, server_shops, shops_known) VALUES (?, ?, ?, ?, 0, 0, 0, 1, 0, '[]', 0)",
+                   (now, now, sr.CHANNEL, room))
+        db.commit()
+        return
     sr.SKIP_BLANK = True
     sr.SCAN_INTERRUPT = INTERRUPT if targets is None else None   # (a shop is left mid-list for a buy order)
     try:

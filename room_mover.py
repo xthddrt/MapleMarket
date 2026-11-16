@@ -581,11 +581,12 @@ def _careful_floor(hwnd, key, to, log):
     return go_through_portal(hwnd, key, lambda: _up_here(hwnd, to), log)
 
 
-def enter_room(hwnd, room, log=print, keep_minimap=False):
+def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     """From the Entrance (compact minimap open), walk to the room's portal and go in. Upstairs rooms
     get their jump the moment they appear (the camera settles while the room is confirmed). Inside,
     the minimap is collapsed (so it can't cover a shop sign), which also shows the room's name to
-    confirm it's the right one. True if inside the room. keep_minimap (the store host, owner 2026-10-11:
+    confirm it's the right one. True if inside the room; "empty" if the game server lists no shop in it (nothing
+    else done: the minimap as it was; not with leave_if_empty False: the pre-shop looks for a free spot). keep_minimap (the store host, owner 2026-10-11:
     "never toggle it"): the minimap stays open; the map change (its fade) through this room's portal is
     the confirmation."""
     t0 = time.time()
@@ -604,6 +605,17 @@ def enter_room(hwnd, room, log=print, keep_minimap=False):
         return False
     t_in = time.time()
     record_entrance(hwnd, room, log)   # where we arrive = the exit portal (for walking back here later)
+    # No shop listed by the game server (packet_shop: True the moment one is, False once the room's list has settled
+    # with none): leave at once: no jump, no minimap, no name read (the server's map is this room), no look (owner,
+    # 2026-11-15: "if no shops immediately leave. no wasting time"; an empty room took ~6 s, 1-2 s of it in the room)
+    import packet_shop
+    if packet_shop.FEED is None:
+        packet_shop.start(log=lambda *a: None)   # (a run's first room comes before its first crawl)
+    if leave_if_empty and not keep_minimap and packet_shop.room_has_shops(room) is False:
+        set_location(room)
+        log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
+            f"({time.time() - t_in:.1f}s): leaving at once")
+        return "empty"
     if room in JUMP_ROOMS:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
         # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
@@ -1914,7 +1926,9 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         global WALK_INTERRUPT
         WALK_INTERRUPT = orders.pending if money else None
         try:
-            entered = enter_room(hwnd, room, log)
+            # (the pre-shop, OWNER_DECISIONS 43, wants a room's free spots: an empty room is looked at as before)
+            entered = enter_room(hwnd, room, log,
+                                 leave_if_empty=not (crawl is not None and money and swap_on and money_swap.preshop_me()))
         except WalkInterrupted:
             log(f"  {time.strftime('%H:%M:%S')} a buy order is waiting: going for it now (this room after)"
                 + orders.noticed_note())
@@ -1925,6 +1939,13 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         t_entered = time.time()
         if not entered:
             problem = f"couldn't get into room {room}"
+        elif entered == "empty":
+            log(f"  in room {room}: no shops")
+            if crawl is not None:
+                try:
+                    crawl(room, empty=True)   # (saved as a complete crawl that found no shops: the room is fresh)
+                except Exception as e:   # noqa: BLE001
+                    problem = f"recording empty room {room} failed: {e}"
         elif crawl is not None:
             log(f"  in room {room}")
             # The open minimap panel would cover any shop sign under it: collapse it first.
@@ -1955,7 +1976,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             # 2026-10-12: room 1 was begun again after every order, seven times in 20 minutes, and never finished)
             queue.append(room)
         if problem is None:
-            if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED else leave_room(hwnd, log)):
+            if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED
+                    else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED)):   # (still open)
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
                 continue
@@ -2186,7 +2208,7 @@ def _main(argv=None):
     if not args.no_crawl:
         import room_crawler
         db = sr.open_db()
-        crawl = lambda room: room_crawler.crawl_room(hwnd, db, room)   # (the room was confirmed on entering)
+        crawl = lambda room, **kw: room_crawler.crawl_room(hwnd, db, room, **kw)   # (the room was confirmed on entering)
     problems = []   # what was skipped, for the summary at the end
     run_start = time.strftime("%Y-%m-%dT%H:%M:%S")
     # Whatever was left open (a run stopped mid-shop, a message box) would block walking: close it.

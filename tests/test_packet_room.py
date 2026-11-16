@@ -79,6 +79,20 @@ try:
                    ps.room_view(7, wait_s=0.1), None))
     ps.FEED = FakeFeed(ps.FM_MAP + 6, 1.0, {77: {"title": "a"}})
     checks.append(("room_view: still the last room's (or the Entrance's) list: None", ps.room_view(7, wait_s=0.1), None))
+    # room_has_shops: on entering, True as soon as a shop is listed, False once the list settles with none
+    f = FakeFeed(ps.FM_MAP + 7, 0.1, {77: {"title": "a"}})
+    f.player_at = time.time() * 1e9
+    ps.FEED = f
+    t = time.time()
+    checks.append(("room_has_shops: a shop listed: True at once, no waiting for the list to settle",
+                   (ps.room_has_shops(7, wait_s=1.0), time.time() - t < 0.2), (True, True)))
+    ps.FEED = FakeFeed(ps.FM_MAP + 7, 1.5, {})
+    checks.append(("room_has_shops: none, the list settled: False", ps.room_has_shops(7, wait_s=0.1), False))
+    ps.FEED = FakeFeed(ps.FM_MAP + 7, 0.2, {})
+    checks.append(("room_has_shops: none yet, but only 0.2 s in (more players may come): not False",
+                   ps.room_has_shops(7, wait_s=0.1), None))
+    ps.FEED = FakeFeed(ps.FM_MAP, 1.5, {})
+    checks.append(("room_has_shops: still the Entrance's list: None (not known)", ps.room_has_shops(7, wait_s=0.1), None))
 finally:
     ps.FEED = saved_feed
 
@@ -177,6 +191,19 @@ db.execute("CREATE TABLE crawls (finished_at, shops_found, shops_logged, shops_k
 db.executemany("INSERT INTO crawls VALUES ('x', ?, ?, ?)", [(10, 3, 5), (10, 3, 4), (10, 8, None)])
 checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3 + 4 isn't; 8 opened is",
                [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls")], [1, 0, 1]))
+
+# an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
+db.execute("DROP TABLE crawls")
+db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at, finished_at, channel, room, shops_found, shops_logged, "
+           "shops_failed, finished_all, server_shop_count, server_shops, shops_known)")
+saved_ch, sr.CHANNEL = sr.CHANNEL, 12
+try:
+    rc.crawl_room(None, db, 9, empty=True)
+finally:
+    sr.CHANNEL = saved_ch
+checks.append(("crawl_room(empty=True): one complete crawl with no shops, fresh by FRESH_SQL",
+               db.execute(f"SELECT channel, room, shops_found, finished_all, server_shop_count, {rm.FRESH_SQL} "
+                          "FROM crawls").fetchall(), [(12, 9, 0, 1, 0, 1)]))
 
 bad = 0
 for name, got, want in checks:

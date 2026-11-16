@@ -373,13 +373,42 @@ def room_view(room, wait_s=2.5):
             FEED.poll()
         except OSError:
             return None
-        here = FEED.room_at is not None and FEED.map == FM_MAP + room
-        if here and time.time() - FEED.room_at / 1e9 >= VIEW_SETTLE_S \
-                and time.time() - (FEED.player_at or 0) / 1e9 >= VIEW_QUIET_S:
+        if _here(room) and _settled():
             return dict(FEED.signs)
         if time.time() >= deadline:
             return None
         time.sleep(0.05)
+
+
+def _here(room):
+    return FEED.room_at is not None and FEED.map == FM_MAP + room
+
+
+def _settled():
+    now = time.time()
+    return now - FEED.room_at / 1e9 >= VIEW_SETTLE_S and now - (FEED.player_at or 0) / 1e9 >= VIEW_QUIET_S
+
+
+def room_has_shops(room, wait_s=2.5):
+    """On entering Free Market room `room` (owner, 2026-11-15: "if no shops immediately leave"): True the moment the
+    server lists a shop there, False once its list has settled (room_view's rule) with none, None when not known (no
+    fresh recording, or the recording's latest map isn't this room's). A True or False also confirms the room."""
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        if _here(room):
+            if FEED.signs:
+                return True
+            if _settled():
+                return False
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.03)
 
 
 # ---------- the scan ----------
