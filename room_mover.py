@@ -1356,9 +1356,10 @@ def _fast_floor_step(hwnd, room, here, pos, target, log=print):
         if fast_walk_to_x(hwnd, entrance[0], log, tol=1.5) is None:   # (the drop only has to land on the rock)
             return None
         return _drop(hwnd, room, "rock")
-    if here == "bottom" and target == "rock" and pos[0] <= ROCK_JUMP_X - 1:
-        if pos[0] > ROCK_RUNUP_X:   # (too close for a full-speed jump: back to the run-up spot first)
-            log(f"  the jump onto the rock: at {pos}, too close for a run-up: back to {ROCK_RUNUP_X} first")
+    if here == "bottom" and target == "rock":
+        if pos[0] > ROCK_RUNUP_X:   # (too close for a full-speed jump, or right of it: back to the run-up spot first;
+            #   from under the entrance (74.5) the ladder's old way missed too, 2026-11-16 01:27)
+            log(f"  the jump onto the rock: at {pos}, no run-up from here: back to {ROCK_RUNUP_X} first")
             if fast_walk_to_x(hwnd, ROCK_RUNUP_X, log, tol=1.0) is None:
                 return None
         return _jump_onto_rock(hwnd, room, log)
