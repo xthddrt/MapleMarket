@@ -2145,37 +2145,81 @@ def channel_ages(channels, rooms, db=None, log=print):
 TIE_DETAIL = {}   # channel -> (rooms never crawled, newest crawl of any room), from channel_ages
 
 
-def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
-    # (skip: the channels this PC couldn't change to this pass (refused); the swept ones aren't skipped any more, owner
-    # 2026-10-17: "remove channel repeat restriction"; was: each channel at most once a pass, code review 2026-10-11)
-    """The channel to scrape next (--next oldest; owner, 2026-10-11): of `channels` (not in skip), the one whose
-    stalest room was crawled longest ago by any PC, leaving out channels another PC is scraping now unless every
-    channel is; ties: a random one (owner, 2026-11-11: with the 40 channels all 'never' crawled, the lowest-numbered
-    won every time, then the current one). None if there's nothing left to pick."""
+TRIES_BY_RANK = (3, 2)   # --next oldest, after each channel: the stalest channel tried 3 times, the 2nd stalest twice, every
+                         # other once, in order, until one lets us in (owner, 2026-11-15: "the most stale channel should
+                         # always be tried after each full channel scrape"; was: a refused channel twice, then once more
+                         # at the end of the pass, ~3 h later: channel 1, full, went 9 h unscraped)
+
+
+def channel_order(channels, rooms, skip=(), db=None, log=print):
+    """--next oldest (owner, 2026-10-11): `channels` (not in skip), the one whose STALE_ROOMS-th stalest room was
+    crawled longest ago by any PC first; channels another PC is scraping now last, unless every channel is; ties: more
+    rooms never crawled, then the oldest newest crawl, then at random (owner, 2026-11-12: "correctly choosing the most
+    oldest channel"; 2026-11-11: with all 'never' the lowest-numbered won every time). [] if nothing is left."""
     ages = channel_ages([c for c in channels if c not in skip], rooms, db, log)
     if not ages:
-        return None
-    free = {c: a for c, a in ages.items() if not a[1]} or ages
-    # Ties (owner, 2026-11-12: "correctly choosing the most oldest channel"; with rooms 13-20 new, 35 of 40 channels tied
-    # at 'never' and the random pick took channels ranked 25th and 32nd): the one with more rooms never crawled, then the
-    # one whose newest crawl is oldest, then at random
-    tie = {c: (-TIE_DETAIL.get(c, (0, 0.0))[0], TIE_DETAIL.get(c, (0, 0.0))[1], random.random()) for c in ages}
+        return []
+    some_free = not all(a[1] for a in ages.values())
     # (no preference for the channel we're on: a room with a full shop never counts as fresh, so with every channel
     # 'never' the current one won every tie and the run kept redoing its rooms; owner, 2026-11-11: "choose a
     # different channel each time")
-    pick = min(free, key=lambda c: (free[c][0], tie[c]))
+    tie = {c: (-TIE_DETAIL.get(c, (0, 0.0))[0], TIE_DETAIL.get(c, (0, 0.0))[1], random.random()) for c in ages}
+    order = sorted(ages, key=lambda c: (ages[c][1] and some_free, ages[c][0], tie[c]))
+    now = time.time()
+    shown = ", ".join(f"{c}: {('%.1f h' % ((now - ages[c][0]) / 3600)) if ages[c][0] else 'never'}"
+                      f"{' (busy)' if ages[c][1] else ''}" for c in order)
+    log(f"  channel order: oldest first; {STALE_ROOMS}rd-stalest room per channel: {shown}")
+    return order
+
+
+def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
+    """The stalest channel (channel_order), as the server hands it out (claim_channel), or None."""
+    order = channel_order(channels, rooms, skip, db, log)
+    if not order:
+        return None
     # The server hands the channel out (claim_channel; owner, 2026-10-11: two PCs must never scrape one channel at once):
     # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
     # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
-    claimed, why = claim_channel(sorted(ages, key=lambda c: (ages[c][0], tie[c])))
-    if claimed is not None:
-        pick = claimed
-    now = time.time()
-    shown = ", ".join(f"{c}: {('%.1f h' % ((now - a[0]) / 3600)) if a[0] else 'never'}{' (busy)' if a[1] else ''}"
-                      for c, a in sorted(ages.items(), key=lambda kv: kv[1][0]))
-    log(f"  channel order: oldest first; {STALE_ROOMS}rd-stalest room per channel: {shown}; next: channel {pick}"
-        + (" (claimed on the server)" if claimed is not None else f" (NOT claimed on the server: {why}; another PC may take it too)"))
+    claimed, why = claim_channel(order)
+    pick = order[0] if claimed is None else claimed
+    log(f"  next: channel {pick}" + (" (claimed on the server)" if claimed is not None
+                                     else f" (NOT claimed on the server: {why}; another PC may take it too)"))
     return pick
+
+
+def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
+    """--next oldest, after each channel: change to the first channel of `order` (stalest first) that lets us in, the
+    stalest tried TRIES_BY_RANK[0] times, the next TRIES_BY_RANK[1], every other once; a channel another PC holds
+    (claim_channel) is passed over. The game must be in the Entrance. Returns (channel or None, stuck,
+    failed_in_a_row): stuck when STUCK_CHANNELS changes in a row failed other than by the server's refusal."""
+    import channel
+    rank, warned = 0, False
+    for i, cand in enumerate(order):
+        claimed, why = claim_channel(order[i:])
+        if claimed is None and why.startswith("every channel is taken"):
+            log(f"  {why}")
+            return None, False, failed_in_a_row
+        if claimed is not None and claimed != cand:
+            continue   # (another PC holds it now: the server handed out a later one, tried in its turn)
+        if claimed is None and not warned:
+            warned = True
+            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one)")
+        tries = TRIES_BY_RANK[rank] if rank < len(TRIES_BY_RANK) else 1
+        rank += 1
+        log(f"  channel {cand}: up to {tries} {'try' if tries == 1 else 'tries'}")
+        for attempt in range(tries):
+            if (rank > 1 or attempt > 0) and not to_entrance(hwnd):
+                failed_in_a_row += 1
+            elif channel.change_channel(hwnd, cand):
+                return cand, False, 0
+            elif channel.MISMATCHES:
+                return None, False, failed_in_a_row
+            else:   # (a refusal is the server's: full or busy, not a stuck client)
+                failed_in_a_row = 0 if channel.LAST_REFUSED else failed_in_a_row + 1
+            if failed_in_a_row >= STUCK_CHANNELS:
+                return None, True, failed_in_a_row
+        log(f"  couldn't change to channel {cand} ({tries} {'try' if tries == 1 else 'tries'}); the next stalest")
+    return None, False, failed_in_a_row
 
 
 CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed
@@ -2281,11 +2325,10 @@ def _main(argv=None):
     queue = list(channels or [None])
     retried = set()   # channels refused once this pass and put back at the end of the queue
     oldest = args.next == "oldest" and bool(channels)
-    refused = set()   # (oldest: channels refused this pass, not picked again in it; retried once at the end)
+    refused = set()   # (oldest: channels with no room that could be entered, out for the rest of the pass)
     if oldest and args.no_crawl:
         raise SystemExit("--next oldest needs crawls to order by: not with --no-crawl")
     swept = set()     # (the channels swept this pass: for the log only; owner 2026-10-17, no repeat restriction)
-    pass_start = time.time()
     failed_in_a_row = 0   # channels in a row we couldn't change to: STUCK_CHANNELS -> the client restarted
     if oldest:
         queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
@@ -2295,24 +2338,42 @@ def _main(argv=None):
         if oldest and ch == "pick":
             # (no repeat restriction: the stalest unclaimed channel every time, even one this PC swept earlier in the
             # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
-            # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. Channels this PC
-            # couldn't change to stay out until their retry at the end of the pass.)
-            ch = pick_oldest(channels, rooms, skip=refused, current=channel.STATE.get("channel"),
-                             db=db if crawl is not None else None)
-            if ch is None:
-                continue   # (every channel refused this pass: only the retries queued at the end are left)
-        elif oldest and ch in retried:
-            # (the end-of-pass retry of a refused channel: not if another PC has covered it since this pass began,
-            # or is on it now)
-            age, busy = channel_ages([ch], rooms, db if crawl is not None else None).get(ch, (0.0, False))
-            if busy or age > pass_start:
-                print(f"Channel {ch}: covered by another PC since this pass began" + (" (busy now)" if busy else "")
-                      + "; its retry isn't needed")
+            # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. A refused channel is
+            # tried again after the very next channel: enter_stalest, TRIES_BY_RANK; owner, 2026-11-15.)
+            order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
+            if not order:
+                continue   # (every channel had no room to enter this pass)
+            n += 1
+            print(f"=== {n}/{len(channels)}: the stalest channel that lets us in, {time.strftime('%Y-%m-%d %H:%M:%S')}",
+                  flush=True)
+            if not to_entrance(hwnd):
+                print("Couldn't get to the Entrance; stopping")
+                problems.append("stopped (couldn't get to the Entrance)")
+                import login   # (stuck: the client restarted, owner 2026-10-14; GameRestarted ends the pass)
+                login.restart_or_stop("couldn't get to the Entrance", print)
+                break
+            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row)
+            if channel.MISMATCHES:
+                print("A channel read didn't match what the data was labelled with; stopping")
+                problems.append("channel mismatch: see the channel_log table")
+                break
+            if stuck:
+                import login
+                print(f"Couldn't change channel {failed_in_a_row} times in a row (not refusals): restarting the game")
+                login.restart_or_stop(f"couldn't change channel {failed_in_a_row} times in a row", print)
+                failed_in_a_row = 0
                 continue
-        n += 1
+            if ch is None:
+                print("No channel let us in this time; trying again in order")
+                problems.append("a round with no channel to change to")
+                continue
+            failed_in_a_row = 0
+            print(f"Channel {ch}: changed", flush=True)
+        if not oldest:
+            n += 1
         # Every record is labelled with the channel read from the game, never a number we were told.
         # Channels are only changed in the Entrance (change_channel refuses anywhere else).
-        if ch is not None:
+        if ch is not None and not oldest:
             print(f"=== {n}/{len(channels) + len(retried)}: channel {ch}{' (again)' if ch in retried else ''}, "
                   f"{time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
             if not to_entrance(hwnd):
@@ -2328,7 +2389,7 @@ def _main(argv=None):
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
                 break
-            failed_in_a_row = 0 if changed else failed_in_a_row + 1
+            failed_in_a_row = 0 if changed or channel.LAST_REFUSED else failed_in_a_row + 1   # (a refusal is the server's)
             if failed_in_a_row >= STUCK_CHANNELS and not rooms:
                 # (--rooms none: refusals without the screen darkening are the server's (full channels, the change
                 # cooldown; 12 of 49 with nothing blocked, 20:43): a pause, not a game restart, which also blamed a
@@ -2360,7 +2421,7 @@ def _main(argv=None):
                 problems.append(f"channel {ch}: skipped (couldn't change to it)")
                 refused.add(ch)
                 continue
-        elif channel.current_channel(hwnd) is None:
+        elif ch is None and channel.current_channel(hwnd) is None:
             print("Couldn't read the channel from the game; stopping")
             problems.append("stopped: couldn't read the channel")
             import login   # (stuck: the client restarted; GameRestarted ends the pass)

@@ -196,6 +196,8 @@ def close_window(hwnd, log=print):
 # ---------- the record: which channel every crawl was on ----------
 # The channel we're on as far as we know, since when, and sr.PAUSES when it was last read from the game.
 STATE = {"channel": None, "since": None, "pauses": 0}
+LAST_REFUSED = False   # the last change_channel failed as a refusal (the window closed, the screen never went dark: the
+                       # server's "full or busy", S 0x1b8), not a client that is stuck: not counted as stuck
 MISMATCHES = []   # reads that showed another channel than the one data was being labelled with
 
 
@@ -350,6 +352,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     2026-10-08), so channels are only changed in the Entrance: anywhere else this refuses (returns False).
     confirm=False (a buy order trip, owner 2026-10-12: "stop double checking channels"): no read of the window after the
     change (~1.9 s); the fade says it happened, and the next change's read (before its click) confirms it."""
+    global LAST_REFUSED
+    LAST_REFUSED = False
     import room_mover   # (imports this module)
     where = room_mover.where_am_i(hwnd)   # (no reading if it's known: e.g. we just came out of a room)
     if where != "entrance":
@@ -437,6 +441,7 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     if darkest < room_mover.FADE_DARK:   # (the screen went dark: something happened, read the map before anything
         room_mover.set_location(None)    # else; never dark, a refusal: still where we were, no read before the retry)
     STATE.update(channel=None, since=None)   # (read again before any crawl)
+    LAST_REFUSED = closed and darkest >= room_mover.FADE_DARK
     return False
 
 
