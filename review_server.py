@@ -165,6 +165,10 @@ def rooms(db, channel):
 OFFER_COLUMNS = "slot, item_name, quantity, bundle_size, price, price_each, last_checked, last_visit_unopened, last_visit_outcome"
 
 
+SCAN_OFFERS = True   # /api/scan with the seller's current offers (review.html); the public page (central_server) shows
+                     # none, and working them out (the current_offers view) took ~0.8 s of each 0.85 s request there
+
+
 def scan_detail(db, scan_id, offers=None, history=True):
     """Everything recorded from one scan, with the screenshots it came from. offers: every current offer
     by lower-case seller, when already looked up (for many scans at once). history: each listing with a serial gets
@@ -346,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/quotes":   # ?set=previous: previously quoted
             self.send(quotes_list(db, query.get("set", [""])[0] == "previous"))
         elif url.path == "/api/scan":
-            d = scan_detail(db, int(query.get("id", ["0"])[0]))
+            d = scan_detail(db, int(query.get("id", ["0"])[0]), offers=None if SCAN_OFFERS else {})
             if d and "item" in query:
                 d["item_tooltips"] = item_tooltips(d["channel"], d["room"], d["seller"], query["item"][0])
             self.send(d)

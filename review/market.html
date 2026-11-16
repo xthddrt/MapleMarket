@@ -47,6 +47,10 @@
   th { color: var(--muted); font-weight: 600; font-size: 12px; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .flag { color: var(--bad); font-weight: 600; }
+  .itemname { font-size: 16px; font-weight: 700; }
+  .statgrid { display: grid; grid-template-columns: max-content max-content max-content; gap: 3px 16px; margin: 8px 0 4px; }
+  .statgrid .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .statgrid .up { color: var(--ok); } .statgrid .down { color: var(--bad); }
   .sold td { color: var(--muted); text-decoration: line-through; }
   .stats { font-size: 12px; color: var(--stats); }
   .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 13px; }
@@ -103,10 +107,28 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&
 const fmt = n => n == null ? "?" : Number(n).toLocaleString();
 let view = location.hash === "#quotes" ? "quotes" : "sales";   // the Backtest / Scalp pages link to /#quotes
 
-function statsText(st) {
-  if (!st) return "";
-  return Object.entries(st).map(([k, v]) => k === "_unread" ? `<span class="flag">unread: ${esc(v)}</span>`
-    : typeof v === "object" ? `${esc(k)} ${v.value}${v.base != null ? ` (base ${v.base})` : ""}` : `${esc(k)}: ${esc(v)}`).join(" · ");
+// The item as the game shows it (owner, 2026-11-15: "a well displayed all stats"): its name and kind, each stat with how
+// this copy differs from the item's base, its upgrade slots and scrolls (li: its row in the scan, once loaded).
+function itemCard(r, li) {
+  const st = r.stats ? JSON.parse(r.stats) : null;
+  const val = v => typeof v === "object" && v !== null ? v.value : v;
+  const rows = st ? Object.entries(st).filter(([k]) => k !== "Type" && k !== "Remaining Enhancements" && k !== "_unread") : [];
+  const grid = rows.length ? `<div class="statgrid">${rows.map(([k, v]) => {
+    const n = val(v), base = typeof v === "object" && v !== null ? v.base : null, d = base != null ? n - base : null;
+    return `<span>${esc(k)}</span><span class="v">${typeof n === "number" ? "+" + fmt(n) : esc(n)}</span>
+      <span class="${d > 0 ? "up" : d < 0 ? "down" : "muted"}" title="${base != null ? `the item's base: ${base}` : ""}">${d == null ? ""
+        : d === 0 ? "base" : `${d > 0 ? "+" : "−"}${Math.abs(d)} vs base ${base}`}</span>`;
+  }).join("")}</div>` : "";
+  const left = st && st["Remaining Enhancements"] != null ? val(st["Remaining Enhancements"]) : null;
+  const slots = left != null || (li && li.upgrades != null) || r.upgrades != null ? `<div class="muted">${[
+    left != null ? `${left} upgrade slot${left === 1 ? "" : "s"} left` : "",
+    upgradesText(li) || (r.upgrades != null ? `scrolled ${r.upgrades}×` : "")].filter(Boolean).join(" · ")}</div>` : "";
+  return `<div class="card"><div class="itemname">${esc(r.item_name)}${r.is_cash ? ' <span class="srv" style="border-color:var(--accent);color:var(--accent)">NX</span>' : ""}</div>
+    <div class="muted">${esc(r.category || "?")}${st && st.Type ? " · " + esc(st.Type) : ""}${r.item_id ? ` · item ${r.item_id}` : ""}${r.expires_at
+      ? ` · <span class="flag">time-limited, ends ${esc(r.expires_at)}</span>` : ""}</div>
+    ${grid}${st && st._unread ? `<div class="flag">unread: ${esc(st._unread)}</div>` : ""}${slots}
+    ${r.tag ? `<div>Engraved: ${esc(r.tag)}</div>` : ""}${r.pet_name || r.pet_level != null ? `<div>Pet: ${esc(r.pet_name || "?")}${r.pet_level != null ? `, level ${r.pet_level}` : ""}</div>` : ""}
+    ${r.source === "server" ? '<div class="muted">From the game server\'s own data: exact.</div>' : ""}</div>`;
 }
 
 // ---------- 3. sales / 4. quotes: sortable, filterable lists; click a row to see where it came from ----------
@@ -372,8 +394,7 @@ function scanBlock(label, d, slot) {
 // with where else it was listed (the same serial = the same physical copy).
 function copyRows(r, li, d) {
   const c = li || r, out = [];
-  if (r.source === "server") out.push(`<b>Read from</b><span>the game server's own data: exact</span>`);
-  if (c.upgrades != null) out.push(`<b>Scrolls</b><span>${upgradesText(li) || `scrolled ${c.upgrades}×`}</span>`);
+  // (where it was read from, and its scrolls and slots: in the item card above)
   if (c.expires_at) out.push(`<b>Expires</b><span class="flag">${esc(c.expires_at)}: a time-limited copy (gone after this; not the permanent item)</span>`);
   if (c.tag) out.push(`<b>Engraved</b><span>${esc(c.tag)}</span>`);
   if (c.pet_name || c.pet_level != null) out.push(`<b>Pet</b><span>${esc(c.pet_name || "?")}${c.pet_level != null ? `, level ${c.pet_level}` : ""}</span>`);
@@ -389,10 +410,15 @@ function copyRows(r, li, d) {
 let detailSeq = 0;
 async function showDetail(t, r) {
   const seq = ++detailSeq;
-  const get = id => fetch(`/api/scan?id=${id}&item=${encodeURIComponent(r.item_name)}`).then(x => x.json());
+  // (drawn at once from the row; the scan's screenshots and copy history follow: its fetch takes ~0.9 s, and with
+  //  nothing changing meanwhile a click looked like it did nothing; owner, 2026-11-15)
+  drawDetail(t, r, null, null, true);
+  const get = id => fetch(`/api/scan?id=${id}&item=${encodeURIComponent(r.item_name)}`).then(x => x.json()).catch(() => null);
   const [d, p] = await Promise.all([get(r.scan_id), t === "sales" && r.prev_scan_id ? get(r.prev_scan_id) : null]);
   if (seq !== detailSeq || view !== t) return;
-  const stats = r.stats ? statsText(JSON.parse(r.stats)) : "";
+  drawDetail(t, r, d, p, false);
+}
+function drawDetail(t, r, d, p, loading) {
   const li = d && d.listings ? d.listings.find(x => x.position === r.pos) : null;   // the row in its scan (copy, slots)
   const exact = r.source === "server" ? ' <span class="muted">(exact, from the game server)</span>' : "";
   const listed = r.listed_quantity != null ? ` of ${fmt(r.listed_quantity)} first listed in the slot` : "";
@@ -411,11 +437,12 @@ async function showDetail(t, r) {
       ${r.last_visit_unopened ? `<b>Last visit</b><span class="flag">The latest visit to this shop couldn't read it
         (${OUTCOME[r.last_visit_outcome] || esc(r.last_visit_outcome)}): this is its listing as last read.</span>` : ""}
       ${r.room_visit_complete === 0 ? `<b>Room</b><span class="flag">No complete visit of this room yet: every shop read there is listed (one an interrupted visit didn't reach may have closed).</span>` : ""}`;
-  $("#detail").innerHTML = `
+  $("#detail").innerHTML = `${itemCard(r, li)}
     <div class="card"><h3>Recorded</h3><div class="kv">${recorded}
       <b>Where</b><span>Channel ${r.channel}, FM${r.room}, ${esc(r.seller)} (“${esc(r.shop_title)}”)</span>
-      ${stats ? `<b>Stats</b><span class="stats">${stats}</span>` : ""}${copyRows(r, li, d)}</div></div>
-    ${d ? scanBlock(t === "sales" ? "Scan that saw it sold" : "Shop scan", d, r.pos) : '<p class="flag">Scan not found.</p>'}
+      ${copyRows(r, li, d || {})}</div></div>
+    ${loading ? '<p class="muted">Loading the screenshots…</p>'
+      : d ? scanBlock(t === "sales" ? "Scan that saw it sold" : "Shop scan", d, r.pos) : '<p class="flag">Scan not found.</p>'}
     ${p ? (r.prev_pos != null ? scanBlock("Previous scan (still listed then)", p, r.prev_pos)
          : scanBlock("Seller's previous scan: this listing wasn't in it yet", p, null)) : ""}
     ${d && d.item_tooltips.length ? `<div class="card"><h3>Tooltips of this item (${d.item_tooltips.length}) · click to enlarge</h3><div class="thumbs">

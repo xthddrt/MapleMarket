@@ -642,6 +642,10 @@ RELOOK_WAIT_S = 2.5       # before looking at the room again when a round found 
 RELOOK_FRACTION = 0.5     # too few: none, or under this share of the room's last complete crawl's count
 STILL_THERE_MIN_SHARE = 0.75   # signs (still to visit) found again where they were, for the view to be the same
 LATE_SHOP_WAIT_S = 0.7    # after wait_for_shop gave up: a shop window that opens later still belongs to this click
+# With the game server's messages (packet_shop): a shop opens in 0.15-0.6 s; one the server hasn't answered by then won't
+# (owner, 2026-11-15: "you take too long after each attempt to open shop and it doesn't open ... that time should be
+# reduced": ~4.5 s each); one it has opened gets its window waited for a little longer
+SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 1.0
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1463,12 +1467,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             t_click = time.time()
-            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
+            fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
+            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S)
+            if opened is None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
+                opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
             t_waited = time.time() - t_click
             if opened is None:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
                 # more and close any that appears (unread: it's tried again at the end like any other).
-                time.sleep(LATE_SHOP_WAIT_S)
+                time.sleep(LATE_SHOP_WAIT_FAST_S if fast else LATE_SHOP_WAIT_S)
                 late = sr.grab(hwnd)
                 if not sr.is_blank(late) and sr.find_anchor(late) is not None:
                     print("      note: a shop window opened late; closing it unread")

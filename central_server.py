@@ -50,6 +50,7 @@ os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
 import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
 # The public page: Sales and Quotes only (the full checking tool, review.html, is for a scraping PC's own data)
 review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
+review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers list: a click's detail ~0.1 s, not ~0.85)
 import sales           # noqa: E402
 import schema          # noqa: E402
 
