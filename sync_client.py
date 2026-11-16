@@ -143,22 +143,31 @@ def bootstrap(cfg):
     if cfg["machine"] in names:
         raise SystemExit(f"the server already has data from machine {cfg['machine']!r} (machines: {names}); "
                          "a new PC needs a new machine name in config.local.json, e.g. desk2")
+    # every table fetched first, then written in one transaction: the DROPs used to commit at once (Python's
+    # sqlite3 opens no transaction for them), so a failed fetch (502 on nx_boxes, 2026-11-16) left game_items empty
+    data = {tbl: get(cfg, f"/api/reference?table={tbl}") for tbl in REFERENCE_TABLES + ("item_kinds",)}
     import schema
     db = sqlite3.connect(DB_PATH)
     schema.ensure(db)
-    for tbl in REFERENCE_TABLES + ("item_kinds",):
-        d = get(cfg, f"/api/reference?table={tbl}")
-        cols = d["columns"]
-        if tbl == "item_kinds":
-            db.executemany("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", d["rows"])
-        else:
-            db.execute(f"DROP TABLE IF EXISTS {tbl}")
-            db.execute(f"CREATE TABLE {tbl} ({', '.join(cols)})")
-            db.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", d["rows"])
-        say(f"bootstrap: {tbl}: {len(d['rows'])} rows")
-    db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
     db.commit()
-    db.close()
+    db.execute("BEGIN")
+    try:
+        for tbl, d in data.items():
+            cols = d["columns"]
+            if tbl == "item_kinds":
+                db.executemany("INSERT OR REPLACE INTO item_kinds (item_name, has_stats) VALUES (?, ?)", d["rows"])
+            else:
+                db.execute(f"DROP TABLE IF EXISTS {tbl}")
+                db.execute(f"CREATE TABLE {tbl} ({', '.join(cols)})")
+                db.executemany(f"INSERT INTO {tbl} VALUES ({', '.join('?' * len(cols))})", d["rows"])
+            say(f"bootstrap: {tbl}: {len(d['rows'])} rows")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_game_items_name ON game_items(name)")
+        db.commit()
+    except BaseException:
+        db.rollback()   # the tables as they were
+        raise
+    finally:
+        db.close()
     say(f"bootstrap: {DB_PATH} ready for machine {cfg['machine']!r}")
 
 
