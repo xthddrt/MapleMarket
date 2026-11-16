@@ -695,6 +695,9 @@ VIEW_TOL = (3, 30)        # a sign found on screen belongs to an owner within th
 VIEW_MIN_SIGNS = 3        # signs agreeing on an offset, at least, to learn it (and half of those that can agree)
 COIN_SEARCH = (3, 30)     # around an expected click point, how far its coins are looked for (y: VIEW_TOL's)
 SAME_COLUMN = (6, 40)     # a sign found within this (x, y) of where the server puts a shop is that shop's
+SAME_SIGN_RIGHT = 80      # ... and one at its height up to this far right of it (a sign cut off at the left edge is
+                          # clicked on what shows: the screen's point for it lies inside the sign, 58 px right of its
+                          # coins in ch8 FM17 and FM11; neighbouring signs stand 120 px or more apart)
 PACKET_FRAMES = 3         # screenshots ~0.3 s apart at most, for coins hidden a moment (an effect, a chat bubble)
 KNOWN_HOURS = 24          # a shop read within this (same channel, seller and shop number) isn't opened again
 
@@ -826,8 +829,9 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
     """[(click point, where to double-click, owner id)] for the shops the server lists ({owner: its place}) that no sign
     found on screen (found_at: their points and stand-in points) is: by where the server puts them (a sign hidden in
     every look, or cut off at the left edge with a corner showing; 2026-11-15, ch35 FM2 'cheap slop'). Never where a
-    found sign stands: in its column (SAME_COLUMN), or for one off the left edge, at its height by the edge (the
-    screen's points for those are stand-ins: ch8 FM8 and FM11, shops added again were opened three times)."""
+    found sign stands: at its height (SAME_COLUMN's y), from a few px left to SAME_SIGN_RIGHT right of it (the
+    screen's points for signs cut off at the left edge lie inside them; ch8 FM8, FM11 and FM17: shops added again were
+    opened three times)."""
     out = []
     for oid, (ox, oy) in owners.items():
         if oid in matched:
@@ -840,9 +844,7 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
             click = edge_click(q, frame.shape)
             if click is None:
                 continue
-        if any(abs(q[0] - a) <= SAME_COLUMN[0] and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
-            continue
-        if q[0] < 10 and any(a < 20 and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
+        if any(-SAME_COLUMN[0] <= a - q[0] <= SAME_SIGN_RIGHT and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
             continue
         out.append((q, click, oid))
     return out

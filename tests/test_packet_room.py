@@ -185,6 +185,11 @@ try:
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
                    [(q, c, o) for q, c, o in got], [((-90, 300), (1, 275), 16), ((900, 300), (940, 278), 17)]))
+    own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
+    checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
+                   "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",
+                   [o for _, _, o in rc.not_found_on_screen(own2, O, set(), [(40, 549), (62, 535), (180, 540)], frame)],
+                   [23]))
     checks.append(("... a shop already matched to a sign: not again",
                    rc.not_found_on_screen(own, O, {16, 17}, [(742, 437), (9, 549)], frame), []))
     look, why = rc.packet_look(None, 8, view2, {})
