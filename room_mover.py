@@ -458,6 +458,17 @@ def map_name_now(hwnd, expect=None, log=print):
         readings.append((now, name, text))
         name = None
     others = {n for _, n, _ in readings if n is not None and n != name}
+    if name is None and frame is not None and not sr.is_blank(frame):
+        # No map name and no game status bar (twice, 0.5 s apart: not a map's fade): the game is on its login screens,
+        # its server connection lost. Said at once, for the runner to log back in (owner, 2026-11-15: "it should
+        # automatically fix that and go right back to scraping"; at 19:33 the mover read map names on the login screen
+        # for 1.5 min before the next pass logged in)
+        import login
+        if not login.in_game(frame):
+            time.sleep(0.5)
+            again = sr.grab(hwnd)
+            if not sr.is_blank(again) and not login.in_game(again):
+                raise login.Disconnected("the game isn't in a map (on its login screens: lost its server connection)")
     if name is None or (expect is not None and name != expect) or others:
         path = sr.capture_path("failed", what=f"map_expected_{expect}")
         if frame is not None:
@@ -1982,6 +1993,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                     room_crawler.SPACE_CHECK = None   # (the spots tried, back at the entrance: the room crawled as usual)
                     try:
                         crawl(room)
+                    except room_crawler.login.Disconnected:
+                        raise   # (the runner's next pass logs back in)
                     except Exception as e:   # noqa: BLE001
                         problem = f"crawling room {room} failed: {e}"
                 except Exception as e:   # (a closed game window fails again below and stops the run)
