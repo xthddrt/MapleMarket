@@ -356,6 +356,41 @@ try:
 finally:
     ps.TAIL_BYTES = saved_tail
 
+# the capture restarted while the game is connected (2026-11-15 20:49): the old proxy keeps the game's connection and
+# writes it to its file, the new one has the new connections; both files are followed, each from where it was left
+two = tempfile.mkdtemp()
+old_rec = os.path.join(two, "proxy-20261115-134015.jsonl")
+new_rec = os.path.join(two, "proxy-20261115-204932.jsonl")
+with open(old_rec, "w") as f:
+    f.write(line("0x1a9", b"\xa9\x01", t0) * 50)            # (hours of an older recording)
+    f.write(line("0x1a9", b"\xa9\x01", t0 + 100 * MS))
+    f.write(line("0x22d", player(5, "old room shop"), t0 + 101 * MS))
+two_feed = ps.Feed(two)
+two_feed.poll()
+with open(new_rec, "w") as f:                                # (the new proxy: its own connection 1 too)
+    f.write(json.dumps({"kind": "proxy_start", "time_ns": t0 + 102 * MS}) + "\n")
+with open(old_rec, "a") as f:                                # (the game's connection, still on the old proxy)
+    f.write(line("0x57a", header("NX", "NotAmy"), t0 + 110 * MS))
+with open(new_rec, "a") as f:
+    f.write(line("0x57a", header("other", "Other"), t0 + 111 * MS))   # (same connection number, another file)
+    f.write(line("0x1a9", b"\xa9\x01", t0 + 90 * MS))     # (an older map load seen late: not the room now)
+os.utime(new_rec)                                             # (the new file is the newest)
+with open(old_rec, "a") as f:
+    f.write(line("0x57b", LIST, t0 + 112 * MS))
+two_feed.poll()
+check("restart: a shop opened through the old proxy is found while the new file is newest",
+      [o[1] == header("NX", "NotAmy") for o in two_feed.opened_since(t0 + 105 * MS, 0)], [True])
+check("restart: an older map load from the other file doesn't replace the room", two_feed.room_at, t0 + 100 * MS)
+check("restart: both files followed", sorted(os.path.basename(p) for p in two_feed.files),
+      ["proxy-20261115-134015.jsonl", "proxy-20261115-204932.jsonl"])
+before = len(two_feed.opens)
+two_feed.poll(); two_feed.poll()
+check("restart: nothing is read twice", len(two_feed.opens), before)
+os.utime(old_rec, (time.time() - 2 * ps.ACTIVE_S, time.time() - 2 * ps.ACTIVE_S))
+two_feed.poll()
+check("restart: a recording quiet for ACTIVE_S is let go", [os.path.basename(p) for p in two_feed.files],
+      ["proxy-20261115-204932.jsonl"])
+
 bad = 0
 for name, got, want in checks:
     good = got == want

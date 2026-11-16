@@ -33,6 +33,7 @@ import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FRESH_S = 60          # a recording written to less than this long ago counts as the proxy running
+ACTIVE_S = 600        # recordings written to in this long are all followed (a draining old proxy's included)
 WAIT_S = 1.5          # how long after the shop window opened its messages may still be on their way
 TAIL_BYTES = 16 << 20  # on the first look at a recording: its last 16 MB (~30 min at ~30 MB an hour)
 RECHARGEABLE = (207, 233)   # throwing stars and bullets: one slot is one stack, its size in the item itself
@@ -248,76 +249,100 @@ def map_id(b):
 # ---------- the recording ----------
 
 class Feed:
-    """Follows the newest client-server recording: shops opened (header, list) and the current room's signs."""
+    """Follows the client-server recordings: shops opened (header, list) and the current room's signs.
+
+    Every recording written to in the last ACTIVE_S is followed, each from where it was left: when the capture is
+    restarted while the game is connected, the old proxy keeps the game's open connections (and writes them to its
+    file) until they close while the new one takes the new connections (2026-11-15 20:49: following only the newest
+    file, every shop of the room was read from the screen until the next channel change, and a switch back to the
+    older file read it again from its start). A recording first seen is read from its start when small (a new
+    capture), else from its last TAIL_BYTES."""
 
     def __init__(self, folder):
         self.folder = folder
-        self.path, self.handle, self.rest = None, None, b""
-        self.opens = []            # (time_ns, header body, list body), newest last
-        self.pending = {}          # per connection: a header waiting for its list
+        self.files = {}            # path -> [handle, rest of a cut line]
+        self.opens = []            # (time_ns, header body, list body), oldest first
+        self.pending = {}          # per (recording, connection): a header waiting for its list
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: parse_shop}
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x22d), time_ns
 
+    def active(self):
+        """The recordings written to in the last ACTIVE_S, newest last."""
+        now, out = time.time(), []
+        for f in glob.glob(os.path.join(self.folder, "proxy-*.jsonl")):
+            if f.endswith("-decoded.jsonl"):
+                continue
+            try:
+                mtime = os.path.getmtime(f)
+            except OSError:
+                continue   # (renamed or removed meanwhile)
+            if now - mtime < ACTIVE_S:
+                out.append((mtime, f))
+        return [f for _, f in sorted(out)]
+
     def newest(self):
-        files = [f for f in glob.glob(os.path.join(self.folder, "proxy-*.jsonl"))
-                 if not f.endswith("-decoded.jsonl")]
-        return max(files, key=os.path.getmtime) if files else None
+        files = self.active()
+        return files[-1] if files else None
 
     def fresh(self):
         path = self.newest()
         return path is not None and time.time() - os.path.getmtime(path) < FRESH_S
 
     def poll(self):
-        path = self.newest()
-        if path != self.path:   # (a new recording: the proxy was started again; read it from its start)
-            if self.handle:
-                self.handle.close()
-            self.path, self.handle, self.rest = path, open(path, "rb") if path else None, b""
-            if self.handle and self.room_at is None:
-                # (on the first look, the last ~30 min: the room was entered before the crawl started, and its shops
-                #  came then; the start of a recording days long isn't needed. The first line read may be cut: skipped.)
+        paths = self.active()
+        for path in list(self.files):
+            if path not in paths:   # (quiet for ACTIVE_S, or gone: let it go)
+                self.files.pop(path)[0].close()
+        for path in paths:
+            if path not in self.files:
+                handle = open(path, "rb")
                 size = os.path.getsize(path)
                 if size > TAIL_BYTES:
-                    self.handle.seek(size - TAIL_BYTES)
-                    self.handle.readline()
-        if not self.handle:
-            return
-        data = self.rest + self.handle.read()
-        lines = data.split(b"\n")
-        self.rest = lines.pop()
-        for line in lines:
-            if not any(op in line for op in OPCODES):   # (most lines are raw data: not parsed at all)
-                continue
-            try:
-                self._take(json.loads(line))
-            except BAD_LINE:
-                continue   # (a line cut or garbled: never stops the crawl)
+                    handle.seek(size - TAIL_BYTES)
+                    handle.readline()   # (the first line read may be cut: skipped)
+                self.files[path] = [handle, b""]
+        for path, entry in self.files.items():
+            data = entry[1] + entry[0].read()
+            lines = data.split(b"\n")
+            entry[1] = lines.pop()
+            for line in lines:
+                if not any(op in line for op in OPCODES):   # (most lines are raw data: not parsed at all)
+                    continue
+                try:
+                    self._take(json.loads(line), path)
+                except BAD_LINE:
+                    continue   # (a line cut or garbled: never stops the crawl)
 
-    def _take(self, r):
+    def _take(self, r, path=None):
         if r.get("kind") != "message" or r.get("direction") != "server_to_client":
             return
-        body, op, conn = bytes.fromhex(r["body_hex"]), r["opcode"], r.get("conn")
+        body, op, conn, t = bytes.fromhex(r["body_hex"]), r["opcode"], (path, r.get("conn")), r["time_ns"]
         if op == "0x1a9":
-            self.room_at, self.signs = r["time_ns"], {}
+            if self.room_at is not None and t < self.room_at:
+                return   # (an older map load, from another recording read after: not the current room)
+            self.room_at, self.signs = t, {}
             try:
                 self.map = map_id(body)
             except struct.error:
                 self.map = None
             self.channel = channel_of(body)
+        elif op in ("0x22d", "0x22e") and self.room_at is not None and t < self.room_at:
+            return   # (a player of a room left before)
         elif op == "0x22d":
-            self.player_at = r["time_ns"]
+            self.player_at = t
             shop = parse_shop(body)
             if shop is not None:
                 self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
         elif op == "0x22e":
             self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
         elif op == "0x57a":
-            self.pending[conn] = (r["time_ns"], body) if len(body) > 2 and body[2] == 2 else None
+            self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
         elif op == "0x57b" and self.pending.get(conn):
             self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
             self.pending[conn] = None
+            self.opens.sort(key=lambda o: o[0])
             del self.opens[:-20]
 
     def opened_since(self, since_ns, wait_s):
