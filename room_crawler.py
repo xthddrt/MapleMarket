@@ -707,6 +707,13 @@ SAME_COLUMN = (6, 40)     # a sign found within this (x, y) of where the server 
 SAME_SIGN_RIGHT = 80      # ... and one at its height up to this far right of it (a sign cut off at the left edge is
                           # clicked on what shows: the screen's point for it lies inside the sign, 58 px right of its
                           # coins in ch8 FM17 and FM11; neighbouring signs stand 120 px or more apart)
+EDGE_SIGN_RIGHT = 115     # ... for a point at the left edge (x < 20): up to this (77-103 px for 36 such signs read
+                          # 2026-11-15; two signs both cut off at the left can't stand at one height)
+
+
+def _inside(px, qx):
+    """Could a sign point at x px belong to the sign whose coins the server puts at x qx (at the same height)?"""
+    return -SAME_COLUMN[0] <= px - qx <= (EDGE_SIGN_RIGHT if px < 20 else SAME_SIGN_RIGHT)
 PACKET_FRAMES = 3         # screenshots ~0.3 s apart at most, for coins hidden a moment (an effect, a chat bubble)
 KNOWN_HOURS = 24          # a shop read within this (same channel, seller and shop number) isn't opened again
 
@@ -842,10 +849,28 @@ def _agree_inside(owners, points, off, taken):
     out = {}
     for px, py in points:
         cands = [oid for oid, (ox, oy) in owners.items() if oid not in taken and oid not in out.values()
-                 and -SAME_COLUMN[0] <= px - (ox - off[0]) <= SAME_SIGN_RIGHT and abs(py - (oy - off[1])) <= SAME_COLUMN[1]]
+                 and _inside(px, ox - off[0]) and abs(py - (oy - off[1])) <= SAME_COLUMN[1]]
         if len(cands) == 1:
             out[(px, py)] = cands[0]
     return out
+
+
+def server_verdict(ids, view, clicked, got, outcome):
+    """Whose sign the shop that opened (its owner: got) is, from the server's list, or None when the list can't tell
+    (no list, the seller not on it): ("own", None) this sign's; ("other", point) that found sign's (not read yet);
+    ("elsewhere", None) another listed seller's whose sign wasn't matched, while this sign is someone else's: saved
+    without a spot. Never a guess from a board's text or an old spot when the server can tell (owner, 2026-11-15: "that
+    shouldn't happen ever"; ch40 FM8: an old spot put RedTomato's shop at another sign, whose own shop never opened)."""
+    if got is None or view is None:
+        return None
+    mine = next((q for q, o in ids.items() if o == got), None)
+    if mine is not None:
+        if mine == clicked:
+            return "own", None
+        return ("other", mine) if outcome[mine][0] != "logged" else None   # (read already: the duplicate check's)
+    if got not in view:
+        return None
+    return ("own", None) if ids.get(clicked) is None else ("elsewhere", None)
 
 
 def not_found_on_screen(owners, off, matched, found_at, frame):
@@ -867,7 +892,7 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
             click = edge_click(q, frame.shape)
             if click is None:
                 continue
-        if any(-SAME_COLUMN[0] <= a - q[0] <= SAME_SIGN_RIGHT and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
+        if any(_inside(a, q[0]) and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
             continue
         out.append((q, click, oid))
     return out
@@ -1548,12 +1573,13 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             title = scan["title"]
             # The server's list says whose sign each is: the shop that opened is told by its owner, not its title
             got = scan.get("seller_id")
-            by_id = next((q for q, o in ids.items() if o == got), None) if got is not None and ids.get((x, y)) else None
-            if by_id is not None and (by_id == (x, y) or outcome[by_id][0] != "logged"):
-                verdict, other, by_spot = ("own", None, True) if by_id == (x, y) else ("other", by_id, True)
+            told = server_verdict(ids, view, (x, y), got, outcome)
+            by_id = told[1] if told is not None and told[0] == "other" else None
+            if told is not None:
+                (verdict, other), by_spot = told, True
             else:
                 verdict, other = judge_title(title, board((x, y)), {})
-                by_spot, by_id = False, None
+                by_spot = False
             if verdict == "own" and not by_spot and len(_norm(board((x, y)))) < SIGN_TEXT_MIN_CHARS:
                 # This sign's board can't be read (above the screen, cut off): where did this shop stand
                 # on its last visit? Another sign found now, not read yet: the click opened that one.
@@ -1564,6 +1590,20 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 verdict, other = judge_title(title, board((x, y)), {q: board(q) for q in shops if q != (x, y)})
                 if verdict == "other" and outcome[other][0] == "logged":
                     verdict, other = "doubt", None   # (that sign's shop was read already: it can't be both)
+            if verdict == "elsewhere":
+                print(f"      note: {scan['seller']}'s shop isn't this sign's by the server's list (this sign is another "
+                      "seller's): saved without a spot; this sign tried once more")
+                save(scan, None, "another seller's shop than the clicked sign's (the server's list)")
+                if not leave_shop(hwnd):
+                    print("  LEAVE STORE didn't close the shop; stopping")
+                    break
+                if not misclicked.get(i):
+                    misclicked[i] = True
+                    queue.insert(0, (i, (x, y), retry))
+                else:
+                    failed.append((x, y))
+                    set_outcome((x, y), "opens_another_shop")
+                continue
             if verdict == "other" and got is not None and ids.get(other) not in (None, got):
                 # (the server's list says that sign is another seller's: the title or an old spot misled; this sign's)
                 print(f"      note: sign {shops.index(other) + 1} is another seller's by the server's list: "

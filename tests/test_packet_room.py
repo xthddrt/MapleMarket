@@ -123,6 +123,21 @@ checks.append(("_agree_inside: an edge sign's stand-in point matched to the owne
                 rc._agree_inside({1: (-122 - 591, 528 + 974)}, [(8, 518)], (-591, 974), set()),
                 rc._agree_inside({1: (-50 - 591, 528 + 974)}, [(8, 518)], (-591, 974), {1})),
                ({(8, 518): 1}, {}, {})))
+checks.append(("_agree_inside: an edge stand-in point at x 4 for coins at -99 (103 px: 36 such signs on 2026-11-15)",
+               rc._agree_inside({1: (-99 - 591, 487 + 974)}, [(4, 494)], (-591, 974), set()), {(4, 494): 1}))
+checks.append(("... but 103 px right of the coins away from the edge: another sign",
+               rc._agree_inside({1: (400 - 591, 487 + 974)}, [(503, 494)], (-591, 974), set()), {}))
+# server_verdict: whose sign the shop that opened is, from the server's list
+A, B, C = (10, 10), (200, 10), (400, 10)
+ids_ = {A: 1, B: 2}
+oc = {A: ("not_tried", None), B: ("not_tried", None), C: ("not_tried", None)}
+lst = {1: {}, 2: {}, 3: {}}
+checks.append(("server_verdict: own; another found sign's; the seller's sign unmatched and this sign unmatched: own (FM8); "
+               "this sign another seller's: elsewhere; not on the list or no list: can't tell",
+               (rc.server_verdict(ids_, lst, A, 1, oc), rc.server_verdict(ids_, lst, A, 2, oc),
+                rc.server_verdict(ids_, lst, C, 3, oc), rc.server_verdict(ids_, lst, A, 3, oc),
+                rc.server_verdict(ids_, lst, A, 9, oc), rc.server_verdict(ids_, None, A, 1, oc)),
+               (("own", None), ("other", B), ("own", None), ("elsewhere", None), None, None)))
 checks.append(("_agree: each sign its owner, one each", rc._agree({1: (100, -400), 2: (110, -400)}, [(406, 56)], OFF), {(406, 56): 1}))
 
 # coin_near and packet_look on a made-up screenshot with coins at the signs' points
