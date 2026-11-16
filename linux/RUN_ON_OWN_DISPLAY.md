@@ -170,6 +170,29 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   sandbox stopped and `MM_NO_SANDBOX=1`.
 - Not walled: another game display (`:6`, started with `-ac`) is reachable from inside.
 
+### Identity protocol: one identity per account (owner, 2026-11-16)
+
+The rule for every made-up identifier the sandbox shows the game (owner: "one identity per account is the best.
+please record that as the protocol"):
+
+- **Each account gets its own identity**, made once (random) when that account is first used in the sandbox and kept
+  for good: the machine-id, the MAC, the host name, the Windows machine ID (`MachineGuid`), product ID and install date
+  (the prefix's registry), and the user name (Linux and Wine's `C:\users\…`). The account is the `google_account` the
+  game signs in with.
+- **The same account always shows the same identity**, every login and every restart, so Nexon's "new device" check
+  (an emailed code the scraper can't type) doesn't fire again.
+- **Two accounts never share an identity**, so these identifiers can't link them.
+- **Not a new identity per login**: every login would look like a new device and wait for a code.
+- **Uptime is not part of an identity**: it reads 1 hour at every sandbox start, whatever the account.
+- **What can't be per account** (the same real values for every account): CPU and GPU models, RAM size, kernel version,
+  timezone, the public IP.
+
+**Status (2026-11-16): not built yet.** Today there is one identity for the whole display, whatever the account: the
+machine-id and MAC made once in `~/.config/maple-sandbox-5/`, host name `maple`, the Windows IDs from when the prefix
+was made, the real user name. Building the rule means keeping a set per account (e.g.
+`~/.config/maple-sandbox-5/<account>/`) and having `linux/sandbox.sh` bind that set, and write the Windows IDs into the
+prefix's registry, for the account in `config.local.json` at each start.
+
 ## Running a second scraper on `:6`
 
 Use a separate checkout (here `~/MapleMarket-2`) with its own `config.local.json` and `wine_prefix`, then:
