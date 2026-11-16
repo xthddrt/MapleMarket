@@ -822,6 +822,32 @@ def edge_click(point, shape):
     return 1, cy
 
 
+def not_found_on_screen(owners, off, matched, found_at, frame):
+    """[(click point, where to double-click, owner id)] for the shops the server lists ({owner: its place}) that no sign
+    found on screen (found_at: their points and stand-in points) is: by where the server puts them (a sign hidden in
+    every look, or cut off at the left edge with a corner showing; 2026-11-15, ch35 FM2 'cheap slop'). Never where a
+    found sign stands: in its column (SAME_COLUMN), or for one off the left edge, at its height by the edge (the
+    screen's points for those are stand-ins: ch8 FM8 and FM11, shops added again were opened three times)."""
+    out = []
+    for oid, (ox, oy) in owners.items():
+        if oid in matched:
+            continue
+        q = (ox - off[0], oy - off[1])
+        if in_plain_view(q, frame.shape):
+            q = coin_near(frame, q) or q
+            click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
+        else:
+            click = edge_click(q, frame.shape)
+            if click is None:
+                continue
+        if any(abs(q[0] - a) <= SAME_COLUMN[0] and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
+            continue
+        if q[0] < 10 and any(a < 20 and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
+            continue
+        out.append((q, click, oid))
+    return out
+
+
 def packet_look(hwnd, room, view, known):
     """The room's shops from the server's list and one screenshot (look_round's dict, plus "ids": {point: owner id}),
     or (None, why) when the screen has to be looked at instead: the room's view not learned, a shop to open without a
@@ -1193,20 +1219,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         # Shops the server lists that the screen look didn't find: by where the server puts them (a sign hidden in
         # every look, or cut off at the left edge with only a corner showing)
         added = []
-        for oid, (ox, oy) in owners.items():
-            if off is None or oid in ids.values():
-                continue
-            q = (ox - off[0], oy - off[1])
-            if in_plain_view(q, frame.shape):
-                q = coin_near(frame, q) or q
-                click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
-            else:
-                click = edge_click(q, frame.shape)
-                if click is None:
-                    continue
-            if any(abs(q[0] - a) <= SAME_COLUMN[0] and abs(q[1] - b) <= SAME_COLUMN[1]
-                   for a, b in [location.get(p, p) for p in shops] + shops):
-                continue   # (a sign found on screen stands there: that shop's, not another)
+        for q, click, oid in [] if off is None else not_found_on_screen(owners, off, set(ids.values()),
+                                                                         [location.get(p, p) for p in shops] + shops,
+                                                                         frame):
             shops.append(q)
             location[q], seen_in[q], board_clicks[q], ids[q] = q, frame, click, oid
             added.append(view[oid]["title"])

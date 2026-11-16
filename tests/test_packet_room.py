@@ -177,6 +177,16 @@ try:
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
                    (None, (1, 457), True)))
+    # not_found_on_screen: the shops the server lists that no sign found on screen is
+    O = (-591, 974)
+    own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-90 + O[0], 300 + O[1]),
+           17: (900 + O[0], 300 + O[1])}
+    got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
+    checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
+                   "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
+                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 275), 16), ((900, 300), (940, 278), 17)]))
+    checks.append(("... a shop already matched to a sign: not again",
+                   rc.not_found_on_screen(own, O, {16, 17}, [(742, 437), (9, 549)], frame), []))
     look, why = rc.packet_look(None, 8, view2, {})
     checks.append(("... a shop read before whose message has no place: the screen look (it would drop from the offers)",
                    rc.packet_look(None, 7, {**view2, 4: dict(view2[4], x=None, y=None)}, {4: (1, 2, "x")})[1],
