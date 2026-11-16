@@ -730,9 +730,16 @@ def _views():
         return {}
 
 
+def _view_key(room):
+    """The room's key in VIEWS_PATH: an upstairs room entered without its jump (no shop on its top row) has the camera
+    lower, another view ("<room>-low")."""
+    import room_mover
+    return f"{room}-low" if room in room_mover.JUMP_ROOMS and not room_mover.JUMPED.get(room, True) else str(room)
+
+
 def view_offset(room):
     """The room's learned offset (dx, dy): click point = owner's place - offset; None if not learned."""
-    v = _views().get(str(room))
+    v = _views().get(_view_key(room))
     return None if not v else (v[0], v[1])
 
 
@@ -773,10 +780,10 @@ def learn_view(room, view, points):
     dx = int(round(float(np.median([owners[o][0] - p[0] for p, o in pairs.items()]))))
     dy = int(round(float(np.median([owners[o][1] - p[1] for p, o in pairs.items()]))))
     views = _views()
-    if views.get(str(room), [None, None])[:2] != [dx, dy]:
+    if views.get(_view_key(room), [None, None])[:2] != [dx, dy]:
         print(f"  room view learned: Free Market {room}'s signs are at the owners' places - ({dx}, {dy}) "
               f"({len(pairs)} signs agree)")
-    views[str(room)] = [dx, dy, len(pairs), datetime.now().astimezone().isoformat(timespec="seconds")]
+    views[_view_key(room)] = [dx, dy, len(pairs), datetime.now().astimezone().isoformat(timespec="seconds")]
     try:
         tmp = VIEWS_PATH + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -1241,10 +1248,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         empty = not look["shops"] and room_mover.other_players(look["frame"]) == 0
         if empty:
             print("  note: no other player on the minimap: an empty room, not looked at again")
-        if not empty and relook_needed(len(look["shops"]), previous):
+        # (no second look when every shop the server lists was found: an upstairs room entered without its jump has
+        #  fewer in view than its last crawl, but no fewer than the list)
+        if not empty and relook_needed(len(look["shops"]), previous) and not (view and len(look["shops"]) >= len(view)):
             print(f"  note: found {len(look['shops'])} shops; the room's last complete crawl found {previous}: "
                   f"looking again in {RELOOK_WAIT_S:.1f}s")
-            jumped = room in room_mover.JUMP_ROOMS
+            jumped = room in room_mover.JUMP_ROOMS and room_mover.JUMPED.get(room, True)
             if jumped:
                 # The jump on arrival is pressed while the room fades in, unseen: if the game missed it, the
                 # camera is still low and the top row of shops out of view. The same jump in place again.

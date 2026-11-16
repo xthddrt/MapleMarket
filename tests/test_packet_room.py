@@ -93,8 +93,25 @@ try:
                    ps.room_has_shops(7, wait_s=0.1), None))
     ps.FEED = FakeFeed(ps.FM_MAP, 1.5, {})
     checks.append(("room_has_shops: still the Entrance's list: None (not known)", ps.room_has_shops(7, wait_s=0.1), None))
+    # room_list_state: an upstairs room's jump only for a shop on its top row (owner y under TOP_ROW_Y)
+    ps.FEED = FakeFeed(ps.FM_MAP + 8, 0.1, {1: {"title": "a", "y": 975}, 2: {"title": "b", "y": 1505}})
+    checks.append(("room_list_state: a shop on the top row: 'top' at once", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), "top"))
+    ps.FEED = FakeFeed(ps.FM_MAP + 8, 1.5, {2: {"title": "b", "y": 1505}, 3: {"title": "c", "y": 1185}})
+    checks.append(("... none on the top row, the list settled: 'shops' (no jump)", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), "shops"))
+    ps.FEED = FakeFeed(ps.FM_MAP + 8, 0.2, {2: {"title": "b", "y": 1505}})
+    checks.append(("... none on top yet, 0.2 s in (more may come): not known", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), None))
+    ps.FEED = FakeFeed(ps.FM_MAP + 8, 1.5, {})
+    checks.append(("... empty, settled: 'empty'", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), "empty"))
+    ps.FEED = FakeFeed(ps.FM_MAP + 3, 0.1, {2: {"title": "b", "y": 30}})
+    checks.append(("... a downstairs room (no top_y): any shop, 'top' at once", ps.room_list_state(3, None, 0.1), "top"))
 finally:
     ps.FEED = saved_feed
+saved_jumped = dict(rm.JUMPED)
+rm.JUMPED.update({8: False, 9: True, 3: False})
+checks.append(("_view_key: room 8 entered without its jump has its own view; 9 jumped and 3 (downstairs) as before",
+               (rc._view_key(8), rc._view_key(9), rc._view_key(3)), ("8-low", "9", "3")))
+rm.JUMPED.clear()
+rm.JUMPED.update(saved_jumped)
 
 # learn_view: the offset most signs agree on, saved per room
 tmp = tempfile.mkdtemp()

@@ -389,6 +389,33 @@ def _settled():
     return now - FEED.room_at / 1e9 >= VIEW_SETTLE_S and now - (FEED.player_at or 0) / 1e9 >= VIEW_QUIET_S
 
 
+TOP_ROW_Y = 1100   # the rock layout's rooms (7-12, 17-20): shop owners stand at y 960-980 (the top row, seen only after a
+                   # jump), 1180-1200, 1420-1440 and 1500-1520 (2026-11-15's recording)
+
+
+def room_list_state(room, top_y=None, wait_s=2.5):
+    """On entering Free Market room `room`: "top" the moment the server lists a shop on its top row (an owner above
+    top_y; with top_y None, any shop), "shops" once the list has settled with shops but none there, "empty" once it has
+    settled with none, None when not known (no fresh recording, or the latest map isn't this room's). (owner,
+    2026-11-15: "if there is no shops in the top most row, don't jump. just scrape. or exit if empty")"""
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        if _here(room):
+            if any(top_y is None or (s.get("y") is not None and s["y"] < top_y) for s in FEED.signs.values()):
+                return "top"
+            if _settled():
+                return "shops" if FEED.signs else "empty"
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.03)
+
+
 def room_has_shops(room, wait_s=2.5):
     """On entering Free Market room `room` (owner, 2026-11-15: "if no shops immediately leave"): True the moment the
     server lists a shop there, False once its list has settled (room_view's rule) with none, None when not known (no

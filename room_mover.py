@@ -63,6 +63,8 @@ if sr.gio.WINE:   # each PC learns its own (one shared file would get conflictin
     PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
                                                                                              #  the shared one)
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
+JUMP_SETTLE_S = 0.9   # after the jump on arrival, the camera's rise: the room isn't looked at before this
+JUMPED = {}   # room -> whether its last entry jumped (an upstairs room without a shop on its top row isn't jumped in)
 JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms (map data, 2026-11): jump (Shift) on
                                                      # arrival to see the top row of shops; 1-6, 13-16: the ground layout
 FADE_DARK = 25   # mean screen brightness (0-255) while the game fades between maps
@@ -627,15 +629,23 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     import packet_shop
     if packet_shop.FEED is None:
         packet_shop.start(log=lambda *a: None)   # (a run's first room comes before its first crawl)
-    if leave_if_empty and not keep_minimap and packet_shop.room_has_shops(room) is False:
+    state = None if keep_minimap else packet_shop.room_list_state(
+        room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None)
+    if leave_if_empty and state == "empty":
         set_location(room)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
             f"({time.time() - t_in:.1f}s): leaving at once")
         return "empty"
-    if room in JUMP_ROOMS:
+    JUMPED[room] = room in JUMP_ROOMS and state != "shops"
+    t_jump = None
+    if JUMPED[room]:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
         # into view (the camera rises and stays). Right away, so it's settled by the time we scan.
         sr.press_key("shift")
+        t_jump = time.time()
+    elif room in JUMP_ROOMS:
+        # (no shop on the top row by the server's list: no jump, the rows below are in view; owner, 2026-11-15)
+        log("  no shop on the top row (the server's list): no jump")
     if keep_minimap:
         set_location(room)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s (minimap kept open)")
@@ -644,6 +654,15 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         log("  couldn't collapse the minimap")
         return False
     t_collapsed = time.time()
+    if state is not None:
+        # (the game server's own message says this is the room: map 80002000 + room; no 0.8 s name read; after a jump
+        #  the camera still gets the time it had while the name was read)
+        if t_jump is not None:
+            time.sleep(max(0.0, t_jump + JUMP_SETTLE_S - time.time()))
+        set_location(room)
+        log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, the room's list "
+            f"{t_collapsed - t_in:.1f}s (the server's map confirms room {room})")
+        return True
     where = map_name_now(hwnd, expect=room, log=log)
     if where != room:
         log(f"  expected room {room}, but the map reads {where!r}")
