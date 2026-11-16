@@ -725,7 +725,7 @@ def learn_view(room, view, points):
     """From a screen look's sign points and the server's list: the offset most signs agree on, saved when
     VIEW_MIN_SIGNS or more (and at least half of the points) agree. Returns (dx, dy) or None."""
     owners = {oid: (s["x"], s["y"]) for oid, s in view.items() if s.get("x") is not None}
-    if len(owners) < VIEW_MIN_SIGNS or len(points) < VIEW_MIN_SIGNS:
+    if not owners or not points:
         return None
     O = np.array(list(owners.values()), float)
     P = np.array(points, float)
@@ -735,7 +735,12 @@ def learn_view(room, view, points):
            (np.abs(pred[..., 1] - P[None, None, :, 1]) <= VIEW_TOL[1])
     support = near.any(axis=2).sum(axis=1)
     best = int(np.argmax(support))
-    if support[best] < max(VIEW_MIN_SIGNS, len(points) / 2):
+    # (a room with a shop or two: its offset is taken when it's another room's, learned from VIEW_MIN_SIGNS or more:
+    #  the rooms share two layouts)
+    layouts = [v[:2] for v in _views().values() if v[2] >= VIEW_MIN_SIGNS]
+    a_layout = any(abs(cands[best][0] - lx) <= VIEW_TOL[0] and abs(cands[best][1] - ly) <= VIEW_TOL[1]
+                   for lx, ly in layouts)
+    if support[best] < len(points) / 2 or (support[best] < VIEW_MIN_SIGNS and not a_layout):
         return None
     pairs = _agree(owners, [tuple(p) for p in points], tuple(cands[best]))
     dx = int(round(float(np.median([owners[o][0] - p[0] for p, o in pairs.items()]))))

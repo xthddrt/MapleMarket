@@ -89,7 +89,10 @@ view = {oid: {"title": f"t{oid}", "shop_id": 100 + oid, "users": 0, "x": x, "y":
 got = rc.learn_view(7, view, pts)
 checks.append(("learn_view: the offset 4 signs agree on (one stray sign, one owner off screen)", got, (-306, -458)))
 checks.append(("... saved for the room", rc.view_offset(7), (-306, -458)))
-checks.append(("... too few signs: not learned", rc.learn_view(8, view, pts[:2]), None))
+checks.append(("... too few signs, at an offset no room has: not learned",
+               rc.learn_view(8, view, [(x + 100, y) for x, y in pts[:2]]), None))
+checks.append(("... unless they agree with another room's layout (learned from 3 or more)",
+               rc.learn_view(8, {1: view[1]}, [(406, 56)]), (-306, -456)))
 checks.append(("_agree: each sign its owner, one each", rc._agree({1: (100, -400), 2: (110, -400)}, [(406, 56)], OFF), {(406, 56): 1}))
 
 # coin_near and packet_look on a made-up screenshot with coins at the signs' points
