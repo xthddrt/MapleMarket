@@ -8,6 +8,7 @@ channel_log) deleted on the server by id. A market.db that looks restored from a
 highest id below what was sent, or many rows gone) is refused: nothing is sent (check_ids). Then new screenshots
 from the last IMAGE_DAYS days (item rows, title, seller and tooltip images, and each room with its shops
 circled and as the game showed it, as JPEG) go up as zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
+Once an hour (and whenever the disk runs short) captures here that are safe to go are deleted: prune.
 
 Speed (owner, 2026-10-18: "room scraping has to be fast ... correctness needs to not be lowered at all"): the uploads
 run in their own low-priority process (start_background; a thread inside the scraper competed with the shop reading for
@@ -37,6 +38,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -72,6 +74,15 @@ CHANGE_TABLES = ("scans", "crawl_shops")   # sent by what changed (the change lo
 #   row compared every round, as before
 TRIGGERS = tuple(f"sync_{t}_{op}" for t in ("scans", "listings", "crawl_shops") for op in ("ins", "upd", "del"))
 FULL_EVERY_S = 24 * 3600   # a full round (every row compared) at least this often anyway
+# Local clean-up (prune; 2026-11-16: the linux PC's disk filled at 14:30, "No space left on device", the scraper and
+# market.db's writes failed: screenshots were never deleted here, ~10 GB a day, 96% of it the room shots)
+ROOM_KEEP_DAYS = 1     # room shots, once uploaded: today's and yesterday's kept here (the server keeps IMAGE_DAYS)
+SMALL_KEEP_DAYS = 30   # everything else in captures/<day>/ (rows, title, seller and tooltip images reverify.py reads
+#   again, failed/ that regress.py tests on): ~0.1 GB a day
+PACKET_KEEP_DAYS = 3   # captures/packets/ (packet_proxy.py's recordings)
+MIN_FREE_GB = 10       # less free than this: uploaded room shots deleted, oldest first, today's too
+STOP_FREE_GB = 2       # still less: the scraper stops between rooms (stop_now.txt) and an alert, before market.db fails
+PRUNE_EVERY_S = 3600
 
 
 def say(msg):
@@ -508,6 +519,80 @@ def new_screenshots(st):
     return out
 
 
+def prune(st, now=None, free=None):
+    """Delete local captures that are safe to go (the module's ROOM_KEEP_DAYS etc.); a screenshot not yet uploaded stays
+    while the server would still take it. Then, if the disk is still short of MIN_FREE_GB, uploaded room shots of any
+    day, oldest first; short of STOP_FREE_GB even so: the scraper is stopped between rooms and an alert raised.
+    free(): the free bytes (a test's stand-in). Returns (files deleted, bytes freed, stopped)."""
+    now = now or time.time()
+    free = free or (lambda: shutil.disk_usage(ROOT).free)
+    day = lambda n: (datetime.fromtimestamp(now) - timedelta(days=n)).strftime("%Y-%m-%d")
+    sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files")}
+    captures = os.path.join(ROOT, "captures")
+    gone, freed, spare = [0], [0], []   # spare: uploaded room shots kept for now [(mtime, path, size)]
+
+    def rm(path, size):
+        try:
+            os.remove(path)
+        except OSError:
+            return
+        gone[0] += 1
+        freed[0] += size
+
+    for d in sorted(os.listdir(captures)) if os.path.isdir(captures) else []:
+        if len(d) != 10 or not d[:4].isdigit():
+            continue   # (tooltip_lab and the like: kept)
+        for dirpath, _, files in os.walk(os.path.join(captures, d)):
+            for name in files:
+                path = os.path.join(dirpath, name)
+                stat = os.stat(path)
+                if not name.endswith(ROOM_SHOTS) or os.path.basename(dirpath) == "failed":
+                    if d < day(SMALL_KEEP_DAYS):
+                        rm(path, stat.st_size)
+                elif sent.get(os.path.relpath(path, ROOT).replace("\\", "/")) == (stat.st_size, stat.st_mtime):
+                    if d < day(ROOM_KEEP_DAYS):
+                        rm(path, stat.st_size)
+                    else:
+                        spare.append((stat.st_mtime, path, stat.st_size))
+                elif d < day(IMAGE_DAYS):
+                    rm(path, stat.st_size)   # (never uploaded, and the server wouldn't take it now)
+    packets = os.path.join(captures, "packets")
+    for name in os.listdir(packets) if os.path.isdir(packets) else []:
+        path = os.path.join(packets, name)
+        stat = os.stat(path)
+        if os.path.isfile(path) and now - stat.st_mtime > PACKET_KEEP_DAYS * 86400:
+            rm(path, stat.st_size)
+    left = free()
+    for _, path, size in sorted(spare):
+        if left >= MIN_FREE_GB * 2 ** 30:
+            break
+        rm(path, size)
+        left += size
+    for d in sorted(os.listdir(captures)) if os.path.isdir(captures) else []:
+        if len(d) != 10 or not d[:4].isdigit() or d >= day(ROOM_KEEP_DAYS):
+            continue   # (not today's or yesterday's: the scraper may have just made one, to write into)
+        for dirpath, dirs, files in os.walk(os.path.join(captures, d), topdown=False):
+            if not os.listdir(dirpath):
+                os.rmdir(dirpath)   # (an emptied room or day folder)
+    st.execute("DELETE FROM sent_files WHERE path < ?", ("captures/" + day(IMAGE_DAYS),))   # (no longer looked at)
+    st.commit()
+    stopped = False
+    if free() < STOP_FREE_GB * 2 ** 30:
+        stopped = True
+        msg = (f"only {free() / 2 ** 30:.1f} GB free on this PC's disk after deleting what could go: the scraper stops "
+               "between rooms. Free some space (screenshots waiting for the server stay until uploaded), then start it again.")
+        say("DISK FULL: " + msg)
+        try:
+            open(os.path.join(ROOT, "stop_now.txt"), "a").close()
+            import alerts
+            alerts.record("disk_full", msg)
+        except Exception as e:   # noqa: BLE001  (the stop file is what matters; an alert that can't show is logged)
+            say(f"disk_full alert not shown ({type(e).__name__}: {e})")
+    if gone[0]:
+        say(f"prune: {gone[0]} files deleted here ({freed[0] / 2 ** 30:.2f} GB), {free() / 2 ** 30:.1f} GB free")
+    return gone[0], freed[0], stopped
+
+
 def room_jpeg(path):
     """A room shot as JPEG bytes, or None if it can't be read or encoded (then the PNG goes up as it
     is): a cv2.error here isn't one of the errors run() retries on, and would stop the uploads."""
@@ -658,7 +743,17 @@ def run(once=False, accept_deletions=False, parent=None):
     lock = _lock(parent)
     if lock is None:
         return
+    pruned = 0
     while True:
+        if time.time() - pruned > PRUNE_EVERY_S or shutil.disk_usage(ROOT).free < MIN_FREE_GB * 2 ** 30:
+            pruned = time.time()
+            st = open_state()
+            try:
+                prune(st)
+            except (OSError, sqlite3.Error) as e:
+                say(f"prune failed ({type(e).__name__}: {e}); tried again next round")
+            finally:
+                st.close()
         if parent is not None and not _alive(parent):
             # (one last round first: the readings of its last minute would otherwise wait for its next run, and every
             # other scraper's shared skip (/api/known_shops) would open those shops again; 2026-11-15 23:04: 38 rows)
