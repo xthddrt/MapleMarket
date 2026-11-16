@@ -297,8 +297,17 @@ def dismiss_popup(hwnd, allow_ok=True):
     raise BoxLeftOpen(f"a message box couldn't be closed ({text!r})")
 
 
+PINNED = bool(sr._local_setting("minimap_pinned", False))   # (room_mover.PINNED) the minimap kept open at the bottom right
+PINNED_PANEL = (1180, 595)   # ... its panel, from here to the client's bottom right (1185-1335 x 600-745 in 2026-11-15's
+                             # room shots, 1366 x 768)
+
+
 def on_minimap_bar(x, y):
-    """True if a click at (x, y) would land on the collapsed minimap's title bar instead of the game."""
+    """True if a click at (x, y) would land on the minimap instead of the game: the collapsed minimap's title bar at the
+    top left, or, pinned, its open panel at the bottom right (owner, 2026-11-15: ch5 FM1's top-left shop, ChaseBank's
+    at (195, 15), was skipped as under the title bar while the minimap was pinned at the bottom right)."""
+    if PINNED:
+        return x >= PINNED_PANEL[0] and y >= PINNED_PANEL[1]
     return x < MINIMAP_BAR[0] and y < MINIMAP_BAR[1]
 
 
