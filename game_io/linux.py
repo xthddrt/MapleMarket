@@ -459,7 +459,8 @@ def _stuck_button():
     """A mouse button held down on this display that our own clicks didn't press: on the game's own display (MM_NESTED)
     a real click or drag into its window whose release never arrived (2026-11-14 17:14: from then on every click was
     ignored, shops stopped opening and the launcher's "Continue with Google" did nothing, and the client was restarted
-    over and over). Our fake release can't let it go: it is the real mouse's, so only a click into the window does."""
+    over and over). A real mouse's button: our fake release can't let it go, only a click into the window does. A fake
+    press of ours whose release never came (a run stopped mid-click) is let go by our release: mouse_down tries it."""
     try:
         mask = _root().query_pointer().mask
     except error.XError:
@@ -472,6 +473,11 @@ def _stuck_button():
 
 def mouse_down():
     stuck = _stuck_button()
+    if stuck:
+        # (a fake press left by a process stopped mid-click: 2026-11-15 23:04, the scraper stopped with SIGTERM, then the
+        # game's quit box ignored OK for 2 min; XTest's release let it go at once. A real mouse's stays held: below)
+        _fake(X.ButtonRelease, stuck)
+        stuck = _stuck_button()
     if stuck:
         print(f"  mouse button {stuck} is held down on the game's display {os.environ.get('DISPLAY', '')} (a click into its "
               f"window that never let go): every click is ignored until it is released. Click once inside that window "
