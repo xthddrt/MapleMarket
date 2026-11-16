@@ -383,10 +383,15 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         close_window(hwnd, log)
         return True
     x, y, w, h = button_box(anchor, ch)
+    asked = time.time()   # (before the click: the request can leave before click() returns)
     sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
     t1 = time.time()
     deadline, darkest, closed, f, again = t1 + CHANGE_TIMEOUT_S, 255.0, False, None, 0
     while time.time() < deadline:
+        if packet_shop.channel_refused(since=asked):
+            # The server's refusal, at once (not CHANGE_REFUSED_S without a fade): the game closes the window itself and
+            # stays where it was, no message to close (failed/210633_channel_1.png): the next try can start right away
+            return _refused(hwnd, ch, asked, log)
         f = sr.grab(hwnd)
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
@@ -398,6 +403,7 @@ def change_channel(hwnd, ch, log=print, confirm=True):
                 again += 1
                 log(f"  the double-click on channel {ch} wasn't taken (channel {now} still selected; in front: "
                     f"{sr.gio.foreground_title()!r}): again")
+                asked = time.time()
                 sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
                 t1, deadline, darkest = time.time(), time.time() + CHANGE_TIMEOUT_S, 255.0
                 continue
@@ -442,6 +448,23 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         room_mover.set_location(None)    # else; never dark, a refusal: still where we were, no read before the retry)
     STATE.update(channel=None, since=None)   # (read again before any crawl)
     LAST_REFUSED = closed and darkest >= room_mover.FADE_DARK
+    return False
+
+
+REFUSED_CLOSE_S = 0.5   # after the server's refusal: the longest to wait for the game to close the window itself
+
+
+def _refused(hwnd, ch, asked, log):
+    """change_channel's end when the server refused the change (packet_shop.channel_refused): the window is let close by
+    the game (an Esc while it closes would open the game menu), closed by hand only if it stays."""
+    global LAST_REFUSED
+    log(f"  channel {ch}: the server refused it (full or busy), {time.time() - asked:.2f}s after the double-click")
+    deadline = time.time() + REFUSED_CLOSE_S
+    while time.time() < deadline and find_window(sr.grab(hwnd)):
+        time.sleep(0.03)
+    close_window(hwnd, log)
+    STATE.update(channel=None, since=None)   # (read again before any crawl)
+    LAST_REFUSED = True
     return False
 
 

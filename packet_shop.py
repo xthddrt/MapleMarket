@@ -49,7 +49,7 @@ SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the ex
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
-OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"')
+OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"')
 
 
 class Unknown(Exception):
@@ -267,6 +267,7 @@ class Feed:
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x22d), time_ns
+        self.refused_at = None     # the last "can't change channel now" (0x1b8, ~5 ms after the request), time_ns
 
     def active(self):
         """The recordings written to in the last ACTIVE_S, newest last."""
@@ -337,6 +338,8 @@ class Feed:
                 self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
         elif op == "0x22e":
             self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
+        elif op == "0x1b8":
+            self.refused_at = max(t, self.refused_at or 0)
         elif op == "0x57a":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
         elif op == "0x57b" and self.pending.get(conn):
@@ -413,6 +416,19 @@ def channel_now(since=0.0, wait_s=0.0):
         if time.time() >= deadline:
             return None
         time.sleep(0.05)
+
+
+def channel_refused(since):
+    """True when the game server refused a channel change after `since` (time.time()): its "can't change channel now"
+    (S 0x1b8, full or busy) comes ~5 ms after the request (owner, 2026-11-15: "you get immediate packet of channel fail
+    right. you can just try as soon as possible"). None when the recording isn't running (not known)."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    return FEED.refused_at is not None and FEED.refused_at / 1e9 > since
 
 
 def map_now(since=0.0, wait_s=0.0):

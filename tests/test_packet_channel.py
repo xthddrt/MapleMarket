@@ -58,6 +58,36 @@ try:
 finally:
     ps.FEED, channel.read_window, channel._record_read = saved
 
+# The server's refusal of a channel change (S 0x1b8) ends the wait at once (owner, 2026-11-15: "you get immediate packet of
+# channel fail right. you can just try as soon as possible")
+feed = ps.Feed("/nonexistent")
+asked = time.time()
+feed._take({"kind": "message", "direction": "server_to_client", "opcode": "0x1b8", "body_hex": "b80108",
+            "time_ns": int((asked + 0.005) * 1e9), "conn": 1})
+checks.append(("Feed: S 0x1b8 is taken as the refusal's time", feed.refused_at, int((asked + 0.005) * 1e9)))
+feed.fresh, feed.poll = (lambda: True), (lambda: None)
+saved_feed = ps.FEED
+try:
+    ps.FEED = feed
+    checks.append(("channel_refused: a refusal after the request", ps.channel_refused(since=asked), True))
+    checks.append(("... an earlier one (the try before) isn't this one's", ps.channel_refused(since=asked + 1), False))
+    feed.fresh = lambda: False
+    checks.append(("... the recording not running: not known", ps.channel_refused(since=asked), None))
+finally:
+    ps.FEED = saved_feed
+grabs, keys = [], []
+saved = (channel.sr.grab, channel.find_window, channel.close_window)
+channel.sr.grab = lambda hwnd: grabs.append(1) or len(grabs)
+channel.find_window = lambda f: (1, 1) if f < 3 else None   # (the game closes the window by itself on the 3rd look)
+channel.close_window = lambda hwnd, log=print: keys.append("close") or True
+try:
+    t0 = time.time()
+    got = channel._refused(None, 1, t0, lambda *a: None)
+    checks.append(("_refused: waits for the game to close the window, no Esc while it closes; LAST_REFUSED; quick",
+                   (got, len(grabs), channel.LAST_REFUSED, time.time() - t0 < 0.3), (False, 3, True, True)))
+finally:
+    channel.sr.grab, channel.find_window, channel.close_window = saved
+
 bad = 0
 for name, got, want in checks:
     good = got == want
