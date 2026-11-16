@@ -841,15 +841,26 @@ EDGE_CLICK_UP = 37     # ... where a sign cut off at the left edge is double-cli
                        # board (from 46 above its click point to 11 below)
 
 
-def edge_click(point, shape):
+BALLOON_REACH = 95     # a balloon sign reaches this far right of its click point; past it only a booth's roof shows
+EDGE_WARM_MIN = 8      # ... and is seen: warm pixels (red over blue by 40+: a yellow, pink or wooden roof) at the left
+                       # edge by the click (FM13's booth tip 37, FM2's 60; ch? FM4's balloon at -112, not showing: 0,
+                       # clicked twice for nothing, 2026-11-15)
+
+
+def edge_click(point, shape, frame=None):
     """Where to double-click a sign whose click point is off the screen's left edge but whose board reaches into it:
-    x 1, its board's height. None when it doesn't reach in, or that height is off the playfield."""
+    x 1, its board's height. None when it doesn't reach in, that height is off the playfield, or (frame given) it is
+    further out than a balloon reaches and no booth's roof shows there."""
     x, y = point
     if not -EDGE_SIGN_REACH + 3 <= x < 10:
         return None
     cy = y - EDGE_CLICK_UP
     if not TOP_BAR_H + 3 <= cy <= shape[0] - 50 or on_minimap_bar(1, cy):
         return None
+    if x < -BALLOON_REACH and frame is not None:
+        a = frame[max(0, cy - 10):cy + 11, 0:4].astype(int)
+        if int(((a[..., 2] - a[..., 0]) > 40).sum()) < EDGE_WARM_MIN:
+            return None
     return 1, cy
 
 
@@ -901,7 +912,7 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
             q = coin_near(frame, q) or q
             click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
         else:
-            click = edge_click(q, frame.shape)
+            click = edge_click(q, frame.shape, frame)
             if click is None:
                 continue
         if any(_inside(a, q[0]) and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
@@ -937,8 +948,12 @@ def packet_look(hwnd, room, view, known):
             if oid in edge:
                 continue
             if not in_plain_view(expect[oid], frame.shape):
-                # (cut off at the left edge: clicked on the part that shows, by where the server puts it)
-                e = edge_click(expect[oid], frame.shape)
+                # (cut off at the left edge: clicked on the part that shows, by where the server puts it; a sign off
+                #  the left edge with nothing showing can't be clicked, from here or by the screen look: left out)
+                e = edge_click(expect[oid], frame.shape, frame)
+                if e is None and expect[oid][0] < 10 and TOP_BAR_H + 3 <= expect[oid][1] - EDGE_CLICK_UP <= frame.shape[0] - 50:
+                    edge[oid] = None
+                    continue
                 if e is None:
                     return None, f"{view[oid]['title']!r} is at the screen's edge"
                 edge[oid] = e
@@ -959,7 +974,12 @@ def packet_look(hwnd, room, view, known):
         return None, f"{len(missing)} of {len(todo)} signs not where expected ({', '.join(map(repr, missing[:3]))})"
     if len(found) < len(todo):
         print(f"  note: {len(todo) - len(found)} of {len(todo)} signs hidden (coins not seen): clicked where they stand")
-    points = {oid: found.get(oid, p) for oid, p in expect.items()}
+    unseen = [oid for oid, e in edge.items() if e is None]
+    if unseen:
+        print(f"  note: {len(unseen)} shop(s) off the left edge with nothing showing: not clickable from here "
+              f"({', '.join(repr(view[o]['title']) for o in unseen)})")
+    edge = {oid: e for oid, e in edge.items() if e is not None}
+    points = {oid: found.get(oid, p) for oid, p in expect.items() if oid not in unseen}
     shops = in_visit_order(list(points.values()))
     clicks = {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
               if p[1] - 7 + BOARD_FROM_COINS[1] >= 3}

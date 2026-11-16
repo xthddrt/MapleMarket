@@ -208,8 +208,16 @@ try:
                    (look, why), (None, "3 of 4 signs not where expected ('g11', 'g12', 'g13')")))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "edge", "shop_id": 9, "users": 0,
                                                  "x": -300 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
-    checks.append(("... a sign to open at the screen's edge, its board too far left to click: the screen look", (look, why),
-                   (None, "'edge' is at the screen's edge")))
+    checks.append(("... a sign off the left edge with nothing showing: left out (the screen look couldn't click it either)",
+                   (why, look is not None and 9 not in look["ids"].values()), (None, True)))
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "top", "shop_id": 9, "users": 0,
+                                                     "x": 300 + OFF[0], "y": 5 + OFF[1]}}, {4: (None, None, "x")})
+    checks.append(("... a sign to open at the top edge: the screen look", (look, why), (None, "'top' is at the screen's edge")))
+    warm = frame.copy()
+    warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
+    checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
+                   (rc.edge_click((-106, 484), frame.shape, frame), rc.edge_click((-106, 484), frame.shape, warm),
+                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 445))))
     # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
     checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
                    (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
