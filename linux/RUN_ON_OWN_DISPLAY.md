@@ -145,7 +145,8 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before
   anything starts; pasta's DNS forwarder (10.0.2.3) stays. If that rule can't be set, the sandbox doesn't start.
 - **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
-  `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, monitor EDIDs,
+  `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, `/etc/fstab`
+  (disk UUIDs), the SSH host keys, monitor EDIDs,
   the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU model, the GPU,
   the public IP.
 - **Not inside:** the rest of the home folder (`~/.ssh`, the desktop's Chrome, `config.local.json` and its token),

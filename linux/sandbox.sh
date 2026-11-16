@@ -14,6 +14,7 @@
 # audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside.
 # Hardware IDs: a machine-id and MAC of the sandbox's own (made once, kept in ~/.config/maple-sandbox-N, outside),
 # hostname "maple", the user list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
+# /etc/fstab (disk UUIDs), the SSH host keys,
 # monitor EDIDs, the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU
 # model (the cpuid instruction), the GPU (the game draws with it), the public IP.
 #
@@ -60,6 +61,10 @@ if ! up; then
     for f in /sys/class/nvme/*/serial /sys/block/*/device/serial /sys/block/*/device/wwid /sys/bus/usb/devices/*/serial \
              /sys/class/ieee80211/*/macaddress /sys/class/net/*/address /sys/class/bluetooth/*/address /sys/class/drm/*/edid; do
         [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
+    done
+    : > "$STATE/empty"   # (an empty file, not /dev/null, which reads as "permission denied" on a read-only mount)
+    for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub; do   # (disk UUIDs, host keys: monitor-filter saw fstab read)
+        [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")
     done
     [ -e /sys/class/dmi/id ] && extra+=(--tmpfs "$(readlink -f /sys/class/dmi/id)")
     # (pasta: its own namespace for the network, bubblewrap inside it for the rest; -T/-U none and --no-map-gw: nothing
