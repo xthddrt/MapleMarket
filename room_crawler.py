@@ -834,9 +834,13 @@ def packet_look(hwnd, room, view, known):
             break
     if frame is None:
         return None, "every screenshot came out black"
-    if len(found) < len(todo):
+    if 2 * len(found) < len(todo):
+        # (most coins where expected: the view is right, and a sign hidden a moment, by a player in front, an effect
+        #  or a chat bubble, is clicked where it stands; the shop that opens is checked by its owner's id)
         missing = [view[o]["title"] for o in todo if o not in found]
         return None, f"{len(missing)} of {len(todo)} signs not where expected ({', '.join(map(repr, missing[:3]))})"
+    if len(found) < len(todo):
+        print(f"  note: {len(todo) - len(found)} of {len(todo)} signs hidden (coins not seen): clicked where they stand")
     points = {oid: found.get(oid, p) for oid, p in expect.items()}
     shops = in_visit_order(list(points.values()))
     return {"shops": shops, "location": {p: p for p in shops},

@@ -43,6 +43,9 @@ checks.append(("a shop, no pet: title, shop number, visitors, owner's place", s,
                {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416}))
 s = ps.parse_shop(player(78, 1500, 1188, "cheap scrolls", 23457, pet="Brown Puppy"))
 checks.append(("a pet out: the owner's place, not the pet's", (s["x"], s["y"], s["shop_id"]), (1500, 1188, 23457)))
+chair = player(80, 300, -200, "chair", 23458).replace(b"\x01\x01\x00\x00\x00\x01", b"\x01\x01\x01\x00\x00\x01")
+checks.append(("sitting on a chair (a flag 01): the owner's place", (ps.parse_shop(chair)["x"], ps.parse_shop(chair)["y"]),
+               (300, -200)))
 checks.append(("no shop sign: None", ps.parse_shop(player(79, 0, 0, "x", 1)[:-43] + bytes(43)), None))
 setfield = bytearray(103)
 setfield[0:2] = struct.pack("<H", 0x1A9)
@@ -133,8 +136,12 @@ try:
     shots.clear()
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "gone", "shop_id": 9, "users": 0,
                                                  "x": 300 + OFF[0], "y": 500 + OFF[1]}}, {4: (None, None, "x")})
-    checks.append(("... a sign to open not where expected after 3 screenshots: the screen look, and why",
-                   (look, len(shots), why), (None, 3, "1 of 4 signs not where expected ('gone')")))
+    checks.append(("... 1 of 4 signs hidden after 3 screenshots: clicked where it stands",
+                   (why, len(shots), look["ids"].get((300, 500)) if look else None), (None, 3, 9)))
+    look, why = rc.packet_look(None, 7, {o: {"title": f"g{o}", "shop_id": o, "users": 0, "x": 300 + 50 * o + OFF[0],
+                                             "y": 500 + OFF[1]} for o in (11, 12, 13)} | {1: view2[1]}, {})
+    checks.append(("... 3 of 4 signs not where expected: the screen look, and why",
+                   (look, why), (None, "3 of 4 signs not where expected ('g11', 'g12', 'g13')")))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "edge", "shop_id": 9, "users": 0,
                                                  "x": 3 + OFF[0], "y": 300 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("... a sign to open at the screen's edge: the screen look", (look, why),

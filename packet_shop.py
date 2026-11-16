@@ -210,10 +210,10 @@ def parse_shop(b):
 
 def _owner_xy(b, sign_at):
     """The owner's (x, y) before the sign block at sign_at: x, y (int16), stance, foothold, then with no pet out
-    01 01 00 00 00 and 17 bytes to the sign; with a pet out, 8 flag bytes (01 01 ?? ?? 00 00 00 00) and the pet
-    (its item id, name, serial, place, ...). None if neither."""
+    01 01 ?? 00 00 (?? 01: sitting on a chair, 2026-11-15) and 17 bytes to the sign; with a pet out, 8 flag bytes
+    (01 01 ?? 01 00 00 00 00) and the pet (its item id, name, serial, place, ...). None if neither."""
     p = sign_at - 29
-    if p >= 0 and b[p + 7:p + 12] == b"\x01\x01\x00\x00\x00":
+    if p >= 0 and b[p + 7:p + 9] == b"\x01\x01" and b[p + 10:p + 12] == b"\x00\x00":
         return struct.unpack_from("<hh", b, p)
     for p in range(sign_at - 40, max(-1, sign_at - 400), -1):
         if b[p + 7:p + 9] != b"\x01\x01" or b[p + 11:p + 15] != b"\x00\x00\x00\x00":
