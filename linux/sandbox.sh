@@ -7,9 +7,9 @@
 #   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
 #
 # Inside: the X sockets (the desktop's :0 refuses them: its cookie isn't inside), the Wine prefix, this display's Chrome
-# folder, the repo's linux/ (read-only) and logs/, the desktop's nxl:// handler (read-only), /usr /etc /opt /sys and the
-# GPU read-only, and the internet through pasta: its own interface, address (10.0.2.15) and MAC; no route to this PC's
-# localhost services, the LAN's neighbour table or other programs' abstract sockets.
+# folder, the repo's linux/ (read-only) and logs/xdg-open.log, the desktop's nxl:// handler (read-only), /usr /etc /opt
+# /sys and the GPU read-only, and the internet only, through pasta: its own interface, address (10.0.2.15) and MAC; no
+# route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
 # Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
 # audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside.
 # Hardware IDs: a machine-id and MAC of the sandbox's own (made once, kept in ~/.config/maple-sandbox-N, outside),
@@ -42,6 +42,7 @@ if ! up; then
     command -v pasta >/dev/null || { echo "sandbox.sh: pasta is missing: sudo apt install passt" >&2; exit 1; }
     read -r PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
     CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
+    touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
     mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" &&
         mkfifo -m 600 "$FIFO" || exit 1
     [ -s "$STATE/machine-id" ] || od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$STATE/machine-id"
@@ -81,7 +82,7 @@ if ! up; then
         --tmpfs /run --perms 0700 --dir "/run/user/$(id -u)" --bind "$RUN" /run/maple-sandbox \
         --ro-bind "$STATE/resolv.conf" "$(readlink -f /etc/resolv.conf)" \
         --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
-        --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs" "$MM/logs" "${extra[@]}" \
+        --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \

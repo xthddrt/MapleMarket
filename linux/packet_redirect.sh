@@ -1,14 +1,46 @@
 #!/bin/bash
 # Inside linux/sandbox.sh's private network (pasta's namespace, before bubblewrap; root there, nobody outside): the
-# game's connections to ports 8400-8999 go through packet_proxy.py, which records the channel servers' shop messages
-# for packet_shop.py; then runs the rest of its command line (bubblewrap) in this process.
+# fence (no LAN), then the game's connections to ports 8400-8999 through packet_proxy.py, which records the channel
+# servers' shop messages for packet_shop.py; then runs the rest of its command line (bubblewrap) in this process.
+#
+# The fence (owner, 2026-11-16: "i want everything within the wayland to stay within wayland"): pasta passes any
+# address on, and the LAN was reachable from inside (the router's web page and DNS, a printer's 80/631/9100). Now only
+# the internet: private, shared, link-local, multicast and reserved IPv4 dropped, except pasta's DNS forwarder
+# (10.0.2.3) and anything on its own loopback interface: the redirect's 127.0.0.1, and its own address 10.0.2.15,
+# where the game's programs talk to each other (2026-11-16: dropped, PLAY showed "The game world is down for
+# maintenance"); IPv6 only on loopback. No fence, no sandbox.
 #
 # The redirect is added only once the proxy listens, and taken away when the proxy ends: a connection never meets a
-# proxy that isn't there. Its own connections carry mark 0x4d4d and aren't redirected. No sudo: the rule lives in
+# proxy that isn't there. Its own connections carry mark 0x4d4d and aren't redirected. No sudo: the rules live in
 # this namespace only.
 MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 PORT=18400
 LOG=$MM/logs/packet_proxy.log
+nft -f - <<'EOF' || { echo "$(date '+%F %T') packet_redirect: the LAN fence couldn't be set: sandbox not started" >>"$LOG"; exit 1; }
+table ip mm_fence {
+    set dropped { type ipv4_addr . inet_proto . inet_service; flags dynamic, timeout; timeout 1d; }
+    chain out {
+        type filter hook output priority 0; policy accept;
+        ip daddr 10.0.2.3 accept
+        oifname "lo" accept
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } meta l4proto { tcp, udp } add @dropped { ip daddr . meta l4proto . th dport } drop
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } drop
+    }
+}
+table ip6 mm_fence6 {
+    set dropped { type ipv6_addr . inet_proto; flags dynamic, timeout; timeout 1d; }
+    chain out {
+        type filter hook output priority 0; policy drop;
+        oifname "lo" accept
+        add @dropped { ip6 daddr . meta l4proto }
+    }
+}
+EOF
+# What the fence drops, where the owner can read it (logs/fence_dropped.txt, every 10 s while the sandbox runs)
+( while kill -0 $$ 2>/dev/null; do
+      { date '+%F %T'; nft list set ip mm_fence dropped; nft list set ip6 mm_fence6 dropped; } >"$MM/logs/fence_dropped.txt" 2>&1
+      sleep 10
+  done ) &
 SANDBOX=$$   # (exec below: this process becomes the sandbox; the proxy ends with it)
 ( "$MM/.venv/bin/python" "$MM/packet_proxy.py" --port $PORT --until-gone $SANDBOX >>"$LOG" 2>&1
   nft delete table ip mm_packets 2>/dev/null ) &

@@ -138,9 +138,12 @@ Owner, 2026-11-16: programs in the game's display must not reach anything outsid
 inside one bubblewrap sandbox per display (started on first use, kept up like the display; `logs/sandbox-5.log`).
 
 - **Inside:** the X sockets (the desktop's `:0` refuses: its cookie isn't inside), the Wine prefix, the display's Chrome
-  folder, the repo's `linux/` (read-only) and `logs/`, the desktop's `nxl://` handler files (read-only), `/usr` `/etc`
-  `/opt` `/sys` read-only, the GPU, and the internet through pasta (package `passt`): its own interface, address
-  10.0.2.15 and MAC; no route to this PC's localhost services, no LAN neighbour table, no abstract sockets outside.
+  folder, the repo's `linux/` (read-only) and `logs/xdg-open.log`, the desktop's `nxl://` handler files (read-only),
+  `/usr` `/etc` `/opt` `/sys` read-only, the GPU, and the internet only, through pasta (package `passt`): its own
+  interface, address 10.0.2.15 and MAC; no route to this PC's localhost services, no abstract sockets outside.
+- **No LAN** (2026-11-16: the router's web page and a printer were reachable from inside): `linux/packet_redirect.sh`
+  drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before
+  anything starts; pasta's DNS forwarder (10.0.2.3) stays. If that rule can't be set, the sandbox doesn't start.
 - **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
   `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, monitor EDIDs,
   the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU model, the GPU,
