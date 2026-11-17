@@ -190,46 +190,46 @@ check("live log has the rule's numbers (the saved parameters)", (rec["rule"], re
       ("mesos", BR.K_REF, buyer.trading_mesos(BR.SAVED)))
 os.remove(buyer.BUY_LOG)
 
-# -3 standard deviations or more below fair (and at or under 0.8 x fair): always a buy (owner, 2026-11-15; -4 until then,
-# OWNER_DECISIONS 38)
+# -4 standard deviations or more below fair (and at or under 0.8 x fair): always a buy (owner, 2026-11-16; -3 on
+# 2026-11-15, -4 before, OWNER_DECISIONS 38)
 SAV = dict(BR.SAVED)
-F_S, SIG = 10_000, 0.05                  # a cheap scroll: the margin rule never buys it near -3 sd (slot charge)
-p4, p39 = F_S * 10 ** (-3.05 * SIG), F_S * 10 ** (-2.9 * SIG)
-check("the trigger is at -3 sd", BR.SIGMA_BUY, -3.0)
-check("a cheap scroll at -3.05 sd (0.70 x fair, over the 0.70 ratio trigger): not a buy by the margin rule, a buy by the "
+F_S, SIG = 10_000, 0.05                  # a cheap scroll: the margin rule never buys it near -4 sd (slot charge)
+p4, p39 = F_S * 10 ** (-4.05 * SIG), F_S * 10 ** (-3.9 * SIG)
+check("the trigger is at -4 sd", BR.SIGMA_BUY, -4.0)
+check("a cheap scroll at -4.05 sd (0.63 x fair; the ratio trigger is off in these checks): not a buy by the margin rule, a buy by the "
       "sigma trigger",
       (BR.is_buy(SAV, True, F_S, p4, 4e6), BR.is_buy(SAV, True, F_S, p4, 4e6, SIG), BR.units_trigger(SAV, True, 7, F_S, p4, 4e6, SIG)),
       (False, True, 7))
-check("... at -2.9 sd (0.72 x fair): not a buy (neither)", (BR.is_buy(SAV, True, F_S, p39, 4e6, SIG)), False)
-F_N, SIGN = 1_000_000, 0.02              # a tight-sigma NX item: -3 sd is only 0.87 x fair
-pn = F_N * 10 ** (-3.0 * SIGN - 1e-9)
-check("a tight-sigma NX item at -3 sd but 0.87 x fair (over SIGMA_BUY_MAX_RATIO 0.8): not bought (owner, 2026-11-15)",
+check("... at -3.9 sd (0.64 x fair): not a buy (neither)", (BR.is_buy(SAV, True, F_S, p39, 4e6, SIG)), False)
+F_N, SIGN = 1_000_000, 0.02              # a tight-sigma NX item: -4 sd is only 0.83 x fair
+pn = F_N * 10 ** (-4.0 * SIGN - 1e-9)
+check("a tight-sigma NX item at -4 sd but 0.83 x fair (over SIGMA_BUY_MAX_RATIO 0.8): not bought (owner, 2026-11-15)",
       (round(pn / F_N, 2), BR.SIGMA_BUY_MAX_RATIO, BR.sigma_buy(F_N, pn, SIGN), BR.units_trigger(SAV, False, 3, F_N, pn, 4e6, SIGN)),
-      (0.87, 0.80, False, 0))
-SIGW = 0.01                               # tighter still: -3 sd is 0.93 x fair; at 0.8 x fair it is -9.7 sd
-check("... at 0.80 x fair (and -3 sd or more): bought, 1 piece; at 0.81 x fair: not",
+      (0.83, 0.80, False, 0))
+SIGW = 0.01                               # tighter still: -4 sd is 0.91 x fair; at 0.8 x fair it is -9.7 sd
+check("... at 0.80 x fair (and -4 sd or more): bought, 1 piece; at 0.81 x fair: not",
       (BR.sigma_buy(F_N, 0.80 * F_N, SIGW), BR.units_trigger(SAV, False, 3, F_N, 0.80 * F_N, 4e6, SIGW),
        BR.sigma_buy(F_N, 0.81 * F_N, SIGW)), (True, 1, False))
 BR.SIGMA_BUY_MAX_RATIO, MAXR0 = None, BR.SIGMA_BUY_MAX_RATIO
-check("... SIGMA_BUY_MAX_RATIO None: -3 sd alone", BR.sigma_buy(F_N, pn, SIGN), True)
+check("... SIGMA_BUY_MAX_RATIO None: -4 sd alone", BR.sigma_buy(F_N, pn, SIGN), True)
 BR.SIGMA_BUY_MAX_RATIO = MAXR0
 check("no sigma known: the margin rule alone", BR.is_buy(SAV, True, F_S, p4, 4e6, None), False)
 check("sd_below", round(BR.sd_below(100, 10 ** 1.8, 0.05), 6), -4.0)
 
-# 0.70 x fair or under: always a buy too (owner, 2026-10-17: "if -4 std or 0.6 or less price/fair ratio then you auto
-# buy"; 2026-11-15: "you must buy if 0.7 or less of fair instead of the 0.6")
+# 0.65 x fair or under: always a buy too (owner, 2026-10-17: "if -4 std or 0.6 or less price/fair ratio then you auto
+# buy"; 2026-11-15: 0.70; 2026-11-16: "... AND 0.65 or less")
 BR.RATIO_BUY = RATIO0
-check("the ratio trigger is on at 0.70", BR.RATIO_BUY, 0.70)
+check("the ratio trigger is on at 0.65", BR.RATIO_BUY, 0.65)
 check("the cheap NX piece the margin rule never buys (fair 10k): bought at 0.35 x fair now",
       BR.is_buy(MF, False, 10_000, 3_500, 1e6), True)
 check("a cheap scroll at 0.60 x fair, no sigma known: the margin rule wouldn't, the ratio trigger buys the whole offer",
       (BR.limit_price(SAV, True, F_S, 4e6) < 0.6 * F_S, BR.is_buy(SAV, True, F_S, 0.6 * F_S, 4e6),
        BR.units_trigger(SAV, True, 5, F_S, 0.6 * F_S, 4e6)), (True, True, 5))
-check("... at 0.70 x fair: a buy; at 0.71 x fair: not (neither trigger, nor the margin)",
-      (BR.is_buy(SAV, True, F_S, 0.70 * F_S, 4e6), BR.is_buy(SAV, True, F_S, 0.71 * F_S, 4e6)), (True, False))
+check("... at 0.65 x fair: a buy; at 0.66 x fair: not (neither trigger, nor the margin)",
+      (BR.is_buy(SAV, True, F_S, 0.65 * F_S, 4e6), BR.is_buy(SAV, True, F_S, 0.66 * F_S, 4e6)), (True, False))
 check("an NX piece at 0.60 x fair: bought, 1 piece", (BR.is_buy(SAV, False, 50_000, 30_000, 4e6),
                                                      BR.units_trigger(SAV, False, 2, 50_000, 30_000, 4e6)), (True, 1))
-check("either trigger: -3.05 sd at 0.70 (sigma) and 0.60 (ratio) both buy",
+check("either trigger: -4.05 sd at 0.63 (sigma) and 0.60 (ratio) both buy",
       (BR.is_buy(SAV, True, F_S, p4, 4e6, SIG), BR.is_buy(SAV, True, F_S, 0.6 * F_S, 4e6, SIG)), (True, True))
 check("ratio_buy: no fair or no price, no buy", (BR.ratio_buy(0, 100), BR.ratio_buy(100, 0)), (False, False))
 

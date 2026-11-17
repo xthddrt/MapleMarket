@@ -692,3 +692,8 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    the price at or under SIGMA_BUY_MAX_RATIO 0.80 x fair (decision 47); the 0.70 x fair ratio trigger as before. The
    sigma is the item's own, both sides (decision 48). The Deviation tab's rule line and its "Also buy at or below σ"
    box start from -3. Tests: tests/test_buy_rule.py.
+
+51. **The buy triggers: -4 sd with 0.80 x fair, and 0.65 x fair (2026-11-16)**: "lets update the deviations tab to -4 and
+   0.8 or less AND 0.65 or less. and that is also buy trigger." buy_rule.SIGMA_BUY -3.0 -> -4.0 (still with
+   SIGMA_BUY_MAX_RATIO 0.80); RATIO_BUY 0.70 -> 0.65. Either one is a buy, as before. The Deviation tab's rule line and
+   its boxes start from these. Every scraping PC needs `git pull` and a restart. Tests: tests/test_buy_rule.py.

@@ -100,7 +100,8 @@ A_SCROLL_LESSER = 3_000   # a Lesser stat scroll's unit (owner, 2026-10-18, OWNE
 #   another slot hour price. and give it 3k instead of the 6k everything else has": our 3 stores' sales, all history,
 #   research/optimize/slot_charge_by_grade.py: a Lesser unit holds a slot 1.4-1.8 h, Greater 2.8-3.1, Intermediate 3.1-3.9)
 CAP = 0.80     # never above CAP x fair (owner, 2026-10-14: 0.80, was 0.75)
-SIGMA_BUY = -3.0   # owner, 2026-11-15: "lets set buy trigger to be sigma -3 and 0.8 or better. instead of -4" (2026-10-17,
+SIGMA_BUY = -4.0   # owner, 2026-11-16: "-4 and 0.8 or less AND 0.65 or less. and that is also buy trigger" (2026-11-15:
+                   # -3.0, "sigma -3 and 0.8 or better. instead of -4"; 2026-10-17,
                    # OWNER_DECISIONS 38: -4.0, "always buy all items if they are -4 standard deviations or
                    # less than fair price"): an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
                    # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
@@ -109,7 +110,8 @@ SIGMA_BUY_MAX_RATIO = 0.80   # owner, 2026-11-15: "you must buy if -4 std should
                              # fair" (0.8, not 0.85: the owner's choice when asked): the SIGMA_BUY trigger also needs the
                              # price at or under this x fair (an item with a tight sigma reaches SIGMA_BUY sd only a
                              # little under fair). None: SIGMA_BUY sd alone
-RATIO_BUY = 0.70   # owner, 2026-11-15: "you must buy if 0.7 or less of fair instead of the 0.6" (2026-10-17: 0.60, "if
+RATIO_BUY = 0.65   # owner, 2026-11-16: "... AND 0.65 or less" (2026-11-15: 0.70, "you must buy if 0.7 or less of fair
+                   # instead of the 0.6"; 2026-10-17: 0.60, "if
                    # price/fair is 0.6 or less then you automatically buy the item as well"): an offer at or under RATIO_BUY
                    # x fair is a buy, whatever the margin, the slot charge, the cushion or the cap; the same item checks as
                    # SIGMA_BUY stay. None: off
