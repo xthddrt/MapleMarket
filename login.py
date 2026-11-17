@@ -235,6 +235,18 @@ def _game_window():
         return None
 
 
+def _hms():
+    return time.strftime("%H:%M:%S")
+
+
+def _at_login_server():
+    try:
+        import packet_shop
+        return packet_shop.at_login_server()
+    except Exception:   # noqa: BLE001  (not known: the screen decides, as before)
+        return None
+
+
 def _login_try(hwnd, log=print, may_restart=True):
     """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
     "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
@@ -284,13 +296,16 @@ def _login_try(hwnd, log=print, may_restart=True):
             hwnd, restarted, last = new, True, None
             deadline = time.time() + LOAD_TIMEOUT_S
             continue
-        # A shop title such as "CH.18" also looks like the channel screen; the game's status bar wins.
-        playing = in_game(frame)
-        now = None if playing else screen(ws)
+        # A shop title such as "CH.18" also looks like the channel screen; the game's status bar wins. Not looked for
+        # when the words show a login screen and the recording has the game at its login server (4-6 s of OCR a look;
+        # packet_shop.at_login_server)
+        now = screen(ws)
+        playing = False if now is not None and _at_login_server() else in_game(frame)
+        now = None if playing else now
         if now is None:
             if playing:
                 if last is not None:
-                    log("  login: back in the game")
+                    log(f"  login: back in the game ({_hms()})")
                 import chat_box
                 chat_box.keep_minimized(hwnd, log)   # (a login opens it; owner, 2026-10-13: always minimized)
                 if restarted:
@@ -299,7 +314,7 @@ def _login_try(hwnd, log=print, may_restart=True):
             time.sleep(POLL_S)   # loading
             continue
         if now != last:
-            log(f"  login: on the {now} screen")
+            log(f"  login: on the {now} screen ({_hms()})")
         if last is None:
             # On the login screens the channel and place known before are gone (the login puts us on LOGIN_CHANNEL
             # or the first one lit, on another map): forget them now, whether or not this call gets back into the
@@ -347,7 +362,7 @@ def _login_try(hwnd, log=print, may_restart=True):
                 time.sleep(5)
                 continue
             if may_click(now):
-                log(f"  login: channel {pick}")
+                log(f"  login: channel {pick} ({_hms()})")
                 sr.click(hwnd, *tiles[pick], double=True)
         elif now == "character":
             w = find(ws, lambda t: t.startswith("select"), right_of=700)

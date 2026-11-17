@@ -1,0 +1,71 @@
+"""The login's look at each screen without the status-bar OCR when it's not needed (owner, 2026-11-17: "the startup
+signin process is so slow once you get to the maplestory client up"; 14:06-14:07: 13-15 s between two login steps, a
+look being a full-screen OCR, 10-11 s on the busy PC, then the status bar's, 4-6 s). packet_shop.at_login_server: the
+recording's latest login-server connection recent and no map load since. Offline: screens, OCR and clicks stubbed.
+
+    python tests/test_login_fast.py      ends with FAILURES: n
+"""
+import os
+import sys
+import time
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import login  # noqa: E402
+import packet_shop  # noqa: E402
+import shop_reader as sr  # noqa: E402
+
+checks = []
+saved_feed = packet_shop.FEED
+saved = (sr.grab, sr.click, login.words, login.in_game, login._forget_place, login.time.sleep, login._at_login_server)
+try:
+    # -- packet_shop.at_login_server
+    now_ns = time.time_ns()
+    feed = types.SimpleNamespace(poll=lambda: None, login_at=now_ns - 20 * 10**9, room_at=None)
+    packet_shop.FEED = feed
+    a = packet_shop.at_login_server()
+    feed.room_at = now_ns - 60 * 10**9                    # (a map load before the login server: still at the login)
+    b = packet_shop.at_login_server()
+    feed.room_at = now_ns - 5 * 10**9                     # (a map load since: in the game)
+    c = packet_shop.at_login_server()
+    feed.login_at, feed.room_at = now_ns - 400 * 10**9, None   # (a login-server connection long ago: not known)
+    d = packet_shop.at_login_server()
+    checks.append(("at the login server: recent, a map load before, a map load since, long ago",
+                   (a, b, c, d), (True, True, False, None)))
+
+    # -- _login_try: login, world, channels, character, then the game; the status bar looked for only on the game frame
+    W = {"login": [("Log-In", 600, 300), ("Login", 900, 400)], "world": [("World/Channel", 600, 100), ("Windia", 500, 300)],
+         "channels": [("CH.18", 400, 300)], "character": [("Character", 300, 100), ("Select a", 900, 500)],
+         "game": [("Lv.", 300, 750)]}
+    frames = iter(["login", "world", "channels", "character", "game"])
+    status_looks = []
+    sr.grab = lambda hwnd: next(frames)
+    sr.click = lambda *a, **k: None
+    login.words = lambda frame: W[frame]
+    login.in_game = lambda frame: status_looks.append(frame) or frame == "game"
+    login.channel_lit = lambda frame, x, y: True
+    login._forget_place = lambda: None
+    login.time.sleep = lambda s: None
+    import chat_box
+    saved_chat = chat_box.keep_minimized
+    chat_box.keep_minimized = lambda hwnd, log=print: None
+    for known, want in ((True, ["game"]), (None, ["login", "world", "channels", "character", "game"])):
+        frames = iter(["login", "world", "channels", "character", "game"])
+        sr.grab = lambda hwnd: next(frames)
+        status_looks.clear()
+        login._at_login_server = lambda k=known: k
+        got = login._login_try(1, log=lambda m: None, may_restart=False)
+        checks.append((f"at the login server {known}: the status bar looked for on {want}", (got, list(status_looks)),
+                       (True, want)))
+    chat_box.keep_minimized = saved_chat
+finally:
+    packet_shop.FEED = saved_feed
+    (sr.grab, sr.click, login.words, login.in_game, login._forget_place, login.time.sleep, login._at_login_server) = saved
+
+bad = 0
+for name, got, want in checks:
+    good = got == want
+    bad += not good
+    print(f"{'ok  ' if good else 'FAIL'} {name}" + ("" if good else f": got {got}, want {want}"))
+print(f"FAILURES: {bad}")
+sys.exit(1 if bad else 0)

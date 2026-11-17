@@ -450,6 +450,27 @@ def back_at_login():
     return FEED.login_at is not None and (FEED.room_at is None or FEED.login_at > FEED.room_at)
 
 
+LOGIN_RECENT_S = 180   # a login-server connection this recent, with no map load since: the game is on its login screens
+
+
+def at_login_server():
+    """True when the recording shows the game's latest login-server connection under LOGIN_RECENT_S ago with no map load
+    since: it's on its login screens, not in the game (login._login_try then skips the status-bar check, 4-6 s of OCR
+    a look on a busy PC; 2026-11-17 14:06-14:07: 13-15 s between two login steps). False after a map load since;
+    None when not known (no recording, or no login-server connection that recent)."""
+    if FEED is None:
+        start(log=lambda *a: None)
+    try:
+        if FEED is None:
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    if FEED.login_at is None or time.time() - FEED.login_at / 1e9 > LOGIN_RECENT_S:
+        return None
+    return FEED.room_at is None or FEED.room_at < FEED.login_at
+
+
 def map_now(since=0.0, wait_s=0.0):
     """The map the game is on by the recording's latest "set field", when the recording is fresh and that set field came
     after `since` (time.time()); waits up to wait_s for one. None if not known (owner, 2026-11-15: the step back from a
