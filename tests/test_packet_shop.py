@@ -167,12 +167,19 @@ cases = [  # (server seller, server title, screen seller, its exact?, screen tit
     ("Someone", "Shinkita&EQ40-50&Scroll", "S0me", False, "…&EQ40-50&Scroll", True),
     ("Someone", "best you need", "S0me", False, "…u need", True),
     ("Someone", "Equips", "S0me", False, "…", True),
+    # (2026-11-16/17: an exact-read seller alike but not equal, every one the server's; the screen's name was saved)
+    ("SnowVixen", "Etc and more!", "SnowWixen", True, "Etc and more!", True),
+    ("ShadowVv", "0 0", "ShadowWv", True, "0 0", True),
+    ("HollowVoiD", "AP Res, Gear, Pet, Scrolls", "HollowWoiD", True, "AP Res, Gear, Pet, Scrolls", True),
+    ("iNOZUONODIEi", "S>full Assassin gear set", "NOZUONODIE", True, "S>full Assassin gear set", True),
+    ("BLACKP4NTHER", "nx and more cheap", "LACKP4NTHE", True, "nx and more cheap", True),
 ]
 for sv_seller, sv_title, seller, s_ok, title, t_ok in cases:
     check(f"same shop: server {sv_seller!r} {sv_title!r}, screen {seller!r} {title!r}",
           ps.same_shop({"seller": sv_seller, "title": sv_title}, title, seller, t_ok, s_ok)[0], True)
 for sv_seller, sv_title, seller, s_ok, title, t_ok in [
         ("NotAmy", "NX", "Daddy69", True, "NX", True),            # another seller read exactly
+        ("SnowVixen", "Etc and more!", "SnowWixen", True, "Cheap NX", True),   # an alike seller, but another title
         ("NotAmy", "NX", "N0tAmy", False, "Cheap scrolls", True),  # another title read exactly
         ("NotAmy", "NX", "Zx", False, "…scrolls", True),           # a cut title that isn't this one
         ("NotAmy", "NX", "Daddy69", False, "Cheap", False),        # nothing alike

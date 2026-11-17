@@ -633,6 +633,14 @@ def _loose_form(text):
     return re.sub(r"\s+", "", _exact_form(text).lower().replace("0", "o").replace("1", "l").replace("|", "l"))
 
 
+def _seller_slip(screen, server):
+    """A seller "read exactly" that is the server's seller as the font reading slips: "W" for "V", or up to 2 letters cut
+    off its ends (2026-11-16/17, 11 of 11 sent to the screen, all the server's seller, the misspelt name saved:
+    'SnowWixen' for 'SnowVixen', 'LACKP4NTHE' for 'BLACKP4NTHER', 'NOZUONODIE' for 'iNOZUONODIEi')."""
+    a, b = (_exact_form(t).replace("W", "V").replace("w", "v") for t in (screen or "", server or ""))
+    return a == b or (len(a) >= 3 and a in b and len(b) - len(a) <= 2)
+
+
 def _alike(a, b):
     return difflib.SequenceMatcher(None, _loose_form(a), _loose_form(b)).ratio()
 
@@ -647,7 +655,10 @@ def same_shop(header, title, seller, title_checked, seller_checked):
     if seller_checked:
         if _exact_form(seller) == _exact_form(header["seller"]):
             return True, ""
-        return False, f"the screen shows the seller {seller!r}"
+        if not _seller_slip(seller, header["seller"]):
+            return False, f"the screen shows the seller {seller!r}"
+        # (the exact font reading slipped: the title decides, as below)
+
     if len(_loose_form(seller)) >= 3 and _alike(seller, header["seller"]) < OTHER_SELLER_MAX:
         return False, f"the screen shows the seller {seller!r}"
     shown, server_title = _loose_form(title), _loose_form(header["title"])

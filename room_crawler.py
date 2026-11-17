@@ -518,7 +518,11 @@ def same_shop(a, b):
     """Is scan a the same shop as scan b (both read in this crawl)? The same seller (whatever the
     capitals); or a seller name this alike (a misread name) with a matching title or the same items;
     or the same title and the same item list. (A name alone that's only alike isn't enough: two
-    sellers with alike names in one room would skip the second's shop.)"""
+    sellers with alike names in one room would skip the second's shop.) Both read from the game server's data: by the
+    seller's id alone (2026-11-17 13:16, ch5 FM20: "EastNoLose" and "EastNoLose17", both titled "1", were taken for
+    one shop and EastNoLose's reading was dropped)."""
+    if a.get("seller_id") is not None and b.get("seller_id") is not None:
+        return a["seller_id"] == b["seller_id"]
     sa, sb = (a["seller"] or "").lower(), (b["seller"] or "").lower()
     if sa and sa == sb:
         return True
