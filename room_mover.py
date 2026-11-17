@@ -1568,10 +1568,27 @@ def where_am_i(hwnd, fresh=False, log=print):
     reading); else (or with fresh=True) collapse the minimap and read the map's name."""
     if not fresh and known_location() is not None:
         return known_location()
-    set_minimap(hwnd, "collapsed")
-    where = map_name_now(hwnd, log=log)
+    where = server_location()
+    if where is None:   # (no server data: the map's name off the screen)
+        set_minimap(hwnd, "collapsed")
+        where = map_name_now(hwnd, log=log)
     set_location(where)
     return where
+
+
+def server_location():
+    """Where the game server's latest "set field" puts us: "entrance", a room number, or None (not known: no fresh
+    recording, back at the login server since, or not a Free Market map: the screen is read then). Owner, 2026-11-17:
+    "we should trust packet information vs ocr. always"."""
+    import packet_shop
+    if packet_shop.back_at_login() is not False:
+        return None
+    m = packet_shop.map_now()
+    if m is None:
+        return None
+    if m == packet_shop.FM_MAP:
+        return "entrance"
+    return m - packet_shop.FM_MAP if 0 < m - packet_shop.FM_MAP < 100 else None
 
 
 def clear_leftovers(hwnd, log=print):

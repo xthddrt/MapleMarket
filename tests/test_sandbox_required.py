@@ -28,13 +28,13 @@ checks = [
 # task_runner.py from a plain shell: exits 2 before opening its logs
 env = {k: v for k, v in os.environ.items() if k not in ("MM_NESTED", "MM_SANDBOX")}
 env["DISPLAY"] = ":0"
-log = os.path.join(ROOT, "logs", "crawler.log")
-before = os.path.getmtime(log) if os.path.exists(log) else None
+import glob  # noqa: E402
+runs = lambda: set(glob.glob(os.path.join(ROOT, "logs", "crawl_*.log")))   # noqa: E731  (a run opens one at its start)
+before = runs()
 r = subprocess.run([sys.executable, os.path.join(ROOT, "task_runner.py"), "--mover", "--channel", "1"], env=env,
                    capture_output=True, text=True, timeout=60)
-after = os.path.getmtime(log) if os.path.exists(log) else None
-checks.append(("task_runner.py outside the sandbox: exit 2, said so, crawler.log untouched",
-               (r.returncode, "own_display.sh" in r.stderr, before == after), (2, True, True)))
+checks.append(("task_runner.py outside the sandbox: exit 2, said so, no run log opened",
+               (r.returncode, "own_display.sh" in r.stderr, runs() - before), (2, True, set())))
 
 # the client restart: no launcher outside the sandbox
 saved = (arm.LINUX, arm._open_linux_launcher, dict(os.environ))

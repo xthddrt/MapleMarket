@@ -720,8 +720,11 @@ def _scan(hwnd, room, since, log):
     title, seller, title_checked, title_img, seller_checked, seller_img = sr.read_header(frame, anchor)
     same, why = same_shop(header, title, seller, title_checked, seller_checked)
     if not same:
-        log(f"      server data is {header['seller']!r}'s shop {header['title']!r}, but {why}; reading the screen")
-        return None
+        # (the server's data always wins over the screen's reading, owner 2026-11-17: "we should trust packet
+        #  information vs ocr. always": the one shop opened right after the click is the one on screen; every such
+        #  disagreement checked was the screen's misreading, 11 of 11 on 2026-11-16/17)
+        log(f"      note: server data is {header['seller']!r}'s shop {header['title']!r}, but {why}; the server's data "
+            "is used")
     sr.CURRENT_TITLE = header["title"]   # (sent with buy orders: the money account finds the shop by it)
     if sr.BUY_HOOK is not None:
         import nx_trade

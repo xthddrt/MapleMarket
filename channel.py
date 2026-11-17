@@ -361,7 +361,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         return False
     t0 = time.time()
     import packet_shop
-    if packet_shop.channel_now() == ch:   # (the game server's latest set field: already there, no window opened)
+    server = packet_shop.channel_now()   # (the game server's latest set field)
+    if server == ch:   # (already there, no window opened)
         _record_read(ch, log)
         log(f"  already on channel {ch} (the game server's message)")
         return True
@@ -369,12 +370,17 @@ def change_channel(hwnd, ch, log=print, confirm=True):
     if anchor is None:
         return False
     cursor_off_window(hwnd, anchor)
-    f = sr.grab(hwnd)
-    now = on_channel(f, anchor)
-    if now is None or now != on_channel(sr.grab(hwnd), anchor):
-        log("  couldn't read the current channel")
-        close_window(hwnd, log)
-        return False
+    if server is not None:
+        # (the server's channel, not the window's blue button read off the screen: owner, 2026-11-17, "we should trust
+        #  packet information vs ocr. always")
+        now = server
+    else:
+        f = sr.grab(hwnd)
+        now = on_channel(f, anchor)
+        if now is None or now != on_channel(sr.grab(hwnd), anchor):
+            log("  couldn't read the current channel")
+            close_window(hwnd, log)
+            return False
     if not _record_read(now, log):
         close_window(hwnd, log)
         return False

@@ -252,8 +252,8 @@ try:
     check("scan: the buy check sees the whole list once (dry run), with this shop's title", list(hooked),
           [(5, 0, "NotAmy", "NX")])
     screen["seller"] = ("NotAmi", True)
-    check("scan: another seller on screen (read exactly): the screen is read", ps.scan(None, 17, since, log=logs.append),
-          None)
+    check("scan: another seller on screen (read exactly): the server's data all the same (packets win, 2026-11-17)",
+          (ps.scan(None, 17, since, log=logs.append)["seller"], "the server's data is used" in logs[-1]), ("NotAmy", True))
     real = ps.parse_header
     ps.parse_header = lambda b: dict(real(b), seller="langbamsg")
     screen["seller"] = ("Iangbamsg", True)
@@ -264,13 +264,13 @@ try:
     check("scan: a seller not read exactly, alike: the server's", ps.scan(None, 17, since, log=logs.append)["seller"],
           "NotAmy")
     screen["seller"], screen["title"] = ("Zx", False), ("Scr", False)
-    check("scan: nothing read exactly, nothing alike: the screen is read", ps.scan(None, 17, since, log=logs.append),
-          None)
+    check("scan: nothing read exactly, nothing alike: the server's data", ps.scan(None, 17, since, log=logs.append)["source"],
+          "server")
     screen["title"] = ("NX", True)
     screen["seller"] = ("N0tAmy", False)
     screen["title"] = ("Scrolls 4 sale", True)
-    check("scan: seller not exact, another title on screen (read exactly): the screen is read",
-          ps.scan(None, 17, since, log=logs.append), None)
+    check("scan: seller not exact, another title on screen (read exactly): the server's data",
+          ps.scan(None, 17, since, log=logs.append)["title"], "NX")
     screen["title"] = ("N X", True)
     check("scan: the exact font's slips in a title ('N X'): the server's", ps.scan(None, 17, since, log=logs.append)["title"],
           "NX")
