@@ -15,11 +15,14 @@ Feedback is saved to review/feedback.json as you go, keyed by what was reviewed 
 import argparse
 import base64
 import glob
+import gzip
+import io
 import json
 import os
 import re
 import sqlite3
 import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -274,6 +277,11 @@ SERVER_LISTING_COLUMNS = ("listed_quantity", "serial", "upgrades", "expires_at",
 
 
 def sales_list(db):
+    return list(sales_rows(db))
+
+
+def sales_rows(db):
+    """/api/sales's rows one at a time (lists_cache streams them: the whole list at once took ~1 GB)."""
     rows = db.execute(
         "SELECT s.id, s.kind, s.item_name, s.quantity, s.quantity_assumed, s.unit_price, s.bundle_size, s.mesos, "
         "1.0 * s.unit_price / s.bundle_size AS price_each, s.seller, s.shop_title, s.channel, s.room, "
@@ -285,29 +293,98 @@ def sales_list(db):
         + ", ".join(f"COALESCE(l.{c}, pl.{c}) AS {c}" for c in SERVER_LISTING_COLUMNS) + ", sc.source "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
         "LEFT JOIN scans sc ON sc.id = s.scan_id "
-        "ORDER BY julianday(s.seen_at) DESC, s.id DESC").fetchall()
-    return [dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"])) for r in rows]
+        "ORDER BY julianday(s.seen_at) DESC, s.id DESC")
+    return (dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"])) for r in rows)
 
 
 def quotes_list(db, previous=False):
     """Current offers, or (previous) what sellers offered before where they're not current any more."""
+    return list(quotes_rows(db, previous))
+
+
+def quotes_rows(db, previous=False):
     rows = db.execute(
         "SELECT listing_id, scan_id, item_name, quantity, bundle_size, price, price_each, channel, room, seller, "
         "shop_title, last_checked, slot - 1 AS pos, category, is_cash, stats, name_checked, price_checked, stats_checked, "
         "item_id, item_id_checked, seller_checked, title_checked, "
         "last_visit_unopened, last_visit_outcome, room_visit_complete, room_visited_at, "
         + ", ".join(SERVER_LISTING_COLUMNS) + ", source, seller_id"
-        + (", last_seen, reason FROM previous_offers" if previous else " FROM current_offers")).fetchall()
-    return [dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows]
+        + (", last_seen, reason FROM previous_offers" if previous else " FROM current_offers"))
+    return (dict(r, fb_key=listing_key(r["channel"], r["room"], r["last_checked"], r["seller"], r["pos"])) for r in rows)
+
+
+# The Sales and Quotes tabs' lists, made ahead and kept gzipped (owner, 2026-11-17: "taking a while to load"). Made
+# on each request they took 11 s (sales), 38 s (quotes) and 55 s (previously quoted, which also ran the server out of
+# its 2 GB and got it killed). Now a background thread remakes each list every LIST_REFRESH_S while it's in use, and a
+# request gets the ready copy at once.
+LIST_REFRESH_S = 300      # a list in use is remade this often (so it's at most ~5 min plus its build time old)
+LIST_MAX_AGE_S = 1800     # older than this, or none yet: the request waits for a new one
+LIST_IDLE_S = 6 * 3600    # not asked for in this long: not remade any more (until asked again)
+_lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "at", "asked"}
+_lists_lock = threading.Lock()   # one build at a time: each takes up to a minute of the server's 2 CPUs
+
+
+def list_gz(db, key):
+    """A tab's list as gzipped JSON, written row by row (only the compressed copy is held: 33 MB for the 415 MB of
+    previously quoted)."""
+    rows = sales_rows(db) if key == "sales" else quotes_rows(db, key == "previous")
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=5, mtime=0) as gz:
+        gz.write(b"[")
+        for i, r in enumerate(rows):
+            gz.write((b"," if i else b"") + json.dumps(r).encode())
+        gz.write(b"]")
+    return buf.getvalue()
+
+
+def refresh_list(key, max_age):
+    """Remake a list unless it's at most max_age seconds old (another request or the thread may just have made it)."""
+    with _lists_lock:
+        c = _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+        if c["gz"] is not None and time.monotonic() - c["at"] <= max_age:
+            return
+        start = time.monotonic()
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        db.row_factory = sqlite3.Row
+        try:
+            c["gz"], c["at"] = list_gz(db, key), start
+        finally:
+            db.close()
+
+
+def cached_list(key):
+    c = _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+    c["asked"] = time.monotonic()
+    if c["gz"] is None or time.monotonic() - c["at"] > LIST_MAX_AGE_S:
+        refresh_list(key, LIST_MAX_AGE_S)
+    return c["gz"]
+
+
+def keep_lists_fresh(warm=("sales", "quotes")):
+    """The background thread: makes the warm lists at start, then remakes every list asked for lately."""
+    for key in warm:
+        _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+    while True:
+        for key, c in list(_lists.items()):
+            if time.monotonic() - c["asked"] < LIST_IDLE_S:
+                try:
+                    refresh_list(key, LIST_REFRESH_S)
+                except Exception as e:   # (a bad moment in the database: tried again next round; a request still works)
+                    print(f"list {key}: {type(e).__name__}: {e}", flush=True)
+        time.sleep(30)
 
 
 class Handler(BaseHTTPRequestHandler):
     channel = 1
 
-    def send(self, body, ctype="application/json", code=200, cache="no-store"):
+    def send(self, body, ctype="application/json", code=200, cache="no-store", gzipped=False):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        if gzipped and "gzip" not in self.headers.get("Accept-Encoding", ""):
+            data, gzipped = gzip.decompress(data), False   # (every browser takes gzip; this is for scripts)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if gzipped:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.end_headers()
@@ -350,9 +427,9 @@ class Handler(BaseHTTPRequestHandler):
             channels = [c for (c,) in db.execute("SELECT DISTINCT channel FROM crawls WHERE channel IS NOT NULL ORDER BY channel")]
             self.send({"channel": ch, "channels": channels, "rooms": rooms(db, ch), "shops": shops(db, ch)})
         elif url.path == "/api/sales":
-            self.send(sales_list(db))
+            self.send(cached_list("sales"), gzipped=True)
         elif url.path == "/api/quotes":   # ?set=previous: previously quoted
-            self.send(quotes_list(db, query.get("set", [""])[0] == "previous"))
+            self.send(cached_list("previous" if query.get("set", [""])[0] == "previous" else "quotes"), gzipped=True)
         elif url.path == "/api/scan":
             d = scan_detail(db, int(query.get("id", ["0"])[0]), offers=None if SCAN_OFFERS else {})
             if d and "item" in query:
@@ -447,6 +524,7 @@ def main():
         db = sqlite3.connect(DB_PATH, timeout=30)
         schema.ensure_views(db)
         db.close()
+    threading.Thread(target=keep_lists_fresh, daemon=True).start()
     print(f"Review app for channel {args.channel}: http://localhost:{args.port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 

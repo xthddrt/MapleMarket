@@ -2410,6 +2410,7 @@ def main():
     if not TOKEN:
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
     print(f"central server on {args.host}:{args.port}, data in {ROOT}", flush=True)
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 

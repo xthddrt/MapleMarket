@@ -99,6 +99,13 @@ check("/api/sales: listed quantity, expiry and source from the sold listing",
       (sale["kind"], sale["quantity"], sale["quantity_assumed"], sale["listed_quantity"], sale["expires_at"], sale["source"]),
       ("partial_on_first_sight", 60, 0, 100, "2026-12-01T00:00:00", "server"))
 
+# the tabs' lists as served (made ahead, gzipped, row by row): the same rows as the lists
+import gzip  # noqa: E402
+for key, want in (("sales", review_server.sales_list(db)), ("quotes", review_server.quotes_list(db)),
+                  ("previous", review_server.quotes_list(db, previous=True))):
+    check(f"/api/{key}: the gzipped list is the list", json.loads(gzip.decompress(review_server.list_gz(db, key))),
+          json.loads(json.dumps(want)))
+
 d = review_server.scan_detail(db, b)
 check("/api/scan: the scan's source and seller id", (d["source"], d["seller_id"]), ("server", 222))
 by = {x["position"]: x for x in d["listings"]}
