@@ -22,10 +22,22 @@ LINUX = sys.platform.startswith("linux")
 
 
 def _runner_pids():
-    """Python running task_runner.py (its flags allowed), not a shell, editor or pager whose arguments name it."""
+    """Python running task_runner.py (its flags allowed), not a shell, editor or pager whose arguments name it; on Linux
+    only this checkout's: a second scraper on another display runs its own checkout (MapleMarket-2 on :6), and stopping
+    :5's runner must leave it alone (2026-11-17: both on one PC)."""
     out = subprocess.run(["pgrep", "-f", r"^[^ ]*python[^ ]*( -[^ ]+)* ([^ ]*/)?task_runner\.py( |$)"],
                          capture_output=True, text=True).stdout
-    return [int(p) for p in out.split()]
+    return [int(p) for p in out.split() if not LINUX or _checkout_of(int(p)) == os.path.realpath(ROOT)]
+
+
+def _checkout_of(pid):
+    """The folder of the task_runner.py a process runs (its path taken from the process's own working folder)."""
+    try:
+        args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="replace").split("\0")
+        script = next(a for a in args if os.path.basename(a) == "task_runner.py")
+        return os.path.dirname(os.path.realpath(os.path.join(os.readlink(f"/proc/{pid}/cwd"), script)))
+    except (OSError, StopIteration):
+        return None
 
 
 def task_status():
