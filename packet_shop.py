@@ -51,7 +51,7 @@ SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the ex
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
-OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"')
+OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"', b'"login_server"')
 
 
 class Unknown(Exception):
@@ -270,6 +270,7 @@ class Feed:
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x22d), time_ns
         self.refused_at = None     # the last "can't change channel now" (0x1b8, ~5 ms after the request), time_ns
+        self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
 
     def active(self):
         """The recordings written to in the last ACTIVE_S, newest last."""
@@ -319,6 +320,9 @@ class Feed:
                     continue   # (a line cut or garbled: never stops the crawl)
 
     def _take(self, r, path=None):
+        if r.get("kind") == "login_server":
+            self.login_at = max(r["time_ns"], self.login_at or 0)
+            return
         if r.get("kind") != "message" or r.get("direction") != "server_to_client":
             return
         body, op, conn, t = bytes.fromhex(r["body_hex"]), r["opcode"], (path, r.get("conn")), r["time_ns"]
@@ -431,6 +435,19 @@ def channel_refused(since):
     except OSError:
         return None
     return FEED.refused_at is not None and FEED.refused_at / 1e9 > since
+
+
+def back_at_login():
+    """True when the game went back to the login server after its latest map load: its channel server cut it off and it
+    shows "Unable to connect to the game server" (a channel change never goes through the login server). None when the
+    recording isn't running (not known)."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    return FEED.login_at is not None and (FEED.room_at is None or FEED.login_at > FEED.room_at)
 
 
 def map_now(since=0.0, wait_s=0.0):

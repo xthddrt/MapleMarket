@@ -1473,6 +1473,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                     set_outcome((x, y), "full")
                     continue
+            login.check_connected()   # (the game cut off: log back in now, not after each shop "didn't open")
             close_character_info(hwnd)   # it blocks clicks on the shops behind it
             # A shop window still open (one that didn't close) would be read as this shop: close it first.
             if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):

@@ -71,6 +71,7 @@ class ServerSide:
 
     def __init__(self):
         self.buf, self.pending, self.iv, self.handshake, self.dead = bytearray(), [], None, None, False
+        self.login = False   # the login server's greeting (LOGIN_HANDSHAKE_BYTES): the game is back at its login screens
 
     def feed(self, data):
         if self.dead:
@@ -81,7 +82,7 @@ class ServerSide:
                 return []
             n = struct.unpack_from("<H", self.buf)[0]
             if not 8 <= n <= 0x200 or n == LOGIN_HANDSHAKE_BYTES:
-                self.dead = True
+                self.dead, self.login = True, n == LOGIN_HANDSHAKE_BYTES
                 return []
             if len(self.buf) < 2 + n:
                 return []
@@ -136,6 +137,13 @@ class Recording:
         self.f.write(json.dumps({"kind": "message", "direction": "server_to_client", "conn": conn,
                                  "time_ns": time.time_ns(), "opcode": f"0x{opcode:x}", "body_hex": body.hex()}) + "\n")
 
+    def login_server(self, conn):
+        """The game connected to the login server: at the game's start, or after its channel server cut it off (the
+        "Unable to connect to the game server" box). packet_shop.login_since() reads it, so the scraper logs back in at
+        once, not after its next steps fail one by one (2026-11-17 07:58: 22 s of floor changes on the login screen)."""
+        self.f.write(json.dumps({"kind": "login_server", "direction": "server_to_client", "conn": conn,
+                                 "time_ns": time.time_ns()}) + "\n")
+
     def touch(self):
         os.utime(self.path)
 
@@ -162,9 +170,10 @@ async def serve(port, until_gone, log):
             writer.close()
             return
         log(f"packet_proxy: connection {conn} to {host}:{dport}")
-        side = ServerSide()
+        side, told = ServerSide(), False
 
         async def pipe(src, dst, decode):
+            nonlocal told
             try:
                 while data := await src.read(65536):
                     dst.write(data)          # passed on first: decoding never holds the game up
@@ -174,6 +183,9 @@ async def serve(port, until_gone, log):
                             for op, body in side.feed(data):
                                 if op in OPCODES:
                                     rec.write(conn, op, body)
+                            if side.login and not told:
+                                told = True
+                                rec.login_server(conn)
                         except Exception as e:   # (never let a decoding error cut the game's connection)
                             side.dead = True
                             log(f"packet_proxy: connection {conn}: decoding stopped ({e!r})")
@@ -210,7 +222,8 @@ def _selfcheck():
     for i in range(0, len(stream), 7):   # (in pieces, as TCP delivers it)
         got += side.feed(bytes(stream[i:i + 7]))
     assert [(op, body[2:]) for op, body in got] == msgs, got
-    assert ServerSide().feed(struct.pack("<H", 52) + bytes(52)) == [] and get_new_iv(iv) != iv
+    login = ServerSide()
+    assert login.feed(struct.pack("<H", 52) + bytes(52)) == [] and login.login and not side.login and get_new_iv(iv) != iv
     print("packet_proxy self-check: ok")
 
 

@@ -13,6 +13,9 @@ import shop_reader as sr
 
 LOGIN_CHANNEL = 18
 LOAD_TIMEOUT_S = 120
+POLL_S = 0.3          # between two looks at the login screens: the next step as soon as its screen shows
+CLICK_AGAIN_S = 2.5   # ... but a screen's button clicked again only after this long (the server may still be answering;
+                      # the fixed 2-2.5 s wait after every click took ~10 s of each login, owner 2026-11-17: "get back in asap")
 CHANNEL_LIT_SATURATION = 110   # from the login screen to standing in the game
 
 
@@ -107,6 +110,15 @@ class Disconnected(Exception):
     13:21: the channel connection was cut; 20 shops "didn't open" for 4 min behind the login screen's box.)"""
 
 
+def check_connected():
+    """Disconnected at once when the game went back to its login server (packet_shop.back_at_login: its channel server
+    cut it off): the runner's next pass logs back in, instead of the scraper's next steps failing one by one on the
+    login screen first (owner, 2026-11-17: "no time wasted just get back in asap"; 07:58: 22 s of floor changes)."""
+    import packet_shop
+    if packet_shop.back_at_login():
+        raise Disconnected("the game server cut the connection (the game is back at its login server)")
+
+
 LOST_BOX = ("unabletoconnect", "disconnected", "connectionwiththeserver", "lostconnection")
 LOST_BOX_OK_TRIES = 2   # the box closed with OK and the login tried again this often, then the client restarted
 
@@ -192,13 +204,25 @@ def _login_try(hwnd, log=print, may_restart=True):
     from the new game's screen, and GameRestarted once in; not fixed: False at once (was: 38 channel double-clicks
     behind the box). may_restart: stuck at the login, the client restarted once (else just False)."""
     deadline, last, restarted, connecting = time.time() + LOAD_TIMEOUT_S, None, False, False
-    lost = 0
+    lost, clicked, box = 0, {}, False
+
+    def may_click(what):   # (the same button not again within CLICK_AGAIN_S)
+        if time.time() - clicked.get(what, 0.0) < CLICK_AGAIN_S:
+            return False
+        clicked[what] = time.time()
+        return True
+
     while time.time() < deadline:
         frame = sr.grab(hwnd)
         ws = words(frame)
         if connection_lost(" ".join(w for w, _, _ in ws)):
             # (the owner, 2026-11-15: click OK and sign in again, or restart through the launcher: OK first, as it's
             # quick; the box back again means the login itself fails (a passport already used?): a fresh sign-in)
+            again, box = box, True
+            if again and time.time() - clicked.get("ok", 0.0) < CLICK_AGAIN_S:
+                time.sleep(POLL_S)   # (the same box, OK clicked a moment ago: on its way out)
+                continue
+            clicked["ok"] = time.time()
             lost += 1
             if lost > LOST_BOX_OK_TRIES and not restarted:
                 log(f"  login: the game still can't connect after OK and {LOST_BOX_OK_TRIES} logins: restarting it")
@@ -212,8 +236,9 @@ def _login_try(hwnd, log=print, may_restart=True):
             log(f"  login: the game says it lost its connection to the server ({lost}): OK, then signing in again")
             if ok:
                 sr.click(hwnd, ok[1], ok[2])
-            time.sleep(2.0)
+            time.sleep(POLL_S)
             continue
+        box = False
         if says_unverified(" ".join(w for w, _, _ in ws)):
             log("  login: the game says this account has not been verified")
             new = restart_client("the account isn't verified", log)
@@ -234,7 +259,7 @@ def _login_try(hwnd, log=print, may_restart=True):
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
                 return True
-            time.sleep(1.0)   # loading
+            time.sleep(POLL_S)   # loading
             continue
         if now != last:
             log(f"  login: on the {now} screen")
@@ -251,11 +276,11 @@ def _login_try(hwnd, log=print, may_restart=True):
         last = now
         if now == "login":
             w = find(ws, lambda t: t == "login", right_of=800)
-            if w:
+            if w and may_click(now):
                 sr.click(hwnd, w[1], w[2])
         elif now == "world":
             w = find(ws, lambda t: t == "windia")
-            if w:
+            if w and may_click(now):
                 sr.click(hwnd, w[1], w[2])
         if find(ws, lambda t: "connecting" in t):
             # (a step taken, the server answering, on any screen: no more clicks. The character screen kept "Connecting
@@ -287,12 +312,14 @@ def _login_try(hwnd, log=print, may_restart=True):
                 log("  login: no channel can be picked right now; waiting")
                 time.sleep(5)
                 continue
-            log(f"  login: channel {pick}")
-            sr.click(hwnd, *tiles[pick], double=True)
+            if may_click(now):
+                log(f"  login: channel {pick}")
+                sr.click(hwnd, *tiles[pick], double=True)
         elif now == "character":
             w = find(ws, lambda t: t.startswith("select"), right_of=700)
-            sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")
-        time.sleep(2.5)
+            if may_click(now):
+                sr.click(hwnd, w[1], w[2] + 8)   # the sign's middle ("Select a / character")
+        time.sleep(POLL_S)
     path = sr.capture_path("failed", what="login")
     cv2.imwrite(path, sr.grab(hwnd))
     log(f"  login: not in the game after {LOAD_TIMEOUT_S} s (last screen: {last}); screenshot: {path}")

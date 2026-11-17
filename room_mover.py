@@ -258,8 +258,11 @@ def entrance_floor(room):
 
 
 def find_dot(hwnd, tries=12):
-    """my_dot on fresh frames: another dot (a player, an NPC) can be drawn over ours for a moment."""
+    """my_dot on fresh frames: another dot (a player, an NPC) can be drawn over ours for a moment. Disconnected at once
+    when the game went back to its login server (no dot can come: 2026-11-17 07:58, three floor-change tries)."""
+    import login
     for _ in range(tries):
+        login.check_connected()
         pos = my_dot(sr.grab(hwnd))
         if pos is not None:
             return pos
@@ -1966,6 +1969,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     import buyer
     while queue:
         room = queue.pop(0)
+        room_crawler.login.check_connected()   # (cut off since the last room: log back in now, not after this one fails)
         stop_now = os.path.join(sr.ROOT, "stop_now.txt")   # (a stop between rooms, keys let go: a runner ended from
         if os.path.exists(stop_now):                       #  outside mid-walk kept Left held, 2026-10-15 08:46)
             os.remove(stop_now)
