@@ -380,6 +380,9 @@ def go_through_portal(hwnd, key, went_through, log=print):
         if entered:
             return True
         log(f"  Up at dot {dot} didn't go through portal {key}; trying the next spot")
+    import login
+    log(f"  portal {key}: {STUCK_CHANNELS} tries failed: restarting the game")
+    login.restart_or_stop(f"couldn't use portal {key} after {STUCK_CHANNELS} tries", log)
     return False
 
 
@@ -1592,11 +1595,15 @@ def to_entrance(hwnd, log=print):
 def back_to_entrance(hwnd, log=print):
     """to_entrance, looking again once if it fails: a misread map name looks like being lost
     (2026-10-09, channel 13: "map reads None" stopped the pass, while the channel change right
-    after, which only works in the Entrance, went through)."""
+    after, which only works in the Entrance, went through). Repeated failures restart the client."""
     if to_entrance(hwnd, log):
         return True
     time.sleep(3)
-    return to_entrance(hwnd, log)
+    if to_entrance(hwnd, log):
+        return True
+    import login
+    login.restart_or_stop("couldn't get to the Entrance after repeated portal tries", log)
+    return False
 
 
 def change_channel_persistently(hwnd, ch, log=print, confirm=True):
