@@ -69,6 +69,17 @@ def recover_module():
     return account_recover
 
 
+def _forget_place():
+    """The channel and place known before a login are gone (the login puts us on LOGIN_CHANNEL or the first one lit, on
+    another map): forgotten, so the next channel read is a fresh read, not a "mismatch" that stops every later pass.
+    After a client restart too: 2026-11-17 08:35 the new game came up already in the game on channel 38, its login
+    screens never seen, channel 30 still remembered: every pass stopped on "channel mismatch" until the 30-min wait."""
+    import channel
+    import room_mover
+    channel.STATE.update(channel=None, since=None)
+    room_mover.set_location(None)
+
+
 def restart_client(why, log=print, pause_s=0):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
     new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
@@ -79,7 +90,10 @@ def restart_client(why, log=print, pause_s=0):
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None
     try:
-        return account_recover.run(log, why, pause_s=pause_s)
+        hwnd = account_recover.run(log, why, pause_s=pause_s)
+        if hwnd:
+            _forget_place()   # (a new game: it may come up already in the game, its login screens never seen)
+        return hwnd
     except Exception as e:   # noqa: BLE001  (Stuck is alerted inside run; anything else here: alerted the same way)
         account_recover._alert(f"{why}; the restart hit an error ({type(e).__name__}: {e})", log)
         return None
@@ -269,10 +283,7 @@ def _login_try(hwnd, log=print, may_restart=True):
             # game, so the next channel read is a fresh read, not a "mismatch" that stops every later pass (code
             # review 2026-10-11, login.py:58; reset as soon as a login screen is seen: the 120 s can run out
             # while the character loads).
-            import channel
-            import room_mover
-            channel.STATE.update(channel=None, since=None)
-            room_mover.set_location(None)
+            _forget_place()
         last = now
         if now == "login":
             w = find(ws, lambda t: t == "login", right_of=800)
