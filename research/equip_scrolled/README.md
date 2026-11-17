@@ -664,3 +664,12 @@ Needs `central/fair_web` (the Fair export) for the location factors. Small chang
 `ov.py` (the ladder as a method, W kept beside V), `cells.load` (an optional location table),
 `research/rooms/room_tables.py` (`premiums` takes an end time). The printout stays local
 (`round3_report_2026-11-16.txt`).
+
+## 2026-11-17: the formula on its own (`standalone/`)
+
+The owner asked for a formula that prices a copy by itself, almost as accurately as the identical copies' median, and
+gave the check: fit on all the data, then price each copy as if no identical or similar copy existed. On the 10,706
+non-normal sales that have identical copies the identical copies' own price misses by 12.7% (price-weighted), today's
+formula alone by 41.9%, a closed-form "ledger" by 26.2% (typical copy 15.9% / 68.3% / 22.9%). Half the gap; the rest is
+per item (its ladder's distance from the fair bet, what a roll is worth on it). Everything is in
+`standalone/README.md`. Research only.
