@@ -147,6 +147,37 @@ rule.)
   fits the same price-weighted (26.0% with identical ones) but misses the cheap 7-slot armor (finished, each sale
   equal 27.8% against 20.9%) and the 10-slot outfits' low copies (3x over). Kept: 1.4 weapons, 1.6 the rest.
 
+## Four versions side by side (`compare.py`; owner: "the formula right now vs without item level and roll value vs A+B with old formula")
+
+One scorer, earlier sales only, never the identical copies, no better-is-never-cheaper rule. today = the tree moved to
+nearby sales; old + A + B = the tree with the roll table on clean copies (A), moved to nearby sales of the same kind
+(B); new alone = the ledger, no item numbers, no nearby sales; new + item = `anchor.py`. Price-weighted / typical.
+
+| | sales | today | old + A + B | new alone | new + item | identical copies |
+|---|---|---|---|---|---|---|
+| **the whole model** (identical copies first), every sale | 35,994 | 21.4 / 14.7 | 20.8 / 13.8 | 21.4 / 13.8 | **20.4 / 13.6** | |
+| - clean, unusual roll | 11,284 | 24.0 / 23.2 | 23.2 / 18.8 | 23.8 / 18.6 | 22.7 / 18.3 | |
+| - finished | 1,843 | 17.2 / 13.1 | 16.8 / 13.0 | 17.0 / 13.6 | 16.3 / 12.6 | |
+| - slots open | 935 | 38.9 / 42.3 | 35.7 / 38.4 | 35.8 / 41.5 | 33.9 / 37.7 | |
+| - nothing gained | 1,272 | 49.8 / 26.5 | 49.6 / 26.5 | 52.3 / 27.7 | 53.9 / 26.1 | |
+| - clean, normal | 20,660 | 20.0 / 11.1 | 20.0 / 11.1 | 21.5 / 11.1 | 20.0 / 11.1 | |
+| **the copies without identical ones** (the formula prices them) | 5,838 | 40.6 / 59.1 | 38.4 / 32.0 | 40.5 / 31.7 | **36.8 / 29.0** | |
+| - clean, unusual roll | 2,850 | 57.4 / 97.3 | 52.8 / 30.4 | 56.2 / 27.7 | 50.3 / 25.2 | |
+| - finished | 830 | 30.1 / 29.9 | 29.1 / 28.7 | 29.4 / 32.4 | 27.6 / 28.0 | |
+| - slots open | 594 | 45.2 / 60.7 | 40.3 / 51.5 | 40.5 / 61.6 | 37.7 / 50.5 | |
+| - nothing gained | 354 | 73.9 / 36.4 | 73.5 / 36.6 | 81.9 / 40.9 | 86.9 / 34.4 | |
+| - clean, normal | 1,210 | 74.2 / 30.5 | 74.7 / 28.6 | 97.5 / 30.0 | 74.2 / 30.5 | |
+| **the formula only, on the copies that have identical ones** (not clean normal) | 10,706 | 36.6 / 67.5 | 35.7 / 26.9 | 26.2 / 22.9 | **20.4 / 19.8** | 12.7 / 15.9 |
+| - clean, unusual roll | 8,434 | 60.4 / 89.2 | 58.9 / 27.7 | 39.9 / 22.6 | 26.6 / 19.8 | 15.7 / 16.4 |
+| - finished | 1,013 | 16.7 / 15.2 | 16.6 / 15.3 | 13.4 / 11.5 | 13.4 / 11.8 | 8.3 / 7.5 |
+| - slots open | 341 | 44.3 / 43.7 | 37.8 / 33.8 | 36.8 / 44.7 | 36.8 / 38.1 | 26.2 / 23.7 |
+| - nothing gained | 918 | 39.8 / 38.0 | 40.0 / 38.8 | 36.3 / 33.5 | 31.1 / 28.3 | 36.9 / 24.4 |
+
+(new + item prices clean normal copies without identical ones as today does.) As a formula the new one is clearly
+ahead (26.2% alone, 20.4% with the item's numbers, against 35.7%). In the whole model the old formula with A + B gets
+most of it: 20.8% against 20.4%, and 38.4% against 36.8% on the copies the formula prices, because two thirds of the
+mesos are priced by identical copies and its nearby sales do part of what the item's numbers do.
+
 ## What is left
 
 Price-weighted the formula with the item's numbers is still at 1.6 times the target (20.4% against 12.7%): clean
