@@ -492,9 +492,19 @@ def send_reference(cfg, db, st):
     return n
 
 
-def new_screenshots(st):
-    """Screenshots from the last IMAGE_DAYS days not yet sent (or changed since): [(path, size, mtime)]."""
-    first_day = (datetime.now() - timedelta(days=IMAGE_DAYS)).strftime("%Y-%m-%d")
+FULL_SCAN_S = 3600   # all IMAGE_DAYS days looked through this often; between, only today's and yesterday's folders (the
+                     # only ones still written to): every round walked ~245,000 files, 2026-11-17
+_LAST_FULL = [0.0]
+
+
+def new_screenshots(st, full=None):
+    """Screenshots not yet sent (or changed since): [(path, size, mtime)]; from the last IMAGE_DAYS days on a full scan
+    (every FULL_SCAN_S, or full=True), else from today and yesterday."""
+    if full is None:
+        full = time.time() - _LAST_FULL[0] >= FULL_SCAN_S
+    if full:
+        _LAST_FULL[0] = time.time()
+    first_day = (datetime.now() - timedelta(days=IMAGE_DAYS if full else 1)).strftime("%Y-%m-%d")
     sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files WHERE path >= ?",
                                                  ("captures/" + first_day,))}
     out, now = [], time.time()

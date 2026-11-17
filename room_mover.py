@@ -55,6 +55,9 @@ MINIMAP_HEADER_ICON = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_hea
 MINIMAP_BOTTOM_EDGE = cv2.imread(os.path.join(sr.ROOT, "templates", "minimap_bottom_edge.png"), cv2.IMREAD_GRAYSCALE)
 BOTTOM_EDGE_BELOW = {"compact": 93, "full": 137}   # bottom edge template's y minus the title bar's y
 LAST_PANEL_X = 4   # where the panel's title bar was last seen (the game's default spot)
+LAST_PANEL = None  # (x, y) of the title bar's last match: looked for around it first
+NEAR_PX = 48       # ... this far around it (the panel moves only between its states and map sizes: a miss there, the whole
+                   # search area. The whole screen for every look took half the runner's CPU while walking, 2026-11-17)
 PICTURE_OFFSET = (17, 25)     # the map picture's top-left, from the title bar template's top-left (compact panel)
 WALK_SPEED = 160     # map pixels per second while an arrow key is held (measured)
 TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
@@ -93,11 +96,21 @@ def minimap_panel(frame):
     The panel is see-through; its title bar isn't, so that's what's matched. The server's
     scrolling announcement can pass over the title bar: then the panel's bottom edge gives its
     height, and its left edge is where the title bar was last seen (the panel doesn't move by itself)."""
-    global LAST_PANEL_X
+    global LAST_PANEL_X, LAST_PANEL
+    if LAST_PANEL is not None:
+        x0, y0 = max(LAST_PANEL[0] - NEAR_PX, 0), max(LAST_PANEL[1] - NEAR_PX, 0)
+        near = frame[y0:LAST_PANEL[1] + NEAR_PX + MINIMAP_TITLEBAR.shape[0], x0:LAST_PANEL[0] + NEAR_PX + MINIMAP_TITLEBAR.shape[1]]
+        if near.shape[0] >= MINIMAP_TITLEBAR.shape[0] and near.shape[1] >= MINIMAP_TITLEBAR.shape[1]:
+            near = cv2.cvtColor(near, cv2.COLOR_BGR2GRAY)
+            score, (x, y) = max(cv2.minMaxLoc(cv2.matchTemplate(near, tpl, cv2.TM_CCOEFF_NORMED))[1::2]
+                                for tpl in MINIMAP_TITLEBARS)
+            if score >= 0.9:
+                LAST_PANEL_X, LAST_PANEL = x0 + x, (x0 + x, y0 + y)
+                return LAST_PANEL
     area = cv2.cvtColor(_panel_search_area(frame)[0], cv2.COLOR_BGR2GRAY)
     score, (x, y) = max(cv2.minMaxLoc(cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED))[1::2] for tpl in MINIMAP_TITLEBARS)
     if score >= 0.9:
-        LAST_PANEL_X = x
+        LAST_PANEL_X, LAST_PANEL = x, (x, y)
         return x, y
     _, score, _, (_, edge_y) = cv2.minMaxLoc(cv2.matchTemplate(area, MINIMAP_BOTTOM_EDGE, cv2.TM_CCOEFF_NORMED))
     if score < 0.9:
