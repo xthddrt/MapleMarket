@@ -57,3 +57,6 @@ copies with unusual rolls), what was tried, the scores and what is left. The mod
 (a copy is worth what it can still become; the ladder's level solved from the scrolls' fair prices at the time).
 Scrolled copies: 28.5% price-weighted miss against 55% before; the equipment fair line misses clean typical copies
 by 51%, the median of the item's last 50 clean typical sales by 29%. Two days of data. Nothing changed in buying.
+**Evening:** identical copies first (`cells.py`, the README's last section): over every equipment sale the formula
+alone misses by 40.6%; earlier sales and live asks of the same item, stats and slots, the formula only for the gaps,
+20.9%. Also there: a tree fitted to real prices (`tree.py`: doesn't beat the ladder overall), the failed-slot rules.
