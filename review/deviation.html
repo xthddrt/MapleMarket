@@ -26,8 +26,21 @@
   .muted { color: var(--muted); }
   .bar { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
   .bar label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
-  .bar label.trig { grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; color: var(--ink); }
-  .bar label.trig input[type=number] { grid-column: 1 / -1; }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .rule { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--bg); transition: opacity .15s; }
+  .rule.off { opacity: .45; }
+  .rhead { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 14px; cursor: pointer; }
+  .rhead input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .tag { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
+  .rdesc { margin: 6px 0 10px; font-size: 12px; color: var(--muted); }
+  .rnote { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+  .rfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 10px; }
+  .rfields label { display: grid; gap: 3px; font-size: 11px; color: var(--muted); }
+  .rfields input[type=number] { width: 100%; }
+  .cond { display: grid; grid-template-columns: 1fr 76px auto; gap: 8px; align-items: center; font-size: 13px; }
+  .cond input[type=number] { width: 76px; }
+  .rulefoot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+  #ruletext { color: var(--muted); }
   input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   input[type=number] { width: 100px; }
   .btn { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
@@ -63,19 +76,39 @@
 
   <div class="card">
     <h2>Try a buy rule</h2>
-    <div class="bar">
-      <label class="trig"><input id="uselimit" type="checkbox" checked> <b>Buy under the limit</b> (the margin rule)</label>
-      <label>Slot charge, scroll unit <input id="aS" type="number" step="500" min="0"></label>
-      <label>Slot charge, Lesser scroll unit <input id="aL" type="number" step="500" min="0"></label>
-      <label>Slot charge, NX piece <input id="aN" type="number" step="500" min="0"></label>
-      <label>Cushion % <input id="k" type="number" step="1" min="0"></label>
-      <label>Cap × fair <input id="cap" type="number" step="0.01" min="0" max="1"></label>
-      <label class="trig"><input id="usesd" type="checkbox" checked> <b>Buy at or below σ</b> <input id="sdbuy" type="number" step="0.5" max="0" placeholder="e.g. -4"></label>
-      <label>… and at or under × fair <input id="sdratio" type="number" step="0.05" min="0" max="1" placeholder="any, e.g. 0.8"></label>
-      <label class="trig"><input id="useratio" type="checkbox" checked> <b>Buy at or under × fair</b> <input id="ratiobuy" type="number" step="0.05" min="0" max="1" placeholder="e.g. 0.65"></label>
-      <button class="btn" id="reset">Back to the live rule</button>
-      <span class="stat" id="ruletext"></span>
+    <p class="muted" style="margin:0 0 10px">An offer is bought when <b>any ticked way</b> says buy. Untick a way to leave it
+      out; its numbers stay for when you tick it again.</p>
+    <div class="rules">
+      <section class="rule" id="rule-limit">
+        <label class="rhead"><input id="uselimit" type="checkbox" checked> 1. Under the limit <span class="tag">margin rule</span></label>
+        <p class="rdesc">Buy when the price is at or under the limit: what a unit nets at our list price after the 3% fee,
+          less its slot charge, less the cushion, and never over the cap.</p>
+        <div class="rfields">
+          <label>Slot charge: scroll unit<input id="aS" type="number" step="500" min="0"></label>
+          <label>Slot charge: Lesser scroll<input id="aL" type="number" step="500" min="0"></label>
+          <label>Slot charge: NX piece<input id="aN" type="number" step="500" min="0"></label>
+          <label>Cushion %<input id="k" type="number" step="1" min="0"></label>
+          <label>Cap × fair<input id="cap" type="number" step="0.01" min="0" max="1"></label>
+        </div>
+      </section>
+      <section class="rule" id="rule-sd">
+        <label class="rhead"><input id="usesd" type="checkbox" checked> 2. Far below fair <span class="tag">σ trigger</span></label>
+        <p class="rdesc">Buy any offer this many standard deviations under fair, whatever the limit says.</p>
+        <div class="cond">
+          <span>σ below fair at or below</span><input id="sdbuy" type="number" step="0.5" max="0" placeholder="-4"><span>σ</span>
+          <span>and price at or under</span><input id="sdratio" type="number" step="0.05" min="0" max="1" placeholder="any"><span>× fair</span>
+        </div>
+        <p class="rnote">Leave "price at or under" blank for any price.</p>
+      </section>
+      <section class="rule" id="rule-ratio">
+        <label class="rhead"><input id="useratio" type="checkbox" checked> 3. Cheap against fair <span class="tag">× fair trigger</span></label>
+        <p class="rdesc">Buy any offer at or under this share of fair, whatever the limit says.</p>
+        <div class="cond">
+          <span>price at or under</span><input id="ratiobuy" type="number" step="0.05" min="0" max="1" placeholder="0.65"><span>× fair</span>
+        </div>
+      </section>
     </div>
+    <div class="rulefoot"><button class="btn" id="reset">Back to the live rule</button><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Mesos spent: each offer bought whole (a scroll stack's every unit, one NX piece).
       <b>At fair</b>: every unit sold at fair, the 3% fee taken. <b>At our list</b>: sold at our list price (fair, rounded down),
@@ -99,11 +132,9 @@
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
     <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>Live limit</b> is the live
     buy rule's; <b>Your limit</b> is the rule set above: min(cap × fair, (0.97 × our list − slot charge) ÷ (1 + cushion)).
-    <b>Buy at or below σ</b>: any offer at least that many standard deviations below fair is bought as well, whatever
-    its price against the limit or the cap (marked "(σ)"); <b>Buy at or under × fair</b>: the same for any offer at or
-    under that share of fair (marked "(×fair)"). Each of the three ways to buy has its own tick box: untick it to leave it
-    out, and its numbers stay for when you tick it again (e.g. only <b>Buy at or under × fair</b> ticked, at 0.5: every
-    offer at or under half of fair, nothing else).
+    The three ways to buy (<b>Try a buy rule</b>): <b>1. Under the limit</b>, the margin rule; <b>2. Far below fair</b>, any
+    offer that many σ under fair (and, if filled, at or under that share of fair), marked "(σ)"; <b>3. Cheap against
+    fair</b>, any offer at or under that share of fair, marked "(×fair)". 2 and 3 buy whatever the limit says.
     Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
     Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known sales), one row per
     seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
@@ -129,6 +160,11 @@ function rule() {
 }
 function recompute() {
   const R = rule(), keep = 1 - LIVE.fee;
+  for (const [box, id] of [["uselimit", "rule-limit"], ["usesd", "rule-sd"], ["useratio", "rule-ratio"]]) {   // (an unticked way: greyed, its boxes locked)
+    const on = $(box).checked;
+    $(id).classList.toggle("off", !on);
+    $(id).querySelectorAll("input[type=number]").forEach(e => e.disabled = !on);
+  }
   for (const r of DATA) {
     const a = charge(r, R);
     // (the margin rule off, owner 2026-11-16: "i want to just buy everything under 0.5x": no limit, only the triggers buy)
