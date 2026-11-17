@@ -1,0 +1,53 @@
+"""research/optimize/export_equip_deviation.py on a made-up model output: the Equipment deviation tab's rows (one per
+listed copy of the last 24 h, our own offers / time-limited / unpriced copies left out, sd from the copy's own sigma,
+no seller name anywhere) and the Fair tab's factors (owner, 2026-11-17). Offline.
+
+    .venv-research/bin/python tests/test_equip_deviation.py      ends with FAILURES: n
+"""
+import json
+import os
+import sys
+
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "research", "optimize"))
+import export_equip_deviation as E  # noqa: E402
+
+HR = 3600 * 1000
+T = 1_800_000_000_000
+row = lambda i, t, price, final, left, seller=None, q=False: {"id": i, "item": 1, "name": "Work Gloves", "t": T + t * HR, "price": price,
+                                                              "N": 5, "L": left, "final": final, "seller": seller, **({"q": True} if q else {})}
+rows = [row(1, -30, 1000, {"WDEF": 6}, 5), row(2, -2, 1100, {"WDEF": 6}, 5),                 # two sales (one in the window)
+        row(-1, -1, 500, {"WDEF": 6, "WATK": 6}, 2, "SecretSeller", True),                   # listed: half of fair
+        row(-2, -1, 100, {"WDEF": 6}, 5, "Thrifty", True),                                   # our own offer
+        row(-3, -1, 100, {"WDEF": 6}, 5, "SecretSeller", True),                              # time-limited
+        row(-4, -1, 100, {"WDEF": 5}, 5, "SecretSeller", True),                              # the model has no price
+        row(-5, -40, 100, {"WDEF": 6}, 5, "SecretSeller", True)]                             # first seen before the window
+real = np.array([not r.get("q") for r in rows])
+m = {"rows": rows, "real": real, "typ": {1: {"WDEF": 6.0}}, "seg": np.array([0, 0, 3, 0, 0, 1, 0]), "y": np.log10([r["price"] for r in rows]),
+     "fair": np.array([3.0, 3.0, 3.0, 3.0, 3.0, np.nan, 3.0]), "base": np.array([3.0, 3.0, 2.0, 3.0, 3.0, 3.0, 3.0]),
+     "src": np.array(["sales", "sales", "formula", "sales", "sales", "formula", "sales"]), "ns": np.array([0, 1, 0, 2, 2, 0, 2]),
+     "na": np.zeros(7, int), "sigma": np.full(7, np.log10(2) / 2),
+     "info": {-1: ("linux", 3, 7, None, T), -2: ("linux", 1, 1, None, T), -3: ("linux", 1, 1, "2026-12-01", T), -4: ("linux", 1, 1, None, T),
+              -5: ("linux", 1, 1, None, T - 40 * HR)},
+     "listing": {11: 2, 12: 2, 13: 5}}
+d = E.build(m)
+R = [dict(zip(d["cols"], r)) for r in d["rows"]]
+checks = [("one row: our own, the time-limited, the unpriced and the one from before the window are left out",
+           (len(R), d["meta"]["n"], d["meta"]["n_timed"], d["meta"]["n_unpriced"]), (1, 1, 1, 1)),
+          ("the row: price 500 against fair 1,000 with sigma log10(2)/2 is 2 sd under; from the formula; 1 sale of the item in 24 h",
+           [(r["item"], r["copy"], r["kind"], r["price"], r["fair"], r["sd"], r["src"], r["s24"], r["pc"], r["ch"], r["rm"]) for r in R],
+           [("Work Gloves", "+6 WATK · 2/5 slots", "slots left", 500, 1000, -2.0, "formula", 1, "linux", 3, 7)]),
+          ("no seller name in the export", "SecretSeller" in json.dumps(d), False),
+          ("copy_label: a normal clean copy", E.copy_label(rows[0], {"WDEF": 6.0}), "normal stats · 5/5 slots")]
+sale, listing = E.factors(m)
+checks.append(("factors: fair / the clean price, with the source; every reading of a listed copy; none for the unpriced one",
+               (sale, listing), ({1: (1.0, "sales"), 2: (1.0, "sales")}, {11: (10.0, "formula"), 12: (10.0, "formula")})))
+
+bad = 0
+for name, got, want in checks:
+    good = got == want
+    bad += not good
+    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
+print("FAILURES:", bad)

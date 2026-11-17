@@ -68,3 +68,7 @@ left 44% -> 41%. The local tree from real next-cell prices lost: slots-left copi
 **2026-11-17, the baseline** (owner: "Yes, make it baseline"): `fundamental.py`'s `baseline()`, the formulation with round
 two's weights for identical sales and asks and "better is never cheaper" on the gap price only: 20.4% (round two
 20.9%), three chosen numbers, the later half 19.4% against 20.3%. Research only; rerun as the data grows.
+**2026-11-17, on the website** (not in buying): `research/equip_scrolled/model.py` prices every equipment sale and listed
+copy; `research/optimize/export_equip_deviation.py` (run by `refresh_scalp.py --fair` before the Fair export) writes the
+Equipment deviation tab (`/equip-deviation`) and the factors behind the Fair tab's Stat-adjusted switch and the
+equipment fair lines. The repo README, "Equipment on the website".

@@ -56,7 +56,10 @@ def families(db):
     return out
 
 
-def main(out, path):
+def build(path, queries=()):
+    """The dict main() pickles. queries [(id, item id, stats json, price, t ms, upgrades, seller, serial)]: copies to
+    PRICE (model.py: listed copies), added as rows flagged "q" after everything is made from the sales; they never
+    count as a sale (cells.Data.real)."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     gi = {r["item_id"]: r for r in db.execute("SELECT * FROM game_items WHERE category = 'Equip' AND is_cash = 0 "
@@ -163,10 +166,23 @@ def main(out, path):
         r["B"] = B
         r["scroll"] = {t[3]: fair.at(t[3], r["t"] - 1) for f in fams[r["type"]] for t in f["tiers"]}
     vol = {str(i): n for i, n in db.execute("SELECT item_id, COUNT(*) FROM sales GROUP BY item_id")}   # (sales per scroll)
-    pickle.dump({"rows": rows, "typ": typ, "fams": fams, "vol": vol}, open(out, "wb"))
+    for qid, item, stats, price, t, up, seller, serial in queries:
+        type_, L, final = parse(stats)
+        if item in typ and type_ in touched and L is not None and L <= gi[item]["upgrade_slots"]:
+            rows.append({"id": qid, "item": item, "name": gi[item]["name"], "type": type_, "t": t, "price": price,
+                         "N": gi[item]["upgrade_slots"], "L": L, "k": up, "final": final, "first_sight": False, "B": {},
+                         "typical": int(L == gi[item]["upgrade_slots"] and typical(item, type_, final)), "q": True,
+                         "seller": seller, "serial": serial,
+                         "scroll": {x[3]: fair.at(x[3], t - 1) for f in fams[type_] for x in f["tiers"]}})
+    return {"rows": rows, "typ": typ, "fams": fams, "vol": vol}
+
+
+def main(out, path):
+    d = build(path)
+    rows, typ = d["rows"], d["typ"]
+    pickle.dump(d, open(out, "wb"))
     n_sc = sum(r["L"] < r["N"] for r in rows)
-    print(f"{len(rows)} sales ({n_sc} with used slots, {sum(r['typical'] for r in rows)} clean typical), {len(typ)} items, "
-          f"{len(asks)} items with live-ask readings")
+    print(f"{len(rows)} sales ({n_sc} with used slots, {sum(r['typical'] for r in rows)} clean typical), {len(typ)} items")
 
 
 if __name__ == "__main__":

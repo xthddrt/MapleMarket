@@ -1,0 +1,103 @@
+"""The equipment fair price the website uses (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
+equipments"): fundamental.py's baseline, for every sale and every listed copy. Not used by buying.
+
+    m = model.run(db_path)      # every equipment sale and every listed copy (one per serial and stats, at its first reading)
+
+A copy's fair price at a time (only what was read before it; README.md, "The baseline"):
+  1. identical copies (same item, stats, slots left): the median of their earlier sales, each weighing 1, and the 10th
+     percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 2. Here WITHOUT the same seller's sales and asks and without the copy's own
+     (a listed copy must not price itself or its seller's other copies of it: the Equipment deviation page looks for
+     cheap offers). fundamental.baseline() keeps them; on the sales that made no difference (20.9% -> 21.1%).
+  2. none: the formula (wearer's ladder, fair-bet tree, r 1.5, lam 1.0), moved to the item's nearby earlier sales
+     (n0 1), never above a better / below a worse copy's sale-based price.
+Left out against baseline(): the shops' location factors (the middle half within 1%: 0.2 of a point of miss).
+The scroll prices in the formula are the exported fair lines' (central/fair_web, the last export's: a copy read after
+its last point uses that point).
+
+Returns a dict of arrays over rows (the sales, then the listed copies): rows, real (a sale), fair (log10, nan: no
+price: the item has under 3 clean sales, or no clean price yet), base (log10 of the item's clean normal price then),
+src ("sales" / "asks" / "formula"), ns / na (identical earlier sales / live asks used), sigma (log10: half the
+16th-84th percentile gap of the SALES' misses against this same price, by kind of copy and source: measured, not
+chosen), typ {item: its normal clean copy's stats}, info {query id: (machine, channel, room, expires_at, last
+reading ms)} and listing {listing id: row} for every reading of a listed copy.
+"""
+import os
+import sqlite3
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rooms"))
+import cells  # noqa: E402
+import data  # noqa: E402
+import fundamental as fu  # noqa: E402
+from build import ms  # noqa: E402
+from report import mix  # noqa: E402
+
+MIN_SIGMA_N = 30      # a (kind, source) group with fewer sales takes its source's spread, then every sale's
+MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule for scrolls and NX: 3 or more live asks)
+
+
+def listed(db):
+    """([(query id, item, stats, price, t ms, upgrades, seller, serial)], {query id: (machine, channel, room, expires_at,
+    last reading ms)}, {listing id: query id}): every listed copy with the game server's stats, once per serial and
+    stats (a copy scrolled between two readings is another copy), at its first reading."""
+    q, info, of = {}, {}, {}
+    for lid, item, stats, price, serial, up, exp, at, seller, machine, ch, rm in db.execute(
+            "SELECT l.id, l.item_id, l.stats, l.price, l.serial, l.upgrades, l.expires_at, s.scanned_at, s.seller, s.machine, "
+            "s.channel, s.room FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.stats_checked = 1 AND l.stats IS NOT NULL "
+            "AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0 AND s.excluded IS NULL ORDER BY s.scanned_at, l.id"):
+        k = (serial, stats)
+        if k not in q:
+            q[k] = -(len(q) + 1)
+            info[q[k]] = [(q[k], item, stats, price, ms(at), up, seller, serial), machine, ch, rm, exp, ms(at)]
+        info[q[k]][5] = ms(at)
+        of[lid] = q[k]
+    return [v[0] for v in info.values()], {k: tuple(v[1:]) for k, v in info.items()}, of
+
+
+def source(ns, na):
+    return np.where(ns >= 5, 0, np.where(ns >= 1, 1, np.where(na >= 1, 2, 3)))
+
+
+def run(db_path, offers=True, min_asks=MIN_ASKS):
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    queries, info, of = listed(db) if offers else ([], {}, {})
+    D = cells.load(data.build(db_path, queries), db_path)
+    (S, ns), (A, na) = D.sales_comp(seller=False, serial=False), D.ask_comp(10, seller=False)
+    A = np.where(na >= min_asks, A, np.nan)      # (one or two asks are one seller's wish: a 69,696,969 umbrella, 2026-11-16)
+    L = mix(D, [(S, ns), (A, 2.0)])
+    X = fu.Prep(D, L=L)
+    P = X.price(X.formula(fu.R, fu.LAM), fu.N0, clip="gap", L=L)[0]
+    ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
+    src = source(ns, na)
+    # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back
+    res, ok = D.y - P, D.real & np.isfinite(P)
+    half = lambda m: float(np.subtract(*np.percentile(res[m], [84, 16])) / 2)
+    every = half(ok)
+    by_src = {s: (half(ok & (src == s)) if (ok & (src == s)).sum() >= MIN_SIGMA_N else every) for s in range(4)}
+    sigma = np.empty(D.n)
+    for g in range(len(D.segs)):
+        for s in range(4):
+            m = (D.seg == g) & (src == s)
+            sigma[m] = half(ok & m) if (ok & m).sum() >= MIN_SIGMA_N else by_src[s]
+    row = {r["id"]: i for i, r in enumerate(D.rows)}
+    return {"rows": D.rows, "real": D.real, "typ": D.d["typ"], "fair": P, "base": X.b, "seg": D.seg, "segs": D.segs, "y": D.y,
+            "src": np.array(["sales", "sales", "asks", "formula"])[src], "ns": ns, "na": na, "sigma": sigma,
+            "info": info, "listing": {lid: row[q] for lid, q in of.items() if q in row}}
+
+
+def self_check():
+    assert list(source(np.array([7, 2, 0, 0]), np.array([0, 3, 4, 0]))) == [0, 1, 2, 3]
+    print("model self-check ok")
+
+
+if __name__ == "__main__":
+    self_check()
+    if len(sys.argv) > 1:
+        import time
+        t0 = time.time()
+        m = run(sys.argv[1])
+        q = ~m["real"]
+        print(f"{m['real'].sum()} sales, {q.sum()} listed copies ({np.isfinite(m['fair'][q]).mean():.0%} priced) in {time.time() - t0:.0f} s")

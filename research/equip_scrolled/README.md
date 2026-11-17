@@ -14,6 +14,13 @@
 > Found after the scores were seen, on under two days of full stats: rerun before trusting it. Research only,
 > nothing wired into buying. Details: the round-three section at the end.
 
+> **On the website, 2026-11-17 (owner: "merge this into maplemarket fairpricing model for equipments"):** `model.py`
+> runs the baseline for every sale and every listed copy (data.build's `queries`, `cells.Data.real`: a copy to price
+> never counts as a sale); without the same seller's sales and asks, asks only from 3 on, no location factors: 20.7%
+> on the sales (baseline() 20.4%; with single asks 20.5%: one ask can be a 69,696,969 umbrella). It feeds the Fair
+> price tab's Stat-adjusted switch and the Equipment deviation tab (`research/optimize/export_equip_deviation.py`;
+> the repo README, "Equipment on the website"). Buying is unchanged.
+
 Where this stands, for whoever picks it up next (the owner continues on another computer). Nothing here is wired
 into buying, the feed or the website: research scripts only. Pricing is the owner's decision (CLAUDE.md).
 

@@ -316,6 +316,7 @@ before the window being tested. Each 12 h window is its own run, scored only on 
 | `research/automation/DESIGN.md` | the design for the 3-account trader (the next work) |
 | `review/backtest.html`, `review/scalp.html`, `review/chart.js` | the Backtest and Scalp tabs (routes in review_server.py) |
 | `research/fairprice/export_fair.py`, `review/fair.html` | the Fair price tab: every item's fair price and ±1σ band over its whole history, every sale and offer |
+| `research/equip_scrolled/model.py`, `research/optimize/export_equip_deviation.py`, `review/equip_deviation.html` | the equipment fair model on the website (owner, 2026-11-17; not used by buying) and the Equipment deviation tab, below |
 
 **Run it on the website PC** (needs the SSH key, like `deploy/fetch_central.py`):
 ```
@@ -328,6 +329,27 @@ MARKET_ROOT=central .venv/bin/python central_server.py --port 8765   # then http
 double-click `refresh_tabs.cmd`: it refreshes **only the Fair price tab** (`refresh_scalp.py --fair --push` with
 `.venv-research`, the research packages; about 2-3 minutes). The Scalp and Backtest tabs are refreshed only when the
 owner asks for them (owner, 2026-10-11: they take too long): `refresh_scalp.py --push` (about 6 minutes). The server refresh (`deploy/setup_scalp_server.py`) isn't used.
+
+**Equipment on the website (owner, 2026-11-17).** The Fair refresh first runs the equipment fair model
+(`research/optimize/export_equip_deviation.py`: `research/equip_scrolled/model.py`, the baseline of
+`research/equip_scrolled/README.md`; about 90 s and 1.3 GB more; a failure never stops the Fair tab). It prices every
+equipment sale and every listed copy with the game server's stats, each from what was read before it: the earlier
+sales of identical copies (same item, stats and slots left) and 3 or more live offers of them, else a formula (what a
+wearer pays for the stats plus what scrolling the open slots is worth, moved to the item's nearby sales); never from
+the copy itself or its seller's other copies of it. Two things use it:
+- **The Fair price tab's Stat-adjusted switch.** A copy's factor is now the model's fair for that copy / the item's
+  clean normal price then (before: `equip_value.py`'s stat factors, unscrolled copies only; scrolled copies had none).
+  Copies the model can't price (read without the game server's stats, or an item with under 3 clean sales) keep
+  `equip_value`'s factor. The equipment fair line is now made from each copy's clean-normal-equivalent price
+  (price / factor) where identical copies' sales or offers give the factor, so the adjusted points and the line are
+  the same thing; copies priced only by the formula, and readings without stats, enter the line as read, as before.
+  If the factors weren't made from the same snapshot, the export says so and everything is as before.
+- **The Equipment deviation tab** (`/equip-deviation`, `central/equip_deviation_web/quotes.json`,
+  `deploy/push_backtest.py equip_deviation`): every equipment copy first seen listed in the last 24 h against its
+  fair price, with σ below fair (σ measured: the spread of real sales against the same model, by kind of copy and by
+  where the fair came from) and two buy triggers only, "at or below N σ" and "at or under N × fair" (both ticked: both
+  must hold). It starts on fair prices from 3 or more identical sales: a fair from one sale can be one odd sale
+  (2026-11-16: Red Silky Boots, one sale at 99,999 among offers at 4,000). Nothing there buys anything.
 
 **Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
 tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;

@@ -75,7 +75,7 @@ class Data:
                 finals[item].append((final, L))
             return reg[item][key]
         for r in rows:
-            r["seller"], r["serial"] = sale_keys.get(r["id"], (None, None))
+            r["seller"], r["serial"] = sale_keys.get(r["id"], (r.get("seller"), r.get("serial")))   # (a query row carries its own)
             r["cell"] = cell(r["item"], r["final"], r["L"])
         slots = {r["item"]: r["N"] for r in rows}
         seen, sellers = {}, {}
@@ -112,6 +112,7 @@ class Data:
         self.y = np.log10([r["price"] for r in rows])
         self.w = np.array([r["price"] for r in rows], float)
         self.t = np.array([r["t"] for r in rows])
+        self.real = np.array([not r.get("q") for r in rows])     # (False: a copy to price, data.build's queries: never a sale)
         typ, fams = d["typ"], d["fams"]
         used = np.array([r["L"] < r["N"] for r in rows])
         left = np.array([r["L"] > 0 for r in rows])
@@ -152,7 +153,7 @@ class Data:
         for g in by.values():
             g = np.array(g)
             for i in g:
-                e = g[self.t[g] < self.t[i]]
+                e = g[(self.t[g] < self.t[i]) & self.real[g]]
                 self.sc[i] = (self.y[e], self.t[i] - self.t[e],
                               np.array([rows[j]["seller"] == rows[i]["seller"] for j in e], bool),
                               np.array([rows[i]["serial"] is not None and rows[j]["serial"] == rows[i]["serial"] for j in e], bool), e)
@@ -240,7 +241,7 @@ def wmedian(v, w):
 
 def load(pkl, db_path, loc=None):
     """loc {(channel, room): factor}: every sale's and listed copy's price divided by its shop's (fundamental.py)."""
-    d = pickle.load(open(pkl, "rb"))
+    d = pkl if isinstance(pkl, dict) else pickle.load(open(pkl, "rb"))     # (model.py gives data.build's dict itself)
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     f = (lambda ch, rm: loc.get((ch, rm), 1.0)) if loc else (lambda ch, rm: 1.0)
     if loc:

@@ -502,9 +502,18 @@ def main(argv=None):
             log(f"=== feed done in {time.time() - t0:.0f} s")
             return 0
         if args.fair:   # the Fair price tab only (the Scalp and Backtest tabs stay as they were)
+            # the equipment model first (owner, 2026-11-17): its factors for the Fair tab's Stat-adjusted switch and the
+            # equipment fair lines, and the Equipment deviation tab; it never stops the Fair tab (without it the Fair
+            # export says so and uses equip_value's factors as before)
+            equip = False
+            try:
+                run("equipment model", [PY, os.path.join(HERE, "export_equip_deviation.py")], env)
+                equip = True
+            except Exception as e:   # noqa: BLE001
+                log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
             run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
             if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"], env)
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else []), env)
             log(f"=== fair done in {time.time() - t0:.0f} s")
             return 0
         if not server:

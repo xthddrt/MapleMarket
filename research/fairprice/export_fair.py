@@ -13,6 +13,7 @@ then swapped in (export_web.publish).
 """
 import argparse
 import os
+import pickle
 import sys
 import time
 
@@ -33,6 +34,45 @@ KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
 
 
 PERM = set()   # items the game server's data has shown permanent (H.permanent_items), set by main
+EQUIP_FACTORS = os.path.join(mm_paths.REPO, "central", "equip_fair.pkl")
+FACTORS = None   # the equipment model's (equip_factors), set by main
+
+
+def equip_factors():
+    """The equipment model's copy factors (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
+    equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"): ({sale id: (factor,
+    source)}, {listing id: (factor, source)}), factor = the copy's fair / the item's clean normal price then
+    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). None when they weren't made from
+    this snapshot (the ids differ between snapshots): equip_value's factors as before."""
+    try:
+        if not mm_paths.check_stamp(EQUIP_FACTORS, mm_paths.fingerprint()):
+            print("equipment model: no factors for this snapshot (export_equip_deviation.py not run on it): the "
+                  "Stat-adjusted switch uses equip_value's as before", flush=True)
+            return None
+        with open(EQUIP_FACTORS, "rb") as fh:
+            d = pickle.load(fh)
+        return d["sale"], d["listing"]
+    except Exception as e:   # noqa: BLE001  (the tab is made either way)
+        print(f"equipment model: factors not read ({type(e).__name__}: {e}): equip_value's as before", flush=True)
+        return None
+
+
+def clean_equivalent(sales, quotes, q2l):
+    """The fair line's input for equipment: each sale's and offer's price brought to the item's clean normal copy
+    (price / factor) where identical copies' real prices give the factor ("sales", "asks"); a formula factor is too
+    wide for the line (the 10th percentile of the asks would follow its misses), so those copies stay as read, as
+    every copy did before."""
+    by_sale, by_listing = FACTORS
+    out = []
+    for df, f in ((sales, sales.sale_id.map(lambda i: by_sale.get(i, (np.nan, ""))[0] if by_sale.get(i, (0, "formula"))[1] != "formula" else np.nan)),
+                  (quotes, quotes.quote_id.map(q2l).map(lambda i: by_listing.get(i, (np.nan, ""))[0] if by_listing.get(i, (0, "formula"))[1] != "formula" else np.nan))):
+        f = f.astype(float)
+        m = f.notna() & (f > 0)
+        df = df.copy()
+        df.loc[m, "price_each"] = df.loc[m, "price_each"] / f[m]
+        df.loc[m, "lp"] = df.loc[m, "lp"] - np.log10(f[m])
+        out.append(df)
+    return out
 
 def kind_of(info):
     if info.get("is_cash"):
@@ -46,6 +86,10 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     ev_all = ev_all or ev
     rows = []
     W.load_equip_labels()
+    if FACTORS and W.EQUIP:   # the equipment model's factor in place of equip_value's, the label kept; a copy the model
+        for mine, labels in zip(FACTORS, W.EQUIP):   # doesn't price keeps equip_value's (unscrolled copies only)
+            for i, (f, _) in mine.items():
+                labels[i] = (f, labels.get(i, (None, None))[1])
     sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
     import quote_book
     qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id", "t", "outcome"]]
@@ -151,7 +195,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "first_seen": W.ms(t_first),
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment on its prices as read, readings without stats included, no stat adjustment); A's weight: NX 0.8, stat scrolls 0.5, others 0.6 (owner 2026-11-15); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-17 each copy's price brought to the item's clean normal copy by the equipment model where identical copies' sales or asks price it, else as read); A's weight: NX 0.8, stat scrolls 0.5, others 0.6 (owner 2026-11-15); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
@@ -179,6 +223,14 @@ def main(argv=None):
     PERM = H.permanent_items()
     perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, PERM)], quotes=quotes[~H.timed_apart(quotes, PERM)],
                                  keys=keys)
+    global FACTORS
+    FACTORS = equip_factors()
+    if FACTORS:   # equipment's line: on each copy's clean-normal-equivalent price (the tab's tables keep the prices as read)
+        sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
+        import quote_book
+        import pandas as pd
+        qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
+        perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id)
     ev = fair_v3.item_events(perm, equip_stats=False)
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
     # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind

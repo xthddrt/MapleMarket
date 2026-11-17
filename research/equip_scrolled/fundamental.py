@@ -128,7 +128,7 @@ def earlier(D, mask):
 
 def clean_price(D):
     """log10 B per sale (see the top)."""
-    hist = earlier(D, D.seg == 0)
+    hist = earlier(D, (D.seg == 0) & D.real)
     typ, fams, first = D.d["typ"], D.d["fams"], {}
     for r in D.rows:
         first.setdefault(r["item"], r)
@@ -152,7 +152,7 @@ def clean_price(D):
 
 def plain_value(D, b):
     """(log10 plain value per sale, {type: measured share}) (see the top)."""
-    used_up = (D.seg == 4) & np.array([r["L"] == 0 for r in D.rows])
+    used_up = (D.seg == 4) & np.array([r["L"] == 0 for r in D.rows]) & D.real
     types = np.array([r["type"] for r in D.rows])
     ratio = D.y - b
     ok = used_up & np.isfinite(ratio)
@@ -180,7 +180,7 @@ def lookup(D, recipe=True):
 def neighbours(D, idx):
     """{sale: the earlier sales of the same item within reach 0.5 by stats and slots (report.near_sales' distance)}."""
     cell = np.array([r["cell"] for r in D.rows])
-    hist, out = earlier(D, np.ones(D.n, bool)), {}
+    hist, out = earlier(D, D.real), {}
     for i in idx:
         item = D.rows[i]["item"]
         tg, g = hist[item]
@@ -219,7 +219,7 @@ def bounds(D, last=20):
                         hi[i] = price[known][ge].min()
                     if le.any():
                         lo[i] = price[known][le].max()
-            for i in g[k:j]:
+            for i in g[k:j][D.real[g[k:j]]]:       # (a copy to price is bounded like a sale, and bounds nothing)
                 hist[cell[i]].append(D.y[i])
                 price[cell[i]] = np.median(hist[cell[i]][-last:])
             k = j
@@ -229,11 +229,12 @@ def bounds(D, last=20):
 class Prep:
     """What the formulation needs from one Data (prices as given: divided by the location factors or not)."""
 
-    def __init__(self, D, recipe=True):
+    def __init__(self, D, recipe=True, L=None):
+        """L: rule 1's prices when they are not lookup()'s (model.py: without the same seller's)."""
         self.D = D
         self.b = clean_price(D)
         self.u0, self.share = plain_value(D, self.b)
-        self.L = lookup(D, recipe)
+        self.L = lookup(D, recipe) if L is None else L
         self.lo, self.hi = bounds(D)
         self.sub = np.where((D.seg != 0) & np.isfinite(self.b))[0]
         self.rows = [dict(D.rows[i], _b=10 ** self.b[i], _u0=10 ** self.u0[i]) for i in self.sub]
