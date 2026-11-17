@@ -358,6 +358,7 @@ def close_game(log):
     hwnd = gio.find_window(GAME_TITLE)
     if hwnd is None:
         log("  account fix: the game isn't open")
+        end_leftover_game(log)
         return
     for attempt in range(1, CLOSE_TRIES + 1):
         log("  account fix: closing the game (its close button, then OK)" + (f": try {attempt} of {CLOSE_TRIES}"
@@ -370,6 +371,59 @@ def close_game(log):
         except Exception:   # noqa: BLE001
             pass
     raise Stuck(f"the game didn't close ({CLOSE_TRIES} tries, {CLOSE_WAIT_S} s each)")
+
+
+GAME_PROCESS_PATH = "\\nexon\\library\\maplestory"   # (MapleStory.exe, its anti-cheat and overlay, in the Wine prefix)
+
+
+def _game_running():
+    """Linux: this prefix's game processes (by their path in the prefix), window or not."""
+    if not LINUX:
+        return []
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    return [line.split(None, 1)[0] for line in out.splitlines()
+            if GAME_PROCESS_PATH in line.lower() and _own_prefix(line.split(None, 1)[0])]
+
+
+def end_leftover_game(log):
+    """The game's main window gone but its process still running (2026-11-17 12:36: after a login-server cut it closed
+    its window and left only "You have been disconnected from the login server" with OK; the launcher's PLAY then only
+    spun, as the game was still running, and every restart failed): ended, so PLAY starts a new one."""
+    left = _game_running()
+    if not left:
+        return
+    log(f"  account fix: the game still runs without its window ({len(left)} processes): ended")
+    gio.linux.note_closing()
+    subprocess.run(["kill", "-9"] + left, capture_output=True)
+    end = time.time() + 10
+    while time.time() < end and _game_running():
+        time.sleep(POLL_S)
+
+
+def restart_everything(log):
+    """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
+    sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
+    opens it again within 5 s; the scraper's X connection reconnects, game_io/linux._d; the sandbox starts again with
+    the launcher). For a launch that failed every try (owner, 2026-11-17: "if it gets stuck like this to restart
+    everything including wayland"). False when not on such a display (nothing done)."""
+    sandbox, disp = os.environ.get("MM_SANDBOX"), os.environ.get("DISPLAY", "")
+    if not (LINUX and gio.linux.NESTED and sandbox and disp.startswith(":")):
+        return False
+    log(f"  account fix: restarting everything: the sandbox (the game, the launcher, Chrome) and the display {disp}")
+    gio.linux.note_closing()
+    subprocess.run([sandbox, "--stop"], capture_output=True, timeout=30)
+    subprocess.run(["pkill", "-TERM", "-u", str(os.getuid()), "-f", f"^Xwayland {disp}( |$)"], capture_output=True)
+    up = lambda: subprocess.run(["xdpyinfo", "-display", disp], capture_output=True).returncode == 0  # noqa: E731
+    end = time.time() + 10
+    while time.time() < end and up():   # (gone first: else the old server is taken for the new one)
+        time.sleep(POLL_S)
+    end = time.time() + 60
+    while time.time() < end and not up():
+        time.sleep(1)
+    if not up():
+        raise Stuck(f"the display {disp} didn't come back after it was restarted")
+    log(f"  account fix: the display {disp} is back")
+    return True
 
 
 def _launcher_running():
@@ -643,6 +697,25 @@ def _last_restart():
         return 0.0
 
 
+def _launch(account, log):
+    """The launcher opened, Google's sign-in, PLAY: the new game window; up to LAUNCH_TRIES, the launcher quit and
+    opened again each time, then Stuck."""
+    for attempt in range(1, LAUNCH_TRIES + 1):
+        try:
+            open_launcher(log)
+            sign_in_with_google(account, log)
+            return play(log)
+        except OwnersTurn:
+            raise
+        except Stuck as e:
+            if attempt == LAUNCH_TRIES:
+                raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")
+            log(f"  account fix: {e}: quitting the launcher and starting again from opening it "
+                f"(try {attempt + 1} of {LAUNCH_TRIES})")
+            close_launcher(log)
+            end_leftover_game(log)   # (a game PLAY started that never showed its window: else the next PLAY only spins)
+
+
 def run(log=print, why="the account isn't verified", pause_s=0):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
     finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
@@ -671,20 +744,20 @@ def run(log=print, why="the account isn't verified", pause_s=0):
         if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)
-        for attempt in range(1, LAUNCH_TRIES + 1):
+        try:
+            hwnd = _launch(account, log)
+        except OwnersTurn:
+            raise
+        except Stuck as e:
+            if not restart_everything(log):
+                raise
+            log(f"  account fix: {e}: starting again with everything fresh")
             try:
-                open_launcher(log)
-                sign_in_with_google(account, log)
-                hwnd = play(log)
-                break
+                hwnd = _launch(account, log)
             except OwnersTurn:
                 raise
-            except Stuck as e:
-                if attempt == LAUNCH_TRIES:
-                    raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")
-                log(f"  account fix: {e}: quitting the launcher and starting again from opening it "
-                    f"(try {attempt + 1} of {LAUNCH_TRIES})")
-                close_launcher(log)
+            except Stuck as e2:
+                raise Stuck(f"{e2}, after restarting everything (the sandbox and the display) too") from e2
     except Stuck as e:
         _alert(str(e), log)
         return None

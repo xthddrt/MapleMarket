@@ -273,5 +273,9 @@ cd ~/monitor-filter && rm -f relax/live/STOP && setsid nohup \
 - **The game window is cut off at the bottom:** the display was smaller than 1440 x 900.
 - **The minimap is top left:** a fresh game puts it there. With `minimap_pinned` the scraper drags it to the bottom
   right on its first channel; already-running scrapers pick this up at their next start.
+- **The game's window closed but MapleStory.exe kept running** (2026-11-17: after a login-server cut it left only
+  "You have been disconnected from the login server" with OK; the launcher's PLAY then only spun): the client restart
+  ends such a leftover game before PLAY. If the launch still fails all its tries, it restarts everything (the sandbox
+  and the display; owner: "restart everything including wayland") and tries once more, then alerts.
 - **Login waits at "Connecting to server":** normal after a game was ended outright. The server holds the old
   session for a short while; the scraper waits.
