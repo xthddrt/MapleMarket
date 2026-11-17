@@ -10,7 +10,9 @@ central/research.db: the Fair export's, so the sale and listing ids agree), ~90 
 
 Writes
   <out>/quotes.json {"meta", "cols", "rows"}: every equipment copy first seen listed in the last WINDOW_H hours, one row
-      per copy (the game server's serial and stats), at its first reading's price; no seller names. Left out: our own
+      per copy (the game server's serial and stats), at its first reading's price, with its seller and shop (owner,
+      2026-11-17: "you don't hide seller ... channel room, date time, seller name, store everything"; the Sales tab
+      shows them too). Left out: our own
       accounts' offers, time-limited copies (counted in meta), copies the model can't price (no clean price for the
       item yet; counted). fair: the model's price for that copy then, without the copy itself and without its seller's
       other sales and offers of it. sd = log10(price / fair) / sigma; sigma: the spread of the SALES' misses against
@@ -41,7 +43,11 @@ ASKS_SHOWN = 8      # the cheapest identical listings shown beside a fair price 
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")      # (as export_deviation.py)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")     # (model.py's segments, short)
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
-        "iid", "t", "cell", "sn", "kn", "ev"]
+        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1"]
+# (c1: the cheapest identical copy other sellers listed when the offer was seen, any number of them; none: null. The page's
+#  conservative fair is the lower of fair and c1: reselling, that copy is the one to undercut; owner, 2026-11-17: "i need
+#  to know my fair price isn't skewed up". Of the 218 offers the default triggers picked, identical copies then sold at a
+#  median 0.87 x fair: a cheap-looking offer is often one whose fair is too high for now)
 # (iid, t ms, cell, sn / kn: the item, when, which identical-copy group, the seller's and the copy's anonymous numbers: the
 #  page finds the earlier identical sales the fair price used in "sales" below, without the same seller's or the same
 #  copy's, as model.py; ev: the rest of the evidence, see evidence())
@@ -91,9 +97,18 @@ def evidence(m, i, pos):
     return ev
 
 
-def item_sales(m):
-    """({item: [[t ms, price, cell, seller no, copy no]] in time order}, {item: [each cell's label]}, {row: its position in
-    its item's list}, seller numbers, copy numbers): every equipment sale, no names (numbers per seller and per copy)."""
+def cheapest_other(m, i):
+    """The cheapest identical copy listed by another seller when offer i was seen (never itself), or None."""
+    p, same = m["D"].ak[i]
+    p = p[~same]
+    return round(10 ** float(p.min())) if len(p) else None
+
+
+def item_sales(m, details=None):
+    """({item: [[t ms, price, cell, seller no, copy no, seller, shop title, channel, room, sold after ms]] in time order},
+    {item: [each cell's label]}, {row: its position in its item's list}, seller numbers, copy numbers): every equipment
+    sale. The numbers (per seller and per copy) let the page leave out the offer's own seller and copy exactly as the
+    model does; details {sale id: (shop title, channel, room, sold after ms)} (sale_details())."""
     D, rows, typ = m["D"], m["rows"], m["typ"]
     sellers, copies, sales, pos = {}, {}, {}, {}
     num = lambda d, k: -1 if k is None else d.setdefault(k, len(d))
@@ -102,13 +117,32 @@ def item_sales(m):
         if m["real"][i]:
             lst = sales.setdefault(r["item"], [])
             pos[i] = len(lst)
-            lst.append([int(r["t"]), round(r["price"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"])])
+            shop, ch, rm, after = (details or {}).get(r["id"], (None, None, None, None))
+            lst.append([int(r["t"]), round(r["price"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"]),
+                        r["seller"], shop, ch, rm, after])
     slots = {r["item"]: r["N"] for r in rows}
     cells = {item: [copy_label({"final": f, "L": L, "N": slots[item]}, typ[item]) for f, L in D.finals[item]] for item in sales}
     return sales, cells, pos, sellers, copies
 
 
-def build(m, hours=WINDOW_H):
+def sale_details(db_path, m):
+    """({sale id: (shop title, channel, room, sold after ms)}, {row: the offer's shop title}) from the snapshot: what the
+    model's rows don't carry."""
+    import sqlite3
+    sys.path.insert(0, os.path.join(RESEARCH, "equip_scrolled"))
+    from build import ms
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    sale = {i: (shop, ch, rm, ms(after) if after else None)
+            for i, shop, ch, rm, after in db.execute("SELECT id, shop_title, channel, room, sold_after FROM sales")}
+    first = {}
+    for lid, i in m["listing"].items():
+        if i not in first or lid < first[i]:
+            first[i] = lid
+    title = dict(db.execute("SELECT l.id, s.shop_title FROM listings l JOIN scans s ON s.id = l.scan_id"))
+    return sale, {i: title.get(lid) for i, lid in first.items()}
+
+
+def build(m, hours=WINDOW_H, details=None, shops=None):
     rows, real, fair, sig = m["rows"], m["real"], m["fair"], m["sigma"]
     t = np.array([r["t"] for r in rows])
     until = int(max(t.max(), max(v[4] for v in m["info"].values())))
@@ -116,7 +150,7 @@ def build(m, hours=WINDOW_H):
     s24 = {}
     for i in np.where(real & (t >= since))[0]:
         s24[rows[i]["item"]] = s24.get(rows[i]["item"], 0) + 1
-    sales, cells, pos, sellers, copies = item_sales(m)
+    sales, cells, pos, sellers, copies = item_sales(m, details)
     num = lambda d, k: d.get(k, -1) if k is not None else -1
     out, timed, unpriced, used = [], 0, 0, set()
     for i in np.where(~real & (t >= since))[0]:
@@ -135,7 +169,7 @@ def build(m, hours=WINDOW_H):
                         round(100 * (10 ** float(sig[i]) - 1), 1), str(m["src"][i]),
                         int(m["ns"][i]) if m["src"][i] == "sales" else int(m["na"][i]), s24.get(r["item"], 0),
                         int(r["item"]), int(r["t"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"]),
-                        evidence(m, i, pos)])
+                        evidence(m, i, pos), r["seller"], (shops or {}).get(i), cheapest_other(m, i)])
             used.add(r["item"])
     out.sort(key=lambda x: x[9])
     ok = real & np.isfinite(fair)
@@ -165,7 +199,7 @@ def main(argv=None):
         pickle.dump({"sale": sale, "listing": listing}, fh)
     os.replace(FACTORS + ".tmp", FACTORS)
     mm_paths.stamp_pickle(FACTORS, mm_paths.fingerprint())
-    data = build(m, args.hours)
+    data = build(m, args.hours, *sale_details(mm_paths.DB, m))
     os.makedirs(args.out, exist_ok=True)
     tmp = os.path.join(args.out, "quotes.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:

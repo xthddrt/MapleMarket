@@ -97,16 +97,18 @@
         <div class="cond"><span>price at or under</span><input id="ratiobuy" type="number" step="0.05" min="0" max="1" value="0.6"><span>× fair</span></div>
       </section>
     </div>
+    <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="cons" type="checkbox" checked> Conservative fair:
+      no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut)</label></div>
     <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Over the offers the filters below let through. <b>Profit at fair</b>: each picked
-      copy sold at its fair price, the 3% fee taken. Expected, not realised, and only as good as the fair price: a fair
+      copy sold at the fair used (the conservative one when that switch is on), the 3% fee taken. Expected, not realised, and only as good as the fair price: a fair
       price from one earlier sale can be one odd sale ("Fair from" below starts at 3 or more identical sales).</p>
   </div>
 
   <div class="card">
     <div class="bar">
-      <label>Item <input id="q" type="search" placeholder="e.g. Work Gloves"></label>
+      <label>Item or seller <input id="q" type="search" placeholder="e.g. Work Gloves"></label>
       <label>Kind <select id="kind"><option value="">All</option><option>clean</option><option>clean, odd stats</option>
         <option>finished</option><option>slots left</option><option>no points</option></select></label>
       <label>Fair from <select id="src"><option value="s3" selected>3+ identical sales</option><option value="">Anything</option>
@@ -129,18 +131,19 @@
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
     formula price carries a much wider σ than one from many identical sales. <span id="spread"></span>
     Offers: every equipment copy with the game server's stats first seen listed in the window, one row per copy, at its
-    first price; no seller names; our own offers and time-limited copies left out. Click a column to sort; click an offer
-    to see the sales its fair price was made from (when, how much, which copy; sellers by number only).
+    first price; our own offers and time-limited copies left out. Click a column to sort; click an offer to see it in full
+    (seller, shop, channel, room, when) and every sale its fair price was made from, each with its seller, shop, channel,
+    room and when ("seen sold": the visit that saw it sold; "sold after": the visit to that shop before, so it sold between the two).
     Code: research/optimize/export_equip_deviation.py, refreshed with the Fair price tab.</p>
 </main>
 <script>
-const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
-  ["price", "Price"], ["fair", "Fair"], ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["from", "Fair from", "l"],
+const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
+  ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["fu", "Fair used"], ["pf", "Price ÷ fair used"], ["sdu", "σ below fair used"], ["sigma_pct", "σ %"], ["from", "Fair from", "l"],
   ["profit", "Profit at fair"], ["pick", "Triggers"], ["s24", "Item sales 24 h"]];
-let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, FEE = 0.03;
+let DATA = [], VIEW = [], page = 0, sortKey = "sdu", sortDir = 1, FEE = 0.03;
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fair : k === "from" ? r.src + String(r.n).padStart(6, "0") : r[k];
+const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" ? (r.c1 ?? Infinity) : k === "from" ? r.src + String(r.n).padStart(6, "0") : r[k];
 function rule() {
   const z = parseFloat($("sdbuy").value), x = parseFloat($("ratiobuy").value);
   return {sd: $("usesd").checked && isFinite(z) ? -Math.abs(z) : null, ratio: $("useratio").checked && isFinite(x) && x > 0 ? x : null};
@@ -151,8 +154,14 @@ function recompute() {
     $(id).classList.toggle("off", !$(box).checked);
     $(id).querySelectorAll("input[type=number]").forEach(e => e.disabled = !$(box).checked);
   }
-  for (const r of DATA)   // (every ticked trigger must hold; none ticked: nothing is picked)
-    r.pick = (R.sd != null || R.ratio != null) && (R.sd == null || r.sd <= R.sd) && (R.ratio == null || r.price <= R.ratio * r.fair) ? 1 : 0;
+  const cons = $("cons").checked;
+  for (const r of DATA) {   // (the fair used: the model's, or no higher than the cheapest other identical listing)
+    r.fu = cons && r.c1 != null ? Math.min(r.fair, r.c1) : r.fair;
+    r.sdu = Math.log10(r.price / r.fu) / Math.log10(1 + r.sigma_pct / 100);
+    r.profit = (1 - FEE) * r.fu - r.price;
+    // (every ticked trigger must hold; none ticked: nothing is picked)
+    r.pick = (R.sd != null || R.ratio != null) && (R.sd == null || r.sdu <= R.sd) && (R.ratio == null || r.price <= R.ratio * r.fu) ? 1 : 0;
+  }
   const parts = [R.sd != null ? `at or below ${R.sd} σ` : null, R.ratio != null ? `at or under ${R.ratio} × fair` : null].filter(Boolean);
   $("ruletext").textContent = parts.length ? "Picked: an offer " + parts.join(" and ") : "No trigger is ticked: nothing is picked";
   apply();
@@ -170,7 +179,7 @@ function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, src = $("src").value, mf = parseFloat($("minfair").value),
         xf = parseFloat($("maxfair").value), sh = $("show").value;
   const from = r => !src || (src === "s3" ? r.src === "sales" && r.n >= 3 : src === "s" ? r.src === "sales" : src === "a" ? r.src === "asks" : r.src === "formula");
-  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q)) && (!kind || r.kind === kind) && from(r) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
+  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) && from(r) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
   summary(VIEW);
   if (sh) VIEW = VIEW.filter(r => r.pick);
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
@@ -180,9 +189,10 @@ function apply() {
 function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc)}</td>
-    <td>${r.ch}</td><td>${r.rm}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td>
-    <td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
+    <td>${r.ch}</td><td>${r.rm}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td>
+    <td>${r.fu < r.fair ? "<b>" + fmt(r.fu) + "</b>" : fmt(r.fu)}</td><td>${(r.price / r.fu).toFixed(2)}</td>
+    <td class="${r.sdu < 0 ? "neg" : ""}">${r.sdu.toFixed(2)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
     <td class="l">${r.src === "formula" ? "formula" : r.src + " " + r.n}</td><td>${fmt(r.profit)}</td>
     <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
@@ -195,26 +205,33 @@ function draw() {
 }
 ["q", "kind", "src", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["sdbuy", "ratiobuy"].forEach(id => $(id).addEventListener("input", recompute));
-["usesd", "useratio"].forEach(id => $(id).addEventListener("change", recompute));
+["usesd", "useratio", "cons"].forEach(id => $(id).addEventListener("change", recompute));
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 // ---- the evidence behind a fair price (owner, 2026-11-17: "if i click it it shows me all the sales data that was used to
 // derive the fair price ... when and how much and the specs to know its not bs") ----------------------------------------
 let SALES = {}, CELLS = {};
-const when = t => { const d = new Date(t); return d.toLocaleDateString("en-CA").slice(5) + " " + d.toTimeString().slice(0, 5); };
+const when = t => { const d = new Date(t); return d.toLocaleDateString("en-CA") + " " + d.toTimeString().slice(0, 5); };
 const med = v => { const a = [...v].sort((x, y) => x - y), n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : Math.sqrt(a[n / 2 - 1] * a[n / 2])) : null; };
 const same = (a, b) => a >= 0 && a === b;    // (an unknown seller or copy, -1, is nobody's)
-function saleTable(list, label, mark) {
+function saleTable(list, label, mark) {   // (a sale: [seen ms, price, cell, seller no, copy no, seller, shop, channel, room, sold after ms])
   if (!list.length) return '<p class="muted">None.</p>';
-  return `<table><tr><th class="l">Sold (seen)</th><th>Price</th><th class="l">Copy</th><th class="l">Seller</th></tr>` + list.map(s =>
-    `<tr><td class="l">${when(s[0])}</td><td>${fmt(s[1])}</td><td class="l ${mark && mark(s) ? "same" : ""}">${esc(label(s))}</td>` +
-    `<td class="l">${s[3] >= 0 ? "seller #" + s[3] : "–"}</td></tr>`).join("") + "</table>";
+  return `<table><tr><th class="l">Seen sold</th><th class="l">Sold after</th><th>Price</th><th class="l">Copy</th><th>Ch</th><th>Room</th>` +
+    `<th class="l">Seller</th><th class="l">Shop</th></tr>` + list.map(s =>
+    `<tr><td class="l">${when(s[0])}</td><td class="l">${s[9] ? when(s[9]) : "–"}</td><td>${fmt(s[1])}</td>` +
+    `<td class="l ${mark && mark(s) ? "same" : ""}">${esc(label(s))}</td><td>${s[7] ?? "–"}</td><td>${s[8] ?? "–"}</td>` +
+    `<td class="l">${esc(s[5] ?? "–")}</td><td class="l">${esc(s[6] ?? "–")}</td></tr>`).join("") + "</table>";
 }
 function evidence(r) {
   const all = SALES[r.iid] || [], cells = CELLS[r.iid] || [], ev = r.ev || {}, lab = s => cells[s[2]] || "?";
   const before = all.filter(s => s[0] < r.t);
-  let h = `<p class="lead"><b>${esc(r.item)}</b>, ${esc(r.copy)}: listed ${r.seen} at <b>${fmt(r.price)}</b>; fair <b>${fmt(r.fair)}</b>` +
-          (ev.b ? `; the item's clean normal price then ${fmt(ev.b)}` : "") + ".</p>";
+  let h = `<h3>This offer</h3><table><tr><th class="l">First seen</th><th class="l">PC</th><th>Ch</th><th>Room</th><th class="l">Seller</th>` +
+          `<th class="l">Shop</th><th class="l">Item</th><th class="l">Copy</th><th>Price</th><th>Fair</th></tr><tr><td class="l">${when(r.t)}</td>` +
+          `<td class="l">${esc(r.pc)}</td><td>${r.ch}</td><td>${r.rm}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l">${esc(r.shop ?? "–")}</td>` +
+          `<td class="l">${esc(r.item)}</td><td class="l">${esc(r.copy)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td></tr></table>` +
+          (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>` +
+                          (r.c1 < r.fair ? ` — under the model's fair, so the conservative fair is ${fmt(r.c1)}` : "") + ".</p>" : "") +
+          (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
   if (r.src !== "formula") {
     const used = before.filter(s => s[2] === r.cell && !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
     const asks = ev.a || [], S = med(used.map(s => s[1])), A = ev.ap ?? null;
@@ -253,7 +270,7 @@ function toggle(tr) {
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
   FEE = m.fee ?? 0.03; SALES = j.sales || {}; CELLS = j.cells || {};
-  DATA = j.rows.map(a => { const r = Object.fromEntries(j.cols.map((c, i) => [c, a[i]])); r.profit = (1 - FEE) * r.fair - r.price; return r; });
+  DATA = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   $("meta").innerHTML = `Every equipment copy first seen listed from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, most standard deviations below fair first. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +
     `Left out: ${fmt(m.n_unpriced)} copies with no price yet (the item has too few clean sales)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}.`;

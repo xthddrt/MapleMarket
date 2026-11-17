@@ -36,6 +36,8 @@ from build import ms  # noqa: E402
 from report import mix  # noqa: E402
 
 MIN_SIGMA_N = 30      # a (kind, source) group with fewer sales takes its source's spread, then every sale's
+MIN_FLOOR_SALES = 3   # a worse copy raises a price (rule 3's floor) only with this many sales; a better one lowers it from any
+                      # (owner, 2026-11-17: "as conservative than not": 20.7% -> about 21.5% on the sales, kept for safety)
 MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule for scrolls and NX: 3 or more live asks)
 
 
@@ -68,7 +70,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS):
     (S, ns), (A, na) = D.sales_comp(seller=False, serial=False), D.ask_comp(10, seller=False)
     A = np.where(na >= min_asks, A, np.nan)      # (one or two asks are one seller's wish: a 69,696,969 umbrella, 2026-11-16)
     L = mix(D, [(S, ns), (A, 2.0)])
-    X = fu.Prep(D, L=L)
+    X = fu.Prep(D, L=L, min_floor=MIN_FLOOR_SALES)
     F = X.formula(fu.R, fu.LAM)
     P, G = X.price(F, fu.N0, clip="gap", L=L)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)

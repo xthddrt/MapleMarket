@@ -53,16 +53,21 @@ checks = [("one row: our own, the time-limited, the unpriced and the one from be
           ("the row: price 500 against fair 1,000 with sigma log10(2)/2 is 2 sd under; from the formula; 1 sale of the item in 24 h",
            [(r["item"], r["copy"], r["kind"], r["price"], r["fair"], r["sd"], r["src"], r["s24"], r["pc"], r["ch"], r["rm"]) for r in R],
            [("Work Gloves", "+6 WATK · 2/5 slots", "slots left", 500, 1000, -2.0, "formula", 1, "linux", 3, 7)]),
-          ("no seller name in the export", "SecretSeller" in json.dumps(d), False),
+          ("the seller's name is in the export (owner, 2026-11-17: \"you don't hide seller\")", (R[0]["seller"], R[0]["shop"]), ("SecretSeller", None)),
           ("copy_label: a normal clean copy", E.copy_label(rows[0], {"WDEF": 6.0}), "normal stats · 5/5 slots"),
           ("evidence: the asks used (the same seller's left out), the clean price, the formula, the moved price and the 2 nearby sales",
            R[0]["ev"], {"a": [900, 1000, 1200], "an": 3, "ap": 919, "b": 100, "f": 1585, "g": 1000, "nb": [0, 1], "lo": 1259, "lc": 0}),
           ("the item's sales for the page: time order, price, cell, anonymous seller and copy numbers; each cell's label",
            (d["sales"]["1"], d["cells"]["1"]),
-           ([[T - 30 * HR, 1000, 0, -1, 0], [T - 2 * HR, 1100, 0, 0, 1]],
+           ([[T - 30 * HR, 1000, 0, -1, 0, None, None, None, None, None], [T - 2 * HR, 1100, 0, 0, 1, "OtherSeller", None, None, None, None]],
             ["normal stats · 5/5 slots", "+6 WATK · 2/5 slots", "-1 WDEF · 5/5 slots"])),
+          ("the cheapest identical copy another seller listed (the same seller's 400 left out)", R[0]["c1"], 900),
           ("the offer's own numbers: item, cell, the seller's and the copy's anonymous numbers (not among the sales')",
            (R[0]["iid"], R[0]["cell"], R[0]["sn"], R[0]["kn"]), (1, 1, -1, -1))]
+d2 = E.build(m, details={2: ("Cheap gloves", 7, 3, T - 3 * HR)}, shops={2: "All must go"})
+checks.append(("with the snapshot's details: the offer's shop, and each sale's shop, channel, room and earliest sale time",
+               (dict(zip(d2["cols"], d2["rows"][0]))["shop"], d2["sales"]["1"][1][5:]),
+               ("All must go", ["OtherSeller", "Cheap gloves", 7, 3, T - 3 * HR])))
 sale, listing = E.factors(m)
 checks.append(("factors: fair / the clean price, with the source; every reading of a listed copy; none for the unpriced one",
                (sale, listing), ({1: (1.0, "sales"), 2: (1.0, "sales")}, {11: (10.0, "formula"), 12: (10.0, "formula")})))
