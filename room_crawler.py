@@ -315,6 +315,18 @@ def click_spot(coins, board_click, width, again=False):
     return coins
 
 
+TIP_Y = 6   # a sign's point this close to the top edge, no board to click: only its balloon's tail tip shows
+
+
+def tip_x(frame, x):
+    """The middle of a balloon tail's tip showing at the top edge near x: its dark outline in the top 3 rows, within
+    8 px; x when none is seen (a dark map: then every pixel there is dark and the middle is x anyway)."""
+    lo = max(0, x - 8)
+    band = frame[0:3, lo:x + 9].astype(int).sum(axis=2)
+    cols = np.nonzero((band < 300).any(axis=0))[0]
+    return int(round(cols.mean())) + lo if len(cols) else x
+
+
 def on_minimap_bar(x, y):
     """True if a click at (x, y) would land on the minimap instead of the game: the collapsed minimap's title bar at the
     top left, or, pinned, its open panel at the bottom right (owner, 2026-11-15: ch5 FM1's top-left shop, ChaseBank's
@@ -1524,6 +1536,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
                 edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
                 sr.click(hwnd, 1, edge_y + random.randint(-2, 2), double=True, jitter_x=0, margin=1)
+            elif (cx, cy) == (x, y) and y <= TIP_Y:
+                # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
+                # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
+                # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
+                # the usual wobble, kept 3 px off the edge, missed it twice)
+                sr.click(hwnd, tip_x(frame, x), 1, double=True, jitter_x=0, jitter_y=0, margin=1)
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             t_click = time.time()

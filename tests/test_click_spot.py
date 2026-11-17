@@ -25,6 +25,16 @@ checks = [
      ((1340, 25), (1340, 25))),
 ]
 
+# a balloon's tail tip at the top edge (ch39 FM7, 2026-11-17: x 368-374 in row 0, narrowing): its middle
+import numpy as np  # noqa: E402
+sky = np.full((20, 60, 3), 230, np.uint8)
+tip = sky.copy()
+for row, (a, b) in enumerate([(28, 34), (29, 33), (30, 32)]):   # (the outline, dark, around a lighter inside)
+    tip[row, a] = tip[row, b] = 0
+    tip[row, a + 1:b] = 150
+checks.append(("the tip's middle, found 2 px off the server's point; none seen: the point itself",
+               (rc.tip_x(tip, 29), rc.tip_x(sky, 29)), (31, 29)))
+
 bad = 0
 for name, got, want in checks:
     good = got == want
