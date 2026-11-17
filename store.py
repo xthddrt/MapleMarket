@@ -83,8 +83,8 @@ def set_store_location(channel, room, how, log=print):
     with open(STORE_LOCATION, "w", encoding="utf-8") as fh:
         json.dump(rec, fh)
     where = (channel, room) if channel and room else None
-    log("  store location: " + (f"channel {channel} room {room} ({how}): prices at fair x {location_factor(where):.4f}"
-                                 if where else f"not known ({how}): prices at fair x {1 - SELL_DISCOUNT:.2f}"))
+    log("  store location: " + (f"channel {channel} room {room} ({how})" if where else f"not known ({how})")
+        + ": prices at fair, rounded down (OWNER_DECISIONS 52)")
 
 
 LIST_EXTRA = {"NX": 0.05, "scroll": 0.05}   # (owner, 2026-10-17: "a 5% discount for NX and Scrolls not the 3 and 6%. just
@@ -112,23 +112,12 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: fair x location_factor (the table for where the store stands; owner, 2026-10-13; not
-    known: fair less 6%, owner 2026-10-12) x (1 - LIST_EXTRA of its kind: kind, or from item_id), rounded DOWN to a
-    price ending in as many 9s as it has digits less 2 ("this way we don't over round"): fair 47,682 x 0.94 -> 44,821
-    -> 43,999; 6,377 -> 5,994 -> 5,899; 800 -> 752 -> 749; under 100, the whole mesos. The one definition is
-    buy_rule.store_price. (No kind known: no extra discount.)"""
+    """Our store's price: fair, rounded down to 3 leading digits followed by 9s (buy_rule.store_price): 47,682 ->
+    47,599; 6,377 -> 6,369; 800 -> 800 (owner, 2026-11-16: "selling is sold at fair rounded down to the 999 ending logic.
+    for profit. we are no longer going to sell at a discount"; OWNER_DECISIONS 52). Was: fair x the room's location
+    factor x (1 - LIST_EXTRA), or the LP's factors (USE_FACTORS, off). where / item_id / kind: no longer change it."""
     import buy_rule
-    k = kind or kind_of(item_id)
-    factors = _live_factors()
-    if buy_rule.USE_FACTORS and factors and k:   # (OWNER_DECISIONS 27: the simple LP's list factor r(fair) x the room's factor; below the
-        #   model's range: its first anchor's r, the cheapest it prices)
-        kd = "nx" if k == "NX" else "scroll"
-        r = buy_rule.factor(factors, kd, fair, "r")
-        if r is None:
-            r = factors["anchors"][kd]["r"][0]
-        return buy_rule.store_price(fair, r * location_factor(where))
-    extra = LIST_EXTRA.get(k, 0.0)
-    return buy_rule.store_price(fair, location_factor(where) * (1 - extra))
+    return buy_rule.store_price(fair, 1.0)
 
 
 def find_inventory(frame):

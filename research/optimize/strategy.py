@@ -59,7 +59,8 @@ T = engine.T_END
 KINDS = ("stackable", "NX piece", "equip piece")
 B_KIND = {"stackable": 1.0, "NX piece": 1.0, "equip piece": 1.0}   # owner: buy at -b sigma, sell at fair; b chosen 2026-10-10 on all measurable windows (b_grid.py)
 SELL_FRAC = 0.0                    # owner, 2026-10-10: sell at fair (was b/4, before that b/2); never below cost / 0.97
-SELL_LOC = 0.94                    # owner, 2026-10-12: the backtest's ask is the live store's price, fair - 6% rounded
+SELL_LOC = 1.0                     # owner, 2026-11-16: at fair, no discount (OWNER_DECISIONS 52; was 0.94);
+                                   # owner, 2026-10-12: the backtest's ask is the live store's price, fair - 6% rounded
                                    #   down to ...99 (buy_rule.store_price), even below cost; it replaces SELL_FRAC and the
                                    #   cost floor (None: back to them). Same as store.SELL_DISCOUNT and mesos_filter P["loc"]
 B_VALUES = tuple(sorted(set(B_KIND.values())))

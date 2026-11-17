@@ -60,7 +60,8 @@ MAX_GAP_H = 12.0
 
 P = dict(
     slots=18,          # one store
-    loc=0.92,          # our store sells at LOC x fair (owner, 2026-10-17: 0.92, the room factor ~0.97 x the 5% list
+    loc=1.0,           # our store sells at LOC x fair (owner, 2026-11-16: 1.0, at fair, no discount; 2026-10-17: 0.92,
+    #                    the room factor ~0.97 x the 5% list
     #                    discount; was 0.94: fair - 6% on 2026-10-12, before the room table and the list discount)
     fee=0.03,
     D=1.0,             # hours from the buy to the unit being listed

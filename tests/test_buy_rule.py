@@ -16,7 +16,7 @@ orders.send = lambda order: sent.append(order)        # (never a real order)
 orders.sends_orders = lambda: False
 
 MF = json.load(open(os.path.join(ROOT, "research", "optimize", "mesos_filter_params.json"), encoding="utf-8"))
-MF.update(trading_mesos=400_000, rule="mesos")
+MF.update(trading_mesos=400_000, rule="mesos", loc=BR.SAVED["loc"])   # (the store's price: what the buyer counts)
 RATIO0, BR.RATIO_BUY = BR.RATIO_BUY, None   # (the margin rule's own limits first: the 0.60 trigger is checked at the end)
 checks = []
 

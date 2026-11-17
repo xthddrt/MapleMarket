@@ -131,11 +131,9 @@ def buy_totals():
     if not buys:
         return {"hours": 0.0, "deals": 0, "units": 0, "spent": 0.0, "margin": 0.0, "since": None}
     since = buys[0]["at"]
-    import buy_rule
-    f = store.location_factor()
     return {"hours": active_buy_hours(since=datetime.fromisoformat(since).timestamp()), "deals": len(buys),
             "units": sum(b["units"] for b in buys), "spent": sum(b["cost"] for b in buys),
-            "margin": sum(b["units"] * (0.97 * buy_rule.store_price(b["fair"], f) - b["price_each"]) for b in buys),
+            "margin": sum(b["units"] * (0.97 * store.sell_price(b["fair"]) - b["price_each"]) for b in buys),
             "since": since}
 
 

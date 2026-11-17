@@ -23,18 +23,16 @@ def mu_nu(M, mf):
 
 
 def store_price(fair, loc):
-    """Our store's price for an item at fair: the price of 3 leading digits followed by 9s that is CLOSEST to loc x
-    fair (owner, 2026-10-17: "3 digits in front and rest are 9s ... whatever is closest to fair * factor sell"; within
-    half a step either way, under 0.5%, so the buy factor doesn't zigzag with fair): 188,000 -> 187,999; 188,600 ->
-    188,999; 1,880,000 -> 1,879,999; 47,000 -> 46,999; 5,996 -> 5,999 (a tie goes down); under 1,000, the whole mesos. The one
-    definition: store.sell_price lists at it, margin() counts it."""
+    """Our store's price for an item at fair: loc x fair ROUNDED DOWN to 3 leading digits followed by 9s (owner,
+    2026-11-16: "sold at fair rounded down to the 999 ending logic"; 2026-10-17: "3 digits in front and rest are 9s",
+    then the closest such price, up or down): 188,000 -> 187,999; 188,600 -> 187,999; 1,880,000 -> 1,879,999; 47,682 ->
+    47,599; 5,996 -> 5,989; under 1,000, the whole mesos. The one definition: store.sell_price lists at it, margin()
+    counts it."""
     p = int(fair * loc)
     step = 10 ** max(len(str(p)) - 3, 0)
     if step == 1:
         return max(1, p)
-    down = (p + 1) // step * step - 1          # (the nearest such price at or under p, and the next one up)
-    up = down + step
-    return up if up - p < p - down else down
+    return (p + 1) // step * step - 1          # (the nearest such price at or under p)
 
 
 def margin(mf, fair, price):
@@ -120,7 +118,9 @@ RATIO_BUY = 0.65   # owner, 2026-11-16: "... AND 0.65 or less" (2026-11-15: 0.70
 # A_PIECE, A_SCROLL_UNIT) only; never with parameters from the feed, and with none no item is bought. The list price
 # assumed for the margin is LOC x fair (our store's room factor ~0.97 x the 5% list discount, store.LIST_EXTRA). An item
 # is bought only once MIN_SALES of its sales are known (its fair needs them). Change these only at the owner's request.
-SAVED = {"rule": "mesos", "fee": 0.03, "loc": 0.92, "trading_mesos": 4_000_000}   # (trading_mesos: logs only now)
+SAVED = {"rule": "mesos", "fee": 0.03, "loc": 1.0, "trading_mesos": 4_000_000}   # (trading_mesos: logs only now)
+# (loc 1.0: owner, 2026-11-16, "we are no longer going to sell at a discount": our store lists at fair, rounded down
+#  (store_price); was 0.92, the room factor ~0.97 x the 5% list discount)
 MIN_SALES = 10
 # (ALWAYS_BUY, 0.35 x fair always a buy: removed, owner 2026-10-17: "remove the 0.35 floor. We will just not buy some
 #  items")

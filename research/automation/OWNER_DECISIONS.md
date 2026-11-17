@@ -697,3 +697,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    0.8 or less AND 0.65 or less. and that is also buy trigger." buy_rule.SIGMA_BUY -3.0 -> -4.0 (still with
    SIGMA_BUY_MAX_RATIO 0.80); RATIO_BUY 0.70 -> 0.65. Either one is a buy, as before. The Deviation tab's rule line and
    its boxes start from these. Every scraping PC needs `git pull` and a restart. Tests: tests/test_buy_rule.py.
+
+52. **Sell at fair, rounded down, no discount (2026-11-16)**: "also for deviation, lets set it so selling is sold at fair
+   rounded down to the 999 ending logic. for profit. we are no longer going to sell at a discount." store.sell_price is
+   now fair rounded DOWN to 3 leading digits then 9s (buy_rule.store_price: 47,682 -> 47,599; 188,600 -> 187,999; was
+   the closest such price, up as well): no location factor (was the room table's, 0.93-1.23), no 5% list discount, no
+   LP factors. The buy rule's margin counts the same price (SAVED loc 0.92 -> 1.0), which raises its limits (the 0.80 x
+   fair cap stays); the Deviation tab, the feed (strategy.SELL_LOC 0.94 -> 1.0) and mesos_filter's default loc follow.
+   Every scraping and store PC needs `git pull` and a restart. Tests: test_buy_rule, test_store_plan.
