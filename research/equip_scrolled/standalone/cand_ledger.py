@@ -3,7 +3,8 @@ Lesser steps, c / p / steps a scroll kind's price / success rate / steps):
 
   ladder:      G = (1 - p) + p g^steps;   m = h x min over scroll kinds of (B - plain + N c) / (G^N - 1)
                (scrolling a clean copy with one kind of scroll returns h of what is put in; g = growth per step)
-  finished:    plain + m (g^E - 1)
+  finished:    plain + m (g^E - 1); an item with 10 slots: today's tree (the one-kind fair bet doesn't hold there:
+               its high copies sell at a third of it)
   slots left:  today's tree (best scroll at each step)
   nothing gained: plain + lam4 x (scrolling the open slots with one kind, if worth it)
   clean roll:  wearer's bid B x (multiplier per point of each stat)^points; on items the market scrolls blended (w = 0..1
@@ -131,5 +132,6 @@ def predict(T, par):
         M = np.minimum(np.where(np.isfinite(c1["M"]), c1["M"], 0), par["cap"] * np.where(np.isfinite(val), val, np.inf))
         scroller = np.where(x >= 0, np.log10(B + par["theta"] * (c1["g"] ** x - 1) * M), T.b + x * np.log10(par["g_dn"]))
         clean = np.where(x >= 0, np.maximum(wearer, (1 - w) * wearer + w * scroller), (1 - w) * wearer + w * np.minimum(scroller, wearer))
+    finished = np.where(T.N >= 10, T.F_tree, finished)      # 10-slot items: today's tree (the one-kind fair bet doesn't hold there)
     out = np.where(T.seg == 0, T.b, np.where(T.seg == 1, clean, np.where(T.seg == 2, finished, np.where(T.seg == 3, T.F_tree, nothing))))
     return np.where(np.isfinite(out), out, np.where(np.isfinite(T.F_tree), T.F_tree, T.b))

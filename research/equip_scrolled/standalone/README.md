@@ -28,21 +28,22 @@ mesos). Miss = |log10(sold / price)|: price-weighted / each sale equal / the typ
 | identical copies' own price (the target) | 12.7 / 28.1 / 15.9 | 15.7 / 28.7 / 16.4 | 8.3 / 15.4 / 7.5 | 26.2 / 38.5 / 23.7 | 36.9 / 33.6 / 24.4 |
 | today's formula alone (`cand_tree.py`) | 41.9 / 108.4 / 68.3 | 68.6 / 131.5 / 86.8 | 20.8 / 26.8 / 15.9 | 36.8 / 61.2 / 44.7 | 41.0 / 51.2 / 40.0 |
 | today's + the roll table (`cand_roll.py`) | 40.1 / 51.1 / 28.0 | 64.0 / 53.9 / 28.1 | 20.8 / 26.8 / 15.9 | 36.8 / 61.2 / 44.7 | 41.0 / 51.2 / 40.0 |
-| **the ledger (`cand_ledger.py`), fitted on every sale** | **26.2 / 39.3 / 22.9** | 39.9 / 39.8 / 22.6 | 13.3 / 21.0 / 11.4 | 36.8 / 61.2 / 44.7 | 36.3 / 48.9 / 33.5 |
+| **the ledger (`cand_ledger.py`), fitted on every sale** | **26.2 / 39.2 / 22.9** | 39.9 / 39.8 / 22.6 | 13.4 / 20.9 / 11.5 | 36.8 / 61.2 / 44.7 | 36.3 / 48.9 / 33.5 |
+| today's website rule there: tree + nearby sales, earlier only, never the identical ones | 36.6 / 111.4 / 67.5 | 60.4 / 136.7 / 89.2 | 16.7 / 24.4 / 15.2 | 44.3 / 57.9 / 43.7 | 39.8 / 49.4 / 38.0 |
+| **the ledger + the item's own numbers from its other copies, earlier only (`anchor.py`)** | **20.4 / 34.4 / 19.8** | 26.6 / 35.2 / 19.8 | 13.4 / 20.2 / 11.8 | 36.8 / 50.5 / 38.1 | 31.1 / 37.3 / 28.3 |
 
-About half the gap closes. The formula alone does not get "almost as accurate" as the identical copies, and the
-measurements below say it cannot from the clean price and the scroll prices alone.
+The formula alone closes about half the gap, and the measurements below say it cannot close the rest from the clean
+price and the scroll prices alone. With each item's own numbers taken from its OTHER copies (next section) it comes
+within 6 points for each sale equal and 4 for the typical copy; price-weighted it stays at 1.6 times the target.
 
 Guards (std.py prints them all):
-- Fitted on every sale and scored by half of the period: earlier half 30.3% against today's 40.3%; later half 21.8%
-  against 43.7% (price-weighted, ID). Finished copies 13.7% / 12.9%.
-- Fitted on the earlier half, scored on the later: every non-normal copy 31.4% / 25.1% typical (today's: 44.3% / 76.8%).
-- **Held-out items** (5 folds by item, the formula never saw the item): 40.0% / 48.1% / 26.3% against today's 42.4% /
-  112.6% / 71.9% and the roll table's 41.8% / 56.5% / 30.6%. By fold 66.9, 35.4, 33.5, 31.7, 29.2 against today's 57.3,
+- Fitted on the earlier half, scored on the later: every non-normal copy 28.9% / 25.0% typical (today's: 44.3% / 76.8%).
+- **Held-out items** (5 folds by item, the formula never saw the item): 39.9% / 47.9% / 26.4% against today's 42.4% /
+  112.6% / 71.9% and the roll table's 41.8% / 56.5% / 30.6%. By fold 67.0, 35.5, 33.4, 30.2, 29.2 against today's 57.3,
   47.4, 66.5, 37.1, 23.6. The typical copy keeps its gain. The price-weighted gain mostly does not: with Work Gloves
-  held out, what a roll is worth on them is not knowable from the other items. Finished copies hold (22.6% against
+  held out, what a roll is worth on them is not knowable from the other items. Finished copies hold (22.3% against
   27.3%).
-- Listed copies seen unsold for a day or more (9,141): the formula is over 2x the ask on 3.4%, over 5x on 0.5%
+- Listed copies seen unsold for a day or more (9,141): the formula is over 2x the ask on 3.3%, over 5x on 0.5%
   (today's: 19.6% and 7.7%).
 
 ## The formula (`ledger.py`, `cand_ledger.py`)
@@ -54,7 +55,7 @@ through their scroll price per point), c / p / steps a scroll kind's fair price 
 ladder       G = (1 - p) + p g^steps                      what one slot of that scroll multiplies the ladder by, on average
              m = h x the lowest, over the scroll kinds, of (B - plain + N c) / (G^N - 1)
              (scrolling a clean copy with one kind of scroll, every slot, returns h of what is put in)
-finished     plain + m (g^E - 1)
+finished     plain + m (g^E - 1); an item with 10 slots: today's tree (below, "10 slots")
 slots left   today's tree (fundamental.py: the best scroll at each step, r 1.5, lam 1)
 nothing gained   plain (a weapon: 0.74 x B, the types' usual share)
 clean, unusual roll   two bids:
@@ -99,12 +100,58 @@ beyond the clean price.
 6. Tried and lost before this: r per stat and per (stat, steps) (no pattern, worse held out); the roll table on
    scrolled copies; "the middle" for defense copies.
 
-## What would close the rest
+## With each item's own numbers from its other copies (`anchor.py`; owner: "Yes, test that")
 
 The identical copies know two things per item that the clean price and the scroll prices do not hold: how far its
-ladder sits from the fair bet, and what a roll is worth on it. Both are tight inside an item. A formula that takes
-them from the item's OTHER copies (not the identical ones) is the next thing to test; the owner's check above leaves
-those out on purpose.
+ladder sits from the fair bet, and what a roll is worth on it. Here the formula takes them from the item's OTHER
+copies, never the identical ones (so a copy is still priced as if that exact copy had never been seen):
+
+- finished: the item's ladder level against the ledger's, from its other finished copies in the same stat
+- clean, roll above normal: the share of the scroller's value of the roll its other rolled-up clean copies were paid
+- clean, roll below normal: the discount per step its other rolled-down clean copies sold at
+- the rest (other clean rolls, slots left, nothing gained): its other copies of the same kind against the formula
+
+each moved toward the item's number by n / (n + 3), n = how many such copies. The formula's own numbers stay fitted on
+every sale. Price-weighted / each sale equal / typical:
+
+| | copies WITH identical ones (10,706) | copies WITHOUT (4,628: what the website prices by formula) |
+|---|---|---|
+| identical copies' own price (the target) | 12.7 / 28.1 / 15.9 | |
+| today's website rule: tree + nearby sales, earlier only | 36.6 / 111.4 / 67.5 | 38.5 / 108.4 / 69.2 |
+| the ledger alone | 26.2 / 39.2 / 22.9 | 37.3 / 58.1 / 32.0 |
+| **the ledger + the item's numbers, earlier sales only** | **20.4 / 34.4 / 19.8** | **34.6 / 51.5 / 28.5** |
+| the same from every other copy in the data | 18.8 / 32.5 / 19.1 | 32.9 / 47.9 / 26.5 |
+
+(today's rule here = the tree moved to the item's nearby sales, reach 0.5, n0 1, without the better-is-never-cheaper
+rule.)
+
+- The gain is the clean rolls: 39.9% -> 26.6% (target 15.7%). Nothing gained: 36.3% -> 31.1%. Slots left gains for
+  each sale equal only (61.2 -> 50.5; price-weighted 36.8% both).
+- **Finished copies gain nothing from the item's level** (13.4% with or without): once the level comes from the fair
+  bet, what is left is per configuration, not per item. A line (level and growth) through the item's other finished
+  copies gave about 12% on the copies with identical ones and was worse on those without (before the 10-slot rule).
+- 74% of the non-normal copies had 3 or more earlier other copies of their kind, 15% one or two, 11% none.
+- The check with the formula's numbers from the EARLIER half only, the later half scored (`ANCHOR_FIT=early`): with
+  identical ones 18.9 / 34.7 / 20.3 (target 13.3 / 28.9 / 16.3; today's rule 38.8 / 117.4 / 73.4); without 40.1 / 53.0 /
+  29.5 (today's 40.4 / 110.4 / 73.4). So on the copies the website prices by formula the typical copy's miss falls
+  from about 70% to about 29% either way, and the price-weighted miss by 0 to 4 points.
+
+### 10 slots, and the growth
+
+- On items with 5 and 7 slots the sales' ladder level is the ledger's (weighted median 1.00 and 1.06, spread x1.34).
+  On 10-slot outfits the high copies sell at a third of it (13-16 steps: 0.37): a +18 DEX Blue Sauna Robe sold 18M,
+  the ledger 30.7M, today's tree 14.3M. With the formula's numbers from the earlier half that alone cost 5 points on
+  the later half's copies without identical ones (45.0% against today's 40.4%), so finished 10-slot copies stay on
+  today's tree.
+- Growth 1.6 on 5 slots and 1.4 on 7 gives the same perfect copy: 1.6^10 = 110 = 1.4^14. One number, g = 110^(1 / 2N),
+  fits the same price-weighted (26.0% with identical ones) but misses the cheap 7-slot armor (finished, each sale
+  equal 27.8% against 20.9%) and the 10-slot outfits' low copies (3x over). Kept: 1.4 weapons, 1.6 the rest.
+
+## What is left
+
+Price-weighted the formula with the item's numbers is still at 1.6 times the target (20.4% against 12.7%): clean
+rolls 26.6% against 15.7%, finished 13.4% against 8.3%, slots left 36.8% against 26.2%. Not built into the model:
+`anchor.py` is a test over the sales, not a pricing function for a listed copy.
 
 ## Running it
 
@@ -112,6 +159,7 @@ those out on purpose.
 nice .venv-research/bin/python research/equip_scrolled/standalone/build_std.py        # the data, ~12 min, ~120 MB, not in git
 .venv-research/bin/python research/equip_scrolled/standalone/std.py research/equip_scrolled/standalone/cand_ledger.py
 ```
+`python research/equip_scrolled/standalone/anchor.py` prints the tables of the item's-numbers test (a few minutes).
 `MM_STD_DATA=<folder>` puts the .pkl files and `results/` somewhere else. `std.py`'s docstring has the candidate
 interface (`fit`, `predict`); a candidate gets prices hidden when it predicts. Groups: NC every sale that is not a
 clean normal copy, ID those with identical copies, GAP those without.

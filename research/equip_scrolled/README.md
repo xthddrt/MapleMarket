@@ -670,6 +670,6 @@ Needs `central/fair_web` (the Fair export) for the location factors. Small chang
 The owner asked for a formula that prices a copy by itself, almost as accurately as the identical copies' median, and
 gave the check: fit on all the data, then price each copy as if no identical or similar copy existed. On the 10,706
 non-normal sales that have identical copies the identical copies' own price misses by 12.7% (price-weighted), today's
-formula alone by 41.9%, a closed-form "ledger" by 26.2% (typical copy 15.9% / 68.3% / 22.9%). Half the gap; the rest is
-per item (its ladder's distance from the fair bet, what a roll is worth on it). Everything is in
-`standalone/README.md`. Research only.
+formula alone by 41.9%, a closed-form "ledger" by 26.2% (typical copy 15.9% / 68.3% / 22.9%), and the ledger with each
+item's own numbers from its other copies (earlier sales, never the identical ones) by 20.4% (19.8%); today's website
+rule on those copies 36.6% (67.5%). Everything is in `standalone/README.md`. Research only.
