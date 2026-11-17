@@ -60,16 +60,20 @@ fi
 # analysis/game-proxy.sh, can't see into this namespace): every TCP connection out of the sandbox goes first through
 # client-server's proxy, which records every byte (CS/captures/sandbox-<display>-<time>.jsonl, mode 600, the format its
 # decoders and key readers read); its own connections (mark 0x4353) then meet the redirect above as the game's did.
-# QUIC (UDP 443) is refused, so web pages fall back to HTTPS over TCP, as game-proxy.sh does. MM_NO_CS_CAPTURE=1: off.
-# (Not recorded: UDP and DNS, which pasta's forwarder answers; connections between the sandbox's own programs.)
+# QUIC (UDP 443) is refused, so web pages fall back to HTTPS over TCP, as game-proxy.sh does. Everything else (UDP: the
+# name lookups pasta's forwarder answers, the refused QUIC; ICMP) goes to <recording>-other.pcap, read off the sandbox's
+# interface (dumpcap, filter "not tcp and not arp"; the nflog route game-proxy.sh uses delivers nothing in this
+# namespace). MM_NO_CS_CAPTURE=1: off. (Not recorded: connections between the sandbox's own programs.)
 CS=${MM_CS_DIR:-$HOME/client-server}; CS_PORT=18402
 if [ -z "${MM_NO_CS_CAPTURE:-}" ] && [ -x "$CS/.venv/bin/python" ]; then
     REC=$CS/captures/sandbox-${DISPLAY#:}-$(date +%Y%m%d-%H%M%S).jsonl
     ( cd "$CS" || exit
       .venv/bin/python -m traffic proxy --listen "127.0.0.1:$CS_PORT" --file "$REC" --mark 0x4353 \
           >>"$MM/logs/cs_proxy.log" 2>&1 & P=$!
+      D=""; command -v dumpcap >/dev/null &&
+          { dumpcap -q -P -i eth0 -f "not tcp and not arp" -w "${REC%.jsonl}-other.pcap" >>"$MM/logs/cs_proxy.log" 2>&1 & D=$!; }
       while kill -0 $SANDBOX 2>/dev/null && kill -0 $P 2>/dev/null; do sleep 5; done
-      nft delete table ip mm_cs 2>/dev/null; kill $P 2>/dev/null ) &
+      nft delete table ip mm_cs 2>/dev/null; kill $P $D 2>/dev/null ) &
     for _ in $(seq 50); do ss -Hltn "sport = :$CS_PORT" | grep -q . && break; sleep 0.1; done
     if ss -Hltn "sport = :$CS_PORT" | grep -q . && nft -f - <<EOF
 table ip mm_cs {

@@ -448,6 +448,14 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         room_mover.set_location(None)    # else; never dark, a refusal: still where we were, no read before the retry)
     STATE.update(channel=None, since=None)   # (read again before any crawl)
     LAST_REFUSED = closed and darkest >= room_mover.FADE_DARK
+    # The game server's own answer, when the recording runs: a refusal (S 0x1b8) comes ~5 ms after the request. None
+    # came: the server didn't answer at all, a dead connection the client hasn't noticed, not "full or busy"
+    # (2026-11-16 21:05: the PC's Wi-Fi address changed under the game; 40+ changes "refused" for 5 min, never counted
+    # as stuck). Counted as stuck then, so STUCK_CHANNELS of them restart the client.
+    import packet_shop
+    if LAST_REFUSED and packet_shop.channel_refused(t1) is False:
+        LAST_REFUSED = False
+        log("  (no refusal from the game server either: it didn't answer, its connection may be dead)")
     return False
 
 

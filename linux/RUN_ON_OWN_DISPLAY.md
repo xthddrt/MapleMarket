@@ -149,7 +149,9 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   which records every byte to `~/client-server/captures/sandbox-<display>-<time>.jsonl` (mode 600; its own log
   `logs/cs_proxy.log`); its connections to ports 8400-8999 then go through `packet_proxy.py` as before. QUIC (UDP 443)
   is refused, so web pages use HTTPS over TCP and are recorded too. client-server's own capture (`game-proxy.sh`)
-  can't see into the sandbox's network; this replaces it for a sandboxed game. Not recorded: UDP and DNS.
+  can't see into the sandbox's network; this replaces it for a sandboxed game. Everything that isn't TCP (name
+  lookups, ICMP) goes to `<recording>-other.pcap` (dumpcap on the sandbox's interface). client-server's
+  `analysis/sandbox-keys.sh` reads the TLS keys of each new recording from its first second.
 - **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
   `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, `/etc/fstab`
   (disk UUIDs), the SSH host keys, monitor EDIDs,
