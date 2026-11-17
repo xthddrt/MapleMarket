@@ -705,3 +705,8 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    LP factors. The buy rule's margin counts the same price (SAVED loc 0.92 -> 1.0), which raises its limits (the 0.80 x
    fair cap stays); the Deviation tab, the feed (strategy.SELL_LOC 0.94 -> 1.0) and mesos_filter's default loc follow.
    Every scraping and store PC needs `git pull` and a restart. Tests: test_buy_rule, test_store_plan.
+
+53. **The sigma trigger: -4 sd with 0.75 x fair (2026-11-17)**: "for deviations tab, it should now be -4std and 0.75".
+   buy_rule.SIGMA_BUY_MAX_RATIO 0.80 -> 0.75 (SIGMA_BUY stays -4.0); RATIO_BUY 0.65 unchanged (read as the sigma
+   trigger's pair, as in decision 51's "-4 and 0.8 or less"). Either trigger is a buy, as before. The Deviation tab's
+   rule line and boxes start from these. Every scraping PC needs `git pull` and a restart. Tests: tests/test_buy_rule.py.

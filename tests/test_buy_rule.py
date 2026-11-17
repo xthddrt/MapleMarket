@@ -190,7 +190,7 @@ check("live log has the rule's numbers (the saved parameters)", (rec["rule"], re
       ("mesos", BR.K_REF, buyer.trading_mesos(BR.SAVED)))
 os.remove(buyer.BUY_LOG)
 
-# -4 standard deviations or more below fair (and at or under 0.8 x fair): always a buy (owner, 2026-11-16; -3 on
+# -4 standard deviations or more below fair (and at or under 0.75 x fair; 0.8 until 2026-11-17): always a buy (owner, 2026-11-16; -3 on
 # 2026-11-15, -4 before, OWNER_DECISIONS 38)
 SAV = dict(BR.SAVED)
 F_S, SIG = 10_000, 0.05                  # a cheap scroll: the margin rule never buys it near -4 sd (slot charge)
@@ -203,13 +203,13 @@ check("a cheap scroll at -4.05 sd (0.63 x fair; the ratio trigger is off in thes
 check("... at -3.9 sd (0.64 x fair): not a buy (neither)", (BR.is_buy(SAV, True, F_S, p39, 4e6, SIG)), False)
 F_N, SIGN = 1_000_000, 0.02              # a tight-sigma NX item: -4 sd is only 0.83 x fair
 pn = F_N * 10 ** (-4.0 * SIGN - 1e-9)
-check("a tight-sigma NX item at -4 sd but 0.83 x fair (over SIGMA_BUY_MAX_RATIO 0.8): not bought (owner, 2026-11-15)",
+check("a tight-sigma NX item at -4 sd but 0.83 x fair (over SIGMA_BUY_MAX_RATIO 0.75): not bought (owner, 2026-11-15)",
       (round(pn / F_N, 2), BR.SIGMA_BUY_MAX_RATIO, BR.sigma_buy(F_N, pn, SIGN), BR.units_trigger(SAV, False, 3, F_N, pn, 4e6, SIGN)),
-      (0.83, 0.80, False, 0))
-SIGW = 0.01                               # tighter still: -4 sd is 0.91 x fair; at 0.8 x fair it is -9.7 sd
-check("... at 0.80 x fair (and -4 sd or more): bought, 1 piece; at 0.81 x fair: not",
-      (BR.sigma_buy(F_N, 0.80 * F_N, SIGW), BR.units_trigger(SAV, False, 3, F_N, 0.80 * F_N, 4e6, SIGW),
-       BR.sigma_buy(F_N, 0.81 * F_N, SIGW)), (True, 1, False))
+      (0.83, 0.75, False, 0))
+SIGW = 0.01                               # tighter still: -4 sd is 0.91 x fair; at 0.75 x fair it is -12.5 sd
+check("... at 0.75 x fair (and -4 sd or more): bought, 1 piece; at 0.76 x fair: not",
+      (BR.sigma_buy(F_N, 0.75 * F_N, SIGW), BR.units_trigger(SAV, False, 3, F_N, 0.75 * F_N, 4e6, SIGW),
+       BR.sigma_buy(F_N, 0.76 * F_N, SIGW)), (True, 1, False))
 BR.SIGMA_BUY_MAX_RATIO, MAXR0 = None, BR.SIGMA_BUY_MAX_RATIO
 check("... SIGMA_BUY_MAX_RATIO None: -4 sd alone", BR.sigma_buy(F_N, pn, SIGN), True)
 BR.SIGMA_BUY_MAX_RATIO = MAXR0

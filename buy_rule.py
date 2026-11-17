@@ -104,7 +104,7 @@ SIGMA_BUY = -4.0   # owner, 2026-11-16: "-4 and 0.8 or less AND 0.65 or less. an
                    # less than fair price"): an offer whose log10(price / fair) / sigma_log10 is at or below this is a buy,
                    # whatever the margin, the slot charge, the cushion or the cap (the item checks stay: the buy list, 10+
                    # known sales, NX tradable after a transaction, our mesos). None: off
-SIGMA_BUY_MAX_RATIO = 0.80   # owner, 2026-11-15: "you must buy if -4 std should be -4std AND atleast 0.8 or less of
+SIGMA_BUY_MAX_RATIO = 0.75   # owner, 2026-11-17: "-4std and 0.75" (2026-11-15: 0.80, "you must buy if -4 std should be -4std AND atleast 0.8 or less of
                              # fair" (0.8, not 0.85: the owner's choice when asked): the SIGMA_BUY trigger also needs the
                              # price at or under this x fair (an item with a tight sigma reaches SIGMA_BUY sd only a
                              # little under fair). None: SIGMA_BUY sd alone
