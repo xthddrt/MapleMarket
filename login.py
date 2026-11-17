@@ -222,9 +222,11 @@ def _login_try(hwnd, log=print, may_restart=True):
             hwnd, restarted, last = new, True, None
             deadline = time.time() + LOAD_TIMEOUT_S
             continue
-        now = screen(ws)
+        # A shop title such as "CH.18" also looks like the channel screen; the game's status bar wins.
+        playing = in_game(frame)
+        now = None if playing else screen(ws)
         if now is None:
-            if in_game(frame):
+            if playing:
                 if last is not None:
                     log("  login: back in the game")
                 import chat_box

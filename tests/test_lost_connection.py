@@ -33,11 +33,13 @@ def run(screens, restart_returns="new-window"):
 
     def fake_words(frame):
         state["now"] = seq.pop(0) if len(seq) > 1 else seq[0]
+        if state["now"] == "game-with-ch18":
+            return [("CH.18", 333, 163)]
         return [] if state["now"] == "game" else state["now"]
 
     saved = (login.words, login.in_game, sr.grab, sr.click, login.restart_client, login.time.sleep)
     login.words = fake_words
-    login.in_game = lambda frame: state["now"] == "game"
+    login.in_game = lambda frame: state["now"] in ("game", "game-with-ch18")
     sr.grab = lambda hwnd: np.zeros((768, 1366, 3), np.uint8)
     sr.click = lambda hwnd, x, y, **kw: clicks.append((x, y))
     login.restart_client = lambda why, log=print, pause_s=0: restarts.append(why) or restart_returns
@@ -70,6 +72,9 @@ check("box three times: OK clicked twice before the restart", clicks.count((683,
 
 result, clicks, restarts = run([BOX, BOX, BOX], restart_returns=None)
 check("the restart failing: False", result, False)
+
+result, clicks, restarts = run(["game-with-ch18"])
+check("a CH.18 shop title in the game is not the channel screen", (result, clicks, restarts), (True, [], []))
 
 bad = 0
 for name, got, want in checks:

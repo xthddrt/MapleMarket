@@ -1954,6 +1954,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         orders.start_polling()
         room_crawler.INTERRUPT = orders.pending
     skipped = []
+    entry_failures = 0
     queue = list(rooms)
     import buyer
     while queue:
@@ -2028,6 +2029,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             WALK_INTERRUPT = None
         t_entered = time.time()
         if not entered:
+            entry_failures += 1
             problem = f"couldn't get into room {room}"
         elif entered == "empty":
             log(f"  in room {room}: no shops")
@@ -2062,6 +2064,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                     room_crawler.SPACE_CHECK = None
         else:
             log(f"  in room {room}")
+        if entered:
+            entry_failures = 0
         t_crawled = time.time()
         if problem is None and money and room_crawler.LAST_INTERRUPTED:
             # Left for a buy order: done again at the END of this channel's rooms, not right after the trip (owner,
@@ -2089,6 +2093,12 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if not back_to_entrance(hwnd, log):
             log("  couldn't get back to the Entrance; stopping")
             return None
+        if entry_failures >= STUCK_CHANNELS:
+            # Walking still works but the client ignores every portal: only a full game and launcher restart clears it.
+            import login
+            log(f"  {entry_failures} rooms in a row couldn't be entered: restarting the game")
+            login.restart_or_stop(f"couldn't enter {entry_failures} rooms in a row", log)
+            entry_failures = 0
     return skipped
 
 
