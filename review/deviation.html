@@ -26,6 +26,8 @@
   .muted { color: var(--muted); }
   .bar { display: flex; gap: 10px 14px; align-items: end; flex-wrap: wrap; }
   .bar label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .bar label.trig { grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; color: var(--ink); }
+  .bar label.trig input[type=number] { grid-column: 1 / -1; }
   input[type=search], input[type=number], select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
   input[type=number] { width: 100px; }
   .btn { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
@@ -62,20 +64,21 @@
   <div class="card">
     <h2>Try a buy rule</h2>
     <div class="bar">
+      <label class="trig"><input id="uselimit" type="checkbox" checked> <b>Buy under the limit</b> (the margin rule)</label>
       <label>Slot charge, scroll unit <input id="aS" type="number" step="500" min="0"></label>
       <label>Slot charge, Lesser scroll unit <input id="aL" type="number" step="500" min="0"></label>
       <label>Slot charge, NX piece <input id="aN" type="number" step="500" min="0"></label>
       <label>Cushion % <input id="k" type="number" step="1" min="0"></label>
       <label>Cap × fair <input id="cap" type="number" step="0.01" min="0" max="1"></label>
-      <label>Also buy at or below σ <input id="sdbuy" type="number" step="0.5" max="0" placeholder="off, e.g. -3"></label>
+      <label class="trig"><input id="usesd" type="checkbox" checked> <b>Buy at or below σ</b> <input id="sdbuy" type="number" step="0.5" max="0" placeholder="e.g. -4"></label>
       <label>… and at or under × fair <input id="sdratio" type="number" step="0.05" min="0" max="1" placeholder="any, e.g. 0.8"></label>
-      <label>Also buy at or under × fair <input id="ratiobuy" type="number" step="0.05" min="0" max="1" placeholder="off, e.g. 0.7"></label>
+      <label class="trig"><input id="useratio" type="checkbox" checked> <b>Buy at or under × fair</b> <input id="ratiobuy" type="number" step="0.05" min="0" max="1" placeholder="e.g. 0.65"></label>
       <button class="btn" id="reset">Back to the live rule</button>
       <span class="stat" id="ruletext"></span>
     </div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Mesos spent: each offer bought whole (a scroll stack's every unit, one NX piece).
-      <b>At fair</b>: every unit sold at fair, the 3% fee taken. <b>At our list</b>: sold at our list price (about 0.92 × fair),
+      <b>At fair</b>: every unit sold at fair, the 3% fee taken. <b>At our list</b>: sold at our list price (fair, rounded down),
       the 3% fee taken. <b>After slot charges</b>: the list profit less each unit's slot charge (the rule's own). Expected,
       not realised: what these offers would make if they sold at those prices.</p>
   </div>
@@ -96,9 +99,11 @@
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
     <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>Live limit</b> is the live
     buy rule's; <b>Your limit</b> is the rule set above: min(cap × fair, (0.97 × our list − slot charge) ÷ (1 + cushion)).
-    <b>Also buy at or below σ</b>: any offer at least that many standard deviations below fair is bought as well, whatever
-    its price against the limit or the cap (marked "(σ)"); <b>Also buy at or under × fair</b>: the same for any offer at or
-    under that share of fair (marked "(×fair)"); blank turns either off.
+    <b>Buy at or below σ</b>: any offer at least that many standard deviations below fair is bought as well, whatever
+    its price against the limit or the cap (marked "(σ)"); <b>Buy at or under × fair</b>: the same for any offer at or
+    under that share of fair (marked "(×fair)"). Each of the three ways to buy has its own tick box: untick it to leave it
+    out, and its numbers stay for when you tick it again (e.g. only <b>Buy at or under × fair</b> ticked, at 0.5: every
+    offer at or under half of fair, nothing else).
     Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
     Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known sales), one row per
     seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
@@ -113,24 +118,26 @@ const COLS = [
 let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aL: 3000, aN: 15000, k: 10, cap: 0.8, fee: 0.03};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fair : r[k];
+const val = (r, k) => k === "pf" ? r.price / r.fair : r[k] ?? -Infinity;   // (no limit, the margin rule off: sorts first)
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
 function rule() {
   const z = parseFloat($("sdbuy").value);
-  return {aS: num("aS", LIVE.aS), aL: num("aL", LIVE.aL), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
-          sd: isFinite(z) ? -Math.abs(z) : null,    // (any offer at or below this many σ under fair: bought, whatever the rule)
+  return {use: $("uselimit").checked, aS: num("aS", LIVE.aS), aL: num("aL", LIVE.aL), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
+          sd: $("usesd").checked && isFinite(z) ? -Math.abs(z) : null,    // (any offer at or below this many σ under fair: bought, whatever the rule)
           sdr: (v => isFinite(v) && v > 0 ? v : null)(parseFloat($("sdratio").value)),   // (... if also at or under this x fair)
-          ratio: (v => isFinite(v) && v > 0 ? v : null)(parseFloat($("ratiobuy").value))};   // (or at or under this x fair)
+          ratio: (v => $("useratio").checked && isFinite(v) && v > 0 ? v : null)(parseFloat($("ratiobuy").value))};   // (or at or under this x fair)
 }
 function recompute() {
   const R = rule(), keep = 1 - LIVE.fee;
   for (const r of DATA) {
     const a = charge(r, R);
-    r.my_limit = Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k)));
-    r.my_disc = 100 * (1 - r.my_limit / r.fair);
-    r.my_sd = R.sd != null && r.sd <= R.sd && (R.sdr == null || r.price <= R.sdr * r.fair) && r.price > r.my_limit;   // (only by the σ trigger)
-    r.my_ratio = R.ratio != null && r.price <= R.ratio * r.fair && r.price > r.my_limit && !r.my_sd;   // (only by the ratio)
-    r.my_buys = r.price <= r.my_limit || r.my_sd || r.my_ratio ? 1 : 0;
+    // (the margin rule off, owner 2026-11-16: "i want to just buy everything under 0.5x": no limit, only the triggers buy)
+    r.my_limit = R.use ? Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k))) : null;
+    r.my_disc = R.use ? 100 * (1 - r.my_limit / r.fair) : null;
+    const byLimit = R.use && r.price <= r.my_limit;
+    r.my_sd = R.sd != null && r.sd <= R.sd && (R.sdr == null || r.price <= R.sdr * r.fair) && !byLimit;   // (only by the σ trigger)
+    r.my_ratio = R.ratio != null && r.price <= R.ratio * r.fair && !byLimit && !r.my_sd;   // (only by the ratio)
+    r.my_buys = byLimit || r.my_sd || r.my_ratio ? 1 : 0;
   }
   summary(R);
   apply();
@@ -159,9 +166,10 @@ function summary(R) {
     `<tr><td class="l">Difference</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
     row("&nbsp;&nbsp;what your rule adds", A) + row("&nbsp;&nbsp;what your rule drops", D);
   const nsd = DATA.filter(r => r.my_sd).length, nra = DATA.filter(r => r.my_ratio).length;
-  $("ruletext").textContent = `Your rule: ${fmt(R.aS)} (Lesser ${fmt(R.aL)}) / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair` +
-    (R.sd != null ? `, plus anything at or below ${R.sd} σ${R.sdr != null ? ` and at or under ${R.sdr} × fair` : ""} (${nsd} offers bought only by that)` : "") +
-    (R.ratio != null ? `, plus anything at or under ${R.ratio} × fair (${nra} more)` : "");
+  const parts = [R.use ? `under the limit (${fmt(R.aS)} (Lesser ${fmt(R.aL)}) / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair)` : null,
+    R.sd != null ? `at or below ${R.sd} σ${R.sdr != null ? ` and at or under ${R.sdr} × fair` : ""} (${nsd} offers by that alone)` : null,
+    R.ratio != null ? `at or under ${R.ratio} × fair (${nra} offers by that alone)` : null].filter(Boolean);
+  $("ruletext").textContent = parts.length ? "Your rule buys an offer " + parts.join("; or ") : "Your rule: every trigger is off: nothing is bought";
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
@@ -180,7 +188,7 @@ function draw() {
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
-    <td>${fmt(r.my_limit)}</td><td>${r.my_disc.toFixed(1)}%</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}${r.my_sd ? " (σ)" : r.my_ratio ? " (×fair)" : ""}</span>` : ""}</td>
+    <td>${fmt(r.my_limit)}</td><td>${r.my_disc == null ? "–" : r.my_disc.toFixed(1) + "%"}</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}${r.my_sd ? " (σ)" : r.my_ratio ? " (×fair)" : ""}</span>` : ""}</td>
     <td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
@@ -189,11 +197,12 @@ function draw() {
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-function setInputs(R) { $("aS").value = R.aS; $("aL").value = R.aL; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
+function setInputs(R) { $("uselimit").checked = true; $("usesd").checked = R.sd != null; $("useratio").checked = R.ratio != null; $("aS").value = R.aS; $("aL").value = R.aL; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
   $("sdbuy").value = R.sd == null ? "" : R.sd; $("sdratio").value = R.sdr == null ? "" : R.sdr;
   $("ratiobuy").value = R.ratio == null ? "" : R.ratio; }
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["aS", "aL", "aN", "k", "cap", "sdbuy", "sdratio", "ratiobuy"].forEach(id => $(id).addEventListener("input", recompute));
+["uselimit", "usesd", "useratio"].forEach(id => $(id).addEventListener("change", recompute));
 $("reset").onclick = () => { setInputs(LIVE); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
