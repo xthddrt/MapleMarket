@@ -32,6 +32,12 @@ own factor is put back on its price):
        one, among the item's other cells' sale-based prices (the median of their last 20 earlier sales; where those
        two contradict each other the price stays).
 
+THE BASELINE (owner, 2026-11-17: "Yes, make it baseline"; baseline() below): the formula above with r 1.5, lam 1.0,
+n0 1, and two of the rules as round two had them: rule 1 with round two's weights (the median of every earlier
+identical sale, each weighing 1, and the asks' 10th percentile weighing 2) and rule 3 on the gap price only (never on
+a price identical sales or asks give). Found after the scores were seen (post-hoc): 20.4% against round two's 20.9%
+and 20.7% as formulated; scrolled finished 18.6% (17.9% / 19.1%); the later half 19.4% (20.3%). Research only.
+
 Everything is causal as in cells.py. Compared with round two's final (round2.py) on the same sales.
 
     python research/equip_scrolled/fundamental.py                              # the self-check alone
@@ -275,6 +281,12 @@ class Prep:
         return (rule3(P) if clip is True else P), G
 
 
+def baseline(X, Dn):
+    """The baseline's log10 prices (see the top), location taken out: X = Prep(Dn). Add each sale's own location
+    factor back to score it."""
+    return X.price(X.formula(R, LAM), N0, clip="gap", L=lookup(Dn, False))[0]
+
+
 def round_two(D, db):
     """Round two's final log10 prices on this data (its own printout swallowed)."""
     with contextlib.redirect_stdout(io.StringIO()):
@@ -350,6 +362,8 @@ def main(pkl, db_path, cache=None):
     print("\n== a. round two's final against the formulation as written")
     D.table("ROUND TWO FINAL", fin2)
     D.table("ROUND THREE, AS FORMULATED", fin)
+    base = baseline(X, Dn) + lf
+    D.table("THE BASELINE (owner, 2026-11-17)", base)
     print("  per segment: price-weighted miss, each sale equal, lean, share of the mesos priced; ratio = round three / round two (the bar: 0.90)")
     versus(D, fin2, fin, ("round two", "round three"))
     both = np.isfinite(fin2) & np.isfinite(fin)
@@ -454,7 +468,7 @@ def main(pkl, db_path, cache=None):
     print("  the formulation with the two pieces that lost above changed (round two's weights in rule 1; rule 3 on the gap price only):")
     post2 = {"as formulated": fin, "round two's weights": pieces["r2 lookup"],
              "rule 3 on the gap price only": X.price(F, N0, clip="gap")[0] + lf,
-             "both": X.price(F, N0, clip="gap", L=lookup(Dn, False))[0] + lf}
+             "both": base}       # (= the baseline)
     for k, v in post2.items():
         print(D.line(f"    {k}", v) + f"   like for like {D.score(v, both)[1]:.1f}% (round two {D.score(fin2, both)[1]:.1f}%), later half {D.score(v, both & late)[1]:.1f}%")
     check(D, "post-hoc: weights and rule 3", post2)

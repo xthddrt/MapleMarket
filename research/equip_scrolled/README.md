@@ -5,6 +5,15 @@
 > ["Identical copies first"](#2026-11-16-evening-identical-copies-first-cellspy-the-formula-only-for-the-gaps) at the
 > end. Everything from here to that section is the earlier record, unchanged.
 
+> **The baseline, 2026-11-17 (owner: "Yes, make it baseline"):** `fundamental.py`'s `baseline()`: the first-principles
+> formulation (wearer's ladder, fair-bet tree with the best scroll at each step, the ladder's level from the clean
+> price; r 1.5, lam 1.0, n0 1) with identical sales and asks weighed as in round two and "better is never cheaper" on
+> the gap price only. Over 28,916 equipment sales: **20.4%** price-weighted miss (round two 20.9%), each sale equal
+> 30.7%, lean +1.5%, 97% of the mesos priced; scrolled finished 18.6% (round two 17.9%), slots left 32.3% (37.0%),
+> clean normal 17.6%, clean unusual 21.5%, no points 44.7%; the later half 19.4% (20.3%). Three chosen numbers.
+> Found after the scores were seen, on under two days of full stats: rerun before trusting it. Research only,
+> nothing wired into buying. Details: the round-three section at the end.
+
 Where this stands, for whoever picks it up next (the owner continues on another computer). Nothing here is wired
 into buying, the feed or the website: research scripts only. Pricing is the owner's decision (CLAUDE.md).
 

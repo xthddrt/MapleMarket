@@ -65,3 +65,6 @@ clean price from 1-2 earlier sales, slots-left copies as "what it is + half of w
 tree: like for like 21.2% -> 20.4%, 93% -> 97% of the mesos priced (the added 4% at 37%: low confidence), slots
 left 44% -> 41%. The local tree from real next-cell prices lost: slots-left copies sell at ~x0.86 of the scroll bet.
 **Late night, round three** (`fundamental.py`, the README's last section): the owner's first-principles formulation (wearer's ladder, fair-bet tree, fair = W + lam (V - W), three chosen numbers), tested as written: 20.7% against round two's 20.9% (ratio 0.99; the bar was 0.9), lam comes out 1, location does nothing, "better is never cheaper" and the move to nearby sales earn a point each.
+**2026-11-17, the baseline** (owner: "Yes, make it baseline"): `fundamental.py`'s `baseline()`, the formulation with round
+two's weights for identical sales and asks and "better is never cheaper" on the gap price only: 20.4% (round two
+20.9%), three chosen numbers, the later half 19.4% against 20.3%. Research only; rerun as the data grows.
