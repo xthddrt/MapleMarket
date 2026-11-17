@@ -56,6 +56,37 @@ EOF
 then echo "$(date '+%F %T') packet_redirect: the game's ports 8400-8999 go through packet_proxy.py" >>"$LOG"
 else echo "$(date '+%F %T') packet_redirect: no redirect (proxy not listening, or nft failed): shops read from the screen" >>"$LOG"
 fi
+# The full recording, when client-server is on this PC (owner, 2026-11-16: "Capture inside sandbox"; its own capture,
+# analysis/game-proxy.sh, can't see into this namespace): every TCP connection out of the sandbox goes first through
+# client-server's proxy, which records every byte (CS/captures/sandbox-<display>-<time>.jsonl, mode 600, the format its
+# decoders and key readers read); its own connections (mark 0x4353) then meet the redirect above as the game's did.
+# QUIC (UDP 443) is refused, so web pages fall back to HTTPS over TCP, as game-proxy.sh does. MM_NO_CS_CAPTURE=1: off.
+# (Not recorded: UDP and DNS, which pasta's forwarder answers; connections between the sandbox's own programs.)
+CS=${MM_CS_DIR:-$HOME/client-server}; CS_PORT=18402
+if [ -z "${MM_NO_CS_CAPTURE:-}" ] && [ -x "$CS/.venv/bin/python" ]; then
+    REC=$CS/captures/sandbox-${DISPLAY#:}-$(date +%Y%m%d-%H%M%S).jsonl
+    ( cd "$CS" || exit
+      .venv/bin/python -m traffic proxy --listen "127.0.0.1:$CS_PORT" --file "$REC" --mark 0x4353 \
+          >>"$MM/logs/cs_proxy.log" 2>&1 & P=$!
+      while kill -0 $SANDBOX 2>/dev/null && kill -0 $P 2>/dev/null; do sleep 5; done
+      nft delete table ip mm_cs 2>/dev/null; kill $P 2>/dev/null ) &
+    for _ in $(seq 50); do ss -Hltn "sport = :$CS_PORT" | grep -q . && break; sleep 0.1; done
+    if ss -Hltn "sport = :$CS_PORT" | grep -q . && nft -f - <<EOF
+table ip mm_cs {
+    chain nat_out {
+        type nat hook output priority -110; policy accept;
+        oifname "eth0" ip daddr != 10.0.2.3 meta mark != 0x4353 meta mark != 0x4d4d meta l4proto tcp redirect to :$CS_PORT
+    }
+    chain out {
+        type filter hook output priority 0; policy accept;
+        oifname "eth0" udp dport 443 reject
+    }
+}
+EOF
+    then echo "$(date '+%F %T') packet_redirect: every TCP connection out goes through client-server's proxy: $REC" >>"$LOG"
+    else echo "$(date '+%F %T') packet_redirect: client-server's proxy didn't start: no full recording" >>"$LOG"
+    fi
+fi
 # The rest in a time namespace of its own: uptime and the tick count (CLOCK_BOOTTIME, CLOCK_MONOTONIC: /proc/uptime,
 # sysinfo, GetTickCount) shifted by MM_BOOT_OFFSET seconds (linux/sandbox.sh: what makes them read 1 hour at the start);
 # the wall clock is untouched (owner, 2026-11-16: monitor-filter's audit saw ~1,500 uptime reads; "set uptime to 1

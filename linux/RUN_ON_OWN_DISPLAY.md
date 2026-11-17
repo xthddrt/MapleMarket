@@ -144,6 +144,12 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
 - **No LAN** (2026-11-16: the router's web page and a printer were reachable from inside): `linux/packet_redirect.sh`
   drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before
   anything starts; pasta's DNS forwarder (10.0.2.3) stays. If that rule can't be set, the sandbox doesn't start.
+- **The full recording** (2026-11-16, when `~/client-server` is on the PC; `MM_NO_CS_CAPTURE=1` turns it off):
+  `linux/packet_redirect.sh` also sends every TCP connection out of the sandbox through client-server's proxy first,
+  which records every byte to `~/client-server/captures/sandbox-<display>-<time>.jsonl` (mode 600; its own log
+  `logs/cs_proxy.log`); its connections to ports 8400-8999 then go through `packet_proxy.py` as before. QUIC (UDP 443)
+  is refused, so web pages use HTTPS over TCP and are recorded too. client-server's own capture (`game-proxy.sh`)
+  can't see into the sandbox's network; this replaces it for a sandboxed game. Not recorded: UDP and DNS.
 - **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
   `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, `/etc/fstab`
   (disk UUIDs), the SSH host keys, monitor EDIDs,
