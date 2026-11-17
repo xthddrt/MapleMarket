@@ -277,5 +277,10 @@ cd ~/monitor-filter && rm -f relax/live/STOP && setsid nohup \
   "You have been disconnected from the login server" with OK; the launcher's PLAY then only spun): the client restart
   ends such a leftover game before PLAY. If the launch still fails all its tries, it restarts everything (the sandbox
   and the display; owner: "restart everything including wayland") and tries once more, then alerts.
+- **The connection drops again and again** (2026-11-17 13:28-13:59: 12 drops, the last a minute or two apart, each just
+  after logging back in): more than 3 drops in a row (each within 10 min of the one before) and the runner restarts
+  everything: the game and launcher closed, the sandbox (and its recorders) and the display restarted, then the
+  sign-in and PLAY (`login.drop_in_a_row`; owner: "completely stop the maplemarket runner and wayland and restart
+  everything").
 - **Login waits at "Connecting to server":** normal after a game was ended outright. The server holds the old
   session for a short while; the scraper waits.

@@ -259,6 +259,15 @@ try:
                 # (the game lost its server connection mid-pass: the next pass logs back in, room_mover's
                 # login.ensure_in_game: OK on the game's box, the login, or the client restarted)
                 print(f"=== pass {n}: {e}: logging back in", flush=True)
+                if login.drop_in_a_row():
+                    # (more than 3 drops in a row: the game, the launcher, the sandbox and the display all restarted;
+                    # owner, 2026-11-17)
+                    why = f"more than {login.DROPS_BEFORE_RESTART} connection drops in a row"
+                    print(f"=== {why}: restarting everything", flush=True)
+                    try:
+                        login.restart_or_stop(why, print, fresh=True)
+                    except login.GameRestarted:
+                        hwnd = None
                 continue
             except money_swap.Stop as e:
                 print(f"=== {e}: stopping (alert shown)", flush=True)

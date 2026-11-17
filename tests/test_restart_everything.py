@@ -72,6 +72,29 @@ try:
     got = arm.run(log=lambda m: None, why="test")
     checks.append(("no display of its own: one launch round, alerted", (got, len(tries), len(alerts)), (None, 1, 1)))
 
+    # -- fresh (login.drop_in_a_row): everything restarted after the game and launcher close, before the launch;
+    #    a game that wouldn't close is ended with the sandbox
+    calls.clear(); alerts.clear(); tries.clear()
+    arm._launch = lambda account, log: calls.append("launch") or "new window"
+    arm.restart_everything = lambda log: calls.append("restart_everything") or True
+    got = arm.run(log=lambda m: None, why="test", fresh=True)
+    checks.append(("fresh: close the game, the launcher, restart everything, then launch",
+                   (got, list(calls)), ("new window", ["close_game", "close_launcher", "restart_everything", "launch"])))
+    calls.clear()
+
+    def stuck_close(log):
+        calls.append("close_game")
+        raise arm.Stuck("the game didn't close")
+    arm.close_game = stuck_close
+    got = arm.run(log=lambda m: None, why="test", fresh=True)
+    checks.append(("fresh, the game won't close: still restarted and launched", (got, calls[-2:], list(alerts)),
+                   ("new window", ["restart_everything", "launch"], [])))
+    calls.clear()
+    got = arm.run(log=lambda m: None, why="test")
+    checks.append(("not fresh, the game won't close: alerted as before, nothing launched", (got, "launch" in calls),
+                   (None, False)))
+    arm.close_game = lambda log: calls.append("close_game")
+
     # -- restart_everything itself: the sandbox stopped, the display ended, waited until it's back
     arm.restart_everything = saved["restart_everything"]
     os.environ.update(MM_SANDBOX="/x/linux/sandbox.sh", DISPLAY=":5")
@@ -106,6 +129,17 @@ finally:
             os.environ.pop(k, None)
         else:
             os.environ[k] = v
+
+# -- login.drop_in_a_row: the 4th drop within 10 min of each other restarts everything; a gap starts the count again
+import login  # noqa: E402
+login._drops.update(n=0, last=0.0)
+t0 = 1_000_000.0
+row = [login.drop_in_a_row(t0 + 240 * k) for k in range(5)]   # (13:28, 13:32, 13:37, 13:41 ...: 4-5 min apart)
+checks.append(("drops 4 min apart: the 4th restarts, then counted afresh", row, [False, False, False, True, False]))
+login._drops.update(n=0, last=0.0)
+gap = [login.drop_in_a_row(t) for t in (t0, t0 + 300, t0 + 600, t0 + 600 + 11 * 60, t0 + 1600)]
+checks.append(("a drop 11 min after the last starts the count again", gap, [False, False, False, False, False]))
+login._drops.update(n=0, last=0.0)
 
 bad = 0
 for name, got, want in checks:

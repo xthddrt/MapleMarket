@@ -716,9 +716,11 @@ def _launch(account, log):
             end_leftover_game(log)   # (a game PLAY started that never showed its window: else the next PLAY only spins)
 
 
-def run(log=print, why="the account isn't verified", pause_s=0):
+def run(log=print, why="the account isn't verified", pause_s=0, fresh=False):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
-    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts."""
+    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts. fresh: everything restarted (the
+    sandbox and the display, restart_everything) after the game and launcher are closed, before the launcher opens
+    (login.drop_in_a_row: the game's connection dropping again and again)."""
     account = _cfg().get("google_account")   # (None: fine while the launcher stays signed in; see sign_in_with_google)
     # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
     # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
@@ -739,8 +741,16 @@ def run(log=print, why="the account isn't verified", pause_s=0):
         pass
     log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
     try:
-        close_game(log)
+        unclosed = None
+        try:
+            close_game(log)
+        except Stuck as e:
+            if not fresh:
+                raise
+            unclosed = e   # (restart_everything below ends it with the sandbox)
         close_launcher(log)
+        if fresh and not restart_everything(log) and unclosed is not None:
+            raise unclosed
         if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)

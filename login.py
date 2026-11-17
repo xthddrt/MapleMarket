@@ -80,17 +80,40 @@ def _forget_place():
     room_mover.set_location(None)
 
 
-def restart_client(why, log=print, pause_s=0):
+DROPS_BEFORE_RESTART = 3   # drops in a row tolerated; the next one restarts everything (owner, 2026-11-17)
+DROP_ROW_S = 10 * 60       # a drop within this of the previous one is "in a row"
+_drops = {"n": 0, "last": 0.0}
+
+
+def drop_in_a_row(now=None):
+    """A drop of the game's server connection (a pass ended by Disconnected), counted: True when it's more than
+    DROPS_BEFORE_RESTART in a row, each within DROP_ROW_S of the one before (the count starts again then). Owner,
+    2026-11-17: "if there has been more than 3 drops in a row ... completely stop the maplemarket runner and wayland
+    and restart everything" (13:28-13:59: 12 drops, the last ones a minute or two apart, each just after logging back
+    in; a fresh start had run 20-30 min without a drop twice that day)."""
+    now = time.time() if now is None else now
+    _drops["n"] = _drops["n"] + 1 if now - _drops["last"] < DROP_ROW_S else 1
+    _drops["last"] = now
+    if _drops["n"] > DROPS_BEFORE_RESTART:
+        _drops["n"] = 0
+        return True
+    return False
+
+
+def restart_client(why, log=print, pause_s=0, fresh=False):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
     new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
-    closing and starting again (client_refresh's 12-hour restart: 2 minutes)."""
+    closing and starting again (client_refresh's 12-hour restart: 2 minutes). fresh: everything restarted before PLAY
+    (Linux, the game's own display: the sandbox and the display; account_recover_mac.restart_everything)."""
     try:
         account_recover = recover_module()
     except ImportError as e:
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None
     try:
-        hwnd = account_recover.run(log, why, pause_s=pause_s)
+        # (fresh only where run takes it: account_recover_mac; Windows' account_recover restarts as before)
+        fresh_kw = {"fresh": True} if fresh and account_recover.__name__ == "account_recover_mac" else {}
+        hwnd = account_recover.run(log, why, pause_s=pause_s, **fresh_kw)
         if hwnd:
             _forget_place()   # (a new game: it may come up already in the game, its login screens never seen)
         return hwnd
@@ -99,11 +122,11 @@ def restart_client(why, log=print, pause_s=0):
         return None
 
 
-def restart_or_stop(why, log=print, pause_s=0):
+def restart_or_stop(why, log=print, pause_s=0, fresh=False):
     """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
     is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
     couldn't (alerted): the caller stops as before."""
-    hwnd = restart_client(why, log, pause_s)
+    hwnd = restart_client(why, log, pause_s, fresh=fresh)
     if hwnd is None:
         return False
     if ensure_in_game(hwnd, log):
