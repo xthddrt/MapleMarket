@@ -54,7 +54,8 @@ class Pairs:
     def __init__(self, d, rows, bfun=base_price, mix=False, tier="best"):
         """tier: which scroll kinds anchor a family's ladder and continue a copy: "best" every priced kind (the most
         favourable one binds); "int" the Intermediate (60%) alone when priced, else the most sold; "vol" the most
-        sold alone; "li" Lesser and Intermediate when either is priced, else every kind."""
+        sold alone; "li" Lesser and Intermediate when either is priced, else every kind; "traded" the kinds with 10
+        or more sales."""
         self.rows, self.mix = rows, mix
         vol = d.get("vol", {})
         typ, fams = d["typ"], d["fams"]
@@ -75,6 +76,8 @@ class Pairs:
                     full = [x for x in full if x[0] == "Intermediate"] or [max(full, key=lambda x: x[5])]
                 elif tier == "vol":
                     full = [max(full, key=lambda x: x[5])]
+                elif tier == "traded":      # (kinds with 10 or more sales, buy_rule's MIN_SALES; none: the most sold)
+                    full = [x for x in full if x[5] >= 10] or [max(full, key=lambda x: x[5])]
                 elif tier == "li":
                     full = [x for x in full if x[0] in ("Lesser", "Intermediate")] or full
                 tiers = [x[1:5] for x in full]
@@ -142,10 +145,11 @@ class Pairs:
             best = np.maximum(best, np.stack(out, 1))
         return best
 
-    def value(self, q, kappa, disc=1.0):
+    def value(self, q, kappa, disc=1.0, level=None):
         """log10 fair of every row (nan: no base price or no scroll family), and each pair's ladder level m.
         disc: what a scroller keeps of a scroll's expected outcome (1: a fair bet exactly; 0.95: each scroll must
-        return 5% on the value at risk, for the risk and the capital)."""
+        return 5% on the value at risk, for the risk and the capital). level: each pair's m given (another Pairs'
+        fair bet on the same rows, fundamental.py), not solved here."""
         n, self.disc = len(self.ri), disc
         u0 = kappa * self.Bp
         E0 = self.own.copy()
@@ -157,11 +161,11 @@ class Pairs:
             scale = self.Bp[sel] + self.C[sel].max(1)
             lo, hi = np.log(scale * 1e-9), np.log(scale * 1e3)
             zero = np.zeros(len(sel))
-            for _ in range(ITERS):                      # the fair bet: V(0, N) = B, increasing in m
+            for _ in range(0 if level is not None else ITERS):      # the fair bet: V(0, N) = B, increasing in m
                 mid = (lo + hi) / 2
                 high = self._dp(sel, np.exp(mid), zero, u0[sel], q)[:, N] > self.Bp[sel]
                 hi, lo = np.where(high, mid, hi), np.where(high, lo, mid)
-            m[sel] = np.exp((lo + hi) / 2)
+            m[sel] = np.exp((lo + hi) / 2) if level is None else level[sel]
             dp = self._dp(sel, m[sel], E0[sel], u0[sel], q)
             v[sel], w0[sel] = dp[np.arange(len(sel)), self.L[sel]], dp[:, 0]
         best = np.full(len(self.rows), -np.inf)

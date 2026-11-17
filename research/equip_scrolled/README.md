@@ -586,6 +586,44 @@ positive lean absorb it, which is why lam 1 wins: the two errors partly cancel. 
 - **Round two's weights in rule 1 and rule 3 on the gap price only**: 20.4% (ratio 0.97; 4 of 5 folds; later half
   19.4% against round two's 20.3%). Slots left 32.3%, no points 44.7%, finished 18.6%.
 
+### Post-hoc, the owner's follow-up (2026-11-17): the anchor apart from the pricing; the 60% scroll only
+
+Asked: one simple adjustment so "the best scroll at each step" stops pricing finished copies low (19.1% -> round
+two's 17.9%), three chosen numbers, the other gains kept. Each version re-picked on the same grids with the same two
+checks. Price-weighted miss; finished copies' lean in brackets; anchor = finished sales against the formula alone.
+
+| version (post-hoc unless said) | r / lam / n0 | all | finished | slots left | clean unusual | later half, all | anchor |
+|---|---|---|---|---|---|---|---|
+| round two | | 20.9% | 17.9% (-0.5%) | 37.0% | 22.4% | 20.3% | |
+| as formulated: best scroll at each node | 1.5 / 1.0 / 1 | 20.7% | 19.1% (+1.9%) | 32.8% | 21.7% | 20.3% | +17.0% |
+| A. level from the best single kind, pricing as formulated | 1.5 / 0.6 / 3 | 21.2% | 18.7% (-1.9%) | 45.1% | 21.6% | 21.4% | +1.8% |
+| A. level from the 60% scroll alone | 1.5 / 0.5 / 1 | 21.7% | 19.0% (-4.8%) | 49.0% | 22.2% | 20.9% | -16.8% |
+| A. level from the most sold kind | 1.4 / 0.4 / 3 | 22.5% | 19.9% (-4.6%) | 53.8% | 22.5% | 21.6% | -23.1% |
+| B. free mixing over kinds with 10+ sales | 1.5 / 1.0 / 1 | 20.7% | 19.1% | 32.8% | 21.7% | 20.3% | +17.0% |
+| C. each item's ladder moved once to its own finished sales | 1.7 / 0.5 / 1 | 31.0% | 36.7% | 59.5% | 26.5% | 24.2% | -19.0% |
+| D. the 60% scroll only, the bet and every tree | 1.4 / 0.5 / 3 | 21.9% | 19.3% (-5.8%) | 47.7% | 22.4% | 20.5% | -25.8% |
+| rule 1 with round two's weights, rule 3 on the gap price only (above) | 1.5 / 1.0 / 1 | 20.4% | 18.6% (+1.5%) | 32.3% | 21.5% | 19.4% | +17.0% |
+
+- **None of A-D brings finished copies back to 17.9% without giving up the other gains.**
+- **A fixes the anchor and breaks the rest.** With the level from the best single kind the ladder is right (+1.8%)
+  and lam comes out 0.6, as the formulation expected (clean unusual in the gaps: 0.6, 3 of 5 folds); but the
+  best-scroll tree on that higher ladder overprices slots-left copies (45.1%) and the total is worse (21.2%; later
+  half 21.4%; folds scattered). The low ladder and lam 1 were cancelling each other.
+- **B changes nothing**: every kind that matters has 10+ sales, the 10% scrolls too.
+- **C is clearly worse** (the simple version: the item's m x the median sold / formula of its earlier finished
+  sales, by n / (n + n0); it differs from rule 2 in moving the ladder itself, so slots-left and clean copies inherit
+  it, from finished sales at any distance; it overshoots).
+- **D, the 60% scroll only, fits worse than the best scroll at each step and than A** (21.9% against 20.7% and
+  21.2%; slots left 47.7%). All 50 families have a 60% scroll; where it has no price at a sale the most sold kind
+  stands in.
+- **Finished copies don't lose in the tree at all.** In the gaps the formulation equals round two (30.6% against
+  30.7%, 578 sales). The loss is in the finished copies that have identical sales or asks (886 sales, 24% of the
+  mesos): round two 10.0%, as formulated 11.9%, with round two's weights and rule 3 on the gap price only 11.2%.
+  That is rule 1 and rule 3, not the anchor. Dropping the x 1.05 does nothing (19.1%); every earlier sale alone
+  19.3%.
+- So the one simple change that helps stays the last row: 20.4% overall, finished 18.6%, slots left 32.3%, later
+  half 19.4% against round two's 20.3%; three chosen numbers. Finished is closer, not back at 17.9%.
+
 ### Honest verdict and what is left
 
 1. The formulation is simpler (3 chosen numbers) and as accurate as round two, not better: 0.99, or 0.97 with the two

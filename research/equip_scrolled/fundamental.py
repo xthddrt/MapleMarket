@@ -65,14 +65,22 @@ R, LAM, N0 = 1.5, 1.0, 1      # the numbers the check picked on 2026-11-16 (main
 GRID_R, GRID_LAM, GRID_N0 = (1.3, 1.4, 1.5, 1.6, 1.7), (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0), (1, 3, 10)
 
 
+# post-hoc anchors (2026-11-17): which scroll kinds set the ladder's level in the fair bet on the clean copy (mix, tier)
+ANCHORS = {"one kind (the best single one)": (False, "best"), "the 60% scroll alone": (False, "int"),
+           "the most sold kind alone": (False, "vol"), "free mixing, kinds with 10+ sales only": (True, "traded")}
+
+
+OWN = "as formulated, then each item's ladder moved once to its own finished sales"
+
+
 class Fund(ov.Pairs):
     """ov.Pairs' (row, family) pairs with the wearer's ladder W, the fair-bet tree V and fair = W + lam (V - W).
     Each row carries its clean price "_b" and plain value "_u0". top: "linear" (the formulation), "exp" (ov.py's:
     compounding without end) or "cap" (round one's: flat above the perfect 60% copy). mix: the best scroll kind at
     each node (the formulation); False: ov.py's one kind from here on."""
 
-    def __init__(self, d, rows, top="linear", mix=True):
-        super().__init__(d, rows, bfun=lambda r: r["_b"], mix=mix)
+    def __init__(self, d, rows, top="linear", mix=True, tier="best"):
+        super().__init__(d, rows, bfun=lambda r: r["_b"], mix=mix, tier=tier)
         self.top = top
         self.share = np.minimum(np.array([rows[i]["_u0"] for i in self.ri], float) / self.Bp, 1.0)
 
@@ -84,8 +92,9 @@ class Fund(ov.Pairs):
             U = U + np.maximum(E - top, 0) * m[:, None] * q ** (top - 1) * (q - 1)
         return U
 
-    def solve(self, r):
-        self.value(r, self.share)
+    def solve(self, r, level=None):
+        """level: the ladder's m of another Fund on the same rows (the post-hoc anchors), not this tree's own fair bet."""
+        self.value(r, self.share, level=level)
         return self
 
     def fair(self, lam):
@@ -225,15 +234,33 @@ class Prep:
         self.nb = neighbours(D, np.where(~np.isfinite(self.L))[0])
         self.funds, self.solved = {}, {}
 
-    def formula(self, r, lam, top="linear", mixed=True):
-        """log10 of the formula alone: B for a clean normal copy, W + lam (V - W) for every other."""
-        if (top, mixed) not in self.funds:
-            self.funds[(top, mixed)] = Fund(self.D.d, self.rows, top, mixed)
-        f = self.funds[(top, mixed)]
-        if (r, top, mixed) not in self.solved:
-            f.solve(r)
-            self.solved[(r, top, mixed)] = (f.w0, f.v, f.E0)
-        f.w0, f.v, f.E0 = self.solved[(r, top, mixed)]
+    def formula(self, r, lam, top="linear", mixed=True, anchor=None, tier="best"):
+        """log10 of the formula alone: B for a clean normal copy, W + lam (V - W) for every other. Post-hoc: anchor (a
+        key of ANCHORS, or OWN): where the ladder's level m comes from, the copy still priced by this tree; tier "int":
+        the 60% scroll alone everywhere (ov.Pairs' rule: the most sold kind where a family has no priced 60% scroll)."""
+        if (top, mixed, tier) not in self.funds:
+            self.funds[(top, mixed, tier)] = Fund(self.D.d, self.rows, top, mixed, tier)
+        f = self.funds[(top, mixed, tier)]
+        key = (r, top, mixed, tier, anchor)
+        if key not in self.solved:
+            level = None
+            if anchor == OWN:       # the item's ladder moved once to its own earlier finished sales (n / (n + N0))
+                res = self.D.y - self.formula(r, 1.0, top, mixed, None, tier)
+                hist, k = earlier(self.D, (self.D.seg == 2) & np.isfinite(res)), np.zeros(self.D.n)
+                for i in self.sub:
+                    tg, g = hist.get(self.D.rows[i]["item"], ((), ()))
+                    n = bisect.bisect_left(tg, self.D.t[i])
+                    if n:
+                        k[i] = n / (n + N0) * np.median(res[g[:n]])
+                level = f.m * 10 ** k[self.sub[f.ri]]
+            elif anchor:            # every (row, family)'s m from the anchor's own fair bet (it doesn't depend on the copy's stats)
+                typ = self.D.d["typ"]
+                a = Fund(self.D.d, [dict(q, final=dict(typ[q["item"]])) for q in self.rows], top, *ANCHORS[anchor]).solve(r)
+                at = {(i, nm): m for i, nm, m in zip(a.ri, a.names, a.m)}
+                level = np.array([at[(i, nm)] for i, nm in zip(f.ri, f.names)])
+            f.solve(r, level)
+            self.solved[key] = (f.w0, f.v, f.E0)
+        f.w0, f.v, f.E0 = self.solved[key]
         F = np.where(self.D.seg == 0, self.b, np.nan)
         F[self.sub] = f.fair(lam)
         return F
@@ -393,7 +420,7 @@ def main(pkl, db_path, cache=None):
     print(D.line(f"    ov.py's formula (round one's start)", D.F0, D.seg == 2))
     v = X.formula(R, 1.0) + lf
     E = np.zeros(D.n)
-    f = X.funds[("linear", True)]
+    f = X.funds[("linear", True, "best")]
     np.maximum.at(E, X.sub[f.ri], f.E0)
     for a, b in ((0.5, 3), (3, 5), (5, 7), (7, 9), (9, 10.5), (10.5, 99)):
         m = (D.seg == 2) & (E >= a) & (E < b) & np.isfinite(v)
@@ -432,6 +459,36 @@ def main(pkl, db_path, cache=None):
         print(D.line(f"    {k}", v) + f"   like for like {D.score(v, both)[1]:.1f}% (round two {D.score(fin2, both)[1]:.1f}%), later half {D.score(v, both & late)[1]:.1f}%")
     check(D, "post-hoc: weights and rule 3", post2)
     versus(D, fin2, post2["both"], ("round two", "post-hoc: both"), both)
+
+    # ---- f. post-hoc: the anchor apart from the pricing ------------------------------------------------------------
+    print("\n== f. POST-HOC (owner's follow-up, 2026-11-17): the ladder's level from another fair bet, each copy still priced by the best scroll at each node; and the 60% scroll alone everywhere")
+    n60 = sum(1 for fl in D.d["fams"].values() for fa in fl if not any(t[0] == "Intermediate" for t in fa["tiers"]))
+    print(f"  (60% alone: a family with no priced 60% scroll at the sale uses its most sold kind, ov.Pairs' rule; {n60} of {sum(len(fl) for fl in D.d['fams'].values())} families have no 60% scroll at all)")
+    fin_gap = (D.seg == 2) & gap
+    ONLY60 = "the 60% scroll alone everywhere (the fair bet and every copy's tree)"
+    for anchor in list(ANCHORS) + [OWN, ONLY60]:
+        kw = {"tier": "int", "mixed": False} if anchor == ONLY60 else {"anchor": anchor}
+        g = {}
+        for r in GRID_R:
+            for lam in GRID_LAM:
+                Fa = X.formula(r, lam, **kw)
+                for n0 in GRID_N0:
+                    g[(r, lam, n0)] = X.price(Fa, n0)[0] + lf
+        print(f"  -- anchor: {anchor}")
+        ra, la, na = (float(x) for x in check(D, f"r, lam, n0 ({anchor})", {f"r {r} lam {lam} n0 {n0}": v for (r, lam, n0), v in g.items()}).split()[1::2])
+        na = int(na)
+        print(f"     by lam (r {ra}, n0 {na}): " + ", ".join(f"{lam}: {D.score(g[(ra, lam, na)])[1]:.1f}%" for lam in GRID_LAM)
+              + f"   |   by r (lam {la}): " + ", ".join(f"{r}: {D.score(g[(r, la, na)])[1]:.1f}%" for r in GRID_R))
+        P, Fa = g[(ra, la, na)], X.formula(ra, 1.0, **kw) + lf
+        D.table(f"POST-HOC anchor: {anchor}; r {ra}, lam {la}, n0 {na}", P)
+        versus(D, fin2, P, ("round two", "post-hoc"), both)
+        for name, m in (("finished copies", D.seg == 2), ("finished copies, in the gaps", fin_gap), ("slots left", D.seg == 3), ("clean unusual", D.seg == 1), ("all", np.ones(D.n, bool))):
+            m = m & both
+            print(f"     {name:30s} round two {D.score(fin2, m)[1]:5.1f}% (lean {D.score(fin2, m)[3]:+5.1f}%) | as formulated {D.score(fin, m)[1]:5.1f}% ({D.score(fin, m)[3]:+5.1f}%) | "
+                  f"this {D.score(P, m)[1]:5.1f}% ({D.score(P, m)[3]:+5.1f}%)   later half: {D.score(fin2, m & late)[1]:5.1f}% | {D.score(fin, m & late)[1]:5.1f}% | {D.score(P, m & late)[1]:5.1f}%")
+        print(D.line("     the anchor check: finished copies against the formula alone", Fa, D.seg == 2) + f"   in the gaps: lean {D.score(Fa, fin_gap)[3]:+.1f}%, miss {D.score(Fa, fin_gap)[1]:.1f}%")
+        for s in (3, 1):
+            check(D, f"lam for {D.segs[s]} alone, the gaps ({anchor})", {f"lam {lam}": g[(ra, lam, na)] for lam in GRID_LAM}, (D.seg == s) & gap)
     return D, Dn, X, fin2, fin, lf
 
 
