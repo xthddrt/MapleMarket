@@ -238,9 +238,15 @@ def wmedian(v, w):
     return v[o][np.searchsorted(c, c[-1] / 2)]
 
 
-def load(pkl, db_path):
+def load(pkl, db_path, loc=None):
+    """loc {(channel, room): factor}: every sale's and listed copy's price divided by its shop's (fundamental.py)."""
     d = pickle.load(open(pkl, "rb"))
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    f = (lambda ch, rm: loc.get((ch, rm), 1.0)) if loc else (lambda ch, rm: 1.0)
+    if loc:
+        at = {i: (ch, rm) for i, ch, rm in db.execute("SELECT id, channel, room FROM sales")}
+        for r in d["rows"]:
+            r["price"] = r["price"] / f(*at.get(r["id"], (None, None)))
     keys = {i: (seller, serial) for i, seller, serial in db.execute("SELECT id, seller, serial FROM sales")}
     shop = "s.seller || '|' || s.channel || '|' || s.room"
     scans = collections.defaultdict(list)
@@ -248,8 +254,8 @@ def load(pkl, db_path):
         scans[k].append(ms(at))
     for v in scans.values():
         v.sort()
-    listings = ((item, stats, price, serial, ms(at), k, seller) for item, stats, price, serial, at, k, seller in db.execute(
-        f"SELECT l.item_id, l.stats, l.price, l.serial, s.scanned_at, {shop}, s.seller FROM listings l JOIN scans s "
+    listings = ((item, stats, price / f(ch, rm), serial, ms(at), k, seller) for item, stats, price, serial, at, k, seller, ch, rm in db.execute(
+        f"SELECT l.item_id, l.stats, l.price, l.serial, s.scanned_at, {shop}, s.seller, s.channel, s.room FROM listings l JOIN scans s "
         "ON s.id = l.scan_id WHERE l.stats_checked = 1 AND l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL "
         "AND l.sold = 0 AND s.excluded IS NULL"))
     return Data(d, listings, keys, scans)

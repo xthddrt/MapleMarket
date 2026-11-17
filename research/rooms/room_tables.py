@@ -57,7 +57,7 @@ def ms(iso):
     return int(datetime.fromisoformat(iso).timestamp() * 1000)
 
 
-def premiums(fair_dir, since_ms):
+def premiums(fair_dir, since_ms, until_ms=math.inf):
     offers, sales, offer_vol, sale_vol = {}, {}, {}, {}
     items = 0
     category = {str(it["key"]): it.get("category") for it in json.load(open(os.path.join(fair_dir, "items.json")))["items"]}
@@ -69,7 +69,7 @@ def premiums(fair_dir, since_ms):
         ts = [p[0] for p in fair]
         items += 1
         for t0, _t1, pe, n, _b, ch, rm in d.get("quotes") or []:
-            if t0 < since_ms or not pe:
+            if t0 < since_ms or t0 >= until_ms or not pe:
                 continue
             i = bisect.bisect_right(ts, t0) - 1
             if i < 0 or not fair[i][1]:
@@ -78,7 +78,7 @@ def premiums(fair_dir, since_ms):
             add(offer_vol, (ch, rm), pe, fair[i][1], n)
         for row in d.get("sales") or []:
             t, pe, q, ch, rm, fv = row[0], row[3], row[4], row[6], row[7], row[8]
-            if t < since_ms or not pe or not fv:
+            if t < since_ms or t >= until_ms or not pe or not fv:
                 continue
             sales.setdefault((ch, rm), []).append(max(-CLIP, min(CLIP, math.log10(pe / fv))))
             add(sale_vol, (ch, rm), pe, fv, q)

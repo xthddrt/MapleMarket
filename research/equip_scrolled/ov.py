@@ -108,6 +108,10 @@ class Pairs:
             a(S_).reshape(-1, T), a(ok, bool).reshape(-1, T)
         self.cross_i, self.cross_x, self.cross_r, self.names = a(cross_i, int), a(cross_x), a(cross_r), names
 
+    def _U(self, sel, E, m, u0, q):
+        """What a finished copy is worth over the grid of points E [n, J] (fundamental.py has another ladder)."""
+        return np.where(E >= 0, u0[:, None] + m[:, None] * (q ** E - 1), u0[:, None] * q ** np.minimum(E, 0))
+
     def _dp(self, sel, m, E0, u0, q):
         """V with 0..N slots left at state E0, for the pairs sel (all of one N): [n, N + 1]. self.mix: the scroller
         may change scroll kind from slot to slot; else (default) the best single kind, stopping when it likes."""
@@ -116,7 +120,7 @@ class Pairs:
         J = N * int(G.max()) + 1
         j = np.arange(J)
         E = E0[:, None] + j[None, :] * self.delta[sel][:, None]
-        U = np.where(E >= 0, u0[:, None] + m[:, None] * (q ** E - 1), u0[:, None] * q ** np.minimum(E, 0))
+        U = self._U(sel, E, m, u0, q)
         idx = np.minimum(j[None, None, :] + G[:, :, None], J - 1)
 
         def step(V, t):
@@ -147,7 +151,7 @@ class Pairs:
         E0 = self.own.copy()
         if len(self.cross_i):
             E0 += np.bincount(self.cross_i, self.cross_x * np.log1p((q - 1) * self.cross_r) / math.log(q), minlength=n)
-        m, v = np.zeros(n), np.zeros(n)
+        m, v, w0 = np.zeros(n), np.zeros(n), np.zeros(n)
         for N in np.unique(self.N):
             sel = np.where(self.N == N)[0]
             scale = self.Bp[sel] + self.C[sel].max(1)
@@ -158,10 +162,11 @@ class Pairs:
                 high = self._dp(sel, np.exp(mid), zero, u0[sel], q)[:, N] > self.Bp[sel]
                 hi, lo = np.where(high, mid, hi), np.where(high, lo, mid)
             m[sel] = np.exp((lo + hi) / 2)
-            v[sel] = self._dp(sel, m[sel], E0[sel], u0[sel], q)[np.arange(len(sel)), self.L[sel]]
+            dp = self._dp(sel, m[sel], E0[sel], u0[sel], q)
+            v[sel], w0[sel] = dp[np.arange(len(sel)), self.L[sel]], dp[:, 0]
         best = np.full(len(self.rows), -np.inf)
         np.maximum.at(best, self.ri, v)
-        self.m, self.v, self.E0 = m, v, E0
+        self.m, self.v, self.E0, self.w0 = m, v, E0, w0      # (w0: the same copy with no slot left)
         return np.where(best > 0, np.log10(np.maximum(best, 1e-9)), np.nan)
 
 

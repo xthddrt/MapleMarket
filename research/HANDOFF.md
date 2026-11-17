@@ -64,3 +64,4 @@ alone misses by 40.6%; earlier sales and live asks of the same item, stats and s
 clean price from 1-2 earlier sales, slots-left copies as "what it is + half of what it could become" with the fitted
 tree: like for like 21.2% -> 20.4%, 93% -> 97% of the mesos priced (the added 4% at 37%: low confidence), slots
 left 44% -> 41%. The local tree from real next-cell prices lost: slots-left copies sell at ~x0.86 of the scroll bet.
+**Late night, round three** (`fundamental.py`, the README's last section): the owner's first-principles formulation (wearer's ladder, fair-bet tree, fair = W + lam (V - W), three chosen numbers), tested as written: 20.7% against round two's 20.9% (ratio 0.99; the bar was 0.9), lam comes out 1, location does nothing, "better is never cheaper" and the move to nearby sales earn a point each.

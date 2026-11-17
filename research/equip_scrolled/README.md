@@ -490,3 +490,123 @@ as much; filling only the missing prices instead scores the same 20.5% overall).
 `round2.py`: the local tree and its ceiling (`Local`, `ceiling`), the combination with the ceiling on the gap price
 (`combo`), the fallback clean prices (`no_price`), the three investigations (`spread`, `better_copy`, `lean`) and the
 round one -> round two table (`final`). The printout stays local (`round2_report_2026-11-16.txt`).
+
+## 2026-11-16 late night: round three (`fundamental.py`): the first-principles formulation, tested as written
+
+The owner asked for the simplest formulation that is fundamentally right (a wearer or a reseller buys; no arbitrage),
+written down BEFORE any test, then tested. Bar: at most 0.9 x round two's miss. **It does not meet the bar: it ties
+round two (20.9% -> 20.7%, ratio 0.99) with three chosen numbers instead of about ten.** Data: 28,916 equipment
+sales, 546 items, 6.1 days end to end; 25,238 sales with the game server's full stats (the last 1.3 days).
+
+### The formulation (as written before the test)
+
+```
+W(E)    = plain value + m x (r^E - 1)       a wearer's price of a finished copy with E points (the roll included)
+          above the perfect 60% copy: no more compounding, each point adds what the last one below added
+V(E, L) = max( W(E), best scroll kind at this node of  p x V(pass) + (1-p) x V(fail) - the scroll's fair price )
+m       : per item, so that V(clean normal copy) = its clean price B        (a fair bet, no fee, no margin)
+fair    = W + lam x (V - W)                 lam: the share of the scrolling upside a buyer pays for
+```
+plain value measured (the item's own used-up no-point sales, else its type's share of B: Outfit 0.26, Hat 0.48,
+Shoes 0.66, Bottom 0.82, every other type 0.70 = the all-type median, too few sales of their own). Then real prices,
+location taken out first: (1) identical copies: the scroll recipe (half the last 20 sales' median, half the lowest
+10% of 3+ live asks; sales alone x 1.05; asks alone as they are); (2) none: the formula moved to the item's nearby
+earlier sales by n / (n + n0); (3) better is never cheaper (sale-based prices of the item's other cells). Chosen
+numbers: r, lam, n0. Details and the exact rules: the top of `fundamental.py`.
+
+### Scores (price-weighted miss; each sale equal; lean; both price 97% of the mesos, the same sales)
+
+| | round two | round three as formulated (r 1.5, lam 1.0, n0 1) | ratio |
+|---|---|---|---|
+| clean, normal (20% of the mesos) | 19.1% / 21.8% / +5.6% | 17.5% / 22.3% / +2.7% | 0.92 |
+| clean, unusual (31%) | 22.4% / 46.5% / -4.5% | 21.7% / 43.9% / -0.5% | 0.97 |
+| scrolled, finished (42%) | 17.9% / 28.7% / -0.5% | 19.1% / 29.9% / +1.9% | 1.07 |
+| scrolled, slots left (6%) | 37.0% / 61.4% / +7.0% | 32.8% / 69.9% / +7.9% | 0.88 |
+| scrolled, no points (1%) | 45.7% / 39.6% / +7.9% | 54.9% / 44.4% / +13.8% | 1.20 |
+| **all** | **20.9% / 31.1% / +0.0%** | **20.7% / 31.0% / +1.9%** | **0.99** |
+
+Later half of the sales 20.3% against 20.3%; by fifth of the items 19.4 / 27.3 / 24.2 / 23.5 / 17.5% against round
+two's 20.1 / 27.8 / 24.8 / 26.6 / 16.9%. With the numbers guessed before the test (lam 0.6, n0 3): 21.5% (1.03).
+
+### The three numbers (5-fold by item; picked on the earlier half -> later half)
+
+- **r 1.5**, sharp: 1.4 gives 21.5%, 1.6 21.9%, 1.3 and 1.7 23.6%. Every fold picks 1.5.
+- **lam 1.0, the edge of the grid**: 0.6 gives 21.4-21.5%, 0.4 22.2%. 4 of 5 folds pick 1.0 (one 0.9); the earlier
+  half picks 1.0. **The "buyer pays a share of the upside" discount is not supported**: with this ladder the formula
+  already prices low (sales land above it), so any discount makes it worse.
+- **n0** flat: 1 gives 20.7%, 3 20.8%, 10 21.1% (folds 3 for 1, 2 for 3).
+
+### The pieces, one at a time off (all / the gaps, 32% of the mesos / slots left / clean unusual)
+
+| | all | gaps | slots left | clean unusual |
+|---|---|---|---|---|
+| as formulated | 20.7% | 35.8% | 32.8% | 21.7% |
+| lam 0 (the wearer's value alone) | 24.6% | 51.3% | 85.3% | 26.0% |
+| top: compounding without end | 20.8% | 36.0% | 33.3% | 21.9% |
+| top: flat above the perfect 60% copy | 21.0% | 36.8% | 34.0% | 21.6% |
+| one scroll kind from here on (ov.py's bet) | 21.7% | 39.4% | 44.1% | 23.1% |
+| location left in | 20.9% | 36.0% | 33.1% | 21.7% |
+| without rule 3 (better is never cheaper) | 21.7% | 39.5% | 34.6% | 23.3% |
+| rule 1 with round two's weights (sales n : asks 2) | 20.5% | 35.8% | 32.3% | 21.6% |
+| without rule 2's move | 21.7% | 39.5% | 32.6% | 22.1% |
+| the formula alone, no real prices | 40.3% | 46.2% | 39.1% | 67.6% |
+
+- **Rule 3 and rule 2 each earn a point.** Rule 3 moves 6,196 prices (15% of the mesos): in the gaps 52.9% -> 31.5%
+  (963 sales); where identical sales or asks give the price it changes nothing (19.1% -> 19.4%).
+- **Location does almost nothing**: the factors are tiny (the middle half of the 800 channel x room cells within
+  0.986 - 1.003, extremes 0.970 - 1.047). Leak check on the later half: left in 20.4%, factors from every sale
+  20.3%, from the earlier half only 20.2%.
+- **The top barely matters** (linear 20.7, compounding 20.8, flat 21.0).
+- **The scroll recipe is not better than round two's weights** (20.7% against 20.5%, 5 of 5 folds for the weights).
+- **The best scroll kind at each node beats one kind** in the combination (20.7% against 21.7%), mostly on slots-left
+  copies (32.8% against 44.1%).
+
+### Slots left and clean unusual (what the owner asked to be accounted for)
+
+- Slots left: overall 37.0% -> 32.8% (lean +7.0% -> +7.9%), in the gaps 43.5% -> 34.9% (each sale equal worse:
+  77% -> 90%). Clean unusual: overall 22.4% -> 21.7% (lean -4.5% -> -0.5%), in the gaps 50.1% -> 43.9%.
+- One lam serves both, and it is ~1: the best lam in the gaps is 1.0 for slots left (34.9%; 0.6: 50.2%) and 0.9 for
+  clean unusual (43.7%; 1.0: 44.0%; 0.6: 46.8%). Both still lean positive at lam 1 (sold 11% and 6% above the
+  price): the formula is low there, not high.
+- In time the slots-left choice is weak: picked on the earlier half, lam 1.0 scores 43.2% on the later half.
+
+### The anchor (does the fair bet on the clean copy agree with what finished copies sell for?)
+
+**No, not with the best scroll kind at each node.** Finished copies with points sell 17.0% above the formula at
+r 1.5 (miss 28.7%; in the gaps +24.1%), at every level of points (+9% to +27%). With ov.py's one kind from here on
+the lean is +1.8% (miss 23.4%). Free mixing with the cheap 10% scrolls makes the bet on a clean copy look better than
+scrollers treat it, so the fair bet puts the ladder about 15% too low. The move to nearby sales (rule 2) and the
+positive lean absorb it, which is why lam 1 wins: the two errors partly cancel. That is a fit, not the principle.
+
+### Post-hoc variants (changed after seeing the scores; NOT the formulation as written)
+
+- **One scroll kind from here on, lam chosen again**: the anchor is right (+1.8%) and lam comes out at 0.6 (3 of 5
+  folds), the discount the formulation expected; clean unusual in the gaps likes 0.6 too (44.7%). But overall it is
+  worse: 21.4% (ratio 1.02), slots left 45.5%, later half 21.3% against 20.3%.
+- **Round two's weights in rule 1 and rule 3 on the gap price only**: 20.4% (ratio 0.97; 4 of 5 folds; later half
+  19.4% against round two's 20.3%). Slots left 32.3%, no points 44.7%, finished 18.6%.
+
+### Honest verdict and what is left
+
+1. The formulation is simpler (3 chosen numbers) and as accurate as round two, not better: 0.99, or 0.97 with the two
+   post-hoc changes. The bar of 0.9 is not met overall; only slots left (0.88) meets it, on the price-weighted
+   number only.
+2. Two thirds of the mesos are priced by identical copies in both rounds; those misses (17-22%) are the sellers'
+   own spread and no formula moves them. The gaps (32% of the mesos) miss by 35.8%.
+3. Its two ideas did not hold as principles: lam (the share of the upside) is 1, and the fair bet with free choice
+   of scroll kinds sets the ladder ~15% low. The version where both hold (one kind, lam 0.6) fits worse.
+4. Finished copies (42% of the mesos) are slightly worse than round two (17.9% -> 19.1%): the largest remaining piece.
+5. Still under two days of full stats; both checks come from the same days.
+
+### Running it
+
+```
+.venv-research/bin/python research/equip_scrolled/data.py /tmp/ov.pkl
+.venv-research/bin/python research/equip_scrolled/fundamental.py /tmp/ov.pkl central/central.db /tmp/round2.npy   # ~12 min the first time, ~6 after
+.venv-research/bin/python research/equip_scrolled/fundamental.py           # the self-check alone
+```
+
+Needs `central/fair_web` (the Fair export) for the location factors. Small changes elsewhere, behaviour unchanged:
+`ov.py` (the ladder as a method, W kept beside V), `cells.load` (an optional location table),
+`research/rooms/room_tables.py` (`premiums` takes an end time). The printout stays local
+(`round3_report_2026-11-16.txt`).
