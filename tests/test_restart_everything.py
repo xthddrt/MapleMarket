@@ -130,6 +130,46 @@ finally:
         else:
             os.environ[k] = v
 
+# -- after the display restart: this thread's X connection and atoms forgotten (2026-11-17 14:22: the first X call after
+#    it failed on the old connection); the F10 listener, dead with the old display, started again
+import game_io.linux as gl  # noqa: E402
+closed = []
+gl._local.d = types.SimpleNamespace(close=lambda: closed.append(1))
+gl._atoms["WM_PROTOCOLS"] = 999
+gl.reconnect()
+checks.append(("reconnect: the old connection closed and dropped, the atoms forgotten",
+               (getattr(gl._local, "d", None), closed, gl._atoms), (None, [1], {})))
+import room_crawler as rc  # noqa: E402
+started = []
+
+
+class FakeListener:
+    def __init__(self, on_press):
+        self.daemon, self.alive = False, True
+
+    def start(self):
+        started.append(self)
+
+    def is_alive(self):
+        return self.alive
+
+
+import pynput.keyboard as kb  # noqa: E402
+saved_listener = kb.Listener
+kb.Listener = FakeListener
+try:
+    rc._F10_LISTENER.clear()
+    rc.listen_for_f10()
+    rc.listen_for_f10()
+    one = len(started)
+    rc._F10_LISTENER[0].alive = False   # (its X connection ended with the display)
+    rc.listen_for_f10()
+    checks.append(("F10 listener: one while alive, a new one once it died", (one, len(started), len(rc._F10_LISTENER)),
+                   (1, 2, 1)))
+finally:
+    kb.Listener = saved_listener
+    rc._F10_LISTENER.clear()
+
 # -- login.drop_in_a_row: the 4th drop within 10 min of each other restarts everything; a gap starts the count again
 import login  # noqa: E402
 login._drops.update(n=0, last=0.0)

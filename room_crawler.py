@@ -1071,6 +1071,8 @@ _F10_LISTENER = []   # one keyboard listener per process. One started per room a
 
 
 def listen_for_f10():
+    if _F10_LISTENER and not _F10_LISTENER[0].is_alive():
+        _F10_LISTENER.clear()   # (its X connection ended with the display, restart_everything: a new one)
     if not _F10_LISTENER:
         from pynput import keyboard
         listener = keyboard.Listener(on_press=lambda k: _F10.append(1) if k == keyboard.Key.f10 else None)

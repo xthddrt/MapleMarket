@@ -95,9 +95,8 @@ def _d():
         # old, closed connection for 6 h): a new connection, and nothing kept from the old server.
         print(f"  the X display {os.environ.get('DISPLAY', '')} closed our connection ({d.display.socket_error}): "
               "connecting again", flush=True)
-        _local.d = d = None
-        _held.clear()
-        _LAST_ACTIVE[0] = 0
+        reconnect()
+        d = None
     if d is None:
         try:
             d = _local.d = display.Display()
@@ -105,6 +104,23 @@ def _d():
             raise RuntimeError(f"Can't open the X display ({os.environ.get('DISPLAY')!r}): run this from the desktop "
                                f"session the game is on ({e})") from e
     return d
+
+
+def reconnect():
+    """This thread's X connection dropped (a new one on next use) and what was kept from the old server forgotten
+    (held keys, the active window, atoms: a new server numbers them its own way). After the display was restarted
+    (account_recover_mac.restart_everything; 2026-11-17 14:22: the first call after it, opening the launcher, failed on
+    the old connection, and that restart gave up)."""
+    d = getattr(_local, "d", None)
+    _local.d = None
+    _held.clear()
+    _LAST_ACTIVE[0] = 0
+    _atoms.clear()
+    if d is not None:
+        try:
+            d.close()
+        except Exception:   # noqa: BLE001  (already closed by the server)
+            pass
 
 
 def _root():

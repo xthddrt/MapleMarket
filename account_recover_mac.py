@@ -423,6 +423,7 @@ def restart_everything(log):
     if not up():
         raise Stuck(f"the display {disp} didn't come back after it was restarted")
     log(f"  account fix: the display {disp} is back")
+    gio.linux.reconnect()   # (the old X connection is to the server that was ended)
     return True
 
 
