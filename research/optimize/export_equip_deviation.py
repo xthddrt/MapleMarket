@@ -37,9 +37,14 @@ import mm_paths  # noqa: E402
 OUT = os.path.join(REPO, "central", "equip_deviation_web")
 FACTORS = os.path.join(REPO, "central", "equip_fair.pkl")
 WINDOW_H = 24
+ASKS_SHOWN = 8      # the cheapest identical listings shown beside a fair price (the evidence; the 10th percentile is among them)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")      # (as export_deviation.py)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")     # (model.py's segments, short)
-COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24"]
+COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
+        "iid", "t", "cell", "sn", "kn", "ev"]
+# (iid, t ms, cell, sn / kn: the item, when, which identical-copy group, the seller's and the copy's anonymous numbers: the
+#  page finds the earlier identical sales the fair price used in "sales" below, without the same seller's or the same
+#  copy's, as model.py; ev: the rest of the evidence, see evidence())
 local = lambda t: datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M")
 
 
@@ -58,6 +63,51 @@ def factors(m):
     return sale, {lid: (float(f[i]), str(src[i])) for lid, i in m["listing"].items() if ok[i]}
 
 
+def evidence(m, i, pos):
+    """The rest of what offer i's fair price was made from: {"a": the identical live asks it used (price each, the same
+    seller's left out; only when 3 or more: the cheapest ASKS_SHOWN, "an" how many, "ap" their 10th
+    percentile, the price used), "b": the item's clean normal price then, and for a formula price "f": the
+    formula alone, "g": after the move to the nearby sales, "nb": those nearby sales (positions in the item's "sales"
+    list), "lo" / "hi": the dearest worse / the cheapest better copy's price when it moved the price (rule 3), "lc" / "hc":
+    that copy's cell (its sales are in the item's list)}."""
+    D, ev = m["D"], {}
+    if m["asks_used"][i]:
+        p = np.sort(D.ak[i][0][~D.ak[i][1]])
+        # (the cheapest ASKS_SHOWN, how many and their 10th percentile, the price used: every one made the file 4x as big)
+        ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(np.percentile(p, 10)))
+    if np.isfinite(m["base"][i]):
+        ev["b"] = round(10 ** m["base"][i])
+    if m["src"][i] == "formula":
+        for k, v in (("f", m["F"][i]), ("g", m["G"][i])):
+            if np.isfinite(v):
+                ev[k] = round(10 ** v)
+        # rule 3, when it set the price: the bound and the cell whose sales set it (the page lists them)
+        bound = m["lo"][i] <= m["hi"][i]      # (rule 3 leaves the price alone where the floor is above the ceiling)
+        if bound and np.isfinite(m["lo"][i]) and m["lo"][i] > m["G"][i]:
+            ev["lo"], ev["lc"] = round(10 ** m["lo"][i]), int(m["lo_c"][i])
+        if bound and np.isfinite(m["hi"][i]) and m["hi"][i] < m["G"][i]:
+            ev["hi"], ev["hc"] = round(10 ** m["hi"][i]), int(m["hi_c"][i])
+        ev["nb"] = [pos[j] for j in m["nb"].get(i, ()) if j in pos]
+    return ev
+
+
+def item_sales(m):
+    """({item: [[t ms, price, cell, seller no, copy no]] in time order}, {item: [each cell's label]}, {row: its position in
+    its item's list}, seller numbers, copy numbers): every equipment sale, no names (numbers per seller and per copy)."""
+    D, rows, typ = m["D"], m["rows"], m["typ"]
+    sellers, copies, sales, pos = {}, {}, {}, {}
+    num = lambda d, k: -1 if k is None else d.setdefault(k, len(d))
+    for i in np.argsort([r["t"] for r in rows], kind="stable"):
+        r = rows[i]
+        if m["real"][i]:
+            lst = sales.setdefault(r["item"], [])
+            pos[i] = len(lst)
+            lst.append([int(r["t"]), round(r["price"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"])])
+    slots = {r["item"]: r["N"] for r in rows}
+    cells = {item: [copy_label({"final": f, "L": L, "N": slots[item]}, typ[item]) for f, L in D.finals[item]] for item in sales}
+    return sales, cells, pos, sellers, copies
+
+
 def build(m, hours=WINDOW_H):
     rows, real, fair, sig = m["rows"], m["real"], m["fair"], m["sigma"]
     t = np.array([r["t"] for r in rows])
@@ -66,7 +116,9 @@ def build(m, hours=WINDOW_H):
     s24 = {}
     for i in np.where(real & (t >= since))[0]:
         s24[rows[i]["item"]] = s24.get(rows[i]["item"], 0) + 1
-    out, timed, unpriced = [], 0, 0
+    sales, cells, pos, sellers, copies = item_sales(m)
+    num = lambda d, k: d.get(k, -1) if k is not None else -1
+    out, timed, unpriced, used = [], 0, 0, set()
     for i in np.where(~real & (t >= since))[0]:
         r = rows[i]
         machine, ch, rm, expires, _ = m["info"][r["id"]]
@@ -81,7 +133,10 @@ def build(m, hours=WINDOW_H):
             out.append([local(r["t"]), machine, ch, rm, r["name"], copy_label(r, m["typ"][r["item"]]), KINDS[m["seg"][i]],
                         round(r["price"]), round(F), round(float(np.log10(r["price"] / F) / sig[i]), 2),
                         round(100 * (10 ** float(sig[i]) - 1), 1), str(m["src"][i]),
-                        int(m["ns"][i]) if m["src"][i] == "sales" else int(m["na"][i]), s24.get(r["item"], 0)])
+                        int(m["ns"][i]) if m["src"][i] == "sales" else int(m["na"][i]), s24.get(r["item"], 0),
+                        int(r["item"]), int(r["t"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"]),
+                        evidence(m, i, pos)])
+            used.add(r["item"])
     out.sort(key=lambda x: x[9])
     ok = real & np.isfinite(fair)
     spread = {}     # the measured sigma by kind and source, for the page's note: {kind: {source: [sigma %, sales]}}
@@ -94,7 +149,8 @@ def build(m, hours=WINDOW_H):
     meta = {"since": local(since), "until": local(until), "hours": hours, "n": len(out), "n_timed": timed, "n_unpriced": unpriced,
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": 0.03, "spread": spread,
             "sales": int(real.sum()), "listed": int((~real).sum())}
-    return {"meta": meta, "cols": COLS, "rows": out}
+    return {"meta": meta, "cols": COLS, "rows": out, "sales": {str(k): v for k, v in sales.items() if k in used},
+            "cells": {str(k): v for k, v in cells.items() if k in used}}
 
 
 def main(argv=None):

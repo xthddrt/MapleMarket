@@ -69,7 +69,8 @@ def run(db_path, offers=True, min_asks=MIN_ASKS):
     A = np.where(na >= min_asks, A, np.nan)      # (one or two asks are one seller's wish: a 69,696,969 umbrella, 2026-11-16)
     L = mix(D, [(S, ns), (A, 2.0)])
     X = fu.Prep(D, L=L)
-    P = X.price(X.formula(fu.R, fu.LAM), fu.N0, clip="gap", L=L)[0]
+    F = X.formula(fu.R, fu.LAM)
+    P, G = X.price(F, fu.N0, clip="gap", L=L)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
     # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back
@@ -85,7 +86,11 @@ def run(db_path, offers=True, min_asks=MIN_ASKS):
     row = {r["id"]: i for i, r in enumerate(D.rows)}
     return {"rows": D.rows, "real": D.real, "typ": D.d["typ"], "fair": P, "base": X.b, "seg": D.seg, "segs": D.segs, "y": D.y,
             "src": np.array(["sales", "sales", "asks", "formula"])[src], "ns": ns, "na": na, "sigma": sigma,
-            "info": info, "listing": {lid: row[q] for lid, q in of.items() if q in row}}
+            "info": info, "listing": {lid: row[q] for lid, q in of.items() if q in row},
+            # the evidence behind each price, for the Equipment deviation page (owner, 2026-11-17: "shows me all the sales
+            # data that was used to derive the fair price"): the formula F, the gap price G (F moved by the nearby sales
+            # nb), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
+            "F": F, "G": G, "nb": X.nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
 
 
 def self_check():

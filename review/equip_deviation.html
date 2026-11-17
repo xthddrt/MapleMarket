@@ -64,6 +64,13 @@
   .pager { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .pager button:disabled { opacity: .4; cursor: default; }
   .err { color: var(--bad); }
+  .tbl tbody tr.row { cursor: pointer; } .tbl tbody tr.row:hover td { background: var(--hover); } tr.open td { background: var(--sel); }
+  tr.ev > td { white-space: normal; text-align: left; background: var(--bg); padding: 10px 14px 14px; }
+  .ev h3 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .ev h3:first-child { margin-top: 0; }
+  .ev table { border-collapse: collapse; width: auto; margin: 2px 0 4px; }
+  .ev th, .ev td { padding: 2px 10px 2px 0; border: 0; text-align: right; font-size: 12px; position: static; background: none; cursor: default; }
+  .ev th.l, .ev td.l { text-align: left; } .ev td.same { color: var(--ok); } .ev .lead { font-size: 13px; margin: 0 0 4px; }
 </style>
 </head>
 <body>
@@ -105,6 +112,7 @@
       <label>Fair from <select id="src"><option value="s3" selected>3+ identical sales</option><option value="">Anything</option>
         <option value="s">Identical sales</option><option value="a">Identical asks</option><option value="f">The formula</option></select></label>
       <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any"></label>
+      <label>Fair at most <input id="maxfair" type="number" step="10000" min="0" placeholder="any"></label>
       <label>Show <select id="show"><option value="">Every offer</option><option value="buy">What the triggers pick</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
@@ -121,7 +129,8 @@
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
     formula price carries a much wider σ than one from many identical sales. <span id="spread"></span>
     Offers: every equipment copy with the game server's stats first seen listed in the window, one row per copy, at its
-    first price; no seller names; our own offers and time-limited copies left out. Click a column to sort.
+    first price; no seller names; our own offers and time-limited copies left out. Click a column to sort; click an offer
+    to see the sales its fair price was made from (when, how much, which copy; sellers by number only).
     Code: research/optimize/export_equip_deviation.py, refreshed with the Fair price tab.</p>
 </main>
 <script>
@@ -158,9 +167,10 @@ function summary(rows) {   // (over the offers the filters below let through: a 
     <td>${fmt(by("sales"))}</td><td>${fmt(by("asks"))}</td><td>${fmt(by("formula"))}</td></tr>`;
 }
 function apply() {
-  const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, src = $("src").value, mf = parseFloat($("minfair").value), sh = $("show").value;
+  const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, src = $("src").value, mf = parseFloat($("minfair").value),
+        xf = parseFloat($("maxfair").value), sh = $("show").value;
   const from = r => !src || (src === "s3" ? r.src === "sales" && r.n >= 3 : src === "s" ? r.src === "sales" : src === "a" ? r.src === "asks" : r.src === "formula");
-  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q)) && (!kind || r.kind === kind) && from(r) && (isNaN(mf) || r.fair >= mf));
+  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q)) && (!kind || r.kind === kind) && from(r) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
   summary(VIEW);
   if (sh) VIEW = VIEW.filter(r => r.pick);
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
@@ -169,7 +179,7 @@ function apply() {
 }
 function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
-  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${r.pick ? "buy" : ""}"><td class="l">${r.seen}</td><td class="l">${esc(r.pc)}</td>
+  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc)}</td>
     <td>${r.ch}</td><td>${r.rm}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
     <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td>
     <td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
@@ -179,17 +189,70 @@ function draw() {
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
   $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
   $("stat").textContent = `${fmt(VIEW.length)} offers shown, ${fmt(VIEW.filter(r => r.pick).length)} picked`;
+  document.querySelectorAll("#tb tr.row").forEach(tr => tr.onclick = () => toggle(tr));
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-["q", "kind", "src", "minfair", "show"].forEach(id => $(id).addEventListener("input", apply));
+["q", "kind", "src", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["sdbuy", "ratiobuy"].forEach(id => $(id).addEventListener("input", recompute));
 ["usesd", "useratio"].forEach(id => $(id).addEventListener("change", recompute));
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
+// ---- the evidence behind a fair price (owner, 2026-11-17: "if i click it it shows me all the sales data that was used to
+// derive the fair price ... when and how much and the specs to know its not bs") ----------------------------------------
+let SALES = {}, CELLS = {};
+const when = t => { const d = new Date(t); return d.toLocaleDateString("en-CA").slice(5) + " " + d.toTimeString().slice(0, 5); };
+const med = v => { const a = [...v].sort((x, y) => x - y), n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : Math.sqrt(a[n / 2 - 1] * a[n / 2])) : null; };
+const same = (a, b) => a >= 0 && a === b;    // (an unknown seller or copy, -1, is nobody's)
+function saleTable(list, label, mark) {
+  if (!list.length) return '<p class="muted">None.</p>';
+  return `<table><tr><th class="l">Sold (seen)</th><th>Price</th><th class="l">Copy</th><th class="l">Seller</th></tr>` + list.map(s =>
+    `<tr><td class="l">${when(s[0])}</td><td>${fmt(s[1])}</td><td class="l ${mark && mark(s) ? "same" : ""}">${esc(label(s))}</td>` +
+    `<td class="l">${s[3] >= 0 ? "seller #" + s[3] : "–"}</td></tr>`).join("") + "</table>";
+}
+function evidence(r) {
+  const all = SALES[r.iid] || [], cells = CELLS[r.iid] || [], ev = r.ev || {}, lab = s => cells[s[2]] || "?";
+  const before = all.filter(s => s[0] < r.t);
+  let h = `<p class="lead"><b>${esc(r.item)}</b>, ${esc(r.copy)}: listed ${r.seen} at <b>${fmt(r.price)}</b>; fair <b>${fmt(r.fair)}</b>` +
+          (ev.b ? `; the item's clean normal price then ${fmt(ev.b)}` : "") + ".</p>";
+  if (r.src !== "formula") {
+    const used = before.filter(s => s[2] === r.cell && !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
+    const asks = ev.a || [], S = med(used.map(s => s[1])), A = ev.ap ?? null;
+    h += `<h3>How the fair price was made</h3><p class="lead">` + (S != null ? `the median of the ${used.length} earlier sale${used.length === 1 ? "" : "s"} of identical copies below, <b>${fmt(S)}</b>` : "no earlier sale of an identical copy") +
+         (A != null ? `${S != null ? ", mixed with" : ":"} the lowest 10% of the ${ev.an} identical copies listed then, <b>${fmt(A)}</b>` +
+                      (S != null ? ` (the sales count ${used.length}, the listings 2, averaged on a log scale)` : "") : "") +
+         `. Never this copy's own sales or listings, nor its seller's.</p>`;
+    h += `<h3>Earlier sales of identical copies (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
+    if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
+  } else {
+    const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
+    h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
+         `what a wearer pays for these stats plus what scrolling the open slots is worth, from the item's clean price and the scrolls' prices: <b>${fmt(ev.f)}</b>` +
+         (nb.length ? `; moved toward the ${nb.length} nearby earlier sale${nb.length === 1 ? "" : "s"} below (the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no nearby earlier sale to move it") +
+         (ev.hc != null ? `; then lowered to <b>${fmt(ev.hi)}</b>: a better copy (${esc(cells[ev.hc] || "?")}) sold for that, and a better copy can't be worth less` : "") +
+         (ev.lc != null ? `; then raised to <b>${fmt(ev.lo)}</b>: a worse copy (${esc(cells[ev.lc] || "?")}) sold for that, and a worse copy can't be worth more` : "") +
+         `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;
+    h += `<h3>The nearby earlier sales it was moved toward (similar stats and slots), newest first</h3>` + saleTable(nb, lab);
+    for (const [c, what] of [[ev.lc, "worse"], [ev.hc, "better"]]) if (c != null) {
+      const by = before.filter(s => s[2] === c).slice(-20).reverse();
+      h += `<h3>The ${what} copy's sales that set it (${esc(cells[c] || "?")}): the median of its last ${by.length}` +
+           `${by.length < 3 ? " — few sales: judge them yourself" : ""}</h3>` + saleTable(by, lab);
+    }
+  }
+  const recent = before.slice(-40).reverse();
+  h += `<h3>The item's last ${recent.length} sales before this offer, any copy (identical copies in green)</h3>` + saleTable(recent, lab, s => s[2] === r.cell);
+  return `<div class="ev">${h}</div>`;
+}
+function toggle(tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains("ev")) { next.remove(); tr.classList.remove("open"); return; }
+  const r = VIEW[+tr.dataset.k], td = document.createElement("tr");
+  td.className = "ev"; td.innerHTML = `<td colspan="${COLS.length}">${evidence(r)}</td>`;
+  tr.after(td); tr.classList.add("open");
+}
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
-  FEE = m.fee ?? 0.03;
+  FEE = m.fee ?? 0.03; SALES = j.sales || {}; CELLS = j.cells || {};
   DATA = j.rows.map(a => { const r = Object.fromEntries(j.cols.map((c, i) => [c, a[i]])); r.profit = (1 - FEE) * r.fair - r.price; return r; });
   $("meta").innerHTML = `Every equipment copy first seen listed from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, most standard deviations below fair first. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +

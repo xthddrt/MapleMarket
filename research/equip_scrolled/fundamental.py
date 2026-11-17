@@ -201,10 +201,12 @@ def moved(D, F, nb, n0):
     return G
 
 
-def bounds(D, last=20):
+def bounds(D, last=20, which=False):
     """Rule 3: per sale (floor, ceiling), log10: the dearest worse and the cheapest better copy among the item's other
-    cells' sale-based prices (the median of a cell's last 20 earlier sales). Better: no stat lower, no fewer slots."""
+    cells' sale-based prices (the median of a cell's last 20 earlier sales). Better: no stat lower, no fewer slots.
+    which: also (the floor's cell, the ceiling's cell), -1 for none (the Equipment deviation page shows their sales)."""
     lo, hi = np.full(D.n, -np.inf), np.full(D.n, np.inf)
+    lo_c, hi_c = np.full(D.n, -1), np.full(D.n, -1)
     cell = np.array([r["cell"] for r in D.rows])
     for item, (tg, g) in earlier(D, np.ones(D.n, bool)).items():
         V, price, hist, k = D.vec[item], np.full(len(D.vec[item]), np.nan), collections.defaultdict(list), 0
@@ -216,14 +218,14 @@ def bounds(D, last=20):
                     other = known != cell[i]
                     ge, le = (V[known] >= V[cell[i]]).all(1) & other, (V[known] <= V[cell[i]]).all(1) & other
                     if ge.any():
-                        hi[i] = price[known][ge].min()
+                        hi[i], hi_c[i] = price[known][ge].min(), known[ge][np.argmin(price[known][ge])]
                     if le.any():
-                        lo[i] = price[known][le].max()
+                        lo[i], lo_c[i] = price[known][le].max(), known[le][np.argmax(price[known][le])]
             for i in g[k:j][D.real[g[k:j]]]:       # (a copy to price is bounded like a sale, and bounds nothing)
                 hist[cell[i]].append(D.y[i])
                 price[cell[i]] = np.median(hist[cell[i]][-last:])
             k = j
-    return lo, hi
+    return (lo, hi, lo_c, hi_c) if which else (lo, hi)
 
 
 class Prep:
@@ -235,7 +237,7 @@ class Prep:
         self.b = clean_price(D)
         self.u0, self.share = plain_value(D, self.b)
         self.L = lookup(D, recipe) if L is None else L
-        self.lo, self.hi = bounds(D)
+        self.lo, self.hi, self.lo_c, self.hi_c = bounds(D, which=True)
         self.sub = np.where((D.seg != 0) & np.isfinite(self.b))[0]
         self.rows = [dict(D.rows[i], _b=10 ** self.b[i], _u0=10 ** self.u0[i]) for i in self.sub]
         self.nb = neighbours(D, np.where(~np.isfinite(self.L))[0])
