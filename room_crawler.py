@@ -302,6 +302,19 @@ PINNED_PANEL = (1180, 595)   # ... its panel, from here to the client's bottom r
                              # room shots, 1366 x 768)
 
 
+def click_spot(coins, board_click, width, again=False):
+    """Where a sign is double-clicked: the middle of its board when that's in the clear (below the top bar, on screen),
+    else its coins; again (it didn't open, or opened a neighbour) the other of the two. A board under the top bar: the
+    first try is on the coins, so again is on the board's column just below the bar (owner, 2026-11-17, ch31 FM3: a
+    balloon at the top whose coins sit by the next booth opened that booth twice: both tries were on its coins)."""
+    usable = board_click is not None and board_click[1] >= TOP_BAR_H and board_click[0] <= width - 6
+    if usable:
+        return coins if again else board_click
+    if again and board_click is not None and board_click[0] <= width - 6:
+        return board_click[0], TOP_BAR_H
+    return coins
+
+
 def on_minimap_bar(x, y):
     """True if a click at (x, y) would land on the minimap instead of the game: the collapsed minimap's title bar at the
     top left, or, pinned, its open panel at the bottom right (owner, 2026-11-15: ch5 FM1's top-left shop, ChaseBank's
@@ -1486,8 +1499,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # where the minimap title and the announcement banner sit); else its coins. A retry
             # (it didn't open, or opened a neighbour) uses the other spot.
             board_click = board_clicks.get((x, y))
-            usable = board_click is not None and board_click[1] >= TOP_BAR_H and board_click[0] <= frame.shape[1] - 6
-            cx, cy = board_click if usable and not (retry or misclicked.get(i)) else (x, y)
+            cx, cy = click_spot((x, y), board_click, frame.shape[1], again=bool(retry or misclicked.get(i)))
             if on_minimap_bar(cx, cy):
                 if board_click is not None and not on_minimap_bar(*board_click) and board_click[1] >= 3:
                     cx, cy = board_click
