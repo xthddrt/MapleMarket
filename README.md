@@ -351,6 +351,13 @@ the copy itself or its seller's other copies of it. Two things use it:
   must hold). It starts on fair prices from 3 or more identical sales: a fair from one sale can be one odd sale
   (2026-11-16: Red Silky Boots, one sale at 99,999 among offers at 4,000). Nothing there buys anything.
 
+**The next equipment formula (research, not built; owner, 2026-11-17: "i will implement this in the maplemarket website
+later").** `research/equip_scrolled/standalone/FORMULA.md` is the specification: for the copies without identical
+ones, a closed-form formula (the ladder's height from the scroll prices, clean rolls as a wearer's or a scroller's
+bid) and each item's own numbers from its other copies. The whole model on one scorer: 20.4% price-weighted against
+today's 21.4%; the copies the formula prices 36.8% against 40.6%, the typical one 29.0% against 59.1%. How it was
+found, the scorer and every working script: `research/equip_scrolled/standalone/README.md`.
+
 **Known limits:** full scraping coverage started 2026-10-10 ~03:30 MT, so a 12 h + 12 h walk-forward (the Scalp
 tab's pass list and out-of-sample store numbers) becomes measurable only once there is coverage more than 24 h back;
 choices so far rest on 6 h -> 6 h steps. Stackable fills are somewhat optimistic (the fill model over-predicts

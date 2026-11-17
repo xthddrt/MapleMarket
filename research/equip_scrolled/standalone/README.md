@@ -1,6 +1,19 @@
 # The equipment formula on its own (research, 2026-11-17)
 
-Research only. Nothing here is used by the website or by buying.
+Research only. Nothing here is used by the website or by buying. **The formulation to build is written up in
+`FORMULA.md`** (the owner will put it into the website's model later); this file is how it was found and how it scores.
+
+| file | what |
+|---|---|
+| `FORMULA.md` | the formulation: every input, both layers, the fitted numbers, worked examples, notes for the build |
+| `build_std.py` | makes the data set (every equipment sale, every listed copy, each scroll's fair price then) |
+| `std.py` | the one scorer every formula goes through |
+| `ledger.py`, `cand_ledger.py` | layer 1: the closed form, the formula and its fit |
+| `anchor.py` | layer 2: the item's own numbers from its other copies, and the tables |
+| `explain.py` | one copy's price piece by piece (FORMULA.md's examples) |
+| `compare.py` | four versions side by side |
+| `cand_tree.py`, `cand_roll.py`, `sim.py` | today's formula alone; today's + the roll table; "similar copies" |
+| `work/` | every script that was run on the way, archived, with an index |
 
 ## What the owner asked
 
@@ -76,7 +89,7 @@ It uses, flagged: counts of how the market uses the item, seen before the copy (
 or sold, how many were scrolled beyond what a clean roll gives, in which stat). No prices of the item's other copies
 beyond the clean price.
 
-## What was measured on the way (`main` scripts are not kept; the numbers are)
+## What was measured on the way (the scripts are in `work/`)
 
 1. **The ladder's level comes out of the scroll prices.** Per item and stat with 3+ finished sales (104), the level
    the sales imply against the closed form's: weighted median 0.94. On items scrolled in that stat by 25%+ of their

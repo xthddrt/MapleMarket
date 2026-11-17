@@ -72,3 +72,11 @@ two's weights for identical sales and asks and "better is never cheaper" on the 
 copy; `research/optimize/export_equip_deviation.py` (run by `refresh_scalp.py --fair` before the Fair export) writes the
 Equipment deviation tab (`/equip-deviation`) and the factors behind the Fair tab's Stat-adjusted switch and the
 equipment fair lines. The repo README, "Equipment on the website".
+
+**2026-11-17, the next formula (research; the owner will build it into the website's model later):**
+`research/equip_scrolled/standalone/FORMULA.md` is the specification: a closed-form "ledger" for copies without
+identical ones (the ladder's height from a fair bet with one scroll kind, growth 1.4 weapons / 1.6 the rest, clean
+rolls as the higher of a wearer's and a scroller's bid) and each item's own numbers from its other copies. On one
+scorer, the whole model: 20.4% price-weighted against today's 21.4%; the copies the formula prices 36.8% against 40.6%
+(the typical copy 29.0% against 59.1%). `standalone/README.md` has how it was found and every table; `std.py` scores
+any candidate; `explain.py` prints one copy piece by piece. Nothing of it is in `model.py` yet.
