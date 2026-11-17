@@ -60,3 +60,7 @@ by 51%, the median of the item's last 50 clean typical sales by 29%. Two days of
 **Evening:** identical copies first (`cells.py`, the README's last section): over every equipment sale the formula
 alone misses by 40.6%; earlier sales and live asks of the same item, stats and slots, the formula only for the gaps,
 20.9%. Also there: a tree fitted to real prices (`tree.py`: doesn't beat the ladder overall), the failed-slot rules.
+**Night, round two** (`round2.py`, the README's last section): the better-copy ceiling on the gap price only, a
+clean price from 1-2 earlier sales, slots-left copies as "what it is + half of what it could become" with the fitted
+tree: like for like 21.2% -> 20.4%, 93% -> 97% of the mesos priced (the added 4% at 37%: low confidence), slots
+left 44% -> 41%. The local tree from real next-cell prices lost: slots-left copies sell at ~x0.86 of the scroll bet.

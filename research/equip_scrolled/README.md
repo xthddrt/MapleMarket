@@ -338,3 +338,155 @@ current shortcut misses them by 17.0%, less than one-stat scrolled copies (32.1%
 | `report.py` | every comparison above, each choice checked on held-out items and on the later half (`cells.py` runs it) |
 | `ov2.py` | `ov.py`'s formula with the cap and the failed-slot rules (defaults = `ov.py` exactly) |
 | `tree.py` | the tree fitted to real prices |
+
+---
+
+## 2026-11-16 night: round two (`round2.py`): the ceiling, copies with a slot left, sales with no price
+
+Owner: "run the second round on slots-left copies and unpriced items". On top of `cells.py` (round one, unchanged
+and still reproducible). Data refreshed first: 28,225 equipment sales, 542 items, 6.0 days end to end, 24,549 of them
+read from the game server's data (the last 1.2 days: still under two days of full stats). Research only; nothing wired
+in. Every choice checked as in round one: held-out items (5 folds) AND picked on the earlier half -> scored on the
+later half; kept only when it holds in both.
+
+### What changed in the formulation (kept)
+
+1. **The strictly-better-copy ceiling lowers the gap price only**, before it is mixed with the identical sales and
+   asks; a price that real identical sales or asks give is never lowered (`CEILING = "gap"`). On the refreshed data
+   round one's ceiling on the final price made the main number worse (20.9% without -> 21.2% with): a third of the
+   sales sell above a strictly better listed copy, so lowering a price real sales support is wrong, while lowering a
+   formula price is right (73% -> 37% on those). 21.2% -> **20.5%**, each sale equal 31.3% -> 29.9%; picked in 5 of 5
+   folds; picked on the earlier half and the later half's own best (21.0%).
+2. **A clean price from any earlier clean normal sale**, 1 or 2 too (round one needed 3): the formula then has
+   something to stand on. Priced: 93.0% -> **96.6%** of the mesos. What it newly prices (534 sales, 4.0% of the mesos)
+   misses by **37.1%** (each sale equal 140%): finished 30.2%, slots left 18.2%, clean normal 44.6%, clean unusual
+   56.1% (each sale equal 230%: the formula on rolls, its known weak spot), no points 73.3%. Earlier half 32.4%, later
+   half 80.9% (the later ones are rarer items): **low-confidence prices**.
+3. **A scrolled copy with a slot left**, as its gap price: half [the formula counting the copy "as it is" (the same
+   stats, no slot left) plus half of what it could still become on top, moved by the nearest match] + half
+   [`tree.py`'s per-item fitted tree]. Slots left with points, like for like: 44.3% -> **40.7%**, each sale equal
+   67.5% -> 60.1%, lean -6.6% -> +5.6%; picked in 4 of 5 folds over every version tried (the fifth: the same with 0.75) and 5
+   of 5 against round one's and the tree's half alone; the later half 37.6% -> 34.0% (picked on the earlier half).
+   The two halves are 0.5 and 0.5, not fitted finer: the later half alone would take less of "what it could become".
+
+### Scores (price-weighted miss; each sale equal; lean; share of the mesos priced)
+
+Round one's final -> round two's final, 28,225 sales:
+
+| Kind of copy | mesos | miss | each sale equal | lean | priced |
+|---|---|---|---|---|---|
+| clean, normal stats | 20% | 20.4% -> 19.3% | 23.7% -> 21.8% | +8.6% -> +5.8% | 95% -> 96% |
+| clean, unusual stats | 31% | 22.5% -> 22.4% | 43.3% -> 46.9% | -1.2% -> -4.4% | 91% -> 95% |
+| scrolled, finished, points | 42% | 17.2% -> 18.1% | 28.3% -> 29.0% | -0.7% -> -0.5% | 94% -> 97% |
+| scrolled, slots left, points | 6% | 44.1% -> 36.8% | 67.2% -> 60.7% | -5.9% -> +7.1% | 83% -> 98% |
+| scrolled, no points | 1% | 46.8% -> 45.0% | 41.3% -> 39.7% | +15.5% -> +9.8% | 98% -> 100% |
+| **all** | | **21.2% -> 21.0%** | 31.3% -> 31.2% | +0.9% -> +0.1% | **93% -> 97%** |
+
+The overall number barely moves because round two prices 4% more of the mesos, at 37%. Like for like, on the sales
+round one priced:
+
+| Kind of copy | miss | each sale equal | lean |
+|---|---|---|---|
+| clean, normal stats | 20.4% -> 18.9% | 23.7% -> 21.5% | +8.6% -> +5.6% |
+| clean, unusual stats | 22.5% -> 20.9% | 43.3% -> 42.7% | -1.2% -> -3.3% |
+| scrolled, finished, points | 17.2% -> 17.7% | 28.3% -> 28.6% | -0.7% -> -0.9% |
+| scrolled, slots left, points | 44.1% -> 40.7% | 67.2% -> 60.1% | -5.9% -> +5.6% |
+| scrolled, no points | 46.8% -> 44.5% | 41.3% -> 39.6% | +15.5% -> +11.1% |
+| **all** | **21.2% -> 20.4%** | 31.3% -> 29.6% | +0.9% -> +0.1% |
+
+Step by step (overall): round one 21.2% (93% priced) -> ceiling on the gap price only 20.5% -> the missing clean
+price 21.1% (97% priced) -> a slot left 21.0%. Later half, like for like: 22.1% -> 20.4%. By fifth of the items, like
+for like: 23.2 / 25.7 / 22.3 / 28.6 / 16.9% -> 22.4 / 25.2 / 21.2 / 27.4 / 16.3%. Still without a price: 1,196
+sales, 3.4% of the mesos (items never sold clean normal before).
+Finished copies get 0.5 worse like for like: the ceiling on the final price helped them a little (17.4% -> 17.2%; a
+ceiling on the final price for finished copies only gives 20.4% overall, 4 of 5 folds: not kept, a rule per kind
+for 0.1), and the newly priced sales as nearest-match neighbours cost them another 0.3 (they help the other kinds by
+as much; filling only the missing prices instead scores the same 20.5% overall).
+
+### 1. Scrolled copies with a slot left: what was measured
+
+- **1a. The local tree from real prices: lost.** value = max(as it is, best scroll kind of p x price(success cell) +
+  (1-p) x price(failure cell) - the scroll), the cells' prices from the lookup, the formula where a cell has none.
+  Alone on slots-left copies with points: 83.9% (with the nearest-match move 69.7%) against 59.6% for round one's gap
+  price; inside the combination 46.6% against 44.3%; beside the comparables worse still (47-53%). A real price for
+  one or more next cells exists for 305 of 726 copies; even there it loses (58.6% against 47.0%).
+- **Why: the bet does not hold in real prices.** On the 355 copies whose success and failure cells both have a real
+  price (no formula anywhere), the copy sold at **x0.86 of the bet's value** (median; with points x0.71), a quarter
+  under x0.51 and a quarter over x1.41. The same relation backwards as a ceiling (a copy can't be worth more than
+  what makes scrolling its priced parent a fair bet) is broken by 58% of 1,395 sales; as a cap it takes 20.5% to
+  21.7%. So slots-left copies sell well under what scrolling them is worth on paper, and loosely.
+- **1d. A margin.** A margin d on the local tree's bet centres the lean at about 0.8 but does not beat round one's
+  gap price (62.5% at 0.8). The same idea on the formula works: "as it is + lam of what it could still become" alone
+  gives 64.4% at lam 0.5 with no lean, against 79.9% and a -27% lean for the formula (lam 1). Kept at 0.5 (above).
+- **1b. The per-item fitted tree** for the slots-left gap price: 42.5%; half of it and half of round one's gap price
+  42.3% (each sale equal 64.5%); with the lam 0.5 formula as the other half 40.7% (kept).
+- **1c. Why identical slots-left copies sell 28-30% apart** (finished ones 9%): sellers don't agree either. The live
+  asks of one cell are x2.18 apart highest to lowest (median; a quarter over x10) against x1.48 for finished copies;
+  a sale lands at the lowest ask (-2.5%) but 14.4% under the 10th percentile. It is not failed slots (27.3% without,
+  32.8% with), not first-sight sales (28.0% against 33.9% seen listed). The price-weighted number rests on a few
+  sales: 8 of the 217 are 1M or more and miss by 45% (lean +33%). The simple fixes did nothing: the lowest ask
+  instead of the 10th percentile 44.1%, sales only 46.2%, the last 3 sales 44.4%, more weight on the gap price
+  45.7-47.9% (base 44.3%).
+
+### 2. Sales with no price (7.4% of the mesos, 1,730 sales: no clean price for the item yet)
+
+3,112 sales (10.5% of the mesos) have no clean price; 1,382 of them are priced anyway by identical sales or asks
+(`cells.py` needs no clean price for those). For the rest, each fallback clean price, simplest first:
+
+| fallback | newly priced | miss | each sale equal | lean |
+|---|---|---|---|---|
+| **1-2 earlier clean normal sales (kept)** | 534 sales, 4.0% of the mesos | 37.1% | 140% | -0.9% |
+| the lowest 10% of the live clean normal asks | 157, 0.3% | 65.7% | 168% | -5.1% |
+| the exported fair line (every copy mixed) | 1,730, 7.4% | 53.6% | 116% | +4.8% |
+| similar items (same type, level within 10) | 773, 1.9% | 114.6% | 155% | +45.0% |
+| similar items, moved by the item's other sales | 773, 1.9% | 94.9% | 204% | +27.3% |
+| the item's 3 nearest earlier sales as they are (no formula) | 495 more, 1.6% | 127.5% | 53% | +73.0% |
+
+- As a clean price for clean normal sales themselves, 1-2 earlier sales are as good as round one's (26.2% on the 598
+  sales that have only them, against ~29% for the usual clean price); live asks need 3+ to be good (1 ask 69.0%, 2
+  asks 29.1%, 3+ 17.9%) and round one already uses 3+; the fair line sits 45% low and misses by 56%.
+- Asks after sales add 63 sales (0.2% of the mesos): left out. The fair line and similar items would price everything
+  but at 53-115%: left out; those 3.4% stay unpriced.
+
+### 3. Why clean normal copies lean high (+8.6% in round one's final)
+
+- **Mostly the yardstick.** Weighted by the sold price +8.6%; weighted by the model's price -1.7%; each sale equal
+  +2.6%; the middle sale +0.1%. A price that is right in the middle still leans when every sale is weighted by its own
+  sold price (with this spread a bell-shaped miss alone would show about +17%). 518 sales (3.4%) that sold over 2x the
+  price carry 68% of it.
+- **Partly round one's ceiling**: without it +5.5%; with it on the gap price only +5.7% (kept).
+- What is real: copies seen listed first and then sold go 5.0% above the price at the middle (2,715 sales), and
+  "normal" hides stats no scroll of the type raises (55 items have 2+ clean normal cells with 5+ sales each, x1.49
+  apart at the median). The lookup already keeps those cells apart; no fix made.
+
+### Tried and lost in round two (so nobody repeats it)
+
+- The local tree as the gap price, beside the comparables, only where a next cell has a real price, with a margin
+  0.97-0.8; the parent-cell ceiling.
+- For slots-left copies: no asks, the lowest ask, the last 3 sales only, a heavier gap price.
+- Fallback clean prices from the fair line, similar items (plain or moved), the nearest sales as they are.
+- Not in scope but measured: counting only 0.75 of a clean copy's roll leaves the main number where it is (clean
+  unusual 21.0%) and helps the cheap ones (each sale equal 43.0% -> 38.9%); the folds split 3 / 2 for leaving it.
+
+### What is left
+
+1. **Copies with a slot left** still miss by 41% like for like; identical ones sell 28-30% apart, so about 30% is
+   the floor today. They are 6% of the mesos.
+2. **3.4% of the mesos have no price** (items never sold clean normal); the fallback-priced 4% are low confidence.
+3. **Clean copies with unusual stats in the gaps** (7.6% of the mesos, ~55%): the formula on rolls; the 0.75 lead
+   above.
+4. **Finished copies in the gaps** are the largest gap by mesos (17.6%, ~27%).
+5. The two-stat tree, location, and more days of data, as in round one's list. Rerun `round2.py` as data grows: it
+   now has about ten tuned choices on under two days of full stats.
+
+### Running it
+
+```
+.venv-research/bin/python research/equip_scrolled/data.py /tmp/ov.pkl
+.venv-research/bin/python research/equip_scrolled/round2.py /tmp/ov.pkl    # self-check, round one's printout, then round two (~15 min)
+.venv-research/bin/python research/equip_scrolled/round2.py                # the self-check alone
+```
+
+`round2.py`: the local tree and its ceiling (`Local`, `ceiling`), the combination with the ceiling on the gap price
+(`combo`), the fallback clean prices (`no_price`), the three investigations (`spread`, `better_copy`, `lean`) and the
+round one -> round two table (`final`). The printout stays local (`round2_report_2026-11-16.txt`).
