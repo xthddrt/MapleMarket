@@ -495,6 +495,9 @@ def _open_linux_launcher(log):
 
 def open_launcher(log):
     if LINUX:
+        problem = gio.linux.sandbox_problem()
+        if problem:   # (the game never starts outside the display's sandbox; owner, 2026-11-17)
+            raise OwnersTurn(f"the launcher wasn't opened: {problem}")
         _open_linux_launcher(log)
     elif not os.path.exists(LAUNCHER_PATH):
         raise Stuck(f"the launcher isn't at {LAUNCHER_PATH}")

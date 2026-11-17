@@ -257,6 +257,27 @@ def close_window(hwnd):
 # The owner using another app takes the desktop's keyboard focus from that window, and with it the X focus of every
 # window inside it (none has it): not someone using the game, so the focus goes back to the window that last had it.
 NESTED = bool(os.environ.get("MM_NESTED"))
+
+
+def sandbox_problem(env=None):
+    """None when this process runs the way every scraper on Linux must (owner, 2026-11-17: "each time we launch a
+    maplemarket scraper we are always doing it with the sandbox wayland"): through linux/own_display.sh, on a display
+    of the game's own (:5-:9, MM_NESTED) with the display's sandbox (MM_SANDBOX: linux/sandbox.sh). Else what's
+    missing, said so the owner can start it right."""
+    env = os.environ if env is None else env
+    missing = []
+    if not re.fullmatch(r":[5-9](\.\d+)?", env.get("DISPLAY", "")):
+        missing.append(f"DISPLAY is {env.get('DISPLAY', '')!r}, not the game's own display (:5-:9)")
+    if not env.get("MM_NESTED"):
+        missing.append("MM_NESTED isn't set")
+    sandbox = env.get("MM_SANDBOX", "")
+    if not (sandbox.endswith("/linux/sandbox.sh") and os.access(sandbox, os.X_OK)):
+        missing.append("MM_SANDBOX isn't linux/sandbox.sh" + (" (MM_NO_SANDBOX=1?)" if env.get("MM_NO_SANDBOX") else ""))
+    if not missing:
+        return None
+    return ("not on the sandboxed display: " + "; ".join(missing)
+            + ". Start it with linux/own_display.sh (linux/RUN_ON_OWN_DISPLAY.md), e.g. "
+              "linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat")
 _LAST_ACTIVE = [0]
 
 

@@ -14,6 +14,14 @@ from datetime import datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
+if sys.platform.startswith("linux"):
+    # (Linux: only on the game's own display with its sandbox, before any key is sent or log opened; owner, 2026-11-17:
+    #  "each time we launch a maplemarket scraper we are always doing it with the sandbox wayland")
+    from game_io.linux import sandbox_problem
+    _problem = sandbox_problem()
+    if _problem:
+        print(f"task_runner.py: {_problem}", file=sys.stderr)
+        sys.exit(2)
 os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
 log = open(os.path.join(ROOT, "logs", "crawler.log"), "w", encoding="utf-8", buffering=1)   # latest run
 run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%S}.log"), "w",

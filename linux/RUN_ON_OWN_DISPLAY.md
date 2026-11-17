@@ -172,8 +172,8 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
 - `xdg-open` gets the account as `MM_GOOGLE_ACCOUNT` (the sandbox has no `config.local.json`). After changing
   `google_account` or `wine_prefix`, restart the sandbox: `DISPLAY=:5 linux/sandbox.sh --stop` (ends the game too).
 - Starting it ends a wineserver of the prefix running outside (two on one prefix break it).
-- **monitor-filter's block loop** starts Wine through sudo (`kf-launcher`), outside: stop the sandbox first and start
-  the loop with `MM_NO_SANDBOX=1` in front of `own_display.sh`.
+- **monitor-filter's block loop** starts Wine through sudo (`kf-launcher`), outside the sandbox. Since 2026-11-17 the
+  scraper refuses to run that way (below), so the loop's `MM_NO_SANDBOX=1` runs of `task_runner.py` stop at once.
 - `nexon-launcher --update` runs inside too, where `~/.local/bin/nexon-launcher-patch` isn't: run updates with the
   sandbox stopped and `MM_NO_SANDBOX=1`.
 - Not walled: another game display (`:6`, started with `-ac`) is reachable from inside.
@@ -258,7 +258,11 @@ cd ~/monitor-filter && rm -f relax/live/STOP && setsid nohup \
 ## Rules and things that went wrong
 
 - **Never start the scraper or the loop without `own_display.sh`.** Started from a plain shell, the launcher, the
-  game and a Chrome open on the owner's desktop.
+  game and a Chrome open on the owner's desktop. **Enforced since 2026-11-17** (owner: "each time we launch a
+  maplemarket scraper we are always doing it with the sandbox wayland"): on Linux `task_runner.py` exits at once,
+  saying why, unless it runs on the game's own display (`:5`-`:9`, `MM_NESTED`) with its sandbox (`MM_SANDBOX`), and
+  the client restart never opens the launcher without them (`game_io.linux.sandbox_problem`;
+  `tests/test_sandbox_required.py`). `MM_NO_SANDBOX=1` is refused too.
 - **Keep `-noreset`** on every nested display. Anything that opens a new top-level window on `:0` (a `wine` run or
   `xdg-open` with `DISPLAY=:0`) also pops over the owner.
 - **Don't use Xephyr instead.** It has no DRI3, so the game took 30 s or more to start after PLAY and the runs gave
