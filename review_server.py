@@ -62,6 +62,10 @@ DEVIATION_PAGE = os.path.join(CODE, "review", "deviation.html")
 # model's fair price (research/optimize/export_equip_deviation.py -> MARKET_ROOT/equip_deviation_web/quotes.json)
 EQUIP_DEVIATION = os.path.join(ROOT, "equip_deviation_web")
 EQUIP_DEVIATION_PAGE = os.path.join(CODE, "review", "equip_deviation.html")
+# The Stackables and Non-stackables tabs (owner, 2026-11-18): every offer of an item that is not regular equipment against
+# the Fair tab's fair (research/optimize/export_item_deviation.py -> MARKET_ROOT/item_deviation_web/stack.json, single.json)
+ITEM_DEVIATION = os.path.join(ROOT, "item_deviation_web")
+ITEM_DEVIATION_PAGE = os.path.join(CODE, "review", "item_deviation.html")
 
 
 def backtest_file(key, folder=BACKTEST):
@@ -442,9 +446,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", "/fair")
             self.end_headers()
-        elif url.path in ("/fair", "/spots", "/factors", "/deviation", "/equip-deviation"):
+        elif url.path in ("/fair", "/spots", "/factors", "/deviation", "/equip-deviation", "/stackables", "/non-stackables"):
             page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/factors": FACTORS_PAGE, "/deviation": DEVIATION_PAGE,
-                    "/equip-deviation": EQUIP_DEVIATION_PAGE}[url.path]
+                    "/equip-deviation": EQUIP_DEVIATION_PAGE, "/stackables": ITEM_DEVIATION_PAGE,
+                    "/non-stackables": ITEM_DEVIATION_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
             self.send(open(CHART_JS if url.path == "/chart.js" else COLFILTER_JS, "rb").read(), "text/javascript; charset=utf-8")
@@ -459,8 +464,10 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
-        elif url.path in ("/api/factors", "/api/deviation", "/api/equip-deviation"):   # as exported (JSON)
+        elif url.path in ("/api/factors", "/api/deviation", "/api/equip-deviation", "/api/item-deviation"):   # as exported (JSON)
             path = (os.path.join(FACTORS, "factors.json") if url.path == "/api/factors" else
+                    os.path.join(ITEM_DEVIATION, "single.json" if query.get("k", [""])[0] == "single" else "stack.json")
+                    if url.path == "/api/item-deviation" else
                     os.path.join(EQUIP_DEVIATION if url.path == "/api/equip-deviation" else DEVIATION, "quotes.json"))
             data = None
             try:   # (a refresh can swap the folder while this reads: then 404, not an error)

@@ -512,8 +512,15 @@ def main(argv=None):
             except Exception as e:   # noqa: BLE001
                 log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
             run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
+            items = False   # the Stackables and Non-stackables tabs (owner, 2026-11-18), from the Fair export just made
+            try:
+                run("item deviation", [PY, os.path.join(HERE, "export_item_deviation.py")], env)
+                items = True
+            except Exception as e:   # noqa: BLE001
+                log(f"  (the Stackables and Non-stackables tabs not refreshed: {e})")
             if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else []), env)
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else [])
+                    + (["item_deviation"] if items else []), env)
             log(f"=== fair done in {time.time() - t0:.0f} s")
             return 0
         if not server:
