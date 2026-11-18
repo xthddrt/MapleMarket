@@ -12,6 +12,7 @@ sales are left out. A time-limited copy (the game server's expires_at, 2026-11-1
 fair price is for: left out of the rows and listed apart, flagged ("timed": [seen, pc, item, price each, expires_at]).
 """
 import argparse
+import bisect
 import json
 import math
 import os
@@ -24,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 import buy_rule as BR  # noqa: E402
 import trade_items  # noqa: E402
+from export_item_deviation import fair_line, iso_ms  # noqa: E402
 
 CENTRAL = os.path.join(REPO, "central")
 OUT = os.path.join(CENTRAL, "deviation_web")
@@ -68,6 +70,7 @@ def build(db_path, feed_path, hours=WINDOW_H):
         elif o[0] == scan:   # (several slots of one shop at the same price each: one offer, their units together; owner
             o[5] += units    #  2026-11-16, 26k such slot groups a day were counted as their first slot only)
         # (else: the same offer read again, from the screen and the server's data or by a later visit: kept as first seen)
+    lines = {}
     for (seller, iid, each), (_, t, m, name, expires, units) in offers.items():
         r = fi[iid]
         sig = r["sigma_log10"]
@@ -75,6 +78,14 @@ def build(db_path, feed_path, hours=WINDOW_H):
             timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
         F, st = float(r["fair"]), r["kind"] == "stackable"
+        # the fair and sigma when the offer was seen (the Fair tab's line), not the feed's latest: 2026-11-18, Pink Rabbit
+        # Puppet rose 540k -> 704k in a day and yesterday's 550k asks all showed as -3.9 sigma (feed's: no line)
+        if iid not in lines:
+            lines[iid] = fair_line(str(iid))
+        L = lines[iid]
+        k = bisect.bisect_right([p[0] for p in L], iso_ms(t)) if L else 0
+        if k:
+            _, F, sig = L[k - 1]
         sell = BR.store_price(F, mf["loc"])
         nm = gname.get(iid, name)
         lim = BR.limit_price(mf, st, F, M, nm)
