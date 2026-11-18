@@ -10,9 +10,15 @@ bytes passed through as they are. Only the server's side is decoded, and only on
     is the one that fits its first frame header;
   - each frame: u16 w0 = IV's high short ^ 0xFFFE, u16 w1 = w0 ^ length, then the body, each byte minus iv[0];
     the IV rolls after every frame (get_new_iv).
-The messages packet_shop.py reads (OPCODES) go to captures/packets/proxy-<time>.jsonl as client-server wrote them
-({"kind": "message", "direction": "server_to_client", "conn", "time_ns", "opcode": "0x57a", "body_hex"}); the file is
-touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
+The client's side (owner, 2026-11-17: "pivot away from ocr and more to packet logic"; client-server
+traffic/transport.py and traffic/stream.py): each frame's header is the IV's high short ^ 0x00DF; the body is AES-256-OFB
+with a fixed key from the IV repeated four times, restarting at every block (the first min(len, 1456) bytes, then 1460
+at a time); the client's IV is the handshake window that fits its first frame headers. Client opcodes below 0xC7 go out
+as they are; the rest through the connection's table, sent by the server as message 0x32 (DES-EDE2 text "n|v1|v2|...":
+entry i is the wire value of opcode 0xC7 + i). Needs the cryptography package; without it the client's side is skipped.
+The messages packet_shop.py reads (OPCODES, CLIENT_OPCODES) go to captures/packets/proxy-<time>.jsonl as client-server
+wrote them ({"kind": "message", "direction": "server_to_client" or "client_to_server", "conn", "time_ns", "opcode":
+"0x57a", "body_hex"}); the file is touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
 
     python packet_proxy.py [--port 18400] [--until-gone PID]   (linux/packet_redirect.sh starts it)
     python packet_proxy.py --selfcheck
@@ -31,7 +37,13 @@ OUT_DIR = os.path.join(ROOT, "captures", "packets")
 MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
 SO_ORIGINAL_DST = 80
 OPCODES = {0x1A9, 0x22D, 0x22E, 0x1B8, 0x57A, 0x57B}   # the ones packet_shop.py reads
+CLIENT_OPCODES = {0xD3}  # the client's: enter a map portal (its name, 'in05', 'out00'); packet_shop.portal_since
+OPCODE_TABLE_MSG = 0x32  # the server's message carrying the connection's client opcode table
 RECV_MASK = 0xFFFE
+SEND_MASK = 0x00DF
+SEND_KEY = bytes.fromhex("0f0000001b000000c500000046000000f3000000be000000ff00000075000000")   # AES-256, client sends
+TABLE_KEY = b"G0dD@mnN#H@ckEr!"   # DES-EDE2, the opcode table
+OPCODE_TABLE_BASE = 0xC7
 LOGIN_HANDSHAKE_BYTES = 52
 CHECK_FRAMES = 4         # frames whose opcodes must all look like opcodes (below 0x1000) before decoding
 SHUFFLE = bytes.fromhex(
@@ -127,14 +139,99 @@ class ServerSide:
         return True
 
 
+def send_header(iv):
+    return ((iv[3] << 8) | iv[2]) ^ SEND_MASK
+
+
+def decrypt_send(iv, body):
+    """A client frame's body: AES-256-OFB from the IV repeated four times, restarting at every block."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    aes = Cipher(algorithms.AES(SEND_KEY), modes.ECB()).encryptor()
+    out, i, first = bytearray(), 0, True
+    while i < len(body):
+        n = min(len(body) - i, 0x5B0 if first else 0x5B4)
+        stream, block = bytearray(), bytes(iv) * 4
+        while len(stream) < n:   # (OFB: each keystream block is the previous one encrypted)
+            block = aes.update(block)
+            stream += block
+        out += bytes(a ^ b for a, b in zip(body[i:i + n], stream))
+        i, first = i + n, False
+    return bytes(out)
+
+
+def opcode_table(body):
+    """The server's 0x32 (u16 opcode, u32 size, DES-EDE2 ECB text "n|v1|v2|...") as {wire value: opcode}, else None."""
+    from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+    from cryptography.hazmat.primitives.ciphers import Cipher, modes
+    if len(body) < 14 or struct.unpack_from("<I", body, 2)[0] != len(body) - 6 or (len(body) - 6) % 8:
+        return None
+    d = Cipher(TripleDES(TABLE_KEY + TABLE_KEY[:8]), modes.ECB()).decryptor()
+    text = (d.update(body[6:]) + d.finalize()).split(b"\0", 1)[0]   # (the padding after the NUL isn't always zero)
+    try:
+        values = [int(v) for v in text.decode("ascii").split("|")]
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not values or values[0] != len(values) - 1:
+        return None
+    return {wire: OPCODE_TABLE_BASE + i for i, wire in enumerate(values[1:])}
+
+
+class ClientSide:
+    """The client's messages on a channel connection: feed() returns (opcode, body) per message (opcode None: renamed
+    and the table not here yet). Its IV is the server's handshake window that fits its first frame headers; anything
+    that doesn't fit ends the decoding of this side only."""
+
+    def __init__(self, server):
+        self.server, self.buf, self.pending, self.iv, self.table, self.dead = server, bytearray(), [], None, None, False
+
+    def feed(self, data):
+        if self.dead or self.server.dead and self.server.handshake is None:
+            return []
+        self.buf.extend(data)
+        while len(self.buf) >= 4:
+            w0, w1 = struct.unpack_from("<HH", self.buf)
+            n = w0 ^ w1
+            if not 2 <= n < 0xFF00:
+                self.dead = True
+                return []
+            if len(self.buf) < 4 + n:
+                break
+            self.pending.append((w0, bytes(self.buf[4:4 + n])))
+            del self.buf[:4 + n]
+        if self.iv is None:
+            hs = self.server.handshake
+            if hs is None or not self.pending:
+                return []
+            p = self.pending
+            fits = [iv for iv in {hs[i:i + 4] for i in range(len(hs) - 3)} if send_header(iv) == p[0][0]
+                    and (len(p) < 2 or send_header(get_new_iv(iv)) == p[1][0])]
+            if len(fits) > 1 and len(p) < 2:
+                return []   # (the second frame decides)
+            if len(fits) != 1:
+                self.dead = True
+                return []
+            self.iv = fits[0]
+        out = []
+        for w0, body in self.pending:
+            if send_header(self.iv) != w0:
+                self.dead = True
+                break
+            body = decrypt_send(self.iv, body)
+            wire = struct.unpack_from("<H", body)[0]
+            out.append((wire if wire < OPCODE_TABLE_BASE else (self.table or {}).get(wire), body))
+            self.iv = get_new_iv(self.iv)
+        self.pending = []
+        return out
+
+
 class Recording:
     def __init__(self):
         os.makedirs(OUT_DIR, exist_ok=True)
         self.path = os.path.join(OUT_DIR, time.strftime("proxy-%Y%m%d-%H%M%S.jsonl"))
         self.f = open(self.path, "a", buffering=1)
 
-    def write(self, conn, opcode, body):
-        self.f.write(json.dumps({"kind": "message", "direction": "server_to_client", "conn": conn,
+    def write(self, conn, opcode, body, direction="server_to_client"):
+        self.f.write(json.dumps({"kind": "message", "direction": direction, "conn": conn,
                                  "time_ns": time.time_ns(), "opcode": f"0x{opcode:x}", "body_hex": body.hex()}) + "\n")
 
     def login_server(self, conn):
@@ -151,6 +248,12 @@ class Recording:
 async def serve(port, until_gone, log):
     rec, count = Recording(), 0
     log(f"packet_proxy: listening on 127.0.0.1:{port}, recording to {rec.path}")
+    try:
+        import cryptography  # noqa: F401
+        client_side = True
+    except ImportError:
+        client_side = False
+        log("packet_proxy: no cryptography package (pip install -r requirements-linux.txt): the client's side not read")
 
     async def handle(reader, writer):
         nonlocal count
@@ -171,24 +274,36 @@ async def serve(port, until_gone, log):
             return
         log(f"packet_proxy: connection {conn} to {host}:{dport}")
         side, told = ServerSide(), False
+        client = ClientSide(side)
+        client.dead = not client_side
 
-        async def pipe(src, dst, decode):
+        async def pipe(src, dst, server):
             nonlocal told
             try:
                 while data := await src.read(65536):
                     dst.write(data)          # passed on first: decoding never holds the game up
                     await dst.drain()
-                    if decode:
+                    if server:
                         try:
                             for op, body in side.feed(data):
                                 if op in OPCODES:
                                     rec.write(conn, op, body)
+                                elif op == OPCODE_TABLE_MSG and not client.dead:
+                                    client.table = opcode_table(body) or client.table
                             if side.login and not told:
                                 told = True
                                 rec.login_server(conn)
                         except Exception as e:   # (never let a decoding error cut the game's connection)
                             side.dead = True
                             log(f"packet_proxy: connection {conn}: decoding stopped ({e!r})")
+                    else:
+                        try:
+                            for op, body in client.feed(data):
+                                if op in CLIENT_OPCODES:
+                                    rec.write(conn, op, body, "client_to_server")
+                        except Exception as e:
+                            client.dead = True
+                            log(f"packet_proxy: connection {conn}: the client's side stopped ({e!r})")
             except OSError:
                 pass
             finally:
@@ -224,6 +339,33 @@ def _selfcheck():
     assert [(op, body[2:]) for op, body in got] == msgs, got
     login = ServerSide()
     assert login.feed(struct.pack("<H", 52) + bytes(52)) == [] and login.login and not side.login and get_new_iv(iv) != iv
+    try:
+        import cryptography  # noqa: F401
+    except ImportError:
+        print("packet_proxy self-check: ok (the client's side not checked: no cryptography package)")
+        return
+    # The client's side: its IV is the handshake's other window; 0xd3 renamed to wire 0x280a by the server's table.
+    from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+    from cryptography.hazmat.primitives.ciphers import Cipher, modes
+    text = b"3|7|10250|9" + b"\0" * 5   # (3 entries: opcodes 0xc7, 0xc8, 0xc9 go out as wire 7, 0x280a, 9)
+    e = Cipher(TripleDES(TABLE_KEY + TABLE_KEY[:8]), modes.ECB()).encryptor()
+    enc = e.update(text) + e.finalize()
+    table = opcode_table(struct.pack("<HI", OPCODE_TABLE_MSG, len(enc)) + enc)
+    assert table == {7: 0xC7, 0x280A: 0xC8, 9: 0xC9}, table
+    # (the client's IV: "xxxx", a window of the handshake above; a 1500-byte body spans two cipher blocks)
+    cstream, cv, sent = bytearray(), b"xxxx", [(0x280A, b"\x05\x00out00"), (0x70, b"ping"), (0x280A, b"x" * 1500)]
+    for wire, payload in sent:
+        body = struct.pack("<H", wire) + payload
+        w0 = send_header(cv)
+        cstream += struct.pack("<HH", w0, w0 ^ len(body)) + decrypt_send(cv, body)   # (OFB: the same both ways)
+        cv = get_new_iv(cv)
+    client = ClientSide(side)
+    client.table = table
+    got = []
+    for i in range(0, len(cstream), 11):
+        got += client.feed(bytes(cstream[i:i + 11]))
+    assert [(op, body[2:]) for op, body in got] == [(0xC8, sent[0][1]), (0x70, b"ping"), (0xC8, sent[2][1])], got
+    assert ClientSide(login).feed(bytes(cstream)) == []   # (the login server: not read)
     print("packet_proxy self-check: ok")
 
 

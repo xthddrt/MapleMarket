@@ -698,12 +698,10 @@ def _rush_into_room(hwnd, room, floor, log=print):
     as up_into_new_map does. Missed: the map's name read (the fade can be missed while the portal was taken), then the
     careful way from the Entrance. True if in the room (the location to be set by the caller)."""
     set_location(None)
-    if rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log, floor=floor):
-        end = time.time() + 3.0
-        while time.time() < end and _went_dark(sr.grab(hwnd)):
-            time.sleep(0.02)
-        time.sleep(0.4)   # (let it finish fading in, as up_into_new_map)
-        return True
+    t_rush = time.time()
+    if rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor):
+        return _new_map_after_rush(hwnd, room, t_rush, log, settle=0.4)   # (0.4: let it finish fading in)
+    _await_late_map(t_rush)
     here = where_am_i(hwnd, fresh=True, log=log)   # (collapses the minimap: opened again below)
     if here == room:
         log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
@@ -814,6 +812,53 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     return False
 
 
+LATE_MAP_S = 1.5   # after a missed rush: up to this long for the set field a late Up started (2026-11-17 20:52, room 5:
+                   # it came at 36.08, just after the map was asked; the server's map still said "entrance" and the
+                   # careful way walked inside the room)
+
+
+PORTAL_MAP_S = 9.0   # after the client's "enter portal": up to this long for the server's new map (median 0.17 s; the
+                     # longest of 7,371 on 2026-11-16/17: 8.4 s)
+FADE_START_S = 0.5   # after the client's "enter portal" and the server's new map: up to this long for the fade to start
+
+
+def _await_late_map(t_rush):
+    """After a missed rush, before asking where we are: wait for a set field since t_rush, so server_location sees the
+    room a late Up took us into: up to PORTAL_MAP_S once the client said it entered a portal, else LATE_MAP_S. Returns
+    at once without a fresh recording (the screen is read then)."""
+    import packet_shop
+    packet_shop.map_now(since=t_rush, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_rush) else LATE_MAP_S)
+
+
+def _through_portal(t0):
+    """arrived() for a rush at a map portal: the client's "enter portal" since t0 (packet_shop.portal_since: sent the
+    moment Up takes it, so the rush lets go of its keys at once, not walking on into the new map), or the screen went
+    dark (no recording, or a proxy that doesn't read the client's side)."""
+    import packet_shop
+    return lambda frame: packet_shop.portal_since(t0) is not None or _went_dark(frame)
+
+
+def _new_map_after_rush(hwnd, room, t0, log, settle):
+    """After a rush at room's portal arrived (_through_portal): the server's new map, then the fade over (it may not
+    have started yet when the client's message came first), then `settle` s. False when the client's message named
+    another room's portal (the rush's Up taken by a neighbour's: we're in that room)."""
+    import packet_shop
+    portal = packet_shop.portal_since(t0)
+    if portal is not None:
+        packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
+        end = time.time() + FADE_START_S
+        while time.time() < end and not _went_dark(sr.grab(hwnd)):
+            time.sleep(0.02)
+    end = time.time() + 3.0
+    while time.time() < end and _went_dark(sr.grab(hwnd)):
+        time.sleep(0.02)
+    time.sleep(settle)
+    if portal is not None and portal != f"in{room:02d}":
+        log(f"  the rush took portal {portal!r}, not room {room}'s: not going on")
+        return False
+    return True
+
+
 def _went_dark(frame):
     return float(frame[30:690:4, ::4].mean()) < FADE_DARK
 
@@ -845,10 +890,12 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         return False
     t_floor = time.time()
     set_location(None)
-    if not rush_through_portal(hwnd, portal_dots(room)[0], _went_dark, log, floor=floor):
+    t_rush = time.time()
+    if not rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor):
         # The fade can be missed while the portal was taken after all (2026-10-14 02:01, order 327: desk1 stood in
         # room 4 by the order's shop, the careful way looked for its dot on the Entrance minimap, pressed Up in the
         # room and gave the order up): read the map's name first, and go on if it's the room.
+        _await_late_map(t_rush)
         here = where_am_i(hwnd, fresh=True, log=log)
         if here == room:
             log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
@@ -867,10 +914,8 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
                 log("  Up at the portal didn't take us anywhere" if here in ("entrance", None)
                     else f"  in room {here}, not room {room}: not pressing Up here")
                 return False
-    else:
-        end = time.time() + 3.0   # the new map showing (no extra wait for the fade's end: the view is checked below)
-        while time.time() < end and _went_dark(sr.grab(hwnd)):
-            time.sleep(0.02)
+    elif not _new_map_after_rush(hwnd, room, t_rush, log, settle=0.0):   # (no extra wait for the fade's end: the
+        return False                                                     #  view is checked below)
     t_in = time.time()
     if room in JUMP_ROOMS:
         sr.press_key("shift")   # (as enter_room: the shops' points were seen with the camera raised)
@@ -946,8 +991,9 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
             time.sleep(0.1)
         log("  the Entrance's minimap isn't showing: reading the map's name")
     else:
-        import packet_shop
-        if packet_shop.map_now(since=t_up, wait_s=0.3) == packet_shop.FM_MAP:
+        import packet_shop   # (the client's "enter portal" seen: the server's map is coming; 0.3 s missed 2% of them)
+        if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_up) else 0.3) \
+                == packet_shop.FM_MAP:
             set_location("entrance")
             return set_minimap(hwnd, "compact")
     where = map_name_now(hwnd, expect="entrance", log=log)

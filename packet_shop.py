@@ -51,7 +51,7 @@ SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the ex
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
-OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"', b'"login_server"')
+OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"', b'"login_server"', b'"0xd3"')
 
 
 class Unknown(Exception):
@@ -271,6 +271,7 @@ class Feed:
         self.player_at = None      # when the last player in the room came (0x22d), time_ns
         self.refused_at = None     # the last "can't change channel now" (0x1b8, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
+        self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
 
     def active(self):
         """The recordings written to in the last ACTIVE_S, newest last."""
@@ -322,6 +323,11 @@ class Feed:
     def _take(self, r, path=None):
         if r.get("kind") == "login_server":
             self.login_at = max(r["time_ns"], self.login_at or 0)
+            return
+        if r.get("kind") == "message" and r.get("direction") == "client_to_server" and r.get("opcode") == "0xd3":
+            name = portal_name(bytes.fromhex(r["body_hex"]))
+            if name is not None and r["time_ns"] > (self.portal_at or 0):
+                self.portal_at, self.portal = r["time_ns"], name
             return
         if r.get("kind") != "message" or r.get("direction") != "server_to_client":
             return
@@ -435,6 +441,32 @@ def channel_refused(since):
     except OSError:
         return None
     return FEED.refused_at is not None and FEED.refused_at / 1e9 > since
+
+
+def portal_name(body):
+    """The portal a client "enter portal" (C 0xd3) names: 'in05' (room 5's door in the Entrance), 'out00' (a room's
+    exit), or None. Its u16 length at byte 22, the name after it (4,133 of 4,133 on 2026-11-17)."""
+    if len(body) < 24:
+        return None
+    n = struct.unpack_from("<H", body, 22)[0]
+    name = body[24:24 + n]
+    return name.decode() if 0 < n <= 16 and len(name) == n and name.isalnum() and name.isascii() else None
+
+
+def portal_since(since):
+    """The portal the client entered after `since` (time.time()): its "enter portal" (C 0xd3) goes out the moment Up
+    takes one, ~0.17 s before the server's new map (1 s once: 2026-11-17 20:52, room 5) and before the screen fades.
+    None if none, or not known (no fresh recording, or a proxy that doesn't read the client's side)."""
+    global FEED
+    if FEED is None:
+        start(log=lambda *a: None)
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    return FEED.portal if FEED.portal_at is not None and FEED.portal_at / 1e9 > since else None
 
 
 def back_at_login():

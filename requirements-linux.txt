@@ -10,3 +10,4 @@ rapidocr-onnxruntime==1.4.4
 onnxruntime==1.30.0
 python-xlib==0.33             # game_io/linux.py: windows, screenshots, XTest input
 pynput==1.8.2                 # the F8/F10 hotkeys (its X11 backend; it also installs evdev)
+cryptography==50.0.2         # packet_proxy.py: the client side of the game connection (AES-OFB, the opcode table)
