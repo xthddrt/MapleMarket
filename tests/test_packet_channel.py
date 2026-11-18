@@ -16,9 +16,9 @@ import packet_shop as ps  # noqa: E402
 
 checks = []
 sf = bytearray(103)
-sf[0:2] = struct.pack("<H", 0x1A9)
+sf[0:2] = struct.pack("<H", 0x1A5)
 struct.pack_into("<H", sf, 10, 12)   # channel 13
-checks.append(("channel_of: byte 10 + 1 (channel 13); a body too short: None", (ps.channel_of(bytes(sf)), ps.channel_of(b"\xa9\x01")),
+checks.append(("channel_of: byte 10 + 1 (channel 13); a body too short: None", (ps.channel_of(bytes(sf)), ps.channel_of(b"\xa5\x01")),
                (13, None)))
 
 
@@ -58,13 +58,13 @@ try:
 finally:
     ps.FEED, channel.read_window, channel._record_read = saved
 
-# The server's refusal of a channel change (S 0x1b8) ends the wait at once (owner, 2026-11-15: "you get immediate packet of
+# The server's refusal of a channel change (S 0x1b4) ends the wait at once (owner, 2026-11-15: "you get immediate packet of
 # channel fail right. you can just try as soon as possible")
 feed = ps.Feed("/nonexistent")
 asked = time.time()
-feed._take({"kind": "message", "direction": "server_to_client", "opcode": "0x1b8", "body_hex": "b80108",
+feed._take({"kind": "message", "direction": "server_to_client", "opcode": "0x1b4", "body_hex": "b40108",
             "time_ns": int((asked + 0.005) * 1e9), "conn": 1})
-checks.append(("Feed: S 0x1b8 is taken as the refusal's time", feed.refused_at, int((asked + 0.005) * 1e9)))
+checks.append(("Feed: S 0x1b4 is taken as the refusal's time", feed.refused_at, int((asked + 0.005) * 1e9)))
 feed.fresh, feed.poll = (lambda: True), (lambda: None)
 saved_feed = ps.FEED
 try:

@@ -62,16 +62,16 @@ def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=N
 
 
 def item_list(*slots):
-    return struct.pack("<HIH", 0x57B, 0, len(slots)) + b"".join(slots)
+    return struct.pack("<HIH", 0x579, 0, len(slots)) + b"".join(slots)
 
 
 def header(title, seller, obj=0x5231):
-    body = struct.pack("<HB", 0x57A, 2) + bytes(7) + struct.pack("<II", 3, obj) + s(title)
+    body = struct.pack("<HB", 0x578, 2) + bytes(7) + struct.pack("<II", 3, obj) + s(title)
     return body + struct.pack("<III", 2, 0x0A455C, 0x0B9E71FC) + s(seller) + b" nN\x00" + bytes(40)
 
 
 def player(pid, title=None):
-    body = struct.pack("<HI", 0x22D, pid) + bytes(60)
+    body = struct.pack("<HI", 0x229, pid) + bytes(60)
     if title is not None:
         body += struct.pack("<III", 3, 0x5231, 2) + s(title) + b" " + b"nN\x00" + bytes(39)
     return body + (b"" if title is not None else bytes(42))
@@ -201,24 +201,24 @@ rec = os.path.join(tmp, "proxy-20261115-140000.jsonl")
 t0 = time.time_ns()
 MS = 1_000_000   # (offsets in ms: a click time is a float of seconds, ~0.2 us precise)
 with open(rec, "w") as f:
-    f.write(line("0x1a9", b"\xa9\x01", t0))
-    f.write(line("0x22d", player(1, "NX"), t0 + 1 * MS))
-    f.write(line("0x22d", player(2, "cheap"), t0 + 2 * MS))
-    f.write(line("0x22d", player(3), t0 + 3 * MS))
+    f.write(line("0x1a5", b"\xa5\x01", t0))
+    f.write(line("0x229", player(1, "NX"), t0 + 1 * MS))
+    f.write(line("0x229", player(2, "cheap"), t0 + 2 * MS))
+    f.write(line("0x229", player(3), t0 + 3 * MS))
     f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
 feed = ps.Feed(tmp)
 ps.FEED = feed
 titles = lambda d: {k: v["title"] for k, v in d.items()}
 check("room signs: owner -> title", titles(ps.room_shops()), {1: "NX", 2: "cheap"})
 with open(rec, "a") as f:
-    f.write(line("0x22e", struct.pack("<HI", 0x22E, 2), t0 + 4 * MS))
+    f.write(line("0x22a", struct.pack("<HI", 0x22A, 2), t0 + 4 * MS))
 check("a player left: their shop gone", titles(ps.room_shops()), {1: "NX"})
 with open(rec, "a") as f:
-    f.write(line("0x57a", header("NX", "NotAmy"), t0 + 10 * MS))
-    f.write(line("0x57b", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)
+    f.write(line("0x578", header("NX", "NotAmy"), t0 + 10 * MS))
+    f.write(line("0x579", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)
 check("half a line isn't read", feed.opened_since(t0, 0), [])
 with open(rec, "a") as f:
-    f.write(line("0x57b", LIST, t0 + 11 * MS)[40:])
+    f.write(line("0x579", LIST, t0 + 11 * MS)[40:])
 check("the shop opened", len(feed.opened_since(t0, 0)), 1)
 check("not before the click", feed.opened_since(t0 + 12 * MS, 0), [])
 
@@ -291,8 +291,8 @@ try:
     sr.ITEM_IS_CASH[5070026] = True
     nx_list = item_list(*[slot(2060000, 2, qty=1)] * 6 + [slot(5070026, 2, qty=1)])
     with open(rec, "a") as f:
-        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 30 * MS))
-        f.write(line("0x57b", nx_list, t0 + 31 * MS))
+        f.write(line("0x578", header("NX", "NotAmy"), t0 + 30 * MS))
+        f.write(line("0x579", nx_list, t0 + 31 * MS))
     nx_trade.status = lambda item_id: None
     hooked.clear()
     got = ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)
@@ -305,27 +305,27 @@ try:
 
     # garbled and cut-short lines never stop a crawl
     with open(rec, "a") as f:
-        f.write('{"kind":"message","opcode":"0x57a" garbled\n')
-        f.write(line("0x22e", b"\x2e\x02", t0 + 40 * MS))   # (too short for a player id)
-        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 41 * MS))
-        f.write(line("0x57b", nx_list[:30], t0 + 42 * MS))     # (a list cut short)
+        f.write('{"kind":"message","opcode":"0x578" garbled\n')
+        f.write(line("0x22a", b"\x2a\x02", t0 + 40 * MS))   # (too short for a player id)
+        f.write(line("0x578", header("NX", "NotAmy"), t0 + 41 * MS))
+        f.write(line("0x579", nx_list[:30], t0 + 42 * MS))     # (a list cut short)
     check("scan: a list cut short: the screen is read, no exception",
           ps.scan(None, 17, (t0 + 39 * MS) / 1e9, log=logs.append), None)
     check("scan: non-ASCII text isn't taken as exact", unknown_header(header("caf\xe9", "NotAmy")) is not None, True)
 
     with open(rec, "a") as f:
-        f.write(line("0x57a", header("cheap", "Other"), t0 + 50 * MS))
-        f.write(line("0x57b", LIST, t0 + 51 * MS))
-        f.write(line("0x57a", header("cheap2", "Other2"), t0 + 52 * MS))
-        f.write(line("0x57b", LIST, t0 + 53 * MS))
+        f.write(line("0x578", header("cheap", "Other"), t0 + 50 * MS))
+        f.write(line("0x579", LIST, t0 + 51 * MS))
+        f.write(line("0x578", header("cheap2", "Other2"), t0 + 52 * MS))
+        f.write(line("0x579", LIST, t0 + 53 * MS))
     check("scan: two shops opened since the click: the screen is read",
           ps.scan(None, 17, (t0 + 49 * MS) / 1e9, log=logs.append), None)
 
     # a new recording (the proxy started again) is followed from its start
     rec2 = os.path.join(tmp, "proxy-20261115-150000.jsonl")
     with open(rec2, "w") as f:
-        f.write(line("0x57a", header("NX", "NotAmy"), t0 + 60 * MS))
-        f.write(line("0x57b", LIST, t0 + 61 * MS))
+        f.write(line("0x578", header("NX", "NotAmy"), t0 + 60 * MS))
+        f.write(line("0x579", LIST, t0 + 61 * MS))
     os.utime(rec2, (time.time() + 5, time.time() + 5))
     check("scan: a new recording is followed", len(ps.scan(None, 17, (t0 + 59 * MS) / 1e9, log=logs.append)["items"]), 5)
 
@@ -351,9 +351,9 @@ finally:
 # the first look at a long recording: its last TAIL_BYTES, from a whole line
 big = tempfile.mkdtemp()
 with open(os.path.join(big, "proxy-20261115-160000.jsonl"), "w") as f:
-    f.write(line("0x1a9", b"\xa9\x01", t0) * 2000)   # (an old room, long before)
-    f.write(line("0x1a9", b"\xa9\x01", t0 + 70 * MS))
-    f.write(line("0x22d", player(9, "late shop"), t0 + 71 * MS))
+    f.write(line("0x1a5", b"\xa5\x01", t0) * 2000)   # (an old room, long before)
+    f.write(line("0x1a5", b"\xa5\x01", t0 + 70 * MS))
+    f.write(line("0x229", player(9, "late shop"), t0 + 71 * MS))
 saved_tail, ps.TAIL_BYTES = ps.TAIL_BYTES, 4096
 try:
     tail_feed = ps.Feed(big)
@@ -369,21 +369,21 @@ two = tempfile.mkdtemp()
 old_rec = os.path.join(two, "proxy-20261115-134015.jsonl")
 new_rec = os.path.join(two, "proxy-20261115-204932.jsonl")
 with open(old_rec, "w") as f:
-    f.write(line("0x1a9", b"\xa9\x01", t0) * 50)            # (hours of an older recording)
-    f.write(line("0x1a9", b"\xa9\x01", t0 + 100 * MS))
-    f.write(line("0x22d", player(5, "old room shop"), t0 + 101 * MS))
+    f.write(line("0x1a5", b"\xa5\x01", t0) * 50)            # (hours of an older recording)
+    f.write(line("0x1a5", b"\xa5\x01", t0 + 100 * MS))
+    f.write(line("0x229", player(5, "old room shop"), t0 + 101 * MS))
 two_feed = ps.Feed(two)
 two_feed.poll()
 with open(new_rec, "w") as f:                                # (the new proxy: its own connection 1 too)
     f.write(json.dumps({"kind": "proxy_start", "time_ns": t0 + 102 * MS}) + "\n")
 with open(old_rec, "a") as f:                                # (the game's connection, still on the old proxy)
-    f.write(line("0x57a", header("NX", "NotAmy"), t0 + 110 * MS))
+    f.write(line("0x578", header("NX", "NotAmy"), t0 + 110 * MS))
 with open(new_rec, "a") as f:
-    f.write(line("0x57a", header("other", "Other"), t0 + 111 * MS))   # (same connection number, another file)
-    f.write(line("0x1a9", b"\xa9\x01", t0 + 90 * MS))     # (an older map load seen late: not the room now)
+    f.write(line("0x578", header("other", "Other"), t0 + 111 * MS))   # (same connection number, another file)
+    f.write(line("0x1a5", b"\xa5\x01", t0 + 90 * MS))     # (an older map load seen late: not the room now)
 os.utime(new_rec)                                             # (the new file is the newest)
 with open(old_rec, "a") as f:
-    f.write(line("0x57b", LIST, t0 + 112 * MS))
+    f.write(line("0x579", LIST, t0 + 112 * MS))
 two_feed.poll()
 check("restart: a shop opened through the old proxy is found while the new file is newest",
       [o[1] == header("NX", "NotAmy") for o in two_feed.opened_since(t0 + 105 * MS, 0)], [True])

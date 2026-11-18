@@ -4,9 +4,9 @@ packet_proxy.py (the bare minimum of client-server's proxy, github.com/xthddrt/c
 the game's sandbox by linux/packet_redirect.sh) records the channel servers' messages to
 captures/packets/proxy-<time>.jsonl ("packet_capture_dir": another folder, e.g. client-server's captures). When a
 shop is opened, the server sends:
-  0x57a  the shop's header: its object id, title and the seller's name, as text
-  0x57b  every slot: bundles left, items per bundle, price, and the item (game id, quantity, equipment stats)
-and, when the room is entered, each player with a shop with the shop's sign (in 0x22d, after 0x1a9 "set field").
+  0x578  the shop's header: its object id, title and the seller's name, as text
+  0x579  every slot: bundles left, items per bundle, price, and the item (game id, quantity, equipment stats)
+and, when the room is entered, each player with a shop with the shop's sign (in 0x229, after 0x1a5 "set field").
 
 scan() builds the same scan as shop_reader.scan_live from those, with one screenshot of the shop window kept as
 evidence. It returns None (and the caller reads the screen as before) whenever anything is unsure: no fresh recording,
@@ -51,7 +51,12 @@ SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the ex
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
-OPCODES = (b'"0x57a"', b'"0x57b"', b'"0x22d"', b'"0x22e"', b'"0x1a9"', b'"0x1b8"', b'"login_server"', b'"0xd3"')
+# The server's numbers move with game updates. 2026-11-18's patch: set field 0x1a9 -> 0x1a5, a player entering /
+# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (by the shift of its neighbours: not seen
+# yet), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged. After an
+# update: find each in client-server's recording by its body (tests/test_opcodes_20261118.py) and change them
+# here, in packet_shop.py and in the tests.
+OPCODES = (b'"0x578"', b'"0x579"', b'"0x229"', b'"0x22a"', b'"0x1a5"', b'"0x1b4"', b'"login_server"', b'"0xd3"')
 
 
 class Unknown(Exception):
@@ -79,8 +84,8 @@ def _string(b, off):
 
 
 def parse_header(b):
-    """0x57a, action 2 (a shop entered): {object_id, title, seller}."""
-    if len(b) < 40 or struct.unpack_from("<H", b, 0)[0] != 0x57A or b[2] != 2:
+    """0x578, action 2 (a shop entered): {object_id, title, seller}."""
+    if len(b) < 40 or struct.unpack_from("<H", b, 0)[0] != 0x578 or b[2] != 2:
         raise Unknown("not a shop-entered header")
     kind, obj = struct.unpack_from("<II", b, 10)
     if kind != 3:
@@ -108,10 +113,10 @@ def _text13(raw):
 
 
 def parse_items(b):
-    """0x57b: the slots in order. Each: bundles (0: sold), per (items per bundle), price, item_id, kind (1 equipment,
+    """0x579: the slots in order. Each: bundles (0: sold), per (items per bundle), price, item_id, kind (1 equipment,
     2 other, 3 pet), qty (the item's own quantity: the items first put up in the slot), stats {tooltip name: value},
     slots_left, upgrades, serial (the copy's own id, hex), expires_at, tag, pet_name, pet_level."""
-    if len(b) < 8 or struct.unpack_from("<H", b, 0)[0] != 0x57B:
+    if len(b) < 8 or struct.unpack_from("<H", b, 0)[0] != 0x579:
         raise Unknown("not an item list")
     n = struct.unpack_from("<H", b, 6)[0]
     off, slots = 8, []
@@ -184,16 +189,16 @@ def parse_items(b):
 
 
 def parse_sign(b):
-    """The shop sign at the end of a 0x22d (a player in the room): its title, else None (no shop)."""
+    """The shop sign at the end of a 0x229 (a player in the room): its title, else None (no shop)."""
     shop = parse_shop(b)
     return None if shop is None else shop["title"]
 
 
-PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x22d between its owner's place and the sign)
+PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x229 between its owner's place and the sign)
 
 
 def parse_shop(b):
-    """A shop owner's 0x22d: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
+    """A shop owner's 0x229: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
     (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known)}, else
     None (no shop). Checked on 2026-11-15's recording against 363 signs found on screen: the owner's x is the sign's
     click point + the room view's offset, within 1 px; y within 8 px (the screen finder's own steps)."""
@@ -233,7 +238,7 @@ FM_MAP = 80002000   # the Free Market Entrance's map id; room n is FM_MAP + n (9
 
 
 def channel_of(b):
-    """The channel a "set field" (0x1a9) is on: its byte 10 is channel - 1, in both forms (1,524 of 1,524 set fields
+    """The channel a "set field" (0x1a5) is on: its byte 10 is channel - 1, in both forms (1,524 of 1,524 set fields
     of 2026-11-15 against the crawls' channels, the Change Channel window's reads). None if it isn't there."""
     try:
         ch = struct.unpack_from("<H", b, 10)[0] + 1
@@ -243,7 +248,7 @@ def channel_of(b):
 
 
 def map_id(b):
-    """The map a "set field" (0x1a9) goes to: at 36 in the short form (a map change), at 247 in the long one (a
+    """The map a "set field" (0x1a5) goes to: at 36 in the short form (a map change), at 247 in the long one (a
     channel's first)."""
     return struct.unpack_from("<I", b, 36 if len(b) == 103 else 247)[0]
 
@@ -268,8 +273,8 @@ class Feed:
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: parse_shop}
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
-        self.player_at = None      # when the last player in the room came (0x22d), time_ns
-        self.refused_at = None     # the last "can't change channel now" (0x1b8, ~5 ms after the request), time_ns
+        self.player_at = None      # when the last player in the room came (0x229), time_ns
+        self.refused_at = None     # the last "can't change channel now" (0x1b4, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
 
@@ -332,7 +337,7 @@ class Feed:
         if r.get("kind") != "message" or r.get("direction") != "server_to_client":
             return
         body, op, conn, t = bytes.fromhex(r["body_hex"]), r["opcode"], (path, r.get("conn")), r["time_ns"]
-        if op == "0x1a9":
+        if op == "0x1a5":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
             self.room_at, self.signs = t, {}
@@ -341,20 +346,20 @@ class Feed:
             except struct.error:
                 self.map = None
             self.channel = channel_of(body)
-        elif op in ("0x22d", "0x22e") and self.room_at is not None and t < self.room_at:
+        elif op in ("0x229", "0x22a") and self.room_at is not None and t < self.room_at:
             return   # (a player of a room left before)
-        elif op == "0x22d":
+        elif op == "0x229":
             self.player_at = t
             shop = parse_shop(body)
             if shop is not None:
                 self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
-        elif op == "0x22e":
+        elif op == "0x22a":
             self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
-        elif op == "0x1b8":
+        elif op == "0x1b4":
             self.refused_at = max(t, self.refused_at or 0)
-        elif op == "0x57a":
+        elif op == "0x578":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
-        elif op == "0x57b" and self.pending.get(conn):
+        elif op == "0x579" and self.pending.get(conn):
             self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
             self.pending[conn] = None
             self.opens.sort(key=lambda o: o[0])
@@ -432,7 +437,7 @@ def channel_now(since=0.0, wait_s=0.0):
 
 def channel_refused(since):
     """True when the game server refused a channel change after `since` (time.time()): its "can't change channel now"
-    (S 0x1b8, full or busy) comes ~5 ms after the request (owner, 2026-11-15: "you get immediate packet of channel fail
+    (S 0x1b4, full or busy) comes ~5 ms after the request (owner, 2026-11-15: "you get immediate packet of channel fail
     right. you can just try as soon as possible"). None when the recording isn't running (not known)."""
     try:
         if FEED is None or not FEED.fresh():

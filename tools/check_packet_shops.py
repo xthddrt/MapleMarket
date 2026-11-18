@@ -20,13 +20,13 @@ import shop_reader as sr  # noqa: E402
 def opens(path):
     out, pending = [], None
     for line in open(path, "rb"):
-        if b'"0x57a"' not in line and b'"0x57b"' not in line:
+        if b'"0x578"' not in line and b'"0x579"' not in line:
             continue
         r = json.loads(line)
         if r.get("kind") != "message" or r.get("direction") != "server_to_client":
             continue
         body = bytes.fromhex(r["body_hex"])
-        if r["opcode"] == "0x57a":
+        if r["opcode"] == "0x578":
             pending = (r["time_ns"], body) if body[2] == 2 else None
         elif pending:
             out.append((pending[0], pending[1], body))

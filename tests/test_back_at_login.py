@@ -28,7 +28,7 @@ def add(*records):
 
 
 def room(conn, at):
-    return {"kind": "message", "direction": "server_to_client", "conn": conn, "time_ns": at, "opcode": "0x1a9",
+    return {"kind": "message", "direction": "server_to_client", "conn": conn, "time_ns": at, "opcode": "0x1a5",
             "body_hex": "a901" + "00" * 101}
 
 

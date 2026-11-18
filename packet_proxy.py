@@ -18,7 +18,7 @@ as they are; the rest through the connection's table, sent by the server as mess
 entry i is the wire value of opcode 0xC7 + i). Needs the cryptography package; without it the client's side is skipped.
 The messages packet_shop.py reads (OPCODES, CLIENT_OPCODES) go to captures/packets/proxy-<time>.jsonl as client-server
 wrote them ({"kind": "message", "direction": "server_to_client" or "client_to_server", "conn", "time_ns", "opcode":
-"0x57a", "body_hex"}); the file is touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
+"0x578", "body_hex"}); the file is touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
 
     python packet_proxy.py [--port 18400] [--until-gone PID]   (linux/packet_redirect.sh starts it)
     python packet_proxy.py --selfcheck
@@ -36,7 +36,12 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(ROOT, "captures", "packets")
 MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
 SO_ORIGINAL_DST = 80
-OPCODES = {0x1A9, 0x22D, 0x22E, 0x1B8, 0x57A, 0x57B}   # the ones packet_shop.py reads
+# The server's numbers move with game updates. 2026-11-18's patch: set field 0x1a9 -> 0x1a5, a player entering /
+# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (by the shift of its neighbours: not seen
+# yet), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged. After an
+# update: find each in client-server's recording by its body (tests/test_opcodes_20261118.py) and change them
+# here, in packet_shop.py and in the tests.
+OPCODES = {0x1A5, 0x229, 0x22A, 0x1B4, 0x578, 0x579}   # the ones packet_shop.py reads
 CLIENT_OPCODES = {0xD3}  # the client's: enter a map portal (its name, 'in05', 'out00'); packet_shop.portal_since
 OPCODE_TABLE_MSG = 0x32  # the server's message carrying the connection's client opcode table
 RECV_MASK = 0xFFFE
@@ -327,7 +332,7 @@ def _selfcheck():
     """A made-up channel connection, encrypted the way the server does, comes back out as its messages."""
     iv = bytes((1, 2, 3, 4))
     hs = struct.pack("<HH", 19, 83) + b"x" * 7 + bytes(4) + iv + b"yy"   # (u16 length + a 19-byte body, IV inside)
-    stream, msgs, v = bytearray(hs), [(0x1A9, b"map"), (0x57A, b"shop"), (0x10, b""), (0x57B, b"slots")], iv
+    stream, msgs, v = bytearray(hs), [(0x1A5, b"map"), (0x578, b"shop"), (0x10, b""), (0x579, b"slots")], iv
     for op, payload in msgs:
         body = struct.pack("<H", op) + payload
         w0 = header_of(v)

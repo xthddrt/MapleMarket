@@ -24,8 +24,8 @@ checks = []
 
 
 def player(char_id, x, y, title, shop_id, users=0, pet=None):
-    """A 0x22d: a player in the room with a shop, its owner at (x, y), a pet out when pet = its name."""
-    head = struct.pack("<HI", 0x22D, char_id) + bytes(40)
+    """A 0x229: a player in the room with a shop, its owner at (x, y), a pet out when pet = its name."""
+    head = struct.pack("<HI", 0x229, char_id) + bytes(40)
     pos = struct.pack("<hhBH", x, y, 4, 3)
     if pet is None:
         mid = b"\x01\x01\x00\x00\x00"
@@ -48,7 +48,7 @@ checks.append(("sitting on a chair (a flag 01): the owner's place", (ps.parse_sh
                (300, -200)))
 checks.append(("no shop sign: None", ps.parse_shop(player(79, 0, 0, "x", 1)[:-43] + bytes(43)), None))
 setfield = bytearray(103)
-setfield[0:2] = struct.pack("<H", 0x1A9)
+setfield[0:2] = struct.pack("<H", 0x1A5)
 struct.pack_into("<I", setfield, 36, ps.FM_MAP + 7)
 checks.append(("set field: the map (Free Market room 7)", ps.map_id(bytes(setfield)), 80002007))
 
