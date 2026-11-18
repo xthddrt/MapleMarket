@@ -1,7 +1,7 @@
 # The equipment formula on its own (research, 2026-11-17)
 
-Research only. Nothing here is used by the website or by buying. **The formulation to build is written up in
-`FORMULA.md`** (the owner will put it into the website's model later); this file is how it was found and how it scores.
+**The simpler version is built into the website's equipment model (`../ledger_price.py`; FORMULA.md, top). Not used by
+buying.** This file is how the formula was found and how it scores.
 
 | file | what |
 |---|---|
@@ -207,3 +207,17 @@ nice .venv-research/bin/python research/equip_scrolled/standalone/build_std.py  
 `MM_STD_DATA=<folder>` puts the .pkl files and `results/` somewhere else. `std.py`'s docstring has the candidate
 interface (`fit`, `predict`); a candidate gets prices hidden when it predicts. Groups: NC every sale that is not a
 clean normal copy, ID those with identical copies, GAP those without.
+
+## Simplified (2026-11-17 evening; owner: "can it be simplified without losing its accuracy")
+
+`simplify.py` (each piece switched off, refitted, scored with layer 2; resampling whole items for the noise) and
+`cand_simple.py` (the result) on the 2026-11-17 22:05 data:
+- Growth 1.4 weapons / 1.6 the rest is one number by slots, g = P^(1/2N): P 60-110 alike, 80 best on unseen items.
+- h 0.9, the separate 1.6 below normal, the cap: no gain. Other stats through a log: a plain mesos ratio does as well.
+- The wearer's table: +2 points in-sample on copies without identical ones, nothing on the later half, 2.6 worse on
+  unseen items, entries moving up to 10% between refits: dropped. It never priced a listing above 5x the clean price.
+- Layer 2: only the clean-roll-above-normal rule beats plain sold / formula.
+- Weapons' plain 0.74 in the ladder costs ~2 points: kept at 0.5 (not understood).
+- The scrolled share from every copy of the item (what a long history gives): -2.2 points (0.4-4.1) on copies without
+  identical ones; the causal count is used.
+Differences under ~1.5 points are noise (resampling whole items).

@@ -125,8 +125,8 @@
     equipment model's price for that exact copy when it was first seen (research/equip_scrolled/model.py), never from the
     copy itself or its seller's other sales and offers of it. <b>Fair from</b>: <b>sales n</b> = the median of n earlier
     sales of identical copies (same item, stats and slots), with 3 or more live offers of them mixed in; <b>asks n</b> =
-    no such sale, the lowest 10% of n live offers of identical copies; <b>formula</b> = no identical copy trades: what a
-    wearer pays for the stats plus what scrolling the open slots is worth, moved to the item's nearby sales.
+    no such sale, the lowest 10% of n live offers of identical copies; <b>formula</b> = no identical copy trades: the ladder
+    the scroll prices imply (scrolling a clean copy never pays), moved toward what the item's other copies sold for.
     <b>σ below fair</b>: log10(price ÷ fair) ÷ σ; negative is below fair. <b>σ %</b>: how far real sales of that kind of
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
     formula price carries a much wider σ than one from many identical sales. <span id="spread"></span>
@@ -244,12 +244,12 @@ function evidence(r) {
   } else {
     const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
     h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
-         `what a wearer pays for these stats plus what scrolling the open slots is worth, from the item's clean price and the scrolls' prices: <b>${fmt(ev.f)}</b>` +
-         (nb.length ? `; moved toward the ${nb.length} nearby earlier sale${nb.length === 1 ? "" : "s"} below (the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no nearby earlier sale to move it") +
+         `the ladder from the item's clean price and the scrolls' prices (no scroll makes scrolling a clean copy pay), and for a clean copy how much the market scrolls the item: <b>${fmt(ev.f)}</b>` +
+         (nb.length ? `; moved toward what the item's other copies of this kind sold for against it (the newest ${nb.length} below; the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
          (ev.hc != null ? `; then lowered to <b>${fmt(ev.hi)}</b>: a better copy (${esc(cells[ev.hc] || "?")}) sold for that, and a better copy can't be worth less` : "") +
          (ev.lc != null ? `; then raised to <b>${fmt(ev.lo)}</b>: a worse copy (${esc(cells[ev.lc] || "?")}) sold for that, and a worse copy can't be worth more` : "") +
          `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;
-    h += `<h3>The nearby earlier sales it was moved toward (similar stats and slots), newest first</h3>` + saleTable(nb, lab);
+    h += `<h3>The item's other copies' earlier sales it was moved toward, newest first</h3>` + saleTable(nb, lab);
     for (const [c, what] of [[ev.lc, "worse"], [ev.hc, "better"]]) if (c != null) {
       const by = before.filter(s => s[2] === c).slice(-20).reverse();
       h += `<h3>The ${what} copy's sales that set it (${esc(cells[c] || "?")}): the median of its last ${by.length}` +

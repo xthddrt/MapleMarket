@@ -1,4 +1,55 @@
-# Equipment fair price: the ledger with the item's own numbers (the formulation to build)
+# Equipment fair price: the formula the website uses (built 2026-11-17)
+
+**Status (2026-11-17): built into the website's equipment model (`research/equip_scrolled/ledger_price.py`, called by
+`model.py`): the Equipment deviation tab and the Fair tab's equipment lines. Not used by buying.** It is the simpler
+version of the ledger below (owner: "simpler intuitive models"): 3 tuned numbers, no wearer's table. The research
+candidate is `cand_simple.py`; the tests that led to it are in `simplify.py` and README.md ("Simplified").
+
+A copy is priced by identical copies first (unchanged). Without them:
+
+```
+g        = P^(1 / 2N)                                          P = 110: a perfect copy is worth ~110 steps' unit
+plain    = 0.5 x B for a weapon; the type's measured plain share x B otherwise
+E        = pts_s / unit_s + sum over other stats j of pts_j x ppp_j / (ppp_s x unit_s)
+G_k      = (1 - p_k) + p_k x g^(steps_k)
+m        = the lowest over the scroll kinds k of (B - plain + N c_k) / (G_k^N - 1)       (no scroll kind makes scrolling pay)
+
+finished, under 10 slots   plain + m (g^E - 1)          (E < 0: plain x g^E)
+clean, unusual roll        scroller = B + (g^x - 1) m G^N  (x < 0: B x g^x);  w = share / 0.15 (at most 1)
+                           price = B x (scroller / B)^w     (the item never truly scrolled: B)
+nothing gained             the type's plain value
+slots left, 10 slots       the old tree
+clean, normal              B moved to the nearby sales (as before)
+```
+
+Layer 2: n = the item's earlier sales of OTHER copies of the same kind (never identical ones). A clean roll above
+normal: S = the median share of the scroller's premium they were paid, P1 = B + S (g^x - 1) m G^N (not under 0.2 B),
+price = P1^(n/(n+3)) x layer1^(3/(n+3)). Every other kind: Q = the median of sold / formula, price = formula x
+Q^(n/(n+3)) (slots left and 10 slots: against the tree). Then rule 3 (never above a better copy's / below a worse
+copy's sale-based price), as before.
+
+The three tuned numbers: P 110, the weapons' plain share 0.5, the share at which the scroller's bid is full 0.15.
+Measured, not tuned: the plain share by type (2026-11-17: Earrings 0.223, Outfit 0.422, Hat 0.622, Bottom 0.824, Gloves
+0.833, Shoes 0.883, the rest 0.70).
+
+How it scores (2026-11-17 22:05 data, 43,591 sales; price-weighted / typical; earlier sales only):
+
+| | old website rule | the ledger as written below | **this** | identical copies |
+|---|---|---|---|---|
+| formula only, copies with identical ones | 38.0 / 70.1 | 21.2 / 19.7 | **22.0 / 19.3** | 13.3 / 15.8 |
+| copies without identical ones | 38.6 / 69.3 | 35.2 / 28.6 | **37.6 / 28.7** | |
+| the same, fitted on the earlier half, later half | 39.0 / 71.1 | 37.7 / 30.1 | **39.1 / 30.1** | |
+| items never seen (layer 1) | | 38.1 / 25.2 | **33.1 / 25.4** | |
+| stale listings priced over 2x the ask | 20.3% | 3.5% | **4.0%** | |
+| the website model (rule 3 included), sales it prices by formula | 37.3 / 57.9 | | **36.9 / 29.5** | |
+
+Weak spot: clean copies with an unusual roll, price-weighted, in the website model 51.0% (old) -> 57.2%; the typical
+copy 72.8% -> 25.2%. The scrolled share is counted from 2026-11-10 only, so early sales of heavily scrolled items look
+unscrolled (a Work Gloves +1 crit priced at its clean price sold for 539,999): it improves as history builds up.
+
+---
+
+# The ledger as first written (2026-11-17, superseded by the version above)
 
 **Status (2026-11-17): research. Not in the website, not in buying. The owner will build it into the website's
 equipment model later; this file is the specification.** The code it describes: `ledger.py` (the closed form),

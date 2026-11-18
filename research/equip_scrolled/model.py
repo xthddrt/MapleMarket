@@ -8,8 +8,11 @@ A copy's fair price at a time (only what was read before it; README.md, "The bas
      percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 2. Here WITHOUT the same seller's sales and asks and without the copy's own
      (a listed copy must not price itself or its seller's other copies of it: the Equipment deviation page looks for
      cheap offers). fundamental.baseline() keeps them; on the sales that made no difference (20.9% -> 21.1%).
-  2. none: the formula (wearer's ladder, fair-bet tree, r 1.5, lam 1.0), moved to the item's nearby earlier sales
-     (n0 1), never above a better / below a worse copy's sale-based price.
+  2. none: the formula, ledger_price.py (owner, 2026-11-17: "integrate it in the maple market"; standalone/FORMULA.md):
+     the ladder from the scroll prices, moved by the item's earlier sales of OTHER copies of the same kind (n0 3); a
+     clean normal copy: its clean price moved to the item's nearby earlier sales (n0 1), as before. Never above a better
+     / below a worse copy's sale-based price. Slots left and 10-slot items keep the old tree (wearer's ladder, fair-bet
+     tree, r 1.5, lam 1.0) inside it.
 Left out against baseline(): the shops' location factors (the middle half within 1%: 0.2 of a point of miss).
 The scroll prices in the formula are the exported fair lines' (central/fair_web, the last export's: a copy read after
 its last point uses that point).
@@ -32,6 +35,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import cells  # noqa: E402
 import data  # noqa: E402
 import fundamental as fu  # noqa: E402
+import ledger_price as lp  # noqa: E402
 from build import ms  # noqa: E402
 from report import mix  # noqa: E402
 
@@ -71,8 +75,12 @@ def run(db_path, offers=True, min_asks=MIN_ASKS):
     A = np.where(na >= min_asks, A, np.nan)      # (one or two asks are one seller's wish: a 69,696,969 umbrella, 2026-11-16)
     L = mix(D, [(S, ns), (A, 2.0)])
     X = fu.Prep(D, L=L, min_floor=MIN_FLOOR_SALES)
-    F = X.formula(fu.R, fu.LAM)
-    P, G = X.price(F, fu.N0, clip="gap", L=L)
+    tree = X.formula(fu.R, fu.LAM)          # the old formula: slots left, 10-slot items and the fall-back inside the new one
+    F, G, used = lp.price(D, X.b, X.share, tree, X.funds[("linear", True, "best")])
+    G = np.where(D.seg == 0, fu.moved(D, tree, X.nb, fu.N0), G)     # (a clean normal copy: as before)
+    nb = {**used, **{i: e[-lp.NB_SHOWN:] for i, e in X.nb.items() if D.seg[i] == 0}}
+    rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G)
+    P = np.where(np.isfinite(L), L, rule3)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
     # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back
@@ -90,9 +98,9 @@ def run(db_path, offers=True, min_asks=MIN_ASKS):
             "src": np.array(["sales", "sales", "asks", "formula"])[src], "ns": ns, "na": na, "sigma": sigma,
             "info": info, "listing": {lid: row[q] for lid, q in of.items() if q in row},
             # the evidence behind each price, for the Equipment deviation page (owner, 2026-11-17: "shows me all the sales
-            # data that was used to derive the fair price"): the formula F, the gap price G (F moved by the nearby sales
-            # nb), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
-            "F": F, "G": G, "nb": X.nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
+            # data that was used to derive the fair price"): the formula F (layer 1), the gap price G (F moved by nb:
+            # the item's other copies' sales, layer 2; a clean normal copy: its nearby sales), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
+            "F": F, "G": G, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
 
 
 def self_check():
