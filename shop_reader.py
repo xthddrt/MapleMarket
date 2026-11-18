@@ -1665,6 +1665,25 @@ def load_game_items():
     return names
 
 
+def reload_game_items():
+    """Read game_items again into every table loaded from it at start (after build_game_items.refresh), in place:
+    the modules holding them see the new ones."""
+    ITEM_CATEGORIES.clear()
+    ITEM_IS_CASH.clear()
+    items = load_game_items()
+    if not items:
+        return   # (the table missing: keep what was loaded)
+    GAME_ITEMS.clear()
+    GAME_ITEMS.update(items)
+    GAME_SORTED[:] = sorted(GAME_ITEMS)
+    GAME_BY_GLYPHS.clear()
+    for n in GAME_SORTED:
+        GAME_BY_GLYPHS.setdefault(_glyphs(n), []).append(n)
+    for table, load in ((UPGRADE_SLOTS, load_upgrade_slots), (ITEM_TYPES, load_item_types), (BASE_STATS, load_base_stats)):
+        table.clear()
+        table.update(load())
+
+
 def require_game_data():
     """Refuse to read shops without the game's item list: every name check (verified names, cut-off
     names completed, item ids, NX vs equipment) silently turns off without it, and nothing said so."""

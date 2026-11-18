@@ -1,6 +1,7 @@
 """Build the game_items reference table in market.db from the MapleStory Classic World data files:
 every item's id, name, category, NX (cash) flag, requirements, upgrade slots, base stats, NPC price
-and description. Run again after a game patch.
+and description. Run again after a game patch (packet_shop does it by itself when a shop holds an item the table
+hasn't: refresh(), once per change of the game's data files; owner, 2026-11-18).
 
     python build_game_items.py                      # into market.db
     python build_game_items.py --db other.db        # (e.g. to compare first)
@@ -200,6 +201,50 @@ def main(argv):
         by[r[2]] = by.get(r[2], 0) + 1
     print(f"{len(rows)} items ({', '.join(f'{k} {v}' for k, v in sorted(by.items()))}); "
           f"{sum(1 for r in rows if r[-3])} with game info, {sum(r[5] for r in rows)} NX")
+
+
+def data_files():
+    return ([os.path.join(DATA, "String", "String_000.wz"), os.path.join(DATA, "Etc", "Etc_000.wz")]
+            + glob.glob(os.path.join(DATA, "Character", "*", "*_0*.wz")) + glob.glob(os.path.join(DATA, "Item", "*", "*_0*.wz")))
+
+
+def data_stamp():
+    """(newest mtime, total size) of the data files a build reads, None if there are none: a game update changes it."""
+    stats = [os.stat(f) for f in data_files() if os.path.exists(f)]
+    return (max(s.st_mtime_ns for s in stats), sum(s.st_size for s in stats)) if stats else None
+
+
+def refresh(db_path):
+    """Rebuild game_items in db_path from the game's data: built into a file beside it, then swapped in one transaction
+    (readers never see the table empty or half-built). Returns its number of rows."""
+    tmp = db_path + ".game_items-new"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    try:
+        main(["--db", tmp])
+        db = sqlite3.connect(db_path, isolation_level=None, timeout=30)
+        try:
+            db.execute("ATTACH DATABASE ? AS new", (tmp,))
+            schema = [r[0] for r in db.execute("SELECT sql FROM new.sqlite_master WHERE tbl_name = 'game_items' "
+                                               "AND sql IS NOT NULL ORDER BY type = 'index'")]   # (the table first)
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("DROP TABLE IF EXISTS main.game_items")
+                for sql in schema:
+                    db.execute(sql)
+                db.execute("INSERT INTO main.game_items SELECT * FROM new.game_items")
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            n = db.execute("SELECT COUNT(*) FROM main.game_items").fetchone()[0]
+            db.execute("DETACH DATABASE new")
+            return n
+        finally:
+            db.close()
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 if __name__ == "__main__":

@@ -69,6 +69,14 @@ class Unknown(Exception):
     """A message in a form this module doesn't know: the shop is read from the screen instead."""
 
 
+class UnknownItem(Unknown):
+    """An item game_items hasn't (a game update's new item: refresh_items)."""
+
+    def __init__(self, item_id):
+        super().__init__(f"item {item_id} isn't in game_items")
+        self.item_id = item_id
+
+
 def _setting(key, default):
     try:
         with open(os.path.join(ROOT, "config.local.json"), encoding="utf-8") as f:
@@ -671,11 +679,36 @@ def item_name(item_id):
     return _NAMES.get(item_id)
 
 
+_ITEMS_BUILT_FOR = [None]   # the game data's stamp game_items was last rebuilt from by this process
+
+
+def refresh_items(item_id, log=print):
+    """A shop holds an item game_items hasn't: rebuild game_items from the game's data files and read it again
+    everywhere (owner, 2026-11-18: "if there is a newer item that our game_items table didn't include that should
+    just trigger a scan of the build_game_items.py and update"; that day's patch added 220 items, and 13 of 495 shops
+    were read from the screen for 5 of them). Once per change of the data files: an item the data hasn't either isn't
+    rebuilt for again. True when the item is in it now."""
+    import build_game_items
+    stamp = build_game_items.data_stamp()
+    if stamp is None or stamp == _ITEMS_BUILT_FOR[0]:
+        return False
+    _ITEMS_BUILT_FOR[0] = stamp
+    log(f"      item {item_id} isn't in game_items: building it again from the game's data (build_game_items.py)")
+    t0 = time.time()
+    n = build_game_items.refresh(sr.DB_PATH)
+    sr.reload_game_items()
+    _NAMES.clear()
+    name = item_name(item_id)
+    log(f"      game_items: {n} items ({time.time() - t0:.1f}s); item {item_id} "
+        + (f"is {name!r}" if name else "isn't in the game's data either"))
+    return name is not None
+
+
 def listing(slot, position):
     """A slot as a shop_reader item (what save_scan stores)."""
     name = item_name(slot["item_id"])
     if name is None:
-        raise Unknown(f"item {slot['item_id']} isn't in game_items")
+        raise UnknownItem(slot["item_id"])
     inner = slot["qty"] if slot["item_id"] // 10000 in RECHARGEABLE and slot["qty"] else 1
     bundle = slot["per"] * inner
     it = {"position": position, "item_name": name, "item_id": slot["item_id"], "quantity": slot["bundles"] * bundle,
@@ -782,12 +815,18 @@ def _scan(hwnd, room, since, log):
             "reading the screen")
         return None
     _t_ns, head, body = opens[0]
-    try:
-        header, slots = parse_header(head), parse_items(body)
-        items = [listing(s, k) for k, s in enumerate(slots)]
-    except Unknown as e:
-        log(f"      server data not understood ({e}); reading the screen")
-        return None
+    for again in (False, True):
+        try:
+            header, slots = parse_header(head), parse_items(body)
+            items = [listing(s, k) for k, s in enumerate(slots)]
+            break
+        except UnknownItem as e:
+            if again or not refresh_items(e.item_id, log):
+                log(f"      server data not understood ({e}); reading the screen")
+                return None
+        except Unknown as e:
+            log(f"      server data not understood ({e}); reading the screen")
+            return None
     anchor = None
     for _ in range(45):   # (the window is open: wait_for_shop saw it)
         frame = sr.grab(hwnd)
