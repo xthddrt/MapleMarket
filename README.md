@@ -177,6 +177,15 @@ In short:
   server's shop count for the room. `"packet_shops": false` in config.local.json turns it off;
   `"packet_capture_dir"` (default `captures/packets`; client-server's own `~/client-server/captures` works too). Check
   a recording against what was saved: `.venv/bin/python tools/check_packet_shops.py captures/packets/proxy-<time>.jsonl`.
+- **A game update can renumber the server's messages** (2026-11-18: most moved by 1-5; the proxy recorded nothing it
+  knew and the runner took the login with no map for a cut connection every 11 s). `packet_numbers.py` has the numbers
+  per game build (MapleStory.exe's PE stamp); the proxy records each connection's build. An unknown build, or a channel
+  connection that brings no known set field in 400 messages, turns packet reading off: shops, rooms and channels are read
+  from the screen and the alert `packet_numbers` says so. To catch up: `tools/remap_packets.py BEFORE.jsonl --
+  AFTER.jsonl` (client-server recordings from before and after: every message's old -> new number by shape, runs and
+  content; `tools/packet_numbers_2026-11-18.md` is that day's), check the messages read here on their bodies
+  (`tests/test_opcodes_20261118.py`), add a set to `packet_numbers.py`, and restart the sandbox (the proxy starts with
+  it). `--renumbering` writes client-server's `traffic/renumbering/<date>.json` for its names.
 
 ---
 

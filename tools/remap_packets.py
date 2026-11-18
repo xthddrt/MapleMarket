@@ -2,6 +2,10 @@
 recording before the update and one after (owner, 2026-11-18: "there should be enough data to remap everything now").
 
     .venv/bin/python tools/remap_packets.py BEFORE.jsonl [...] -- AFTER.jsonl [...] [--md out.md]
+        [--renumbering out.json --from 2026-11-18T00:00:00-06:00 --build 0x6afd0604]
+
+--renumbering writes client-server's traffic/renumbering/<date>.json: each message's number after the update -> its
+number before ("from": when the update's numbers start; its names, traffic/protocol.py, stay in the numbers before).
 
 The game's message list keeps its order; an update adds or removes entries, so the numbers move in runs, each by one
 amount (2026-11-18: server 0..0xac +0, 0xad..0xfe -1, 0x10e..0x183 -3, 0x18c..0x26f -4, 0x279..0x2bb -3, ...).
@@ -11,7 +15,7 @@ amount (2026-11-18: server 0..0xac +0, 0xad..0xfe -1, 0x10e..0x183 -3, 0x18c..0x
 3. Content: a message still open is matched by 4-byte pieces of its bodies that the candidates share (the same NPCs,
    items, names on both days), when one candidate shares far more ("content"); else it stays unknown.
 Names come from client-server's traffic/protocol.py (its numbers are the ones before the update) when it's there.
-Read-only: writes nothing but --md.
+Read-only: writes nothing but --md and --renumbering.
 """
 import collections
 import json
@@ -126,16 +130,36 @@ def _selfcheck():
     assert t[("S", 0x10)] == (0x10, "matched") and t[("S", 0x20)] == (0x1d, "matched"), t
     assert t[("S", 0x25)] == (0x22, "run 0x20..0x30"), t
     assert runs(t) == [("S", 0x10, 0x10, 0), ("S", 0x20, 0x30, -3)], runs(t)
+    r = renumbering(t, "2026-11-18T00:00:00-06:00", None, "x")
+    assert r["S"] == {"0x10": "0x10", "0x1d": "0x20", "0x22": "0x25", "0x2d": "0x30"} and r["C"] == {}, r
     print("remap_packets self-check: ok")
+
+
+def renumbering(table, since, build, source):
+    """client-server's renumbering file: {"from", "build", "source", "S": {after: before}, "C": {...}}."""
+    out = {"from": since, "build": build, "source": source, "S": {}, "C": {}}
+    for (d, op), (new, _) in sorted(table.items()):
+        if new is not None:
+            out[d][f"0x{new:x}"] = f"0x{op:x}"
+    return out
+
+
+def _option(argv, name):
+    if name not in argv:
+        return None, argv
+    i = argv.index(name)
+    return argv[i + 1], argv[:i] + argv[i + 2:]
 
 
 def main(argv):
     if argv == ["--selfcheck"]:
         return _selfcheck()
-    md = None
-    if "--md" in argv:
-        i = argv.index("--md")
-        md, argv = argv[i + 1], argv[:i] + argv[i + 2:]
+    md, argv = _option(argv, "--md")
+    renum, argv = _option(argv, "--renumbering")
+    since, argv = _option(argv, "--from")
+    build, argv = _option(argv, "--build")
+    if renum and not since:
+        sys.exit("--renumbering needs --from (when the update's numbers start, e.g. 2026-11-18T00:00:00-06:00)")
     if "--" not in argv:
         sys.exit(__doc__)
     i = argv.index("--")
@@ -150,6 +174,11 @@ def main(argv):
     text = "\n".join(head + [""] + lines) + "\n"
     if md:
         open(md, "w").write(text)
+    if renum:
+        source = "tools/remap_packets.py (MapleMarket): " + " ".join(os.path.basename(p) for p in argv if p != "--")
+        with open(renum, "w") as f:
+            json.dump(renumbering(table, since, build, source), f, indent=1)
+            f.write("\n")
     print(text)
     known = sum(new is not None for new, _ in table.values())
     print(f"{known} of {len(table)} messages placed; {len(table) - known} unknown")

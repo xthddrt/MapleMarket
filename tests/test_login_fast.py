@@ -21,7 +21,7 @@ saved = (sr.grab, sr.click, login.words, login.in_game, login._forget_place, log
 try:
     # -- packet_shop.at_login_server
     now_ns = time.time_ns()
-    feed = types.SimpleNamespace(poll=lambda: None, login_at=now_ns - 20 * 10**9, room_at=None)
+    feed = types.SimpleNamespace(poll=lambda: None, numbers_ok=lambda: True, login_at=now_ns - 20 * 10**9, room_at=None)
     packet_shop.FEED = feed
     a = packet_shop.at_login_server()
     feed.room_at = now_ns - 60 * 10**9                    # (a map load before the login server: still at the login)

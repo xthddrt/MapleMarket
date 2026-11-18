@@ -4,7 +4,7 @@ Made by `tools/remap_packets.py` from client-server's recordings sandbox-5-20261
 sandbox-5-20261118-124354 + -125833 (after, 0.65 h). Names: client-server's traffic/protocol.py (its numbers are the
 ones before). Checked by hand on the day's bodies: set field, a player entering / leaving, the shop's sign, header
 and list (tests/test_opcodes_20261118.py), the client's enter portal; the NPC messages by their NPCs.
-MapleMarket reads: S 0x1a5 0x229 0x22a 0x1b4 0x578 0x579, C 0xd3 (packet_proxy.OPCODES, packet_shop.py).
+MapleMarket reads: S 0x1a5 0x229 0x22a 0x1b4 0x578 0x579, C 0xd3 (packet_numbers.py, the set "2026-11-18").
 
 Unknown (too rare in these recordings to place): see the `?` rows; by the runs around them, npc_action 0x456 and
 the drops 0x471 / 0x472 are most likely -4 (0x452 / 0x46d / 0x46e). Weak: C 0x2b2 (-3) rests on one message.

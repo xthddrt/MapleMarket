@@ -1,8 +1,8 @@
 """The game server's message numbers after the 2026-11-18 game update, on that day's recorded messages (client-server's
 recording, ch15): a set field (room 17), a shop owner entering (room 16), a player leaving, a shop's header and list
 (Byung2 'chillin', 12:52:38: 3 slots, as the screen read them). Each read by packet_shop's parsers and its Feed, and
-each kept by packet_proxy's filter. The next update: find the new numbers by these bodies' shapes, change them in
-packet_proxy.OPCODES and packet_shop, and record new bodies here.
+each in packet_numbers.py's set for that build. The next update: tools/remap_packets.py, a new set in
+packet_numbers.py, and new bodies recorded here.
 
     python tests/test_opcodes_20261118.py      ends with FAILURES: n
 """
@@ -13,7 +13,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-import packet_proxy as pp  # noqa: E402
+import packet_numbers  # noqa: E402
 import packet_shop as ps  # noqa: E402
 
 B = {k: bytes.fromhex(v) for k, v in json.load(open(os.path.join(ROOT, "tests", "fixtures", "opcodes_20261118.json"))).items()}
@@ -22,7 +22,8 @@ op = lambda b: struct.unpack_from("<H", b)[0]   # noqa: E731  (a message's numbe
 checks = [
     ("the numbers in the bodies", [hex(op(B[k])) for k in ("set_field", "shop_owner", "player_leaves", "shop_header",
                                                            "shop_list")], ["0x1a5", "0x229", "0x22a", "0x578", "0x579"]),
-    ("packet_proxy keeps them all", {op(b) for b in B.values()} <= pp.OPCODES, True),
+    ("packet_numbers: the 2026-11-18 build's set has them all",
+     {op(b) for b in B.values()} <= set(packet_numbers.for_build(0x6AFD0604)["server"].values()), True),
     ("set field: room 17, ch15", (ps.map_id(B["set_field"]) - ps.FM_MAP, ps.channel_of(B["set_field"])), (17, 15)),
     ("the shop owner's sign", ps.parse_shop(B["shop_owner"]), {"title": "chillin", "shop_id": 45, "users": 2, "x": 652,
                                                               "y": -86}),

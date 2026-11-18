@@ -16,9 +16,14 @@ with a fixed key from the IV repeated four times, restarting at every block (the
 at a time); the client's IV is the handshake window that fits its first frame headers. Client opcodes below 0xC7 go out
 as they are; the rest through the connection's table, sent by the server as message 0x32 (DES-EDE2 text "n|v1|v2|...":
 entry i is the wire value of opcode 0xC7 + i). Needs the cryptography package; without it the client's side is skipped.
-The messages packet_shop.py reads (OPCODES, CLIENT_OPCODES) go to captures/packets/proxy-<time>.jsonl as client-server
-wrote them ({"kind": "message", "direction": "server_to_client" or "client_to_server", "conn", "time_ns", "opcode":
-"0x578", "body_hex"}); the file is touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
+The messages packet_shop.py reads go to captures/packets/proxy-<time>.jsonl as client-server wrote them ({"kind":
+"message", "direction": "server_to_client" or "client_to_server", "conn", "time_ns", "opcode": "0x578", "body_hex"});
+the file is touched every 20 s while the proxy runs, which is how packet_shop.py tells it's live.
+Their numbers are the game build's (packet_numbers.py: an update can renumber them, 2026-11-18): each connection
+starts with {"kind": "build", "build": "0x6afd0604", "known": true, "numbers": "2026-11-18"}; a build that isn't in
+packet_numbers.py ("known": false) has none of its messages recorded, and a channel connection whose first
+UNREAD_AFTER messages bring no set field of its build's numbers gets {"kind": "numbers_unknown"}: packet_shop.py then
+reads shops off the screen and raises the alert, instead of taking a login with no map for a cut connection.
 
     python packet_proxy.py [--port 18400] [--until-gone PID]   (linux/packet_redirect.sh starts it)
     python packet_proxy.py --selfcheck
@@ -32,24 +37,17 @@ import struct
 import sys
 import time
 
+import packet_numbers
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(ROOT, "captures", "packets")
 MARK = 0x4D4D            # the proxy's own connections: not redirected back here (linux/packet_redirect.sh)
 SO_ORIGINAL_DST = 80
-# The server's numbers move with game updates. 2026-11-18's patch: set field 0x1a9 -> 0x1a5, a player entering /
-# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (not seen yet: placed by its run, 0x1a8..
-# 0x1ca all -4), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged.
-# Every message: tools/packet_numbers_2026-11-18.md. After an update: tools/remap_packets.py on a recording from
-# before and one from after, check the ones read here on their bodies (tests/test_opcodes_20261118.py), and change
-# them here, in packet_shop.py and in the tests.
-OPCODES = {0x1A5, 0x229, 0x22A, 0x1B4, 0x578, 0x579}   # the ones packet_shop.py reads
-CLIENT_OPCODES = {0xD3}  # the client's: enter a map portal (its name, 'in05', 'out00'); packet_shop.portal_since
-OPCODE_TABLE_MSG = 0x32  # the server's message carrying the connection's client opcode table
+UNREAD_AFTER = 400       # a channel connection's first set field comes within ~160 messages (2026-11-17/18)
 RECV_MASK = 0xFFFE
 SEND_MASK = 0x00DF
 SEND_KEY = bytes.fromhex("0f0000001b000000c500000046000000f3000000be000000ff00000075000000")   # AES-256, client sends
 TABLE_KEY = b"G0dD@mnN#H@ckEr!"   # DES-EDE2, the opcode table
-OPCODE_TABLE_BASE = 0xC7
 LOGIN_HANDSHAKE_BYTES = 52
 CHECK_FRAMES = 4         # frames whose opcodes must all look like opcodes (below 0x1000) before decoding
 SHUFFLE = bytes.fromhex(
@@ -165,8 +163,9 @@ def decrypt_send(iv, body):
     return bytes(out)
 
 
-def opcode_table(body):
-    """The server's 0x32 (u16 opcode, u32 size, DES-EDE2 ECB text "n|v1|v2|...") as {wire value: opcode}, else None."""
+def opcode_table(body, base):
+    """The server's opcode table (0x32: u16 opcode, u32 size, DES-EDE2 ECB text "n|v1|v2|...") as {wire value: opcode},
+    entry i the opcode base + i (the build's client_table_base), else None."""
     from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
     from cryptography.hazmat.primitives.ciphers import Cipher, modes
     if len(body) < 14 or struct.unpack_from("<I", body, 2)[0] != len(body) - 6 or (len(body) - 6) % 8:
@@ -179,7 +178,7 @@ def opcode_table(body):
         return None
     if not values or values[0] != len(values) - 1:
         return None
-    return {wire: OPCODE_TABLE_BASE + i for i, wire in enumerate(values[1:])}
+    return {wire: base + i for i, wire in enumerate(values[1:])}
 
 
 class ClientSide:
@@ -187,8 +186,9 @@ class ClientSide:
     and the table not here yet). Its IV is the server's handshake window that fits its first frame headers; anything
     that doesn't fit ends the decoding of this side only."""
 
-    def __init__(self, server):
+    def __init__(self, server, base=0xC7):
         self.server, self.buf, self.pending, self.iv, self.table, self.dead = server, bytearray(), [], None, None, False
+        self.base = base   # (client opcodes from here on go out renamed by the connection's table)
 
     def feed(self, data):
         if self.dead or self.server.dead and self.server.handshake is None:
@@ -224,10 +224,31 @@ class ClientSide:
                 break
             body = decrypt_send(self.iv, body)
             wire = struct.unpack_from("<H", body)[0]
-            out.append((wire if wire < OPCODE_TABLE_BASE else (self.table or {}).get(wire), body))
+            out.append((wire if wire < self.base else (self.table or {}).get(wire), body))
             self.iv = get_new_iv(self.iv)
         self.pending = []
         return out
+
+
+class Numbers:
+    """A connection's message numbers, its build's set (packet_numbers.py; None: an unknown build, nothing kept):
+    keeps(op) for the server's messages, client_keeps for the client's, and saw(op) the safety net: the reason, once,
+    when UNREAD_AFTER messages brought no set field of these numbers."""
+
+    def __init__(self, nums):
+        self.nums, self.seen, self.told = nums, 0, False
+        s = nums["server"] if nums else {}
+        self.keep = set(s.values()) - {s["opcode_table"]} if nums else set()
+        self.table_msg, self.set_field = s.get("opcode_table"), s.get("set_field")
+        self.client_keep = set(nums["client"].values()) if nums else set()
+        self.base = nums["client_table_base"] if nums else 0xC7
+
+    def saw(self, op):
+        self.seen = -1 if op == self.set_field or self.seen < 0 else self.seen + 1
+        if self.nums and self.seen >= UNREAD_AFTER and not self.told:
+            self.told = True
+            return f"{self.seen} messages and no set field 0x{self.set_field:x} (numbers {self.nums['name']}): renumbered?"
+        return None
 
 
 class Recording:
@@ -247,12 +268,22 @@ class Recording:
         self.f.write(json.dumps({"kind": "login_server", "direction": "server_to_client", "conn": conn,
                                  "time_ns": time.time_ns()}) + "\n")
 
+    def build(self, conn, build, numbers):
+        """The game's build at this connection and whether its message numbers are known (packet_numbers.py)."""
+        self.f.write(json.dumps({"kind": "build", "conn": conn, "time_ns": time.time_ns(),
+                                 "build": None if build is None else f"0x{build:x}", "known": numbers is not None,
+                                 "numbers": numbers and numbers["name"]}) + "\n")
+
+    def numbers_unknown(self, conn, why):
+        """This connection's messages don't fit its build's numbers (a set of packet_numbers.py that is wrong)."""
+        self.f.write(json.dumps({"kind": "numbers_unknown", "conn": conn, "time_ns": time.time_ns(), "why": why}) + "\n")
+
     def touch(self):
         os.utime(self.path)
 
 
 async def serve(port, until_gone, log):
-    rec, count = Recording(), 0
+    rec, count, told_builds = Recording(), 0, set()
     log(f"packet_proxy: listening on 127.0.0.1:{port}, recording to {rec.path}")
     try:
         import cryptography  # noqa: F401
@@ -279,9 +310,17 @@ async def serve(port, until_gone, log):
             writer.close()
             return
         log(f"packet_proxy: connection {conn} to {host}:{dport}")
+        build = packet_numbers.game_build()
+        nums = packet_numbers.for_build(build)
+        rec.build(conn, build, nums)
+        if nums is None and build not in told_builds:
+            told_builds.add(build)
+            log(f"packet_proxy: the game's build {build and hex(build)} isn't in packet_numbers.py: its messages aren't "
+                "recorded (a game update: tools/remap_packets.py, then a set in packet_numbers.py)")
+        numbers = Numbers(nums)
         side, told = ServerSide(), False
-        client = ClientSide(side)
-        client.dead = not client_side
+        client = ClientSide(side, numbers.base)
+        client.dead = not client_side or nums is None
 
         async def pipe(src, dst, server):
             nonlocal told
@@ -292,10 +331,15 @@ async def serve(port, until_gone, log):
                     if server:
                         try:
                             for op, body in side.feed(data):
-                                if op in OPCODES:
+                                if op in numbers.keep:
                                     rec.write(conn, op, body)
-                                elif op == OPCODE_TABLE_MSG and not client.dead:
-                                    client.table = opcode_table(body) or client.table
+                                elif op == numbers.table_msg and not client.dead:
+                                    client.table = opcode_table(body, client.base) or client.table
+                                why = numbers.saw(op)
+                                if why:
+                                    why = f"{why} (build {build:#x})"
+                                    rec.numbers_unknown(conn, why)
+                                    log(f"packet_proxy: connection {conn}: {why} (tools/remap_packets.py)")
                             if side.login and not told:
                                 told = True
                                 rec.login_server(conn)
@@ -305,7 +349,7 @@ async def serve(port, until_gone, log):
                     else:
                         try:
                             for op, body in client.feed(data):
-                                if op in CLIENT_OPCODES:
+                                if op in numbers.client_keep:
                                     rec.write(conn, op, body, "client_to_server")
                         except Exception as e:
                             client.dead = True
@@ -356,7 +400,7 @@ def _selfcheck():
     text = b"3|7|10250|9" + b"\0" * 5   # (3 entries: opcodes 0xc7, 0xc8, 0xc9 go out as wire 7, 0x280a, 9)
     e = Cipher(TripleDES(TABLE_KEY + TABLE_KEY[:8]), modes.ECB()).encryptor()
     enc = e.update(text) + e.finalize()
-    table = opcode_table(struct.pack("<HI", OPCODE_TABLE_MSG, len(enc)) + enc)
+    table = opcode_table(struct.pack("<HI", 0x32, len(enc)) + enc, 0xC7)
     assert table == {7: 0xC7, 0x280A: 0xC8, 9: 0xC9}, table
     # (the client's IV: "xxxx", a window of the handshake above; a 1500-byte body spans two cipher blocks)
     cstream, cv, sent = bytearray(), b"xxxx", [(0x280A, b"\x05\x00out00"), (0x70, b"ping"), (0x280A, b"x" * 1500)]

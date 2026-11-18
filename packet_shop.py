@@ -7,6 +7,11 @@ shop is opened, the server sends:
   0x578  the shop's header: its object id, title and the seller's name, as text
   0x579  every slot: bundles left, items per bundle, price, and the item (game id, quantity, equipment stats)
 and, when the room is entered, each player with a shop with the shop's sign (in 0x229, after 0x1a5 "set field").
+Those numbers are the 2026-11-18 build's: the numbers of each build are in packet_numbers.py, and the recording says
+which build each connection had. A build whose numbers aren't known, or messages that don't fit them, turn packet
+reading off until a set field of known numbers comes (Feed.numbers_ok): shops are read from the screen, and start()
+raises the alert "packet_numbers" (2026-11-18: a game update renumbered them and the runner took a login with no map
+for a cut connection every 11 s).
 
 scan() builds the same scan as shop_reader.scan_live from those, with one screenshot of the shop window kept as
 evidence. It returns None (and the caller reads the screen as before) whenever anything is unsure: no fresh recording,
@@ -30,6 +35,8 @@ from datetime import datetime
 
 import numpy as np
 
+import alerts
+import packet_numbers
 import sales
 import shop_reader as sr
 
@@ -51,13 +58,11 @@ SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the ex
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
 
 
-# The server's numbers move with game updates. 2026-11-18's patch: set field 0x1a9 -> 0x1a5, a player entering /
-# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (not seen yet: placed by its run, 0x1a8..
-# 0x1ca all -4), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged.
-# Every message: tools/packet_numbers_2026-11-18.md. After an update: tools/remap_packets.py on a recording from
-# before and one from after, check the ones read here on their bodies (tests/test_opcodes_20261118.py), and change
-# them here, in packet_shop.py and in the tests.
-OPCODES = (b'"0x578"', b'"0x579"', b'"0x229"', b'"0x22a"', b'"0x1a5"', b'"0x1b4"', b'"login_server"', b'"0xd3"')
+# The lines worth parsing: the proxy's own records, and the messages read here in any build's numbers.
+LINE_KEYS = (b'"login_server"', b'"build"', b'"numbers_unknown"') + tuple(sorted(
+    {f'"0x{n:x}"'.encode() for s in packet_numbers.SETS for side in ("server", "client") for n in s[side].values()}))
+_MSG_NAMES = {s["name"]: ({n: k for k, n in s["server"].items()}, {n: k for k, n in s["client"].items()})
+          for s in packet_numbers.SETS}   # (per set: number -> name, the server's and the client's)
 
 
 class Unknown(Exception):
@@ -86,7 +91,7 @@ def _string(b, off):
 
 def parse_header(b):
     """0x578, action 2 (a shop entered): {object_id, title, seller}."""
-    if len(b) < 40 or struct.unpack_from("<H", b, 0)[0] != 0x578 or b[2] != 2:
+    if len(b) < 40 or struct.unpack_from("<H", b, 0)[0] not in packet_numbers.numbers("shop_header") or b[2] != 2:
         raise Unknown("not a shop-entered header")
     kind, obj = struct.unpack_from("<II", b, 10)
     if kind != 3:
@@ -117,7 +122,7 @@ def parse_items(b):
     """0x579: the slots in order. Each: bundles (0: sold), per (items per bundle), price, item_id, kind (1 equipment,
     2 other, 3 pet), qty (the item's own quantity: the items first put up in the slot), stats {tooltip name: value},
     slots_left, upgrades, serial (the copy's own id, hex), expires_at, tag, pet_name, pet_level."""
-    if len(b) < 8 or struct.unpack_from("<H", b, 0)[0] != 0x579:
+    if len(b) < 8 or struct.unpack_from("<H", b, 0)[0] not in packet_numbers.numbers("shop_item_list"):
         raise Unknown("not an item list")
     n = struct.unpack_from("<H", b, 6)[0]
     off, slots = 8, []
@@ -278,6 +283,9 @@ class Feed:
         self.refused_at = None     # the last "can't change channel now" (0x1b4, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
+        self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
+        self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
+                                                         # that don't fit), time_ns, and why
 
     def active(self):
         """The recordings written to in the last ACTIVE_S, newest last."""
@@ -298,8 +306,17 @@ class Feed:
         return files[-1] if files else None
 
     def fresh(self):
+        """The proxy is recording, and the numbers its messages are read by are known (numbers_ok)."""
         path = self.newest()
-        return path is not None and time.time() - os.path.getmtime(path) < FRESH_S
+        if path is None or time.time() - os.path.getmtime(path) >= FRESH_S:
+            return False
+        if self.unknown_at is not None:
+            self.poll()   # (the readers poll only when fresh: a set field of known numbers may have come since)
+        return self.numbers_ok()
+
+    def numbers_ok(self):
+        """False after a "numbers not known" with no set field of known numbers since."""
+        return self.unknown_at is None or (self.room_at is not None and self.room_at > self.unknown_at)
 
     def poll(self):
         paths = self.active()
@@ -319,26 +336,46 @@ class Feed:
             lines = data.split(b"\n")
             entry[1] = lines.pop()
             for line in lines:
-                if not any(op in line for op in OPCODES):   # (most lines are raw data: not parsed at all)
+                if not any(k in line for k in LINE_KEYS):   # (most lines are raw data: not parsed at all)
                     continue
                 try:
                     self._take(json.loads(line), path)
                 except BAD_LINE:
                     continue   # (a line cut or garbled: never stops the crawl)
 
+    def _unknown(self, t, why):
+        if t >= (self.unknown_at or 0):
+            self.unknown_at, self.unknown_why = t, why
+
     def _take(self, r, path=None):
-        if r.get("kind") == "login_server":
+        kind = r.get("kind")
+        if kind == "login_server":
             self.login_at = max(r["time_ns"], self.login_at or 0)
             return
-        if r.get("kind") == "message" and r.get("direction") == "client_to_server" and r.get("opcode") == "0xd3":
-            name = portal_name(bytes.fromhex(r["body_hex"]))
-            if name is not None and r["time_ns"] > (self.portal_at or 0):
-                self.portal_at, self.portal = r["time_ns"], name
+        if kind == "build":
+            known = r.get("known") and r.get("numbers") in _MSG_NAMES
+            self.numbers = next(s for s in packet_numbers.SETS if s["name"] == r["numbers"]) if known else None
+            if not known:
+                self._unknown(r["time_ns"], f"the game's build {r.get('build')} isn't in packet_numbers.py (a game "
+                                            "update renumbers the messages)")
             return
-        if r.get("kind") != "message" or r.get("direction") != "server_to_client":
+        if kind == "numbers_unknown":
+            self._unknown(r["time_ns"], r.get("why") or "the messages don't fit the build's numbers")
             return
-        body, op, conn, t = bytes.fromhex(r["body_hex"]), r["opcode"], (path, r.get("conn")), r["time_ns"]
-        if op == "0x1a5":
+        if kind != "message":
+            return
+        t = r["time_ns"]
+        server_names, client_names = _MSG_NAMES[(self.numbers or packet_numbers.for_time(t))["name"]]
+        if r.get("direction") == "client_to_server":
+            if client_names.get(int(r["opcode"], 16)) == "enter_portal":
+                name = portal_name(bytes.fromhex(r["body_hex"]))
+                if name is not None and t > (self.portal_at or 0):
+                    self.portal_at, self.portal = t, name
+            return
+        if r.get("direction") != "server_to_client":
+            return
+        body, op, conn = bytes.fromhex(r["body_hex"]), server_names.get(int(r["opcode"], 16)), (path, r.get("conn"))
+        if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
             self.room_at, self.signs = t, {}
@@ -347,20 +384,20 @@ class Feed:
             except struct.error:
                 self.map = None
             self.channel = channel_of(body)
-        elif op in ("0x229", "0x22a") and self.room_at is not None and t < self.room_at:
+        elif op in ("user_enter_field", "user_leave_field") and self.room_at is not None and t < self.room_at:
             return   # (a player of a room left before)
-        elif op == "0x229":
+        elif op == "user_enter_field":
             self.player_at = t
             shop = parse_shop(body)
             if shop is not None:
                 self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
-        elif op == "0x22a":
+        elif op == "user_leave_field":
             self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
-        elif op == "0x1b4":
+        elif op == "change_channel_refused":
             self.refused_at = max(t, self.refused_at or 0)
-        elif op == "0x578":
+        elif op == "shop_header":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
-        elif op == "0x579" and self.pending.get(conn):
+        elif op == "shop_item_list" and self.pending.get(conn):
             self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
             self.pending[conn] = None
             self.opens.sort(key=lambda o: o[0])
@@ -389,11 +426,18 @@ def start(log=print):
     folder = os.path.expanduser(_setting("packet_capture_dir", os.path.join(ROOT, "captures", "packets")))
     try:
         feed = FEED if FEED is not None and FEED.folder == folder else Feed(folder)
-        if not feed.fresh():
+        if feed.newest() is None or time.time() - os.path.getmtime(feed.newest()) >= FRESH_S:
             log("  shops are read from the screen (no fresh client-server recording in " + folder + ")")
             FEED = None
             return None
         feed.poll()
+        if not feed.numbers_ok():
+            why = f"{feed.unknown_why}: shops, rooms and channels are read from the screen; tools/remap_packets.py " \
+                  "finds the new numbers, packet_numbers.py takes them"
+            log(f"  {why}")
+            alerts.record("packet_numbers", why)
+            FEED = feed   # (kept: its readers say "not known" until a set field of known numbers comes)
+            return None
     except OSError as e:
         log(f"  shops are read from the screen (the recording can't be read: {e})")
         FEED = None
@@ -504,7 +548,7 @@ def at_login_server():
         FEED.poll()
     except OSError:
         return None
-    if FEED.login_at is None or time.time() - FEED.login_at / 1e9 > LOGIN_RECENT_S:
+    if not FEED.numbers_ok() or FEED.login_at is None or time.time() - FEED.login_at / 1e9 > LOGIN_RECENT_S:
         return None
     return FEED.room_at is None or FEED.room_at < FEED.login_at
 

@@ -18,19 +18,19 @@ import shop_reader as sr  # noqa: E402
 
 
 def opens(path):
-    out, pending = [], None
+    """Every shop opened (time_ns, header body, list body), read as packet_shop's Feed reads them: by the numbers of
+    the build each connection names, or of the recording's time (packet_numbers.py)."""
+    feed, out = ps.Feed("/nonexistent"), []
     for line in open(path, "rb"):
-        if b'"0x578"' not in line and b'"0x579"' not in line:
+        if not any(k in line for k in ps.LINE_KEYS):
             continue
-        r = json.loads(line)
-        if r.get("kind") != "message" or r.get("direction") != "server_to_client":
+        last = feed.opens[-1] if feed.opens else None
+        try:
+            feed._take(json.loads(line), path)
+        except ps.BAD_LINE:
             continue
-        body = bytes.fromhex(r["body_hex"])
-        if r["opcode"] == "0x578":
-            pending = (r["time_ns"], body) if body[2] == 2 else None
-        elif pending:
-            out.append((pending[0], pending[1], body))
-            pending = None
+        if feed.opens and feed.opens[-1] is not last:
+            out.append(feed.opens[-1])
     return out
 
 
