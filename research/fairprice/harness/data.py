@@ -18,9 +18,12 @@ SALES (ev.sales, one row per recorded sale)
     equipment only), fat_finger (running and causal: > 10x off the median of the key's sales known
     strictly earlier, >= 3 of them; flagged sales are not added to that running history).
     Dropped: the sales counted twice (mm_paths.duplicate_sales: a shop listing compared twice, found by
-    content, not by id: 26087/26088 in the 2026-10-10 research.db, 46676/46677 in research_s1.db), Pet,
-    rechargeable stars/bullets (item_id // 10000 in 207, 233), regular equipment without stats or scrolled,
-    time-limited copies (expires_at; KEEP_TIMED), rows without an item_id.
+    content, not by id: 26087/26088 in the 2026-10-10 research.db, 46676/46677 in research_s1.db), regular
+    equipment without stats or scrolled (the equipment model prices those), time-limited copies (expires_at;
+    KEEP_TIMED), rows without an item_id. Kept (owner, 2026-11-18: "no nothing should be dropped. and for
+    rechargables it is just price per 1 unit. the charge amount doesn't matter"; until then dropped): pets, and
+    rechargeable stars/bullets (item_id // 10000 in 207, 233), priced per set: a listing is one unit at its full
+    price, whatever its charge (recharge_unit).
 
 QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable scan)
     obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
@@ -32,8 +35,9 @@ QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable 
     IMPORTANT: valid_until is itself information that only becomes known AT valid_until. At time t
     a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
     "know" a reading will survive. ev.truncate(t) masks it for you (valid_until >= t -> NaN).
-    Dropped: placeholders (price per bundle >= 10,000,000), Pet, rechargeables, regular equipment
-    without stats or scrolled, time-limited copies, rows without an item_id. Next-look outcome columns of quote_book are
+    Dropped: regular equipment without stats or scrolled, time-limited copies, rows without an item_id. Kept (owner,
+    2026-11-18: "i think no ask should be treated as placeholders they are all valid asks"; until then an ask of
+    10,000,000 or more a bundle was dropped as a placeholder): every ask, pets, rechargeables (one set a unit). Next-look outcome columns of quote_book are
     deliberately not exposed (they are future information).
 
 KEYS (ev.keys, one row per key; static attributes only, nothing computed from the future)
@@ -80,7 +84,6 @@ EVENTS_VERSION = 'events v4'         # bump when _build changes what it writes (
 FAT_FINGER = False   # owner, 2026-10-17: every sale is real ("it is always justified ... make sure there is no sales data that
                      # is dropped out of fair pricing formula"): no sale flagged, so none is left out anywhere (fair_v3,
                      # the eligibility counts) nor crossed out on the Fair tab. True: the >10x flag below, as before
-PLACEHOLDER = 10_000_000
 SEGMENTS = ('Etc', 'Use', 'Cash/NX', 'Equip', 'Setup')
 
 sys.path.insert(0, os.path.join(RESEARCH, 'deepdive', 'item_identity'))
@@ -225,6 +228,23 @@ def timed_apart(df, perm):
     return df.expires_at.notna() & df.item_id.isin(perm)
 
 
+def recharge_unit(df, price, qty):
+    """Rechargeable stars and bullets one set a unit (owner, 2026-11-18: "for rechargables it is just price per 1 unit.
+    the charge amount doesn't matter"): price_each = the listing's or sale's full price, bundle_size 1, and the quantity
+    in sets (a listing holds one: its 'quantity' is its charge). A part-used set sells as a full one (it is recharged):
+    Steely Throwing Knives, 631 stars 10,999,999, 1,000 stars 11,999,999."""
+    r = df.recharge.fillna(False).astype(bool).values
+    if not r.any():
+        return df
+    df = df.copy()
+    df.loc[r, "price_each"] = df.loc[r, price].astype(float)
+    df.loc[r, qty] = 1
+    df.loc[r, "bundle_size"] = 1
+    if "qty_bundles" in df:
+        df.loc[r, "qty_bundles"] = 1
+    return df
+
+
 def _build():
     import item_key           # research/deepdive/item_identity (read-only on research.db)
     check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
@@ -241,7 +261,8 @@ def _build():
     if len(dup) != N_DOUBLE_COUNT:
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
-    s = s[~s.id.isin(dup) & (s.category != 'Pet') & ~s.recharge & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
+    s = recharge_unit(s, "price_raw", "quantity")
+    s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
           & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
     s['segment'] = _segment(s.category, s.is_cash)
@@ -269,7 +290,8 @@ def _build():
                              f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
     if abs(ev.t.max() - T_END) > ONE_SECOND:
         raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
-    ev = ev[(ev.price_bundle < PLACEHOLDER) & (ev.category != 'Pet') & ~ev.recharge & (KEEP_NOSTATS | ~ev.equip_nostats)
+    ev = recharge_unit(ev, "price_bundle", "qty_items")
+    ev = ev[(KEEP_NOSTATS | ~ev.equip_nostats)
             & ~ev.scrolled & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
     ev['segment'] = _segment(ev.category, ev.is_cash)
     quotes = pd.DataFrame({

@@ -12,17 +12,12 @@ at that price in that visit together), with its seller and shop. Left out: our o
 untradable after a transaction, items with no fair price (counted), and time-limited copies of items also seen
 permanent (listed apart, as export_deviation.py).
 
-Fair and sigma at the time the offer was first seen:
-  - every item the Fair price tab prices: its line then (central/fair_web/item/<key>.json, the last point at or before
-    the offer; sigma = log10(hi / fair), its +1 sigma band). Same numbers as the Fair tab's chart.
-  - rechargeable stars and bullets (item_id // 10000 in 207, 233), which the Fair tab leaves out: priced PER SET (a
-    listing is one set; a part-used set sells as a full one, it is recharged: Steely Throwing Knives 631 stars
-    10,999,999, 1,000 stars 11,999,999), by the Fair tab's own rule unsmoothed: 0.4 x the median of the item's last 20
-    sales + 0.6 x the 10th percentile of its asks read in the 6 h before (3 or more of them; else the median x 1.05);
-    sigma: half the 16th-84th percentile gap of its last 50 sales against that fair just before each (10 or more
-    sales; else 0.1).
+Fair and sigma at the time the offer was first seen: the Fair price tab's line then (central/fair_web/item/<key>.json,
+the last point at or before the offer; sigma = log10(hi / fair), its +1 sigma band): the same numbers as its chart.
+Rechargeable stars and bullets (item_id // 10000 in 207, 233) one set a unit, as the Fair tab prices them
+(fairprice/harness/data.recharge_unit, owner 2026-11-18: "the charge amount doesn't matter").
 Stackable: game_items.stack_limit over 1. Non-stackables: the rest, with the rechargeables (a set takes a slot of its own),
-NX equipment and other single items. Pets have no fair price (the Fair tab leaves them out): counted, not shown.
+pets, NX equipment and other single items.
 
 Writes <out>/stack.json and <out>/single.json, each {"meta", "cols", "rows", "timed"}.
 """
@@ -47,9 +42,7 @@ OUT = os.path.join(CENTRAL, "item_deviation_web")
 FAIR = os.path.join(CENTRAL, "fair_web")
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")      # (as export_deviation.py)
-RECHARGE = (207, 233)          # item_id // 10000: throwing stars, bullets
-N_SALES, ASK_W, ASK_Q, MIN_ASKS, ASK_AGE_H = 20, 0.6, 10, 3, 6.0      # (fair_simple's rule for the items outside its groups)
-N_MISS, MIN_ITEM_SALES, SIGMA_DEFAULT, SIGMA_MIN = 50, 10, 0.1, 0.005
+RECHARGE = (207, 233)          # item_id // 10000: throwing stars, bullets (one set a unit)
 COLS = ["seen", "t", "pc", "ch", "rm", "seller", "shop", "key", "item", "cat", "price", "units", "fair", "sigma_pct", "n",
         "s24", "src"]
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
@@ -63,34 +56,6 @@ def fair_line(key):
         return None
     out = [(int(t), float(f), math.log10(h / f)) for t, f, lo, h in pts if f and h and f > 0 and h > f]
     return out or None
-
-
-class Sets:
-    """The per-set fair price of a rechargeable item at any time, from its sales and asks before it."""
-
-    def __init__(self, sales, asks):
-        self.st = [t for t, _ in sales]
-        self.sp = [math.log10(p) for _, p in sales]
-        self.asks = sorted(asks)       # [(t ms, seller, price)]
-        self.at = [a[0] for a in self.asks]
-        self.n = len(sales)
-        miss = [self.sp[i] - f for i in range(len(self.st)) if (f := self.raw(self.st[i])) is not None][-N_MISS:]
-        self.sigma = max(SIGMA_MIN, float(np.subtract(*np.percentile(miss, [84, 16])) / 2)) \
-            if len(miss) >= MIN_ITEM_SALES else SIGMA_DEFAULT
-
-    def raw(self, t):
-        k = bisect.bisect_left(self.st, t)
-        if not k:
-            return None
-        S = float(np.median(self.sp[max(0, k - N_SALES):k]))
-        a, b = bisect.bisect_left(self.at, t - ASK_AGE_H * 3.6e6), bisect.bisect_left(self.at, t)
-        live = {}
-        for tt, seller, p in self.asks[a:b]:      # (each seller's latest price: one listing once)
-            live[seller] = p
-        if len(live) < MIN_ASKS:
-            return S + math.log10(1.05)
-        A = float(np.percentile([math.log10(p) for p in live.values()], ASK_Q))
-        return (1 - ASK_W) * S + ASK_W * A
 
 
 def build(db_path, hours=WINDOW_H):
@@ -122,16 +87,6 @@ def build(db_path, hours=WINDOW_H):
             offers[k] = [scan, t, m, ch, rm, shop, name, expires, units]
         elif o[0] == scan:      # (several slots of one shop at one price each: one offer, their units together)
             o[8] += units
-    # rechargeables: every sale and ask of theirs before the window's end
-    rc_ids = {iid for _, iid, _ in offers if recharge(iid)}
-    sets = {}
-    for iid in rc_ids:
-        sales = [(iso_ms(t), p) for t, p in db.execute(
-            "SELECT seen_at, unit_price FROM sales WHERE item_id = ? AND unit_price > 0 ORDER BY seen_at", (iid,))]
-        asks = [(iso_ms(t), s, p) for t, s, p in db.execute(
-            "SELECT s.scanned_at, s.seller, l.price FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.item_id = ? "
-            "AND l.price > 0 AND l.sold = 0 AND s.excluded IS NULL", (iid,))]
-        sets[iid] = Sets(sales, asks)
     lines, out, timed, nofair = {}, {"stack": [], "single": []}, {"stack": [], "single": []}, {"stack": 0, "single": 0}
     for (seller, iid, each), (_, t, m, ch, rm, shop, name, expires, units) in offers.items():
         g = gi.get(iid) or (name, "", 0, None, None)
@@ -143,25 +98,18 @@ def build(db_path, hours=WINDOW_H):
             timed[tab].append([seen, m, nm or name, round(each), expires])
             continue
         tm, key = iso_ms(t), str(iid)
-        if rc:
-            f = sets[iid].raw(tm)
-            if f is None:
-                nofair[tab] += 1
-                continue
-            F, sig, n, s24, src = 10 ** f, sets[iid].sigma, sets[iid].n, None, "sets"
-            cat = "Stars / bullets"
-        else:
-            if key not in lines:
-                lines[key] = fair_line(key) if key in fw else None
-            L = lines[key]
-            k = bisect.bisect_right([p[0] for p in L], tm) if L else 0
-            if not k:
-                nofair[tab] += 1
-                continue
-            _, F, sig = L[k - 1]
-            r = fw[key]
-            n, s24, src = r.get("sales") or 0, r.get("sales_24h") or 0, "fair"
-            cat = "NX" if r.get("kind") == "NX" else (r.get("category") or cat or "")
+        if key not in lines:
+            lines[key] = fair_line(key) if key in fw else None
+        L = lines[key]
+        k = bisect.bisect_right([p[0] for p in L], tm) if L else 0
+        if not k:
+            nofair[tab] += 1
+            continue
+        _, F, sig = L[k - 1]
+        r = fw[key]
+        n, s24, src = r.get("sales") or 0, r.get("sales_24h") or 0, "fair"
+        cat = ("Stars / bullets" if rc else "Pet" if cat == "Pet" else "NX" if r.get("kind") == "NX"
+               else (r.get("category") or cat or ""))
         if not (each > 0 and F > 0):
             continue
         r3 = lambda v: float(f"{v:.4g}") if v < 1000 else round(v)      # (a stack's 0.3 mesos each stays 0.3)
