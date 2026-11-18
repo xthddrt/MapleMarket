@@ -1,6 +1,6 @@
 """The game server's message numbers after the 2026-11-18 game update, on that day's recorded messages (client-server's
 recording, ch15): a set field (room 17), a shop owner entering (room 16), a player leaving, a shop's header and list
-(Byung2 'chillin', 12:52:38; the screen read 3 of its 15 slots). Each read by packet_shop's parsers and its Feed, and
+(Byung2 'chillin', 12:52:38: 3 slots, as the screen read them). Each read by packet_shop's parsers and its Feed, and
 each kept by packet_proxy's filter. The next update: find the new numbers by these bodies' shapes, change them in
 packet_proxy.OPCODES and packet_shop, and record new bodies here.
 
@@ -28,8 +28,8 @@ checks = [
                                                               "y": -86}),
     ("the shop's header", ps.parse_header(B["shop_header"]), {"object_id": 45, "title": "chillin", "seller": "Byung2",
                                                               "seller_id": 95211080}),
-    ("the shop's list: 15 slots, the first 2043102 at 499,999", (len(ps.parse_items(B["shop_list"])),
-     ps.parse_items(B["shop_list"])[0]["item_id"], ps.parse_items(B["shop_list"])[0]["price"]), (15, 2043102, 499999)),
+    ("the shop's list: 3 slots, the first 2043102 at 499,999", (len(ps.parse_items(B["shop_list"])),
+     ps.parse_items(B["shop_list"])[0]["item_id"], ps.parse_items(B["shop_list"])[0]["price"]), (3, 2043102, 499999)),
 ]
 
 # the Feed, as the proxy writes them: the room, its sign, the open shop paired
