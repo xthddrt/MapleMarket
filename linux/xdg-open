@@ -9,10 +9,13 @@ case "$DISPLAY:$1" in
     dir=$HOME/.config/google-chrome-maple; [ "$DISPLAY" = ":5" ] || dir=$dir-${DISPLAY#:}
     profile=Default; [ -d "$dir/Profile 2" ] && profile="Profile 2"   # (:5's was a copy of the desktop's Profile 2)
     # the profile signed in as config.local.json's google_account, as account_recover_mac._chrome_profile (2026-11-16;
-    # in linux/sandbox.sh, which hasn't config.local.json, from MM_GOOGLE_ACCOUNT)
+    # in linux/sandbox.sh, which hasn't config.local.json, from its file /run/maple-sandbox/google_account: not an
+    # environment variable, which every program inside, the anti-cheat too, could read (2026-11-18))
     p=$(MM_GOOGLE_ACCOUNT=${MM_GOOGLE_ACCOUNT:-} python3 - "$dir/Local State" "$(dirname "$0")/../config.local.json" 2>/dev/null <<'EOF'
 import json, os, sys
-acc = (os.environ["MM_GOOGLE_ACCOUNT"] or json.load(open(sys.argv[2])).get("google_account", "")).lower()
+acc_file = "/run/maple-sandbox/google_account"
+acc = (os.environ.get("MM_GOOGLE_ACCOUNT") or (open(acc_file).read().strip() if os.path.exists(acc_file) else "")
+       or json.load(open(sys.argv[2])).get("google_account", "")).lower()
 info = json.load(open(sys.argv[1]))["profile"]["info_cache"]
 print(next((d for d, v in info.items() if acc and (v.get("user_name") or "").lower() == acc), ""))
 EOF

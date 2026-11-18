@@ -1,0 +1,107 @@
+"""linux/sandbox_audit.py's checks, on made-up sandbox roots (owner, 2026-11-18: "see if we are properly blocking all NGS
+communications with outside programs and files and information"). Offline: no sandbox, no game.
+
+    python tests/test_sandbox_audit.py      ends with FAILURES: n
+"""
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("sandbox_audit", os.path.join(ROOT, "linux", "sandbox_audit.py"))
+sa = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sa)
+
+checks = []
+
+
+def touch(root, *names, text=""):
+    for n in names:
+        p = os.path.join(root, n)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+
+
+def case(name, got, want):
+    checks.append((name, got, want))
+
+
+with tempfile.TemporaryDirectory() as d:
+    def tree(*files, dirs=()):
+        r = tempfile.mkdtemp(dir=d)
+        for x in dirs:
+            os.makedirs(os.path.join(r, x), exist_ok=True)
+        for f in files:
+            touch(r, f)
+        return r
+
+    # X sockets: only this display's
+    case("x11: only X5 inside: pass", sa.check_x11(tree("tmp/.X11-unix/X5"), "5")[0], True)
+    case("x11: the desktop's X0 and gnome-shell's X1 inside: fail", sa.check_x11(tree("tmp/.X11-unix/X5", "tmp/.X11-unix/X0", "tmp/.X11-unix/X1"), "5")[0], False)
+    case("x11: another game display inside: fail", sa.check_x11(tree("tmp/.X11-unix/X5", "tmp/.X11-unix/X6"), "5")[0], False)
+    case("x11: none inside: fail", sa.check_x11(tree(dirs=["tmp"]), "5")[0], False)
+
+    # the run folder: the request FIFO only (and the account file)
+    case("run: requests and google_account: pass", sa.check_run(tree("run/maple-sandbox/requests", "run/maple-sandbox/google_account"))[0], True)
+    case("run: its pid file is writable from inside: fail", sa.check_run(tree("run/maple-sandbox/requests", "run/maple-sandbox/pid"))[0], False)
+
+    # /opt
+    case("opt: wine and chrome only: pass", sa.check_opt(tree(dirs=["opt/wine-stable", "opt/google"]))[0], True)
+    case("opt: a program named there: fail", sa.check_opt(tree(dirs=["opt/wine-stable", "opt/OpenCode"]))[0], False)
+
+    # /etc folders that describe the PC: empty inside when the PC has them
+    host = tree("netplan/01.yaml", "cups/printers.conf")
+    case("etc: masked (empty) inside: pass", sa.check_etc(tree(dirs=["etc/netplan", "etc/cups"]), host)[0], True)
+    case("etc: a copy of the PC's netplan inside: fail", sa.check_etc(tree("etc/netplan/01.yaml", dirs=["etc/cups"]), host)[0], False)
+    case("etc: folders the PC doesn't have are not asked for: pass", sa.check_etc(tree(dirs=["etc"]), tree()) [0], True)
+
+    # /proc: hardware lists empty, boot_id its own
+    case("proc: everything empty and an own boot_id: pass",
+         sa.check_proc(tree("proc/devices", "proc/sys/kernel/random/boot_id"), b"host-boot-id")[0], True)
+    r = tree()
+    touch(r, "proc/devices", text="Character devices:\n")
+    case("proc: a hardware list readable (/proc/devices, never empty on a PC): fail", sa.check_proc(r, b"x")[0], False)
+    r = tree()
+    touch(r, "proc/sys/kernel/random/boot_id", text="host-boot-id\n")
+    case("proc: the PC's boot_id inside: fail", sa.check_proc(r, b"host-boot-id")[0], False)
+
+    # environment of the processes inside
+    plain = subprocess.Popen(["sleep", "30"], env={"PATH": os.environ["PATH"]})
+    leaky = subprocess.Popen(["sleep", "30"], env={"PATH": os.environ["PATH"], "MM_GOOGLE_ACCOUNT": "someone@example.invalid"})
+    try:
+        case("env: no account in the environment: pass", sa.check_env([plain.pid])[0], True)
+        case("env: MM_GOOGLE_ACCOUNT in a process's environment: fail", sa.check_env([plain.pid, leaky.pid])[0], False)
+    finally:
+        plain.kill(), leaky.kill()
+
+    # identity files, real home
+    r = tree()
+    touch(r, "etc/machine-id", text="made-up\n"), touch(r, "etc/hostname", text="desktop-abc\n")
+    case("ids: its own machine-id and host name: pass", sa.check_ids(r, "real-id", "real-host")[0], True)
+    case("ids: the PC's machine-id: fail", sa.check_ids(r, "made-up", "real-host")[0], False)
+    case("home: the prefix and Chrome only: pass", sa.check_home(tree(dirs=["home/u/.wine-nexon", "home/u/.config"]), "u")[0], True)
+    case("home: an .ssh folder inside: fail", sa.check_home(tree(dirs=["home/u/.ssh"]), "u")[0], False)
+    case("home: config.local.json (the token) inside: fail",
+         sa.check_home(tree("home/u/MapleMarket/config.local.json"), "u")[0], False)
+
+    # network: pasta's own gateway, eth0 only
+    arp = "IP address       HW type     Flags       HW address            Mask     Device\n10.0.2.2  0x1  0x2  00:72:ee:ff:55:0a  *  eth0\n"
+    route = "Iface\tDestination\tGateway\neth0\t00000000\t0202000A\n"
+    real = sa.read
+    sa.read = lambda p, n=100000: (arp if p.endswith("/arp") else route).encode()
+    try:
+        case("net: pasta's gateway MAC, eth0 only: pass", sa.check_net(1, "dc:a6:33:a9:f0:b0")[0], True)
+        case("net: the LAN router's MAC as the gateway: fail", sa.check_net(1, "00:72:EE:FF:55:0A")[0], False)
+    finally:
+        sa.read = real
+
+fails = 0
+for name, got, want in checks:
+    ok = got == want
+    fails += not ok
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  (got {got!r}, want {want!r})"))
+print(f"FAILURES: {fails}" if fails else f"all {len(checks)} checks pass; FAILURES: 0")
+sys.exit(1 if fails else 0)

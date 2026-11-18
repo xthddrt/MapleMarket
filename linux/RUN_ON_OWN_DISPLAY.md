@@ -137,10 +137,10 @@ Owner, 2026-11-16: programs in the game's display must not reach anything outsid
 `MM_SANDBOX=linux/sandbox.sh`; `linux/nexon-launcher`, its `wine reg add` and the scraper's sign-in Chrome then run
 inside one bubblewrap sandbox per display (started on first use, kept up like the display; `logs/sandbox-5.log`).
 
-- **Inside:** the X sockets (the desktop's `:0` refuses: its cookie isn't inside), the Wine prefix, the display's Chrome
-  folder, the repo's `linux/` (read-only) and `logs/xdg-open.log`, the desktop's `nxl://` handler files (read-only),
-  `/usr` `/etc` `/opt` `/sys` read-only, the GPU, and the internet only, through pasta (package `passt`): its own
-  interface, address 10.0.2.15 and MAC; no route to this PC's localhost services, no abstract sockets outside.
+- **Inside:** this display's X socket and no other, the Wine prefix, the display's Chrome folder, the repo's `linux/`
+  (read-only) and `logs/xdg-open.log`, the desktop's `nxl://` handler files (read-only), `/usr` `/etc` `/sys` read-only,
+  `/opt` with Wine and Chrome only, the GPU, and the internet only, through pasta (package `passt`): its own interface,
+  address 10.0.2.15 and MAC; no route to this PC's localhost services, no abstract sockets outside.
 - **No LAN** (2026-11-16: the router's web page and a printer were reachable from inside): `linux/packet_redirect.sh`
   drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before
   anything starts; pasta's DNS forwarder (10.0.2.3) stays. If that rule can't be set, the sandbox doesn't start.
@@ -169,14 +169,44 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   No sound from the game.
 - The scraper stays outside and works through the display as before. Process numbers inside are the sandbox's own;
   `game_io/linux.py` maps windows' `_NET_WM_PID` back.
-- `xdg-open` gets the account as `MM_GOOGLE_ACCOUNT` (the sandbox has no `config.local.json`). After changing
-  `google_account` or `wine_prefix`, restart the sandbox: `DISPLAY=:5 linux/sandbox.sh --stop` (ends the game too).
+- `xdg-open` gets the account from a file inside (`/run/maple-sandbox/google_account`; the sandbox has no
+  `config.local.json`), no longer from an environment variable: every program inside, the anti-cheat too, can read its
+  own environment. After changing `google_account` or `wine_prefix`, restart the sandbox:
+  `DISPLAY=:5 linux/sandbox.sh --stop` (ends the game too).
 - Starting it ends a wineserver of the prefix running outside (two on one prefix break it).
 - **monitor-filter's block loop** starts Wine through sudo (`kf-launcher`), outside the sandbox. Since 2026-11-17 the
   scraper refuses to run that way (below), so the loop's `MM_NO_SANDBOX=1` runs of `task_runner.py` stop at once.
 - `nexon-launcher --update` runs inside too, where `~/.local/bin/nexon-launcher-patch` isn't: run updates with the
   sandbox stopped and `MM_NO_SANDBOX=1`.
-- Not walled: another game display (`:6`, started with `-ac`) is reachable from inside.
+- **Walled since 2026-11-18** (owner: "see if we are properly blocking all NGS communications with outside programs and
+  files and information"; a Wine program reaches the sandbox's whole root as its `Z:` drive, so each of these was
+  reachable by the anti-cheat, not only by Linux programs):
+  - *X sockets:* only `/tmp/.X11-unix/X<this display>` goes inside. Before, the whole folder did: the desktop's `X0`
+    (cookie, refused), gnome-shell's `X1` (a connection to it was accepted and then hung) and another game display
+    (`:6`, started with `-ac`: no cookie at all, so one account's game could have read the other's screen and windows
+    and typed into them). If the display's X server is started again (its window closed, the keeper reopened it), the
+    sandbox goes with it at the next call: the socket inside is the old server's file. (A sandbox from before this
+    check is left alone until its next restart.)
+  - */run/maple-sandbox:* only the request FIFO. Before, the folder with `pid` (what `sandbox.sh --stop` kills with
+    `kill -9`) was writable from inside.
+  - */opt:* Wine and Chrome only (it listed the other programs installed here).
+  - */etc:* the folders that say how this PC is set up (netplan, NetworkManager, Wi-Fi, cups, ufw, openvpn, Bluetooth,
+    sudoers, credstore, gdm3) are empty inside.
+  - */proc:* `boot_id` is the sandbox's own (new at each start, like its uptime; the PC's is one number for the whole
+    boot, the same in every sandbox: it could tie accounts together), and the hardware lists are empty: `modules`, `partitions`,
+    `diskstats`, `interrupts`, `misc`, `devices`, `key-users`, `swaps`, `bus/` (PCI ids), `asound/`, `scsi/`, `acpi/`.
+    A 200 s trace of the running game and anti-cheat opened none of them; `cpuinfo` and `meminfo` stay (Wine needs them).
+  - *Environment:* no `MM_GOOGLE_ACCOUNT` (above).
+- **Check it:** `python3 linux/sandbox_audit.py :5` reads the running sandbox from outside (nothing runs inside) and
+  prints PASS or FAIL for each of the above, the LAN fence and the identity files; `tests/test_sandbox_audit.py` tests
+  the checks offline. Run it after every change to `sandbox.sh`, and after a restart.
+- **Still reachable (owner's decisions, 2026-11-18):** the user name (Linux `bob`, Wine's `C:\users\bob`: the identity
+  protocol's open item), the time zone (`/etc/localtime`: Wine and the game read it every few seconds), the CPU model
+  (`cpuid`, and `/proc/cpuinfo`), the amount of RAM (`/proc/meminfo`), the GPU, the public IP. Not tested: the clipboard
+  (a rootful Xwayland is expected to share it with the desktop while its window has the focus, and `own_display.sh`'s
+  Xwayland has no flag to turn that off; to test: put a marker on the desktop clipboard, click into `:5`, and ask
+  `:5` for its clipboard).
+- `:6`'s sandbox is `~/MapleMarket-2`'s copy of `linux/sandbox.sh`: it gets all of this when `scraper-2` has this branch.
 
 ### Identity protocol: one identity per account (owner, 2026-11-16)
 

@@ -6,12 +6,17 @@
 #   linux/sandbox.sh <command> [args]   run it inside the sandbox of $DISPLAY (:5-:9), starting the sandbox if needed
 #   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
 #
-# Inside: the X sockets (the desktop's :0 refuses them: its cookie isn't inside), the Wine prefix, this display's Chrome
-# folder, the repo's linux/ (read-only) and logs/xdg-open.log, the desktop's nxl:// handler (read-only), /usr /etc /opt
-# /sys and the GPU read-only, and the internet only, through pasta: its own interface, address (10.0.2.15) and MAC; no
-# route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
+# Inside: this display's X socket and no other (the desktop's :0 and gnome-shell's :1, and another game display, started
+# with -ac, were reachable until 2026-11-18), the Wine prefix, this display's Chrome folder, the repo's linux/
+# (read-only) and logs/xdg-open.log, the desktop's nxl:// handler (read-only), /usr /etc /sys and the GPU read-only,
+# /opt with Wine and Chrome only, and the internet only, through pasta: its own interface, address (10.0.2.15) and MAC;
+# no route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
 # Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
-# audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside.
+# audio, Wayland, the desktop's X cookie), /tmp, /var, every process outside; of /run/maple-sandbox only the request
+# FIFO (its pid file is what --stop kills); of /etc the folders that describe this PC's setup (netplan, cups, ssh, ...);
+# of /proc the hardware lists (PCI ids, disks, interrupts, modules, sound cards, swap files) and this boot's boot_id
+# (the sandbox's own, new at each start, like its uptime); the account's Google address isn't in the programs'
+# environment any more (xdg-open reads it from a file). linux/sandbox_audit.py checks all of this from outside.
 # Hardware IDs: one identity per account (linux/sandbox_identity.py, the identity protocol): its own machine-id, MAC,
 # host name, Windows MachineGuid and InstallDate, kept in ~/.config/maple-sandbox-N/id/<account>/, outside; the user
 # list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
@@ -32,21 +37,33 @@ RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$N
 FIFO=$RUN/requests
 STATE=$HOME/.config/maple-sandbox-$N   # (the sandbox's own IDs, outside it)
 
+XSOCK=/tmp/.X11-unix/X$N   # (only this one goes inside)
+
 up() { [ -p "$FIFO" ] && kill -0 "$(cat "$RUN/pid" 2>/dev/null)" 2>/dev/null; }
+# The display's X server was started again since this sandbox began (its window closed and the keeper reopened it): the
+# socket inside is the old server's file, a new game there can't reach the new server. A sandbox from before this check
+# has no $RUN/xino and is left alone.
+xgone() { [ -s "$RUN/xino" ] && [ "$(stat -c %i "$XSOCK" 2>/dev/null)" != "$(cat "$RUN/xino")" ]; }
 
 if [ "${1:-}" = "--stop" ]; then
     up && kill -9 "$(cat "$RUN/pid")"   # (its first process: the kernel ends every other one inside, pasta follows)
-    rm -f "$FIFO" "$RUN/pid"; exit 0
+    rm -f "$FIFO" "$RUN/pid" "$RUN/xino"; exit 0
 fi
 [ $# -gt 0 ] || { echo "usage: DISPLAY=:5 linux/sandbox.sh <command> [args] | --stop" >&2; exit 2; }
 
+if up && xgone; then
+    echo "$(date '+%F %T') the X server of :$N started again: its sandbox starts again with it" >> "$MM/logs/sandbox-$N.log"
+    kill -9 "$(cat "$RUN/pid")"; rm -f "$FIFO" "$RUN/pid" "$RUN/xino"
+fi
 if ! up; then
+    for _ in $(seq 30); do [ -S "$XSOCK" ] && break; sleep 0.5; done   # (the display's keeper opens it again within 5 s)
+    [ -S "$XSOCK" ] || { echo "sandbox.sh: $XSOCK isn't there: the display :$N isn't up (linux/own_display.sh opens it)" >&2; exit 1; }
     command -v pasta >/dev/null || { echo "sandbox.sh: pasta is missing: sudo apt install passt" >&2; exit 1; }
     read -r PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
     CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
-    mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" &&
-        mkfifo -m 600 "$FIFO" || exit 1
+    mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" "$RUN/xino" &&
+        mkfifo -m 600 "$FIFO" && stat -c %i "$XSOCK" > "$RUN/xino" || exit 1   # (xino: which X server this sandbox has)
     # (uptime and the tick count read 1 hour when the sandbox starts, a time namespace: linux/packet_redirect.sh;
     #  owner, 2026-11-16: "set uptime to 1 hour")
     boot_offset=$(( 3600 - $(cut -d. -f1 /proc/uptime) ))
@@ -90,6 +107,33 @@ if ! up; then
     for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub; do   # (disk UUIDs, host keys: monitor-filter saw fstab read)
         [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")
     done
+    # What a Wine program reaches through its Z: drive is all of this root, and the anti-cheat walks files, not only
+    # asks Windows (owner, 2026-11-18: "see if we are properly blocking all NGS communications with outside programs and
+    # files and information"; linux/sandbox_audit.py checks each from outside):
+    # /etc: the folders that say how this PC is set up, empty (network and VPN setup, printers, firewall, Wi-Fi, ...)
+    etcargs=()
+    for d in netplan NetworkManager wpa_supplicant network networkd-dispatcher cups cupshelpers ufw openvpn bluetooth \
+             sudoers.d credstore.encrypted gdm3; do
+        [ -d "/etc/$d" ] && etcargs+=(--tmpfs "/etc/$d" --remount-ro "/etc/$d")
+    done
+    # /opt: Wine and Chrome only (it listed the other programs installed here)
+    optargs=(--tmpfs /opt)
+    for d in wine-stable google; do
+        [ -d "/opt/$d" ] && optargs+=(--ro-bind "/opt/$d" "/opt/$d")
+    done
+    # /proc: a boot_id of its own (this boot's is the same in every sandbox of this PC, and unique to the PC), and the
+    # hardware lists empty (PCI ids, disks, interrupts, kernel modules, sound cards, swap files, ACPI). Nothing in the
+    # steady state reads them (a 200 s trace of the game and its anti-cheat, 2026-11-18).
+    python3 -c 'import uuid; print(uuid.uuid4())' > "$STATE/boot_id"   # (a new boot at each start, like its uptime)
+    procargs=(--ro-bind "$STATE/boot_id" /proc/sys/kernel/random/boot_id)
+    for f in modules partitions diskstats interrupts misc devices key-users swaps; do
+        procargs+=(--ro-bind "$STATE/empty" "/proc/$f")
+    done
+    for d in bus asound scsi acpi; do
+        [ -d "/proc/$d" ] && procargs+=(--tmpfs "/proc/$d" --remount-ro "/proc/$d")
+    done
+    # (the account's Google address for linux/xdg-open: a file, not the environment every program inside can read)
+    printf '%s\n' "$ACCOUNT" > "$STATE/google_account"
     # (pasta: its own namespace for the network, bubblewrap inside it for the rest; -T/-U none and --no-map-gw: nothing
     #  of this PC's own localhost reachable. The FIFO loop's first process is pasta > python3 (the time namespace) >
     #  bwrap > bwrap (the pid namespace's first) > bash: that fourth one is "pid", whose end ends everything inside)
@@ -99,22 +143,23 @@ if ! up; then
       "$MM/linux/packet_redirect.sh" \
       bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
         --hostname "$HN" --new-session \
-        --ro-bind /usr /usr --ro-bind /etc /etc --ro-bind /opt /opt \
+        --ro-bind /usr /usr --ro-bind /etc /etc "${etcargs[@]}" "${optargs[@]}" \
         --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
         --symlink usr/lib32 /lib32 \
         --ro-bind "$ID/machine-id" /etc/machine-id --ro-bind "$ID/hostname" /etc/hostname \
         --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
-        "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline \
+        "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline "${procargs[@]}" \
         --dev /dev --dev-bind /dev/dri /dev/dri \
-        --tmpfs /tmp --ro-bind /tmp/.X11-unix /tmp/.X11-unix \
-        --tmpfs /run --perms 0700 --dir "/run/user/$(id -u)" --bind "$RUN" /run/maple-sandbox \
+        --tmpfs /tmp --perms 1777 --dir /tmp/.X11-unix --ro-bind "$XSOCK" "$XSOCK" \
+        --tmpfs /run --perms 0700 --dir "/run/user/$(id -u)" --perms 0700 --dir /run/maple-sandbox \
+        --bind "$FIFO" /run/maple-sandbox/requests --ro-bind "$STATE/google_account" /run/maple-sandbox/google_account \
         --ro-bind "$STATE/resolv.conf" "$(readlink -f /etc/resolv.conf)" \
         --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
         --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
-        --setenv MM_IN_SANDBOX 1 --setenv MM_GOOGLE_ACCOUNT "$ACCOUNT" --chdir / \
+        --setenv MM_IN_SANDBOX 1 --chdir / \
         bash -c 'while :; do while IFS= read -r line; do
                      eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
                  done < /run/maple-sandbox/requests; done' \

@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Audit a running game sandbox from outside, read-only (owner, 2026-11-18: "see if we are properly blocking all NGS
+communications with outside programs and files and information"): what can a program inside it, the game's anti-cheat
+(NGS) included, reach of this PC? Nothing is run inside and nothing is changed: the sandbox's own view is read through
+/proc/<its first process>/root, its processes through /proc.
+
+    python3 linux/sandbox_audit.py [:5]       one line per check, PASS / FAIL / SKIP; exit 1 if any FAIL
+
+A Wine program sees the sandbox's whole root as its Z: drive, so "reachable" means any file below that root, as well as
+the X servers' sockets, the files the sandbox shares with this PC, and the environment of every process in it.
+Why each check (sandbox.sh's header says what it hides):
+  x11     only this display's X socket: the others are the desktop's (cookie-protected, or gnome-shell's X1) and another
+          game display's (started with -ac: no cookie at all), i.e. another account's screen, windows and keyboard.
+  run     the sandbox is handed its request FIFO only: its pid file is what `sandbox.sh --stop` kills -9.
+  opt     /opt shows the installed programs' names: only Wine and Chrome belong inside.
+  etc     host configuration that says how this PC is set up (netplan, cups, ufw, openvpn, ...).
+  proc    hardware lists (PCI ids, disks, interrupts, kernel modules, sound cards, swap files) and boot_id, a number
+          unique to this boot, the same in every sandbox of this PC.
+  env     account names in the environment of every program inside (anything inside can read its own environment).
+  ids     machine-id, host name: the sandbox's own.
+  home    nothing of the real home folder (ssh keys, config.local.json and its token).
+  net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place.
+"""
+import os
+import socket
+import subprocess
+import sys
+
+# /etc folders that describe this PC's setup; inside they are empty (linux/sandbox.sh masks them)
+ETC_MASKED = ("netplan", "NetworkManager", "wpa_supplicant", "network", "networkd-dispatcher", "cups", "cupshelpers", "ufw",
+              "openvpn", "bluetooth", "sudoers.d", "credstore.encrypted", "gdm3")
+# /proc files and folders that list this PC's hardware or its swap files; inside they are empty
+PROC_MASKED_FILES = ("modules", "partitions", "diskstats", "interrupts", "misc", "devices", "key-users", "swaps")
+PROC_MASKED_DIRS = ("bus", "asound", "scsi", "acpi")
+OPT_ALLOWED = {"wine-stable", "google"}
+ENV_FORBIDDEN = ("MM_GOOGLE_ACCOUNT",)
+HOME_FORBIDDEN = (".ssh", ".gnupg", "config.local.json", ".aws", ".netrc", ".bash_history")
+
+
+def read(path, n=100000):
+    try:
+        with open(path, "rb") as f:
+            return f.read(n)
+    except OSError:
+        return None
+
+
+def listdir(path):
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return None
+
+
+def check_x11(root, n):
+    got = [e for e in (listdir(root + "/tmp/.X11-unix") or []) if e.startswith("X")]
+    return got == [f"X{n}"], f"sockets inside: {', '.join(got) or 'none'}" + ("" if got == [f"X{n}"] else f" (want only X{n})")
+
+
+def check_run(root):
+    got = listdir(root + "/run/maple-sandbox")
+    extra = sorted(set(got or []) - {"requests", "google_account"})
+    return not extra, ("only the request FIFO" if not extra else f"also writable from inside: {', '.join(extra)}")
+
+
+def check_opt(root):
+    got = set(listdir(root + "/opt") or [])
+    extra = sorted(got - OPT_ALLOWED)
+    return not extra, ("only " + ", ".join(sorted(got)) if not extra else f"shows installed programs: {', '.join(extra)}")
+
+
+def check_etc(root, host="/etc"):
+    open_ = [d for d in ETC_MASKED if os.path.isdir(f"{host}/{d}") and listdir(f"{host}/{d}") and listdir(f"{root}/etc/{d}")]
+    return not open_, ("host setup folders empty inside" if not open_ else "readable inside: " + ", ".join(open_))
+
+
+def check_proc(root, host_boot_id):
+    bad = [f for f in PROC_MASKED_FILES if read(f"/proc/{f}", 64) and read(f"{root}/proc/{f}", 64)]
+    bad += [d + "/" for d in PROC_MASKED_DIRS if os.path.isdir(f"/proc/{d}") and listdir(f"/proc/{d}") and listdir(f"{root}/proc/{d}")]
+    boot = (read(f"{root}/proc/sys/kernel/random/boot_id", 64) or b"").strip()
+    if boot and boot == host_boot_id:
+        bad.append("sys/kernel/random/boot_id (this PC's)")
+    return not bad, ("hardware lists empty, boot_id its own" if not bad else "readable inside: " + ", ".join(bad))
+
+
+def check_env(pids):
+    """pids: the sandbox's processes (host numbers)."""
+    bad = {}
+    for p in pids:
+        env = read(f"/proc/{p}/environ") or b""
+        for k in ENV_FORBIDDEN:
+            if any(e.startswith((k + "=").encode()) for e in env.split(b"\0")):
+                bad.setdefault(k, set()).add(p)
+    return not bad, (f"no {', '.join(ENV_FORBIDDEN)} in any of {len(pids)} processes" if not bad else
+                     "; ".join(f"{k} in {len(v)} processes" for k, v in bad.items()))
+
+
+def check_ids(root, host_machine_id, host_name):
+    mid = (read(root + "/etc/machine-id", 64) or b"").strip().decode()
+    name = (read(root + "/etc/hostname", 64) or b"").strip().decode()
+    bad = [w for w, ok in (("machine-id", mid and mid != host_machine_id), ("hostname", name and name != host_name)) if not ok]
+    return not bad, ("own machine-id and host name" if not bad else "this PC's: " + ", ".join(bad))
+
+
+def check_home(root, user):
+    got = listdir(f"{root}/home/{user}") or []
+    bad = [e for e in got if e in HOME_FORBIDDEN]
+    deep = [e for e in ("MapleMarket",) if os.path.exists(f"{root}/home/{user}/{e}/config.local.json")]
+    return not bad and not deep, (f"home inside: {', '.join(got)}" if not (bad or deep) else f"real home content inside: {', '.join(bad + deep)}")
+
+
+def check_net(pid, host_gateway_mac):
+    arp = (read(f"/proc/{pid}/net/arp") or b"").decode().splitlines()[1:]
+    macs = {ln.split()[3].lower() for ln in arp if len(ln.split()) >= 4}
+    route = (read(f"/proc/{pid}/net/route") or b"").decode().splitlines()[1:]
+    ifaces = {ln.split()[0] for ln in route}
+    leaked = bool(host_gateway_mac) and host_gateway_mac.lower() in macs
+    return (not leaked and ifaces <= {"eth0"}), (f"interfaces {sorted(ifaces)}, gateway MAC " + ("the real LAN router's" if leaked else "its own"))
+
+
+def sandbox_pids(init):
+    ns = os.readlink(f"/proc/{init}/ns/pid")
+    out = []
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                if os.readlink(f"/proc/{d}/ns/pid") == ns:
+                    out.append(int(d))
+            except OSError:
+                pass
+    return out
+
+
+def host_gateway_mac():
+    try:
+        gw = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout.split()
+        gw = gw[gw.index("via") + 1]
+        out = subprocess.run(["ip", "neigh", "show", gw], capture_output=True, text=True, timeout=5).stdout.split()
+        return out[out.index("lladdr") + 1]
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def fence_rules(init):
+    """nft rules of the sandbox's network (needs root: nsenter); None when it can't be read."""
+    r = subprocess.run(["sudo", "-n", "nsenter", "-t", str(init), "-n", "nft", "list", "ruleset"], capture_output=True, text=True, timeout=15)
+    return r.stdout if r.returncode == 0 else None
+
+
+def main(argv):
+    disp = (argv[1] if len(argv) > 1 else os.environ.get("DISPLAY", ":5")).lstrip(":").split(".")[0]
+    run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}") + f"/maple-sandbox-{disp}"
+    try:
+        init = int(open(run + "/pid").read())
+        os.kill(init, 0)
+    except (OSError, ValueError):
+        print(f"no sandbox running for :{disp} ({run}/pid)")
+        return 2
+    root, user = f"/proc/{init}/root", os.environ.get("USER", "")
+    results = [
+        ("x11", check_x11(root, disp)),
+        ("run", check_run(root)),
+        ("opt", check_opt(root)),
+        ("etc", check_etc(root)),
+        ("proc", check_proc(root, (read("/proc/sys/kernel/random/boot_id") or b"").strip())),
+        ("env", check_env(sandbox_pids(init))),
+        ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
+        ("home", check_home(root, user)),
+        ("net", check_net(init, host_gateway_mac())),
+    ]
+    rules = fence_rules(init)
+    results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else
+                    ("mm_fence" in rules and "mm_fence6" in rules, "LAN fence rules in place" if "mm_fence" in rules else "NO fence rules")))
+    bad = 0
+    for name, (ok, detail) in results:
+        print(f"{'SKIP' if ok is None else 'PASS' if ok else 'FAIL'}  {name:6s} {detail}")
+        bad += ok is False
+    print(f"{bad} FAIL" if bad else "all checks pass")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
