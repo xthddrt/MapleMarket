@@ -52,10 +52,11 @@ BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a lin
 
 
 # The server's numbers move with game updates. 2026-11-18's patch: set field 0x1a9 -> 0x1a5, a player entering /
-# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (by the shift of its neighbours: not seen
-# yet), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged. After an
-# update: find each in client-server's recording by its body (tests/test_opcodes_20261118.py) and change them
-# here, in packet_shop.py and in the tests.
+# leaving 0x22d/0x22e -> 0x229/0x22a, the channel refusal 0x1b8 -> 0x1b4 (not seen yet: placed by its run, 0x1a8..
+# 0x1ca all -4), the shop header/list 0x57a/0x57b -> 0x578/0x579; layouts unchanged, the client's 0xd3 unchanged.
+# Every message: tools/packet_numbers_2026-11-18.md. After an update: tools/remap_packets.py on a recording from
+# before and one from after, check the ones read here on their bodies (tests/test_opcodes_20261118.py), and change
+# them here, in packet_shop.py and in the tests.
 OPCODES = (b'"0x578"', b'"0x579"', b'"0x229"', b'"0x22a"', b'"0x1a5"', b'"0x1b4"', b'"login_server"', b'"0xd3"')
 
 
