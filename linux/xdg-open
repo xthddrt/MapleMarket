@@ -21,6 +21,7 @@ print(next((d for d, v in info.items() if acc and (v.get("user_name") or "").low
 EOF
 )
     [ -n "$p" ] && profile=$p
+    export SSLKEYLOGFILE="${SSLKEYLOGFILE:-/run/maple-sandbox/chrome.keylog}"
     exec google-chrome --ozone-platform=x11 --user-data-dir="$dir" --profile-directory="$profile" "$@" >/dev/null 2>&1 ;;
   *) exec /usr/bin/xdg-open "$@" ;;
 esac
