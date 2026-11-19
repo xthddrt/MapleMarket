@@ -748,8 +748,9 @@ def listing(slot, position):
     name = item_name(slot["item_id"])
     if name is None:
         raise UnknownItem(slot["item_id"])
-    inner = slot["qty"] if slot["item_id"] // 10000 in RECHARGEABLE and slot["qty"] else 1
-    bundle = slot["per"] * inner
+    # (a star or bullet set is one item at its price, its charge (slot["qty"]) left out: owner, 2026-11-19, sales.one_set;
+    #  was its bundle, a Kumbi set at 600,000 read as 857 a star)
+    bundle = 1 if slot["item_id"] // 10000 in RECHARGEABLE else slot["per"]
     it = {"position": position, "item_name": name, "item_id": slot["item_id"], "quantity": slot["bundles"] * bundle,
           "bundle_size": bundle, "price": slot["price"], "sold": slot["bundles"] == 0,
           "raw_price": f"{bundle} for {slot['price']} mesos (server data)", "name_checked": True,

@@ -108,7 +108,7 @@ items = [ps.listing(x, k) for k, x in enumerate(slots)]
 check("price and sold", [(i["price"], i["sold"]) for i in items],
       [(339999, False), (99999, True), (220, False), (500000, False), (79999, False)])
 check("arrows: 3 bundles of 441", (items[2]["quantity"], items[2]["bundle_size"]), (1323, 441))
-check("stars: one slot is a stack of 500", (items[3]["quantity"], items[3]["bundle_size"]), (500, 500))
+check("stars: one slot is one set, one item at its price (owner 2026-11-19)", (items[3]["quantity"], items[3]["bundle_size"]), (1, 1))
 check("stats as a tooltip shows them", items[0]["stats"],
       {"Type": "Shield", "Weapon Def.": {"value": 48, "base": 44}, "Accuracy": {"value": 2},
        "Remaining Enhancements": {"value": 7}})

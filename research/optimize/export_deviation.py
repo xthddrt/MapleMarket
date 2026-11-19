@@ -13,8 +13,8 @@ own accounts' offers, items we don't buy (trade_items.buy_ids: time-limited ones
 sales are left out (owner, 2026-11-19: "it needs to not show what is considered a deviation if its something not
 tradable"): an offer is shown only when its item had MIN_SALES sales known before the offer was seen (a new item's
 first offers never, every kind alike). Stars, bullets and EXTRA_IDS: fair, sigma and sales counts from the Fair tab
-(central/fair_web), never bought (buys 0; the limit and ROI as if: a star or bullet set one slot, as an NX piece); a set
-is one unit at its full price, whatever its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
+(central/fair_web) when the feed hasn't them; stars and bullets are bought since 2026-11-19 (trade_items, as an NX
+piece: one slot a set), EXTRA_IDS never (buys 0, the limit and ROI as if); a set is one unit at its full price, whatever its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
 fair price is for: left out of the rows and listed apart, flagged ("timed": [seen, pc, item, price each, expires_at]).
 """
 import argparse
@@ -82,8 +82,8 @@ def build(db_path, feed_path, hours=WINDOW_H):
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     feed = json.load(open(feed_path, encoding="utf-8"))
     buy = {int(i) for i in trade_items.buy_ids(db)}
-    fi = {int(r["item_id"]): dict(r, kind=KIND.get(r.get("kind"))) for r in feed["items"]
-          if r.get("item_id") is not None and int(r["item_id"]) in buy and KIND.get(r.get("kind"))}
+    fi = {int(r["item_id"]): dict(r, kind="R" if int(r["item_id"]) // 10000 in RECHARGE else KIND.get(r.get("kind")))
+          for r in feed["items"] if r.get("item_id") is not None and int(r["item_id"]) in buy and KIND.get(r.get("kind"))}
     fi.update({i: r for i, r in extras(db).items() if i not in fi})
     untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
     gname = dict(db.execute("SELECT item_id, name FROM game_items"))   # (the full game name: a listing's can be cut short)
@@ -152,7 +152,7 @@ def build(db_path, feed_path, hours=WINDOW_H):
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), round(100 * (0.97 * sell - each - a) / each, 1),
                     round(lim), round(100 * (1 - lim / F), 1),
-                    1 if kind in "SN" and BR.units_trigger(mf, st, units, F, each, M, float(sig), nm) > 0 else 0,
+                    1 if iid in buy and BR.units_trigger(mf, st, units, F, each, M, float(sig), nm) > 0 else 0,
                     r.get("sales_24h") or 0, units, 1 if kind == "S" and BR.is_lesser(nm) else 0])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out), "n_timed": len(timed), "n_young": young,

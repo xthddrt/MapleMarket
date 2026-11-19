@@ -60,6 +60,35 @@ USABLE = "excluded IS NULL AND complete IS NOT 0"
 # two PCs reading the same shop in the same second would be taken in the order they arrived on the server (not
 # expected: each PC scrapes its own channels). A time julianday() can't read is left out (record_for_scan).
 VISIT_ORDER = "julianday(scanned_at), id"
+# A throwing star or bullet set is one item (owner, 2026-11-19: "they are not stackable. so when you pay a price, you
+# literarily are paying that price for just 1 item ... fixed and updated on our fair price, sales, quotes, etc. all
+# data"): its price is for the set, whatever its charge; until then its charge (500, 700 ...) was its bundle size,
+# a Kumbi set at 600,000 read as 857 a star.
+RECHARGE = (207, 233)   # item_id // 10000: throwing stars, bullets
+
+
+def one_set(li):
+    """A listing (dict) of a star or bullet set as one item at its price: bundle_size 1, quantity in sets. Others as
+    they are. Idempotent."""
+    b = li.get("bundle_size")
+    if li.get("item_id") is None or int(li["item_id"]) // 10000 not in RECHARGE or not b or b == 1:
+        return li
+    if li.get("quantity"):
+        li["quantity"] = max(1, round(li["quantity"] / b))
+    li["bundle_size"] = 1
+    if li.get("raw_price"):
+        li["raw_price"] = re.sub(r"^\d+ for ", "1 for ", li["raw_price"])
+    return li
+
+
+def sets_as_one(db):
+    """The stored listings and sales of star and bullet sets as one item each (one_set's rule; idempotent)."""
+    ids = " OR ".join(f"item_id / 10000 = {r}" for r in RECHARGE)
+    fix = "raw_price = CASE WHEN raw_price GLOB '[0-9]* for *' THEN '1' || substr(raw_price, instr(raw_price, ' for ')) ELSE raw_price END"
+    db.execute(f"UPDATE listings SET quantity = CASE WHEN quantity > 0 THEN max(1, CAST(round(1.0 * quantity / bundle_size) AS INTEGER)) "
+               f"ELSE quantity END, bundle_size = 1, {fix} WHERE ({ids}) AND bundle_size > 1")
+    db.execute(f"UPDATE sales SET quantity = CASE WHEN quantity > 0 THEN max(1, CAST(round(1.0 * quantity / bundle_size) AS INTEGER)) "
+               f"ELSE quantity END, bundle_size = 1, {fix} WHERE ({ids}) AND bundle_size > 1")
 VISIT_ORDER_DESC = "julianday(scanned_at) DESC, id DESC"
 BEFORE = "julianday(scanned_at) <= julianday(:at) AND (julianday(scanned_at), id) < (julianday(:at), :id)"
 SINCE = "julianday(scanned_at) >= :jd AND (julianday(scanned_at), id) >= (:jd, :id)"   # at or after (:jd, :id)

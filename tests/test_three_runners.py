@@ -449,10 +449,10 @@ INV = {"inventories": [
 _get = sync_client.get
 sync_client.get = lambda cfg, path, timeout=15: FEED if path == "/api/feed" else INV
 st = S({"AMWF": 1, "Thrifty": 1, "Brahma": 1})
-check("items_for_sale: Hat Acc stacks on two accounts once, Cacao on two once, Hat Acc Gr once; held Black Cat Beanie, "
-      "an unpriced item and an unread slot not counted", ms.items_for_sale(st), 3)
+check("items_for_sale: Hat Acc stacks on two accounts once, Cacao on two once, Hat Acc Gr once, Black Cat Beanie (no hold "
+      "list since 2026-11-19); an unpriced item and an unread slot not counted", ms.items_for_sale(st), 4)
 check("... our own rows given (the shop's live store): those instead of our record",
-      ms.items_for_sale(st, own=[{"item_id": 2040001, "units": 1}]), 3)
+      ms.items_for_sale(st, own=[{"item_id": 2040001, "units": 1}]), 4)
 check("... a stopped account's stock (Thrifty) not counted", ms.items_for_sale(S({"AMWF": 1, "Thrifty": 1, "Brahma": 1},
                                                                                run=("AMWF", "Brahma"))), 2)
 sync_client.get = _get
