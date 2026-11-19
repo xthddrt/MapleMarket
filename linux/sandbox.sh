@@ -159,7 +159,7 @@ if ! up; then
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
-        --setenv MM_IN_SANDBOX 1 --chdir / \
+        --setenv SSLKEYLOGFILE "$CHROME/chrome.keylog" --setenv MM_IN_SANDBOX 1 --chdir / \
         bash -c 'while :; do while IFS= read -r line; do
                      eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
                  done < /run/maple-sandbox/requests; done' \
