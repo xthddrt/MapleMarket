@@ -279,10 +279,11 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   **2026-10-12, later: every stat scroll is decided as if 3 of it were held** (`buy_rule.STACK_HELD`, `units_trigger`),
   on every PC, no stock count (owner); when one unit qualifies, the whole offer is bought (no unit limit: scrolls stack
   to 100; only our mesos limit it). **git pull and restart** for it.
-- **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
-  `research/fairprice/fair_simple.py`: raw = (median of the sales of the last 24 h, at least the last 20, units-weighted)^0.4 x (20th-percentile live
-  ask)^0.4 (60% on sales since 2026-10-12, was 40%; research/scrolls/wf_askweight.py), smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,
-  smoothed too (OWNER_DECISIONS.md 5). The rest below is fair_v3,
+- **Fair price and sigma of every non-equipment item** (owner, 2026-10-11 evening; this form 2026-11-19):
+  `research/fairprice/fair_simple.py`: raw = S^0.8 x (10th-percentile live ask)^0.2, S the weighted median of the item's
+  sales, each sale counted once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the item's
+  sales in the last 24 h); smoothed with a trend on 15-minute ticks (ALPHA 0.25); sigma the item's own spread of misses,
+  smoothed too (the module's docstring has the numbers it was chosen on). The rest below is fair_v3,
   which still prices every other item.
 - **Fair price and sigma** per item: `research/fairprice/fair_v3.py` (explained in `research/fairprice/FAIR_V3.md`).
   A robust damped-trend smoother in log10 price per item, keyed by item_id (all stat rolls of an equipment item
