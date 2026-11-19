@@ -1,4 +1,5 @@
-"""fair_simple's raw fair: (1 - w) S + w A, w by group (owner, 2026-11-15: "NX 80% A, scrolls 50%"; other items 0.6).
+"""fair_simple's raw fair: 0.8 S + 0.2 A for every item (owner, 2026-11-19), S each sale once, an EW median with a
+half-life in sales of max(5, a tenth of the item's last 24 h's sales).
 Needs numpy/pandas/scipy (the research venv).
 
     /home/bob/venvs/research/bin/python tests/test_fair_mix.py      ends with FAILURES: n
@@ -11,13 +12,21 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "research", "fairprice"))
 import fair_simple as FS  # noqa: E402
 
-checks = [("the weights", (FS.ASK_W_GROUP, FS.ASK_W, FS.N_SALES, FS.ASK_Q), ({"stat scroll": 0.5, "NX": 0.8}, 0.6, 20, 0.10))]
+checks = [("the constants", (FS.ASK_W_GROUP, FS.ASK_W, FS.N_SALES, FS.ASK_Q, FS.HALF_LIFE_MIN, FS.HALF_LIFE_SHARE, FS.ALPHA),
+           ({}, 0.2, 20, 0.10, 5.0, 0.1, 0.25))]
 # 3 sales at 10,000 (log 4) and 3 live asks at 1,000 (log 3), all before t = 1
 st = {"ts": np.array([0.1, 0.2, 0.3]), "lp": np.full(3, 4.0), "u": np.ones(3),
       "qt": np.array([0.9, 0.9, 0.9]), "qlp": np.full(3, 3.0), "qvu": np.full(3, np.inf), "qlin": np.array([0, 1, 2])}
 m = FS.FairModel({}, None)
 got = tuple(round(float(m._fair(st, np.array([1.0]), w)[0]), 6) for w in (0.8, 0.5, None))
-checks.append(("raw fair: NX 0.2 x 4 + 0.8 x 3, a scroll 0.5 / 0.5, another item 0.4 / 0.6", got, (3.2, 3.5, 3.4)))
+checks.append(("raw fair: A's weight 0.8, 0.5, and every item's 0.2 (0.8 x 4 + 0.2 x 3)", got, (3.2, 3.5, 3.8)))
+no_asks = {"qt": np.array([]), "qlp": np.array([]), "qvu": np.array([]), "qlin": np.array([], int)}
+S_of = lambda ts, lp, u: round(float(m._fair(dict(no_asks, ts=np.array(ts), lp=np.array(lp, float), u=np.array(u, float)),
+                                            np.array([max(ts) + 0.01]))[0] - FS.THIN_BOOK), 6)
+# ten sales at 1,000 then one seller's 95 units at 100,000 (Overall Armor DEF Scroll: Greater, 2026-11-18): each sale once
+checks.append(("S: one sale of 95 units among 11 doesn't take it", S_of([0.1 * i for i in range(11)], [3] * 10 + [5], [1] * 10 + [95]), 3.0))
+# 20 older sales at 1,000, then 6 newer at 10,000: the newer ones weigh more (H = 5); a plain median would say 1,000
+checks.append(("S: the newer sales lead", S_of([0.01 * i for i in range(26)], [3] * 20 + [4] * 6, [1] * 26), 4.0))
 
 bad = 0
 for name, got, want in checks:
