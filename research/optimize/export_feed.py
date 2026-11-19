@@ -36,7 +36,7 @@ import fair_simple  # noqa: E402
 import export_web as W  # noqa: E402
 import strategy as ST  # noqa: E402
 sys.path.insert(0, mm_paths.REPO)
-from trade_items import NX_LIKE  # noqa: E402
+from trade_items import NX_LIKE, RECHARGE  # noqa: E402
 
 OUT = os.path.join(mm_paths.WORK, "feed_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "feed_web")
 VOL_MIN_COVER_H = 6.0   # engine.volume_at's default (cfg vol_min_cover_h)
@@ -135,8 +135,10 @@ def write(tmp, ev, model, gen, n_sales=None):
         if not (np.isfinite(fl) and np.isfinite(sg)):
             continue   # the model can't price it (too few sales): nothing to buy by
         info = ev.info(key).to_dict()
-        kind = "stackable" if key in stack else ("NX piece" if info.get("is_cash") or int(info["item_id"]) in NX_LIKE
-                                                  else "equip piece")   # (NX_LIKE: traded as NX, owner 2026-10-16)
+        kind = ("NX piece" if int(info["item_id"]) // 10000 in RECHARGE   # (a star or bullet set: one slot, one item at
+                # its price, bought, sold and swapped as an NX piece; owner 2026-11-19. Its game stack limit is its charge)
+                else "stackable" if key in stack else "NX piece" if info.get("is_cash") or int(info["item_id"]) in NX_LIKE
+                else "equip piece")   # (NX_LIKE: traded as NX, owner 2026-10-16)
         s = ev.sales_of(key)
         avg12 = avg_units_12h(s.t_known.values.astype(float), s.quantity.values.astype(float), t_now)
         fair = 10 ** fl

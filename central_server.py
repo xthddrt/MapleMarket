@@ -213,6 +213,8 @@ def upsert(db, machine, tbl, row, local_id):
     it belongs to (REQUIRED) was deleted on the PC: not kept, as there's nothing for it to belong to here."""
     row = dict(row)
     row.pop("id", None)
+    if tbl == "listings":
+        sales.one_set(row)   # (a PC on older code sends a star set's charge as its bundle)
     for col, target in REFS.get(tbl, {}).items():
         if row.get(col) is not None:
             mapped = central_id(db, machine, target, row[col])
@@ -1396,7 +1398,7 @@ def money_swap(body):
 STORE_SLOTS = 18   # a store's listing slots
 SWAP_NX = True     # NX pieces among the shop's items again (owner, 2026-10-16: "we buy and sell nx and stat scrolls";
                    # 2026-10-15 for a day: scrolls only) ...
-HOLD_IDS = {1112100, 1007077, 1007145, 1007144, 1702046, 1112227, 1702048, 1112223, 1007146}   # ... but never these:
+HOLD_IDS = set()   # ... but never these:
                    # held, never sold (owner, 2026-10-16: 9 NX items; the scrolls held for a day are off again; the same
                    # as trade_items.HOLD_IDS, which has the names)
 SWAP_KEEP = 18     # the items a swap gives the shop (owner, 2026-10-15: "shop account gets traded top 18 items"; shops

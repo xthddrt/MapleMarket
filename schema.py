@@ -100,6 +100,7 @@ def ensure(db):
         if col not in columns:   # databases made before these columns existed
             db.execute(f"ALTER TABLE listings ADD COLUMN {col} {kind}")
     sales.ensure_table(db)   # also adds the scans and listings columns sales reads
+    sales.sets_as_one(db)    # (a star or bullet set: one item, owner 2026-11-19; once, then nothing to do)
     # A scan's listings and a crawl's scans (the offers views, the review page): on a made-up database
     # of 76k scans and 765k listings, the offers views 1.5 s -> 0.4 s and the review page's Shops tab
     # 9.5 s -> 0.9 s with these (2026-10-09). After ensure_table: old databases get scans.crawl_id there.

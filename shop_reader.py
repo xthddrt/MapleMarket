@@ -2880,6 +2880,8 @@ def save_scan(db, scan):
     this seller's last scan (sales.py) in the same transaction; returns those sales."""
     now = datetime.now().astimezone()
     title, seller, room, items = scan["title"], scan["seller"], scan["room"], scan["items"]
+    for it in items:
+        sales.one_set(it)   # (a star or bullet set: one item at its price, owner 2026-11-19)
     image_path = capture_path("rows", room, seller)
     cv2.imwrite(image_path, scan["rows_img"])
     title_path = capture_path("title", room, seller)

@@ -10,6 +10,9 @@ stores everything; only buying (buyer.py) and the strategy go by this list. The 
 market activity: trade_items_2026-10-11.csv.
 """
 STAT_SCROLL_IDS = (2040000, 2049999)
+# 3. throwing stars and bullets (owner, 2026-11-19: "add stars and bullets to buying list with nx and scrolls for now"):
+#    item_id // 10000 in RECHARGE; a set is one item at its price (sales.one_set), bought and sold as a piece
+RECHARGE = (207, 233)
 NOT_ITEMS = ("Hair", "Face", "Skin")   # NX styles in the game data, not tradeable items
 # Traded as NX pieces though the game data doesn't mark them NX (owner, 2026-10-16: "we should add Mystery Palette
 # Exchange Coupon 2430045 as one of the items we trade"; a Use item, one a slot, from the Cash Shop's palettes). No
@@ -18,23 +21,14 @@ NX_LIKE = {2430045: "Mystery Palette Exchange Coupon"}
 # Bought as usual but never sold: held (owner, 2026-10-16: "we buy and sell nx and stat scrolls. the only items we
 # don't sell if we had a buy is ..."; OWNER_DECISIONS 14). Never listed (store.plan) nor among a swap's listings
 # (central_server.HOLD_IDS, the same ids: tests/test_three_runners.py checks they match).
-HOLD_IDS = {
-    1112100: "White Label Ring",
-    1007077: "Angel Halo",
-    1007145: "Black Cat Beanie",
-    1007144: "White Choco Bunny",
-    1702046: "Starlight Heart Scepter",
-    1112227: "Ink-and-Wash Thought Bubble Ring",
-    1702048: "Soft Chocolate Fondue Scepter",
-    1112223: "Ink-and-Wash Painting Name Tag Ring",
-    1007146: "Sky Blue Cat Beanie",   # (owner, 2026-10-15: "add sky blue cat beanie to the hold list")
-    # (2026-10-15/16: 5 gloves scrolls held for the official launch; all taken off again 2026-10-16, owner: "lets
-    # remove all scrolls from the held items list")
-}
+HOLD_IDS = {}   # (owner, 2026-11-19: "lets remove all items from hold list. right now there will be no hold list logic";
+                #  was White Label Ring 1112100, Angel Halo, Black Cat Beanie, White Choco Bunny, Starlight Heart Scepter,
+                #  Ink-and-Wash Thought Bubble Ring, Soft Chocolate Fondue Scepter, Ink-and-Wash Painting Name Tag Ring, Sky
+                #  Blue Cat Beanie)
 
 
 def tradeable_ids(db):
-    """{item_id: "stat scroll" | "NX"} of the items we trade, from a database's game_items."""
+    """{item_id: "stat scroll" | "NX" | "stars"} of the items we trade, from a database's game_items."""
     out = {}
     for item_id, is_cash, sub, untradeable in db.execute(
             "SELECT item_id, is_cash, sub_category, untradeable FROM game_items"):
@@ -42,6 +36,8 @@ def tradeable_ids(db):
             out[item_id] = "stat scroll"
         elif item_id in NX_LIKE:
             out[item_id] = "NX"
+        elif item_id // 10000 in RECHARGE and not untradeable:
+            out[item_id] = "stars"
         elif is_cash and (sub or "") not in NOT_ITEMS and not untradeable:
             out[item_id] = "NX"
     return out

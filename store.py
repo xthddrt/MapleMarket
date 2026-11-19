@@ -580,6 +580,9 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     names = traded_names()
     items = [{"where": tab, "slot": s["slot"], "name": s["name"], "item_id": names.get(s["name"]) if s["name"] else None,
               "units": s["count"], "read": s["why"]} for tab, slots in inventory.items() for s in slots]
+    for i in items:   # (a star or bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
+        if i["item_id"] is not None and i["item_id"] // 10000 in trade_items.RECHARGE:
+            i["units"] = 1
     items += [{"where": "store", "name": r["item_name"], "item_id": item_id_of_row(r["item_name"], r["price"], feed),
                "units": r["quantity"] or 1, "price": r["price"]} for r in listed]
     cfg = sync_client.load_config()
@@ -752,11 +755,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
         b[0] -= units
     import store_policy
     held = {}   # (each item's units held: in the inventory and already listed: their own lots' cost, lot_costs)
+    one = lambda iid, s: 1 if iid is not None and iid // 10000 in trade_items.RECHARGE else (s["count"] or 0)   # (a star or
+    # bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
     for tab, slots in inventory.items():
         for s in slots:
             iid = names.get(s["name"]) if s["name"] else None
             if iid is not None:
-                held[iid] = held.get(iid, 0) + (s["count"] or 0)
+                held[iid] = held.get(iid, 0) + one(iid, s)
     for r in listed:
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         for n, iid in names.items():
@@ -789,9 +794,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
             units_bought, cost = bought[iid]
-            count = min(s["count"], units_bought)
+            count = min(one(iid, s), units_bought)
             cost_each = lot.get(iid) or cost / units_bought   # (the held units' own buys; owner, 2026-10-14)
-            kind = "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE else "scroll"
+            kind = ("NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
+                    else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
