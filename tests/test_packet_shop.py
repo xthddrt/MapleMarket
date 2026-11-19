@@ -315,7 +315,19 @@ try:
     check("scan: live buying: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
     buyer.settings = lambda: (False, False)
     check("scan: nothing opened since the click: the screen is read",
-          ps.scan(None, 17, (t0 + 12 * MS) / 1e9 + 1, log=logs.append), None)
+          ps.scan(None, 17, (t0 + 12 * MS) / 1e9 + 1, log=logs.append), None)   # (the shop before it: taken by a scan)
+    ps.FEED.used.clear()                       # (as if the shop that opened 1 s before the click was never read)
+    late = (t0 + 12 * MS) / 1e9 + 1
+    screen["seller"], screen["title"] = ("Someone", True), ("Else", True)
+    check("scan: an earlier click's late window that isn't the one on screen: the screen is read",
+          ps.scan(None, 17, late, log=logs.append), None)
+    screen["seller"], screen["title"] = ("NotAmy", True), ("NX", True)
+    got = ps.scan(None, 17, late, log=logs.append)
+    check("scan: an earlier click's late window, the one on screen: the server's data (2026-11-19 06:03)",
+          (got and got["source"], "late" in logs[-1]), ("server", True))
+    check("scan: ... and never taken twice", ps.scan(None, 17, late, log=logs.append), None)
+    check("scan: a shop opened more than LATE_S before the click: the screen is read",
+          (ps.FEED.used.clear(), ps.scan(None, 17, late + ps.LATE_S, log=logs.append))[1], None)
 
     # NX items past the first page whose tradability isn't known: the buy check would hover rows not on screen
     sr.GAME_ITEMS["Item Megaphone"] = [(5070026, 0, 1, 1)]

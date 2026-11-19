@@ -45,6 +45,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 FRESH_S = 60          # a recording written to less than this long ago counts as the proxy running
 ACTIVE_S = 600        # recordings written to in this long are all followed (a draining old proxy's included)
 WAIT_S = 1.5          # how long after the shop window opened its messages may still be on their way
+LATE_S = 10.0         # no shop opened since the click: one opened this long before it, not taken by a scan, is the
+                      # window an earlier click opened late (2026-11-19 06:03, a lagging game: shop 7's "didn't open",
+                      # its window came after shop 10's click), used when the screen shows that same shop
 TAIL_BYTES = 16 << 20  # on the first look at a recording: its last 16 MB (~30 min at ~30 MB an hour)
 RECHARGEABLE = (207, 233)   # throwing stars and bullets: one slot is one stack, its size in the item itself
 # The equipment stat flags (bit -> tooltip name); bit 8 was never seen, so a shop with it is read from the screen.
@@ -312,6 +315,7 @@ class Feed:
         self.folder = folder
         self.files = {}            # path -> [handle, rest of a cut line]
         self.opens = []            # (time_ns, header body, list body), oldest first
+        self.used = set()          # the time_ns of the opens a scan took (a late window is never one of them)
         self.pending = {}          # per (recording, connection): a header waiting for its list
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {owner's account: parse_shop}
         self.sign_of = {}                     # {owner's character id: account} of those, for the player leaving
@@ -845,6 +849,10 @@ def _scan(hwnd, room, since, log):
         return None   # (live buying, or its test: the buyer clicks rows on the screen as it reads them)
     sr._check_interrupt()
     opens = FEED.opened_since(int(since * 1e9), WAIT_S)
+    late = False
+    if not opens:
+        opens = [o for o in FEED.opens if since * 1e9 - LATE_S * 1e9 <= o[0] < since * 1e9 and o[0] not in FEED.used]
+        late = len(opens) == 1
     if len(opens) != 1:
         log(f"      server data: {'no shop' if not opens else f'{len(opens)} shops'} opened since the click; "
             "reading the screen")
@@ -875,12 +883,20 @@ def _scan(hwnd, room, since, log):
     # them (owner, 2026-11-15: no mouse move to the scrollbar). Its header checks the server's shop is the one on screen.
     title, seller, title_checked, title_img, seller_checked, seller_img = sr.read_header(frame, anchor)
     same, why = same_shop(header, title, seller, title_checked, seller_checked)
-    if not same:
+    if late:
+        if not same:
+            log(f"      server data: no shop opened since the click, and the one opened before it ({header['seller']!r}'s "
+                f"{header['title']!r}) isn't the one on screen ({why}); reading the screen")
+            return None
+        log(f"      server data: {header['seller']!r}'s shop opened {(since * 1e9 - _t_ns) / 1e9:.1f} s before the click "
+            "(an earlier click's window, late) and is the one on screen: used")
+    elif not same:
         # (the server's data always wins over the screen's reading, owner 2026-11-17: "we should trust packet
         #  information vs ocr. always": the one shop opened right after the click is the one on screen; every such
         #  disagreement checked was the screen's misreading, 11 of 11 on 2026-11-16/17)
         log(f"      note: server data is {header['seller']!r}'s shop {header['title']!r}, but {why}; the server's data "
             "is used")
+    FEED.used.add(_t_ns)
     sr.CURRENT_TITLE = header["title"]   # (sent with buy orders: the money account finds the shop by it)
     if sr.BUY_HOOK is not None:
         import nx_trade
