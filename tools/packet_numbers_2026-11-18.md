@@ -1,7 +1,8 @@
 # Message numbers before and after the 2026-11-18 game update
 
 Made by `tools/remap_packets.py` from every client-server recording of 2026-11-17 (8, sandbox-5-20261117-*) against
-every one of 2026-11-18 after the update (3, sandbox-5-20261118-124354, -125833, -134341): 207 of 218 messages placed
+every one of 2026-11-18 after the update (3, sandbox-5-20261118-124354, -125833, -134341): 212 of 218 messages placed (207 by the tool, 5 more checked later against the
+field-level layouts; one run placement, C 0x2b2, corrected)
 (those seen before, and those client-server names but the recordings before didn't have, by their run). Two checked
 by hand: S npc_action 0x456 -> 0x452 (its NPC objects are NPCs the server announced, S 0x44e, as before) and the
 C 6-minute check 0x407 -> 0x406 (every 6.0 min, answered by S 0x37c in 37-174 ms, as before). Names: client-server's
@@ -101,7 +102,8 @@ Unknown: the `?` rows (too rare to place, or where a run changes: the item drops
 | C | 0x267 | 0x265 | run 0x1ef..0x2da, not seen before | protected_token_ack |
 | C | 0x286 | 0x284 | run 0x1ef..0x2da, not seen before | key_event_log |
 | C | 0x2a5 | 0x2a3 | run 0x1ef..0x2da | session_activity_log |
-| C | 0x2b2 | 0x2b0 | run 0x1ef..0x2da |  |
+| C | 0x2b2 | 0x2af | checked: the 3 post-update messages carry 0x2af; the 0x2af builder writes the old 0x2b2's layout (u32, u32 count, u32 list); the run said 0x2b0, wrongly | object_list_report |
+| C | 0x2b3 | 0x2b0 | checked: the only 0x2b0 builders write one str, like old 0x2b3 |  |
 | C | 0x2da | 0x2d8 | matched | field_entered_2 |
 | C | 0x2e7 | ? | unknown |  |
 | C | 0x326 | ? | unknown, not seen before | npc_action_from_controller |
@@ -166,7 +168,7 @@ Unknown: the `?` rows (too rare to place, or where a run changes: the item drops
 | S | 0xcb | 0xca | matched | channel_entry |
 | S | 0xe5 | 0xe4 | run 0xcb..0xfe | channel_entry |
 | S | 0xfe | 0xfd | matched | channel_entry |
-| S | 0x10e | ? | unknown | channel_entry |
+| S | 0x10e | 0x10b | checked: body identical to the single distinct old body; case 0x10b calls 0x2db0c00 | channel_entry |
 | S | 0x10f | ? | unknown | snapshot_request_2 |
 | S | 0x113 | 0x110 | matched | channel_entry |
 | S | 0x118 | 0x115 | run 0x113..0x156 | channel_entry |
@@ -237,9 +239,9 @@ Unknown: the `?` rows (too rare to place, or where a run changes: the item drops
 | S | 0x452 | 0x44e | matched | npc_enter_field |
 | S | 0x454 | 0x450 | matched | npc_control |
 | S | 0x456 | 0x452 | checked: the NPC objects it acts on are NPCs the server announced (S 0x44e), 3/3, as 0x456 in 0x452 before; 12 bytes on both days | npc_action |
-| S | 0x471 | ? | unknown | drop_enter_field |
-| S | 0x472 | ? | unknown | drop_leave_field |
-| S | 0x575 | ? | unknown | channel_entry |
+| S | 0x471 | 0x46d | checked: the old layout plus one block (enter handler 0x17a6e30, block 0x17b142a), 152/152 | drop_enter_field |
+| S | 0x472 | 0x470 | checked: its drop ids entered earlier in 0x46d; layout unchanged | drop_leave_field |
+| S | 0x575 | 0x573 | checked: body identical to the single distinct old body | channel_entry |
 | S | 0x579 | 0x577 | matched | mini_room_left |
 | S | 0x57a | 0x578 | matched | mini_room_result |
 | S | 0x57b | 0x579 | matched | shop_item_list |
