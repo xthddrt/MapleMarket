@@ -24,6 +24,7 @@ the game gives to two items, e.g. White Label Ring 1112100 / 1112222, where the 
 602/602 of those read exactly; titles 551/616 (the 65 others: OCR, e.g. "1 23" for "123", "Iv50" for "lv50"). Stat
 bits: 50 hovered tooltips, and on 3,853 equipment items each stat is present when the game's data has it.
 """
+import collections
 import difflib
 import glob
 import json
@@ -49,7 +50,9 @@ RECHARGEABLE = (207, 233)   # throwing stars and bullets: one slot is one stack,
 # The equipment stat flags (bit -> tooltip name); bit 8 was never seen, so a shop with it is read from the screen.
 EQUIP_STATS = ["STR", "DEX", "INT", "LUK", "MaxHP", "MaxMP", "Speed", "Jump", None, "Magic Attack", "Weapon Def.",
                "Magic Def.", "Accuracy", "Evasion", "Critical Rate", "Critical Damage", "Weapon Attack"]
-EXTRA_SIZES = {0: 1, 1: 1, 2: 1, 18: 1, 20: 4}   # the second flag word: 0 slots left, 1 upgrades done, others unknown
+# The second flag word (bit -> bytes, from the client's reader 0x3647a0): 0 slots left, 1 upgrades done, 2 a u16 of
+# flags (1 byte before 2026-11-18's fix: the fixed record length after it made up for it), others unknown.
+EXTRA_SIZES = {0: 1, 1: 1, 2: 2, 18: 1, 20: 4}
 OTHER_SELLER_MAX = 0.4  # a seller read loosely (3 letters or more) less alike than this is another shop's
 LOOSE_MIN = 0.6         # nothing read exactly: the seller or the title read at least this alike the server's ('Sun' for
                         # 'Susxn' 0.75, 'Ne' for 'Netx' 0.67; two different names are mostly well under 0.5)
@@ -105,7 +108,7 @@ def parse_header(b):
     if kind != 3:
         raise Unknown(f"room kind {kind}")
     title, off = _string(b, 18)
-    seller_id = struct.unpack_from("<I", b, off + 8)[0]   # (the seller's character id, as players in the room have it)
+    seller_id = struct.unpack_from("<I", b, off + 8)[0]   # (the seller's account number, as the room's signs are kept)
     seller, _ = _string(b, off + 12)
     return {"object_id": obj, "title": title, "seller": seller, "seller_id": seller_id}
 
@@ -170,21 +173,33 @@ def parse_items(b):
                             it["slots_left"] = value
                         elif bit == 1:
                             it["upgrades"] = value
-                tail = b[off:off + (92 if cash else 99)]
-                # The rest: a name on the item (13 bytes, empty mostly), then, on regular equipment, the copy's own id
-                # at 26 (10,380 different in 10,422 records; the same copy in another shop later has the same one).
-                it["tag"] = _text13(tail[:13])
+                # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip, every
+                # recorded list 2026-11-15..18): a name on the item (13 bytes), u8 u8 7 x u16, on regular equipment the
+                # copy's own serial (NX equipment has it above), u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set),
+                # u32 3 x u16 u8 u8, a second stat block, u8 (+ a third if set).
+                it["tag"] = _text13(b[off:off + 13])
+                off += 13 + 2 + 14
                 if not cash:
-                    it["serial"] = tail[26:34].hex()
-                off += 92 if cash else 99
+                    it["serial"] = b[off:off + 8].hex()
+                    off += 8
+                off += 44
+                off += 1 + (4 if b[off] else 0)
+                off += 4 + 6 + 2
+                off = _stat_block(b, off, "second")
+                more = b[off]
+                off += 1
+                if more:
+                    off = _stat_block(b, off, "third")
             elif kind == 2:
                 if b[off] != 1:
                     raise Unknown("item record")
+                # u8 1, u16 quantity, a name (13 bytes), u16 flags, u8, the stack's own serial on stars and bullets, u32
                 it["qty"] = struct.unpack_from("<H", b, off + 1)[0]
-                off += 3 + 20
-                if item_id // 10000 in RECHARGEABLE:   # (a stack of stars or bullets has its own id after)
+                off += 1 + 2 + 13 + 2 + 1
+                if item_id // 10000 in RECHARGEABLE:
                     it["serial"] = it["serial"] or b[off:off + 8].hex()
                     off += 8
+                off += 4
             elif kind == 3:
                 if b[off] != 1:
                     raise Unknown("pet record")
@@ -195,11 +210,25 @@ def parse_items(b):
             if off > len(b):
                 raise Unknown("slot past the end")
             slots.append(it)
-    except struct.error as e:
+    except (struct.error, IndexError) as e:
         raise Unknown(f"cut short: {e}")
     if off != len(b):   # every list read so far ends exactly after its last slot
         raise Unknown(f"{len(b) - off} bytes left after the last slot")
+    # A copy's serial is its own: serials repeated in one list mean they're read from the wrong place (a game update that
+    # moved the record's fields; the stars' serial read 4 bytes late did this in 409 of 1,420 lists). A new character's
+    # starter set repeats one (two of its items, or two of one item: 9 of ~38,000 recorded lists), so two repeated are.
+    repeated = [k for k, n in collections.Counter(s["serial"] for s in slots if s["serial"]).items() if n > 1]
+    if len(repeated) > 1:
+        raise Unknown(f"{len(repeated)} serials each on two or more slots: has a game update moved the item record?")
     return slots
+
+
+def _stat_block(b, off, which):
+    """Skip an equipment stat block (u32 flags, a u16 per flag); the second and third were empty in every recorded list."""
+    mask = struct.unpack_from("<I", b, off)[0]
+    if mask >> len(EQUIP_STATS):
+        raise Unknown(f"equipment {which} stat bits {mask:#x}")
+    return off + 4 + 2 * bin(mask).count("1")
 
 
 def parse_sign(b):
@@ -284,7 +313,8 @@ class Feed:
         self.files = {}            # path -> [handle, rest of a cut line]
         self.opens = []            # (time_ns, header body, list body), oldest first
         self.pending = {}          # per (recording, connection): a header waiting for its list
-        self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {player id: parse_shop}
+        self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {owner's account: parse_shop}
+        self.sign_of = {}                     # {owner's character id: account} of those, for the player leaving
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
         self.player_at = None      # when the last player in the room came (0x229), time_ns
@@ -383,10 +413,11 @@ class Feed:
         if r.get("direction") != "server_to_client":
             return
         body, op, conn = bytes.fromhex(r["body_hex"]), server_names.get(int(r["opcode"], 16)), (path, r.get("conn"))
+        layout = (self.numbers or packet_numbers.for_time(t))["layout"]
         if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
-            self.room_at, self.signs = t, {}
+            self.room_at, self.signs, self.sign_of = t, {}, {}
             try:
                 self.map = map_id(body)
             except struct.error:
@@ -398,9 +429,13 @@ class Feed:
             self.player_at = t
             shop = parse_shop(body)
             if shop is not None:
-                self.signs[struct.unpack_from("<I", body, 2)[0]] = shop
+                # (kept by the owner's account number, which the shop's header has as seller_id: known_shops and the
+                #  scan's check of whose sign it is compare the two; the player leaving names only the character)
+                account = struct.unpack_from("<I", body, layout["enter_account_at"])[0]
+                self.signs[account] = shop
+                self.sign_of[struct.unpack_from("<I", body, layout["enter_character_at"])[0]] = account
         elif op == "user_leave_field":
-            self.signs.pop(struct.unpack_from("<I", body, 2)[0], None)
+            self.signs.pop(self.sign_of.pop(struct.unpack_from("<I", body, layout["leave_character_at"])[0], None), None)
         elif op == "change_channel_refused":
             self.refused_at = max(t, self.refused_at or 0)
         elif op == "shop_header":
@@ -455,7 +490,7 @@ def start(log=print):
 
 
 def room_shops():
-    """The shops the server listed in the current room: {owner's character id: parse_shop}, or None when not known."""
+    """The shops the server listed in the current room: {owner's account number: parse_shop}, or None when not known."""
     try:
         if FEED is None or not FEED.fresh():
             return None
@@ -589,7 +624,7 @@ VIEW_QUIET_S = 0.4    # ... and this long after the last player came
 
 
 def room_view(room, wait_s=2.5):
-    """The shops the server listed in Free Market room `room`, {owner's character id: parse_shop}, once the recording's
+    """The shops the server listed in Free Market room `room`, {owner's account number: parse_shop}, once the recording's
     latest "set field" is that room's (map FM_MAP + room), VIEW_SETTLE_S old and no player came in VIEW_QUIET_S; waits
     up to wait_s for it. None when there's no fresh recording, or it shows another map (still on the way, or the room
     not known)."""

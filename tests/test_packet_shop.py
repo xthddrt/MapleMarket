@@ -33,8 +33,13 @@ def s(text):
 EXPIRY = bytes.fromhex("008005bb46e61702")
 
 
+SERIALS = iter(range(0x0102030405060700, 0x0102030405060800))   # (each copy its own serial, as the game's are)
+
+
 def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=None, cash=False, expiry=EXPIRY,
-         tag=b"", serial=bytes(8)):
+         tag=b"", serial=None):
+    """One slot in the client's layout (client-server traffic/fields_s_shops.py, every list of 2026-11-15..18)."""
+    serial = serial if serial is not None else struct.pack("<Q", next(SERIALS))
     out = struct.pack("<HHIIQ", kind, 1, bundles, per, price) + bytes([1, kind]) + struct.pack("<I", item_id)
     out += bytes([1 if cash else 0]) + (serial if cash else b"") + expiry + b"\xff\xff\xff\xff"
     if kind == 1:
@@ -49,13 +54,13 @@ def slot(item_id, kind, bundles=1, per=1, price=1000, qty=1, stats=None, extra=N
         for bit, v in sorted((extra or {}).items()):
             emask |= 1 << bit
             evalues += v.to_bytes(ps.EXTRA_SIZES[bit], "little")
-        tail = bytearray(92 if cash else 99)
-        tail[:len(tag)] = tag
-        if not cash:
-            tail[26:34] = serial
-        out += struct.pack("<I", emask) + evalues + bytes(tail)
+        # tag (13), u8 u8 7 x u16, the serial (regular equipment), u64 u64 u32 3 x u32 u64 u32, u8 0, u32 3 x u16 u8 u8,
+        # an empty stat block, u8 0
+        out += struct.pack("<I", emask) + evalues + tag.ljust(13, b"\0") + bytes(16) + (b"" if cash else serial)
+        out += bytes(44) + b"\0" + bytes(12) + bytes(4) + b"\0"
     elif kind == 2:
-        out += b"\x01" + struct.pack("<H", qty) + bytes(20) + (bytes(8) if item_id // 10000 in ps.RECHARGEABLE else b"")
+        out += b"\x01" + struct.pack("<H", qty) + bytes(16) + (serial if item_id // 10000 in ps.RECHARGEABLE else b"")
+        out += bytes(4)
     else:
         out += b"\x01" + b"Brown Puppy".ljust(13, b"\0") + bytes(35)
     return out
@@ -71,7 +76,8 @@ def header(title, seller, obj=0x5231):
 
 
 def player(pid, title=None):
-    body = struct.pack("<HI", 0x229, pid) + bytes(60)
+    """A player entering: account number pid at 2, character id pid + 1000 at 6 (the player leaving names that one)."""
+    body = struct.pack("<HII", 0x229, pid, pid + 1000) + bytes(56)
     if title is not None:
         body += struct.pack("<III", 3, 0x5231, 2) + s(title) + b" " + b"nN\x00" + bytes(39)
     return body + (b"" if title is not None else bytes(42))
@@ -138,6 +144,28 @@ def unknown(body):
 
 
 check("bytes left after the last slot: not understood", unknown(LIST + b"\0") is not None, True)
+
+# The 2026-11-18 fixes (client-server's field-level reading of every recorded list): the stack's serial 4 bytes earlier
+# (it was read with 4 bytes of the next field: 3,632 stacks under 206 values), the regular equipment's at its own
+# place (3 bytes early before), flag bit 2 two bytes (a tag after it was read one byte early)
+STAR = bytes.fromhex("1122334455667788")
+got = ps.parse_items(item_list(slot(2070001, 2, price=7, qty=800, serial=STAR)))[0]
+check("stars: the stack's own serial", (got["serial"], got["qty"]), (STAR.hex(), 800))
+got = ps.parse_items(item_list(slot(1092002, 1, serial=bytes.fromhex("a1a2a3a4a5a6a7a8"))))[0]
+check("equipment: the copy's own serial", got["serial"], "a1a2a3a4a5a6a7a8")
+got = ps.parse_items(item_list(slot(1002186, 1, cash=True, extra={2: 0x0105, 20: 9}, tag=b"Mapler",
+                                    serial=bytes.fromhex("b1b2b3b4b5b6b7b8"))))[0]
+check("NX equipment with flag bit 2 (two bytes) and a tag", (got["serial"], got["tag"]), ("b1b2b3b4b5b6b7b8", "Mapler"))
+same, again = bytes.fromhex("c1c2c3c4c5c6c7c8"), bytes.fromhex("d1d2d3d4d5d6d7d8")
+check("two serials each on two slots: not understood (a game update moved the record?)",
+      unknown(item_list(slot(2070001, 2, serial=same), slot(2070001, 2, serial=same),
+                        slot(2070002, 2, serial=again), slot(2070002, 2, serial=again))) is not None, True)
+check("... one serial on two slots (a new character's starter set: two items, or two of one): read",
+      (len(ps.parse_items(item_list(slot(1040002, 1, serial=same), slot(1060002, 1, serial=same)))),
+       len(ps.parse_items(item_list(slot(1322000, 1, serial=same), slot(1322000, 1, serial=same))))), (2, 2))
+odd = bytearray(item_list(slot(1092002, 1)))
+odd[-5:-4] = b"\x01"   # (the second stat block's flags: one stat, but no value after them)
+check("a stat block where every recorded one was empty, cut short: not understood", unknown(bytes(odd)) is not None, True)
 odd = bytearray(slot(1092002, 1, stats={"Weapon Def.": 48}))
 struct.pack_into("<I", odd, 40, (1 << 8) | (1 << 10))   # stat bit 8: never seen (the flags follow 39 bytes and a 1)
 check("an unknown stat bit: not understood", unknown(item_list(bytes(odd))), "equipment stat bit 8")
@@ -212,7 +240,11 @@ titles = lambda d: {k: v["title"] for k, v in d.items()}
 check("room signs: owner -> title", titles(ps.room_shops()), {1: "NX", 2: "cheap"})
 with open(rec, "a") as f:
     f.write(line("0x22a", struct.pack("<HI", 0x22A, 2), t0 + 4 * MS))
-check("a player left: their shop gone", titles(ps.room_shops()), {1: "NX"})
+check("a player whose character id is another owner's account number left: no shop gone", titles(ps.room_shops()),
+      {1: "NX", 2: "cheap"})
+with open(rec, "a") as f:
+    f.write(line("0x22a", struct.pack("<HI", 0x22A, 2 + 1000), t0 + 5 * MS))
+check("a shop owner left (by the character id): their shop gone", titles(ps.room_shops()), {1: "NX"})
 with open(rec, "a") as f:
     f.write(line("0x578", header("NX", "NotAmy"), t0 + 10 * MS))
     f.write(line("0x579", LIST, t0 + 11 * MS)[:40])   # (half a line: the proxy is still writing it)

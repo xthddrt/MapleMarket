@@ -435,7 +435,8 @@ def same_slots(prev_rows, rows):
             if c["id"] in out:
                 continue
             fits = [i for i, p in enumerate(prev_rows) if i not in taken and (
-                (rule == "copy" and _get(c, "serial") is not None and _get(p, "serial") == _get(c, "serial") and counts(p, c))
+                (rule == "copy" and _get(c, "serial") is not None and _get(p, "serial") == _get(c, "serial")
+                 and p["item_id"] == c["item_id"] and counts(p, c))   # (a new character's starter set shares one serial)
                 or (rule == "alike" and alike(p, c) and counts(p, c))
                 or (rule == "misread" and alike(p, c) and not p["sold"]))]
             if fits:

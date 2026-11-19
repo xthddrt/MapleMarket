@@ -12,12 +12,23 @@ A new build: tools/remap_packets.py on a client-server recording from before the
 the full table and client-server's renumbering file), check the messages below on their bodies
 (tests/test_opcodes_<date>.py), then add a set here, newest first. A build with the same numbers as the one before:
 add its stamp to that set's "builds".
+
+An update can also move fields inside a message (2026-11-18: five flags added to every player's look). Each set says
+where the fields MapleMarket reads by offset are ("layout"); packet_shop's item lists are read field by field in the
+client's order and refuse a list that doesn't end exactly, or that has two slots of one item with one serial. Before
+adding a set, run tools/check_shop_layout.py on a recording of the new build: it checks every shop list, sign and leave
+in it with that set's layout and says what doesn't fit.
 """
 import os
 import struct
 import json
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# Where packet_shop reads a player's ids (checked on every recording 2026-11-15..18, tools/check_shop_layout.py): the
+# player entering (0x229 / 0x22d) has the ACCOUNT number at 2 and the character id at 6; the player leaving (0x22a /
+# 0x22e) only the character id, at 2.
+LAYOUT_2026_11_15 = {"enter_account_at": 2, "enter_character_at": 6, "leave_character_at": 2}
 
 SETS = [
     {"name": "2026-11-18",   # tools/packet_numbers_2026-11-18.md; tests/test_opcodes_20261118.py
@@ -27,14 +38,16 @@ SETS = [
                 "change_channel_refused": 0x1B4,   # (not seen yet: placed by its run, 0x1a8..0x1ca all -4)
                 "shop_header": 0x578, "shop_item_list": 0x579, "opcode_table": 0x32},
      "client": {"enter_portal": 0xD3},
-     "client_table_base": 0xC7},
+     "client_table_base": 0xC7,
+     "layout": LAYOUT_2026_11_15},
     {"name": "2026-11-15",   # the numbers the packet reading was built on (2026-11-15 .. 2026-11-17)
      "builds": (),
      "from_ns": 0,
      "server": {"set_field": 0x1A9, "user_enter_field": 0x22D, "user_leave_field": 0x22E,
                 "change_channel_refused": 0x1B8, "shop_header": 0x57A, "shop_item_list": 0x57B, "opcode_table": 0x32},
      "client": {"enter_portal": 0xD3},
-     "client_table_base": 0xC7},
+     "client_table_base": 0xC7,
+     "layout": LAYOUT_2026_11_15},
 ]
 
 

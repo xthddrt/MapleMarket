@@ -47,7 +47,12 @@ checks += [
 ]
 feed._take({"kind": "message", "direction": "server_to_client", "conn": 5, "time_ns": t0 + 9000, "opcode": "0x22a",
             "body_hex": struct.pack("<HI", 0x22A, owner).hex()}, "rec")
-checks.append(("Feed: the owner leaving takes the sign away", owner in feed.signs, False))
+checks.append(("Feed: a player whose character id is the owner's account number leaving: the sign stays",
+               owner in feed.signs, True))
+character = struct.unpack_from("<I", B["shop_owner"], 6)[0]   # (the player leaving names only the character)
+feed._take({"kind": "message", "direction": "server_to_client", "conn": 5, "time_ns": t0 + 9500, "opcode": "0x22a",
+            "body_hex": struct.pack("<HI", 0x22A, character).hex()}, "rec")
+checks.append(("Feed: the owner leaving (by the character id) takes the sign away", owner in feed.signs, False))
 
 bad = 0
 for name, got, want in checks:

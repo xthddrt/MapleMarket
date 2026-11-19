@@ -200,13 +200,13 @@ def scan_detail(db, scan_id, offers=None, history=True):
     seen = {}
     if serials:
         for r in db.execute(
-                "SELECT l.serial, s.id AS scan_id, s.seller, s.channel, s.room, s.scanned_at, l.price, l.bundle_size, "
+                "SELECT l.serial, l.item_id, s.id AS scan_id, s.seller, s.channel, s.room, s.scanned_at, l.price, l.bundle_size, "
                 f"l.quantity, l.sold FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.serial IN ({','.join('?' * len(serials))}) "
                 "AND l.scan_id != ? ORDER BY julianday(s.scanned_at), s.id", (*serials, scan_id)):
-            seen.setdefault(r["serial"], []).append({k: r[k] for k in r.keys() if k != "serial"})
+            seen.setdefault((r["serial"], r["item_id"]), []).append({k: r[k] for k in r.keys() if k not in ("serial", "item_id")})
     for it in listings:
-        if it.get("serial") and history:
-            it["serial_history"] = seen.get(it["serial"], [])
+        if it.get("serial") and history:   # (the same item too: a new character's starter set shares one serial)
+            it["serial_history"] = seen.get((it["serial"], it["item_id"]), [])
     sales = [dict(r) for r in db.execute(
         "SELECT kind, item_name, quantity, quantity_assumed, unit_price, bundle_size, mesos, name_verified, "
         f"price_verified, item_id_verified, stats, stats_checked, {sale_flags(db, '')}, sold_after, seen_at "

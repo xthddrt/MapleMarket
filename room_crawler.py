@@ -1340,7 +1340,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                   + (" (a room with no shops: two looks agree)" if not look["shops"] else ""))
     shops, location, frame = look["shops"], look["location"], look["frame"]
     board_clicks, tail_clicks, seen_in = look["board_clicks"], look["tail_clicks"], look["seen_in"]
-    ids = look.get("ids")   # sign point -> its owner's character id (the server's list)
+    ids = look.get("ids")   # sign point -> its owner's account number (the server's list)
     if ids is None and view is not None:
         # A screen look: learn the room's view from it, and tell which sign is whose
         off = learn_view(room, view, [location.get(p, p) for p in shops]) or view_offset(room)
