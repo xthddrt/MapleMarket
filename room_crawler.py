@@ -255,7 +255,7 @@ NEVER_OK_FLAG = os.path.join(sr.ROOT, "logs", "never_ok.flag")   # (the same acr
 # The only boxes whose OK may be clicked: information messages known to need nothing else (fail closed: any other
 # box that Esc doesn't close stops what is being done; code review 2026-10-11)
 INFO_BOX = re.compile(r"room is full|is full|not enough|enough\s*meso|cannot|can.t|unable|closed|try again|busy|"
-                      r"not available|no longer|already in a room", re.I)   # ("The player is already in a room.": Esc
+                      r"not available|no longer|already in a room|could not be found|not be found", re.I)   # ("The player is already in a room.": Esc
                       # doesn't close it, its OK does; owner, 2026-10-13: "you should click ok and then resume")
 
 

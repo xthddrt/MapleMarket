@@ -61,6 +61,8 @@ NEAR_PX = 48       # ... this far around it (the panel moves only between its st
 PICTURE_OFFSET = (17, 25)     # the map picture's top-left, from the title bar template's top-left (compact panel)
 WALK_SPEED = 160     # map pixels per second while an arrow key is held (measured)
 TAP_S = 0.1          # how long to tap an arrow key per minimap pixel (16 map pixels) left to go
+TAP_MAX_S = 0.4      # a tap grows (1.4x each time the dot didn't move) to this at most: unbounded, 30 taps that never moved
+                     # reached hours (2026-11-19 07:05, :6: a "The room could not be found." box held the keys)
 PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot positions where each portal let us in
 if sr.gio.WINE:   # each PC learns its own (one shared file would get conflicting counts from the PCs): _mac, _linux
     PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
@@ -342,10 +344,16 @@ WALK_INTERRUPT = None   # the money account's sweep: orders.pending (owner, 2026
 def walk_to_dot(hwnd, target, log=print):
     """Walk along the floor until the dot is exactly on `target`: the long way in one hold (stopping
     a minimap pixel short), the rest in taps that adjust if they overshoot or don't move."""
+    import room_crawler
     tap, last = TAP_S, None
-    for _ in range(30):
+    for i in range(30):
         if WALK_INTERRUPT is not None and WALK_INTERRUPT():
             raise WalkInterrupted()
+        # a game message box takes every key while it's open (2026-11-19 07:05, :6: a missed rush into room 7 left "The
+        # room could not be found." up and the walk held the arrows for ever): closed at the start and whenever we
+        # didn't move
+        if i == 0 and room_crawler.dismiss_popup(hwnd):
+            log("  closed a message box that was holding the keys")
         pos = find_dot(hwnd)
         if pos is None:
             path = sr.capture_path("failed", what="mover_no_dot")
@@ -357,11 +365,15 @@ def walk_to_dot(hwnd, target, log=print):
         # tries at room 12's 114.0 with two games on the PC, 2026-11-12: the taps overshot one way and the other)
         if abs(diff) <= 0.5:
             return True
+        if diff == last and room_crawler.dismiss_popup(hwnd):
+            log("  closed a message box that was holding the keys")
+            last = None
+            continue
         if last is not None and abs(last) <= 2:
             if diff * last < 0:
                 tap *= 0.7    # overshot: shorter taps
             elif diff == last:
-                tap *= 1.4    # didn't move: longer taps
+                tap = min(tap * 1.4, TAP_MAX_S)    # didn't move: longer taps
         key = "right" if diff > 0 else "left"
         cells = abs(diff)
         hold = (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells
@@ -611,7 +623,8 @@ def _rush_floor(hwnd, key, frm, to, log):
     if rush_through_portal(hwnd, portal_dots(key)[0], _on_floor(to), log, floor=frm):
         return True
     log("  rush to the floor portal missed; the careful way")
-    return False
+    _close_box_after_rush(hwnd, log)   # (2026-11-19 06:38 on :6: the rush pressed Up 0 times, the dot never moved; Up
+    return False                       #  failed at 3 spots and the game was restarted)
 
 
 def _careful_floor(hwnd, key, to, log):
@@ -702,6 +715,7 @@ def _rush_into_room(hwnd, room, floor, log=print):
     if rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor):
         return _new_map_after_rush(hwnd, room, t_rush, log, settle=0.4)   # (0.4: let it finish fading in)
     _await_late_map(t_rush)
+    _close_box_after_rush(hwnd, log)
     here = where_am_i(hwnd, fresh=True, log=log)   # (collapses the minimap: opened again below)
     if here == room:
         log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
@@ -830,6 +844,14 @@ def _await_late_map(t_rush):
     packet_shop.map_now(since=t_rush, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_rush) else LATE_MAP_S)
 
 
+def _close_box_after_rush(hwnd, log):
+    """A missed rush's Up presses can leave a game message box open ("The room could not be found.", 2026-11-19 07:05
+    on :6, room 7): it takes M and every arrow, so the careful way couldn't move. Closed before it starts."""
+    import room_crawler
+    if room_crawler.dismiss_popup(hwnd):
+        log("  closed a message box the rush left open")
+
+
 def _through_portal(t0):
     """arrived() for a rush at a map portal: the client's "enter portal" since t0 (packet_shop.portal_since: sent the
     moment Up takes it, so the rush lets go of its keys at once, not walking on into the new map), or the screen went
@@ -896,6 +918,7 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
         # room 4 by the order's shop, the careful way looked for its dot on the Entrance minimap, pressed Up in the
         # room and gave the order up): read the map's name first, and go on if it's the room.
         _await_late_map(t_rush)
+        _close_box_after_rush(hwnd, log)
         here = where_am_i(hwnd, fresh=True, log=log)
         if here == room:
             log(f"  the rush's fade wasn't seen, but we're in room {room}: going on")
