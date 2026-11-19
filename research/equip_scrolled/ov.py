@@ -27,7 +27,10 @@ principles way to formulate the value"): a copy is worth what it can still becom
     python research/equip_scrolled/ov.py data.pkl            # grid over q and kappa, scores, examples
 """
 import collections
+import gc
 import math
+import multiprocessing
+import os
 import pickle
 import statistics
 import sys
@@ -36,6 +39,26 @@ import numpy as np
 
 T = 4
 ITERS = 26
+WORKERS = 8   # the DP's rows split over this many forked processes (owner, 2026-11-19: the refresh as fast as possible)
+
+
+def _split(f, idx):
+    """f(idx) by WORKERS forked processes, each on a part of idx, the results concatenated (Windows, or few rows: in this
+    one). Each row's numbers are its own: the same as in one call."""
+    if not hasattr(os, "fork") or WORKERS <= 1 or len(idx) < 2000:
+        return f(idx)
+    global _F
+    _F = f
+    gc.freeze()   # (this process's objects left out of the workers' garbage collection: their memory stays shared)
+    try:
+        with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
+            return np.concatenate(pool.map(_run, np.array_split(idx, WORKERS)))
+    finally:
+        gc.unfreeze()
+
+
+def _run(part):
+    return _F(part)
 
 
 def base_price(r):
@@ -158,15 +181,23 @@ class Pairs:
         m, v, w0 = np.zeros(n), np.zeros(n), np.zeros(n)
         for N in np.unique(self.N):
             sel = np.where(self.N == N)[0]
-            scale = self.Bp[sel] + self.C[sel].max(1)
-            lo, hi = np.log(scale * 1e-9), np.log(scale * 1e3)
-            zero = np.zeros(len(sel))
-            for _ in range(0 if level is not None else ITERS):      # the fair bet: V(0, N) = B, increasing in m
-                mid = (lo + hi) / 2
-                high = self._dp(sel, np.exp(mid), zero, u0[sel], q)[:, N] > self.Bp[sel]
-                hi, lo = np.where(high, mid, hi), np.where(high, lo, mid)
-            m[sel] = np.exp((lo + hi) / 2) if level is None else level[sel]
-            dp = self._dp(sel, m[sel], E0[sel], u0[sel], q)
+            # (the fair bet doesn't depend on the copy, only on its scroll kinds and prices and its clean price: solved
+            #  once per distinct one, the same numbers; owner, 2026-11-19: the refresh as fast as possible)
+            _, one, back = np.unique(np.column_stack([self.G[sel], self.P[sel], self.C[sel], self.S[sel], self.ok[sel],
+                                                      self.delta[sel], u0[sel], self.Bp[sel]]),
+                                     axis=0, return_index=True, return_inverse=True)
+
+            def bet(us):
+                scale = self.Bp[us] + self.C[us].max(1)
+                lo, hi = np.log(scale * 1e-9), np.log(scale * 1e3)
+                zero = np.zeros(len(us))
+                for _ in range(ITERS):      # the fair bet: V(0, N) = B, increasing in m
+                    mid = (lo + hi) / 2
+                    high = self._dp(us, np.exp(mid), zero, u0[us], q)[:, N] > self.Bp[us]
+                    hi, lo = np.where(high, mid, hi), np.where(high, lo, mid)
+                return np.exp((lo + hi) / 2)
+            m[sel] = _split(bet, sel[one])[back.reshape(-1)] if level is None else level[sel]
+            dp = _split(lambda part: self._dp(part, m[part], E0[part], u0[part], q), sel)
             v[sel], w0[sel] = dp[np.arange(len(sel)), self.L[sel]], dp[:, 0]
         best = np.full(len(self.rows), -np.inf)
         np.maximum.at(best, self.ri, v)

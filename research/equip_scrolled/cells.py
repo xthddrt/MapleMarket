@@ -150,13 +150,20 @@ class Data:
         for i in np.argsort(self.t, kind="stable"):
             by[(rows[i]["item"], rows[i]["cell"])].append(i)
         self.sc = [None] * n      # (log10 prices, ages ms, same seller, same serial, sale index) of the cell's earlier sales, oldest first
+        # (each cell's rows are in time order: the earlier sales are a prefix; sellers and serials as numbers, to compare
+        #  them all at once: the same arrays, 27 s -> a few)
+        sn, cn = {}, {}
+        seller = np.array([sn.setdefault(r["seller"], len(sn)) for r in rows])
+        serial = np.array([cn.setdefault(r["serial"], len(cn)) for r in rows])
+        no_serial = cn.get(None, -1)
         for g in by.values():
             g = np.array(g)
+            sold = g[self.real[g]]
+            ts = self.t[sold]
             for i in g:
-                e = g[(self.t[g] < self.t[i]) & self.real[g]]
-                self.sc[i] = (self.y[e], self.t[i] - self.t[e],
-                              np.array([rows[j]["seller"] == rows[i]["seller"] for j in e], bool),
-                              np.array([rows[i]["serial"] is not None and rows[j]["serial"] == rows[i]["serial"] for j in e], bool), e)
+                e = sold[:np.searchsorted(ts, self.t[i])]
+                self.sc[i] = (self.y[e], self.t[i] - self.t[e], seller[e] == seller[i],
+                              (serial[e] == serial[i]) & (serial[i] != no_serial), e)
         self.ak = [None] * n      # (log10 prices, same seller) of the cell's live asks
         self.better = np.full((n, 2), np.inf)     # the cheapest strictly better live copy: any seller, another seller
         for i, r in enumerate(rows):

@@ -24,6 +24,7 @@ Per copy:
     scrolls raise, at the sale: the cheapest fair / (success rate x points) over its Lesser/Intermediate/Greater;
   tiers  {stat: [[success rate, points, destroys on failure (Chaos)]]} of the item's scrolls
 """
+import bisect
 import json
 import math
 import os
@@ -86,14 +87,7 @@ class Fair:
         ts, fs, med = self.cache[iid]
         if not ts:
             return med
-        lo, hi = 0, len(ts)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if ts[mid] <= t:
-                lo = mid + 1
-            else:
-                hi = mid
-        return fs[max(lo - 1, 0)]
+        return fs[max(bisect.bisect_right(ts, t) - 1, 0)]   # (the last point at or before t; 5 million calls a run)
 
 
 def assign(D, base, k, opts):
