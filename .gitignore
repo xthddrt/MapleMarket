@@ -36,3 +36,4 @@ research/**
 *.db-wal
 *.db-shm
 room_views.json
+market.db.before-*

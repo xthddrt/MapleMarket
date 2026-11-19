@@ -12,6 +12,9 @@ sales are worked out again because sales.py changed.
 
     .venv/bin/python tools/repair_serials.py [RECORDING.jsonl ...]        dry run: what would change
     .venv/bin/python tools/repair_serials.py --apply [RECORDING.jsonl ...]
+    .venv/bin/python tools/repair_serials.py --apply --no-rebuild ...   the serials only (safe while the scraper runs:
+                                                     small transactions); then, with the scraper stopped:
+    .venv/bin/python -c "import sqlite3, sales, shop_reader as sr; sales.rebuild(sqlite3.connect(sr.DB_PATH))"
 
 Recordings: captures/packets/proxy-*.jsonl by default. Make a copy of market.db first (--apply says where it put one).
 Run it after the scraper runs today's packet_shop (a scraper started before keeps writing the old serials; run again).
@@ -31,6 +34,7 @@ import shop_reader as sr  # noqa: E402
 from tools.check_packet_shops import opens  # noqa: E402
 
 MATCH_S = 30     # a scan starts within this long of its shop's header (the click, then the window)
+BATCH = 2000     # listings changed per transaction
 RECENT_MIN = 10  # scans younger than this are left alone (the scraper may still be writing them)
 
 
@@ -77,8 +81,8 @@ def plan(db, paths):
 
 
 def main(argv):
-    apply = "--apply" in argv
-    paths = [p for p in argv if p != "--apply"] or sorted(glob.glob(os.path.join(ps.ROOT, "captures", "packets", "proxy-*.jsonl")))
+    apply, rebuild = "--apply" in argv, "--no-rebuild" not in argv
+    paths = [p for p in argv if p not in ("--apply", "--no-rebuild")] or sorted(glob.glob(os.path.join(ps.ROOT, "captures", "packets", "proxy-*.jsonl")))
     db = sqlite3.connect(sr.DB_PATH, timeout=60)
     new, c = plan(db, paths)
     for k, v in sorted(c.items()):
@@ -89,10 +93,16 @@ def main(argv):
     copy = sr.DB_PATH + datetime.now().strftime(".before-serials-%Y%m%d-%H%M%S")
     db.execute("VACUUM INTO ?", (copy,))
     print("copy of the database before:", copy)
-    with db:
-        db.executemany("UPDATE listings SET serial = ? WHERE id = ?", [(v, k) for k, v in new.items()])
-    print(f"{len(new)} serials changed; working out the sales again ...")
-    sales.rebuild(db)
+    rows = [(v, k) for k, v in new.items()]
+    for i in range(0, len(rows), BATCH):   # (short transactions: a scraper writing meanwhile waits at most ~5 s)
+        with db:
+            db.executemany("UPDATE listings SET serial = ? WHERE id = ?", rows[i:i + BATCH])
+    print(f"{len(new)} serials changed")
+    if rebuild:
+        print("working out the sales again ...")
+        sales.rebuild(db)
+    else:
+        print("sales not worked out again (--no-rebuild): do it with the scraper stopped (see the top of this file)")
     print("done")
     return 0
 
