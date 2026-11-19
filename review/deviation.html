@@ -147,7 +147,7 @@ let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same
 // numbers on 2026-11-19). Its numbers change at the owner's request, not with a refit.
 let LIVE_CURVE = BUILTIN;
-let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {fee: 0.03};
+let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, LIVE = {fee: 0.03};   // (cheapest against fair first: owner, 2026-11-19)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fair : r[k] ?? -Infinity;
