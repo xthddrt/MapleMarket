@@ -2,19 +2,20 @@
 offer of the items we buy, the rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
 stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
 discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
-if bought and sold at our list price, and the live buy rule's limit and discount. Run by refresh_scalp.py --feed right
-after the feed (its fair and sigma); deploy/push_backtest.py deviation copies it to the server.
+if bought and sold at our list price, and the live buy rule's limit and discount. Run by refresh_scalp.py --fair right
+after the Fair export (its fair and sigma lines: central/fair_web; no feed needed since 2026-11-19, the refresh as fast as
+possible); deploy/push_backtest.py deviation copies it to the server.
 
-    <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web]
+    <repo>/.venv-research/Scripts/python research/optimize/export_deviation.py [--out central/deviation_web] [--db research.db]
 
 Writes deviation_web/quotes.json {"meta", "cols", "rows"}; no seller names. An offer: one seller's listing of an item at
 one price each, the first time it was seen (every slot of that shop at that price in that visit together: 'units'); our
 own accounts' offers, items we don't buy (trade_items.buy_ids: time-limited ones left out), NX read as untradable after a transaction and items with fewer than buy_rule.MIN_SALES known
 sales are left out (owner, 2026-11-19: "it needs to not show what is considered a deviation if its something not
 tradable"): an offer is shown only when its item had MIN_SALES sales known before the offer was seen (a new item's
-first offers never, every kind alike). Stars, bullets and EXTRA_IDS: fair, sigma and sales counts from the Fair tab
-(central/fair_web) when the feed hasn't them; stars and bullets are bought since 2026-11-19 (trade_items, as an NX
-piece: one slot a set), EXTRA_IDS never (buys 0, the limit and ROI as if); a set is one unit at its full price, whatever its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
+first offers never, every kind alike). Every item's latest fair, sigma and 24 h sales from the Fair tab
+(central/fair_web/items.json; the feed's until 2026-11-19), its kind as the feed's: stackable (stackable(), strategy.stackable's rule), else
+an NX piece; stars and bullets are bought since 2026-11-19 (trade_items, as an NX piece: one slot a set), EXTRA_IDS never (buys 0, the limit and ROI as if); a set is one unit at its full price, whatever its charge (fairprice/harness/data.recharge_unit). A time-limited copy (the game server's expires_at, 2026-11-15) is another product than the item's
 fair price is for: left out of the rows and listed apart, flagged ("timed": [seen, pc, item, price each, expires_at]).
 """
 import argparse
@@ -43,7 +44,7 @@ WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "roi_slot", "limit", "disc",
         "buys", "s24", "units", "lesser"]   # (lesser: 1 a Lesser stat scroll, its own slot charge: OWNER_DECISIONS 46)
-KIND = {"stackable": "S", "NX piece": "N"}   # the feed's kinds; "R" stars / bullets, "O" EXTRA_IDS
+# kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS
 
 
 def fair_line(key):
@@ -56,12 +57,19 @@ def fair_line(key):
     return out or None
 
 
-def extras(db):
-    """{item_id: the feed-like row} of the stars, bullets and EXTRA_IDS, from the Fair tab's items.json."""
-    try:
-        fw = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))["items"]
-    except (OSError, ValueError, KeyError):
-        return {}
+def stackable(db):
+    """strategy.stackable's rule (the feed's kinds; not imported: strategy loads the backtest engine): Etc, Use and Setup
+    items unless their max_stack is 1, and any item ever listed with quantity > 1."""
+    return ({i for i, c, m in db.execute("SELECT item_id, category, max_stack FROM game_items")
+             if c in ("Etc", "Use", "Setup") and str(m) not in ("1", "1.0")}
+            | {i for (i,) in db.execute("SELECT DISTINCT item_id FROM listings WHERE quantity > 1 AND item_id IS NOT NULL")})
+
+
+def items(db, buy):
+    """{item_id: {fair, sigma_log10, n_sales, sales_24h, kind, stack}} of the items shown, from the Fair tab's items.json:
+    the items we buy (S / N), every star and bullet (R) and EXTRA_IDS (O)."""
+    fw = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))["items"]
+    stack_ids = stackable(db)
     have = {c[1] for c in db.execute("PRAGMA table_info(game_items)")}
     stack = (dict(db.execute("SELECT item_id, COALESCE(stack_limit, max_stack, 1) FROM game_items"))
              if {"stack_limit", "max_stack"} <= have else {})
@@ -71,20 +79,18 @@ def extras(db):
         if not k.isdigit() or not r.get("fair") or not r.get("sigma_pct"):
             continue
         iid = int(k)
-        kind = "R" if iid // 10000 in RECHARGE else "O" if iid in EXTRA_IDS else None
+        kind = ("R" if iid // 10000 in RECHARGE else "O" if iid in EXTRA_IDS
+                else ("S" if iid in stack_ids else "N") if iid in buy else None)
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100), "n_sales": r.get("sales"),
                         "sales_24h": r.get("sales_24h"), "kind": kind, "stack": (stack.get(iid) or 1) > 1}
     return out
 
 
-def build(db_path, feed_path, hours=WINDOW_H):
+def build(db_path, hours=WINDOW_H):
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    feed = json.load(open(feed_path, encoding="utf-8"))
     buy = {int(i) for i in trade_items.buy_ids(db)}
-    fi = {int(r["item_id"]): dict(r, kind="R" if int(r["item_id"]) // 10000 in RECHARGE else KIND.get(r.get("kind")))
-          for r in feed["items"] if r.get("item_id") is not None and int(r["item_id"]) in buy and KIND.get(r.get("kind"))}
-    fi.update({i: r for i, r in extras(db).items() if i not in fi})
+    fi = items(db, buy)
     untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
     gname = dict(db.execute("SELECT item_id, name FROM game_items"))   # (the full game name: a listing's can be cut short)
     mf, M = dict(BR.SAVED), BR.SAVED["trading_mesos"]   # (the live rule: buyer.rule_params / trading_mesos)
@@ -178,9 +184,8 @@ def main(argv=None):
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--hours", type=float, default=WINDOW_H)
     ap.add_argument("--db", default=os.path.join(CENTRAL, "central.db"))
-    ap.add_argument("--feed", default=os.path.join(CENTRAL, "feed_web", "items.json"))
     args = ap.parse_args(argv)
-    data = build(args.db, args.feed, args.hours)
+    data = build(args.db, args.hours)
     os.makedirs(args.out, exist_ok=True)
     tmp = os.path.join(args.out, "quotes.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:

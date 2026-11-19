@@ -5,7 +5,8 @@ The owner is continuing this on desk2. Everything below is from the 2026-10-17 s
 ## Where things are
 - **Website tab:** maplestory-market.com/deviation. Every offer of the items we buy over the last 24 h, by standard
   deviations below fair, with fair, ROI, and the live rule's buy limit and discount. It refreshes every 12 h with the
-  pricing feed (`research/optimize/export_deviation.py`; `refresh_scalp.DEVIATION_EVERY_H`; OWNER_DECISIONS 36).
+  pricing feed (`research/optimize/export_deviation.py`; `refresh_scalp.DEVIATION_EVERY_H`; OWNER_DECISIONS 36). Since
+  2026-11-19 with the Fair tab instead (`refresh_scalp.py --fair`), on its fair lines; no feed needed.
 - **The same table as a private artifact** (18 h, made earlier): https://claude.ai/artifact/3ZT5sge6b4A4q4N9YfKapP
 - **The study:** `research/deviation/sigma_study.py` (`--hours`, `--top`). It reprints every table below from fresh
   data.

@@ -91,7 +91,6 @@ HARNESS = os.path.join(RESEARCH, "fairprice", "harness")
 BACKTEST = os.path.join(RESEARCH, "backtest")
 REQUIREMENTS = os.path.join(RESEARCH, "requirements.txt")
 TABLE_HOURS = (12, 24)                        # the fill tables the two windows use (strategy.WINDOWS)
-DEVIATION_EVERY_H = 12   # the Deviation tab's refresh (export_deviation.py: the last 24 h)
 STATS_EVERY_MIN = 60   # --feed: the item stats (export_item_stats.py) about every hour (strategy.STATS_EVERY_MIN)
 SAME_DATA_SKIP = ("realpath", "lean")         # fingerprint fields that say where a copy is, not what is in it
 _to_file = True                               # this PC: the log file; server mode: stdout only (journald)
@@ -482,17 +481,9 @@ def main(argv=None):
                 extras = threading.Thread(target=_extras, name="feed extras")
                 extras.start()
             run("export feed", [PY, os.path.join(HERE, "export_feed.py")], env)
-            dev = False   # the Deviation tab: every DEVIATION_EVERY_H, the last 24 h (owner, 2026-10-17: "just update
-            #   it every 12 hours. for the last 24 hour period"), from the feed just made; never stops the feed
-            dpath = os.path.join(CENTRAL, "deviation_web", "quotes.json")
-            if not os.path.exists(dpath) or time.time() - os.path.getmtime(dpath) > DEVIATION_EVERY_H * 3600 - 300:
-                try:
-                    run("export deviation", [PY, os.path.join(HERE, "export_deviation.py")], env)
-                    dev = True
-                except Exception as e:   # noqa: BLE001
-                    log(f"  (the Deviation tab not refreshed: {e})")
+            # (the Deviation tab: with the Fair tab since 2026-11-19, below; it needs the feed no more)
             if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"] + (["deviation"] if dev else []), env)
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "feed"], env)
             log(f"=== feed {'pushed' if args.push else 'made'} in {time.time() - t0:.0f} s"
                 + ("; the hourly item stats still running" if extras is not None and extras.is_alive() else ""))
             if extras is not None:
@@ -512,8 +503,15 @@ def main(argv=None):
             except Exception as e:   # noqa: BLE001
                 log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
             run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
+            dev = False   # the Deviation tab (the last 24 h) on the Fair tab's lines just made; never stops the Fair tab
+            try:
+                run("export deviation", [PY, os.path.join(HERE, "export_deviation.py"), "--db", research_db], env)
+                dev = True
+            except Exception as e:   # noqa: BLE001
+                log(f"  (the Deviation tab not refreshed: {e})")
             if args.push:
-                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else []), env)
+                run("push", [PY, os.path.join(REPO, "deploy", "push_backtest.py"), "fair"] + (["equip_deviation"] if equip else [])
+                    + (["deviation"] if dev else []), env)
             log(f"=== fair done in {time.time() - t0:.0f} s")
             return 0
         if not server:

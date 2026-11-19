@@ -1,6 +1,6 @@
 """The deviation study (owner, 2026-10-17): of the offers of the items we buy, how the live buy rule relates to how far
 below fair (in the item's standard deviations) each one is, and a ranking that favours big, unusual deals. Uses the
-Deviation tab's own rows (research/optimize/export_deviation.py: central/central.db and central/feed_web/items.json).
+Deviation tab's own rows (research/optimize/export_deviation.py: central/central.db and central/fair_web).
 
     .venv-research/Scripts/python.exe research/deviation/sigma_study.py [--hours 18] [--top 30]
 
@@ -22,9 +22,8 @@ def main(argv=None):
     ap.add_argument("--hours", type=float, default=18)
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--db", default=os.path.join(X.CENTRAL, "central.db"))
-    ap.add_argument("--feed", default=os.path.join(X.CENTRAL, "feed_web", "items.json"))
     args = ap.parse_args(argv)
-    d = X.build(args.db, args.feed, args.hours)
+    d = X.build(args.db, args.hours)
     C = {c: i for i, c in enumerate(d["cols"])}
     rows = [dict(zip(d["cols"], r)) for r in d["rows"]]
     slot = d["meta"]["slot_charge"]
