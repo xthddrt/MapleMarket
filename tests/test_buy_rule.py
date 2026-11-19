@@ -1,4 +1,5 @@
-"""The buy rule by trading mesos (buy_rule.py; owner, 2026-10-12) and its use in buyer.on_page, on the committed
+"""The retired margin rule (buy_rule.USE_S_CURVE off; the live rule since 2026-11-19 is the S-curve:
+tests/test_buy_s_curve.py). The buy rule by trading mesos (buy_rule.py; owner, 2026-10-12) and its use in buyer.on_page, on the committed
 parameters (research/optimize/mesos_filter_params.json) and made-up pages. No game, no network: orders and clicks are
 stubbed. Prints each case and ends with "FAILURES: n"."""
 import json
@@ -17,6 +18,8 @@ orders.sends_orders = lambda: False
 
 MF = json.load(open(os.path.join(ROOT, "research", "optimize", "mesos_filter_params.json"), encoding="utf-8"))
 MF.update(trading_mesos=400_000, rule="mesos", loc=BR.SAVED["loc"])   # (the store's price: what the buyer counts)
+BR.USE_S_CURVE = False   # (the margin rule and its triggers, kept in buy_rule.py behind the switch: the S-curve, live
+                         #  since 2026-11-19, is tests/test_buy_s_curve.py)
 RATIO0, BR.RATIO_BUY = BR.RATIO_BUY, None   # (the margin rule's own limits first: the 0.60 trigger is checked at the end)
 checks = []
 

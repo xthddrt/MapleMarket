@@ -1,13 +1,14 @@
-# The Deviation tab's S-curve (way to buy 4)
+# The Deviation tab's S-curve
 
 The owner, 2026-11-19: "this is a very good fit. please add this into the maplemarket repo as the fourth filter for
 deviations. get it running and usable. and save the logics and steps of what to do with data to get it refit so i
-can refit when i have more data."
+can refit when i have more data." Then: "for deviations tab i want you to retire the 3 other filter. just keep the
+fourth one. and have it active. and have a button i can click for it to refit all those parameters."
 
 ## What it is
 
-On the Deviation tab (`review/deviation.html`, **Try a buy rule → 4. Deeper for cheaper items**), an offer is bought
-when its price is at or under
+On the Deviation tab (`review/deviation.html`, **Buy rule: deeper for cheaper items**, the tab's only rule since the
+margin rule, the σ trigger and the × fair trigger were retired from it), an offer is a buy when its price is at or under
 
     bid = fair × [ floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)^steepness) ]
 
@@ -26,10 +27,11 @@ with one ceiling for both kinds and a floor, half-way fair and steepness for eac
 | stackable | 0.28 | 0.32 | 0.42 | 0.55 | 0.66 | 0.71 | 0.74 | 0.75 |
 | non-stackable | 0.51 | 0.53 | 0.55 | 0.59 | 0.63 | 0.68 | 0.71 | 0.73 |
 
-It is a page filter, as the tab's other ways to buy are to try: it opens unticked (the live buyer has no S-curve) with
-these numbers in its seven boxes, buys "whatever the limit says" like 2 and 3, and marks what it alone buys "(S)"; the
-**S-curve bid** column shows each offer's bid. `buy_rule.py` and the buyers are unchanged: making it live is a separate
-decision.
+The tab always applies it: its seven boxes open with the website's fitted numbers (`/api/deviation/curve`, else the
+fit above, built into the page), the **S-curve bid** and **S-curve buys** columns show each offer's bid and whether it is a
+buy, and the summary sets what it buys against the live buyer's (**Live limit**, **Live buys**: `buy_rule.py`, unchanged:
+making the S-curve live is a separate decision). Any box can be changed to try it; **Back to the fitted numbers** undoes
+that; **Refit from the latest data** fits again (below).
 
 ## Why it is shaped like this (the owner's decisions, 2026-11-19)
 
@@ -92,7 +94,7 @@ On the Linux PC (or any PC with the SSH key for `deploy/fetch_central.py`):
        .venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png --out central/bid_scurve.json
 
    `--fresh` runs `deploy/fetch_central.py` (→ `central/central.db`), `research/optimize/refresh_scalp.py --freeze-only
-   --source-db central/central.db` (→ `central/research.db`) and `research/deepdive/quotes/quote_book.py --pkl-only`;
+   --source-db central/central.db` (→ `central/research.db`) and `research/deepdive/quotes/quote_book.py --pkl-only --incremental` (only what's new since the last build);
    the fair events cache rebuilds by itself. Without `--fresh` it fits the snapshot already there.
    Other bounds: `--ceiling 0.75 --floor-stackable 0.25 --floor-nonstackable 0.50` (the defaults).
 4. Look: the chart (`central/` is not in git), the "!" floor warnings, the buying by range.
@@ -102,6 +104,29 @@ On the Linux PC (or any PC with the SSH key for `deploy/fetch_central.py`):
    including `review/deviation.html`, and restarts the service; it ships whatever else is on main too).
 
 The page's seven boxes let any number be tried on the live offers without refitting.
+
+## The Refit button
+
+**Refit from the latest data** on the tab does steps 3 and 5 by itself, with the ceiling and floors in the boxes:
+
+1. The page sends the request (and the boxes' ceiling and floors) to the website (`POST /api/deviation/refit`,
+   `review_server.ask_refit`), which records it in `/srv/market/data/deviation_curve/refit.json` ("requested"). A
+   second click while one waits or runs changes nothing.
+2. The refit PC's watcher (`research/optimize/refit_watch.py`) sees it within a minute over SSH, marks it "running",
+   runs `fit_bid_scurve.py --fresh` (about 10 minutes; one at a time, never beside a tab refresh: it holds
+   `refresh_scalp.py`'s lock), uploads the result as `deviation_curve/curve.json` and marks it "done" (or "failed",
+   with the reason). The chart goes to `central/bid_scurve.png` on that PC.
+3. The page, watching the state, puts the new numbers in its boxes. They are the website's from then on (anyone opening
+   the tab gets them). The website's server can't run the fit itself (2 GB, no swap, no research code).
+
+The watcher must be running on a PC with the server's SSH key and the research Python (on the Linux PC since
+2026-11-19):
+
+    cd ~/MapleMarket && setsid nohup .venv-research/bin/python research/optimize/refit_watch.py > logs/refit_watch.out 2>&1 < /dev/null &
+
+(`--once` looks once; `--now` refits without a request; `--local-dir DIR` reads and writes a folder instead of the server,
+to test with a local `review_server.py`.) If it isn't running, the page says the request is waiting. Its log:
+`research/optimize/refit_watch.log`. It does not start again by itself after the PC restarts.
 
 Notes: the snapshot's caches are pickles of the pandas that built them; a run with another pandas fails reading them
 (`NotImplementedError ... StringDtype`): use `.venv-research`, or another `MM_WORK` folder (they rebuild). The fit uses

@@ -267,10 +267,11 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
-**The Deviation tab's S-curve (way to buy 4, 2026-11-19)**: a bid ÷ fair that rises smoothly with fair, per kind
-(stackable / non-stackable), fitted to the cheapest 1% of mesos of the items we trade. What it is, why, and how to refit
-it with more data (one command: `.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart
-central/bid_scurve.png`): `research/optimize/DEVIATION_SCURVE.md`.
+**The Deviation tab's S-curve (2026-11-19, the tab's only buy rule)**: a bid ÷ fair that rises smoothly with fair, per
+kind (stackable / non-stackable), fitted to the cheapest 1% of mesos of the items we trade. The tab's **Refit** button
+fits it again on the newest data, through a watcher on the refit PC (`research/optimize/refit_watch.py`, which must be
+running); by hand: `.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png`.
+What it is, why, and every step: `research/optimize/DEVIATION_SCURVE.md`.
 
 **The strategy the owner settled on (2026-10-10):**
 - **The buy rule by trading mesos** (owner, 2026-10-12; `buy_rule.py`, evidence in `research/optimize/mesos_filter.py`):

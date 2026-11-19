@@ -164,7 +164,8 @@ def build(db_path, hours=WINDOW_H):
     meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out), "n_timed": len(timed), "n_young": young,
             "min_sales": BR.MIN_SALES,
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "rule": f"{BR.A_SCROLL_UNIT:,} a scroll unit ({BR.A_SCROLL_LESSER:,} a Lesser scroll's) / {BR.A_PIECE:,} an "
+            "rule": BR.s_describe() if getattr(BR, "USE_S_CURVE", False) else
+                    f"{BR.A_SCROLL_UNIT:,} a scroll unit ({BR.A_SCROLL_LESSER:,} a Lesser scroll's) / {BR.A_PIECE:,} an "
                     f"NX piece slot charge, cushion "
                     f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair rounded down to 3 digits then 9s"
                     + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair"

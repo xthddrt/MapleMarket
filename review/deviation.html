@@ -74,63 +74,34 @@
 <main>
   <div class="card"><div id="meta" class="muted">Loading the offers…</div></div>
 
+
   <div class="card">
-    <h2>Try a buy rule</h2>
-    <p class="muted" style="margin:0 0 10px">An offer is bought when <b>any ticked way</b> says buy. Untick a way to leave it
-      out; its numbers stay for when you tick it again.</p>
-    <div class="rules">
-      <section class="rule" id="rule-limit">
-        <label class="rhead"><input id="uselimit" type="checkbox" checked> 1. Under the limit <span class="tag">margin rule</span></label>
-        <p class="rdesc">Buy when the price is at or under the limit: what a unit nets at our list price after the 3% fee,
-          less its slot charge, less the cushion, and never over the cap.</p>
-        <div class="rfields">
-          <label>Slot charge: scroll unit<input id="aS" type="number" step="500" min="0"></label>
-          <label>Slot charge: Lesser scroll<input id="aL" type="number" step="500" min="0"></label>
-          <label>Slot charge: NX piece<input id="aN" type="number" step="500" min="0"></label>
-          <label>Cushion %<input id="k" type="number" step="1" min="0"></label>
-          <label>Cap × fair<input id="cap" type="number" step="0.01" min="0" max="1"></label>
-        </div>
-      </section>
-      <section class="rule" id="rule-sd">
-        <label class="rhead"><input id="usesd" type="checkbox" checked> 2. Far below fair <span class="tag">σ trigger</span></label>
-        <p class="rdesc">Buy any offer this many standard deviations under fair, whatever the limit says.</p>
-        <div class="cond">
-          <span>σ below fair at or below</span><input id="sdbuy" type="number" step="0.5" max="0" placeholder="-4"><span>σ</span>
-          <span>and price at or under</span><input id="sdratio" type="number" step="0.05" min="0" max="1" placeholder="any"><span>× fair</span>
-        </div>
-        <p class="rnote">Leave "price at or under" blank for any price.</p>
-      </section>
-      <section class="rule" id="rule-ratio">
-        <label class="rhead"><input id="useratio" type="checkbox" checked> 3. Cheap against fair <span class="tag">× fair trigger</span></label>
-        <p class="rdesc">Buy any offer at or under this share of fair, whatever the limit says.</p>
-        <div class="cond">
-          <span>price at or under</span><input id="ratiobuy" type="number" step="0.05" min="0" max="1" placeholder="0.65"><span>× fair</span>
-        </div>
-      </section>
-      <section class="rule" id="rule-curve">
-        <label class="rhead"><input id="usecurve" type="checkbox"> 4. Deeper for cheaper items <span class="tag">S-curve</span></label>
-        <p class="rdesc">Buy any offer at or under a share of fair that rises with fair: the floor for cheap items, the
-          ceiling for dear ones, half-way between them at the half-way fair; stackables (scrolls) and non-stackables (NX,
-          stars) each their own floor and curve, whatever the limit says.</p>
-        <div class="rfields">
-          <label>Ceiling × fair (both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
-          <label>Stackable: floor × fair<input id="cflS" type="number" step="0.05" min="0" max="1"></label>
-          <label>Stackable: half-way fair<input id="cmidS" type="number" step="1000" min="1"></label>
-          <label>Stackable: steepness<input id="cgamS" type="number" step="0.05" min="0.05"></label>
-          <label>Non-stackable: floor × fair<input id="cflN" type="number" step="0.05" min="0" max="1"></label>
-          <label>Non-stackable: half-way fair<input id="cmidN" type="number" step="1000" min="1"></label>
-          <label>Non-stackable: steepness<input id="cgamN" type="number" step="0.05" min="0.05"></label>
-        </div>
-        <p class="rnote">Share of fair = floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>). It
-          opens with the fit of 2026-11-19 (2026-11-11 to 11-19 data): the curve that best buys the cheapest 1% of each
-          kind's mesos. Refit: research/optimize/DEVIATION_SCURVE.md.</p>
-      </section>
-    </div>
-    <div class="rulefoot"><button class="btn" id="reset">Back to the live rule</button><span id="ruletext"></span></div>
+    <h2>Buy rule: deeper for cheaper items</h2>
+    <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
+      of fair that rises with fair, from its kind's floor for cheap items to the ceiling for dear ones, half-way between them
+      at the half-way fair. Stackables (scrolls) and non-stackables (NX, stars) each have their own floor and curve.</p>
+    <section class="rule" id="rule-curve">
+      <div class="rfields">
+        <label>Ceiling × fair (both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
+        <label>Stackable: floor × fair<input id="cflS" type="number" step="0.05" min="0" max="1"></label>
+        <label>Stackable: half-way fair<input id="cmidS" type="number" step="1000" min="1"></label>
+        <label>Stackable: steepness<input id="cgamS" type="number" step="0.05" min="0.05"></label>
+        <label>Non-stackable: floor × fair<input id="cflN" type="number" step="0.05" min="0" max="1"></label>
+        <label>Non-stackable: half-way fair<input id="cmidN" type="number" step="1000" min="1"></label>
+        <label>Non-stackable: steepness<input id="cgamN" type="number" step="0.05" min="0.05"></label>
+      </div>
+      <p class="rnote">Share of fair = floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>). Change any box
+        to try it on these offers; <b>Refit</b> fits the half-way fairs and steepnesses again on the newest data (the
+        ceiling and floors as in the boxes).</p>
+    </section>
+    <div class="rulefoot"><button class="btn" id="refit">Refit from the latest data</button>
+      <button class="btn" id="reset">Back to the fitted numbers</button><span id="fitinfo" class="muted"></span></div>
+    <div class="rulefoot"><span id="refitstate"></span></div>
+    <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Mesos spent: each offer bought whole (a scroll stack's every unit, one NX piece).
       <b>At fair</b>: every unit sold at fair, the 3% fee taken. <b>At our list</b>: sold at our list price (fair, rounded down),
-      the 3% fee taken. <b>After slot charges</b>: the list profit less each unit's slot charge (the rule's own). Expected,
+      the 3% fee taken. <b>After slot charges</b>: the list profit less each unit's slot charge (the live buyer's). Expected,
       not realised: what these offers would make if they sold at those prices.</p>
   </div>
 
@@ -139,120 +110,92 @@
       <label>Item <input id="q" type="search" placeholder="e.g. White Label Ring"></label>
       <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option><option value="R">Stars / bullets</option><option value="O">Other</option></select></label>
       <label>At least σ below fair <input id="minsd" type="number" step="0.5" placeholder="any"></label>
-      <label>Show <select id="show"><option value="">Every offer</option><option value="add">What your rule adds</option>
-        <option value="drop">What your rule drops</option><option value="alt">Everything your rule buys</option>
-        <option value="live">Everything the live rule buys</option></select></label>
+      <label>Show <select id="show"><option value="">Every offer</option><option value="alt">Everything the S-curve buys</option>
+        <option value="add">What the S-curve buys and the live buyer doesn't</option>
+        <option value="drop">What the live buyer buys and the S-curve doesn't</option>
+        <option value="live">Everything the live buyer buys</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
   <div class="tbl"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
   <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
-    <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>Live limit</b> is the live
-    buy rule's; <b>Your limit</b> is the rule set above: min(cap × fair, (0.97 × our list − slot charge) ÷ (1 + cushion)).
-    The three ways to buy (<b>Try a buy rule</b>): <b>1. Under the limit</b>, the margin rule; <b>2. Far below fair</b>, any
-    offer that many σ under fair (and, if filled, at or under that share of fair), marked "(σ)"; <b>3. Cheap against
-    fair</b>, any offer at or under that share of fair, marked "(×fair)"; <b>4. Deeper for cheaper items</b>, any offer at
-    or under the S-curve's share of fair (<b>S-curve bid</b>: that share × fair), marked "(S)". 2, 3 and 4 buy whatever the
-    limit says. The S-curve's opening numbers (research/optimize/fit_bid_scurve.py, 2026-11-19; the ceiling and the floors
-    the owner's, each floor at or under its kind's lowest 1% point): the half-way fair and steepness that best fit the
-    cheapest 1% of each kind's mesos (a 1% quantile fit, each lot weighed by its mesos at fair) over the items we trade
-    (stat scrolls; NX tradable after a trade, time-limited types included; stars): every sale and the cheapest quarter of
-    each item's offers below fair, against the Fair tab's fair just before them. How to refit with more data:
+    <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>S-curve bid</b>: the
+    curve's share of fair × fair; an offer at or under it is a buy (<b>S-curve buys</b>). <b>Live limit</b> and <b>Live
+    buys</b>: what the live buyer (buy_rule.py, unchanged) would do. Rows: <b>green</b> both buy; <b>amber "ADDS"</b> only
+    the S-curve; <b>grey "DROPS"</b> only the live buyer.
+    The S-curve (owner, 2026-11-19; the margin rule, the σ trigger and the × fair trigger retired from this tab): the ceiling
+    and the floors are the owner's (each floor at or under its kind's lowest 1% point); each kind's half-way fair and
+    steepness the 1% quantile fit weighed by mesos over the items we trade (stat scrolls; NX tradable after a trade,
+    time-limited types included; stars): every sale and the cheapest quarter of each item's offers below fair, against the
+    Fair tab's fair just before them. <b>Refit</b> asks the refit PC (research/optimize/refit_watch.py) to fetch the newest
+    data and fit again (about 10 minutes); the page takes the new numbers when it's done. Details:
     research/optimize/DEVIATION_SCURVE.md.
-    Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
     Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX), the
-    stars and bullets (a set is one unit at its full price, whatever its charge; bought as an NX piece since 2026-11-19) and any
-    item the owner added, each only with 10+ known sales; one row per seller's listing at one price, the first time it
-    was seen; no seller names. Click a column to sort.
-    Code: research/optimize/export_deviation.py, refreshed every 12 h.</p>
+    stars and bullets (a set is one unit at its full price, whatever its charge) and any item the owner added, each only
+    with 10+ known sales; one row per seller's listing at one price, the first time it was seen; no seller names. Click a
+    column to sort. Code: research/optimize/export_deviation.py.</p>
 </main>
 <script>
 const COLS = [
   ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price each"], ["units", "Qty"], ["fair", "Fair"],
   ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
-  ["limit", "Live limit"], ["buys", "Live buys"], ["my_limit", "Your limit"], ["my_disc", "Your discount"], ["my_cbid", "S-curve bid"],
-  ["my_buys", "Your buys"], ["s24", "Sales 24 h"]];
-// 4. the S-curve's opening numbers (owner, 2026-11-19: "this is a very good fit. please add this ... as the fourth
-// filter"): the ceiling (0.75, both kinds) and each kind's floor are the owner's; each kind's half-way fair and steepness
-// the 1% quantile fit weighed by mesos (research/optimize/fit_bid_scurve.py prints this line; DEVIATION_SCURVE.md)
-const CURVE = {hi: 0.75, S: {lo: 0.25, mid: 20000, g: 0.93}, N: {lo: 0.50, mid: 78800, g: 0.67}};
-let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aL: 3000, aN: 15000, k: 10, cap: 0.8, fee: 0.03, curve: null};
+  ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["limit", "Live limit"], ["buys", "Live buys"], ["s24", "Sales 24 h"]];
+// The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
+// of 2026-11-19 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
+const BUILTIN = {hi: 0.75, S: {lo: 0.25, mid: 20000, g: 0.93}, N: {lo: 0.50, mid: 78800, g: 0.67}};
+let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the built-in numbers)
+let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aL: 3000, aN: 15000, fee: 0.03};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fair : r[k] ?? -Infinity;   // (no limit, the margin rule off: sorts first)
+const val = (r, k) => k === "pf" ? r.price / r.fair : r[k] ?? -Infinity;
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
-function rule() {
-  const z = parseFloat($("sdbuy").value);
-  return {use: $("uselimit").checked, aS: num("aS", LIVE.aS), aL: num("aL", LIVE.aL), aN: num("aN", LIVE.aN), k: num("k", LIVE.k) / 100, cap: num("cap", LIVE.cap),
-          sd: $("usesd").checked && isFinite(z) ? -Math.abs(z) : null,    // (any offer at or below this many σ under fair: bought, whatever the rule)
-          sdr: (v => isFinite(v) && v > 0 ? v : null)(parseFloat($("sdratio").value)),   // (... if also at or under this x fair)
-          ratio: (v => $("useratio").checked && isFinite(v) && v > 0 ? v : null)(parseFloat($("ratiobuy").value)),   // (or at or under this x fair)
-          curve: $("usecurve").checked ? curveRule() : null};   // (or at or under the S-curve's share of fair)
-}
-function curveRule() {   // (a box left empty or out of range: the opening number; a floor over the ceiling: the ceiling)
-  const hi = num("cceil", CURVE.hi);
+const local = s => s ? new Date(s).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+function curveRule() {   // (a box left empty or out of range: the fitted number; a floor over the ceiling: the ceiling)
+  const hi = num("cceil", FITTED.hi);
   const side = (k, d) => ({lo: Math.min(num("cfl" + k, d.lo), hi), mid: num("cmid" + k, d.mid) || d.mid,
                            g: num("cgam" + k, d.g) || d.g});
-  return {hi, S: side("S", CURVE.S), N: side("N", CURVE.N)};
+  return {hi, S: side("S", FITTED.S), N: side("N", FITTED.N)};
 }
-// the S-curve's share of fair at this offer's fair: a stackable's (kind S: the stat scrolls) or a non-stackable's (an NX
-// piece; stars / bullets and the owner's items too, as charge() takes an NX piece's slot charge for them)
+// the share of fair at this offer's fair: a stackable's (kind S: the stat scrolls) or a non-stackable's (NX pieces, stars
+// / bullets and the owner's items: one to a slot, as the live buyer's slot charge takes them)
 const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : C.N; return p.lo + (C.hi - p.lo) / (1 + Math.pow(p.mid / r.fair, p.g)); };
 function recompute() {
-  const R = rule(), keep = 1 - LIVE.fee;
-  for (const [box, id] of [["uselimit", "rule-limit"], ["usesd", "rule-sd"], ["useratio", "rule-ratio"], ["usecurve", "rule-curve"]]) {   // (an unticked way: greyed, its boxes locked)
-    const on = $(box).checked;
-    $(id).classList.toggle("off", !on);
-    $(id).querySelectorAll("input[type=number]").forEach(e => e.disabled = !on);
-  }
+  const C = curveRule();
   for (const r of DATA) {
-    const a = charge(r, R);
-    // (the margin rule off, owner 2026-11-16: "i want to just buy everything under 0.5x": no limit, only the triggers buy)
-    r.my_limit = R.use ? Math.max(0, Math.min(R.cap * r.fair, (keep * r.list - a) / (1 + R.k))) : null;
-    r.my_disc = R.use ? 100 * (1 - r.my_limit / r.fair) : null;
-    const byLimit = R.use && r.price <= r.my_limit;
-    r.my_sd = R.sd != null && r.sd <= R.sd && (R.sdr == null || r.price <= R.sdr * r.fair) && !byLimit;   // (only by the σ trigger)
-    r.my_ratio = R.ratio != null && r.price <= R.ratio * r.fair && !byLimit && !r.my_sd;   // (only by the ratio)
-    r.my_cbid = R.curve && r.fair > 0 ? curveShare(r, R.curve) * r.fair : null;
-    r.my_curve = r.my_cbid != null && r.price <= r.my_cbid && !byLimit && !r.my_sd && !r.my_ratio;   // (only by the S-curve)
-    r.my_buys = byLimit || r.my_sd || r.my_ratio || r.my_curve ? 1 : 0;
+    r.my_cbid = r.fair > 0 ? curveShare(r, C) * r.fair : null;
+    r.my_buys = r.my_cbid != null && r.price <= r.my_cbid ? 1 : 0;
   }
-  summary(R);
+  summary(C);
   apply();
 }
-// (a scroll unit's charge: a Lesser stat scroll's its own, OWNER_DECISIONS 46; an NX piece's)
-const charge = (r, R) => r.kind === "S" ? (r.lesser ? R.aL : R.aS) : R.aN;   // (stars / bullets: a set one slot, as an NX piece)
+// (a scroll unit's slot charge: a Lesser stat scroll's its own, OWNER_DECISIONS 46; an NX piece's for the rest: the live
+//  buyer's, for the profit after slot charges)
+const charge = r => r.kind === "S" ? (r.lesser ? LIVE.aL : LIVE.aS) : LIVE.aN;
 const KIND_LABEL = {S: "Scroll", N: "NX", R: "Stars / bullets", O: "Other"};
-function totals(rows, R) {
+function totals(rows) {
   const keep = 1 - LIVE.fee; let n = 0, spent = 0, atFair = 0, atList = 0, slot = 0;
   for (const r of rows) {
     const u = r.kind === "N" ? 1 : r.units; n++;
     spent += u * r.price; atFair += u * (keep * r.fair - r.price); atList += u * (keep * r.list - r.price);
-    slot += u * charge(r, R);
+    slot += u * charge(r);
   }
   return {n, spent, atFair, atList, afterSlot: atList - slot};
 }
-function summary(R) {
-  const L = totals(DATA.filter(r => r.buys), LIVE), Y = totals(DATA.filter(r => r.my_buys), R);
-  const A = totals(DATA.filter(r => r.my_buys && !r.buys), R), D = totals(DATA.filter(r => r.buys && !r.my_buys), LIVE);
+function summary(C) {
+  const L = totals(DATA.filter(r => r.buys)), Y = totals(DATA.filter(r => r.my_buys));
+  const A = totals(DATA.filter(r => r.my_buys && !r.buys)), D = totals(DATA.filter(r => r.buys && !r.my_buys));
   const roi = (p, s) => s > 0 ? (100 * p / s).toFixed(1) + "%" : "–";
   const delta = (y, l, f = fmt) => { const d = y - l; return `<td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${f(d)}</td>`; };
   const row = (lab, t) => `<tr><td class="l">${lab}</td><td>${fmt(t.n)}</td><td>${fmt(t.spent)}</td><td>${fmt(t.atFair)}</td><td>${roi(t.atFair, t.spent)}</td>
     <td>${fmt(t.atList)}</td><td>${roi(t.atList, t.spent)}</td><td>${fmt(t.afterSlot)}</td><td>${roi(t.afterSlot, t.spent)}</td></tr>`;
   $("cmp").innerHTML = `<tr><th class="l"></th><th>Offers</th><th>Mesos spent</th><th>Profit at fair</th><th>ROI at fair</th>
     <th>Profit at our list</th><th>ROI at list</th><th>After slot charges</th><th>ROI after slot</th></tr>` +
-    row("Live rule", L) + row("Your rule", Y) +
-    `<tr><td class="l">Difference</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
-    row("&nbsp;&nbsp;what your rule adds", A) + row("&nbsp;&nbsp;what your rule drops", D);
-  const nsd = DATA.filter(r => r.my_sd).length, nra = DATA.filter(r => r.my_ratio).length, ncu = DATA.filter(r => r.my_curve).length;
-  const C = R.curve;
-  const parts = [R.use ? `under the limit (${fmt(R.aS)} (Lesser ${fmt(R.aL)}) / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair)` : null,
-    R.sd != null ? `at or below ${R.sd} σ${R.sdr != null ? ` and at or under ${R.sdr} × fair` : ""} (${nsd} offers by that alone)` : null,
-    R.ratio != null ? `at or under ${R.ratio} × fair (${nra} offers by that alone)` : null,
-    C ? `at or under the S-curve (up to ${C.hi.toFixed(2)} × fair; stackable from ${C.S.lo.toFixed(2)}, half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; ` +
-        `non-stackable from ${C.N.lo.toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}) (${ncu} offers by that alone)` : null].filter(Boolean);
-  $("ruletext").textContent = parts.length ? "Your rule buys an offer " + parts.join("; or ") : "Your rule: every trigger is off: nothing is bought";
+    row("S-curve", Y) + row("Live buyer", L) +
+    `<tr><td class="l">S-curve − live</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td>${delta(Y.afterSlot, L.afterSlot)}<td></td></tr>` +
+    row("&nbsp;&nbsp;only the S-curve buys", A) + row("&nbsp;&nbsp;only the live buyer buys", D);
+  $("ruletext").textContent = `The S-curve buys an offer at or under: up to ${C.hi.toFixed(2)} × fair; stackable from ${C.S.lo.toFixed(2)}, ` +
+    `half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; non-stackable from ${C.N.lo.toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}.`;
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
@@ -270,8 +213,8 @@ function draw() {
     <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${KIND_LABEL[r.kind] || r.kind}</td><td>${fmt(r.price)}</td><td>${fmt(r.units)}</td>
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
+    <td>${fmt(r.my_cbid)}</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}</span>` : ""}</td>
     <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
-    <td>${fmt(r.my_limit)}</td><td>${r.my_disc == null ? "–" : r.my_disc.toFixed(1) + "%"}</td><td>${fmt(r.my_cbid)}</td><td>${r.my_buys ? `<span class="pill${r.buys ? "" : " add"}">${r.buys ? "BUY" : "ADDS"}${r.my_sd ? " (σ)" : r.my_ratio ? " (×fair)" : r.my_curve ? " (S)" : ""}</span>` : ""}</td>
     <td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
@@ -280,35 +223,77 @@ function draw() {
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-function setInputs(R) { $("uselimit").checked = true; $("usesd").checked = R.sd != null; $("useratio").checked = R.ratio != null; $("aS").value = R.aS; $("aL").value = R.aL; $("aN").value = R.aN; $("k").value = R.k; $("cap").value = R.cap;
-  $("sdbuy").value = R.sd == null ? "" : R.sd; $("sdratio").value = R.sdr == null ? "" : R.sdr;
-  $("ratiobuy").value = R.ratio == null ? "" : R.ratio;
-  const C = R.curve || CURVE;   // (the live rule has no S-curve: unticked, its opening numbers in the boxes)
-  $("usecurve").checked = R.curve != null; $("cceil").value = C.hi;
+function setCurve(C) { $("cceil").value = C.hi;
   for (const k of ["S", "N"]) { $("cfl" + k).value = C[k].lo; $("cmid" + k).value = C[k].mid; $("cgam" + k).value = C[k].g; } }
+
+// ---- the website's fitted numbers (/api/deviation/curve: fit_bid_scurve.py's --out, uploaded by a refit)
+function fromFit(j) {
+  const k = j.kinds, s = k["stackable"], n = k["non-stackable"];
+  return {hi: j.ceiling, S: {lo: s.floor, mid: s.half_way, g: s.steepness}, N: {lo: n.floor, mid: n.half_way, g: n.steepness}};
+}
+function showFit() {
+  $("fitinfo").innerHTML = FIT ? `Fitted ${esc(local(FIT.fitted_at))} on the data to ${esc(local(FIT.data_until))}` +
+    ` (stackable buys ${FIT.kinds.stackable.bought}% of its mesos, non-stackable ${FIT.kinds["non-stackable"].bought}%)`
+    : "The fit of 2026-11-19 (2026-11-11 to 11-19 data)";
+}
+const loadFit = () => fetch("/api/deviation/curve").then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
+  if (j && j.kinds) { FIT = j; FITTED = fromFit(j); }
+  showFit();
+});
+
+// ---- Refit: the website records the request; the refit PC (refit_watch.py) runs it and uploads the numbers
+let lastDone = null, polling = null;
+function showRefit(s) {
+  const st = s && s.state, busy = st === "requested" || st === "running";
+  $("refit").disabled = busy;
+  const ago = t => t ? Math.round((Date.now() - new Date(t)) / 60000) : null;
+  $("refitstate").innerHTML = !st || st === "none" ? "" :
+    st === "requested" ? `<span class="muted">Refit asked for ${esc(local(s.requested_at))}: waiting for the refit PC to start it` +
+      (ago(s.requested_at) >= 5 ? ` (not started after ${ago(s.requested_at)} min: is research/optimize/refit_watch.py running on it?)` : "") + "…</span>" :
+    st === "running" ? `<span class="muted">Refitting on ${esc(s.machine || "the refit PC")} since ${esc(local(s.started_at))} ` +
+      `(${ago(s.started_at)} min; about 10 in all)…</span>` :
+    st === "done" ? `<span class="muted">Last refit: done ${esc(local(s.finished_at))} on ${esc(s.machine || "?")}.</span>` :
+    `<span class="err">Last refit failed ${esc(local(s.finished_at))}: ${esc(s.message || "?")}</span>`;
+}
+function poll() {
+  clearTimeout(polling);
+  fetch("/api/deviation/refit").then(r => r.ok ? r.json() : null).catch(() => null).then(s => {
+    showRefit(s);
+    if (s && (s.state === "requested" || s.state === "running")) { polling = setTimeout(poll, 15000); return; }
+    if (s && s.state === "done" && lastDone && s.finished_at !== lastDone)   // (a refit finished while the page was open)
+      loadFit().then(() => { setCurve(FITTED); recompute(); $("refitstate").innerHTML += " The new numbers are in the boxes."; });
+    lastDone = s && s.finished_at;
+  });
+}
+$("refit").onclick = () => {
+  $("refit").disabled = true;
+  const C = curveRule();   // (the boxes' ceiling and floors: the refit fits the half-way fairs and steepnesses under them)
+  fetch("/api/deviation/refit", {method: "POST", headers: {"Content-Type": "application/json"},
+                                 body: JSON.stringify({ceiling: C.hi, floor_stackable: C.S.lo, floor_nonstackable: C.N.lo})})
+    .then(r => r.json()).then(s => { lastDone = lastDone || "(before)"; showRefit(s); polling = setTimeout(poll, 15000); })
+    .catch(e => { $("refit").disabled = false; $("refitstate").innerHTML = `<span class="err">Couldn't ask for a refit (${esc(e)}).</span>`; });
+};
+
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
-["aS", "aL", "aN", "k", "cap", "sdbuy", "sdratio", "ratiobuy", "cceil", "cflS", "cmidS", "cgamS", "cflN", "cmidN", "cgamN"].forEach(id => $(id).addEventListener("input", recompute));
-["uselimit", "usesd", "useratio", "usecurve"].forEach(id => $(id).addEventListener("change", recompute));
-$("reset").onclick = () => { setInputs(LIVE); recompute(); };
+["cceil", "cflS", "cmidS", "cgamS", "cflN", "cmidN", "cgamN"].forEach(id => $(id).addEventListener("input", recompute));
+$("reset").onclick = () => { setCurve(FITTED); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
-fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
+Promise.all([fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)), loadFit()]).then(([j]) => {
   DATA = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   const m = j.meta;
-  if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aL: m.slot_charge.lesser ?? m.slot_charge.scroll, aN: m.slot_charge.nx,
-                              k: Math.round((m.cushion ?? 0.1) * 100),
-                              cap: m.cap ?? 0.8, fee: m.fee ?? 0.03, sd: m.sigma_buy ?? null,
-                              sdr: m.sigma_buy_max_ratio ?? null, ratio: m.ratio_buy ?? null, curve: null};
-  setInputs(LIVE);
+  if (m.slot_charge) LIVE = {aS: m.slot_charge.scroll, aL: m.slot_charge.lesser ?? m.slot_charge.scroll, aN: m.slot_charge.nx, fee: m.fee ?? 0.03};
+  setCurve(FITTED);
   $("meta").innerHTML = `Every offer of the items we buy, stars and bullets seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +
     `(local, the last ${m.hours} h): <b>${fmt(m.n)}</b> offers, most standard deviations below fair first` +
     (m.n_young ? ` (${fmt(m.n_young)} more left out: their item had under ${m.min_sales} known sales when they were seen)` : "") +
-    `. Live buy rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.` +
+    `. Live buyer's rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.` +
     // time-limited copies (they expire): another product than the fair price is for, so not in the rows or the totals
     ((j.timed || []).length ? `<details style="margin-top:6px"><summary class="err">${fmt(j.timed.length)} offer${j.timed.length === 1 ? "" : "s"} of time-limited copies left out (they expire: another product)</summary>` +
       j.timed.map(([t, pc, item, pe, x]) => `${esc(t)} · ${esc(pc)} · ${esc(item)} · ${fmt(pe)} each · <span class="err">expires ${esc(String(x).slice(0, 10))}</span>`).join("<br>") + `</details>` : "");
   recompute();
 }).catch(e => { $("meta").innerHTML = `<span class="err">No deviation data yet (${e}).</span>`; });
+poll();
 </script>
 </body>
 </html>

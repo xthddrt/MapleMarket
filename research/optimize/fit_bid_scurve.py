@@ -4,7 +4,7 @@ Why and how, step by step: research/optimize/DEVIATION_SCURVE.md.
 
     <repo>/.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png
         --fresh   first: the server's data now (deploy/fetch_central.py), frozen as the research snapshot
-                  (refresh_scalp.py --freeze-only), and its asks (quote_book.py --pkl-only); without it, the snapshot as is
+                  (refresh_scalp.py --freeze-only), and its asks (quote_book.py --pkl-only --incremental: only what's new); without it, the snapshot as is
         --chart   the 1% points, the fitted curves and what they buy, as a picture
         --ceiling 0.75 --floor-stackable 0.25 --floor-nonstackable 0.50   (the owner's, 2026-11-19; the defaults)
         --out     the numbers, the points and the shares bought as JSON
@@ -77,7 +77,7 @@ def refresh():
     for step in ([py, os.path.join(REPO, "deploy", "fetch_central.py")],
                  [py, os.path.join(HERE, "refresh_scalp.py"), "--freeze-only", "--source-db",
                   os.path.join(REPO, "central", "central.db")],
-                 [py, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py"), "--pkl-only"]):
+                 [py, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py"), "--pkl-only", "--incremental"]):
         print("==", " ".join(os.path.relpath(a, REPO) if os.path.isabs(a) and a.startswith(REPO) else a for a in step[1:]),
               flush=True)
         subprocess.run(step, check=True, cwd=REPO)
@@ -266,8 +266,11 @@ def main(argv=None):
             f"N: {{lo: {N_['floor']:.2f}, mid: {N_['half_way']:.0f}, g: {N_['steepness']:.2f}}}}};")
     print("\nreview/deviation.html, the S-curve's opening numbers (replace the line starting 'const CURVE'):\n" + line)
     if args.out:
-        json.dump({"snapshot": mm_paths.DB, "span_utc": span, "ceiling": hi, "kinds": res, "page_line": line},
-                  open(args.out, "w"), indent=1)
+        from datetime import datetime, timezone
+        until = datetime.fromtimestamp((base.attrs["t_end"] - 2440587.5) * 86400, timezone.utc)
+        json.dump({"snapshot": mm_paths.DB, "span_utc": span, "data_until": until.isoformat(timespec="seconds"),
+                   "fitted_at": datetime.now().astimezone().isoformat(timespec="seconds"), "ceiling": hi, "kinds": res,
+                   "page_line": line}, open(args.out, "w"), indent=1)
     if args.chart:
         chart(args.chart, res, hi)
         print(f"chart: {args.chart}")
