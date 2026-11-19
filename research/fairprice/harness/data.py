@@ -78,7 +78,7 @@ T_CUTOFF = T_START                   # hyperparameters may only use what is know
 ONE_SECOND = 1.0 / 86400
 N_DOUBLE_COUNT = 0                   # sales counted twice, as far as known (mm_paths.duplicate_sales checks it): none since sales.py
                                      # finds a later visit under a misread seller name (2026-10-11; were 3, then 11)
-EVENTS_VERSION = 'events v4'         # bump when _build changes what it writes (v2: duplicates found by content; v3: no
+EVENTS_VERSION = 'events v5'         # bump when _build changes what it writes (v5: screen-era ids of a shared name onto the server's, same_item_ids; v2: duplicates found by content; v3: no
                                      # sale flagged fat-finger, FAT_FINGER; v4: time-limited copies left out, scrolls
                                      # that took from the game server's data, expires_at)
 FAT_FINGER = False   # owner, 2026-10-17: every sale is real ("it is always justified ... make sure there is no sales data that
@@ -228,6 +228,49 @@ def timed_apart(df, perm):
     return df.expires_at.notna() & df.item_id.isin(perm)
 
 
+MIN_SERVER_READINGS = 20   # same_item_ids: a name the server's data showed at least this often
+
+
+def same_item_ids(db_path=None):
+    """{screen-era id: the server's id} (owner, 2026-11-19: "White Label Ring 1112100 ... no more sales and quotes data
+    since nov 15 ... that looks like a bug"): a name several game items share, read from the screen before the server's
+    data (2026-11-15), was given the first id that fit (shop_reader.set_game_item: "which of the same-named items it is
+    doesn't matter", owner 2026-10-10), e.g. White Label Ring 1112100; the server's data has shown only 1112222 for it
+    since. Mapped: an id the server's data never showed, of a name it showed under exactly one id, at least
+    MIN_SERVER_READINGS times. 2026-11-19: White Label Ring, Item Megaphone, Megaphone, Super Megaphone."""
+    import sqlite3
+    db = sqlite3.connect(f"file:{db_path or mm_paths.DB}?mode=ro", uri=True)
+    try:
+        shared = {r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1")}
+        seen, n_srv = {}, {}      # name -> ({server ids}, {screen ids}); name -> the server's readings of it
+        for name, iid, server, n in db.execute(
+                "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
+                "GROUP BY 1, 2, 3"):
+            if name in shared:
+                seen.setdefault(name, (set(), set()))[0 if server else 1].add(iid)
+                n_srv[name] = n_srv.get(name, 0) + (n if server else 0)
+    finally:
+        db.close()
+    every_server = set().union(*(a for a, _ in seen.values())) if seen else set()
+    # (MIN_SERVER_READINGS: Red Bennis Chainmail, the server's one reading 1041042 (a female top), the screen's 1040035
+    #  (the male one): too little to say the screen's were the other)
+    return {old: next(iter(srv)) for name, (srv, scr) in seen.items() if len(srv) == 1
+            and n_srv[name] >= MIN_SERVER_READINGS for old in scr - every_server}
+
+
+def onto_server_ids(df, ids):
+    """df with its item_id (and key, which starts with it) moved by same_item_ids()."""
+    hit = df.item_id.isin(list(ids))
+    if not hit.any():
+        return df
+    df = df.copy()
+    old = df.loc[hit, 'item_id'].astype(int)
+    new = old.map(ids)
+    df.loc[hit, 'key'] = [str(n) + str(k)[len(str(o)):] for k, o, n in zip(df.loc[hit, 'key'], old, new)]
+    df.loc[hit, 'item_id'] = new.values
+    return df
+
+
 def recharge_unit(df, price, qty):
     """Rechargeable stars and bullets one set a unit (owner, 2026-11-18: "for rechargables it is just price per 1 unit.
     the charge amount doesn't matter"): price_each = the listing's or sale's full price, bundle_size 1, and the quantity
@@ -261,7 +304,9 @@ def _build():
     if len(dup) != N_DOUBLE_COUNT:
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
-    s = recharge_unit(s, "price_raw", "quantity")
+    ids = same_item_ids()
+    print(f'screen-era ids onto the server\'s: {ids}', file=sys.stderr)
+    s = onto_server_ids(recharge_unit(s, "price_raw", "quantity"), ids)
     s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
           & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
@@ -290,7 +335,7 @@ def _build():
                              f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
     if abs(ev.t.max() - T_END) > ONE_SECOND:
         raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
-    ev = recharge_unit(ev, "price_bundle", "qty_items")
+    ev = onto_server_ids(recharge_unit(ev, "price_bundle", "qty_items"), ids)
     ev = ev[(KEEP_NOSTATS | ~ev.equip_nostats)
             & ~ev.scrolled & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
     ev['segment'] = _segment(ev.category, ev.is_cash)
