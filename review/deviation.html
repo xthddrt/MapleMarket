@@ -69,7 +69,7 @@
 <body>
 <header>
   <h1>MapleStory Market</h1>
-  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button class="on">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/stackables'">Stackables</button><button onclick="location.href='/non-stackables'">Non-stackables</button><button onclick="location.href='/factors'">Factors</button></div>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button class="on">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/factors'">Factors</button></div>
 </header>
 <main>
   <div class="card"><div id="meta" class="muted">Loading the offers…</div></div>
@@ -119,7 +119,7 @@
   <div class="card">
     <div class="bar">
       <label>Item <input id="q" type="search" placeholder="e.g. White Label Ring"></label>
-      <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option></select></label>
+      <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option><option value="R">Stars / bullets</option><option value="O">Other</option></select></label>
       <label>At least σ below fair <input id="minsd" type="number" step="0.5" placeholder="any"></label>
       <label>Show <select id="show"><option value="">Every offer</option><option value="add">What your rule adds</option>
         <option value="drop">What your rule drops</option><option value="alt">Everything your rule buys</option>
@@ -136,8 +136,10 @@
     offer that many σ under fair (and, if filled, at or under that share of fair), marked "(σ)"; <b>3. Cheap against
     fair</b>, any offer at or under that share of fair, marked "(×fair)". 2 and 3 buy whatever the limit says.
     Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
-    Fair and σ are the feed's latest, used for the whole window. Offers: the items we buy (10+ known sales), one row per
-    seller's listing at one price, the first time it was seen; no seller names. Click a column to sort.
+    Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX), the
+    stars and bullets (a set is one unit at its full price, whatever its charge; never bought by the live rule) and any
+    item the owner added, each only with 10+ known sales; one row per seller's listing at one price, the first time it
+    was seen; no seller names. Click a column to sort.
     Code: research/optimize/export_deviation.py, refreshed every 12 h.</p>
 </main>
 <script>
@@ -179,11 +181,12 @@ function recompute() {
   apply();
 }
 // (a scroll unit's charge: a Lesser stat scroll's its own, OWNER_DECISIONS 46; an NX piece's)
-const charge = (r, R) => r.kind === "S" ? (r.lesser ? R.aL : R.aS) : R.aN;
+const charge = (r, R) => r.kind === "S" ? (r.lesser ? R.aL : R.aS) : R.aN;   // (stars / bullets: a set one slot, as an NX piece)
+const KIND_LABEL = {S: "Scroll", N: "NX", R: "Stars / bullets", O: "Other"};
 function totals(rows, R) {
   const keep = 1 - LIVE.fee; let n = 0, spent = 0, atFair = 0, atList = 0, slot = 0;
   for (const r of rows) {
-    const u = r.kind === "S" ? r.units : 1; n++;
+    const u = r.kind === "N" ? 1 : r.units; n++;
     spent += u * r.price; atFair += u * (keep * r.fair - r.price); atList += u * (keep * r.list - r.price);
     slot += u * charge(r, R);
   }
@@ -220,7 +223,7 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   const cls = r => r.buys && r.my_buys ? "buy" : r.my_buys ? "add" : r.buys ? "drop" : "";
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${cls(r)}"><td class="l">${r.seen}</td><td class="l">${r.pc}</td>
-    <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${r.kind === "S" ? "Scroll" : "NX"}</td><td>${fmt(r.price)}</td><td>${fmt(r.units)}</td>
+    <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${KIND_LABEL[r.kind] || r.kind}</td><td>${fmt(r.price)}</td><td>${fmt(r.units)}</td>
     <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.limit)}</td><td>${r.buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
@@ -250,8 +253,10 @@ fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).th
                               cap: m.cap ?? 0.8, fee: m.fee ?? 0.03, sd: m.sigma_buy ?? null,
                               sdr: m.sigma_buy_max_ratio ?? null, ratio: m.ratio_buy ?? null};
   setInputs(LIVE);
-  $("meta").innerHTML = `Every offer of the items we buy seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +
-    `(local, the last ${m.hours} h): <b>${fmt(m.n)}</b> offers, most standard deviations below fair first. Live buy rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.` +
+  $("meta").innerHTML = `Every offer of the items we buy, stars and bullets seen from <b>${m.since.replace("T", " ")}</b> to <b>${m.until.replace("T", " ")}</b> ` +
+    `(local, the last ${m.hours} h): <b>${fmt(m.n)}</b> offers, most standard deviations below fair first` +
+    (m.n_young ? ` (${fmt(m.n_young)} more left out: their item had under ${m.min_sales} known sales when they were seen)` : "") +
+    `. Live buy rule: ${esc(m.rule)}. Updated ${esc(m.generated)}.` +
     // time-limited copies (they expire): another product than the fair price is for, so not in the rows or the totals
     ((j.timed || []).length ? `<details style="margin-top:6px"><summary class="err">${fmt(j.timed.length)} offer${j.timed.length === 1 ? "" : "s"} of time-limited copies left out (they expire: another product)</summary>` +
       j.timed.map(([t, pc, item, pe, x]) => `${esc(t)} · ${esc(pc)} · ${esc(item)} · ${fmt(pe)} each · <span class="err">expires ${esc(String(x).slice(0, 10))}</span>`).join("<br>") + `</details>` : "");

@@ -30,12 +30,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = "/srv/market/data"
 SSH = ["-i", KEY, "-o", "StrictHostKeyChecking=accept-new"]
 FOLDERS = {"backtest": "backtest_web", "scalp": "scalp_web", "fair": "fair_web", "feed": "feed_web", "spots": "spots_web",
-           "factors": "factors_web", "deviation": "deviation_web", "equip_deviation": "equip_deviation_web",
-           "item_deviation": "item_deviation_web"}   # (factors: the Factors tab, research/optimize/
+           "factors": "factors_web", "deviation": "deviation_web", "equip_deviation": "equip_deviation_web"}   # (factors: the Factors tab, research/optimize/
            # refresh_factors.py; deviation: the Deviation tab, research/optimize/export_deviation.py)
 MARKER = {"spots_web": ("index.json", "img"), "factors_web": ("factors.json", "."),
-          "deviation_web": ("quotes.json", "."), "equip_deviation_web": ("quotes.json", "."),
-          "item_deviation_web": ("stack.json", ".")}   # (the others: items.json and item/)
+          "deviation_web": ("quotes.json", "."), "equip_deviation_web": ("quotes.json", ".")}   # (the others: items.json and item/)
 
 
 def remote_script(d, tar, force=False):
