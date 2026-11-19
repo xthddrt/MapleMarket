@@ -174,6 +174,9 @@ def build(db_path, hours=WINDOW_H):
                        if BR.SIGMA_BUY is not None else "")
                     + (f"; any offer at or under {BR.RATIO_BUY:g} x fair" if getattr(BR, "RATIO_BUY", None) is not None else ""),
             "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "lesser": BR.A_SCROLL_LESSER, "nx": BR.A_PIECE},
+            # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
+            "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])) for k, st in (("S", True), ("N", False))}}
+                           if getattr(BR, "USE_S_CURVE", False) else None),
             "cushion": BR.K_REF, "cap": BR.CAP,
             "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY, "sigma_buy_max_ratio": getattr(BR, "SIGMA_BUY_MAX_RATIO", None),
             "ratio_buy": getattr(BR, "RATIO_BUY", None)}   # (the page's what-if controls start from these)
