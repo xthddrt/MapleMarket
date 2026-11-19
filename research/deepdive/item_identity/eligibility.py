@@ -16,6 +16,7 @@ quote's time; key has >= M sales in the test window (else nothing can be sold ba
 
 Writes: eligibility_counts.csv, top_liquid_items.csv, item_keys_sales.csv (sales with key and flags).
 """
+import bisect
 import os
 import sys
 
@@ -69,13 +70,16 @@ def running_median_flags(s):
     flag = np.zeros(len(s), dtype=bool)
     lp = np.log10(s.unit_price_key.clip(lower=1e-3).values)
     keys = s.key.values
-    hist = {}
+    hist = {}   # key -> [its kept prices sorted, a NaN among them]: np.median's value without sorting each time (16 s -> 1)
     for i, (k, x) in enumerate(zip(keys, lp)):
-        h = hist.setdefault(k, [])
-        if len(h) >= 3 and abs(x - np.median(h)) > 1:
+        h = hist.setdefault(k, [[], False])
+        srt, n = h[0], len(h[0])
+        if n >= 3 and not h[1] and abs(x - (srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2)) > 1:
             flag[i] = True
+        elif x != x:   # (a NaN: np.median is NaN from then on, nothing flagged)
+            h[1] = True
         else:
-            h.append(x)
+            bisect.insort(srt, x)
     s['fat_finger'] = flag
     return s
 
