@@ -5,7 +5,7 @@
 # runs under sudo, which drops every other variable.
 echo "$(date '+%F %T') DISPLAY=$DISPLAY ${1:0:80}" >> "$(dirname "$0")/../logs/xdg-open.log"
 case "$DISPLAY:$1" in
-  :[5-9]:http://*|:[5-9]:https://*)
+  :[5-9]:https://accounts.google.com/*|:[5-9]:http://127.0.0.1:*|:[5-9]:http://localhost:*)
     dir=$HOME/.config/google-chrome-maple; [ "$DISPLAY" = ":5" ] || dir=$dir-${DISPLAY#:}
     profile=Default; [ -d "$dir/Profile 2" ] && profile="Profile 2"   # (:5's was a copy of the desktop's Profile 2)
     # the profile signed in as config.local.json's google_account, as account_recover_mac._chrome_profile (2026-11-16;
@@ -23,5 +23,9 @@ EOF
     [ -n "$p" ] && profile=$p
     export SSLKEYLOGFILE="${SSLKEYLOGFILE:-/run/maple-sandbox/chrome.keylog}"
     exec google-chrome --ozone-platform=x11 --user-data-dir="$dir" --profile-directory="$profile" "$@" >/dev/null 2>&1 ;;
+  # any other page on a game's display (the game's own www.nexon.com, 2026-11-19 05:56 on :6) isn't opened: a whole
+  # Chrome for it ran this PC out of memory with two games running, and the OOM killer took the Claude app
+  :[5-9]:*) echo "$(date '+%F %T') DISPLAY=$DISPLAY not opened (only Google's sign-in on a game's display)" \
+              >> "$(dirname "$0")/../logs/xdg-open.log" ;;
   *) exec /usr/bin/xdg-open "$@" ;;
 esac
