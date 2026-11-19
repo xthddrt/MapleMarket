@@ -62,6 +62,10 @@ if ! up; then
     read -r PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
     CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
+    # Chrome's profile lock names the host that took it: one left by another account's identity (its own host name)
+    # reads as "in use on another computer" and Chrome never shows the sign-in page (2026-11-19, remathrepa after
+    # physics11rz; also 2026-11-17). No Chrome of this folder running: the lock is stale.
+    pgrep -u "$(id -u)" -f -- "--user-data-dir=$CHROME( |\$)" >/dev/null || rm -f "$CHROME"/Singleton{Lock,Cookie,Socket}
     mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" "$RUN/xino" &&
         mkfifo -m 600 "$FIFO" && stat -c %i "$XSOCK" > "$RUN/xino" || exit 1   # (xino: which X server this sandbox has)
     # (uptime and the tick count read 1 hour when the sandbox starts, a time namespace: linux/packet_redirect.sh;
