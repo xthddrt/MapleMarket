@@ -110,16 +110,20 @@
       <section class="rule" id="rule-curve">
         <label class="rhead"><input id="usecurve" type="checkbox"> 4. Deeper for cheaper items <span class="tag">S-curve</span></label>
         <p class="rdesc">Buy any offer at or under a share of fair that rises with fair: the floor for cheap items, the
-          ceiling for dear ones, half-way at the midpoint (scrolls and NX pieces each their own), whatever the limit says.</p>
+          ceiling for dear ones, half-way between them at the half-way fair; stackables (scrolls) and non-stackables (NX,
+          stars) each their own floor and curve, whatever the limit says.</p>
         <div class="rfields">
-          <label>Floor × fair<input id="cfloor" type="number" step="0.05" min="0" max="1"></label>
-          <label>Ceiling × fair<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
-          <label>Midpoint: scrolls<input id="cmids" type="number" step="500" min="1"></label>
-          <label>Midpoint: NX, stars<input id="cmidn" type="number" step="1000" min="1"></label>
-          <label>Steepness<input id="cgam" type="number" step="0.1" min="0.1"></label>
+          <label>Ceiling × fair (both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
+          <label>Stackable: floor × fair<input id="cflS" type="number" step="0.05" min="0" max="1"></label>
+          <label>Stackable: half-way fair<input id="cmidS" type="number" step="1000" min="1"></label>
+          <label>Stackable: steepness<input id="cgamS" type="number" step="0.05" min="0.05"></label>
+          <label>Non-stackable: floor × fair<input id="cflN" type="number" step="0.05" min="0" max="1"></label>
+          <label>Non-stackable: half-way fair<input id="cmidN" type="number" step="1000" min="1"></label>
+          <label>Non-stackable: steepness<input id="cgamN" type="number" step="0.05" min="0.05"></label>
         </div>
-        <p class="rnote">Share of fair = floor + (ceiling − floor) ÷ (1 + (midpoint ÷ fair)<sup>steepness</sup>). The
-          numbers it opens with were fitted on 2026-11-11 to 11-19 (each kind buys the cheapest 1% of its mesos).</p>
+        <p class="rnote">Share of fair = floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>). It
+          opens with the fit of 2026-11-19 (2026-11-11 to 11-19 data): the curve that best buys the cheapest 1% of each
+          kind's mesos. Refit: research/optimize/DEVIATION_SCURVE.md.</p>
       </section>
     </div>
     <div class="rulefoot"><button class="btn" id="reset">Back to the live rule</button><span id="ruletext"></span></div>
@@ -150,10 +154,12 @@
     offer that many σ under fair (and, if filled, at or under that share of fair), marked "(σ)"; <b>3. Cheap against
     fair</b>, any offer at or under that share of fair, marked "(×fair)"; <b>4. Deeper for cheaper items</b>, any offer at
     or under the S-curve's share of fair (<b>S-curve bid</b>: that share × fair), marked "(S)". 2, 3 and 4 buy whatever the
-    limit says. The S-curve's opening numbers (research/optimize/fit_bid_scurve.py, 2026-11-19, the owner's 30% floor and 70%
-    ceiling): fitted on the items we trade (stat scrolls; NX tradable after a trade, time-limited types included; stars),
-    every sale and the cheapest quarter of each item's offers below fair, weighed by mesos at fair; the steepness from the
-    scrolls, each kind's midpoint so it buys 1% of its mesos.
+    limit says. The S-curve's opening numbers (research/optimize/fit_bid_scurve.py, 2026-11-19; the ceiling and the floors
+    the owner's, each floor at or under its kind's lowest 1% point): the half-way fair and steepness that best fit the
+    cheapest 1% of each kind's mesos (a 1% quantile fit, each lot weighed by its mesos at fair) over the items we trade
+    (stat scrolls; NX tradable after a trade, time-limited types included; stars): every sale and the cheapest quarter of
+    each item's offers below fair, against the Fair tab's fair just before them. How to refit with more data:
+    research/optimize/DEVIATION_SCURVE.md.
     Rows: <b>green</b> both rules buy; <b>amber "ADDS"</b> only your rule buys; <b>grey "DROPS"</b> only the live rule buys.
     Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX), the
     stars and bullets (a set is one unit at its full price, whatever its charge; bought as an NX piece since 2026-11-19) and any
@@ -167,9 +173,10 @@ const COLS = [
   ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
   ["limit", "Live limit"], ["buys", "Live buys"], ["my_limit", "Your limit"], ["my_disc", "Your discount"], ["my_cbid", "S-curve bid"],
   ["my_buys", "Your buys"], ["s24", "Sales 24 h"]];
-// 4. the S-curve's opening numbers (owner, 2026-11-19: "add filter 4"; research/optimize/fit_bid_scurve.py): 30% floor,
-// 70% ceiling (the owner's), steepness 3.30 (the stat scrolls' 1% points), midpoints so each kind buys 1% of its mesos
-const CURVE = {lo: 0.30, hi: 0.70, mS: 12600, mN: 55000, g: 3.30};
+// 4. the S-curve's opening numbers (owner, 2026-11-19: "this is a very good fit. please add this ... as the fourth
+// filter"): the ceiling (0.75, both kinds) and each kind's floor are the owner's; each kind's half-way fair and steepness
+// the 1% quantile fit weighed by mesos (research/optimize/fit_bid_scurve.py prints this line; DEVIATION_SCURVE.md)
+const CURVE = {hi: 0.75, S: {lo: 0.25, mid: 20000, g: 0.93}, N: {lo: 0.50, mid: 78800, g: 0.67}};
 let DATA = [], VIEW = [], page = 0, sortKey = "sd", sortDir = 1, LIVE = {aS: 6000, aL: 3000, aN: 15000, k: 10, cap: 0.8, fee: 0.03, curve: null};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -183,13 +190,15 @@ function rule() {
           ratio: (v => $("useratio").checked && isFinite(v) && v > 0 ? v : null)(parseFloat($("ratiobuy").value)),   // (or at or under this x fair)
           curve: $("usecurve").checked ? curveRule() : null};   // (or at or under the S-curve's share of fair)
 }
-function curveRule() {   // (a box left empty or out of range: the opening number)
-  const lo = num("cfloor", CURVE.lo), hi = num("cceil", CURVE.hi), g = num("cgam", CURVE.g);
-  return {lo: Math.min(lo, hi), hi: Math.max(lo, hi), mS: num("cmids", CURVE.mS) || CURVE.mS, mN: num("cmidn", CURVE.mN) || CURVE.mN, g: g > 0 ? g : CURVE.g};
+function curveRule() {   // (a box left empty or out of range: the opening number; a floor over the ceiling: the ceiling)
+  const hi = num("cceil", CURVE.hi);
+  const side = (k, d) => ({lo: Math.min(num("cfl" + k, d.lo), hi), mid: num("cmid" + k, d.mid) || d.mid,
+                           g: num("cgam" + k, d.g) || d.g});
+  return {hi, S: side("S", CURVE.S), N: side("N", CURVE.N)};
 }
-// the S-curve's share of fair at this offer's fair: a scroll's midpoint, or an NX piece's (stars / bullets and the
-// owner's items too, as charge() takes an NX piece's slot charge for them)
-const curveShare = (r, C) => C.lo + (C.hi - C.lo) / (1 + Math.pow((r.kind === "S" ? C.mS : C.mN) / r.fair, C.g));
+// the S-curve's share of fair at this offer's fair: a stackable's (kind S: the stat scrolls) or a non-stackable's (an NX
+// piece; stars / bullets and the owner's items too, as charge() takes an NX piece's slot charge for them)
+const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : C.N; return p.lo + (C.hi - p.lo) / (1 + Math.pow(p.mid / r.fair, p.g)); };
 function recompute() {
   const R = rule(), keep = 1 - LIVE.fee;
   for (const [box, id] of [["uselimit", "rule-limit"], ["usesd", "rule-sd"], ["useratio", "rule-ratio"], ["usecurve", "rule-curve"]]) {   // (an unticked way: greyed, its boxes locked)
@@ -241,7 +250,8 @@ function summary(R) {
   const parts = [R.use ? `under the limit (${fmt(R.aS)} (Lesser ${fmt(R.aL)}) / ${fmt(R.aN)} slot charge, ${Math.round(R.k * 100)}% cushion, cap ${R.cap.toFixed(2)} × fair)` : null,
     R.sd != null ? `at or below ${R.sd} σ${R.sdr != null ? ` and at or under ${R.sdr} × fair` : ""} (${nsd} offers by that alone)` : null,
     R.ratio != null ? `at or under ${R.ratio} × fair (${nra} offers by that alone)` : null,
-    C ? `at or under the S-curve (${C.lo.toFixed(2)} to ${C.hi.toFixed(2)} × fair, half-way at ${fmt(C.mS)} for scrolls and ${fmt(C.mN)} for NX, steepness ${C.g}) (${ncu} offers by that alone)` : null].filter(Boolean);
+    C ? `at or under the S-curve (up to ${C.hi.toFixed(2)} × fair; stackable from ${C.S.lo.toFixed(2)}, half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; ` +
+        `non-stackable from ${C.N.lo.toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}) (${ncu} offers by that alone)` : null].filter(Boolean);
   $("ruletext").textContent = parts.length ? "Your rule buys an offer " + parts.join("; or ") : "Your rule: every trigger is off: nothing is bought";
 }
 function apply() {
@@ -274,10 +284,10 @@ function setInputs(R) { $("uselimit").checked = true; $("usesd").checked = R.sd 
   $("sdbuy").value = R.sd == null ? "" : R.sd; $("sdratio").value = R.sdr == null ? "" : R.sdr;
   $("ratiobuy").value = R.ratio == null ? "" : R.ratio;
   const C = R.curve || CURVE;   // (the live rule has no S-curve: unticked, its opening numbers in the boxes)
-  $("usecurve").checked = R.curve != null; $("cfloor").value = C.lo; $("cceil").value = C.hi; $("cmids").value = C.mS;
-  $("cmidn").value = C.mN; $("cgam").value = C.g; }
+  $("usecurve").checked = R.curve != null; $("cceil").value = C.hi;
+  for (const k of ["S", "N"]) { $("cfl" + k).value = C[k].lo; $("cmid" + k).value = C[k].mid; $("cgam" + k).value = C[k].g; } }
 ["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
-["aS", "aL", "aN", "k", "cap", "sdbuy", "sdratio", "ratiobuy", "cfloor", "cceil", "cmids", "cmidn", "cgam"].forEach(id => $(id).addEventListener("input", recompute));
+["aS", "aL", "aN", "k", "cap", "sdbuy", "sdratio", "ratiobuy", "cceil", "cflS", "cmidS", "cgamS", "cflN", "cmidN", "cgamN"].forEach(id => $(id).addEventListener("input", recompute));
 ["uselimit", "usesd", "useratio", "usecurve"].forEach(id => $(id).addEventListener("change", recompute));
 $("reset").onclick = () => { setInputs(LIVE); recompute(); };
 $("prev").onclick = () => { page--; draw(); };

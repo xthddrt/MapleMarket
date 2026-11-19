@@ -710,3 +710,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    buy_rule.SIGMA_BUY_MAX_RATIO 0.80 -> 0.75 (SIGMA_BUY stays -4.0); RATIO_BUY 0.65 unchanged (read as the sigma
    trigger's pair, as in decision 51's "-4 and 0.8 or less"). Either trigger is a buy, as before. The Deviation tab's
    rule line and boxes start from these. Every scraping PC needs `git pull` and a restart. Tests: tests/test_buy_rule.py.
+
+54. **The Deviation tab's S-curve, way to buy 4 (2026-11-19)**: "this is a very good fit. please add this into the
+   maplemarket repo as the fourth filter for deviations ... and save the logics and steps of what to do with data to
+   get it refit". Bid ÷ fair = floor + (0.75 − floor) ÷ (1 + (half-way ÷ fair)^steepness): ceiling 0.75 for both kinds
+   ("ceiling is same for everyone at 0.75x"), floors at or under each kind's lowest 1% point (stackable 0.25,
+   non-stackable 0.50), half-way and steepness the mesos-weighted 1% quantile fit ("the entire curve is to optimize
+   mesoweighed 1% curve minimal deviation") over the items we trade: stackable 20,000 / 0.93, non-stackable 78,800 /
+   0.67 (2026-11-11 to 11-19 data). A page filter, opening unticked: the buyers are unchanged. The why, the data and
+   the refit steps: research/optimize/DEVIATION_SCURVE.md; the fit: research/optimize/fit_bid_scurve.py.
