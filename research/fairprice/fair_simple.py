@@ -8,7 +8,7 @@ most first principle and simple" formulation); every other item is priced by fai
 
 For a stat scroll or NX item at time t (log10 prices; only sales known and asks read strictly before t):
 
-  S     = median of the item's last 20 sales, each weighted by its units (fat fingers included)
+  S     = median of the item's sales of the last 24 h, at least its last 20, each weighted by its units (fat fingers included)
   A     = 10th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
           by t; each listing once
   raw   = (1 - w) S + w A  when >= 3 asks are live,  else  S + log10(1.05);  w, A's weight: 0.5 stat scrolls,
@@ -76,7 +76,11 @@ for p in (os.path.join(HERE, 'harness'), HERE):
 import fair_v3  # noqa: E402
 from data import load_events, T_END, T_CUTOFF, ONE_SECOND  # noqa: E402
 
-N_SALES = 20          # sales in S
+N_SALES = 20          # S's fewest sales
+S_WINDOW = 1.0        # S: every sale of this many days before t, at least N_SALES (owner, 2026-11-19: "every sale of the
+                      # last 24 hours, at least 20"; was the last 20: one seller's 95 units at 200,000 took the median of
+                      # Overall Armor DEF Scroll: Greater, ~350 sales a day, and fair rose 1,736 -> 5,036; on 1,671
+                      # items' last 3 days' sales the typical miss is the same, 6.1% -> 6.0% per sale, 3.9% -> 4.0% mesos-weighted)
 ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
 ASK_W = 0.6           # A's weight in raw (S's: 1 - ASK_W) for an item outside ASK_W_GROUP; 0.4 until 2026-10-16, 0.6
                       # until 2026-10-12
@@ -292,7 +296,8 @@ class FairModel:
             k = np.searchsorted(ts, t, side='left')                    # sales known strictly before t
             if k == 0:
                 continue
-            S = _wmed(lp[max(0, k - N_SALES):k], u[max(0, k - N_SALES):k])
+            n = max(k - np.searchsorted(ts, t - S_WINDOW, side='left'), N_SALES)
+            S = _wmed(lp[max(0, k - n):k], u[max(0, k - n):k])
             lo, hi = np.searchsorted(qt, t - AGE_CAP, side='right'), np.searchsorted(qt, t, side='left')
             A = None
             if hi - lo >= MIN_ASKS:
