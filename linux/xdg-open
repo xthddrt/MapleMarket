@@ -21,7 +21,7 @@ print(next((d for d, v in info.items() if acc and (v.get("user_name") or "").low
 EOF
 )
     [ -n "$p" ] && profile=$p
-    export SSLKEYLOGFILE="${SSLKEYLOGFILE:-/run/maple-sandbox/chrome.keylog}"
+    export SSLKEYLOGFILE="${SSLKEYLOGFILE:-$dir/chrome.keylog}"
     exec google-chrome --ozone-platform=x11 --user-data-dir="$dir" --profile-directory="$profile" "$@" >/dev/null 2>&1 ;;
   # any other page on a game's display (the game's own www.nexon.com, 2026-11-19 05:56 on :6) isn't opened: a whole
   # Chrome for it ran this PC out of memory with two games running, and the OOM killer took the Claude app
