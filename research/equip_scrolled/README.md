@@ -1302,3 +1302,42 @@ With it: + weapons' g 1.45 and the low tier linear from 0.7 a slot -0.39; + XCAP
 RISES, as its sales say: Brown Guiltian +12 ACC 1.01M -> 1.17M (225k), Black Dragon Robe 668k -> 900k (289k). 9,581 of the
 109,308 listed copies change, the middle one by nothing, a tenth by -6% or more, a tenth by +4% or more. Formula-only
 offers with a fair of 500k+ at a quarter of fair or less: 10 -> 6 -> 2.
+
+## 2026-11-20: the simplest form: the table in six cells, and what else can go (`POOL`, still off)
+
+Owner: "i want the simplest formulation possible that is intuitively correct ... even the table itself can we simplify
+it ... minimum variables and minimum things that should be re-tuned when we have more data ... keep the pricing accuracy".
+**What the gain is measured on**: all 76,955 sales of research.db (52,067 normal, 16,964 odd rolls, 4,056 scrolled, 3,868
+failed slots), each priced from the sales before it; the ladder alone, not yet through the site's blend. The table moves
+the scrolled copies only: 3,912 sales, 5.1% of the sales and 38% of the mesos.
+**The table simplified** (against the six-range table, +: worse): ranges of 3 points -0.08; of 4 -0.06; of 5 (under 5 /
+5-10 / 10+) 0.00 [-0.07, +0.07]; **two ranges, under 10 / 10 and more: 0.00 [-0.09, +0.07]** (each sale equal +0.02);
+of 1 point +0.03; by points a slot (1.25-1.5 a slot) +0.06 .. +0.13; under 8 / 8+ -0.06. Pools from 1 / 4 / 8 / 20
+sales: +0.43 / -0.02 / 0 / +0.08. The low tier from 10 / 15 / 20 levels below the top / no low tier: -0.09 / 0 / +0.03 /
++0.07 (weapons with no nearby sale +1.6 to +2.1 without it). Kept: `POOL_AT` 10 points, `POOL_MIN` 8, `LOW_GAP` 15. The
+six cells at the end of the data (median sold / structure; sales, items):
+| | under 10 points | 10 points or more |
+|---|---|---|
+| weapons, top tier to 10 levels below | 1.02 (1131, 34) | 1.02 (165, 31) |
+| weapons, 15+ levels below | 0.94 (255, 30) | **0.46** (29, 13) |
+| armour | 1.02 (2389, 186) | **1.37** (94, 34) |
+So the whole gain is two facts the sales state: armour with 10 or more points sells above the 1.5 curve, low-tier
+weapons with 10 or more below it. Against the deployed ladder: every sale 20.47% -> 20.09% (-0.38 [-0.66, -0.16]), half
+A -0.43, half B -0.41, after 11-19 22:39 -0.17; each sale equal 0.00; typical -0.02; armour scrolled 21.5% -> 20.0%.
+**With the table on, what else can go** (+: worse without it): the last-50 window on B -0.16 [-0.34, 0.00], typical
+-0.12, each sale equal +0.06 [-0.02, +0.14]: goes (table + no window: -0.53 [-0.84, -0.27] against deployed). KI (the
+item's roll growth towards its type's) -0.08, each sale equal +0.04: stays. W linear above 2 points a slot +0.08 [-0.03,
++0.20] (the hours after +0.30): stays. THETA +0.03 (armour's failed slots +3.2): stays. H_FAR +0.29, DL +0.10 (weapons'
+failed slots +1.7), N0 +0.60, NCAP each sale equal +0.31, the Shield WDEF rule +0.66, KR +0.09: stay. Weapons' used-up
+share 0.3: +0.15 (failed slots +13.9): 0.5 stays. g: 1.4 +0.16 [-0.2, +0.5], 1.6 +0.48: 1.5 stays, and the curve
+itself is needed (W linear in the points with the table to bend it: +11.7). B's half-life 12 h: each sale equal +0.25;
+48 h: -0.09: 24-48 alike. XCAP 2 on top of the table: -0.37 against -0.38: nothing in the sales (it lowers the
+never-scrolled items' listings: Scimitar +15 1.34M -> 450k).
+**The asks' weight without mesos** (the site's blend, cached inputs, 75,634 sales; against 0.8 at 10k to 8 at 1M): the
+same ramp between the 40th and the 99th percentile of the copies' prices 0.00 on every measure and split; **8 x (the
+copy's price rank among the sales)^2**: price-weighted +0.01, each sale equal +0.02, typical -0.02: the same, and no
+number in mesos to move when the price level does. rank^4 each sale equal +0.07, rank^8 +0.15; two steps at the 90th /
+75th percentile +0.03 / +0.05; flat 2 +0.33.
+**What is left to look at again with more data**: g 1.5, the weapons' used-up share 0.5, the blend's two weights
+(ladder 2, asks 8). The rest is learned from the sales as they come (B, the roll growth, armour's used-up share, the
+six cells, the price rank) or a guard the tests above and the ablation show to be flat.

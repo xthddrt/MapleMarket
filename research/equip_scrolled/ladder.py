@@ -77,9 +77,9 @@ KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pai
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
 XCAP = 0.0           # a scrolled / failed weapon copy the item's own sales don't vouch for: towards XCAP x what a higher-base item of its type is worth at the same attack (0: off)
-POOL, POOL_MIN, POOL_TOP, LOW_GAP = 0, 8, 5, 15   # 1: a scrolled copy starts from its structure x the median sold / structure of the earlier
-                     # scrolled sales of its group (armour; weapons; weapons LOW_GAP levels or more below their type's top traded tier) with
-                     # as many points (in twos; POOL_TOP x 2 and more together), from POOL_MIN sales; its own nearby sales move it from there (0: off)
+POOL, POOL_MIN, POOL_AT, LOW_GAP = 0, 8, 10.0, 15   # 1: a scrolled copy starts from its structure x the median sold / structure of the
+                     # earlier scrolled sales of its group (armour; weapons; weapons LOW_GAP levels or more below their type's top traded
+                     # tier) on its side of POOL_AT points, from POOL_MIN sales; its own nearby sales move it from there (0: off)
 MIN_B = 3
 THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
                      # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
@@ -297,7 +297,7 @@ def walk(sales, cuts, every=False):
     fam_stats = collections.defaultdict(set)          # type -> the stats its scroll families raise
     used_up = collections.defaultdict(list)           # type -> [sold / B] of clean normal-roll copies with every slot failed
     toplvl = collections.defaultdict(int)             # type -> the highest required level seen in it
-    pool = collections.defaultdict(list)              # (group, points in twos) -> [ln sold - ln structure] of scrolled sales (POOL)
+    pool = collections.defaultdict(list)              # (group, POOL_AT points or more) -> [ln sold - ln structure] of scrolled sales (POOL)
     better = collections.defaultdict(dict)            # type -> item -> [ln B now, its typical clean copy's valued stats, speed]
     odd_h = collections.defaultdict(list)             # item -> [(roll, copy)]
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
@@ -441,7 +441,7 @@ def walk(sales, cuts, every=False):
             c["pts"] = [c["pts"][0]] + [(s, E) for s, E in c["pts"][1:] if s not in dict(off)]
             c["prem"] = math.exp(odd_price(c, off)) - c["B"] if off else 0.0
             hh = scr_h[(c["item"], s0)]
-            pk = ("low" if c["weapon"] and toplvl[ty] - c["lvl"] >= LOW_GAP else "weapon" if c["weapon"] else "armour", min(int(E0 // 2), POOL_TOP))
+            pk = ("low" if c["weapon"] and toplvl[ty] - c["lvl"] >= LOW_GAP else "weapon" if c["weapon"] else "armour", E0 >= POOL_AT)
             if live:
                 s = structure(c, g, k)
                 lim = min(s + float(np.median(pool[pk])) if POOL and len(pool[pk]) >= POOL_MIN else s, c["cap"])
