@@ -51,6 +51,7 @@ import time
 
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.sparse import lil_matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build as BL  # noqa: E402
@@ -63,6 +64,8 @@ MIN_B = 3                            # S needs this many earlier normal clean sa
 KEEP = 400                           # path search: the best partial paths kept per success
 MAXALT = 30                          # shortcut: at most this many paths per copy, the likeliest; raise if copies hit it
 H = 3600 * 1000
+LOCAL = 0                            # a step's level: 1 = steps of its own family before it, 0 = every step (0 scored better)
+MODE = 0                             # 0: a step per success (its scroll's m and fair); 1: a step per point of the family's stat
 FIRST, STEP = 24, 12                 # hours: the first fit this long after the first sale, then a refit every STEP
 
 
@@ -232,6 +235,11 @@ def prepare(db, sales, scrolls, used):
         if not alts:
             return False
         c["alts"], c["S"] = alts, S
+        c["su"] = {}
+        for f in {FAM[sid] for p, _ in alts for sid in p}:
+            stat, unit = UNIT[f]
+            cost = [x / (pr * pts) * unit for sid, pr, pts in TIERS[f] if (x := fair.at(sid, c["t"])) is not None]
+            c["su"][f] = min(cost) if cost else max(fair.at(sid, c["t"]) or 0 for sid, _, _ in TIERS[f] or [(None, 1, 1)])
         c["path"], c["cls"] = alts[0]
         c["normal"] = not c["cls"] and c["k"] == 0 and c["f"] == 0
         return True
@@ -254,142 +262,199 @@ def prepare(db, sales, scrolls, used):
             for st, x in gains.items():
                 if (ty, st) not in point or lw > point[(ty, st)][2]:
                     point[(ty, st)] = (sid, x, lw)
+    POINT.update({k: v[:2] for k, v in point.items()})
     return sales, {k: v[:2] for k, v in point.items()}
 
 
-class Item:
-    """One item's copies (other than normal clean ones) as arrays, one row per (copy, path), for its fit.
+class TypeFit:
+    """One equipment type's copies (other than normal clean ones), one row per (copy, path), fitted together.
 
-    theta: log(1 + m) per scroll at level 0 (a_x), the slope per level (b: log(1 + m) of a success at level j is a_x +
-    b j), log(1 - d) of a failure on a scrolled copy, on a clean copy of the normal roll, and each odd roll's extra on a
-    clean copy (its own d), and each odd roll's log R_c."""
+    theta: the type's ladders: log(1 + m) per step key at level 0 (a: a scroll, or a scroll family in MODE 1), a slope
+    per scroll family (log(1 + m) at level j is a + b_family j), log(1 - d) of a failure on a scrolled copy and on a
+    clean copy; per item: its level u (its scrolled copies x e^u); per (item, odd roll): its own clean d (an extra on the
+    type's) and log R_c."""
 
     def __init__(self, cs, point):
-        self.sids = sorted({s for c in cs for p, _ in c["alts"] for s in p})
-        self.cls = sorted({cl for c in cs for _, cl in c["alts"] if cl})
-        si, ci = {s: i for i, s in enumerate(self.sids)}, {c: i for i, c in enumerate(self.cls)}
-        rows = [(r, p, cl, S) for r, c in enumerate(cs) for (p, cl), S in zip(c["alts"], c["S"])]
+        st = {(r, k): steps(c, k) for r, c in enumerate(cs) for k in range(len(c["alts"]))}
+        self.keys = sorted({x[0] for v in st.values() for x in v})
+        self.fams = sorted({fam_of(x) for x in self.keys})
+        self.items = sorted({(c["item"], main_fam(st[(r, k)])) for r, c in enumerate(cs) for k in range(len(c["alts"])) if c["k"]})
+        self.cls = sorted({(c["item"], cl) for c in cs for _, cl in c["alts"] if cl})
+        si, fi = {s: i for i, s in enumerate(self.keys)}, {f: i for i, f in enumerate(self.fams)}
+        ii, ci = {it: i for i, it in enumerate(self.items)}, {c: i for i, c in enumerate(self.cls)}
+        nS, nF, nI, nC = len(self.keys), len(self.fams), len(self.items), len(self.cls)
+        self.o = {"a": 0, "b": nS, "d": nS + nF, "u": nS + nF + 3, "dc": nS + nF + 3 + nI, "rho": nS + nF + 3 + nI + nC}
+        self.np = nS + nF + 3 + nI + 2 * nC
+        rows = [(r, c, k, c["alts"][k][1]) for r, c in enumerate(cs) for k in range(len(c["alts"]))]
         self.start = np.array([i for i, x in enumerate(rows) if i == 0 or x[0] != rows[i - 1][0]])
-        row = np.array([x[0] for x in rows])
-        K = max([len(x[1]) for x in rows] + [1])
-        self.idx, self.S = np.full((len(rows), K), -1), np.zeros((len(rows), K))
-        for i, (_, p, _, S) in enumerate(rows):
-            for j, (sid, s) in enumerate(zip(p, S)):
-                self.idx[i, j], self.S[i, j] = si[sid], s
-        self.ci = np.array([ci.get(x[2], -1) for x in rows])
-        self.B = np.exp([c["logB"] for c in cs])[row]
-        self.f = np.array([c["f"] for c in cs], float)[row]
-        self.clean = np.array([c["k"] == 0 for c in cs])[row]
+        K = max([len(st[(r, k)]) for r, _, k, _ in rows] + [1])
+        self.idx, self.fx = np.full((len(rows), K), -1), np.zeros((len(rows), K), int)
+        self.S, self.lv = np.zeros((len(rows), K)), np.zeros((len(rows), K))
+        for i, (r, _, k, _) in enumerate(rows):
+            for j, (key, s, lv) in enumerate(st[(r, k)]):
+                self.idx[i, j], self.fx[i, j], self.S[i, j], self.lv[i, j] = si[key], fi[fam_of(key)], s, lv
+        self.ci = np.array([ci.get((c["item"], cl), -1) if cl else -1 for _, c, _, cl in rows])
+        self.ui = np.array([ii.get((c["item"], main_fam(st[(r, k)])), 0) for r, c, k, _ in rows])
+        self.open = np.array([c["L"] if c["k"] else 0 for _, c, _, _ in rows], float)
+        self.B = np.exp([c["logB"] for _, c, _, _ in rows])
+        self.f = np.array([c["f"] for _, c, _, _ in rows], float)
+        self.clean = np.array([c["k"] == 0 for _, c, _, _ in rows])
         self.y = np.log([c["price"] for c in cs])
         ty = cs[0]["type"]
-        self.pt = [[(si[point[(ty, st)][0]], r / point[(ty, st)][1]) for st, r in cl
-                    if (ty, st) in point and point[(ty, st)][0] in si] for cl in self.cls]
+        self.pt = [[(si[point_key(ty, s)[0]], r / point_key(ty, s)[1]) for s, r in cl
+                    if point_key(ty, s) and point_key(ty, s)[0] in si] for _, cl in self.cls]
+        # which parameters each residual touches (the copies', then the pulls')
+        J = lil_matrix((len(cs) + self.np, self.np), dtype=int)
+        for i, (r, c, k, _) in enumerate(rows):
+            for key, _, _ in st[(r, k)]:
+                J[r, si[key]] = J[r, nS + fi[fam_of(key)]] = 1
+            J[r, self.o["d"] + (1 if c["k"] == 0 else 0)] = 1
+            if c["k"]:
+                J[r, self.o["u"] + ii[(c["item"], main_fam(st[(r, k)]))]] = 1
+                if c["L"]:
+                    J[r, self.o["d"] + 2] = 1
+            if self.ci[i] >= 0:
+                J[r, self.o["dc"] + self.ci[i]] = J[r, self.o["rho"] + self.ci[i]] = 1
+        for q in range(self.np):
+            J[len(cs) + q, q] = 1
+        for k, p in enumerate(self.pt):
+            for a, _ in p:
+                J[len(cs) + self.o["rho"] + k, a] = 1
+        self.J = J.tocsr()
 
     def unpack(self, th):
-        nS, nC = len(self.sids), len(self.cls)
-        a, b, lDs, lDc = th[:nS], th[nS], th[nS + 1], th[nS + 2]
-        dc, rho = th[nS + 3:nS + 3 + nC], th[nS + 3 + nC:nS + 3 + 2 * nC]
-        return a, b, lDs, lDc, dc, rho
+        o = self.o
+        return (th[:o["b"]], th[o["b"]:o["d"]], th[o["d"]], th[o["d"] + 1], th[o["d"] + 2], th[o["u"]:o["dc"]],
+                th[o["dc"]:o["rho"]], th[o["rho"]:])
 
     def predict(self, th):
         """log V per copy: the lowest over its paths."""
-        a, b, lDs, lDc, dc, rho = self.unpack(th)
+        a, bf, lDs, lDc, lam, u, dc, rho = self.unpack(th)
         odd = self.ci >= 0
         oi = np.maximum(self.ci, 0)
         V = self.B * np.exp(np.where(odd, rho[oi], 0.0) if len(rho) else 0.0)
         for j in range(self.idx.shape[1]):
             x = self.idx[:, j]
-            V = np.where(x >= 0, (V + self.S[:, j]) * np.exp((a[np.maximum(x, 0)] if len(a) else 0.0) + b * j), V)
+            on = x >= 0
+            if on.any():
+                V = np.where(on, (V + self.S[:, j]) * np.exp(a[np.maximum(x, 0)] + bf[self.fx[:, j]] * self.lv[:, j]), V)
         lD = np.where(self.clean, lDc + (np.where(odd, dc[oi], 0.0) if len(dc) else 0.0), lDs)
-        return np.minimum.reduceat(np.log(np.maximum(V, 1.0)) + self.f * lD, self.start)
+        out = np.log(np.maximum(V, 1.0)) + self.f * lD + self.open * lam + (np.where(self.clean, 0.0, u[self.ui]) if len(u) else 0.0)
+        return np.minimum.reduceat(out, self.start)
 
     def rho0(self, a):
         return np.array([sum(x * a[i] for i, x in p) for p in self.pt])
 
-    def fit(self, mu_a, mu):
-        """mu_a(scroll id) -> prior a_x; mu = (b, lDs, lDc) priors."""
-        ma = np.array([mu_a(s) for s in self.sids])
-        w = math.sqrt(N0)
-        nC = len(self.cls)
+    def fit(self):
+        w, w0 = math.sqrt(N0), math.sqrt(0.1)
+        nS, nF, nI, nC = len(self.keys), len(self.fams), len(self.items), len(self.cls)
+        mu_d = math.log(0.75)
 
         def res(th):
-            a, b, lDs, lDc, dc, rho = self.unpack(th)
-            return np.concatenate([self.y - self.predict(th), w * (a - ma), w * (np.array([b, lDs, lDc]) - mu), w * dc,
-                                   w * (rho - self.rho0(a)) if nC else []])
-        th0 = np.concatenate([ma, mu, np.zeros(nC), self.rho0(ma) if nC else []])
-        lo = np.concatenate([np.full(len(ma), -8.0), [-1.0, math.log(0.02), math.log(0.02)], np.full(nC, -4.0), np.full(nC, -6.0)])
-        hi = np.concatenate([np.full(len(ma), 5.0), [1.0, 0.0, 0.0], np.full(nC, 4.0), np.full(nC, 6.0)])
-        return least_squares(res, np.clip(th0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), loss="soft_l1", f_scale=SCALE).x
+            a, bf, lDs, lDc, lam, u, dc, rho = self.unpack(th)
+            return np.concatenate([self.y - self.predict(th), w0 * a, w0 * bf, [w0 * (lDs - mu_d), w0 * (lDc - mu_d), w0 * lam],
+                                   w * u, w * dc, w * (rho - self.rho0(a)) if nC else []])
+        th0 = np.concatenate([np.zeros(nS + nF), [mu_d, mu_d, 0.0], np.zeros(nI + nC), np.zeros(nC)])
+        lo = np.concatenate([np.full(nS, -8.0), np.full(nF, -1.0), [math.log(0.02)] * 2, [-3.0], np.full(nI, -4.0), np.full(nC, -4.0), np.full(nC, -6.0)])
+        hi = np.concatenate([np.full(nS, 5.0), np.full(nF, 1.0), [0.0, 0.0], [3.0], np.full(nI, 4.0), np.full(nC, 4.0), np.full(nC, 6.0)])
+        r = least_squares(res, np.clip(th0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), loss="soft_l1", f_scale=SCALE,
+                          jac_sparsity=self.J, x_scale=1.0)
+        self.th = r.x
+        return self
 
 
-START = (0.0, math.log(0.75), math.log(0.75))   # b, log(1 - d) scrolled, clean: before any type values exist
-
-
-def fit_all(train, point, prior=None):
-    """{item: (Item, theta, n sales, type)}; prior (a {(type, sid)|sid|"all": a}, {type|"all": (b, lDs, lDc)})."""
+def fit_all(train, point):
+    """{type: TypeFit} on the copies of train other than normal clean ones."""
     by = collections.defaultdict(list)
     for c in train:
         if not c["normal"] and c["logB"] is not None:
-            by[c["item"]].append(c)
-    out = {}
-    for item, cs in by.items():
-        ty = cs[0]["type"]
-        it = Item(cs, point)
-        pa, pr = prior or ({}, {})
-        mu_a = lambda s: pa.get((ty, s), pa.get(s, pa.get("all", 0.0)))   # noqa: E731
-        out[item] = (it, it.fit(mu_a, np.array(pr.get(ty, pr.get("all", START)))), len(cs), ty)
-    return out
+            by[c["type"]].append(c)
+    return {ty: TypeFit(cs, point).fit() for ty, cs in by.items()}
 
 
-def priors(fits):
-    """The type's values: weighted medians over its fitted items (weight: their sales)."""
-    def wmed(v):
-        v = sorted(v)
-        c = np.cumsum([w for _, w in v])
-        return v[int(np.searchsorted(c, 0.5 * c[-1]))][0]
-    A, R = collections.defaultdict(list), collections.defaultdict(lambda: ([], [], []))
-    for item, (it, th, n, ty) in fits.items():
-        a, b, lDs, lDc, dc, rho = it.unpack(th)
-        for s, v in zip(it.sids, a):
-            for key in ((ty, s), s, "all"):
-                A[key].append((v, n))
-        for key in (ty, "all"):
-            for lst, v in zip(R[key], (b, lDs, lDc)):
-                lst.append((v, n))
-    return {k: wmed(v) for k, v in A.items()}, {k: tuple(wmed(x) for x in v) for k, v in R.items()}
-
-
-def price(c, fits, prior, point):
-    """log V of one copy from its item's fit (else the type's values): the lowest over its paths; None without B."""
+def price(c, fits, point):
+    """log V of one copy from its type's fit (an item or roll it hasn't seen: u 0, R_c by one scroll point): the lowest
+    over its paths; None without B."""
     if c["logB"] is None:
         return None
     if c["normal"]:
         return c["logB"]
-    ty, pa, pr = c["type"], prior[0], prior[1]
-    f = fits.get(c["item"])
-    getA = lambda s: pa.get((ty, s), pa.get(s, pa.get("all", 0.0)))   # noqa: E731
-    it = None
-    if f:
-        it, th = f[0], f[1]
-        a, b, lDs, lDc, dc, rho = it.unpack(th)
-        A = dict(zip(it.sids, a))
-        getA = lambda s, g=getA: A.get(s, g(s))   # noqa: E731
-    else:
-        b, lDs, lDc = pr.get(ty, pr.get("all", START))
+    ty = c["type"]
+    F = fits.get(ty)
+    if F is None:
+        return None
+    a, bf, lDs, lDc, lam, u, dc, rho = F.unpack(F.th)
+    A, Bf, U = dict(zip(F.keys, a)), dict(zip(F.fams, bf)), dict(zip(F.items, u))
     best = math.inf
-    for (path, cl), S in zip(c["alts"], c["S"]):
+    for k, (path, cl) in enumerate(c["alts"]):
         r, extra = 0.0, 0.0
         if cl:
-            if it is not None and cl in it.cls:
-                i = it.cls.index(cl)
+            if (c["item"], cl) in F.cls:
+                i = F.cls.index((c["item"], cl))
                 r, extra = rho[i], dc[i]
             else:
-                r = sum(rr / point[(ty, st)][1] * getA(point[(ty, st)][0]) for st, rr in cl if (ty, st) in point)
+                r = sum(rr / point_key(ty, st)[1] * A.get(point_key(ty, st)[0], 0.0) for st, rr in cl if point_key(ty, st))
         v = math.exp(c["logB"] + r)
-        for j, (sid, s) in enumerate(zip(path, S)):
-            v = (v + s) * math.exp(getA(sid) + b * j)
-        best = min(best, math.log(max(v, 1.0)) + c["f"] * ((lDc + extra) if c["k"] == 0 else lDs))
+        uu = (U.get((c["item"], main_fam(steps(c, k))), 0.0) + c["L"] * lam) if c["k"] else 0.0
+        for key, s, lv in steps(c, k):
+            v = (v + s) * math.exp(A.get(key, 0.0) + Bf.get(fam_of(key), 0.0) * lv)
+        best = min(best, math.log(max(v, 1.0)) + c["f"] * ((lDc + extra) if c["k"] == 0 else lDs) + uu)
     return best
+
+
+FAM, GAIN, UNIT, POINT, TIERS = {}, {}, {}, {}, {}   # scroll id -> family / gains; family -> (stat, unit); (type, stat)
+# -> (sid, pts); family -> [(sid, rate, points of its stat)] without Chaos
+
+
+def families(scrolls):
+    """FAM, GAIN, UNIT, TIERS from the scroll list (data.families' rule: a family's stat is what its Lesser raises most,
+    its unit the Lesser's points, else half the Intermediate's)."""
+    by = collections.defaultdict(dict)
+    for f, sid, tier, p, gains in scrolls:
+        FAM[sid], GAIN[sid] = f, gains
+        by[f][tier] = (p, gains, sid)
+    for f, t in by.items():
+        ref = t.get("Lesser") or t.get("Intermediate") or next(iter(t.values()))
+        stat = max(ref[1], key=ref[1].get) if ref[1] else None
+        unit = (t["Lesser"][1].get(stat, 1) if "Lesser" in t else max(t.get("Intermediate", ref)[1].get(stat, 2) / 2, 1)) if stat else 1
+        UNIT[f] = (stat, unit)
+        TIERS[f] = [(sid, p, g.get(stat, 0)) for tier, (p, g, sid) in t.items() if tier != "Chaos" and g.get(stat)]
+
+
+def main_fam(st):
+    """The family most of a path's steps are in."""
+    return collections.Counter(fam_of(x[0]) for x in st).most_common(1)[0][0] if st else None
+
+
+def fam_of(key):
+    return FAM.get(key, key)
+
+
+def point_key(ty, stat):
+    """(step key, points per step) of a stat's one-point scroll on this type, or None."""
+    p = POINT.get((ty, stat))
+    if p is None:
+        return None
+    return (p[0], p[1]) if MODE == 0 else (FAM[p[0]], UNIT[FAM[p[0]]][1])
+
+
+def steps(c, k):
+    """[(step key, s, level)] of the copy's k-th path. MODE 0: one step per success: the scroll, its fair price then.
+    MODE 1: one step per point of its family's stat (the Lesser's gain): the family, the cheapest cost of a point then
+    (fair / (success rate x points) x unit, no Chaos). Level: the steps before it (of its own family when LOCAL)."""
+    path, S = c["alts"][k][0], c["S"][k]
+    out, seen = [], collections.Counter()
+    for sid, s in zip(path, S):
+        f = FAM.get(sid)
+        if MODE == 0:
+            out.append((sid, s, seen[f] if LOCAL else len(out)))
+            seen[f] += 1
+        else:
+            stat, unit = UNIT[f]
+            for _ in range(max(1, round(GAIN[sid].get(stat, 0) / unit))):
+                out.append((f, c["su"][f], seen[f] if LOCAL else len(out)))
+                seen[f] += 1
+    return out
 
 
 def walk(sales, point, cuts):
@@ -399,14 +464,12 @@ def walk(sales, point, cuts):
         end = cuts[i + 1] if i + 1 < len(cuts) else math.inf
         train = [c for c in sales if c["t"] < T]
         t1 = time.time()
-        f1 = fit_all(train, point)
-        pri = priors({k: v for k, v in f1.items() if v[2] >= 5})
-        f2 = fit_all(train, point, pri)
+        fits = fit_all(train, point)
         for c in sales:
             if T <= c["t"] < end:
-                pred[c["id"]] = price(c, f2, pri, point)
-        print(f"  window {i}: {len(train)} earlier sales, {len(f2)} items fitted, {time.time() - t1:.0f} s", file=sys.stderr)
-    return pred, (f2, pri)
+                pred[c["id"]] = price(c, fits, point)
+        print(f"  window {i}: {len(train)} earlier sales, {len(fits)} types fitted, {time.time() - t1:.0f} s", file=sys.stderr)
+    return pred, fits
 
 
 def _check():
@@ -425,6 +488,7 @@ if __name__ == "__main__":
         globals()[k] = type(globals()[k])(float(v))
     t0 = time.time()
     db, sales, scrolls, used = load(db_path)
+    families(scrolls)
     sales, point = prepare(db, sales, scrolls, used)
     print(f"{len(sales)} sales with a path, {time.time() - t0:.0f} s; "
           f"{sum(len(c['alts']) >= MAXALT for c in sales)} sales at MAXALT paths", file=sys.stderr)
