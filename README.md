@@ -354,7 +354,8 @@ sales of identical copies (same item, stats and slots left; their median weighin
 live offers of them (the lowest 10%, weighing 4) and the ladder's price for the copy (weighing 0.5), averaged in logs;
 where no identical copy trades, the ladder alone (since 2026-11-20, owner: "the champion formula";
 `research/equip_scrolled/ladder.py`: price = the copy's structure x the item's own level near that state; README there,
-"The ladder"); never from the copy itself or its seller's other copies of it. On the sales: 22.5% -> 20.9%
+"The ladder"; every copy, the old formula no longer used anywhere: owner, 2026-11-20); never from the copy itself or its
+seller's other copies of it. On the sales: 22.5% -> 20.9%
 price-weighted, the 9.5 hours after the tuning data 24.7% -> 21.9%, copies with no identical one trading 62.5% -> 44.1%
 there. Two things use it:
 - **The Fair price tab's Stat-adjusted switch.** A copy's factor is now the model's fair for that copy / the item's

@@ -1029,3 +1029,28 @@ so the second sale adds little more than the asks and the ladder do. The site's 
 20.9% (typical 14.5% -> 14.3%); identical copies 15.9% -> 15.6%; the ladder's copies 45.1% -> 38.4%; the 9.5 hours
 after: 24.7% -> 21.9%, the ladder's copies 62.5% -> 44.1%. The Equipment tab's sigma for formula prices 50-85% ->
 47-80%. `model.run(old=True)` is the formula before (the scorers' benchmark).
+
+## 2026-11-20: the ladder for every copy, the old formula retired from the website
+
+Owner: "make sure all equipment are priced that way. the old formula shouldn't even be used anymore". Where the ladder
+had no price the website used the formula before it. In the site's last 24 hours that was 4% of the copies priced by
+formula (no B: fewer than 3 earlier clean sales by the ladder's own count); on every sale it was 27,621, mostly clean
+normal-roll copies whose identical sales set most of the price. Now `ladder.prices` (the website's run) prices every
+copy: the first 6 hours too (`walk(every=True)`), B where the item has 1-2 clean sales or none as the formula had it
+(`THIN_B`: their median, else the 25th percentile of 3 or more clean copies listed in the 6 hours before), and a
+scrolled copy that gained in no family's stat at its best family's 0 points (teaching nothing). `model.run` builds the
+old formula only with `old=True`. The research runs (`ladder.py`, the scorers) are unchanged (checked: the same
+prices on research.db).
+The site's whole price on central.db, price-weighted / typical miss (old formula / ladder with the fall-back / ladder
+everywhere):
+| | sales | old formula | ladder + fall-back | ladder everywhere |
+|---|---|---|---|---|
+| every sale | 72,871 | 21.0% / 14.3% | 19.4% / 14.2% | **19.3% / 14.1%** |
+| the ones that fell back | 26,443 | 16.1% / 10.1% | 16.1% / 10.1% | **15.5% / 10.1%** |
+| ... of them priced by the formula alone | 175 | 44.5% | 44.5% | **43.1%** |
+| after 11-19 22:39 | 7,633 | 23.8% | 21.4% | 21.4% |
+Not everywhere better: on research.db's 826 sales only the thin B lets the ladder price, the ladder alone (no blend) is
+23.7% against the old formula's 20.2%, all of it in clean normal-roll copies (28.5% against 15.0%: one or two sales'
+median against the formula's clean price moved to nearby sales); other kinds even; over all 826 within noise (90%,
+items resampled: -0.019 .. +0.032 log10). Those copies' identical sales carry most of the site's price. In the site's
+24 hours, 2 listed copies lost a price (no B at all) and 859 gained one.

@@ -12,9 +12,10 @@ A copy's fair price at a time (only what was read before it; README.md, "The bas
   2. none: the ladder, ladder.py (owner, 2026-11-20: "retain the exact formula with the 1.5 and 0.5 as the champion formula
      ... update the maplemarket repo and website with it"; README.md, "The ladder"): price = structure x the item's own
      level near that state, from the sales before the copy (the same seller's too; a listed copy's ask enters nothing).
-     Never above a better / below a worse copy's sale-based price. Where the ladder has no price (the first 6 hours of
-     the data, a scrolled copy that gained in no scroll family's stat, a copy read without its scroll count) and with
-     old=True (the scorers' benchmark), the formula before it, ledger_price.py (owner, 2026-11-17; standalone/FORMULA.md):
+     Never above a better / below a worse copy's sale-based price. Every copy (owner, 2026-11-20: "the old formula
+     shouldn't even be used anymore"): the first hours' too, an item with 1-2 clean sales or none (B as the formula had it,
+     ladder.THIN_B), a scrolled copy that gained in no family's stat (its best family at 0 points); where the ladder still
+     has no B, no price. Only with old=True (the scorers' benchmark): the formula before it, ledger_price.py (owner, 2026-11-17; standalone/FORMULA.md):
      the ladder from the scroll prices, moved by the item's earlier sales of OTHER copies of the same kind (n0 3); a
      clean normal copy: its clean price moved to the item's nearby earlier sales (n0 1), as before. Never above a better
      / below a worse copy's sale-based price. Slots left and 10-slot items keep the old tree (wearer's ladder, fair-bet
@@ -82,24 +83,24 @@ def source(ns, na):
 def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     queries, info, of = listed(db) if offers else ([], {}, {})
-    lad = None if old else ladder.prices(db_path, queries)    # (first: its copies are freed before the cells are built; peak ~3.5 GB)
+    # (first: its copies are freed before the cells are built; peak ~3.5 GB)
+    lad = None if old else ladder.prices(db_path, queries, {k: v[4] for k, v in info.items()})
     D = cells.load(data.build(db_path, queries), db_path)
     (S, ns), (A, na) = D.sales_comp(seller=False, serial=False), D.ask_comp(10, seller=False)
     A = np.where(na >= min_asks, A, np.nan)      # (one or two asks are one seller's wish: a 69,696,969 umbrella, 2026-11-16)
     L = mix(D, [(S, ns), (A, 2.0)])
     X = fu.Prep(D, L=L, min_floor=MIN_FLOOR_SALES)
-    tree = X.formula(fu.R, fu.LAM)          # the old formula: slots left, 10-slot items and the fall-back inside the new one
-    F, G, used = lp.price(D, X.b, X.share, tree, X.funds[("linear", True, "best")])
-    G = np.where(D.seg == 0, fu.moved(D, tree, X.nb, fu.N0), G)     # (a clean normal copy: as before)
-    nb = {**used, **{i: e[-lp.NB_SHOWN:] for i, e in X.nb.items() if D.seg[i] == 0}}
     row = {r["id"]: i for i, r in enumerate(D.rows)}
-    if lad is not None:      # the ladder in the formula's place: F its structure, G its price, nb the earlier sales its level leaned on
+    if old:      # the formula before the ladder (the research benchmark only)
+        tree = X.formula(fu.R, fu.LAM)
+        F, G, used = lp.price(D, X.b, X.share, tree, X.funds[("linear", True, "best")])
+        G = np.where(D.seg == 0, fu.moved(D, tree, X.nb, fu.N0), G)     # (a clean normal copy: as before)
+        nb = {**used, **{i: e[-lp.NB_SHOWN:] for i, e in X.nb.items() if D.seg[i] == 0}}
+    else:        # the ladder for every copy (owner, 2026-11-20: "the old formula shouldn't even be used anymore"): F its
+        # structure, G its price, nb the earlier sales its level leaned on
         at = lambda j: np.array([lad[r["id"]][j] / np.log(10) if r["id"] in lad else np.nan for r in D.rows])   # noqa: E731
-        Gl, Fl = at(0), at(1)
-        on = np.isfinite(Gl)
-        F, G = np.where(on, Fl, F), np.where(on, Gl, G)
-        for i in np.where(on)[0]:
-            nb[i] = [row[j] for j in lad[D.rows[i]["id"]][2] if j in row][-lp.NB_SHOWN:]
+        G, F = at(0), at(1)
+        nb = {i: [row[j] for j in lad[D.rows[i]["id"]][2] if j in row][-lp.NB_SHOWN:] for i in np.where(np.isfinite(G))[0]}
     rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G)
     P = mix(D, [(S, np.minimum(ns, SALES_CAP)), (np.where(na >= min_asks, A, np.nan), ASK_W), (rule3, LADDER_W)], rule3)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)

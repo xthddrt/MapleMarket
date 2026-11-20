@@ -78,6 +78,9 @@ CLEANPAIRS = 1.0     # a pair of clean copies of one item that differ in a roll 
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
 MIN_B = 3
+THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
+                     # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
+LIVE_H = 6           # run (prices) sets it, so every copy the formula priced gets a ladder price (owner, 2026-11-20)
 FIRST, STEP = 6, 6   # hours
 
 
@@ -173,8 +176,8 @@ def structure(c, g, k):
 
 # ---- data ------------------------------------------------------------------------------------------------------------
 
-def prepare(db, sales):
-    """Each copy's gains, kind, B, scroll kinds then; returns (the copies with B, {type: families})."""
+def prepare(db, sales, thin=None):
+    """Each copy's gains, kind, B (thin: THIN_B's), scroll kinds then; returns (the copies with B, {type: families})."""
     typ = IM.typical([c for c in sales if not c.get("ask")])   # (a listed copy, c["ask"], is priced and teaches nothing)
     sales = [c for c in sales if c["item"] in typ]
     fam_all = DT.families(db)
@@ -192,12 +195,19 @@ def prepare(db, sales):
     def classify():
         """roll, normal and B (the median of the item's last 50 earlier normal clean sales) of every copy."""
         hist = collections.defaultdict(lambda: ([], []))
+        clean_asks = collections.defaultdict(list)   # item -> its clean normal listed copies seen so far
         for c in sales:   # (in time order)
             c["roll"] = tuple(sorted((s, v) for s, v in c["x"].items() if s not in LOW or s in low_ok[c["type"]])) if c["k"] == 0 else ()
             c["normal"] = c["k"] == 0 and c["f"] == 0 and not c["roll"]
             ts, lp = hist[c["item"]]
             j = bisect.bisect_left(ts, c["t"])
             c["logB"] = float(np.median(lp[max(0, j - B_N):j])) if j >= MIN_B else None
+            if c["logB"] is None and (THIN_B if thin is None else thin):   # the website's own clean price (fundamental.clean_price): 1-2 sales, else live clean asks
+                live = [x for x in clean_asks[c["item"]] if x["last"] >= c["t"] - LIVE_H * H] if not j else []
+                c["logB"] = (float(np.median(lp[:j])) if j else
+                             float(np.percentile([math.log(x["price"]) for x in live], 25)) if len(live) >= MIN_B else None)
+            if c["normal"] and c.get("ask"):
+                clean_asks[c["item"]].append(c)
             if c["normal"] and not c.get("ask"):
                 ts.append(c["t"])
                 lp.append(math.log(c["price"]))
@@ -270,8 +280,8 @@ def pair_slopes(pts):
     return [((ym[b] - ym[a]) / (ue[b] - ue[a]), (ue[b] - ue[a]) * min(n[a], n[b])) for a in range(len(ue)) for b in range(a + 1, len(ue))]
 
 
-def walk(sales, cuts):
-    """({id: ln price} for the copies at or after cuts[0], each from the sales before it, {type: g now}, {id: (ln structure,
+def walk(sales, cuts, every=False):
+    """({id: ln price} for the copies at or after cuts[0] (every: all copies), each from the sales before it, {type: g now}, {id: (ln structure,
     [ids of the earlier sales its level leaned on])})."""
     pred, note = {}, {}
     g_of, share = {}, {}                              # per type, refreshed at each cut
@@ -352,7 +362,7 @@ def walk(sales, cuts):
         ty, g = c["type"], g_of[c["type"]]
         k = round(PLAIN_OF.get(ty, WEAPON_PLAIN if c["weapon"] else share[ty]), 2)   # the used-up share now: the copy's and, for its level, the earlier copies'
         c["plain"] = k * c["B"]
-        live, ask = c["t"] >= cuts[0], c.get("ask")
+        live, ask = every or c["t"] >= cuts[0], c.get("ask")
         if not ask:
             fam_stats[ty].update(c["fams"])
         if c["kind"] == "normal":
@@ -371,8 +381,11 @@ def walk(sales, cuts):
                 st, v = c["roll"][0]
                 cl_pts[ty][(c["item"], st)].append((v / (c["fams"][st][0] if st in c["fams"] else 1.0), math.log(c["price"])))
             continue
-        if not points(c):
+        nogain = not points(c)   # a scrolled copy that gained in no family: (every) its best family at 0 points, teaching nothing
+        if nogain and not (every and c["fams"]):
             continue
+        if nogain:
+            c["pts"] = [max(((st, 0.0) for st in c["fams"]), key=lambda x: fam_value(c, x[0], 0.0, c["L"], g)[0])]
         if c["kind"] == "fail":
             c["rollprem"] = odd_price(c, c["roll"]) - c["logB"] if c["roll"] else 0.0
             hh = fail_h[(c["item"], c["roll"])]
@@ -403,7 +416,7 @@ def walk(sales, cuts):
                     d = np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh])
                     p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
-            if ask:
+            if ask or nogain:
                 continue
             hh.append(c)
             if c["L"] == 0:
@@ -420,19 +433,20 @@ def cuts_of(copies):
     return [day0 + (FIRST + STEP * i) * H for i in range(int((end - day0) / (STEP * H)) + 1) if day0 + (FIRST + STEP * i) * H < end]
 
 
-def prices(db_path, asks=()):
+def prices(db_path, asks=(), last=None):
     """For the website (model.py): {id: (ln price, ln structure, [ids of the earlier sales its level leaned on])} of every sale
-    and of every listed copy in asks [(id, item, stats json, its ask, t ms, upgrades, ...)] (model.listed()), each from the
-    sales before it. A listed copy teaches nothing: its ask and its stats enter no price."""
+    and of every listed copy in asks [(id, item, stats json, its ask, t ms, upgrades, ...)] (model.listed(); last: {id: its latest
+    reading ms}), each from the sales before it; every copy, the first hours' too, with the website's thin B. A listed copy
+    teaches nothing: its ask and its stats enter no price."""
     db, sales, _, _ = IM.load(db_path)
     gi = {r["item_id"]: r for r in db.execute("SELECT * FROM game_items WHERE category = 'Equip' AND is_cash = 0 AND upgrade_slots > 0")}
     for i, item, stats, ask, t, up, *_ in asks:
-        c = IM._copy(gi[item], json.loads(stats), id=i, t=t, price=ask, k=up, ask=True) if item in gi else None
+        c = IM._copy(gi[item], json.loads(stats), id=i, t=t, price=ask, k=up, ask=True, last=(last or {}).get(i, t)) if item in gi else None
         if c:
             sales.append(c)
     sales.sort(key=lambda c: (c["t"], not c.get("ask")))   # (stable; a listed copy before a sale of the same moment)
-    copies = prepare(db, sales)[0]
-    pred, _, note = walk(copies, cuts_of(copies))
+    copies = prepare(db, sales, thin=1)[0]
+    pred, _, note = walk(copies, cuts_of(copies), every=True)
     return {i: (p, *note.get(i, (p, []))) for i, p in pred.items()}
 
 
