@@ -63,6 +63,7 @@ MIN_B = 3                            # S needs this many earlier normal clean sa
 KEEP = 400                           # path search: the best partial paths kept per success
 MAXALT = 30                          # shortcut: at most this many paths per copy, the likeliest; raise if copies hit it
 H = 3600 * 1000
+FIRST, STEP = 24, 12                 # hours: the first fit this long after the first sale, then a refit every STEP
 
 
 def chain(b, steps, f, logD):
@@ -428,7 +429,8 @@ if __name__ == "__main__":
     print(f"{len(sales)} sales with a path, {time.time() - t0:.0f} s; "
           f"{sum(len(c['alts']) >= MAXALT for c in sales)} sales at MAXALT paths", file=sys.stderr)
     day0 = min(c["t"] for c in sales)
-    cuts = [day0 + (24 + 12 * i) * H for i in range(6) if day0 + (24 + 12 * i) * H < max(c["t"] for c in sales)]
+    end = max(c["t"] for c in sales)
+    cuts = [day0 + (FIRST + STEP * i) * H for i in range(int((end - day0) / (STEP * H)) + 1) if day0 + (FIRST + STEP * i) * H < end]
     pred, last = walk(sales, point, cuts)
     pickle.dump({"rows": sales, "pred": pred, "cuts": cuts}, open(out, "wb"))
     print(f"done, {time.time() - t0:.0f} s", file=sys.stderr)

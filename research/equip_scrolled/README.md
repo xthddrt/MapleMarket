@@ -713,4 +713,14 @@ while one on a scrolled copy costs about 25%; clean + scroll price is no floor (
 Intermediate sold at about half of it); unsold asks don't bound value here (89% of equipment sales were already sold
 at the shop's first visit: what stands unsold is what was overlooked, not what is overpriced).
 
+The data: 77,945 equipment sales since 2026-11-09 23:00; the 21,471 before 2026-11-15 16:41 have no game server stats
+(no success count), so neither formula prices them; 56,394 since (4.17B mesos). The test above scores 34,249 of them
+from 11-16 16:41 (the first 24 h only fit), the later half 11,825 from 11-18 04:41. With the first fit 6 h after the
+first sale and a refit every 6 h (FIRST=6 STEP=6), 45,810 sales from 11-15 22:41: implied 34.9% / 13.8%, the website's
+formula 28.3% / 14.5%; implied better on 11-18 (24.1% vs 26.9%) and 11-19 (31.9% vs 32.5%), worse on 11-16 (44.1% vs
+26.3%: little history). By section (price-weighted, implied vs formula): better on odd clean rolls (34.0% vs 46.7%),
+copies with 3+ identical sales (18.2% vs 21.7%), scrolled copies whose state sold before (finished 10.4% vs 13.9%),
+Hat, Top, Bottom, Earrings; worse on scrolled copies without identical sales (finished 70.6% vs 28.6%, slots left
+79.2% vs 44.2%), Gloves, Outfit, Shield, Dagger. Typical miss: implied better nearly everywhere.
+
     .venv-research/bin/python research/equip_scrolled/implied.py central/research.db out.pkl [N0=1 ...]   # ~2 min
