@@ -752,3 +752,30 @@ perfect copies (17.5% vs 21.8%), and Gloves, Claw, Earrings, Dagger, Cape, Hat, 
 scrolled copies of new states (finished 33.7% vs 28.6%, slots left 71.7% vs 44.2%), clean normal copies (18.1% vs
 18.0%: B), Outfit (49.5% vs 43.5%), Wand (24.4% vs 14.8%), Shield (28.2% vs 18.8%). The guard (never above the
 cheapest better copy's sales, never below a worse one's with 3+) comes from model.py's bounds, not implied.py.
+
+### 2026-11-19 night: ladders at three levels (owner: "whole scroll ladder, whole equipment group ladder, item ladder etc and different pulls between them")
+
+Each switch alone, then together (whole stats period, the guard on; price-weighted overall / new scrolled finished
+states / scrolled with slots left):
+
+| version | all | typical | new finished | slots left |
+|---|---|---|---|---|
+| before (types, each item a level) | 25.9% | 14.3% | 33.7% | 55.8% |
+| item ladders pulled to the type's, pull 1 / 4 / 16 | 30.4% / 27.9% / 26.2% | | 55.4% / 43.5% / 35.2% | |
+| market ladder the types are pulled to, pull 1 / 4 / 16 | 25.4% / 25.4% / 26.6% | | 31.0% / 31.5% / 36.1% | |
+| older sales weigh less, half-life 1 / 2 days | 27.1% / 26.6% | | | |
+| B the median of the last 50 (the formula's) | 25.5% | 13.9% | 32.6% | |
+| market pull 2 + that B | 25.2% | 13.9% | 31.1% | 58.4% |
+| + levels counted up to 5 (**now**) | **25.0%** | **13.9%** | 30.3% | 57.3% |
+| tried: open slots by the fair bet on the chain's own m and d | 32.2% | | | 614.7% |
+| tried: a separate open-slot value before any failure | 25.1% | | | 60.4% |
+| the website formula | 28.3% | 14.5% | 28.6% | 41.9% |
+
+The fair bet on open slots blows up because the chain's m's are fitted to sales, not solved so that scrolling a clean
+copy is a fair bet (the formula's); with them scrolling always looks profitable.
+
+Now implied wins overall, every day but 11-15 (24.1% vs 23.9%), copies with 1-2 and 3+ identical sales, clean odd
+rolls (31.4% vs 46.7%), clean copies with failed slots, scrolled finished copies overall (22.3% vs 22.8%; those whose
+state sold before 10.5% vs 13.9%), clean normal (18.0% vs 18.0%), and Gloves, Claw, Earrings, Dagger, Cape, Hat,
+Bottom, Polearm, Top. Still behind: new scrolled finished states (30.3% vs 28.6%), slots left (57.3% vs 41.9%), copies
+without identical sales (44.9% vs 43.6%), Wand (24.7% vs 14.8%), Shield (24.9% vs 18.8%), Outfit (44.4% vs 43.5%).
