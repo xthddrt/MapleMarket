@@ -1002,3 +1002,30 @@ held-out ones too, the same for the formula and every setting compared.
 
     python research/equip_scrolled/ladder_tune.py central/research.db scan | plain | search A [procs [generations]]
     python research/equip_scrolled/ladder_tune.py central/central.db check 2026-11-19T22:39:05-06:00 'current={}' 'N0 0.25={"N0": 0.25}'
+
+**Stopped (owner, 2026-11-20: "if the search is not reaching any improvement lets just stop safely and record the
+final results").** A search continued from the unseeded one's 36 best (226 runs, 5 generations) reached every sale
+20.56% / never sold 29.91% on the tuning days; held out +0.11 [-0.69, +0.96], never sold -0.43 [-4.02, +3.29]: no
+measurable gain. **The champion (owner, same day): the ladder as it is, G0 1.5, weapons' used-up share 0.5.**
+
+## 2026-11-20: the ladder on the website, and the blend with identical copies
+
+The website's equipment model (`model.py`) now prices with the ladder where no identical copy trades (where the
+ladder has no price: the first 6 hours, a scrolled copy that gained in no family's stat, the formula before it); a
+listed copy is priced like a sale and its ask enters nothing (checked: every sale's price the same with and without
+the 425,376 listed copies). Owner: "tune the blend with identical sales with this new formulation". The blend: the
+log-mean of the identical sales' median (weight min(n, CAP)), the identical asks' 10th percentile (3 or more; weight
+WA) and the ladder (rule 3 applied; weight K); K 0 is the old rule (identical copies first, the formula only without
+them). Halves of the items by mesos, then the 9.5 hours after the tuning data (price-weighted, every sale):
+| K / WA / CAP | half A | half B | after |
+|---|---|---|---|
+| 0 / 2 / none (the site until now) | 20.55% | 22.21% | 25.16% |
+| the ladder alone | 22.30% | 24.68% | 23.54% |
+| **0.5 / 4 / 2 (kept)** | **19.73%** | **21.92%** | **21.97%** |
+| the best on A: 0.25 / 4 / 2 | 19.73% | 21.92% | 22.18% |
+| the best on B: 0.5 / 4 / 3 | 19.78% | 21.89% | 22.26% |
+The halves agree (K 0.25-0.5, WA 4, CAP 2-3; WA 2-8 and CAP 1-5 within 0.1 of a point): one sale's median is noisy,
+so the second sale adds little more than the asks and the ladder do. The site's whole price, every sale: 22.5% ->
+20.9% (typical 14.5% -> 14.3%); identical copies 15.9% -> 15.6%; the ladder's copies 45.1% -> 38.4%; the 9.5 hours
+after: 24.7% -> 21.9%, the ladder's copies 62.5% -> 44.1%. The Equipment tab's sigma for formula prices 50-85% ->
+47-80%. `model.run(old=True)` is the formula before (the scorers' benchmark).

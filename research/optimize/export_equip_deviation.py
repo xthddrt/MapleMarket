@@ -73,7 +73,7 @@ def evidence(m, i, pos):
     """The rest of what offer i's fair price was made from: {"a": the identical live asks it used (price each, the same
     seller's left out; only when 3 or more: the cheapest ASKS_SHOWN, "an" how many, "ap" their 10th
     percentile, the price used), "b": the item's clean normal price then, and for a formula price "f": the
-    formula alone, "g": after the move to the nearby sales, "nb": those nearby sales (positions in the item's "sales"
+    formula alone, "g": after the move to the nearby sales, "l": the formula's price mixed into a price from identical copies, "nb": those nearby sales (positions in the item's "sales"
     list), "lo" / "hi": the dearest worse / the cheapest better copy's price when it moved the price (rule 3), "lc" / "hc":
     that copy's cell (its sales are in the item's list)}."""
     D, ev = m["D"], {}
@@ -83,6 +83,8 @@ def evidence(m, i, pos):
         ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(np.percentile(p, 10)))
     if np.isfinite(m["base"][i]):
         ev["b"] = round(10 ** m["base"][i])
+    if m["src"][i] != "formula" and np.isfinite(m["rule3"][i]):   # the formula's part in a price from identical copies
+        ev["l"] = round(10 ** m["rule3"][i])
     if m["src"][i] == "formula":
         for k, v in (("f", m["F"][i]), ("g", m["G"][i])):
             if np.isfinite(v):

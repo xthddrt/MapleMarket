@@ -124,9 +124,10 @@
   <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Fair</b>: the
     equipment model's price for that exact copy when it was first seen (research/equip_scrolled/model.py), never from the
     copy itself or its seller's other sales and offers of it. <b>Fair from</b>: <b>sales n</b> = the median of n earlier
-    sales of identical copies (same item, stats and slots), with 3 or more live offers of them mixed in; <b>asks n</b> =
-    no such sale, the lowest 10% of n live offers of identical copies; <b>formula</b> = no identical copy trades: the ladder
-    the scroll prices imply (scrolling a clean copy never pays), moved toward what the item's other copies sold for.
+    sales of identical copies (same item, stats and slots), with 3 or more live offers of them and the formula mixed in; <b>asks n</b> =
+    no such sale, the lowest 10% of n live offers of identical copies, the formula mixed in; <b>formula</b> = no identical copy trades:
+    the ladder (each stat point multiplies the scroll part by the type's growth; its level from the scroll prices), moved
+    toward what the item's nearest sold states sold for.
     <b>σ below fair</b>: log10(price ÷ fair) ÷ σ; negative is below fair. <b>σ %</b>: how far real sales of that kind of
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
     formula price carries a much wider σ than one from many identical sales. <span id="spread"></span>
@@ -237,15 +238,16 @@ function evidence(r) {
     const asks = ev.a || [], S = med(used.map(s => s[1])), A = ev.ap ?? null;
     h += `<h3>How the fair price was made</h3><p class="lead">` + (S != null ? `the median of the ${used.length} earlier sale${used.length === 1 ? "" : "s"} of identical copies below, <b>${fmt(S)}</b>` : "no earlier sale of an identical copy") +
          (A != null ? `${S != null ? ", mixed with" : ":"} the lowest 10% of the ${ev.an} identical copies listed then, <b>${fmt(A)}</b>` +
-                      (S != null ? ` (the sales count ${used.length}, the listings 2, averaged on a log scale)` : "") : "") +
+                      (S != null ? ` (the sales count ${Math.min(used.length, 2)}, the listings 4)` : "") : "") +
+         (ev.l != null ? `; and the formula's price for this copy, <b>${fmt(ev.l)}</b>, counting 0.5; averaged on a log scale` : "") +
          `. Never this copy's own sales or listings, nor its seller's.</p>`;
     h += `<h3>Earlier sales of identical copies (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
     if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
   } else {
     const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
     h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
-         `the ladder from the item's clean price and the scrolls' prices (no scroll makes scrolling a clean copy pay), and for a clean copy how much the market scrolls the item: <b>${fmt(ev.f)}</b>` +
-         (nb.length ? `; moved toward what the item's other copies of this kind sold for against it (the newest ${nb.length} below; the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
+         `the ladder: the item's clean price, each stat point multiplying the scroll part by the type's growth, its level set so that scrolling a clean copy just pays: <b>${fmt(ev.f)}</b>` +
+         (nb.length ? `; moved by how the item's nearest sold states sold against the same ladder (the ${nb.length} below; the nearer and the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
          (ev.hc != null ? `; then lowered to <b>${fmt(ev.hi)}</b>: a better copy (${esc(cells[ev.hc] || "?")}) sold for that, and a better copy can't be worth less` : "") +
          (ev.lc != null ? `; then raised to <b>${fmt(ev.lo)}</b>: a worse copy (${esc(cells[ev.lc] || "?")}) sold for that, and a worse copy can't be worth more` : "") +
          `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;

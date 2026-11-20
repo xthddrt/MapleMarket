@@ -21,7 +21,7 @@ L10 = math.log(10)
 
 
 def main(db, paths):
-    m = model.run(db, offers=False)
+    m = model.run(db, offers=False, old=True)      # (the benchmark: the formula before the ladder)
     rule3 = np.where(m["lo"] <= m["hi"], np.clip(m["G"], m["lo"], m["hi"]), m["G"])
     F = {r["id"]: (rule3[i], m["lo"][i], m["hi"][i]) for i, r in enumerate(m["rows"]) if m["real"][i] and np.isfinite(rule3[i])}
     runs = [pickle.load(open(p, "rb")) for p in paths]

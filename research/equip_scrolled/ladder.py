@@ -47,6 +47,7 @@ setting held on the other half of the items or on the next 9.5 hours' sales, so 
 """
 import bisect
 import collections
+import json
 import math
 import os
 import pickle
@@ -174,7 +175,8 @@ def structure(c, g, k):
 
 def prepare(db, sales):
     """Each copy's gains, kind, B, scroll kinds then; returns (the copies with B, {type: families})."""
-    typ = IM.typical(sales)
+    typ = IM.typical([c for c in sales if not c.get("ask")])   # (a listed copy, c["ask"], is priced and teaches nothing)
+    sales = [c for c in sales if c["item"] in typ]
     fam_all = DT.families(db)
     fair = BL.Fair(db)
     FAMS = {}
@@ -196,7 +198,7 @@ def prepare(db, sales):
             ts, lp = hist[c["item"]]
             j = bisect.bisect_left(ts, c["t"])
             c["logB"] = float(np.median(lp[max(0, j - B_N):j])) if j >= MIN_B else None
-            if c["normal"]:
+            if c["normal"] and not c.get("ask"):
                 ts.append(c["t"])
                 lp.append(math.log(c["price"]))
 
@@ -204,7 +206,7 @@ def prepare(db, sales):
     if LOWSLOPE > 0:   # where the clean copies' prices move with a LOW stat's roll, it is a roll
         by = collections.defaultdict(lambda: collections.defaultdict(list))
         for c in sales:
-            if c["normal"] and c["logB"] is not None:
+            if c["normal"] and c["logB"] is not None and not c.get("ask"):
                 for f in FAMS[c["type"]]:
                     if f["stat"] in LOW:
                         by[(c["type"], f["stat"])][round(c["x"].get(f["stat"], 0))].append(math.log(c["price"]) - c["logB"])
@@ -269,8 +271,9 @@ def pair_slopes(pts):
 
 
 def walk(sales, cuts):
-    """{id: ln price} for the sales at or after cuts[0], each from the sales before it."""
-    pred = {}
+    """({id: ln price} for the copies at or after cuts[0], each from the sales before it, {type: g now}, {id: (ln structure,
+    [ids of the earlier sales its level leaned on])})."""
+    pred, note = {}, {}
     g_of, share = {}, {}                              # per type, refreshed at each cut
     fin_pts = collections.defaultdict(lambda: collections.defaultdict(list))   # type -> item -> [(E, ln scroll part)]
     cl_pts = collections.defaultdict(lambda: collections.defaultdict(list))    # type -> (item, stat) -> [(roll in units, ln price)] of clean copies with that one stat rolled
@@ -326,12 +329,19 @@ def walk(sales, cuts):
     def odd_struct(c, roll):
         return c["logB"] + sum(rho(c, st) * v / (c["fams"][st][0] if st in c["fams"] else 1.0) for st, v in roll)
 
-    def odd_price(c, roll):
-        """ln price of a clean copy of c's item with this roll (c's own B), by the odd-roll rule."""
-        p = odd_struct(c, roll)
+    def near(hh, d):
+        """The earlier sales a level leaned on: the nearest states' (weighing 0.1 or more)."""
+        return [x["id"] for x, v in zip(hh, d) if v - d.min() <= -H_NEAR * math.log(0.1)]
+
+    def odd_price(c, roll, top=False):
+        """ln price of a clean copy of c's item with this roll (c's own B), by the odd-roll rule (top: c itself, noted)."""
+        p = s = odd_struct(c, roll)
         hh = odd_h[c["item"]]
         if hh:
-            p += level(np.array([math.log(x["price"]) - odd_struct(x, r) for r, x in hh]), np.array([dist_roll(roll, r) for r, _ in hh]))
+            d = np.array([dist_roll(roll, r) for r, _ in hh])
+            p += level(np.array([math.log(x["price"]) - odd_struct(x, r) for r, x in hh]), d)
+        if top:
+            note[c["id"]] = (s, near([x for _, x in hh], d) if hh else [])
         return p
 
     refresh()
@@ -342,16 +352,20 @@ def walk(sales, cuts):
         ty, g = c["type"], g_of[c["type"]]
         k = round(PLAIN_OF.get(ty, WEAPON_PLAIN if c["weapon"] else share[ty]), 2)   # the used-up share now: the copy's and, for its level, the earlier copies'
         c["plain"] = k * c["B"]
-        live = c["t"] >= cuts[0]
-        fam_stats[ty].update(c["fams"])
+        live, ask = c["t"] >= cuts[0], c.get("ask")
+        if not ask:
+            fam_stats[ty].update(c["fams"])
         if c["kind"] == "normal":
             if live:
                 pred[c["id"]] = c["logB"]
-            norm_lp[c["item"]].append(math.log(c["price"]))
+            if not ask:
+                norm_lp[c["item"]].append(math.log(c["price"]))
             continue
         if c["kind"] == "odd":
             if live:
-                pred[c["id"]] = odd_price(c, c["roll"])
+                pred[c["id"]] = odd_price(c, c["roll"], True)
+            if ask:
+                continue
             odd_h[c["item"]].append((c["roll"], c))
             if len(c["roll"]) == 1:   # one stat rolled: a point of that stat's growth
                 st, v = c["roll"][0]
@@ -363,10 +377,13 @@ def walk(sales, cuts):
             c["rollprem"] = odd_price(c, c["roll"]) - c["logB"] if c["roll"] else 0.0
             hh = fail_h[(c["item"], c["roll"])]
             if live:
-                p = structure(c, g, k)
+                p = s = structure(c, g, k)
                 if hh:
-                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), np.array([DL * abs(x["L"] - c["L"]) for x in hh], float))
-                pred[c["id"]] = p
+                    d = np.array([DL * abs(x["L"] - c["L"]) for x in hh], float)
+                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
+            if ask:
+                continue
             hh.append(c)
             if c["L"] == 0 and not c["roll"]:
                 used_up[ty].append(c["price"] / c["B"])
@@ -381,17 +398,42 @@ def walk(sales, cuts):
             c["prem"] = max(math.exp(odd_price(c, off)) - c["B"], -PREM_FLOOR * c["B"]) if off else 0.0
             hh = scr_h[(c["item"], s0)]
             if live:
-                p = structure(c, g, k)
+                p = s = structure(c, g, k)
                 if hh:
-                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]),
-                               np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh]))
-                pred[c["id"]] = p
+                    d = np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh])
+                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
+            if ask:
+                continue
             hh.append(c)
             if c["L"] == 0:
                 sp = c["price"] - c["plain"] - c["prem"]
                 if sp > SP_MIN * c["price"] and E0 >= 1:
                     fin_pts[ty][c["item"]].append((E0, math.log(sp)))
-    return pred, g_of
+    return pred, g_of, note
+
+
+def cuts_of(copies):
+    """The refresh moments: FIRST hours after the first sale with a B, then every STEP hours."""
+    ts = [c["t"] for c in copies if not c.get("ask")]
+    day0, end = min(ts), max(ts)
+    return [day0 + (FIRST + STEP * i) * H for i in range(int((end - day0) / (STEP * H)) + 1) if day0 + (FIRST + STEP * i) * H < end]
+
+
+def prices(db_path, asks=()):
+    """For the website (model.py): {id: (ln price, ln structure, [ids of the earlier sales its level leaned on])} of every sale
+    and of every listed copy in asks [(id, item, stats json, its ask, t ms, upgrades, ...)] (model.listed()), each from the
+    sales before it. A listed copy teaches nothing: its ask and its stats enter no price."""
+    db, sales, _, _ = IM.load(db_path)
+    gi = {r["item_id"]: r for r in db.execute("SELECT * FROM game_items WHERE category = 'Equip' AND is_cash = 0 AND upgrade_slots > 0")}
+    for i, item, stats, ask, t, up, *_ in asks:
+        c = IM._copy(gi[item], json.loads(stats), id=i, t=t, price=ask, k=up, ask=True) if item in gi else None
+        if c:
+            sales.append(c)
+    sales.sort(key=lambda c: (c["t"], not c.get("ask")))   # (stable; a listed copy before a sale of the same moment)
+    copies = prepare(db, sales)[0]
+    pred, _, note = walk(copies, cuts_of(copies))
+    return {i: (p, *note.get(i, (p, []))) for i, p in pred.items()}
 
 
 def _check():
@@ -416,9 +458,8 @@ if __name__ == "__main__":
     t0 = time.time()
     db, sales, _, _ = IM.load(db_path)
     sales, FAMS, low_ok = prepare(db, sales)
-    day0, end = min(c["t"] for c in sales), max(c["t"] for c in sales)
-    cuts = [day0 + (FIRST + STEP * i) * H for i in range(int((end - day0) / (STEP * H)) + 1) if day0 + (FIRST + STEP * i) * H < end]
-    pred, g_of = walk(sales, cuts)
+    cuts = cuts_of(sales)
+    pred, g_of, _ = walk(sales, cuts)
     print(f"{len(sales)} sales with B, {len(pred)} priced, {time.time() - t0:.0f} s; rolls that count beside the usual: {low_ok}; g per type now: "
           + ", ".join(f"{t} {g}" for t, g in sorted(g_of.items())), file=sys.stderr)
     keep = ("id", "t", "price", "item", "name", "type", "N", "L", "k", "f", "final", "normal", "kind", "roll", "logB")

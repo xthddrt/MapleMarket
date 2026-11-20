@@ -350,9 +350,13 @@ owner asks for them (owner, 2026-10-11: they take too long): `refresh_scalp.py -
 (`research/optimize/export_equip_deviation.py`: `research/equip_scrolled/model.py`, the baseline of
 `research/equip_scrolled/README.md`; about 90 s and 1.3 GB more; a failure never stops the Fair tab). It prices every
 equipment sale and every listed copy with the game server's stats, each from what was read before it: the earlier
-sales of identical copies (same item, stats and slots left) and 3 or more live offers of them, else a formula (what a
-wearer pays for the stats plus what scrolling the open slots is worth, moved to the item's nearby sales); never from
-the copy itself or its seller's other copies of it. Two things use it:
+sales of identical copies (same item, stats and slots left; their median weighing their number up to 2), 3 or more
+live offers of them (the lowest 10%, weighing 4) and the ladder's price for the copy (weighing 0.5), averaged in logs;
+where no identical copy trades, the ladder alone (since 2026-11-20, owner: "the champion formula";
+`research/equip_scrolled/ladder.py`: price = the copy's structure x the item's own level near that state; README there,
+"The ladder"); never from the copy itself or its seller's other copies of it. On the sales: 22.5% -> 20.9%
+price-weighted, the 9.5 hours after the tuning data 24.7% -> 21.9%, copies with no identical one trading 62.5% -> 44.1%
+there. Two things use it:
 - **The Fair price tab's Stat-adjusted switch.** A copy's factor is now the model's fair for that copy / the item's
   clean normal price then (before: `equip_value.py`'s stat factors, unscrolled copies only; scrolled copies had none).
   Copies the model can't price (read without the game server's stats, or an item with under 3 clean sales) keep

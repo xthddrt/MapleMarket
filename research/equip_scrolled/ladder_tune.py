@@ -45,7 +45,7 @@ DEFAULTS = {k: getattr(LD, k) for k in list(KNOBS) + list(ONLY_SCAN) + ["PLAIN_O
 def setup(db_path, since=None):
     """Loads the sales and the guard once (the workers are forked from here)."""
     global SALES, CUTS, IDS, Y, W, FO, LO, HI, NID, ITEM, TYPE, SETS
-    m = model.run(db_path, offers=False)
+    m = model.run(db_path, offers=False, old=True)      # (the benchmark: the formula before the ladder)
     r3 = np.where(m["lo"] <= m["hi"], np.clip(m["G"], m["lo"], m["hi"]), m["G"])
     F = {r["id"]: (r3[i], m["lo"][i], m["hi"][i]) for i, r in enumerate(m["rows"]) if m["real"][i] and np.isfinite(r3[i])}
     db, sales, _, _ = IM.load(db_path)
