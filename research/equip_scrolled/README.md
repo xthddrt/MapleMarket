@@ -1341,3 +1341,23 @@ number in mesos to move when the price level does. rank^4 each sale equal +0.07,
 **What is left to look at again with more data**: g 1.5, the weapons' used-up share 0.5, the blend's two weights
 (ladder 2, asks 8). The rest is learned from the sales as they come (B, the roll growth, armour's used-up share, the
 six cells, the price rank) or a guard the tests above and the ablation show to be flat.
+
+## 2026-11-20: which copies the table reaches, and extending it to the other kinds (tested, not kept)
+
+Owner: "does it apply to all scrolled equipment including ones with a odd roll base? because it should, it should
+account for all equipments". **It does**: every copy with a scroll passed (kind "scrolled", k > 0) starts from its
+structure x its cell, whatever its base. An odd base enters the structure first: a roll in the scrolled stat is in the
+points (the gain is counted from the item's typical clean copy), a roll in another stat is the other rolls' premium;
+the cell multiplies all of it. Of the 4,056 scrolled sales the table moves 4,008 (the 48 others are from the first 38
+hours, their cell under 8 sales); of the 530 with a roll in another stat, 524; of the 188 with two scroll families, 187.
+It does not reach the copies with no scroll passed. Tried, with cells of the same three groups (against the table on
+scrolled copies only, -0.38 [-0.66, -0.16], each sale equal 0.00, typical -0.02):
+| also on | cells | every sale | each sale equal | typical | |
+|---|---|---|---|---|---|
+| failed-slot clean copies | every slot failed / slots left | -0.32 | +0.01 | -0.02 | weapons' failed slots 40.8% -> 48.3%: no |
+| clean odd rolls | roll above / below normal | -0.50 [-0.82, -0.25] | +0.04 [0.00, +0.08] | +0.05 | armour's odd rolls -1.3 price-weighted, the typical sale worse: no |
+| both | | -0.44 | +0.05 [+0.01, +0.10] | +0.04 | no |
+Why the scrolled copies only: a normal copy is B itself (68% of the sales); a clean odd roll's growth a point is learned
+from the item's own clean sales, not assumed (22%; today sold / structure 1.03 weapons, 1.16 armour, spread wide); a
+failed-slot copy's sits between 0.6 and 1.7 of its structure within one cell (5%); the scrolled copy's structure is the
+one that rests on assumptions (break-even, 1.5 a point), and it is 5% of the sales and 38% of the mesos.
