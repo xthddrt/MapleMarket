@@ -1197,14 +1197,17 @@ price-weighted / typical; and the weapons with a better item and no nearby sale 
 | the same as the starting point only (the item's sales override), x1 / x2 / x3 | 28.3 / 21.5 / 19.2% | 125 / 81 / 63% | 20.7 / 20.5 / 20.4% |
 | **a higher-base item's clean price x g per point it is short, starting point only, x1 / x1.5 / x2 / x3** | 20.2 / 19.4 / **19.6** / 20.0% (typical 14.5 / 14.0 / **14.7** / 16.2%) | 72.9 / 60.2 / **57.4** / 54.6% | 20.5% all (x2: -0.0004 .. +0.0001 ln, x3 -0.0003 .. -0.0000) |
 The last one is `XCAP`: a scrolled or failed-slot WEAPON copy starts from min(structure, XCAP x the least a higher-base
-item of its type costs clean, x 1.5 for each point that item is short of the copy's attack), an item no slower and
-fitting the copy's class; the item's own nearby sales move it from there as before (`moved`: the level's shrink goes
+item of its type costs clean, x 1.5 for each point that item is short of the copy's attack), an item no slower (first
+also: fitting the copy's class; dropped, owner: "all class item only benefit if its armor and not weapon as weapons are
+inherently class specific": the type is the class; the sales score the same, row above); the item's own nearby sales move it from there as before (`moved`: the level's shrink goes
 towards that start instead of the structure). Clean odd rolls: not (their own sales are many; a cap made them worse).
-**Listed copies** (central.db, XCAP 2): 425 of the 24,525 listed weapon copies change (median x0.87, a tenth below
-x0.23). Scimitar +15: 3.78M -> 450k (asked 500k); Ryden +11: 798k -> 116k (120k); Fish Spear +15: 2.76M -> 80k (449k);
-Blue Axe +15: 2.76M -> 152k (778k); Niam +9: 302k -> 182k (200k); Nakamaki +13: 1.23M -> 941k (300k; it has sales of its
-own). Formula-only offers with a fair of 500k or more at a quarter of fair or less: 10 -> 2. Unchanged: top-tier copies
-(Lion's Fang +3, Serpent's Tongue +4 with 6 slots left) and an all-class item no all-class item beats (Bamboo Spear).
+**Listed copies** (central.db, XCAP 2, no class condition): 649 of the 24,525 listed weapon copies change (median x0.95,
+a tenth below x0.34). Scimitar +15: 3.78M -> 450k (asked 500k); Ryden +11: 798k -> 116k (120k); Fish Spear +15: 2.76M ->
+40k (449k); Blue Axe +15: 2.76M -> 152k (778k); Niam +8 with 4 slots: 1.18M -> 101k (200k); Bamboo Spear +4 with 5
+slots: 864k -> 240k (250k); Nakamaki +13: 1.23M -> 941k (300k; a sale of its own nearby). Formula-only offers with a fair
+of 500k or more at half of fair or less: 41 -> 20; at a quarter: 10 -> 2. A much-scrolled item is pulled a little too
+(Korean Fan +6 with 4 slots, 34 nearby sales: 899k -> 754k: the shrink's share). Unchanged: top-tier copies (Lion's
+Fang +3, Serpent's Tongue +4 with 6 slots left).
 **Not covered: armour and accessories.** The rule does not hold there as stated (half of the sold armour copies sold
 above a "better" item's clean price: defence and looks are not in the comparison), so the earrings, hats, robes and
 gloves of the screenshot are untouched. How long a cheap-looking offer stays listed says the same thing for both: for

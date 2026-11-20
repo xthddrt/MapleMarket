@@ -293,7 +293,7 @@ def walk(sales, cuts, every=False):
     rho_T, rho_c = {}, {}                             # (type, stat) -> ln rho; (item, stat) -> (points then, ln rho)
     fam_stats = collections.defaultdict(set)          # type -> the stats its scroll families raise
     used_up = collections.defaultdict(list)           # type -> [sold / B] of clean normal-roll copies with every slot failed
-    better = collections.defaultdict(dict)            # type -> item -> (ln B now, its typical clean copy's valued stats, N, job, speed)
+    better = collections.defaultdict(dict)            # type -> item -> [ln B now, its typical clean copy's valued stats, speed]
     odd_h = collections.defaultdict(list)             # item -> [(roll, copy)]
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
     scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
@@ -334,16 +334,16 @@ def walk(sales, cuts, every=False):
 
     def cap(c):
         """ln of XCAP x the least a higher-base item of c's type is worth with c's attack (inf: none): its clean price where
-        its base reaches c's attack, else its clean price x g for each point it is short. An item no slower and fitting
-        c's class (owner, 2026-11-20: "a perfectly scrolled weapon that is a lower base watk is just not
+        its base reaches c's attack, else its clean price x g for each point it is short. An item no slower; whatever
+        class the game lets wear either (owner, 2026-11-20: "weapons are inherently class specific": the type is the
+        class, an all-class Bamboo Spear is a warrior's spear) (owner, 2026-11-20: "a perfectly scrolled weapon that is a lower base watk is just not
         worth more than ... higher base attack even when clean": the wearer pays for the attack, whichever item has it)."""
         s0 = next(iter(c["fams"]), None)      # (a weapon type has one scroll family: its attack)
         if s0 is None:
             return math.inf
         unit, X, own, best = c["fams"][s0][0], c["final"].get(s0, 0), c["final"].get(s0, 0) - c["x"].get(s0, 0), math.inf
-        for it, (b, tv, N, job, speed) in better[c["type"]].items():
-            if (it == c["item"] or tv.get(s0, 0) <= own or not (job == 0 or (c["job"] and job & c["job"] == c["job"]))
-                    or (speed and c["speed"] and speed > c["speed"])):
+        for it, (b, tv, speed) in better[c["type"]].items():
+            if it == c["item"] or tv.get(s0, 0) <= own or (speed and c["speed"] and speed > c["speed"]):
                 continue
             best = min(best, b + max(0.0, (X - tv.get(s0, 0)) / unit) * math.log(G0))    # (short of c's attack: g a point)
         return best + math.log(XCAP)
@@ -383,7 +383,7 @@ def walk(sales, cuts, every=False):
         c["plain"] = k * c["B"]
         c["cap"] = cap(c) if XCAP and c["weapon"] and c["kind"] != "normal" else math.inf
         if c["weapon"] and c["item"] not in better[ty]:
-            better[ty][c["item"]] = [c["logB"], {s: c["final"].get(s, 0) - c["x"].get(s, 0) for s in c["final"] if s not in LOW}, c["N"], c["job"], c["speed"]]
+            better[ty][c["item"]] = [c["logB"], {s: c["final"].get(s, 0) - c["x"].get(s, 0) for s in c["final"] if s not in LOW}, c["speed"]]
         if c["weapon"]:
             better[ty][c["item"]][0] = c["logB"]
         live, ask = every or c["t"] >= cuts[0], c.get("ask")
