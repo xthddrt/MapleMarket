@@ -5,8 +5,8 @@ equipments"): fundamental.py's baseline, for every sale and every listed copy. N
 
 A copy's fair price at a time (only what was read before it; README.md, "The baseline"):
   1. identical copies (same item, stats, slots left): the median of their earlier sales, weighing their number up to 2, the
-     10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 0.8 for a
-     copy worth up to 10k and 8 from 1M (ask_weight: cheap copies are listed carelessly, dear ones undercut closely), and
+     10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 8 x (the
+     copy's price rank among the sales)^2 (ask_weight: cheap copies are listed carelessly, dear ones undercut closely), and
      the ladder's price for the copy (2. below), weighing 2, averaged in logs. Here WITHOUT the same seller's sales and asks and without the copy's own
      (a listed copy must not price itself or its seller's other copies of it: the Equipment deviation page looks for
      cheap offers). fundamental.baseline() keeps them; on the sales that made no difference (20.9% -> 21.1%).
@@ -59,12 +59,14 @@ MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule fo
 # typical sale the asks are the worst of the three and the best only on dear copies). README.md, "the asks' weight
 # re-checked" and "ablation": no worse than asks 4 / ladder 0.5 on three measures, both halves of the items and the hours after
 SALES_CAP, LADDER_W = 2, 2.0
-ASK_W, ASK_LOW, ASK_FROM, ASK_TO = 8.0, 0.1, 4.0, 6.0   # the asks weigh ASK_W from 10^ASK_TO mesos, ASK_LOW of it up to 10^ASK_FROM
+ASK_W, ASK_POW = 8.0, 2   # the asks weigh ASK_W x (the copy's price rank among the sales)^ASK_POW. No number in mesos (owner, 2026-11-20:
+                          # "minimum things that should be re-tuned when we have more data"): it fits as 0.8 at 10k to 8 at 1M did
 
 
-def ask_weight(G):
-    """The identical asks' weight for a copy whose price level is G (log10 mesos)."""
-    return ASK_W * np.clip(ASK_LOW + (1 - ASK_LOW) * (G - ASK_FROM) / (ASK_TO - ASK_FROM), ASK_LOW, 1)
+def ask_weight(G, sold):
+    """The identical asks' weight for copies whose price level is G (log10): by the share of the sales' ladder prices
+    `sold` below it."""
+    return ASK_W * (np.searchsorted(np.sort(sold), G) / max(len(sold), 1)) ** ASK_POW
 
 
 def listed(db):
@@ -100,6 +102,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
     L = mix(D, [(S, ns), (A, 2.0)])
     X = fu.Prep(D, L=L, min_floor=MIN_FLOOR_SALES)
     row = {r["id"]: i for i, r in enumerate(D.rows)}
+    start = np.zeros(D.n)      # log10 of the factor a scrolled copy's structure started from (ladder.py: its group's sold / structure)
     if old:      # the formula before the ladder (the research benchmark only)
         tree = X.formula(fu.R, fu.LAM)
         F, G, used = lp.price(D, X.b, X.share, tree, X.funds[("linear", True, "best")])
@@ -108,10 +111,10 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
     else:        # the ladder for every copy (owner, 2026-11-20: "the old formula shouldn't even be used anymore"): F its
         # structure, G its price, nb the earlier sales its level leaned on
         at = lambda j: np.array([lad[r["id"]][j] / np.log(10) if r["id"] in lad else np.nan for r in D.rows])   # noqa: E731
-        G, F = at(0), at(1)
+        G, F, start = at(0), at(1), at(3)
         nb = {i: [row[j] for j in lad[D.rows[i]["id"]][2] if j in row][-lp.NB_SHOWN:] for i in np.where(np.isfinite(G))[0]}
     rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G) if old else G      # (the bounds: the old formula's only)
-    wa = ask_weight(np.where(np.isfinite(rule3), rule3, A))                         # (no ladder price: the asks' own level)
+    wa = ask_weight(np.where(np.isfinite(rule3), rule3, A), rule3[D.real & np.isfinite(rule3)])   # (no ladder price: the asks' own level)
     P = mix(D, [(S, np.minimum(ns, SALES_CAP)), (A, wa), (rule3, LADDER_W)], rule3)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
@@ -131,7 +134,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
             # the evidence behind each price, for the Equipment deviation page (owner, 2026-11-17: "shows me all the sales
             # data that was used to derive the fair price"): the formula F (layer 1), the gap price G (F moved by nb:
             # the item's other copies' sales, layer 2; a clean normal copy: its nearby sales), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
-            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "wa": wa, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
+            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "wa": wa, "start": start, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
 
 
 def self_check():

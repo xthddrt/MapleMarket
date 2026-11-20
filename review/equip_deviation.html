@@ -127,7 +127,9 @@
     sales of identical copies (same item, stats and slots), with 3 or more live offers of them and the formula mixed in; <b>asks n</b> =
     no such sale, the lowest 10% of n live offers of identical copies, the formula mixed in; <b>formula</b> = no identical copy trades:
     the ladder (each stat point multiplies the scroll part by 1.5; its level from the scroll prices), moved
-    toward what the item's nearest sold states sold for. Listings count more the dearer the copy (cheap copies are listed carelessly).
+    toward what the item's nearest sold states sold for; a scrolled copy first by what scrolled copies of its group (armour, weapons,
+    low-tier weapons) with as many points (under 10, or 10 and more) sold for against the same ladder. Listings count more the dearer
+    the copy is among equipment (cheap copies are listed carelessly).
     <b>σ below fair</b>: log10(price ÷ fair) ÷ σ; negative is below fair. <b>σ %</b>: how far real sales of that kind of
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
     formula price carries a much wider σ than one from many identical sales. <span id="spread"></span>
@@ -238,7 +240,7 @@ function evidence(r) {
     const asks = ev.a || [], S = med(used.map(s => s[1])), A = ev.ap ?? null;
     h += `<h3>How the fair price was made</h3><p class="lead">` + (S != null ? `the median of the ${used.length} earlier sale${used.length === 1 ? "" : "s"} of identical copies below, <b>${fmt(S)}</b> (counting ${Math.min(used.length, 2)})` : "no earlier sale of an identical copy") +
          (A != null ? `${S != null ? ", mixed with" : ":"} the lowest 10% of the ${ev.an} identical copies listed then, <b>${fmt(A)}</b>` +
-                      ` (counting ${ev.wa ?? "0.8 to 8"}: listings count 0.8 for a copy worth up to 10k, rising to 8 from 1M)` : "") +
+                      ` (counting ${ev.wa ?? "up to 8"}: listings count more the dearer the copy is among equipment, up to 8)` : "") +
          (ev.l != null ? `; and the formula's price for this copy, <b>${fmt(ev.l)}</b>, counting 2; averaged on a log scale` : "") +
          `. Never this copy's own sales or listings, nor its seller's.</p>`;
     h += `<h3>Earlier sales of identical copies (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
@@ -247,6 +249,7 @@ function evidence(r) {
     const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
     h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
          `the ladder: the item's clean price, each stat point multiplying the scroll part by 1.5, its level set so that scrolling a clean copy just pays: <b>${fmt(ev.f)}</b>` +
+         (ev.k != null ? `; times <b>${ev.k}</b>, what scrolled copies of its group with as many points sold for against this ladder${nb.length ? "" : `: <b>${fmt(ev.g)}</b>`}` : "") +
          (nb.length ? `; moved by how the item's nearest sold states sold against the same ladder (the ${nb.length} below; the nearer and the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
          `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;
     h += `<h3>The item's other copies' earlier sales it was moved toward, newest first</h3>` + saleTable(nb, lab);

@@ -74,7 +74,7 @@ def evidence(m, i, pos):
     seller's left out; only when 3 or more: the cheapest ASKS_SHOWN, "an" how many, "ap" their 10th
     percentile, the price used), "b": the item's clean normal price then, and for a formula price "f": the
     formula alone, "g": after the move to the nearby sales, "l": the formula's price mixed into a price from identical copies,
-    "wa": the weight the asks had in it, "nb": those nearby sales (positions in the item's "sales" list)}."""
+    "wa": the weight the asks had in it, "k": the factor a scrolled copy's formula started from (its group's sold / formula), "nb": those nearby sales (positions in the item's "sales" list)}."""
     D, ev = m["D"], {}
     if m["asks_used"][i]:
         p = np.sort(D.ak[i][0][~D.ak[i][1]])
@@ -89,6 +89,8 @@ def evidence(m, i, pos):
         for k, v in (("f", m["F"][i]), ("g", m["G"][i])):
             if np.isfinite(v):
                 ev[k] = round(10 ** v)
+        if np.isfinite(m["start"][i]) and abs(m["start"][i]) > 1e-9:      # a scrolled copy: its group's factor
+            ev["k"] = round(10 ** float(m["start"][i]), 2)
         ev["nb"] = [pos[j] for j in m["nb"].get(i, ()) if j in pos]
     return ev
 

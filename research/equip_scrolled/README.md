@@ -1361,3 +1361,32 @@ Why the scrolled copies only: a normal copy is B itself (68% of the sales); a cl
 from the item's own clean sales, not assumed (22%; today sold / structure 1.03 weapons, 1.16 armour, spread wide); a
 failed-slot copy's sits between 0.6 and 1.7 of its structure within one cell (5%); the scrolled copy's structure is the
 one that rests on assumptions (break-even, 1.5 a point), and it is 5% of the sales and 38% of the mesos.
+
+## 2026-11-20: the table, B without its window and the asks' weight by rank, applied to the website (owner: "Yes, apply it")
+
+`ladder.py`: a scrolled copy starts from its structure x its group's pooled sold / structure (`POOL_MIN` 8, `POOL_AT` 10
+points, `LOW_GAP` 15 levels; no switch: POOL_MIN huge is "no table"); B is the weighted median of all the earlier normal
+clean sales (`B_N` gone); the weapon rule `XCAP` and its code deleted (left out by the owner: nothing in the sales);
+`prices()` also returns the factor. `model.py`: `ask_weight` = 8 x (the copy's price rank among the sales' ladder
+prices)^2 (`ASK_LOW`, `ASK_FROM`, `ASK_TO` gone). The Equipment tab shows a scrolled copy's factor.
+Checked: the repo's ladder = the approved reference run (research.db, 76,955 sales, largest difference 0); the site's
+blend recomputed from its parts (S, A, the ladder, the rank) = the model's price (0).
+**The site's price, the full run** (central.db of 14:02, listed copies in it; the same 77,551 sales; live -> new):
+| | every sale | after 11-19 22:39 | no identical copy | scrolled copies |
+|---|---|---|---|---|
+| price-weighted | 18.82% -> **18.52%** | 19.17% -> 19.03% | 35.22% -> 33.72% | 16.79% -> 15.99% |
+| each sale equal | 25.89% -> 25.96% | 26.55% -> 26.71% | 45.82% -> 45.82% | 35.33% -> 35.31% |
+| typical | 13.24% -> 13.20% | 14.44% -> 14.41% | 25.50% -> 25.44% | 15.10% -> 15.07% |
+90% (items resampled, log10): price-weighted -0.0019 .. -0.0004; each sale equal +0.0001 .. +0.0004: a little worse a
+sale, from B's window (the asks' weight by rank alone: 18.51% -> 18.52%, 25.95% -> 25.96%, 13.24% -> 13.20%). Sigma
+unchanged (18% / 34% / 47%). The 108,633 listed copies of the last 24 hours: none lost or gained a price; new / live
+median x1.00, 5% below x0.97, 5% above x1.04. Offers 2 sigma or more below fair 1,385 -> 1,407, at or under half of fair
+755 -> 773. Nakamaki +13 1.23M -> 629k (factor 0.35 then); Scimitar +15 3.78M -> 1.34M; Ryden +11 798k -> 262k; Fish Spear
++15 2.76M -> 978k; Blue Axe +15 2.76M -> 1.14M; Brown Guiltian +12 ACC 1.01M -> 1.20M (1.34); Black Dragon Robe 668k -> 889k
+(1.36); top-tier copies unchanged.
+**A correction to the two earlier site comparisons of today** ("the ladder for every copy" and "three fixes, simplified,
+no bounds"): their "deployed" side loaded the committed model.py from a copy but, through the modules' own
+sys.path.insert, the working tree's ladder.py: it was the old blend and bounds over the NEW ladder, not the code then on
+the website. So "19.71% -> 18.89%" measured the blend and the bounds only and left the ladder's own fixes out of the
+gain; the research-level tests (stashed or explicitly imported copies) were not affected. From now: the "before" of a
+site comparison is run from the repository with the edits stashed (as here).

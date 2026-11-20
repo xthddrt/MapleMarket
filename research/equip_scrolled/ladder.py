@@ -17,7 +17,7 @@ STRUCTURE (first principles; nothing fitted):
          (break-even for whoever scrolls it: the scrolls' prices and B set the level, no scrolled sale needed)
   g      the growth per point: 1.5 for every equipment type (learned per type from pairs of one item's copies it was no
          better: README, the ablation of 2026-11-20)
-  B      the item's normal clean price: the median of its last 50 earlier normal clean sales (3 or more), each weighing
+  B      the item's normal clean price: the median of its earlier normal clean sales (3 or more), each weighing
          0.5 ^ (its age / 24 hours): prices move. A copy read before the scroll count was recorded and with every slot
          left is a clean copy (implied.CLEAN_K0)
   by kind of copy:
@@ -37,6 +37,12 @@ LEVEL (the implied part: states nobody sold are backed out of the states that so
   T = (the weights' sum) x exp(-d_nearest / H_FAR). Distance d: points apart + slots-left apart (scrolled copies),
   roll points apart (clean odd rolls), slots-left apart (clean copies with failed slots, same roll). The earlier sales'
   structures are taken at the copy's own g and used-up share: one yardstick for the misses and the copy.
+  A SCROLLED copy starts from its structure x a learned factor, not from the structure: the median sold / structure of
+  the earlier scrolled sales of its group (armour; weapons; weapons LOW_GAP levels or more below their type's top traded
+  tier) on its side of POOL_AT points, once there are POOL_MIN of them (owner, 2026-11-20: "m ... different for less
+  successful vs more successful", "the 1.5 ... vary by equipment group, and number of previous stat points"; armour with
+  10 or more points sells above the 1.5 curve, low-tier weapons with 10 or more far below it). The level shrinks to
+  that start. An odd-roll base is in it: its roll in the scrolled stat in the points, its other rolls in the premium.
 
 No path search, no least squares (implied.py's first formulation had both). Every number is from sales strictly
 before the copy (but the typical clean copy and which stats' rolls count, as before); the types' roll growth and plain's
@@ -71,15 +77,13 @@ TOP = 2.0            # W is linear above this many points a slot
 WEAPON_PLAIN = 0.5   # as the website formula
 PLAIN_OF = {}        # {type: its used-up value as a share of B} given outright (unset: WEAPON_PLAIN for a weapon, else measured); ladder_tune.py
 DL = 1.0             # a slot left apart is this many points apart (the level's distance)
-NCAP, B_N = 3, 50    # a state counts at most NCAP sales in a pair; B: the last B_N normal clean sales,
-B_HL = 24.0          # each weighing 0.5 ^ (age / this many hours) (0: the plain median; 12-48 alike, none 0.2 of a point worse)
+NCAP = 3             # a state counts at most NCAP sales in a pair
+B_HL = 24.0          # B: the earlier normal clean sales, each weighing 0.5 ^ (age / this many hours) (0: the plain median; 24-48 alike)
 KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
-XCAP = 0.0           # a scrolled / failed weapon copy the item's own sales don't vouch for: towards XCAP x what a higher-base item of its type is worth at the same attack (0: off)
-POOL, POOL_MIN, POOL_AT, LOW_GAP = 0, 8, 10.0, 15   # 1: a scrolled copy starts from its structure x the median sold / structure of the
-                     # earlier scrolled sales of its group (armour; weapons; weapons LOW_GAP levels or more below their type's top traded
-                     # tier) on its side of POOL_AT points, from POOL_MIN sales; its own nearby sales move it from there (0: off)
+POOL_MIN, POOL_AT, LOW_GAP = 8, 10.0, 15   # a scrolled copy's start (see the top): its group's pool from POOL_MIN sales, split at POOL_AT
+                     # points; a weapon is low-tier LOW_GAP levels below its type's top traded tier (POOL_MIN huge: no table)
 MIN_B = 3
 THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
                      # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
@@ -206,8 +210,8 @@ def prepare(db, sales, thin=None):
             j = bisect.bisect_left(ts, c["t"])
             c["logB"] = None
             if j >= MIN_B:
-                x = np.array(lp[max(0, j - B_N):j])
-                c["logB"] = wmedian(x, 0.5 ** ((c["t"] - np.array(ts[max(0, j - B_N):j])) / (B_HL * H))) if B_HL else float(np.median(x))
+                x = np.array(lp[:j])
+                c["logB"] = wmedian(x, 0.5 ** ((c["t"] - np.array(ts[:j])) / (B_HL * H))) if B_HL else float(np.median(x))
             if c["logB"] is None and (THIN_B if thin is None else thin):   # the website's own clean price (fundamental.clean_price): 1-2 sales, else live clean asks
                 live = [x for x in clean_asks[c["item"]] if x["last"] >= c["t"] - LIVE_H * H] if not j else []
                 c["logB"] = (float(np.median(lp[:j])) if j else
@@ -288,7 +292,7 @@ def pair_slopes(pts):
 
 def walk(sales, cuts, every=False):
     """({id: ln price} for the copies at or after cuts[0] (every: all copies), each from the sales before it, {id: (ln structure,
-    [ids of the earlier sales its level leaned on])})."""
+    [ids of the earlier sales its level leaned on], a scrolled copy's also: ln of its group's factor)})."""
     pred, note = {}, {}
     share = {}                                        # per type, refreshed at each cut
     cl_pts = collections.defaultdict(lambda: collections.defaultdict(list))    # type -> (item, stat) -> [(roll in units, ln price)] of clean copies with that one stat rolled
@@ -297,8 +301,7 @@ def walk(sales, cuts, every=False):
     fam_stats = collections.defaultdict(set)          # type -> the stats its scroll families raise
     used_up = collections.defaultdict(list)           # type -> [sold / B] of clean normal-roll copies with every slot failed
     toplvl = collections.defaultdict(int)             # type -> the highest required level seen in it
-    pool = collections.defaultdict(list)              # (group, POOL_AT points or more) -> [ln sold - ln structure] of scrolled sales (POOL)
-    better = collections.defaultdict(dict)            # type -> item -> [ln B now, its typical clean copy's valued stats, speed]
+    pool = collections.defaultdict(list)              # (group, POOL_AT points or more) -> [ln sold - ln structure] of scrolled sales
     odd_h = collections.defaultdict(list)             # item -> [(roll, copy)]
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
     scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
@@ -337,25 +340,9 @@ def walk(sales, cuts, every=False):
     def odd_struct(c, roll):
         return c["logB"] + sum(rho(c, st) * v / (c["fams"][st][0] if st in c["fams"] else 1.0) for st, v in roll)
 
-    def cap(c):
-        """ln of XCAP x the least a higher-base item of c's type is worth with c's attack (inf: none): its clean price where
-        its base reaches c's attack, else its clean price x g for each point it is short. An item no slower; whatever
-        class the game lets wear either (owner, 2026-11-20: "weapons are inherently class specific": the type is the
-        class, an all-class Bamboo Spear is a warrior's spear) (owner, 2026-11-20: "a perfectly scrolled weapon that is a lower base watk is just not
-        worth more than ... higher base attack even when clean": the wearer pays for the attack, whichever item has it)."""
-        s0 = next(iter(c["fams"]), None)      # (a weapon type has one scroll family: its attack)
-        if s0 is None:
-            return math.inf
-        unit, X, own, best = c["fams"][s0][0], c["final"].get(s0, 0), c["final"].get(s0, 0) - c["x"].get(s0, 0), math.inf
-        for it, (b, tv, speed) in better[c["type"]].items():
-            if it == c["item"] or tv.get(s0, 0) <= own or (speed and c["speed"] and speed > c["speed"]):
-                continue
-            best = min(best, b + max(0.0, (X - tv.get(s0, 0)) / unit) * math.log(G0))    # (short of c's attack: g a point)
-        return best + math.log(XCAP)
-
     def moved(s, lim, R=None, d=None):
         """The structure s moved by the level of the misses R at distances d; as far as they are not trusted, towards lim
-        (the group's pooled sold / structure, POOL; the better item's worth, cap(); lim = s: the level alone, as before)."""
+        (a scrolled copy: its group's pooled sold / structure)."""
         if R is None:
             return lim
         dm = d.min()
@@ -387,11 +374,6 @@ def walk(sales, cuts, every=False):
         toplvl[ty] = max(toplvl[ty], c["lvl"])
         k = round(PLAIN_OF.get(ty, WEAPON_PLAIN if c["weapon"] else share[ty]), 2)   # the used-up share now: the copy's and, for its level, the earlier copies'
         c["plain"] = k * c["B"]
-        c["cap"] = cap(c) if XCAP and c["weapon"] and c["kind"] != "normal" else math.inf
-        if c["weapon"] and c["item"] not in better[ty]:
-            better[ty][c["item"]] = [c["logB"], {s: c["final"].get(s, 0) - c["x"].get(s, 0) for s in c["final"] if s not in LOW}, c["speed"]]
-        if c["weapon"]:
-            better[ty][c["item"]][0] = c["logB"]
         live, ask = every or c["t"] >= cuts[0], c.get("ask")
         if not ask:
             fam_stats[ty].update(c["fams"])
@@ -420,11 +402,10 @@ def walk(sales, cuts, every=False):
             c["rollprem"] = odd_price(c, c["roll"]) - c["logB"] if c["roll"] else 0.0
             hh = fail_h[(c["item"], c["roll"])]
             if live:
-                s = structure(c, g, k)
-                p = moved(s, min(s, c["cap"]))
+                p = s = structure(c, g, k)
                 if hh:
                     d = np.array([DL * abs(x["L"] - c["L"]) for x in hh], float)
-                    p = moved(s, min(s, c["cap"]), np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
             if ask:
                 continue
@@ -444,17 +425,16 @@ def walk(sales, cuts, every=False):
             pk = ("low" if c["weapon"] and toplvl[ty] - c["lvl"] >= LOW_GAP else "weapon" if c["weapon"] else "armour", E0 >= POOL_AT)
             if live:
                 s = structure(c, g, k)
-                lim = min(s + float(np.median(pool[pk])) if POOL and len(pool[pk]) >= POOL_MIN else s, c["cap"])
+                lim = s + float(np.median(pool[pk])) if len(pool[pk]) >= POOL_MIN else s
                 p = moved(s, lim)
                 if hh:
                     d = np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh])
                     p = moved(s, lim, np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
-                pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
+                pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [], lim - s)
             if ask or nogain:
                 continue
             hh.append(c)
-            if POOL:
-                pool[pk].append(math.log(c["price"]) - structure(c, g, k))
+            pool[pk].append(math.log(c["price"]) - structure(c, g, k))
     return pred, note
 
 
@@ -466,7 +446,8 @@ def cuts_of(copies):
 
 
 def prices(db_path, asks=(), last=None):
-    """For the website (model.py): {id: (ln price, ln structure, [ids of the earlier sales its level leaned on])} of every sale
+    """For the website (model.py): {id: (ln price, ln structure, [ids of the earlier sales its level leaned on], ln of the
+    group's factor a scrolled copy started from, else 0)} of every sale
     and of every listed copy in asks [(id, item, stats json, its ask, t ms, upgrades, ...)] (model.listed(); last: {id: its latest
     reading ms}), each from the sales before it; every copy, the first hours' too, with the website's thin B. A listed copy
     teaches nothing: its ask and its stats enter no price."""
@@ -479,7 +460,7 @@ def prices(db_path, asks=(), last=None):
     sales.sort(key=lambda c: (c["t"], not c.get("ask")))   # (stable; a listed copy before a sale of the same moment)
     copies = prepare(db, sales, thin=1)[0]
     pred, note = walk(copies, cuts_of(copies), every=True)
-    return {i: (p, *note.get(i, (p, []))) for i, p in pred.items()}
+    return {i: (p, *n[:2], n[2] if len(n) > 2 else 0.0) for i, p in pred.items() for n in [note.get(i, (p, []))]}
 
 
 def _check():
