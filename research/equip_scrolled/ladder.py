@@ -1,47 +1,417 @@
-"""One or more items' price ladders: what each scroll state sold for against the option-value model (ov.py).
+"""Implied equipment pricing, second formulation: the ladder (owner, 2026-11-20: "brainstorm ... with first principles
+... see if we can improve this pricing methodology"; research, not on the website, not used by buying).
 
-    python research/equip_scrolled/ladder.py data.pkl "Black Napoleon,Work Gloves" [q] [kappa]
+A copy's price is two things multiplied:
 
-Per item: its base price and the scrolls' fair prices at its latest sale, then one line per state (points over the
-typical clean copy, slots left, the scroll family it's valued in): sales, median sold, median model, the ladder level m.
+    price = structure(its state) x the item's own level near that state
+
+STRUCTURE (first principles; nothing fitted but one growth rate per type):
+  a wearer pays for the final stats, whichever scrolls made them, so the state is the points, not the path:
+      E      the copy's gain in a scroll family's stat over the item's typical clean copy (its roll included), in units
+             of the family's 100% scroll
+      W(E)   = plain + m (g^E - 1)          a finished copy (every slot used). Above 2 points a slot: linear.
+      V(E,L) = max( W(E),  the best scroll kind of  p V(E + its points, L - 1) + (1 - p) V(E, L - 1) - its price )
+                                            L slots open: the fair bet on W
+  plain  what a used-up copy with nothing gained is worth: 0.5 B for a weapon, else the type's measured share of B
+  m      the ladder's level: such that the clean normal copy's own bet is worth its clean price, V(0, N) = B
+         (break-even for whoever scrolls it: the scrolls' prices and B set the level, no scrolled sale needed)
+  g      the growth per point, per equipment type: the weighted median of the slopes between pairs of one item's copies
+         that differ in points: its finished copies (ln of the scroll part against points) and its clean copies with
+         different rolls in a family's stat (ln price against the roll), with the prior G0 weighing KT such pairs
+  B      the item's normal clean price: the median of its last 50 earlier normal clean sales (3 or more)
+  by kind of copy:
+      clean, normal roll          B
+      clean, odd roll             B x the product over its rolled stats of rho^(the roll in points). rho, the growth
+                                  per roll point, is the item's own: the weighted median of the slopes between its
+                                  clean copies that differ in that stat alone, with the type's (the same over all its
+                                  items) weighing KI pairs; the type's: with g weighing KR (a stat no scroll of the
+                                  type raises: with 1, no value)
+      clean, slots failed         V(roll, L) of the best family (every slot failed: plain), x (its roll's clean price / B)^THETA
+      scrolled, finished          W(E) of its main family + the other families' m (g^E - 1) + its other rolls' clean premium
+      scrolled, slots left        V(E, L) + the same
+
+LEVEL (the implied part: states nobody sold are backed out of the states that sold):
+  the item's earlier sales of the same kind, each one's miss against its own structure. The nearest states count
+  fully, farther ones exp(-(d - d_nearest) / H_NEAR) as much; their weighted median is trusted by T / (T + N0),
+  T = (the weights' sum) x exp(-d_nearest / H_FAR). Distance d: points apart + slots-left apart (scrolled copies),
+  roll points apart (clean odd rolls), slots-left apart (clean copies with failed slots, same roll).
+
+No path search, no least squares (implied.py's first formulation had both). Every number is from sales strictly
+before the copy (but the typical clean copy and which stats' rolls count, as before); g and plain's share are refreshed
+every STEP hours.
+
+    python research/equip_scrolled/ladder.py central/research.db out.pkl [NAME=value ...]
+Scores: README.md, "The ladder".
 """
+import bisect
 import collections
+import math
 import os
 import pickle
-import statistics as St
 import sys
+import time
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ov  # noqa: E402
+import build as BL  # noqa: E402
+import data as DT  # noqa: E402
+import implied as IM  # noqa: E402
 
-d = pickle.load(open(sys.argv[1], "rb"))
-names = sys.argv[2].split(",")
-q = float(sys.argv[3]) if len(sys.argv) > 3 else ov.Q
-kappa = float(sys.argv[4]) if len(sys.argv) > 4 else ov.KAPPA
-used = [r for r in d["rows"] if r["L"] < r["N"] and r["name"] in names]
-pr = ov.Pairs(d, used)
-p = pr.value(q, kappa)
-dom = {}
-for kk, i in enumerate(pr.ri):
-    if i not in dom or pr.v[kk] > pr.v[dom[i]]:
-        dom[i] = kk
-for nm in names:
-    idx = [i for i, r in enumerate(used) if r["name"] == nm and i in dom]
-    if not idx:
-        continue
-    r = used[idx[-1]]
-    print(f"\n{nm} ({r['type']}, {r['N']} slots), base {pr.B[idx[-1]]:,.0f}; scroll fairs then:")
-    for f in d["fams"][r["type"]]:
-        print("   ", f["fam"], " ".join(f"{t[0][:3]} {int(t[1] * 100)}% +{t[2]} {round(r['scroll'][t[3]]):,}" if r["scroll"].get(t[3])
-                                         else f"{t[0][:3]} -" for t in f["tiers"]))
-    st = collections.defaultdict(list)
-    for i in idx:
-        r, kk, typ = used[i], dom[i], d["typ"][used[i]["item"]]
-        dif = "+".join(f"{s}{r['final'].get(s, 0) - typ.get(s, 0):g}" for s in sorted(set(r["final"]) | set(typ))
-                       if r["final"].get(s, 0) != typ.get(s, 0)) or "-"
-        st[(dif, r["L"], pr.names[kk])].append((r["price"], 10 ** p[i], pr.m[kk]))
-    for (dif, L, fam), v in sorted(st.items(), key=lambda kv: (kv[0][2], -kv[0][1], kv[0][0])):
-        print(f"   {dif:22s} L{L:2d} via {fam[-14:]:14s} n {len(v):3d} sold {St.median(x[0] for x in v):>11,.0f} "
-              f"model {St.median(x[1] for x in v):>11,.0f}  m {St.median(x[2] for x in v):>9,.0f}")
+H = 3600 * 1000
+LOW = {"WDEF", "MDEF", "HP", "MP"}   # their rolls don't make an odd roll, except in a type whose clean copies' prices move with them:
+LOWSLOPE = 0.08      # by this much (ln price) a point or more (0: never). On every sale given, as the typical copy is; 2026-11-20:
+                     # Shield WDEF 0.16 a point (-4: x0.64 ... +4: x2.3), every other type and stat 0.00-0.03
+G0, KT = 1.5, 100.0  # the prior growth per point, weighing this many pair-points (10: slots left 38.8%, 30: 35.7%, 100: 32.5%)
+GRID = [round(1.15 + 0.05 * i, 2) for i in range(24)]   # g is snapped to it (the structures are cached per g)
+TOP = 2.0            # W is linear above this many points a slot
+WEAPON_PLAIN = 0.5   # as the website formula
+KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
+CLEANPAIRS = 1.0     # a pair of clean copies of one item that differ in a roll weighs this much of a finished pair in g (0: unused)
+H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
+THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
+MIN_B = 3
+FIRST, STEP = 6, 6   # hours
+
+
+def wmedian(x, w):
+    o = np.argsort(x, kind="stable")
+    c = np.cumsum(w[o])
+    return float(x[o][np.searchsorted(c, 0.5 * c[-1])])
+
+
+def level(R, d):
+    """The nearest-first weighted median of the misses R at distances d, shrunk (see the top)."""
+    dm = d.min()
+    w = np.exp(-(d - dm) / H_NEAR)
+    T = w.sum() * math.exp(-dm / H_FAR)
+    return wmedian(R, w) * T / (T + N0)
+
+
+# ---- structure -------------------------------------------------------------------------------------------------------
+
+def _a(E, g, cap):
+    """(W - plain) / m at E points."""
+    if E < 0:
+        return 0.0
+    return g ** E - 1 if E <= cap else g ** cap - 1 + (E - cap) * g ** (cap - 1) * (g - 1)
+
+
+def _W(E, m, g, plain, cap):
+    return plain * g ** E if E < 0 else plain + m * _a(E, g, cap)
+
+
+def tree(E, L, m, g, plain, cap, kinds):
+    """(V, dV/dm) of a copy with E points and L open slots."""
+    memo = {}
+
+    def V(E, L):
+        if L == 0:
+            return _W(E, m, g, plain, cap), _a(E, g, cap)
+        k = (round(E * 4), L)
+        if k not in memo:
+            best = (_W(E, m, g, plain, cap), _a(E, g, cap))
+            for p, steps, cst in kinds:
+                u, d = V(E + steps, L - 1), V(E, L - 1)
+                v = p * u[0] + (1 - p) * d[0] - cst
+                if v > best[0]:
+                    best = (v, p * u[1] + (1 - p) * d[1])
+            memo[k] = best
+        return memo[k]
+    return V(E, L)
+
+
+_M = {}
+
+
+def cal_m(B, plain, N, kinds, g):
+    """m with V(0, N) = B (Newton on V(m): convex, piecewise linear). Cached on the rounded inputs."""
+    key = (N, round(math.log(B), 2), round(plain / B, 2), tuple((p, s, round(math.log(c), 2)) for p, s, c in kinds), g)
+    if key not in _M:
+        cap = TOP * N
+        m = min((B - plain + N * c) / (((1 - p) + p * g ** s) ** N - 1) for p, s, c in kinds)   # one kind on every slot: an upper bound
+        for _ in range(30):
+            v, s = tree(0.0, N, m, g, plain, cap, kinds)
+            if abs(v - B) < 1e-4 * B or s <= 0:
+                break
+            m = max(m - (v - B) / s, 0.0)
+        _M[key] = m
+    return _M[key]
+
+
+def fam_value(c, stat, E, L, g):
+    """V(E, L) of one family for copy c (mesos) and its m."""
+    unit, kinds = c["fams"][stat]
+    m = cal_m(c["B"], c["plain"], c["N"], kinds, g)
+    return tree(E, L, m, g, c["plain"], TOP * c["N"], kinds)[0], m
+
+
+def structure(c, g):
+    """ln of the structure of a scrolled copy or a clean one with failed slots at growth g (cached per g)."""
+    if g not in c["_s"]:
+        B, plain, N = c["B"], c["plain"], c["N"]
+        if c["kind"] == "fail":
+            v = max([fam_value(c, s, E, c["L"], g)[0] for s, E in c["pts"]] or [plain])
+            v = math.log(max(v, 1.0)) + THETA * c["rollprem"]
+        else:   # scrolled
+            (s0, E0), rest = c["pts"][0], c["pts"][1:]
+            v0, _ = fam_value(c, s0, E0, c["L"], g)
+            for s, E in rest:
+                v0 += fam_value(c, s, 0.0, 0, g)[1] * _a(E, g, TOP * N)
+            v = math.log(max(v0 + c["prem"], 1.0))
+        c["_s"][g] = v
+    return c["_s"][g]
+
+
+# ---- data ------------------------------------------------------------------------------------------------------------
+
+def prepare(db, sales):
+    """Each copy's gains, kind, B, scroll kinds then; returns (the copies with B, {type: families})."""
+    typ = IM.typical(sales)
+    fam_all = DT.families(db)
+    fair = BL.Fair(db)
+    FAMS = {}
+    for c in sales:
+        ty = c["type"]
+        if ty not in FAMS:
+            pre = BL.ARMOR_PREFIX.get(ty, ty.lower())
+            FAMS[ty] = [f for name, f in fam_all.items() if name.startswith(pre + " ")]
+        t0 = typ[c["item"]]
+        c["x"] = {s: c["final"].get(s, 0) - t0.get(s, 0) for s in set(c["final"]) | set(t0) if round(c["final"].get(s, 0) - t0.get(s, 0))}
+    low_ok = collections.defaultdict(set)   # {type: the LOW stats that count as a roll there}
+
+    def classify():
+        """roll, normal and B (the median of the item's last 50 earlier normal clean sales) of every copy."""
+        hist = collections.defaultdict(lambda: ([], []))
+        for c in sales:   # (in time order)
+            c["roll"] = tuple(sorted((s, v) for s, v in c["x"].items() if s not in LOW or s in low_ok[c["type"]])) if c["k"] == 0 else ()
+            c["normal"] = c["k"] == 0 and c["f"] == 0 and not c["roll"]
+            ts, lp = hist[c["item"]]
+            j = bisect.bisect_left(ts, c["t"])
+            c["logB"] = float(np.median(lp[max(0, j - 50):j])) if j >= MIN_B else None
+            if c["normal"]:
+                ts.append(c["t"])
+                lp.append(math.log(c["price"]))
+
+    classify()
+    if LOWSLOPE > 0:   # where the clean copies' prices move with a LOW stat's roll, it is a roll
+        by = collections.defaultdict(lambda: collections.defaultdict(list))
+        for c in sales:
+            if c["normal"] and c["logB"] is not None:
+                for f in FAMS[c["type"]]:
+                    if f["stat"] in LOW:
+                        by[(c["type"], f["stat"])][round(c["x"].get(f["stat"], 0))].append(math.log(c["price"]) - c["logB"])
+        for (ty, st), d in by.items():
+            pts = [(r, float(np.median(v)), len(v)) for r, v in d.items() if len(v) >= 5]
+            if len(pts) >= 3 and sum(p[2] for p in pts) >= 100:
+                slope = np.polyfit([p[0] for p in pts], [p[1] for p in pts], 1, w=np.sqrt([p[2] for p in pts]))[0]
+                if slope >= LOWSLOPE:
+                    low_ok[ty].add(st)
+        if low_ok:
+            classify()
+    out = []
+    for c in sales:
+        ty = c["type"]
+        if c["logB"] is None:
+            continue
+        c["B"] = math.exp(c["logB"])
+        c["fams"] = {}
+        for f in FAMS[ty]:
+            kinds = [(p, pts / f["unit"], cst) for tier, p, pts, sid, chaos in f["tiers"] if not chaos
+                     for cst in [fair.at(sid, c["t"] - 1)] if cst]
+            if kinds:
+                c["fams"][f["stat"]] = (f["unit"], kinds)
+        c["weapon"], c["lowok"] = len(FAMS[ty]) == 1, low_ok[ty]
+        c["kind"] = ("normal" if c["normal"] else "odd" if c["k"] == 0 and c["f"] == 0 else "fail" if c["k"] == 0 else "scrolled")
+        c["_s"] = {}
+        out.append(c)
+    return out, FAMS, {t: sorted(v) for t, v in low_ok.items() if v}
+
+
+def points(c):
+    """c['pts']: [(family stat, points)] the copy's structure uses; False when a scrolled copy gained in no family."""
+    f = c["fams"]
+    if c["kind"] == "scrolled":
+        cand = sorted(((c["x"].get(s, 0) / u, s) for s, (u, _) in f.items() if c["x"].get(s, 0) > 0), reverse=True)
+        if not cand:
+            return False
+        # the main family: the most added value at the prior growth
+        val = lambda E, s: fam_value(c, s, 0.0, 0, G0)[1] * _a(E, G0, TOP * c["N"])   # noqa: E731
+        cand.sort(key=lambda x: -val(*x))
+        c["pts"] = [(s, E) for E, s in cand]
+    elif c["kind"] == "fail":
+        c["pts"] = [(s, dict(c["roll"]).get(s, 0) / u) for s, (u, _) in f.items()]
+    return True
+
+
+def dist_roll(a, b):
+    a, b = dict(a), dict(b)
+    return float(sum(abs(a.get(k, 0) - b.get(k, 0)) for k in set(a) | set(b)))
+
+
+# ---- the walk --------------------------------------------------------------------------------------------------------
+
+def pair_slopes(pts):
+    """[(slope, weight)] between the distinct-E medians of one item's finished points [(E, ln scroll part)]."""
+    by = collections.defaultdict(list)
+    for E, y in pts:
+        by[E].append(y)
+    ue = sorted(by)
+    ym, n = [float(np.median(by[e])) for e in ue], [min(len(by[e]), 3) for e in ue]
+    return [((ym[b] - ym[a]) / (ue[b] - ue[a]), (ue[b] - ue[a]) * min(n[a], n[b])) for a in range(len(ue)) for b in range(a + 1, len(ue))]
+
+
+def walk(sales, cuts):
+    """{id: ln price} for the sales at or after cuts[0], each from the sales before it."""
+    pred = {}
+    g_of, share = {}, {}                              # per type, refreshed at each cut
+    fin_pts = collections.defaultdict(lambda: collections.defaultdict(list))   # type -> item -> [(E, ln scroll part)]
+    cl_pts = collections.defaultdict(lambda: collections.defaultdict(list))    # type -> (item, stat) -> [(roll in units, ln price)] of clean copies with that one stat rolled
+    norm_lp = collections.defaultdict(list)           # item -> ln prices of its normal clean copies (roll 0 of every stat)
+    rho_T, rho_c = {}, {}                             # (type, stat) -> ln rho; (item, stat) -> (points then, ln rho)
+    fam_stats = collections.defaultdict(set)          # type -> the stats its scroll families raise
+    used_up = collections.defaultdict(list)           # type -> [sold / B] of clean normal-roll copies with every slot failed
+    odd_h = collections.defaultdict(list)             # item -> [(roll, copy)]
+    fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
+    scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
+    ci = 0
+
+    def refresh():
+        every = [v for vs in used_up.values() for v in vs]
+        for ty in {c["type"] for c in sales}:
+            sl, wt = [math.log(G0)], [KT]
+            for pts in fin_pts[ty].values():
+                for s, w in pair_slopes(pts):
+                    sl.append(s)
+                    wt.append(w)
+            per = collections.defaultdict(lambda: ([], []))        # stat -> the clean pairs' slopes, weights
+            for (it, st), pts in cl_pts[ty].items():
+                for s, w in pair_slopes(pts + zero(it)):
+                    per[st][0].append(s)
+                    per[st][1].append(w)
+                    if st in fam_stats[ty] and CLEANPAIRS:
+                        sl.append(s)
+                        wt.append(w * CLEANPAIRS)
+            g = math.exp(wmedian(np.array(sl), np.array(wt)))
+            g_of[ty] = min(GRID, key=lambda x: abs(x - g))
+            for st, (a, b) in per.items():
+                rho_T[(ty, st)] = wmedian(np.array(a + [math.log(g_of[ty]) if st in fam_stats[ty] else 0.0]), np.array(b + [KR]))
+            v = used_up[ty] if len(used_up[ty]) >= 5 else every
+            share[ty] = min(float(np.median(v)), 1.0) if len(v) >= 5 else 0.3
+        rho_c.clear()
+
+    def zero(item):
+        """The item's normal clean copies as the roll-0 point of any stat's pairs."""
+        v = norm_lp[item]
+        return [(0.0, float(np.median(v)))] * min(len(v), 3)
+
+    def rho(c, st):
+        """ln growth per roll point (in units) of stat st for c's item."""
+        ty, key = c["type"], (c["item"], st)
+        pts = cl_pts[ty].get(key, [])
+        n = len(pts) + len(norm_lp[c["item"]])
+        if key not in rho_c or rho_c[key][0] != n:
+            ps = pair_slopes(pts + zero(c["item"])) if pts else []
+            prior = rho_T.get((ty, st), math.log(g_of[ty]) if st in fam_stats[ty] else 0.0)
+            rho_c[key] = (n, wmedian(np.array([x[0] for x in ps] + [prior]), np.array([x[1] for x in ps] + [KI])))
+        return rho_c[key][1]
+
+    def odd_struct(c, roll):
+        return c["logB"] + sum(rho(c, st) * v / (c["fams"][st][0] if st in c["fams"] else 1.0) for st, v in roll)
+
+    def odd_price(c, roll):
+        """ln price of a clean copy of c's item with this roll (c's own B), by the odd-roll rule."""
+        p = odd_struct(c, roll)
+        hh = odd_h[c["item"]]
+        if hh:
+            p += level(np.array([math.log(x["price"]) - odd_struct(x, r) for r, x in hh]), np.array([dist_roll(roll, r) for r, _ in hh]))
+        return p
+
+    refresh()
+    for c in sales:
+        while ci < len(cuts) and cuts[ci] <= c["t"]:
+            refresh()
+            ci += 1
+        ty, g = c["type"], g_of[c["type"]]
+        c["plain"] = (WEAPON_PLAIN if c["weapon"] else share[ty]) * c["B"]
+        live = c["t"] >= cuts[0]
+        fam_stats[ty].update(c["fams"])
+        if c["kind"] == "normal":
+            if live:
+                pred[c["id"]] = c["logB"]
+            norm_lp[c["item"]].append(math.log(c["price"]))
+            continue
+        if c["kind"] == "odd":
+            if live:
+                pred[c["id"]] = odd_price(c, c["roll"])
+            odd_h[c["item"]].append((c["roll"], c))
+            if len(c["roll"]) == 1:   # one stat rolled: a point of that stat's growth
+                st, v = c["roll"][0]
+                cl_pts[ty][(c["item"], st)].append((v / (c["fams"][st][0] if st in c["fams"] else 1.0), math.log(c["price"])))
+            continue
+        if not points(c):
+            continue
+        if c["kind"] == "fail":
+            c["rollprem"] = odd_price(c, c["roll"]) - c["logB"] if c["roll"] else 0.0
+            hh = fail_h[(c["item"], c["roll"])]
+            if live:
+                p = structure(c, g)
+                if hh:
+                    p += level(np.array([math.log(x["price"]) - structure(x, g) for x in hh]), np.array([abs(x["L"] - c["L"]) for x in hh], float))
+                pred[c["id"]] = p
+            hh.append(c)
+            if c["L"] == 0 and not c["roll"]:
+                used_up[ty].append(c["price"] / c["B"])
+        else:
+            s0, E0 = c["pts"][0]
+            # the other rolls: gains outside the scroll families' own stats, and gains the item's clean copies roll
+            gained = {s for s, _ in c["pts"]}
+            seen = {r for r, _ in odd_h[c["item"]]}
+            off = tuple(sorted((s, v) for s, v in c["x"].items() if (s not in LOW or s in c["lowok"]) and s != s0
+                               and (s not in gained or ((s, v),) in seen)))
+            c["pts"] = [c["pts"][0]] + [(s, E) for s, E in c["pts"][1:] if s not in dict(off)]
+            c["prem"] = max(math.exp(odd_price(c, off)) - c["B"], -0.5 * c["B"]) if off else 0.0
+            hh = scr_h[(c["item"], s0)]
+            if live:
+                p = structure(c, g)
+                if hh:
+                    p += level(np.array([math.log(x["price"]) - structure(x, g) for x in hh]),
+                               np.array([abs(x["pts"][0][1] - E0) + abs(x["L"] - c["L"]) for x in hh]))
+                pred[c["id"]] = p
+            hh.append(c)
+            if c["L"] == 0:
+                sp = c["price"] - c["plain"] - c["prem"]
+                if sp > 0.2 * c["price"] and E0 >= 1:
+                    fin_pts[ty][c["item"]].append((E0, math.log(sp)))
+    return pred, g_of
+
+
+def _check():
+    assert wmedian(np.array([1.0, 2.0, 9.0]), np.array([1.0, 1.0, 1.0])) == 2.0
+    # the nearest states count fully whatever their distance; the trust falls with it
+    assert abs(level(np.array([0.4, 0.4]), np.array([0.0, 0.0])) - 0.4 * 2 / 2.5) < 1e-9
+    assert level(np.array([0.4]), np.array([3.0])) < level(np.array([0.4]), np.array([0.0]))
+    # the tree: a clean copy's bet is worth B at the calibrated m; one 100% kind: W(N) = B + N c
+    kinds = [(1.0, 1.0, 50_000.0)]
+    m = cal_m(100_000.0, 50_000.0, 7, kinds, 1.4)
+    assert abs(tree(0.0, 7, m, 1.4, 50_000.0, 14.0, kinds)[0] - 100_000.0) < 20
+    assert abs(_W(7.0, m, 1.4, 50_000.0, 14.0) - (100_000.0 + 7 * 50_000.0)) < 100
+    assert pair_slopes([(2.0, 1.0), (4.0, 2.0)]) == [(0.5, 2.0)]
+
+
+if __name__ == "__main__":
+    _check()
+    db_path, out = sys.argv[1], sys.argv[2]
+    for a in sys.argv[3:]:   # research knobs: NAME=value
+        k, v = a.split("=")
+        globals()[k] = type(globals()[k])(float(v))
+    t0 = time.time()
+    db, sales, _, _ = IM.load(db_path)
+    sales, FAMS, low_ok = prepare(db, sales)
+    day0, end = min(c["t"] for c in sales), max(c["t"] for c in sales)
+    cuts = [day0 + (FIRST + STEP * i) * H for i in range(int((end - day0) / (STEP * H)) + 1) if day0 + (FIRST + STEP * i) * H < end]
+    pred, g_of = walk(sales, cuts)
+    print(f"{len(sales)} sales with B, {len(pred)} priced, {time.time() - t0:.0f} s; rolls that count beside the usual: {low_ok}; g per type now: "
+          + ", ".join(f"{t} {g}" for t, g in sorted(g_of.items())), file=sys.stderr)
+    keep = ("id", "t", "price", "item", "name", "type", "N", "L", "k", "f", "final", "normal", "kind", "roll", "logB")
+    pickle.dump({"rows": [{k: c[k] for k in keep} for c in sales], "pred": pred, "cuts": cuts}, open(out, "wb"))

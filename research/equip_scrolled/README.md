@@ -841,3 +841,82 @@ expected value of scrolling them on (lottery tickets: buyers pay less than the e
 "no free money" there pulls the success values, and the perfect-so-far prices with them, down. Level and classes act
 only through an item's default level, and an item's own sales already set it wherever it has any. None kept; the code
 with the switches: commit a302315.
+
+## 2026-11-20: the ladder (`ladder.py`), implied pricing's second formulation
+
+Owner: "brainstorm ideas of different modelling methodologies with first principles ... a simpler model is always
+preferred ... test those ideas ... the no identical earlier sales [is] an inherent true test". Research only: not on the
+website, not used by buying.
+
+**Result** (every sale to 2026-11-19 22:39 that all three priced: 52,615 sales, 3.91B mesos; walk-forward, the same guard;
+`ladder_score.py`; price-weighted miss / typical miss):
+
+| | website formula | the ladder | implied, first formulation |
+|---|---|---|---|
+| every sale | 28.2% / 14.7% | **20.7% / 13.5%** | 24.5% / 14.0% |
+| no identical earlier sale (26% of the mesos) | 41.2% / 28.6% | **31.0% / 26.5%** | 43.0% / 28.6% |
+| 1-2 identical | 33.1% / 22.2% | **23.2% / 20.0%** | 26.5% / 20.3% |
+| 3+ identical | 21.6% / 12.5% | **15.7% / 11.4%** | 16.5% / 11.8% |
+| clean, normal roll | 18.0% / 11.1% | 17.7% / 11.1% | 17.8% / 11.1% |
+| clean, odd roll | 43.8% / 29.9% | **27.0% / 23.9%** | 30.5% / 25.0% |
+| clean, odd roll, never sold | 57.9% / 36.3% | **40.1% / 34.0%** | 47.3% / 36.3% |
+| clean, slots failed | 52.1% / 29.2% | **44.7% / 28.2%** | 46.1% / 29.7% |
+| scrolled, finished | 22.6% / 18.6% | **16.1% / 13.1%** | 21.2% / 15.4% |
+| scrolled, finished, never sold | 33.2% / 35.0% | **24.7% / 28.5%** | 36.3% / 35.3% |
+| scrolled, slots left | 41.0% / 46.5% | **31.9% / 38.2%** | 58.0% / 52.3% |
+| scrolled, slots left, never sold | 45.6% / 60.9% | **39.4% / 53.3%** | 96.3% / 67.4% |
+
+By type (price-weighted; formula / ladder): Gloves 19.8 / 15.6, Claw 15.2 / 10.9, Earrings 37.1 / 26.3, Dagger 28.9 / 20.0,
+Wand 13.8 / 12.3, Outfit 41.4 / 33.5, Cape 25.4 / 20.7, Hat 58.5 / 33.7, Bow 44.0 / 31.7, Shield 18.1 / 17.1, Polearm
+33.3 / 18.7, Bottom 33.1 / 21.2, Top 35.6 / 23.1, Shoes 69.8 / 41.9, Spear 41.9 / 21.2. Every day of Nov 15-19 ahead.
+**Still behind the formula** (price-weighted): Staff 21.3 / 23.2 (326 sales; its typical miss is ahead, 17.7 / 17.0) and
+One-handed Axe 30.7 / 37.9 (281 sales, 0.4% of the mesos). The website's shown price (identical copies and asks on top
+of the formula) is 22.0% on these sales, 39.3% where no identical copy sold. The run takes 20 s (the first formulation: 3 min).
+
+**The formulation** (`ladder.py`'s top has every detail): `price = structure(state) x the item's own level near it`.
+- *Structure, from first principles.* A wearer pays for the final stats, so the state is the points gained in a scroll
+  family's stat, not which scrolls made them. A finished copy: `W(E) = plain + m (g^E - 1)`. Open slots: the fair bet on
+  W. The level m: the clean normal copy's own bet is worth its clean price (break-even: no scrolled sale needed). The
+  growth per point g, one per type: the weighted median of the slopes between pairs of one item's copies that differ
+  in points (finished copies, and clean copies with different rolls), with the prior 1.5. A clean copy's roll: B x the
+  item's own growth per roll point (its clean copies' pair slopes; few: its type's).
+- *Level, the implied part.* The item's earlier sales of the same kind, each one's miss against its own structure;
+  the nearest states count fully, farther ones less; their weighted median, shrunk by how many and how near.
+- No path search, no least squares. Knobs: G0 1.5, KT 100, KI 3, KR 3, H_NEAR 0.5, H_FAR 3, N0 0.5, THETA 0.5.
+
+**What the diagnosis found** (in the order it was found):
+1. On never-sold finished copies the two models' misses are only 0.64 correlated; their plain geometric mean scores
+   29.1% there (implied 36.3%, formula 33.6%): each had what the other lacked.
+2. The first formulation lost on thin items and long chains (items with 1-20 scrolled sales: 42-47% against the
+   formula's 30-33%; 6+ successes: 47-62% against 26-32%). Its chain prices the path: Steel Pow +10 crit rate by five
+   scrolls 0.60M (sold 3.5M) when the same stats by four scrolls had sold 4.0M.
+3. The formula's ladder alone, with no item's sales at all, scores 36.7% on never-sold finished copies; it lost on
+   copies with a stray roll counted as scroll points (Emerald Earrings +8 DEX with +1 crit damage: 5.1M, sold 1.1M) and
+   on a growth per point that is 110^(1/2N) for every type.
+4. Prices are a function of the points: Steel Slain +1..+13 attack 0.30, 0.53, 0.70, 0.89, 1.09, 1.62, 2.35, 3.0, 3.8,
+   5.3, 7.0, 9.0, 13.0M; and a clean copy with roll r plus 7 100% scrolls costs what the finished +7+r copy sells for
+   (within 5%). The growth per point differs by type: gloves, earrings, capes 1.6; claws, daggers, wands 1.4-1.5;
+   bows 1.3; polearms 1.25; one-handed swords and axes 1.05-1.15 (a point is a smaller share of their attack).
+5. A scroll's price is set by the best items it goes on: a Crescent Polearm scrolled with 60% scrolls returns a third of
+   their cost. So break-even gives only the level's start; each item's own sales set it (the level).
+
+**Tried on the way** (finished scrolled copies unless said; price-weighted, all / never sold):
+| | |
+|---|---|
+| a local correction on top of either model's own prices (the item's earlier misses, nearer states heavier) | worse (27-30% overall): what they leave is noise |
+| the point ladder, families added, growth 110^(1/2N), no sales at all | 21.9% / 30.0% |
+| + the item's own sales nearest in points, + its other rolls' clean premium | 16.3% / 25.6% |
+| g per type by the best fit on earlier sales (grid) | unstable (Outfit 91%); with 30+ sales 17.3% / 27.7% |
+| g from pair slopes, prior weight 6-20 | 16.6-18.1%; weight 60-100: 15.8% (kept) |
+| a clean roll + N 100% scrolls as a sale of the finished copy | worse, 17.5% (it is a ceiling, not a price) |
+| slots left: the tree with one kind's break-even m | 50.2%; m from the tree's own break-even 47.4%; at g 1.5 40.2%; + the item's level 30.9% |
+| the type's lean (its other items' median miss) before the item's | no gain overall (21.5 -> 21.3% without) |
+| clean copies with failed slots by the tree, THETA 0 / 0.5 / 1 | 46.8 / 44.1 / 45.5% (first formulation 46.2%) |
+| clean odd rolls by the tree from the roll, + the item's nearest rolls | 28.9% (first formulation 31.0%); by the item's own growth per roll point (kept) 27.0% |
+| a WDEF / MDEF / HP / MP roll counts wherever the type's main scroll raises it | Shield 18.9% but Top 29.6%, Bottom 26.7%; by the price slope (kept): Shield only |
+Every knob variant of the finished module scored 20.7-22.0% overall.
+
+**Honest limits.** The knobs were chosen on these same 4.3 days (the score barely moves with them, but it is not a
+held-out test). The typical clean copy and which stats' rolls count are from all the sales (as in the formula and the
+first formulation). Never-sold copies with slots left lean 0.10 high (log10: buyers pay about 20% under the fair bet;
+the formula leans 0.08 high). One-handed Blunt Weapon misses by 300%+ in all three (a few sales).
