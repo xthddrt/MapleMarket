@@ -17,7 +17,9 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-THE BUY TRIGGER (owner, 2026-10-14; buy_rule.units_trigger, research/two_accounts/): when the feed's meta mesos_filter
+THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
+a unit is bought at or under fair x buy_rule.s_share(stackable, fair), the Deviation tab's rule. Until 2026-11-19 (and
+with USE_S_CURVE off), as follows (owner, 2026-10-14; research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
 0.97 x our store price - price >= slot charge + K_REF x price, the slot charge buy_rule.A_PIECE an NX piece /
 A_SCROLL_UNIT a scroll unit (A_SCROLL_LESSER a Lesser scroll's: OWNER_DECISIONS 46), flat (owner 2026-10-17: 15,000 / 6,000, K_REF 0.10), never above 0.80 x fair (buy_rule.CAP). An NX piece: 1; a stat scroll: the whole offer. The

@@ -1,6 +1,6 @@
 """export_deviation.build: one shop's slots of an item at the same price each, in one visit, are one offer with their units
 together; the same offer read again later stays as first seen; another price is another offer (owner, 2026-11-16: "i dont
-see a quantity next to the offer"). Offline: a tiny database and feed.
+see a quantity next to the offer"). Offline: a tiny database and Fair tab.
 
     .venv/bin/python tests/test_deviation_units.py      ends with FAILURES: n
 """
@@ -15,27 +15,30 @@ sys.path.insert(0, os.path.join(REPO, "research", "optimize"))
 import export_deviation as ED  # noqa: E402
 
 tmp = tempfile.mkdtemp()
-dbp, feedp = os.path.join(tmp, "c.db"), os.path.join(tmp, "feed.json")
+dbp = os.path.join(tmp, "c.db")
 db = sqlite3.connect(dbp)
 db.executescript("""
 CREATE TABLE scans (id INTEGER PRIMARY KEY, scanned_at, machine, seller);
 CREATE TABLE listings (scan_id, item_id, item_name, price, bundle_size, quantity, sold, expires_at, listed_quantity);
 CREATE TABLE nx_trade_reads (item_id, untradable);
 CREATE TABLE game_items (item_id, name);
+CREATE TABLE sales (item_id, seen_at);
 INSERT INTO scans VALUES (1, '2026-11-16T05:00:00-06:00', 'linux2', 'Bob'), (2, '2026-11-16T06:00:00-06:00', 'linux2', 'Bob');
 -- visit 1: two slots at 1,000 each (5 + 3), one at 900 (2); visit 2: the 1,000 offer again (7)
 INSERT INTO listings VALUES (1, 7, 'Scroll', 1000, 1, 5, 0, NULL, NULL), (1, 7, 'Scroll', 1000, 1, 3, 0, NULL, NULL),
                             (1, 7, 'Scroll', 900, 1, 2, 0, NULL, NULL), (2, 7, 'Scroll', 1000, 1, 7, 0, NULL, NULL);
 """)
+db.executemany("INSERT INTO sales VALUES (7, ?)", [(f"2026-11-15T{h:02d}:00:00-06:00",) for h in range(10)])   # (MIN_SALES)
 db.commit()
-json.dump({"items": [{"item_id": 7, "kind": "stackable", "fair": 2000, "sigma_log10": 0.1, "n_sales": 50,
-                      "sales_24h": 3}]}, open(feedp, "w"))
-saved = ED.trade_items.buy_ids
-ED.trade_items.buy_ids = lambda db: {7: "stat scroll"}
+os.makedirs(os.path.join(tmp, "fair"))
+json.dump({"items": [{"key": "7", "fair": 2000, "sigma_pct": 25.9, "sales": 50, "sales_24h": 3}]},
+          open(os.path.join(tmp, "fair", "items.json"), "w"))
+saved = ED.trade_items.buy_ids, ED.stackable, ED.FAIR
+ED.trade_items.buy_ids, ED.stackable, ED.FAIR = lambda db: {7: "stat scroll"}, lambda db: {7}, os.path.join(tmp, "fair")
 try:
-    out = ED.build(dbp, feedp, hours=24)
+    out = ED.build(dbp, hours=24)
 finally:
-    ED.trade_items.buy_ids = saved
+    ED.trade_items.buy_ids, ED.stackable, ED.FAIR = saved
 rows = [dict(zip(out["cols"], r)) for r in out["rows"]]
 got = sorted((r["price"], r["units"]) for r in rows)
 want = [(900, 2), (1000, 8)]

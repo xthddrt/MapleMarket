@@ -12,6 +12,8 @@ logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json 
 then swapped in (export_web.publish).
 """
 import argparse
+import gc
+import multiprocessing
 import os
 import pickle
 import sys
@@ -74,6 +76,25 @@ def clean_equivalent(sales, quotes, q2l):
         out.append(df)
     return out
 
+WORKERS = 5   # the items by this many forked processes (owner, 2026-11-19: the refresh as fast as possible; 8 took 5.9 GB in all)
+
+
+def _map(fn, keys):
+    """[fn(key) for key in keys], in order, by WORKERS forked processes where the OS forks (Windows: one by one). fn
+    and all it reads (the model, the events) are the parent's, inherited at the fork."""
+    if not hasattr(os, "fork") or WORKERS <= 1:
+        return [fn(k) for k in keys]
+    global _FN
+    _FN = fn
+    gc.freeze()   # (the parent's objects left out of the workers' garbage collection: their memory stays shared)
+    with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
+        return pool.map(_call, keys, chunksize=4)
+
+
+def _call(key):
+    return _FN(key)
+
+
 def kind_of(info):
     if info.get("is_cash"):
         return "NX"
@@ -84,7 +105,6 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     """ev: the events the fair price is from; ev_all: those and the time-limited copies (listed apart, never priced)."""
     T = H.T_END
     ev_all = ev_all or ev
-    rows = []
     W.load_equip_labels()
     if FACTORS and W.EQUIP:   # the equipment model's factor in place of equip_value's, the label kept; a copy the model
         for mine, labels in zip(FACTORS, W.EQUIP):   # doesn't price keeps equip_value's (unscrolled copies only)
@@ -97,7 +117,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     #  one on each call, 1,164 times over hundreds of thousands of quotes: ~10 of the export's 22 minutes, 2026-10-17)
     q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
     unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
-    for key in ev_all.all_keys():
+    def one(key):   # (an item's file, and its row in the table)
         info = ev_all.info(key).to_dict()
         s = ev_all.sales_of(key).sort_values(["t_known", "sale_id"])
         q = ev_all.quotes_of(key).sort_values("t")
@@ -176,7 +196,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
         listed = int(live.groupby("quote_id", sort=False).qty.last().sum()) if len(live) else 0
         span = min(7.0, max(1.0, float(T - s.t_known.iloc[0]))) if len(s) else 7.0
         per_day = float(s[s.t_known >= T - span].quantity.sum()) / span if len(s) else 0.0
-        rows.append({
+        return {
             "key": key, "name": info["item_name"], "category": info.get("category"), "kind": kind_of(info),
             "fair": W.rnd(f_now, 6), "lo": W.rnd(f_now * 10 ** -sg_now, 6) if fair else None,
             "hi": W.rnd(f_now * 10 ** sg_now, 6) if fair else None,
@@ -194,8 +214,9 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
-        })
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-17 each copy's price brought to the item's clean normal copy by the equipment model where identical copies' sales or asks price it, else as read); S the median of the sales of the last 24 h, at least the last 20 (owner 2026-11-19); A's weight: NX 0.8, stat scrolls 0.5, others 0.6 (owner 2026-11-15); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
+        }
+    rows = _map(one, list(ev_all.all_keys()))
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-17 each copy's price brought to the item's clean normal copy by the equipment model where identical copies' sales or asks price it, else as read); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}

@@ -710,3 +710,28 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    buy_rule.SIGMA_BUY_MAX_RATIO 0.80 -> 0.75 (SIGMA_BUY stays -4.0); RATIO_BUY 0.65 unchanged (read as the sigma
    trigger's pair, as in decision 51's "-4 and 0.8 or less"). Either trigger is a buy, as before. The Deviation tab's
    rule line and boxes start from these. Every scraping PC needs `git pull` and a restart. Tests: tests/test_buy_rule.py.
+
+54. **The Deviation tab's S-curve, way to buy 4 (2026-11-19)**: "this is a very good fit. please add this into the
+   maplemarket repo as the fourth filter for deviations ... and save the logics and steps of what to do with data to
+   get it refit". Bid ÷ fair = floor + (0.75 − floor) ÷ (1 + (half-way ÷ fair)^steepness): ceiling 0.75 for both kinds
+   ("ceiling is same for everyone at 0.75x"), floors at or under each kind's lowest 1% point (stackable 0.25,
+   non-stackable 0.50), half-way and steepness the mesos-weighted 1% quantile fit ("the entire curve is to optimize
+   mesoweighed 1% curve minimal deviation") over the items we trade: stackable 20,000 / 0.93, non-stackable 78,800 /
+   0.67 (2026-11-11 to 11-19 data). A page filter, opening unticked: the buyers are unchanged. The why, the data and
+   the refit steps: research/optimize/DEVIATION_SCURVE.md; the fit: research/optimize/fit_bid_scurve.py.
+
+55. **The Deviation tab: only the S-curve, and a Refit button (2026-11-19)**: "for deviations tab i want you to retire the
+   3 other filter. just keep the fourth one. and have it active. and have a button i can click for it to refit all those
+   parameters." The margin rule, the σ trigger and the × fair trigger are off the tab (the live buyer, buy_rule.py, is
+   unchanged and still shown as Live limit / Live buys); the S-curve always applies, with the website's fitted numbers.
+   Refit: the page asks the website, the refit PC (research/optimize/refit_watch.py) fits on the newest data and uploads
+   the numbers (research/optimize/DEVIATION_SCURVE.md, "The Refit button").
+
+56. **The live buy rule is the S-curve (2026-11-19)**: "now i want you to adjust the live buyers logic to this S curve
+   trigger exactly". buy_rule.USE_S_CURVE: a unit is a buy at or under fair x (floor + (0.75 − floor) ÷ (1 + (half-way ÷
+   fair)^steepness)), stackable 0.25 / 20,000 / 0.93, non-stackable 0.50 / 78,800 / 0.67 (buy_rule.S_CURVE, the
+   Deviation tab's fit): replaces the margin rule (slot charges, K_REF, CAP), the -4 sd trigger and the 0.65 x fair
+   trigger (kept in buy_rule.py behind the switch). The item checks stay (the buy list, 10+ known sales, NX tradable after
+   a transaction, our mesos); a stat scroll's whole offer, an NX piece one. The tab's Refit changes the website's numbers;
+   the buyer's change at the owner's request. Every scraping PC needs `git pull` and a restart. Tests:
+   tests/test_buy_s_curve.py (tests/test_buy_rule.py: the old rule, switched off).

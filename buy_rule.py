@@ -199,10 +199,35 @@ def ratio_buy(fair, price):
     return bool(RATIO_BUY is not None and fair and fair > 0 and price and price > 0 and price <= RATIO_BUY * fair)
 
 
+# THE S-CURVE TRIGGER, THE LIVE BUY RULE (owner, 2026-11-19: "now i want you to adjust the live buyers logic to this S curve
+# trigger exactly"; OWNER_DECISIONS 56): a unit is a buy when its price is at or under fair x share(fair),
+#     share = floor + (S_CEILING - floor) / (1 + (half_way / fair) ^ steepness)
+# with S_CEILING for both kinds and (floor, half-way fair, steepness) per kind: a stackable (a stat scroll unit) or not
+# (an NX piece; stars / bullets, one set a slot). The Deviation tab's rule, the same numbers: the fit of 2026-11-19
+# (research/optimize/fit_bid_scurve.py; research/optimize/DEVIATION_SCURVE.md). The tab's Refit changes the website's
+# numbers only; these change at the owner's request ("we will save one and update at my manual request", 2026-10-17).
+# It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
+# The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
+USE_S_CURVE = True
+S_CEILING = 0.75
+S_CURVE = {True: (0.25, 20_000, 0.93),     # stackable: floor, half-way fair, steepness
+           False: (0.50, 78_800, 0.67)}    # not stackable
+
+
+def s_share(stackable, fair):
+    """The S-curve's bid / fair at this fair (0 with no fair)."""
+    if not fair or fair <= 0:
+        return 0.0
+    lo, mid, g = S_CURVE[bool(stackable)]
+    return lo + (S_CEILING - lo) / (1 + (mid / fair) ** g)
+
+
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
-    """True if one unit at this price is a buy (the factors when the feed has them, else the trigger above); or, with
-    the item's sigma_log10, SIGMA_BUY standard deviations or more below fair; or at or under RATIO_BUY x fair. name: the
-    item's game name (a Lesser scroll's slot charge)."""
+    """True if one unit at this price is a buy: at or under the S-curve's bid (USE_S_CURVE). Without it: the factors when
+    the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
+    more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
+    if USE_S_CURVE:
+        return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair) * fair)
     if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
         return True
     if USE_FACTORS and (mf or {}).get("factors"):
@@ -214,8 +239,10 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
 
 
 def limit_price(mf, stackable, fair, M, name=None):
-    """The highest price per unit the trigger buys at (0: never a buy); with the factors (USE_FACTORS), b(fair) x
-    fair (0: below the model's range)."""
+    """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (USE_S_CURVE); else with the
+    factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
+    if USE_S_CURVE:
+        return s_share(stackable, fair) * fair if fair and fair > 0 else 0.0
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return 0.0 if b is None else b * fair
@@ -242,4 +269,14 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 def describe(mf, M):
     """One line for logs: the trigger's numbers at M."""
+    if USE_S_CURVE:
+        return s_describe()
     return f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"
+
+
+def s_describe():
+    """The S-curve trigger in one line (logs, the Deviation tab's 'Live buyer's rule')."""
+    (sl, sm, sg), (nl, nm, ng) = S_CURVE[True], S_CURVE[False]
+    return (f"S-curve: bid / fair = floor + ({S_CEILING:g} - floor) / (1 + (half-way / fair)^steepness); stackable "
+            f"floor {sl:g}, half-way {sm:,.0f}, steepness {sg:g}; non-stackable floor {nl:g}, half-way {nm:,.0f}, "
+            f"steepness {ng:g}")

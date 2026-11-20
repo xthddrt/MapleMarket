@@ -24,6 +24,8 @@ Per copy:
     scrolls raise, at the sale: the cheapest fair / (success rate x points) over its Lesser/Intermediate/Greater;
   tiers  {stat: [[success rate, points, destroys on failure (Chaos)]]} of the item's scrolls
 """
+import bisect
+import collections
 import json
 import math
 import os
@@ -75,25 +77,22 @@ def load_scrolls(db):
 class Fair:
     """An item's fair_simple price at a time (the exported line), else its median sale price."""
     def __init__(self, db):
-        self.cache, self.db = {}, db
+        self.cache, self.db, self.prices = {}, db, None
 
     def at(self, iid, t):
         if iid not in self.cache:
             path = os.path.join(FAIR_DIR, f"{iid}.json")
             line = json.load(open(path))["fair"] if os.path.exists(path) else []
-            med = [r[0] for r in self.db.execute("SELECT unit_price FROM sales WHERE item_id = ? AND unit_price > 0", (iid,))]
+            if self.prices is None:   # (every item's sale prices in one read: sales has no item_id index, 37 ms an item)
+                self.prices = collections.defaultdict(list)
+                for i, p in self.db.execute("SELECT item_id, unit_price FROM sales WHERE unit_price > 0"):
+                    self.prices[i].append(p)
+            med = self.prices.get(int(iid), []) if str(iid).isdigit() else []
             self.cache[iid] = ([r[0] for r in line], [r[1] for r in line], statistics.median(med) if med else None)
         ts, fs, med = self.cache[iid]
         if not ts:
             return med
-        lo, hi = 0, len(ts)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if ts[mid] <= t:
-                lo = mid + 1
-            else:
-                hi = mid
-        return fs[max(lo - 1, 0)]
+        return fs[max(bisect.bisect_right(ts, t) - 1, 0)]   # (the last point at or before t; 5 million calls a run)
 
 
 def assign(D, base, k, opts):

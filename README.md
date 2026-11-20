@@ -267,6 +267,12 @@ Everything is under `research/` (code and notes in git; caches, pickles, exports
 from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the owner decided) and
 `research/optimize/strategy.py` (the strategy's constants, in one place).
 
+**The Deviation tab's S-curve (2026-11-19, the tab's only buy rule)**: a bid ÷ fair that rises smoothly with fair, per
+kind (stackable / non-stackable), fitted to the cheapest 1% of mesos of the items we trade. The tab's **Refit** button
+fits it again on the newest data, through a watcher on the refit PC (`research/optimize/refit_watch.py`, which must be
+running); by hand: `.venv-research/bin/python research/optimize/fit_bid_scurve.py --fresh --chart central/bid_scurve.png`.
+What it is, why, and every step: `research/optimize/DEVIATION_SCURVE.md`.
+
 **The strategy the owner settled on (2026-10-10):**
 - **The buy rule by trading mesos** (owner, 2026-10-12; `buy_rule.py`, evidence in `research/optimize/mesos_filter.py`):
   for the mesos we trade with (`strategy.TRADING_MESOS`, or a PC's config `"trading_mesos"`) and one store's 18 slots,
@@ -279,10 +285,11 @@ from the data). Start with `research/automation/OWNER_DECISIONS.md` (what the ow
   **2026-10-12, later: every stat scroll is decided as if 3 of it were held** (`buy_rule.STACK_HELD`, `units_trigger`),
   on every PC, no stock count (owner); when one unit qualifies, the whole offer is bought (no unit limit: scrolls stack
   to 100; only our mesos limit it). **git pull and restart** for it.
-- **Fair price and sigma of the traded items (stat scrolls, NX)** (owner, 2026-10-11 evening):
-  `research/fairprice/fair_simple.py`: raw = (median of the sales of the last 24 h, at least the last 20, units-weighted)^0.4 x (20th-percentile live
-  ask)^0.4 (60% on sales since 2026-10-12, was 40%; research/scrolls/wf_askweight.py), smoothed with a trend on 15-minute ticks; sigma mixes the item's and its group's 84th-percentile miss,
-  smoothed too (OWNER_DECISIONS.md 5). The rest below is fair_v3,
+- **Fair price and sigma of every non-equipment item** (owner, 2026-10-11 evening; this form 2026-11-19):
+  `research/fairprice/fair_simple.py`: raw = S^0.8 x (10th-percentile live ask)^0.2, S the weighted median of the item's
+  sales, each sale counted once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the item's
+  sales in the last 24 h); smoothed with a trend on 15-minute ticks (ALPHA 0.25); sigma the item's own spread of misses,
+  smoothed too (the module's docstring has the numbers it was chosen on). The rest below is fair_v3,
   which still prices every other item.
 - **Fair price and sigma** per item: `research/fairprice/fair_v3.py` (explained in `research/fairprice/FAIR_V3.md`).
   A robust damped-trend smoother in log10 price per item, keyed by item_id (all stat rolls of an equipment item

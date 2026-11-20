@@ -13,6 +13,7 @@ import gzip
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -42,7 +43,11 @@ def main():
                                    stdout=subprocess.PIPE)
             subprocess.run(["tar", "-C", images, "-xf", "-"], stdin=ssh.stdout, check=True)
             ssh.wait()
-    _copy("/srv/market/data/central.db", DEST)
+    try:
+        _rsync("/srv/market/data/central.db", DEST)
+    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the full copy, as before)
+        print(f"rsync fetch not used ({type(e).__name__}: {e}): the full copy", flush=True)
+        _copy("/srv/market/data/central.db", DEST)
     try:   # buy orders and channel claims (central_server's ops.db since 2026-10-15; central.db's copies stop at id 398)
         _copy("/srv/market/data/ops.db", OPS_DEST)
         n = sqlite3.connect(OPS_DEST).execute("SELECT COUNT(*), MAX(id) FROM buy_orders").fetchone()
@@ -59,6 +64,35 @@ def main():
     print(f"saved {DEST}: {db.execute('SELECT COUNT(*) FROM scans').fetchone()[0]} shop visits "
           f"({', '.join(f'{m}: {n}' for m, n in by_machine)}), "
           f"{db.execute('SELECT COUNT(*) FROM sales').fetchone()[0]} sales; latest visit {latest}")
+
+
+def _machine():
+    try:
+        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))["machine"]
+    except (OSError, ValueError, KeyError):
+        return socket.gethostname()
+
+
+def _rsync(remote, dest):
+    """The same consistent copy, sent as a delta (owner, 2026-11-19: the refresh as fast as possible; 108-210 s ->
+    ~30 s): the server backs remote up to a fixed file of this PC's own (two PCs fetching at once never share one),
+    rsync sends only the pages that differ from dest (the last fetch). Written to a temporary file and renamed, so a
+    failure leaves dest as it was. Raises when rsync isn't installed or fails (the caller falls back to _copy)."""
+    if not shutil.which("rsync"):
+        raise RuntimeError("rsync not installed")
+    snap = f"/tmp/mm_snap_{''.join(c for c in _machine() if c.isalnum() or c in '-_')}.db"
+    subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}",
+                    f"sudo rm -f {snap} {snap}-wal {snap}-shm && sudo python3 -c \"import sqlite3; s = sqlite3.connect("
+                    f"'file:{remote}?mode=ro', uri=True); d = sqlite3.connect('{snap}'); s.backup(d); d.close()\" "
+                    f"&& sudo chmod 600 {snap}"], check=True)
+    for side in (dest + "-wal", dest + "-shm"):   # the old copy's: applied to the new one they corrupt it
+        if os.path.exists(side):
+            os.remove(side)
+    subprocess.run(["rsync", "-z", "--no-whole-file", "--rsync-path=sudo rsync", "-e", " ".join(["ssh", *SSH]),
+                    f"ubuntu@{HOST}:{snap}", dest], check=True)
+    for side in (dest + "-wal", dest + "-shm"):   # (opened between the two, by a reader)
+        if os.path.exists(side):
+            os.remove(side)
 
 
 def _copy(remote, dest):

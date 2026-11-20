@@ -8,11 +8,14 @@ most first principle and simple" formulation); every other item is priced by fai
 
 For a stat scroll or NX item at time t (log10 prices; only sales known and asks read strictly before t):
 
-  S     = median of the item's sales of the last 24 h, at least its last 20, each weighted by its units (fat fingers included)
+  S     = the weighted median of the item's sales (owner, 2026-11-19: "10-sale half-life, each sale once direction" and
+          "see if the ideal half life should be adjusted for items with different daily volumes"): each sale counted
+          once, whatever its quantity, weighing half as much as the sale H sales newer, H = max(5, a tenth of the
+          item's sales in the 24 h before t); its last max(6 H, 20) sales (fat fingers included)
   A     = 10th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
           by t; each listing once
-  raw   = (1 - w) S + w A  when >= 3 asks are live,  else  S + log10(1.05);  w, A's weight: 0.5 stat scrolls,
-          0.8 NX, 0.6 other items (owner, 2026-11-15: "for scrolls and nx you split the formulation up. see what
+  raw   = 0.8 S + 0.2 A  when >= 3 asks are live,  else  S + log10(1.05);  A's weight 0.2 for every item (owner,
+          2026-11-19; was 0.5 stat scrolls, 0.8 NX, 0.6 other items: owner, 2026-11-15: "for scrolls and nx you split the formulation up. see what
           percent of S or A is best for each ... lets keep 20 sales", then "NX 80% A, scrolls 50%". On the last 3
           days' sales, weights 0-1 by 0.1, research/fairprice/fair_simple.py as is: NX typical miss mesos-weighted
           7.61% -> 6.76%, each sale equal 6.47% -> 6.37%, the middle sale over fair +3.70% -> +1.44%; scrolls flat,
@@ -34,8 +37,8 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
   fair  smoothed with a trend (owner, 2026-10-11 night: "a function of last price as well as trend"), on 15-minute
           ticks (fixed clock), from the first tick after the item's first sale; at tick i (raw from data before it):
               e = raw_i - (L + T);   L <- L + T + ALPHA x e;   T <- T + BETA x ALPHA x e      (first tick: L = raw, T = 0)
-          fair at t = L + T x (t - tick) / 15 min, from the last tick strictly before t. ALPHA 0.10 / BETA 0.05, no
-          damping (chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
+          fair at t = L + T x (t - tick) / 15 min, from the last tick strictly before t. ALPHA 0.25 / BETA 0.05
+          (owner, 2026-11-19; ALPHA 0.10 until then), no damping (BETA chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
           20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
           and biases fair low, scrolls -3.8% / NX -6.1%; a damped trend also biased it low)
   sigma = smoothed on the same 15-minute ticks: s_i = s_{i-1} + 0.10 x (raw_i - s_{i-1}) (owner, 2026-10-11 night;
@@ -77,14 +80,22 @@ import fair_v3  # noqa: E402
 from data import load_events, T_END, T_CUTOFF, ONE_SECOND  # noqa: E402
 
 N_SALES = 20          # S's fewest sales
-S_WINDOW = 1.0        # S: every sale of this many days before t, at least N_SALES (owner, 2026-11-19: "every sale of the
-                      # last 24 hours, at least 20"; was the last 20: one seller's 95 units at 200,000 took the median of
-                      # Overall Armor DEF Scroll: Greater, ~350 sales a day, and fair rose 1,736 -> 5,036; on 1,671
-                      # items' last 3 days' sales the typical miss is the same, 6.1% -> 6.0% per sale, 3.9% -> 4.0% mesos-weighted)
+# S, owner 2026-11-19 (the 24 h median of units, at least 20, from earlier that day; the last 20 sales until then): each
+# sale once, an EW median with a half-life in sales scaled by the item's volume. On the 2026-11-19 07:41 data, the last 3
+# days' sales of the traded items (stat scrolls, NX, stars; 71,937 sales of 484 items), the fair just before each sale
+# against it, typical miss per sale / mesos-weighted: scrolls 4.8/2.4% -> 4.6/2.3%, NX 6.4/5.4% -> 5.7/5.0%, stars
+# 4.4/1.7% -> 4.6/1.4%; new NX items' fair over their sales +6.6% -> +2.2%, Gloves Attack Scroll: Intermediate's crash
+# +4.7% -> +1.1%, Yo Yo +6.9% -> +2.3%, Dragonfly Wings +11.0% -> +3.7%; Overall Armor DEF Scroll: Greater after one
+# seller's 95 units at 200,000: no spike (1,455). By units instead the 95 took S (peak 29,041 at a 10-sale half-life);
+# hours-based half-lives made a thin item's fair its last sale; a fixed half-life: 5 sales best for under 50 sales a day,
+# 10-14 for busier items (research: the session's scratch fair_grid.py, not kept)
+HALF_LIFE_MIN = 5.0   # H = max(HALF_LIFE_MIN, HALF_LIFE_SHARE x the item's sales in the S_DAY before t), in sales
+HALF_LIFE_SHARE = 0.1
+S_DAY = 1.0
 ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
-ASK_W = 0.6           # A's weight in raw (S's: 1 - ASK_W) for an item outside ASK_W_GROUP; 0.4 until 2026-10-16, 0.6
-                      # until 2026-10-12
-ASK_W_GROUP = {'stat scroll': 0.5, 'NX': 0.8}   # A's weight by group (owner, 2026-11-15: "NX 80% A, scrolls 50%")
+ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
+                      # the rest from 2026-11-15, 0.6 from 2026-10-16, 0.4 until then)
+ASK_W_GROUP = {}      # A's weight by group, none now (was {'stat scroll': 0.5, 'NX': 0.8}, owner 2026-11-15)
 MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
 THIN_BOOK = np.log10(1.05)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
@@ -99,7 +110,7 @@ SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab mark
                       # real sigma then was 0.006
 SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
-ALPHA = 0.10          # level: share of a tick's surprise taken
+ALPHA = 0.25          # level: share of a tick's surprise taken (0.10 until 2026-11-19)
 BETA = 0.05           # trend: share of the level's move
 SIG_ALPHA = 0.10      # sigma: share of a tick's raw sigma taken
 SG_STEP = 1.0 / 24    # sigma_group's clock (days): at each hour, from the GROUP_DAYS of sales before it (causal; owner,
@@ -296,8 +307,9 @@ class FairModel:
             k = np.searchsorted(ts, t, side='left')                    # sales known strictly before t
             if k == 0:
                 continue
-            n = max(k - np.searchsorted(ts, t - S_WINDOW, side='left'), N_SALES)
-            S = _wmed(lp[max(0, k - n):k], u[max(0, k - n):k])
+            H = max(HALF_LIFE_MIN, HALF_LIFE_SHARE * (k - np.searchsorted(ts, t - S_DAY, side='left')))
+            n = int(min(k, max(6 * H, N_SALES)))
+            S = _wmed(lp[k - n:k], 0.5 ** (np.arange(n)[::-1] / H))   # (each sale once: u unused here, owner 2026-11-19)
             lo, hi = np.searchsorted(qt, t - AGE_CAP, side='right'), np.searchsorted(qt, t, side='left')
             A = None
             if hi - lo >= MIN_ASKS:

@@ -19,6 +19,7 @@ refused unless --force.
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -49,11 +50,45 @@ def remote_script(d, tar, force=False):
             f"sudo mv {d}.new {d}; sudo rm -rf {d}.old {tar}")
 
 
+def _rsync(src, d, force):
+    """The same push by rsync (owner, 2026-11-19: the refresh as fast as possible; fair_web is 209 MB, 1,670 files, but
+    each file changes only at its end): the live folder hard-linked to d.new on the server, rsync replaces each changed
+    file there with a new one built from the old (the live copy's files are never written), then the same swap.
+    Returns the ssh exit of the last step (3: a symlinked folder, refused); raises when rsync isn't here or fails."""
+    if not shutil.which("rsync"):
+        raise RuntimeError("rsync not installed")
+    ssh = ["ssh", *SSH, f"ubuntu@{HOST}"]
+    guard = "" if force else (f"if [ -L {d} ]; then echo '{d} is a symlink: the server refresh publishes it; "
+                              f"not replaced (--force replaces it)' >&2; exit 3; fi; ")
+    r = subprocess.run(ssh + [f"set -e; {guard}sudo rm -rf {d}.new {d}.old; "
+                              f"if [ -d {d} ] && [ ! -L {d} ]; then sudo cp -al {d} {d}.new; fi"])
+    if r.returncode:
+        return r.returncode
+    subprocess.run(["rsync", "-az", "--delete", "--chown=market:market", "--rsync-path=sudo rsync",
+                    "-e", " ".join(ssh[:-1]), src + "/", f"ubuntu@{HOST}:{d}.new/"], check=True)
+    return subprocess.run(ssh + [f"set -e; if [ -e {d} ] || [ -L {d} ]; then sudo mv {d} {d}.old; fi; "
+                                 f"sudo mv {d}.new {d}; sudo rm -rf {d}.old"]).returncode
+
+
 def push(name, force=False):
     src = os.path.join(ROOT, "central", name)
     marker, sub = MARKER.get(name, ("items.json", "item"))
     if not os.path.isfile(os.path.join(src, marker)):
         sys.exit(f"no {src}/{marker}: export it first")
+    d = f"{DATA}/{name}"
+    try:
+        r = _rsync(src, d, force)
+    except Exception as e:   # noqa: BLE001  (no rsync here, e.g. Windows, or it failed: the tar copy, as before)
+        print(f"rsync push of {name} not used ({type(e).__name__}: {e}): the tar copy", flush=True)
+        r = _tar(src, name, d, force)
+    if r == 3:
+        sys.exit(f"not pushed: {HOST}:{d} is the server's own refresh output (--force replaces it)")
+    if r:
+        sys.exit(f"push of {name} failed (exit {r})")
+    print(f"copied {src} ({len(os.listdir(os.path.join(src, sub)))} files) to {HOST}:{d}")
+
+
+def _tar(src, name, d, force):
     fd, tar = tempfile.mkstemp(suffix=".tar.gz")
     os.close(fd)
     try:
@@ -62,13 +97,7 @@ def push(name, force=False):
         subprocess.run(["scp", "-q", *SSH, tar, f"ubuntu@{HOST}:/tmp/{name}.tar.gz"], check=True)
     finally:
         os.remove(tar)
-    d = f"{DATA}/{name}"
-    r = subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", remote_script(d, f"/tmp/{name}.tar.gz", force)])
-    if r.returncode == 3:
-        sys.exit(f"not pushed: {HOST}:{d} is the server's own refresh output (--force replaces it)")
-    if r.returncode:
-        sys.exit(f"push of {name} failed (exit {r.returncode})")
-    print(f"copied {src} ({len(os.listdir(os.path.join(src, sub)))} files) to {HOST}:{d}")
+    return subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", remote_script(d, f"/tmp/{name}.tar.gz", force)]).returncode
 
 
 def main(argv):
