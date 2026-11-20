@@ -76,6 +76,7 @@ B_HL = 24.0          # each weighing 0.5 ^ (age / this many hours) (0: the plain
 KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
+XCAP = 0.0           # a scrolled / failed weapon copy the item's own sales don't vouch for: towards XCAP x what a higher-base item of its type is worth at the same attack (0: off)
 MIN_B = 3
 THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
                      # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
@@ -292,6 +293,7 @@ def walk(sales, cuts, every=False):
     rho_T, rho_c = {}, {}                             # (type, stat) -> ln rho; (item, stat) -> (points then, ln rho)
     fam_stats = collections.defaultdict(set)          # type -> the stats its scroll families raise
     used_up = collections.defaultdict(list)           # type -> [sold / B] of clean normal-roll copies with every slot failed
+    better = collections.defaultdict(dict)            # type -> item -> (ln B now, its typical clean copy's valued stats, N, job, speed)
     odd_h = collections.defaultdict(list)             # item -> [(roll, copy)]
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
     scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
@@ -330,6 +332,32 @@ def walk(sales, cuts, every=False):
     def odd_struct(c, roll):
         return c["logB"] + sum(rho(c, st) * v / (c["fams"][st][0] if st in c["fams"] else 1.0) for st, v in roll)
 
+    def cap(c):
+        """ln of XCAP x the least a higher-base item of c's type is worth with c's attack (inf: none): its clean price where
+        its base reaches c's attack, else its clean price x g for each point it is short. An item no slower and fitting
+        c's class (owner, 2026-11-20: "a perfectly scrolled weapon that is a lower base watk is just not
+        worth more than ... higher base attack even when clean": the wearer pays for the attack, whichever item has it)."""
+        s0 = next(iter(c["fams"]), None)      # (a weapon type has one scroll family: its attack)
+        if s0 is None:
+            return math.inf
+        unit, X, own, best = c["fams"][s0][0], c["final"].get(s0, 0), c["final"].get(s0, 0) - c["x"].get(s0, 0), math.inf
+        for it, (b, tv, N, job, speed) in better[c["type"]].items():
+            if (it == c["item"] or tv.get(s0, 0) <= own or not (job == 0 or (c["job"] and job & c["job"] == c["job"]))
+                    or (speed and c["speed"] and speed > c["speed"])):
+                continue
+            best = min(best, b + max(0.0, (X - tv.get(s0, 0)) / unit) * math.log(G0))    # (short of c's attack: g a point)
+        return best + math.log(XCAP)
+
+    def moved(s, lim, R=None, d=None):
+        """The structure s moved by the level of the misses R at distances d; as far as they are not trusted, towards lim
+        (the better item's worth, cap(); lim = s: the level alone, as before)."""
+        if R is None:
+            return lim
+        dm = d.min()
+        w = np.exp(-(d - dm) / H_NEAR)
+        T = w.sum() * math.exp(-dm / H_FAR)
+        return s + (T * wmedian(R, w) + N0 * (lim - s)) / (T + N0)
+
     def near(hh, d):
         """The earlier sales a level leaned on: the nearest states' (weighing 0.1 or more)."""
         return [x["id"] for x, v in zip(hh, d) if v - d.min() <= -H_NEAR * math.log(0.1)]
@@ -353,6 +381,11 @@ def walk(sales, cuts, every=False):
         ty, g = c["type"], G0
         k = round(PLAIN_OF.get(ty, WEAPON_PLAIN if c["weapon"] else share[ty]), 2)   # the used-up share now: the copy's and, for its level, the earlier copies'
         c["plain"] = k * c["B"]
+        c["cap"] = cap(c) if XCAP and c["weapon"] and c["kind"] != "normal" else math.inf
+        if c["weapon"] and c["item"] not in better[ty]:
+            better[ty][c["item"]] = [c["logB"], {s: c["final"].get(s, 0) - c["x"].get(s, 0) for s in c["final"] if s not in LOW}, c["N"], c["job"], c["speed"]]
+        if c["weapon"]:
+            better[ty][c["item"]][0] = c["logB"]
         live, ask = every or c["t"] >= cuts[0], c.get("ask")
         if not ask:
             fam_stats[ty].update(c["fams"])
@@ -381,10 +414,11 @@ def walk(sales, cuts, every=False):
             c["rollprem"] = odd_price(c, c["roll"]) - c["logB"] if c["roll"] else 0.0
             hh = fail_h[(c["item"], c["roll"])]
             if live:
-                p = s = structure(c, g, k)
+                s = structure(c, g, k)
+                p = moved(s, min(s, c["cap"]))
                 if hh:
                     d = np.array([DL * abs(x["L"] - c["L"]) for x in hh], float)
-                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                    p = moved(s, min(s, c["cap"]), np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
             if ask:
                 continue
@@ -402,10 +436,11 @@ def walk(sales, cuts, every=False):
             c["prem"] = math.exp(odd_price(c, off)) - c["B"] if off else 0.0
             hh = scr_h[(c["item"], s0)]
             if live:
-                p = s = structure(c, g, k)
+                s = structure(c, g, k)
+                p = moved(s, min(s, c["cap"]))
                 if hh:
                     d = np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh])
-                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                    p = moved(s, min(s, c["cap"]), np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
             if ask or nogain:
                 continue

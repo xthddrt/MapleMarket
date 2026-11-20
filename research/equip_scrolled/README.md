@@ -1172,3 +1172,41 @@ The 108,038 listed copies seen in the last 24 hours: none lost or gained a price
 the middle half x0.97-1.04, 5% below x0.87, 5% above x1.17 (formula-priced copies: 5% above x1.77, the ones the ceiling
 held down). Offers 2 sigma or more below fair 1,203 -> 1,400 (1,050 in both); at or under half of fair 697 -> 780.
 The research runs changed with it (the scorers' ladder is this one now; `model.run(old=True)` is still the benchmark).
+
+## 2026-11-20: weapons a higher-base item replaces (`ladder.XCAP`, off: NOT on the website yet)
+
+Owner, on the Equipment tab's formula-only buy triggers: "all of these are structurally too high ... a perfectly
+scrolled weapon that is a lower base watk is just not worth more than a perfectly scrolled weapon that has higher base
+attack even when clean ... all classes gets an exception like work gloves".
+**The cause.** m is set so that scrolling the clean copy breaks even. That holds for an item the market scrolls. A
+clean Scimitar (level 30, 53 attack) is 9k and its 60% scroll 207k: 15 points came out at 3.78M with no scrolled
+Scimitar ever sold, more than a clean Lion's Fang (level 50, 73 attack, 1.2M). The top tier traded here is level 50;
+clean prices by tier, two-handed swords: 9k (30), 13k (35), 39k (40), 80k (45), 1.2M (50).
+**In the sales** (scrolled weapons, sold / structure, median): top tier 0.88-1.14; 10 levels below 0.81-1.24; 15 or more
+below: under 6 points 0.86, 6-10 points 0.95, 10 or more **0.46** (29 sales; with no nearby sale of the item 0.44).
+Mithril Maul +17 sold at 90k against 1.26M, Fireman's Axe +15 125k against 497k, Axe Pole Arm +15 1.1M against 4.49M.
+But the low-level items the market does scroll sell at their structure (Meba, level 25, +7: about 400k, 100 sales;
+Silver / Dark Guardian, Red Viper, Wizard Wand): the item's own sales have to win.
+**Tried** (research.db, 76,955 sales; the rule changes 0.1-0.7% of them; scrolled weapons with a better item, 8+ points,
+price-weighted / typical; and the weapons with a better item and no nearby sale of their own):
+| the rule | scrolled 8+ | no nearby sale | every sale |
+|---|---|---|---|
+| none (deployed) | 20.4% / 16.2% | 58.8% | 20.5% |
+| hard cap, a strictly better item's clean price (every stat), x1 / x2 / x3 | 19.6 / 18.2 / 18.5% | 83 / 71 / 67% (of 128, from 75%) | same; misses a 70-attack Nakamaki for a 69-attack top spear |
+| hard cap, a higher-base item's own structure at the same attack, x1 / x2 / x3 | 36.1 / 23.2 / 19.7% | 125 / 81 / 63% | 21.0 / 20.6 / 20.5% (worse) |
+| the same as the starting point only (the item's sales override), x1 / x2 / x3 | 28.3 / 21.5 / 19.2% | 125 / 81 / 63% | 20.7 / 20.5 / 20.4% |
+| **a higher-base item's clean price x g per point it is short, starting point only, x1 / x1.5 / x2 / x3** | 20.2 / 19.4 / **19.6** / 20.0% (typical 14.5 / 14.0 / **14.7** / 16.2%) | 72.9 / 60.2 / **57.4** / 54.6% | 20.5% all (x2: -0.0004 .. +0.0001 ln, x3 -0.0003 .. -0.0000) |
+The last one is `XCAP`: a scrolled or failed-slot WEAPON copy starts from min(structure, XCAP x the least a higher-base
+item of its type costs clean, x 1.5 for each point that item is short of the copy's attack), an item no slower and
+fitting the copy's class; the item's own nearby sales move it from there as before (`moved`: the level's shrink goes
+towards that start instead of the structure). Clean odd rolls: not (their own sales are many; a cap made them worse).
+**Listed copies** (central.db, XCAP 2): 425 of the 24,525 listed weapon copies change (median x0.87, a tenth below
+x0.23). Scimitar +15: 3.78M -> 450k (asked 500k); Ryden +11: 798k -> 116k (120k); Fish Spear +15: 2.76M -> 80k (449k);
+Blue Axe +15: 2.76M -> 152k (778k); Niam +9: 302k -> 182k (200k); Nakamaki +13: 1.23M -> 941k (300k; it has sales of its
+own). Formula-only offers with a fair of 500k or more at a quarter of fair or less: 10 -> 2. Unchanged: top-tier copies
+(Lion's Fang +3, Serpent's Tongue +4 with 6 slots left) and an all-class item no all-class item beats (Bamboo Spear).
+**Not covered: armour and accessories.** The rule does not hold there as stated (half of the sold armour copies sold
+above a "better" item's clean price: defence and looks are not in the comparison), so the earrings, hats, robes and
+gloves of the screenshot are untouched. How long a cheap-looking offer stays listed says the same thing for both: for
+prices from identical sales, offers under half of fair are gone sooner (14% still listed after 6 hours, 23% near fair);
+for formula prices with no nearby sale they are not (33% against 40%).
