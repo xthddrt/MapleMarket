@@ -72,6 +72,7 @@ WEAPON_PLAIN = 0.5   # as the website formula
 PLAIN_OF = {}        # {type: its used-up value as a share of B} given outright (unset: WEAPON_PLAIN for a weapon, else measured); ladder_tune.py
 DL = 1.0             # a slot left apart is this many points apart (the level's distance)
 PREM_FLOOR, SP_MIN, NCAP, B_N = 0.5, 0.2, 3, 50   # guards: the other rolls' premium at least -PREM_FLOOR B; a finished copy is a point of g when its
+B_HL = 0.0           # B's sales weigh 0.5 ^ (age / this many hours) (0: the plain median)
                      # scroll part is SP_MIN of its price or more; a state counts at most NCAP sales in a pair; B: the last B_N normal clean sales
 KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
 CLEANPAIRS = 1.0     # a pair of clean copies of one item that differ in a roll weighs this much of a finished pair in g (0: unused)
@@ -201,7 +202,10 @@ def prepare(db, sales, thin=None):
             c["normal"] = c["k"] == 0 and c["f"] == 0 and not c["roll"]
             ts, lp = hist[c["item"]]
             j = bisect.bisect_left(ts, c["t"])
-            c["logB"] = float(np.median(lp[max(0, j - B_N):j])) if j >= MIN_B else None
+            c["logB"] = None
+            if j >= MIN_B:
+                x = np.array(lp[max(0, j - B_N):j])
+                c["logB"] = wmedian(x, 0.5 ** ((c["t"] - np.array(ts[max(0, j - B_N):j])) / (B_HL * H))) if B_HL else float(np.median(x))
             if c["logB"] is None and (THIN_B if thin is None else thin):   # the website's own clean price (fundamental.clean_price): 1-2 sales, else live clean asks
                 live = [x for x in clean_asks[c["item"]] if x["last"] >= c["t"] - LIVE_H * H] if not j else []
                 c["logB"] = (float(np.median(lp[:j])) if j else

@@ -77,6 +77,7 @@ LOW = {"WDEF", "MDEF", "HP", "MP"}   # their rolls don't make an odd base (low v
 N0 = 0.5                             # an item level, own clean d and odd base weigh as much as this many sales against the type (tuned 2026-11-19: 0.5 25.9%, 1 26.4%, 2 26.8%, 4 27.9%, 8 29.2%)
 SCALE = 0.35                         # soft L1 scale, ln price
 MIN_B = 3                            # S needs this many earlier normal clean sales
+CLEAN_K0 = False                     # a copy read without its scroll count and with every slot left: 0 scrolls (else: left out)
 KEEP = 400                           # path search: the best partial paths kept per success
 MAXALT = 30                          # shortcut: at most this many paths per copy, the likeliest; raise if copies hit it
 H = 3600 * 1000
@@ -115,6 +116,8 @@ def ew_median(lp, ts, t):
 def _copy(g, s, **kw):
     """A copy's fields from its game item row and stats, or None when its slots don't add up."""
     N, L, k = g["upgrade_slots"], EV._value(s, "Remaining Enhancements"), kw["k"]
+    if k is None and L == N and CLEAN_K0:   # read before the scroll count was recorded, every slot left: no scroll was used
+        k = kw["k"] = 0
     if L is None or k is None or L > N or k > N - L or not s.get("Type"):
         return None
     final = {BL.TIP[key]: v["value"] for key, v in s.items() if key in BL.TIP and isinstance(v, dict)
@@ -135,7 +138,7 @@ def load(db_path):
                                                   "GROUP BY item_id") if str(i) in ids}
     sales = []
     for r in db.execute("SELECT id, item_id, stats, unit_price, seen_at, upgrades FROM sales WHERE stats_checked = 1 "
-                        "AND stats IS NOT NULL AND unit_price > 0 AND item_id IS NOT NULL AND upgrades IS NOT NULL "
+                        "AND stats IS NOT NULL AND unit_price > 0 AND item_id IS NOT NULL "
                         "ORDER BY seen_at, id"):
         if r["item_id"] in gi:
             c = _copy(gi[r["item_id"]], json.loads(r["stats"]), id=r["id"], t=BL.ms(r["seen_at"]), price=r["unit_price"],

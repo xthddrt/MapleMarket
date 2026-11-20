@@ -1054,3 +1054,54 @@ Not everywhere better: on research.db's 826 sales only the thin B lets the ladde
 median against the formula's clean price moved to nearby sales); other kinds even; over all 826 within noise (90%,
 items resampled: -0.019 .. +0.032 log10). Those copies' identical sales carry most of the site's price. In the site's
 24 hours, 2 listed copies lost a price (no B at all) and 859 gained one.
+
+## 2026-11-20: the asks' weight re-checked, thin items, and three changes tested (NOT on the website yet)
+
+Owner: "identical asks weight is surprisingly high ... double check"; "clean normal rolled copies of items with only
+1-2 clean sales: see if there's anything we can fundamentally do better". Switches added, both off (the website and
+the research runs unchanged; checked: the same prices): `implied.CLEAN_K0`, `ladder.B_HL`.
+
+**The asks' weight.** Each estimate alone on the 50,791 sales that have all three (central.db, 12:30):
+| | typical miss | each sale equal | price-weighted |
+|---|---|---|---|
+| identical sales' median | 11.8% | 22.3% | 16.3% |
+| identical asks' 10th percentile | 13.6% | 23.6% | 13.7% |
+| the ladder | 11.7% | 22.0% | 16.0% |
+The weight 4 was tuned on the price-weighted miss alone. On the typical sale the asks are the WORST of the three; all
+of their price-weighted gain over the sales comes from 8 expensive items. By the copy's price (typical miss, sales /
+asks / ladder): under 6k 12.5 / 19.1 / 12.5%; 15-40k 11.1 / 11.7 / 11.1%; 92-764k 10.0 / 9.0 / 9.7%; above 764k
+(508 sales, 32% of the mesos) 12.0 / 6.7 / 11.1%. Cheap copies are listed carelessly, dear ones are undercut closely.
+Flat weights trade the measures against each other (sales 2 : asks 2 : ladder 2 is the best on the typical sale and
+worse price-weighted on the hours after). The asks' weight rising with the copy's price does not: sales min(n, 2),
+ladder 2, asks 8 x clip(0.1 + 0.9 (log10 ladder price - 4) / 2, 0.1, 1) (0.8 up to 10k, 4.4 at 100k, 8 from 1M) is no
+worse than the site on all nine numbers (three measures x half A, half B, the hours after 11-19 22:39), with 961 other
+settings around it (start 10k-100k, floor 0.1-0.25, ladder 1-4, asks 4-16, cap 1-10). A recency-weighted sales median
+(half-life 24 h) is better alone (typical 11.8 -> 11.1%, the hours after 14.3 -> 12.5%) and mixed inside the blend: left.
+
+**Thin items.** The ladder's extra miss on clean normal copies of items with 1-2 clean sales was one item for 85%
+(Olympus, 2 sales at 2.7M priced from B 1.1M / 1.7M): the ladder left out the 3,717 sales read before the scraper
+recorded the scroll count (11-10 .. 11-17), 21 clean Olympus among them, and the old formula did not. A copy with every
+slot left has 0 scrolls whatever the reading says (`CLEAN_K0`). With it, on the sales only the thin B prices (769):
+old formula 32.5% -> ladder 22.1%; clean normal 22.6% -> 21.1% (was 16.6% against 28.4%). Alone it changes the rest
+little (21.22% -> 21.29%: the older sales are stale).
+
+**B by recency.** Prices are falling (Olympus 70 attack: 2.7M on 11-16, 0.8M on 11-20) and B, the median of the last 50
+clean sales, lags. `B_HL`: B's sales weigh 0.5 ^ (age / B_HL hours). With CLEAN_K0, the sales all runs price (62,708;
+price-weighted, typical 13.7-13.9% in all):
+| B_HL | every sale | half A | half B | after 11-19 22:39 |
+|---|---|---|---|---|
+| none (now) | 21.22% | 20.46% | 20.88% | 23.52% |
+| 12 | 21.03% | 20.04% | 21.11% | 23.00% |
+| **24** | **21.03%** | **20.26%** | **20.84%** | **23.03%** |
+| 48 | 21.11% | 20.40% | 20.85% | 23.13% |
+| 96 | 21.21% | 20.45% | 20.86% | 23.52% |
+
+**The three together against the site now** (72,638 sales; price-weighted / each sale equal / typical):
+| | every sale | after 11-19 22:39 |
+|---|---|---|
+| the site now | 19.77% / 27.57% / 14.27% | 21.02% / - / 15.60% |
+| CLEAN_K0 + B_HL 24, weights as now | 19.59% / 27.44% / 14.25% | 21.02% / - / 15.60% |
+| ... and the asks' weight by price | **19.38% / 26.72% / 13.38%** | **20.37% / - / 14.75%** |
+Against now, items resampled, 90%: price-weighted -0.0023 .. -0.0006 log10, each sale equal -0.0036 .. -0.0022. Shares
+where all three exist (sales / asks / ladder): under 10k 41 / 17 / 42%; 31-100k 27 / 46 / 27%; above 1M 16 / 67 / 17%.
+Waiting for the owner before it changes the website's prices.
