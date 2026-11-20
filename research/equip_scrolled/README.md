@@ -1105,3 +1105,50 @@ price-weighted, typical 13.7-13.9% in all):
 Against now, items resampled, 90%: price-weighted -0.0023 .. -0.0006 log10, each sale equal -0.0036 .. -0.0022. Shares
 where all three exist (sales / asks / ladder): under 10k 41 / 17 / 42%; 31-100k 27 / 46 / 27%; above 1M 16 / 67 / 17%.
 Waiting for the owner before it changes the website's prices.
+
+## 2026-11-20: ablation, what the formulation can lose (NOT on the website yet)
+
+Owner: "run the ablation and see what can be removed". Each part removed in turn from the ladder with the three fixes
+on (CLEAN_K0, B_HL 24, the thin B), research.db, 75,618 sales all 27 runs priced; change in points of the
+price-weighted miss (+ = worse; 90% interval, items resampled), half A / half B / after 11-19 22:39, and the kind it
+touches. Unbounded prices (rule 3 off, see below); with rule 3 on the picture is the same. The full ladder: 20.45%
+(normal 16.3%, odd 25.0%, failed slots 42.2%, scrolled 18.6%), typical 13.37%, each sale equal 26.30%.
+| removed | every sale | A / B / after | |
+|---|---|---|---|
+| the level (structure alone) | **+20.9** | +8.9 / +35.0 / +18.7 | odd +59.9: keep |
+| nearest-first in the level (H_NEAR) | **+2.33** [+1.6, +3.1] | +2.0 / +2.4 / +3.1 | keep |
+| LOW-stat rolls where prices move (Shield WDEF) | +0.64 [-0.0, +1.6] | +1.3 / +0.1 / +0.5 | odd +2.0: keep |
+| the item's own roll growth (rho = g) | **+0.57** [+0.3, +0.9] | +0.6 / +0.5 / +0.8 | odd +1.9: keep |
+| at most 3 sales a state in a pair (NCAP) | **+0.52** [+0.2, +1.0] | +0.8 / +0.2 / +0.8 | keep |
+| the other rolls' premium of a scrolled copy | **+0.28** [+0.05, +0.6] | +0.2 / +0.5 / +0.1 | scrolled +0.7: keep |
+| the level's shrink (N0 0) | +0.28 [-0.3, +0.8] | +0.3 / +0.3 / +0.3 | keep |
+| trust falling with distance (H_FAR) | +0.14 [-0.1, +0.4] | 0.0 / +0.2 / +0.3 | keep |
+| slots left in the distance (DL 0) | +0.14 [-0.05, +0.4] | +0.2 / 0.0 / +0.3 | keep |
+| W linear above 2 points a slot (TOP) | +0.13 [-0.0, +0.2] | +0.1 / +0.1 / +0.4 | keep |
+| the type's roll growth (rho: item towards g) | +0.11 [+0.0, +0.2] | +0.1 / +0.1 / 0.0 | keep |
+| the roll premium of a failed copy (THETA 0; 1: +0.13) | +0.03 | 0.0 / +0.1 / -0.1 | failed slots +1.8: keep |
+| a scrolled copy's second families | +0.03 [+0.01, +0.07] | +0.1 / 0.0 / 0.0 | keep (a sum) |
+| **g learned per type (g = 1.5 everywhere)** | +0.04 [-0.07, +0.14] | 0.0 / +0.1 / 0.0 | **goes**: with it KT, CLEANPAIRS, SP_MIN, the grid, the finished copies' pairs |
+| **the premium's floor (PREM_FLOOR)** | 0.00 | | **goes** |
+| B's last-50 window (the half-life does it) | -0.16 [-0.4, +0.0] | 0.0 / -0.4 / +0.1 | each sale equal +0.06: a number, stays |
+| KI (the item's own rho where it has pairs) | -0.07 [-0.2, +0.0] | -0.1 / -0.1 / 0.0 | each sale equal +0.04: a number, stays |
+| measured used-up share (0.5 for every type) | -0.10 [-0.2, -0.0] | -0.2 / -0.1 / -0.1 | failed slots +1.3: stays |
+
+**Rule 3 (the bounds) costs accuracy.** On the site's price (central.db, the blend): the ceiling binds on 36.8% of the
+sales and the floor on 25.3%; the floor is above the ceiling on 22.9%. Where the ceiling binds the unbounded ladder
+misses by 20.3% and the ceiling by 38.4% (sold at 1.12x the ceiling in the median: the cheapest of many better copies'
+one-or-few-sale medians is a low price). Where the floor binds: 22.3% against 22.4%. It was made for the old formula
+(owner, 2026-11-17: "i need to know my fair price isn't skewed up"). The blend's weights stay the same without it.
+
+**The site's price, the same 72,638 sales** (price-weighted / each sale equal / typical):
+| | every sale | after 11-19 22:39 | no identical copy |
+|---|---|---|---|
+| the site now | 19.77% / 27.57% / 14.27% | 21.02% / 28.56% / 15.60% | 37.6% |
+| the three fixes, everything kept | 19.38% / 26.72% / 13.38% | 20.37% / 27.79% / 14.75% | 36.9% |
+| the three fixes, g fixed, no floor of the premium | 19.42% / 26.71% / 13.37% | 20.46% / 27.80% / 14.73% | 37.1% |
+| ... and no bounds | **18.77% / 25.77% / 13.13%** | **19.62% / 26.85% / 14.52%** | **35.0%** |
+Against the three fixes with everything kept, 90%: price-weighted -0.0034 .. -0.0013 log10, each sale equal -0.0051 ..
+-0.0019. Lean (sold against fair): now mesos +3.9%, the typical sale -0.8%; simplified, no bounds +3.2%, -1.1%. The new
+fair against the site's now: median x1.00, a tenth of the copies above x1.09, a tenth below x0.92.
+In the blend: the asks' weight by price stays (flat 4: +0.16 price-weighted, +0.43 typical; two steps at 100k: typical
++0.06), min(n, 2) for the sales stays (flat 2: each sale equal +0.09). Waiting for the owner.
