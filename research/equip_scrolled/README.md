@@ -816,3 +816,28 @@ Now (`implied.py` defaults, 24.0% / 13.9% against the formula's 28.3% / 14.5%): 
 vs 28.6%, seen 9.8% vs 13.9%), Gloves, Claw, Earrings, Dagger, Cape, Hat, Bottom, Polearm, Top; ties clean normal
 (18.0%). Behind: copies with slots left (58.7% vs 41.9%), Outfit (46.7% vs 43.5%, its perfect-so-far robes), Wand
 (21.9% vs 14.8%), Shield (21.8% vs 18.8%).
+
+### 2026-11-20: item level, classes and the no-arbitrage relation (owner: "reason intuitively ... then try it")
+
+New data first: everything scraped up to 2026-11-19 22:39 (64,707 equipment sales with stats; scored from 11-15 22:41,
+the better/worse-copy guard on). Implied as it was: 24.5% / 14.0%, the website formula 28.2% / 14.7%.
+
+Tried, each alone (price-weighted overall; the sections that moved):
+
+| change | all | |
+|---|---|---|
+| the owner's relation as a pull, value + scroll >= p (value + scroll)(1 + m) + (1 - p) value (1 - d), at every state with open slots (N_ARB 0.25 / 1 / 4) | 25.9 / 26.4 / 26.4% | perfect-so-far copies lower still (k=1: +31% -> +48% sold above) |
+| the same at clean copies only, one-sided | 25.4% | new finished 29.4 -> 32.2%, slots left 58 -> 63% |
+| the same, the best kind breaking even (the owner's equality; weight 1 / 4) | 25.5 / 25.3% | Outfit 45.8 -> 43.1%, Wand 20.6 -> 19.0%; scrolled copies worse |
+| open slots also by one step of stop-or-scroll (no pull) | 25.6% | slots left 100% (too high) |
+| an item's default level moved when no class that can wear it uses the family's stat | 24.5% | Gloves 17.4 -> 16.7%, slots left 56.5%; Shield, Claw worse |
+| ... by log(classes that can wear it) | 24.7% | |
+| ... by its required level | 24.7% | |
+
+Why the relation doesn't help: at the clean copy the market is already near it (Blue Arten + a magic attack
+Intermediate, 390k: expected 0.6 x 550k + 0.4 x 15k = 336k; Work Gloves + an attack Intermediate: ~1.5M expected
+for 1.7M), and the fitted chain sits there without being told; further up, copies with open slots sell below the
+expected value of scrolling them on (lottery tickets: buyers pay less than the expected value for the risk), so forcing
+"no free money" there pulls the success values, and the perfect-so-far prices with them, down. Level and classes act
+only through an item's default level, and an item's own sales already set it wherever it has any. None kept; the code
+with the switches: commit a302315.
