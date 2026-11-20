@@ -1250,3 +1250,55 @@ What explains a price is the item's own clean price and the points gained on it,
 For XCAP this means: the higher-base item's CLEAN price does bound a scrolled lower-base copy most of the time (sold
 above it 11% of the time), but among finished copies the lower-level one is worth more, so the allowance above 1 is
 real and the rule is a guard against never-scrolled items (a 3.78M Scimitar), not a pricing principle.
+
+## 2026-11-20: is m one value, is g 1.5 everywhere, the item's own evidence (`ladder.POOL`, off: NOT on the website yet)
+
+Owner, on a Nakamaki +13 priced 1.23M and asked 300k: "test if m is different for less successful vs more successful
+scrolled equipments ... see if the 1.5 should stay consistent or should vary by equipment group, and number of previous
+stat points gained ... see if tuning the item's own evidence more leads to a better fit ... individually ... or a
+combination". How that copy is made: B 8,888, plain 4,444, m 6,830 (the clean copy's bet = B with scrolls of 18k-167k),
+W(13) = 4,444 + 6,830 x (1.5^13 - 1) = 1,326,858; its own 4 scrolled sales sold at 0.81, 0.50, 0.46 and 0.08 of their
+structures and only the nearest (+9, 4 points away) counts, 35%: 1,229,464.
+**Measured** (finished scrolled sales, one stat, central.db). The m a sale implies / the break-even m, by points:
+| | 3-5 | 5-7 | 7-9 | 9-11 | 11-13 | 13+ |
+|---|---|---|---|---|---|---|
+| weapons, top tier to 10 levels below | 1.13 | 1.09 | 1.01 | 1.01 | 0.93 | 0.83 |
+| weapons, 15+ levels below | | 1.13 | 0.96 | 0.78 | 0.63 | 0.27 |
+| armour | 0.86 | 1.02 | 1.18 | 1.35 | 1.38 | |
+Growth a point between two point counts of one item: weapons near the top x1.58 (2-6 points), x1.39 (6-12), x1.30
+(12+); weapons 15+ below x1.40 (6-9), x1.14-1.19 (above 9); armour x1.82, x1.57, x1.47. So m is not one value and g is
+not 1.5 everywhere: both points hold in the sales.
+**Tested, each alone** (research.db, 76,955 sales, every kind; change in points of the price-weighted miss, 90% interval
+items resampled; deployed 20.47%, each sale equal 26.27%, typical 13.45%):
+| change | every sale | note |
+|---|---|---|
+| weapons' g 1.35 / 1.4 / 1.45 | +0.11 / 0.00 / -0.03 | weapons with no nearby sale -3.1 / -3.8 / -2.6; nothing overall |
+| armour's g 1.6 / 1.7 / 1.8 | +0.25 / +0.83 / +1.59 | worse (m is re-set by the break-even: the low points fall too far) |
+| W linear from 1.5 / 1.3 points a slot (all) | +0.59 / +1.64 | worse |
+| ... for weapons 15+ levels below only, 1.3 / 1.0 / 0.7 | -0.01 / -0.06 / -0.03 | nothing; not monotone |
+| the level by each sale's own distance, exp(-d / 1, 2, 3) | -0.02 / +0.56 / +1.09 | worse (typical +0.13 at 1) |
+| the level starting from the item's all-sales median, k 1 / 3 | +0.02 / -0.12 [-0.4, +0.2] | each sale equal +0.09 / +0.04: no |
+| N0 0.25; H_FAR 6 | -0.12 (each sale equal +0.07); +0.03 | no |
+| **the pooled sold / structure by group and points (POOL)** | **-0.38 [-0.69, -0.12]** | below |
+**POOL**: a scrolled copy starts from its structure x the median sold / structure of the earlier scrolled sales of its
+group (armour; weapons; weapons 15+ levels below their type's top traded tier) with as many points (0-2, 2-4, ..., 8-10,
+10 and more), once that pool has 8 sales; the item's own nearby sales move it from there as before. It is "m by how
+successful the copy is" and "g by group and points" in one table, nothing else changed. The table at the end of the data:
+| | 0-2 | 2-4 | 4-6 | 6-8 | 8-10 | 10+ |
+|---|---|---|---|---|---|---|
+| weapons, top tier to 10 below | 0.64 | 0.75 | 1.10 | 1.02 | 1.00 | 1.02 |
+| weapons, 15+ levels below | 1.02 | 0.78 | 0.73 | 0.98 | 0.79 | 0.46 |
+| armour | 0.95 | 0.87 | 0.94 | 1.09 | 1.17 | 1.37 |
+Half A -0.34, half B -0.48, after 11-19 22:39 -0.25; each sale equal -0.02 [-0.03, -0.01]; typical +0.01; armour scrolled
+21.5% -> 20.0%, armour with no nearby sale 47.8% -> 43.9%, weapons with none 37.2% -> 36.2%, scrolled 10+ points 21.9% ->
+18.6%; weapons' scrolled -0.13, the other kinds untouched. Its settings: pools from 20 / 8 / 5 / 3 sales -0.14 / -0.24 /
+-0.22 / +0.12 (points in twos to 14+); 10+ together -0.38, 8+ together -0.43 but the halves apart (-0.27 / -0.69) and
+weapons with no nearby sale +1.4: 8 and 10+ kept. Armour's defence / HP scrolls pooled apart: -0.31 (their 10+ pool is 9
+sales at 0.66 against 1.40 for the other scrolls: more sensible for a robe scrolled for defence, a little worse a fit).
+With it: + weapons' g 1.45 and the low tier linear from 0.7 a slot -0.39; + XCAP 2 -0.37 (each sale equal -0.04).
+**Listed copies** (central.db; now -> POOL -> POOL + XCAP 2): Nakamaki +13 1.23M -> 629k -> 629k (asked 300k); Nakamaki
++14 1.78M -> 889k; Scimitar +15 3.78M -> 1.34M -> 450k (500k); Ryden +11 798k -> 262k -> 116k (120k); Fish Spear +15 2.76M
+-> 978k -> 40k (449k); Blue Axe +15 2.76M -> 1.14M -> 152k (778k); top-tier copies unchanged. Armour with many points
+RISES, as its sales say: Brown Guiltian +12 ACC 1.01M -> 1.17M (225k), Black Dragon Robe 668k -> 900k (289k). 9,581 of the
+109,308 listed copies change, the middle one by nothing, a tenth by -6% or more, a tenth by +4% or more. Formula-only
+offers with a fair of 500k+ at a quarter of fair or less: 10 -> 6 -> 2.

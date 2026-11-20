@@ -123,7 +123,7 @@ def _copy(g, s, **kw):
     final = {BL.TIP[key]: v["value"] for key, v in s.items() if key in BL.TIP and isinstance(v, dict)
              and isinstance(v.get("value"), (int, float))}
     return dict(kw, item=g["item_id"], name=g["name"], type=s["Type"], N=N, L=L, f=N - L - k, final=final,
-                speed=g["attack_speed"] or 0,
+                speed=g["attack_speed"] or 0, lvl=g["req_level"] or 0,
                 wz={c: (g[BL.COL[c]] or 0) for c in BL.COL})
 
 
