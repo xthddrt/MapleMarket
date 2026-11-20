@@ -920,3 +920,78 @@ Every knob variant of the finished module scored 20.7-22.0% overall.
 held-out test). The typical clean copy and which stats' rolls count are from all the sales (as in the formula and the
 first formulation). Never-sold copies with slots left lean 0.10 high (log10: buyers pay about 20% under the fair bet;
 the formula leans 0.08 high). One-handed Blunt Weapon misses by 300%+ in all three (a few sales).
+
+## 2026-11-20: the ladder's settings searched, and a held-out test (`ladder_tune.py`)
+
+Owner: "test used-up values for all equipments and also every single tuneable parameter ... gradient descent sort of
+search ... an existing library ... assess if the numbers intuitively make sense, as we don't want to overfit".
+**Result: the settings stay as they were; one fix to the level; the ladder holds on sales it never saw.**
+
+**Held out.** The 6,554 sales scraped after the tuning snapshot (2026-11-19 22:39 to 2026-11-20 08:09; nothing was
+ever chosen on them), price-weighted / typical miss; the last column is formula minus ladder in points with a 90%
+interval (items resampled):
+| | sales | formula | ladder | |
+|---|---|---|---|---|
+| every sale | 6554 | 32.9% / 16.2% | **23.1% / 14.8%** | +9.8 [+7.5, +12.6] |
+| no identical earlier sale | 600 | 64.2% / 33.3% | **43.0% / 30.3%** | +21.3 [+9.3, +35.9] |
+| 1-2 identical | 564 | 34.4% / 29.3% | **23.5% / 25.9%** | +10.9 [+6.2, +16.4] |
+| 3+ identical | 5390 | 25.8% / 14.3% | **18.6% / 13.0%** | +7.2 [+5.2, +9.8] |
+| clean, normal roll | 4382 | 20.3% / 12.0% | 20.0% / 11.8% | +0.3 [-0.0, +0.7] |
+| clean, odd roll | 1361 | 47.0% / 30.1% | **29.4% / 23.9%** | +17.7 [+11.6, +29.2] |
+| clean, slots failed | 386 | 62.5% / 30.2% | 56.7% / 31.6% | +5.8 [-4.8, +18.6] |
+| scrolled, finished | 362 | 27.7% / 22.5% | **16.5% / 14.5%** | +11.2 [+7.1, +16.0] |
+| scrolled, slots left | 63 | 58.9% / 37.9% | 61.0% / 37.5% | -2.1 [-8.0, +6.4] (too few to tell) |
+
+**The search.** The score is a step function of the knobs (medians, g on a 0.05 grid, the best scroll kind), so there
+is no gradient to descend; `scipy.optimize.differential_evolution` (already installed) searches without one, 7 runs at
+a time. To see overfitting, the items were split in two halves (by mesos, alternating) and the search ran on each:
+13 knobs (G0, KT, TOP, one used-up share for every type, the weight of an item's own used-up sales, KI, KR, CLEANPAIRS,
+H_NEAR, H_FAR, N0, THETA, DL), 507 runs each, target: the mean of the miss on every sale and on never-sold copies.
+| the best setting found on | its own half | the other half | the held-out sales (against the settings as they are) |
+|---|---|---|---|
+| half A | 27.18% -> 26.80% | 23.43% -> **24.00%** (worse) | +0.36 [-0.30, +1.17]; never sold +1.5 |
+| half B | 23.43% -> 22.41% | 27.18% -> **27.86%** (worse) | +0.48 [+0.05, +0.96]; never sold +2.3 |
+| of all 1014 runs, the best on every sale | 20.51% -> 20.47%, never sold 30.39 -> 30.06 | | +0.21 [-0.22, +0.59]; never sold +1.0 |
+
+Of the 20 best settings on one half, 5% (A) and 0% (B) beat the start on the other. The halves agree on G0 (1.48-1.52),
+KT (40-275) and the used-up share (0.36-0.63): the values in use (1.5, 100, 0.5). They disagree on the rest (H_NEAR
+0.8-1.3 against 0.2-0.5, N0 0.3-0.7 against 0.08-0.17, DL 0.35-1.3 against 2.0-3.5, KI 2.4-5.5 against 0.4-2.2): noise.
+One at a time (60 runs), no knob gains more than 0.14 points; B from the last 10 to 1000 normal clean sales: 20.5-20.7%.
+
+**Used-up values** (what a copy with nothing gained and no slot left is worth, as a share of B):
+| | tuning days (every sale / never sold) | held out |
+|---|---|---|
+| as it is: 0.5 for a weapon, else the type's measured share | 20.6% / 30.7% | 23.13% / 42.95% |
+| each type's share free (10 values, types don't interact): the best on half A | A 22.27 -> 21.77, B 18.84 -> **19.10** | |
+| the best on half B (Claw 1.0 where A picks 0.4, Earrings 1.0 / 0.1, Outfit 0.6 / 0.1, Cape 0.1 / 0.9) | B 18.84 -> 18.63, A 22.27 -> **23.56** | |
+| 0.5 for every type | 20.55% | +0.12 [+0.03, +0.23] |
+| one share for weapons, 0.1 ... 0.7 | best at 0.4-0.6 (0.1: +0.40, clean copies with failed slots +15) | |
+| the item's own used-up sales against its type's share (weighing 1) | 20.5% / 30.4% | 23.28% / 43.76% (worse) |
+| no more than the item's cheapest finished state | 20.6% / 30.7% (failed slots 45.1%) | |
+| the item's own g from its finished pairs (the type's weighing 10 / 30) | 20.8% / 20.6% (slots left 37.3% / 34.6%) | |
+
+The share is an item's property more than a type's (Blue Sauna Robe 0.24 against Outfit's 0.67; Steel Slain's low
+points point to 0.15 against 0.5), which is why a type's free share fits one half's items and misses the other's. Where
+an item has sold, the level already carries it; where it hasn't, nothing says which way it goes.
+
+**The fix kept.** An earlier sale's miss was measured against the structure at the used-up share of its own time, and
+applied to a copy priced at today's; now both are at today's (one yardstick). Tuning days 20.7% -> 20.6%, never sold
+31.0% -> 30.7%, clean copies with failed slots 44.7% -> 43.5%; held out 23.32% -> 23.13%, never sold 43.75% -> 42.95%.
+The tables above ("the ladder") are from before it; after it: every sale 20.6% / 13.4%, never sold 30.7% / 26.5%,
+scrolled finished 16.0% / 12.9% (never sold 24.3% / 28.1%), slots left 31.5% / 38.5%, Cape 19.8, Earrings 26.0,
+Outfit 33.3, Shoes 41.5; Staff 21.9 / 23.8 and One-handed Axe 30.7 / 37.9 still behind the formula.
+
+**Do the numbers make sense?** G0 1.5: a point multiplies the scroll part by 1.5 (the formula's 110^(1/2N) is 1.40
+for 7 slots; the types' own pairs measure 1.15-1.6). KT 100: a type leaves 1.5 only on a hundred pair-points of its own
+(its fit was unstable below 30). TOP 2: the curve turns into a line above 2 points a slot, what the 60% scroll gives on
+every slot; beyond are perfect copies, few sold (1.5: +0.7, 3 and up: the same). N0 0.5: one identical earlier sale is
+trusted 67%, two 80%. H_NEAR 0.5: a state one point off counts 14% of the nearest. H_FAR 3: the trust falls 28% a
+point off. DL 1, THETA 0.5, CLEANPAIRS 1, KI = KR = 3: the neutral values; the halves pull them opposite ways. All
+round numbers; the tuned ones (H_NEAR 1.33, N0 0.13, DL 3.07) were the overfitted ones.
+
+**Limits.** The held-out stretch is one night (9.5 hours, 0.61B mesos; 63 copies with slots left). The typical clean
+copy, which stats' rolls count and the guard's bounds are computed on all the sales of the database scored, the
+held-out ones too, the same for the formula and every setting compared.
+
+    python research/equip_scrolled/ladder_tune.py central/research.db scan | plain | search A [procs [generations]]
+    python research/equip_scrolled/ladder_tune.py central/central.db check 2026-11-19T22:39:05-06:00 'current={}' 'N0 0.25={"N0": 0.25}'
