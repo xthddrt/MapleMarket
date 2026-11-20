@@ -779,3 +779,40 @@ rolls (31.4% vs 46.7%), clean copies with failed slots, scrolled finished copies
 state sold before 10.5% vs 13.9%), clean normal (18.0% vs 18.0%), and Gloves, Claw, Earrings, Dagger, Cape, Hat,
 Bottom, Polearm, Top. Still behind: new scrolled finished states (30.3% vs 28.6%), slots left (57.3% vs 41.9%), copies
 without identical sales (44.9% vs 43.6%), Wand (24.7% vs 14.8%), Shield (24.9% vs 18.8%), Outfit (44.4% vs 43.5%).
+
+### 2026-11-20: every remaining gap reviewed (owner: "review all the gaps in detail ... what intuitively and simple can improve the fit")
+
+What each gap was, from the copies behind it (`implied.py` at 25.0%):
+- **Slots left** (57.3% vs 41.9%): entirely copies with no failure yet (k=1 64%, k=2+ 139%, far too low); copies that
+  failed already were won (46% vs 48%, 23% vs 40%).
+- **Wand** (24.7% vs 14.8%): one expensive wand's long chain (Cromi, base ~2M: 30M, sold 9.4M) and clean wands with an
+  attack roll on top of a magic attack roll (a class nobody sold, fell back to the normal roll).
+- **New finished states** (30.3% vs 28.6%): the Wand chains and thin weapon types (Spear, Two-handed Axe, Staff,
+  Shield) 30-50% low: the market's ladder mixed gloves' attack (+1 is huge) with a spear's (+1 on 60).
+- **Shield** (24.9% vs 18.8%): clean Mystic Shields rising (sold 1.3-1.4M, B ~0.95M) and thin scrolled shields.
+- **Outfit**: all of its excess in perfect-so-far robes (Blue Sauna Robe 2 successes, 8 open: 1.9M, sold 6.5M).
+
+Tried (each alone, then the winners together; price-weighted overall / the section it was for):
+
+| change | all | target |
+|---|---|---|
+| **a roll nobody sold starts from the item's nearest sold roll** (kept) | 24.9% | clean odd 31.4 -> 30.9%, Wand 23.7% |
+| **the market ladder apart for weapons and armor** (kept) | with the next: | |
+| **an extra m per tier for a success on a copy with no failure yet** (kept) | together **23.9%** | new finished 26.7%, Shield 21.6% |
+| the clean base added, not compounded | 26.6% | Wand 20.6% but new finished 37.4% |
+| a plain share kappa of the base flat, the rest compounding (per type) | 25.2% | Wand 21.4%, Outfit worse |
+| open slots by the expected path of the best kind (all kinds / 100% and 60% only) | 29.5% / 29.7% | slots left 326% |
+| open slots as the average over outcomes, capped at the item's dearest sale | 25.8% | slots left 142% |
+| an odd roll only in stats the type has scrolls for | 26.8% | clean normal 27.7% |
+| B from the last 20 sales | 25.1% | |
+| a rise per level per scroll, not per family | 25.3% | |
+
+Open slots can't be priced from the chain: its m's are fitted to sales, so scrolling on looks like free money and any
+option value built on it (fair bet, expected path, outcome average) explodes or overprices. The formula's fair bet
+works because its ladder is solved so that scrolling a clean copy breaks even.
+
+Now (`implied.py` defaults, 24.0% / 13.9% against the formula's 28.3% / 14.5%): implied wins every day, copies with 0,
+1-2 and 3+ identical sales, clean odd rolls, clean copies with failed slots, scrolled finished copies (new states 27.0%
+vs 28.6%, seen 9.8% vs 13.9%), Gloves, Claw, Earrings, Dagger, Cape, Hat, Bottom, Polearm, Top; ties clean normal
+(18.0%). Behind: copies with slots left (58.7% vs 41.9%), Outfit (46.7% vs 43.5%, its perfect-so-far robes), Wand
+(21.9% vs 14.8%), Shield (21.8% vs 18.8%).

@@ -19,12 +19,14 @@ forward and backward along the scrolls:
           asks"). R_c is 1 for the normal roll; an odd roll (a valued stat off the item's
           typical clean copy) gets its own R_c per item (owner: "find odd rolls base clean value"), also under the
           chain of a scrolled copy (tried: the roll as a value per point on top of a scrolled copy, ROLL 1: worse,
-          29.2% vs 26.4%); a roll that never sold: (1 + m)^(r / points), the m of the type's most used scroll of that
-          stat (owner: "based on one scroll point").
+          29.2% vs 26.4%); a roll the item never sold: its nearest roll that sold (fewest roll points away, the normal
+          one included), then (1 + m)^(r / points) for the rest, the m of the type's most used scroll of that stat
+          (owner: "based on one scroll point"; "back out ... closest copies sold").
   s_x(t)  the scroll's fair price then (central/fair_web, the exported fair_simple line).
   m_x,j   per equipment type and scroll (Lesser, Intermediate, Greater, Chaos each their own), rising with the level j
           (the successes before it, counted up to JCAP 5: above it the same m each step; long ladders overshot, Cromi
-          31M sold 9.4M): log(1 + m) = a_x + b_family j, a slope per scroll family (owner: "m and d is
+          31M sold 9.4M): log(1 + m) = a_x + b_family j, a slope per scroll family. A success on a copy that has
+          failed nothing yet and still has open slots ("on track") adds its own number per tier (per type) (owner: "m and d is
           different per situation"; one m per scroll missed by 52%: a ladder's step is below the scroll's cost at the
           bottom and x2.4 near the top, Work Gloves attack).
   failures  a failed slot is a (1 - d) (owner: "any failed scroll is just a (1-d_item)"), by situation: the first
@@ -41,7 +43,8 @@ forward and backward along the scrolls:
 The fit, per equipment type, all its items together (robust least squares in log price, soft L1, scale 0.35, on the
 earlier sales other than normal clean copies, which are B), at three levels (owner: "whole scroll ladder, whole
 equipment group ladder, item ladder etc and different pulls between them"):
-  market  a per (tier, stat) and b per stat: the weighted medians of a first fit of every type
+  market  a per (tier, stat, weapon or armor) and b per (stat, weapon or armor): the weighted medians of a first fit
+          of every type (one ladder for gloves' attack and a spear's had priced thin weapon types 30-50% low)
   type    a_x, b_family pulled toward the market's with N_TYPE (2) sales' worth; its d's and lam
   item    a level u per scroll family, its odd rolls' R_c and clean first-failure d, pulled toward the type with N0
           (0.5); its own ladder (da, db) only with N_ITEM > 0: worse at every pull tried (1: 30.4%, 16: 26.2%, off 25.9%) (Fitted per item, the shapes of thin items were
@@ -82,6 +85,9 @@ N_TYPE = 2.0                         # a type's ladder (a, b) weighs this many s
 HL_DAYS = 0.0                        # older sales count less in the fit: half weight at this many days old; 0: all equal
 JCAP = 5                             # a success's level counts up to this (above it: the same m each step)
 BMODE = 1                            # B: 0 fair_simple's S (an EW median), 1 the median of the last 50 (the formula's)
+CLSNEAR = 1                          # a roll the item never sold starts from its nearest sold roll (0: from the normal one)
+ONTRACK = 1                          # a success on a copy with no failure yet and open slots gets an extra m per tier, per type
+GROUP = 1                            # the market ladder apart for weapons and for armor (0: one per tier and stat)
 FIRST, STEP = 24, 12                 # hours: the first fit this long after the first sale, then a refit every STEP
 
 
@@ -299,7 +305,7 @@ class TypeFit:
         rows = [(r, c, k, c["alts"][k][1]) for r, c in enumerate(cs) for k in range(len(c["alts"]))]
         mf = {(r, k): main_fam(st[(r, k)]) for r, _, k, _ in rows}
         self.keys = sorted({x[0] for v in st.values() for x in v})
-        self.fams = sorted({FAM[x] for x in self.keys})
+        self.fams = sorted({slope_key(x) for x in self.keys})
         self.items = sorted({(c["item"], mf[(r, k)]) for r, c, k, _ in rows if c["k"]})
         self.cls = sorted({(c["item"], cl) for _, c, _, cl in rows if cl})
         own = N_ITEM > 0
@@ -307,7 +313,7 @@ class TypeFit:
         self.dbk = sorted({(c["item"], FAM[x[0]]) for r, c, k, _ in rows for x in st[(r, k)]}) if own else []
         ix = lambda lst: {v: i for i, v in enumerate(lst)}   # noqa: E731
         si, fi, ii, ci, ai, bi = ix(self.keys), ix(self.fams), ix(self.items), ix(self.cls), ix(self.dak), ix(self.dbk)
-        n = [len(self.keys), len(self.fams), 5, len(self.items), len(self.cls), len(self.cls), len(self.dak), len(self.dbk)]
+        n = [len(self.keys), len(self.fams), 9, len(self.items), len(self.cls), len(self.cls), len(self.dak), len(self.dbk)]
         off = np.concatenate([[0], np.cumsum(n)])
         self.o = dict(zip(("a", "b", "d", "u", "dc", "rho", "da", "db", "end"), off))
         self.np = int(off[-1])
@@ -318,12 +324,17 @@ class TypeFit:
         self.S, self.lv = np.zeros((len(rows), K)), np.zeros((len(rows), K))
         for i, (r, c, k, _) in enumerate(rows):
             for j, (key, s, lv) in enumerate(st[(r, k)]):
-                self.idx[i, j], self.fx[i, j], self.S[i, j], self.lv[i, j] = si[key], fi[FAM[key]], s, lv
+                self.idx[i, j], self.fx[i, j], self.S[i, j], self.lv[i, j] = si[key], fi[slope_key(key)], s, lv
                 if own:
                     self.dai[i, j], self.dbi[i, j] = ai[(c["item"], key)], bi[(c["item"], FAM[key])]
         self.ci = np.array([ci[(c["item"], cl)] if cl else -1 for _, c, _, cl in rows])
         self.ui = np.array([ii.get((c["item"], mf[(r, k)]), -1) for r, c, k, _ in rows])
         self.open = np.array([c["L"] if c["k"] else 0 for _, c, _, _ in rows], float)
+        self.track = np.array([bool(ONTRACK and c["k"] and c["L"] and not c["f"]) for _, c, _, _ in rows])
+        self.tier = np.zeros((len(rows), K), int)
+        for i, (r, c, k, _) in enumerate(rows):
+            for j, (key, _, _) in enumerate(st[(r, k)]):
+                self.tier[i, j] = TIERS.index(TIER.get(key, "Lesser")) if TIER.get(key) in TIERS else 0
         self.B = np.exp([c["logB"] for _, c, _, _ in rows])
         self.f = np.array([c["f"] for _, c, _, _ in rows], float)
         self.clean = np.array([c["k"] == 0 for _, c, _, _ in rows])
@@ -336,16 +347,16 @@ class TypeFit:
         # the pulls' centres: the market's a per (tier, stat) and b per stat where there is one
         ga, gb = prior or ({}, {})
         self.ga = np.array([ga.get(gkey(x), np.nan) for x in self.keys])
-        self.gb = np.array([gb.get(UNITSTAT[f], np.nan) for f in self.fams])
+        self.gb = np.array([gb.get(bkey(f), np.nan) for f in self.fams])
         # which parameters each residual touches (the copies', then the pulls', in theta's order)
         J = lil_matrix((len(cs) + self.np, self.np), dtype=int)
         o = self.o
         for i, (r, c, k, cl) in enumerate(rows):
             for key, _, _ in st[(r, k)]:
-                J[r, si[key]] = J[r, o["b"] + fi[FAM[key]]] = 1
+                J[r, si[key]] = J[r, o["b"] + fi[slope_key(key)]] = 1
                 if own:
                     J[r, o["da"] + ai[(c["item"], key)]] = J[r, o["db"] + bi[(c["item"], FAM[key])]] = 1
-            for q in ((1, 4) if c["k"] == 0 else (0, 3) + ((2,) if c["L"] else ())):
+            for q in ((1, 4) if c["k"] == 0 else (0, 3) + ((2,) if c["L"] else ()) + ((5, 6, 7, 8) if self.track[i] else ())):
                 J[r, o["d"] + q] = 1
             if self.ui[i] >= 0:
                 J[r, o["u"] + self.ui[i]] = 1
@@ -366,7 +377,8 @@ class TypeFit:
     def predict(self, th):
         """log V per copy: the lowest over its paths."""
         a, bf, dd, u, dc, rho, da, db = self.unpack(th)
-        lDs, lDc, lam, lD1s, lD1c = dd
+        lDs, lDc, lam, lD1s, lD1c = dd[:5]
+        on_t = dd[5:9]
         odd, oi = self.ci >= 0, np.maximum(self.ci, 0)
         V = self.B * np.exp(np.where(odd, rho[oi], 0.0) if len(rho) else 0.0)
         for j in range(self.idx.shape[1]):
@@ -376,6 +388,8 @@ class TypeFit:
                 g = a[np.maximum(x, 0)] + bf[self.fx[:, j]] * self.lv[:, j]
                 if len(da):
                     g = g + np.where(self.dai[:, j] >= 0, da[np.maximum(self.dai[:, j], 0)] + db[np.maximum(self.dbi[:, j], 0)] * self.lv[:, j], 0.0)
+                if ONTRACK:
+                    g = g + np.where(self.track, on_t[self.tier[:, j]], 0.0)
                 V = np.where(on, (V + self.S[:, j]) * np.exp(g), V)
         first = np.where(self.clean, lD1c + (np.where(odd, dc[oi], 0.0) if len(dc) else 0.0), lD1s)
         fail = (self.f > 0) * first + np.maximum(self.f - 1, 0) * np.where(self.clean, lDc, lDs)
@@ -388,7 +402,7 @@ class TypeFit:
     def fit(self):
         w, w0, wt, wi = math.sqrt(N0), math.sqrt(0.1), math.sqrt(N_TYPE), math.sqrt(max(N_ITEM, 1e-9))
         nC = len(self.cls)
-        mu = np.log([0.75, 0.75, 1.0, 0.75, 0.75])
+        mu = np.concatenate([np.log([0.75, 0.75, 1.0, 0.75, 0.75]), [0.0, 0.0, 0.0, 0.0]])
         has_a, has_b = np.isfinite(self.ga), np.isfinite(self.gb)
         ga, gb = np.where(has_a, self.ga, 0.0), np.where(has_b, self.gb, 0.0)
 
@@ -401,9 +415,9 @@ class TypeFit:
         th0 = np.concatenate([ga, gb, mu, np.zeros(n[3] + n[4]), np.zeros(n[5]), np.zeros(n[6] + n[7])])
         th0[self.o["rho"]:self.o["da"]] = self.rho0(ga) if nC else []
         L2 = math.log(0.02)
-        lo = np.concatenate([np.full(n[0], -8.0), np.full(n[1], -1.0), [L2, L2, -3.0, L2, L2], np.full(n[3], -4.0),
+        lo = np.concatenate([np.full(n[0], -8.0), np.full(n[1], -1.0), [L2, L2, -3.0, L2, L2] + [-3.0 if ONTRACK else -1e-6] * 4, np.full(n[3], -4.0),
                              np.full(n[4], -4.0), np.full(n[5], -6.0), np.full(n[6], -4.0), np.full(n[7], -1.0)])
-        hi = np.concatenate([np.full(n[0], 5.0), np.full(n[1], 1.0), [0.0, 0.0, 3.0, 0.0, 0.0], np.full(n[3], 4.0),
+        hi = np.concatenate([np.full(n[0], 5.0), np.full(n[1], 1.0), [0.0, 0.0, 3.0, 0.0, 0.0] + [3.0 if ONTRACK else 1e-6] * 4, np.full(n[3], 4.0),
                              np.full(n[4], 4.0), np.full(n[5], 6.0), np.full(n[6], 4.0), np.full(n[7], 1.0)])
         r = least_squares(res, np.clip(th0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), loss="soft_l1", f_scale=SCALE,
                           jac_sparsity=self.J, x_scale=1.0)
@@ -420,8 +434,21 @@ def fit_all(train, point, prior=None, T=None):
     return {ty: TypeFit(cs, point, prior, T).fit() for ty, cs in by.items()}
 
 
+ARMOR = tuple(v + " " for v in BL.ARMOR_PREFIX.values())
+
+
 def gkey(sid):
-    return (TIER.get(sid), UNITSTAT.get(FAM.get(sid)))
+    f = FAM.get(sid, "")
+    return (TIER.get(sid), UNITSTAT.get(f)) + (("armor" if f.startswith(ARMOR) else "weapon",) if GROUP else ())
+
+
+def slope_key(sid):
+    return FAM[sid]
+
+
+def bkey(f):
+    """The market's key of a family's slope: its stat, and with GROUP weapon or armor."""
+    return (UNITSTAT.get(f),) + (("armor" if f.startswith(ARMOR) else "weapon",) if GROUP else ())
 
 
 def market(fits):
@@ -436,7 +463,7 @@ def market(fits):
                 A[gkey(s)].append((v, n))
         for f, v, n in zip(F.fams, bf, fused):
             if n:
-                Bv[UNITSTAT[f]].append((v, n))
+                Bv[bkey(f)].append((v, n))
     return {k: wmed(v) for k, v in A.items()}, {k: wmed(v) for k, v in Bv.items()}
 
 
@@ -458,7 +485,8 @@ def price(c, fits, point):
     if F is None:
         return None
     a, bf, dd, u, dc, rho, da, db = F.unpack(F.th)
-    lDs, lDc, lam, lD1s, lD1c = dd
+    lDs, lDc, lam, lD1s, lD1c = dd[:5]
+    on_t = dd[5:9]
     A = {k: v for k, v in zip(F.keys, a)}
     Bf, U, DA, DB = dict(zip(F.fams, bf)), dict(zip(F.items, u)), dict(zip(F.dak, da)), dict(zip(F.dbk, db))
     getA = lambda s: A.get(s, MARKET[0].get(gkey(s), 0.0))   # noqa: E731
@@ -471,22 +499,37 @@ def price(c, fits, point):
                 i = F.cls.index((it, cl))
                 r, extra = rho[i], dc[i]
             else:
-                r = sum(rr / point_key(ty, st)[1] * getA(point_key(ty, st)[0]) for st, rr in cl if point_key(ty, st))
+                near, r0 = (), 0.0
+                if CLSNEAR:      # the item's nearest sold roll (fewest roll points away; the normal one is 0 away from ())
+                    mine = dict(cl)
+                    cands = [((), 0.0)] + [(c2, rho[i]) for i, (it2, c2) in enumerate(F.cls) if it2 == it]
+                    near, r0 = min(cands, key=lambda x: sum(abs(mine.get(q, 0) - dict(x[0]).get(q, 0))
+                                                            for q in set(mine) | set(dict(x[0]))))
+                diff = collections.Counter(dict(cl))
+                diff.subtract(dict(near))
+                r = r0 + sum(rr / point_key(ty, q)[1] * getA(point_key(ty, q)[0]) for q, rr in diff.items() if rr and point_key(ty, q))
         st = steps(c, k)
+        g = lambda key, lv: (getA(key) + DA.get((it, key), 0.0) + (Bf.get(slope_key(key), MARKET[1].get(bkey(slope_key(key)), 0.0))   # noqa: E731
+                                                                     + DB.get((it, FAM[key]), 0.0)) * min(lv, JCAP))
         v = math.exp(c["logB"] + r)
+        track = ONTRACK and c["k"] and c["L"] and not c["f"]
         for key, s, lv in st:
-            f = FAM[key]
-            v = (v + s) * math.exp(getA(key) + DA.get((it, key), 0.0) + (Bf.get(f, MARKET[1].get(UNITSTAT[f], 0.0))
-                                                                         + DB.get((it, f), 0.0)) * lv)
+            v = (v + s) * math.exp(g(key, lv) + (on_t[TIERS.index(TIER[key])] if track and TIER.get(key) in TIERS else 0.0))
         nf = c["f"]
-        uu = (U.get((it, main_fam(st)), 0.0) + c["L"] * lam) if c["k"] else 0.0
-        fail = (nf > 0) * ((lD1c + extra) if c["k"] == 0 else lD1s) + max(nf - 1, 0) * (lDc if c["k"] == 0 else lDs)
-        best = min(best, math.log(max(v, 1.0)) + fail + uu)
+        if c["k"] == 0:
+            fail = (nf > 0) * (lD1c + extra) + max(nf - 1, 0) * lDc
+            best = min(best, math.log(max(v, 1.0)) + fail)
+            continue
+        uu = U.get((it, main_fam(st)), 0.0)
+        failf = lambda n: min(n, 1.0) * lD1s + max(n - 1.0, 0.0) * lDs   # noqa: E731
+        best = min(best, math.log(max(v, 1.0)) + failf(nf) + uu + c["L"] * lam)
     return best
 
 
+TIERS = ["Lesser", "Intermediate", "Greater", "Chaos"]
 FAM, TIER, UNITSTAT, POINT = {}, {}, {}, {}   # scroll id -> family / tier; family -> its stat; (type, stat) -> (sid, pts)
 MARKET = ({}, {})                              # the market's a and b of the last fit (price() falls back on them)
+
 
 
 def families(scrolls):
