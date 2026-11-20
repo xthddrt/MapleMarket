@@ -1213,3 +1213,40 @@ above a "better" item's clean price: defence and looks are not in the comparison
 gloves of the screenshot are untouched. How long a cheap-looking offer stays listed says the same thing for both: for
 prices from identical sales, offers under half of fair are gone sooner (14% still listed after 6 hours, 23% near fair);
 for formula prices with no nearby sale they are not (33% against 40%).
+
+## 2026-11-20: "a stat is a stat": pricing by total stats across the items of a type (tested, NOT kept)
+
+Owner: "all weapons are grouped and their stats valued including watk, str, dex ... at the end of the day a stat is a
+stat ... extended to armor ... only incorporate for good if actual pricing improves ... maybe we don't even need the
+earlier adjustment for low level items". **It does not improve pricing; nothing was incorporated** (the test code is
+not in the repository; `XCAP` is as it was, off).
+**The sales say the opposite.** Finished copies (0 slots) at the SAME total attack, by item (median sold price):
+| type, attack | lower level | | higher level |
+|---|---|---|---|
+| Bow, 67 | Red Viper (35) 1.4M x1 | Vaulter 2000 (40) 405k x30 | Olympus (50) 180k x5 |
+| Bow, 72 | | Vaulter 2000 1.21M x1 | Olympus 350k x6 |
+| Dagger, 72 | | Bazlud (45) 422k x24 | Shinkita (50) 265k x5 |
+| Dagger, 75 | | Bazlud 2.5M x1 | Shinkita 550k x13 |
+| Claw, 35 | Silver Guardian (35) 640k x1 | Steel Avarice (40) 450k x243 | Steel Slain (50) 200k x2 |
+| Two-handed Sword, 73 | | Zard (40) 850k x2 | Lion's Fang (50) 600k x1 |
+The market pays for the points an item gained and for the item, not for the total: at one attack the lower-level item
+has more successful scrolls in it and sells for 2-8 times the higher-level one.
+**As a starting point where the item's own sales are missing** (in `moved`, as XCAP's; walk-forward, research.db, 76,955
+sales; the nearest-first median of the OTHER items' sold scrolled / failed copies of the type, shrunk as the level is):
+| | every sale | weapons, no nearby sale of the item | armour, no nearby sale | armour scrolled |
+|---|---|---|---|---|
+| the ladder as deployed | 20.5% | 37.2% | 47.8% | 21.5% |
+| the others' price at the same total stats + slots | 23.0% | 75.1% | 81.9% | 28.8% |
+| ... and the same required level (5 levels a point) | 22.4% | 65.1% | 77.5% | 27.4% |
+| ... armour grouped by class too | 22.7% | 75.1% | 72.7% | 27.7% |
+| the others' sold / structure at the same GAINS + slots | 20.7% | 43.6% | 50.2% | 21.6% |
+| XCAP 2 (the earlier weapon rule) | 20.5% | 37.3% | 47.8% | 21.5% |
+(90%, items resampled, total stats against deployed: +0.014 .. +0.028 ln price-weighted: worse.)
+**Its best case** (a least-squares fit per type ON the very sales it is scored on, scrolled / failed copies, typical /
+price-weighted miss): weapons: total stats + slots 36.1% / 64.6%; + level 30.2% / 44.2%; gains + slots + the item's
+clean price 20.3% / 26.6%; the ladder's structure, nothing fitted, 22.6% / 24.9%; the ladder's walk-forward fair 12.7% /
+15.8%. Armour: 41.3% / 82.5%; 40.4% / 83.3%; 38.7% / 79.2%; the structure 39.1% / 36.8%; the fair 25.4% / 22.6%.
+What explains a price is the item's own clean price and the points gained on it, which is what the ladder uses.
+For XCAP this means: the higher-base item's CLEAN price does bound a scrolled lower-base copy most of the time (sold
+above it 11% of the time), but among finished copies the lower-level one is worth more, so the allowance above 1 is
+real and the rule is a guard against never-scrolled items (a 3.78M Scimitar), not a pricing principle.
