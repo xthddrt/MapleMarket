@@ -673,3 +673,44 @@ non-normal sales that have identical copies the identical copies' own price miss
 formula alone by 41.9%, a closed-form "ledger" by 26.2% (typical copy 15.9% / 68.3% / 22.9%), and the ledger with each
 item's own numbers from its other copies (earlier sales, never the identical ones) by 20.4% (19.8%); today's website
 rule on those copies 36.6% (67.5%). Everything is in `standalone/README.md`. Research only.
+
+---
+
+## 2026-11-19: implied pricing (`implied.py`), the owner's chain
+
+Research only: nothing here is on the website or in buying. Owner: a copy is its clean base (the normal clean copy,
+or its odd roll's own clean value), its odd stats and its scrolls; states nobody sold are backed out of those that
+sold: a success is `(v + s)(1 + m)` with s the scroll's fair price then, a failed slot `(1 - d)`. The formulation,
+each choice and the owner's words: `implied.py`'s docstring.
+
+Walk-forward on the sales of 2026-11-15 16:41 to 11-19 08:57: refits every 12 h from day 2 on, 34,249 sales priced
+from what sold before them, never from their own state's sales (identical copies are priced apart). Price-weighted
+/ typical miss / lean (+: sold above):
+
+| version | all sales | later 3 windows |
+|---|---|---|
+| one m per scroll, one d per item (the owner's first form) | 52.4% / 14.3% / -3.5% | |
+| m and d backed out of sold pairs one step apart only, priced from the nearest sold states | 72.7% / 15.7% | |
+| m rising with level (a_x + b j), d split clean / scrolled, a clean d per roll | 37.9% / 14.0% / +6.8% | |
+| + the cheapest of all possible paths (owner) | 33.4% / 14.0% / +12.0% | |
+| + asks in B (fair_simple's 0.2) | 33.2% / 13.9% / +12.1% | |
+| + unsold asks (1 h) as upper bounds in the fit | 34.6% / 13.9% / +20.1% | |
+| **cheapest path, no asks (owner: "drop all features incorporating asks"), pull 1** | **33.3% / 13.9% / +11.0%** | **29.5% / 14.3% / +5.4%** |
+| the website's formula (model.py, rule 3 included) | 29.0% / 14.7% / +7.6% | 31.7% / 15.8% / +9.2% |
+
+The pull toward the type's values (N0, sales' worth): 0.1 34.0%, 0.25 33.5%, 0.5 33.0%, 1 33.3%, 2 33.4%, 5 34.6%,
+10 35.7%, 20 38.6%, 50 43.6%: the type's values sit below the items' own sales (the lean grows with the pull); flat
+from 0.25 to 2, 1 best on the later half.
+
+By kind (all sales, implied vs the website's formula): clean odd rolls 33.4% vs 47.1%; copies with 3+ identical sales
+(their own hidden) 18.8% vs 22.6%; scrolled copies 41.8% vs 24.5%; copies with 0-2 identical sales 62.1% vs 39.5%.
+In the later half (more history) the implied model is better overall and on the typical copy everywhere, and still
+worse price-weighted on scrolled copies (34.1% vs 26.1%) and on copies without identical sales (53.0% vs 46.8%).
+
+Findings: a ladder's step isn't one m (Work Gloves attack: below the scroll's cost at the bottom, x2.4 near the top);
+a failure on a clean copy with a premium roll wipes most of it (Work Gloves +1 crit: 475k clean, 44k one slot failed)
+while one on a scrolled copy costs about 25%; clean + scroll price is no floor (1-success copies with a Lesser or
+Intermediate sold at about half of it); unsold asks don't bound value here (89% of equipment sales were already sold
+at the shop's first visit: what stands unsold is what was overlooked, not what is overpriced).
+
+    .venv-research/bin/python research/equip_scrolled/implied.py central/research.db out.pkl [N0=1 ...]   # ~2 min
