@@ -4,7 +4,7 @@ Owner: a copy's price is three parts: the clean base (the item's normal clean co
 the odd stats, the scrolls that took or failed. Prices of states nobody sold are backed out of the states that sold,
 forward and backward along the scrolls:
 
-    V = the lowest over the copy's possible paths of  chain(b_c(t), successes) x (1 - d)^f
+    V = the lowest over the copy's possible paths of  chain(b_c(t), successes) x failures x open slots x e^u
     chain(v, [])             = v
     chain(v, [x at level j]) = chain((v + s_x(t)) (1 + m_x,j), rest..)
 
@@ -16,24 +16,33 @@ forward and backward along the scrolls:
   b_c(t)  B(t) x R_c. B(t) the item's normal clean price then, fair_simple's S (owner: "the same way all other
           nonstackable items are estimated"): each earlier normal clean sale once, an EW median, half-life max(5, 10% of
           the last 24 h's sales) sales, over max(6 half-lives, 20) sales (3 or more). No asks (owner, 2026-11-19: "drop
-          all features incorporating asks"; fair_simple's 0.2 ask part moved the score 33.4% -> 33.2%) and not its
-          smoothing. R_c is 1 for the normal roll; an odd roll (a valued stat off the item's typical
-          clean copy) gets its own R_c (owner: "find odd rolls base clean value"); a roll that never sold: (1 +
-          m)^(r / points), the m of the item's most used scroll of that stat (owner: "based on one scroll point").
+          all features incorporating asks"). R_c is 1 for the normal roll; an odd roll (a valued stat off the item's
+          typical clean copy) gets its own R_c per item (owner: "find odd rolls base clean value"), also under the
+          chain of a scrolled copy (tried: the roll as a value per point on top of a scrolled copy, ROLL 1: worse,
+          29.2% vs 26.4%); a roll that never sold: (1 + m)^(r / points), the m of the type's most used scroll of that
+          stat (owner: "based on one scroll point").
   s_x(t)  the scroll's fair price then (central/fair_web, the exported fair_simple line).
-  m_x,j   per item and scroll (Lesser, Intermediate, Greater, Chaos each their own), rising with the level j (the
-          successes before it): log(1 + m) = a_x + b j, one slope b per item (owner: "m and d is different per
-          situation"; one m per scroll missed by 52%: a ladder's step is below the scroll's cost at the bottom and
-          x2.4 near the top, Work Gloves attack).
-  d       a failed slot is a (1 - d): one d for a failure on a scrolled copy, one on a clean copy of each roll (owner:
-          "with each base, you estimate the m and d"; Work Gloves +1 crit clean 475k, one slot failed 44k; one attack
-          success and one failed 870k, two 650k). No floor (owner: "ignore the floor logic").
-  Successes in the order 100% -> 60% -> 10% -> Chaos (the chain depends on the order; which order players use isn't
-  known).
+  m_x,j   per equipment type and scroll (Lesser, Intermediate, Greater, Chaos each their own), rising with the level j
+          (the successes before it): log(1 + m) = a_x + b_family j, a slope per scroll family (owner: "m and d is
+          different per situation"; one m per scroll missed by 52%: a ladder's step is below the scroll's cost at the
+          bottom and x2.4 near the top, Work Gloves attack).
+  failures  a failed slot is a (1 - d) (owner: "any failed scroll is just a (1-d_item)"), by situation: the first
+          failure and each later one apart, on a scrolled copy and on a clean one, and the first on a clean copy per
+          odd roll (owner: "with each base, you estimate the m and d"). A copy's first failure wipes the shot at a
+          perfect copy: Work Gloves +1 crit clean 475k, one slot failed 44k, two 50k; scrolled copies with slots left
+          and no failure yet were priced 82% too low with one d.
+  open slots  x e^lam per slot still open on a scrolled copy (one number per type).
+  u       each item's level per scroll family (its scrolled copies of that family x e^u); 0 for an item or family the
+          type's fit hasn't seen.
+  No floor (owner: "ignore the floor logic"). Successes in the order 100% -> 60% -> 10% -> Chaos (the chain depends
+  on the order; which order players use isn't known).
 
-The fit, per item, robust least squares in log price (soft L1, scale 0.35) on its earlier sales other than normal
-clean copies (those are B); each number pulled toward the item type's value (the weighted median over the type's items fitted first), N0 sales'
-  worth; R_c toward its one-scroll-point value; a clean odd roll's own d toward the item's.
+The fit, per equipment type, all its items together (robust least squares in log price, soft L1, scale 0.35, on the
+earlier sales other than normal clean copies, which are B): the type's ladders (a_x, b_family), its d's and lam are the
+type's; an item's level u, its odd rolls' R_c and clean first-failure d are pulled toward the type (u, d toward 0,
+R_c toward its one-scroll-point value) with N0 sales' worth. (Fitted per item, the shapes of thin items were
+nonsense: 1-9 scrolled sales, 100-205% misses; one slope per item across its families priced Work Gloves +20 magic
+attack at 27.7M, sold 4M.)
 
     python research/equip_scrolled/implied.py central/research.db out.pkl [NAME=value ...]   # walk-forward predictions
                                                                                             # (NAME: a constant below)
@@ -58,13 +67,14 @@ import build as BL  # noqa: E402
 
 EV = BL.EV
 LOW = {"WDEF", "MDEF", "HP", "MP"}   # their rolls don't make an odd base (low value; 12-42% of clean copies roll them)
-N0 = 1.0                             # the type's value weighs as much as this many sales (tuned 2026-11-19)
+N0 = 0.5                             # an item level, own clean d and odd base weigh as much as this many sales against the type (tuned 2026-11-19: 0.5 25.9%, 1 26.4%, 2 26.8%, 4 27.9%, 8 29.2%)
 SCALE = 0.35                         # soft L1 scale, ln price
 MIN_B = 3                            # S needs this many earlier normal clean sales
 KEEP = 400                           # path search: the best partial paths kept per success
 MAXALT = 30                          # shortcut: at most this many paths per copy, the likeliest; raise if copies hit it
 H = 3600 * 1000
 LOCAL = 0                            # a step's level: 1 = steps of its own family before it, 0 = every step (0 scored better)
+ROLL = 0                             # a scrolled copy's odd roll: 1 = a value per roll point on top, 0 = its odd base's clean value under the chain
 MODE = 0                             # 0: a step per success (its scroll's m and fair); 1: a step per point of the family's stat
 FIRST, STEP = 24, 12                 # hours: the first fit this long after the first sale, then a refit every STEP
 
@@ -279,12 +289,15 @@ class TypeFit:
         self.keys = sorted({x[0] for v in st.values() for x in v})
         self.fams = sorted({fam_of(x) for x in self.keys})
         self.items = sorted({(c["item"], main_fam(st[(r, k)])) for r, c in enumerate(cs) for k in range(len(c["alts"])) if c["k"]})
-        self.cls = sorted({(c["item"], cl) for c in cs for _, cl in c["alts"] if cl})
+        self.cls = sorted({(c["item"], cl) for c in cs for _, cl in c["alts"] if cl and (c["k"] == 0 or not ROLL)})
+        self.rst = sorted({st for c in cs if c["k"] and ROLL for _, cl in c["alts"] for st, _ in cl})
         si, fi = {s: i for i, s in enumerate(self.keys)}, {f: i for i, f in enumerate(self.fams)}
         ii, ci = {it: i for i, it in enumerate(self.items)}, {c: i for i, c in enumerate(self.cls)}
         nS, nF, nI, nC = len(self.keys), len(self.fams), len(self.items), len(self.cls)
-        self.o = {"a": 0, "b": nS, "d": nS + nF, "u": nS + nF + 3, "dc": nS + nF + 3 + nI, "rho": nS + nF + 3 + nI + nC}
-        self.np = nS + nF + 3 + nI + 2 * nC
+        self.o = {"a": 0, "b": nS, "d": nS + nF, "u": nS + nF + 5, "dc": nS + nF + 5 + nI, "rho": nS + nF + 5 + nI + nC}
+        self.o["rs"] = nS + nF + 5 + nI + 2 * nC
+        self.np = self.o["rs"] + len(self.rst)
+        ri = {st: i for i, st in enumerate(self.rst)}
         rows = [(r, c, k, c["alts"][k][1]) for r, c in enumerate(cs) for k in range(len(c["alts"]))]
         self.start = np.array([i for i, x in enumerate(rows) if i == 0 or x[0] != rows[i - 1][0]])
         K = max([len(st[(r, k)]) for r, _, k, _ in rows] + [1])
@@ -294,6 +307,11 @@ class TypeFit:
             for j, (key, s, lv) in enumerate(st[(r, k)]):
                 self.idx[i, j], self.fx[i, j], self.S[i, j], self.lv[i, j] = si[key], fi[fam_of(key)], s, lv
         self.ci = np.array([ci.get((c["item"], cl), -1) if cl else -1 for _, c, _, cl in rows])
+        self.R = np.zeros((len(rows), max(len(self.rst), 1)))     # a scrolled row's roll points by stat (ROLL)
+        for i, (_, c, _, cl) in enumerate(rows):
+            if c["k"] and ROLL:
+                for stat, pts in cl:
+                    self.R[i, ri[stat]] = pts
         self.ui = np.array([ii.get((c["item"], main_fam(st[(r, k)])), 0) for r, c, k, _ in rows])
         self.open = np.array([c["L"] if c["k"] else 0 for _, c, _, _ in rows], float)
         self.B = np.exp([c["logB"] for _, c, _, _ in rows])
@@ -308,15 +326,17 @@ class TypeFit:
         for i, (r, c, k, _) in enumerate(rows):
             for key, _, _ in st[(r, k)]:
                 J[r, si[key]] = J[r, nS + fi[fam_of(key)]] = 1
-            J[r, self.o["d"] + (1 if c["k"] == 0 else 0)] = 1
+            J[r, self.o["d"] + (1 if c["k"] == 0 else 0)] = J[r, self.o["d"] + (4 if c["k"] == 0 else 3)] = 1
             if c["k"]:
                 J[r, self.o["u"] + ii[(c["item"], main_fam(st[(r, k)]))]] = 1
                 if c["L"]:
                     J[r, self.o["d"] + 2] = 1
             if self.ci[i] >= 0:
                 J[r, self.o["dc"] + self.ci[i]] = J[r, self.o["rho"] + self.ci[i]] = 1
+            for q in np.flatnonzero(self.R[i]) if self.rst else ():
+                J[r, self.o["rs"] + q] = 1
         for q in range(self.np):
-            J[len(cs) + q, q] = 1
+            J[len(cs) + q, q] = 1     # (the pulls' residuals come in theta's order: see fit)
         for k, p in enumerate(self.pt):
             for a, _ in p:
                 J[len(cs) + self.o["rho"] + k, a] = 1
@@ -324,12 +344,13 @@ class TypeFit:
 
     def unpack(self, th):
         o = self.o
-        return (th[:o["b"]], th[o["b"]:o["d"]], th[o["d"]], th[o["d"] + 1], th[o["d"] + 2], th[o["u"]:o["dc"]],
-                th[o["dc"]:o["rho"]], th[o["rho"]:])
+        return (th[:o["b"]], th[o["b"]:o["d"]], th[o["d"]:o["d"] + 5], th[o["u"]:o["dc"]], th[o["dc"]:o["rho"]],
+                th[o["rho"]:o["rs"]], th[o["rs"]:])
 
     def predict(self, th):
         """log V per copy: the lowest over its paths."""
-        a, bf, lDs, lDc, lam, u, dc, rho = self.unpack(th)
+        a, bf, dd, u, dc, rho, rs = self.unpack(th)
+        lDs, lDc, lam, lD1s, lD1c = dd
         odd = self.ci >= 0
         oi = np.maximum(self.ci, 0)
         V = self.B * np.exp(np.where(odd, rho[oi], 0.0) if len(rho) else 0.0)
@@ -338,8 +359,9 @@ class TypeFit:
             on = x >= 0
             if on.any():
                 V = np.where(on, (V + self.S[:, j]) * np.exp(a[np.maximum(x, 0)] + bf[self.fx[:, j]] * self.lv[:, j]), V)
-        lD = np.where(self.clean, lDc + (np.where(odd, dc[oi], 0.0) if len(dc) else 0.0), lDs)
-        out = np.log(np.maximum(V, 1.0)) + self.f * lD + self.open * lam + (np.where(self.clean, 0.0, u[self.ui]) if len(u) else 0.0)
+        first = np.where(self.clean, lD1c + (np.where(odd, dc[oi], 0.0) if len(dc) else 0.0), lD1s)
+        fail = (self.f > 0) * first + np.maximum(self.f - 1, 0) * np.where(self.clean, lDc, lDs)
+        out = np.log(np.maximum(V, 1.0)) + fail + (self.R @ rs if len(rs) else 0.0) + self.open * lam + (np.where(self.clean, 0.0, u[self.ui]) if len(u) else 0.0)
         return np.minimum.reduceat(out, self.start)
 
     def rho0(self, a):
@@ -351,12 +373,14 @@ class TypeFit:
         mu_d = math.log(0.75)
 
         def res(th):
-            a, bf, lDs, lDc, lam, u, dc, rho = self.unpack(th)
-            return np.concatenate([self.y - self.predict(th), w0 * a, w0 * bf, [w0 * (lDs - mu_d), w0 * (lDc - mu_d), w0 * lam],
-                                   w * u, w * dc, w * (rho - self.rho0(a)) if nC else []])
-        th0 = np.concatenate([np.zeros(nS + nF), [mu_d, mu_d, 0.0], np.zeros(nI + nC), np.zeros(nC)])
-        lo = np.concatenate([np.full(nS, -8.0), np.full(nF, -1.0), [math.log(0.02)] * 2, [-3.0], np.full(nI, -4.0), np.full(nC, -4.0), np.full(nC, -6.0)])
-        hi = np.concatenate([np.full(nS, 5.0), np.full(nF, 1.0), [0.0, 0.0], [3.0], np.full(nI, 4.0), np.full(nC, 4.0), np.full(nC, 6.0)])
+            a, bf, dd, u, dc, rho, rs = self.unpack(th)
+            return np.concatenate([self.y - self.predict(th), w0 * a, w0 * bf, w0 * (dd - [mu_d, mu_d, 0.0, mu_d, mu_d]),
+                                   w * u, w * dc, w * (rho - self.rho0(a)) if nC else [], w0 * rs])
+        nR = len(self.rst)
+        th0 = np.concatenate([np.zeros(nS + nF), [mu_d, mu_d, 0.0, mu_d, mu_d], np.zeros(nI + nC), np.zeros(nC), np.zeros(nR)])
+        L2 = math.log(0.02)
+        lo = np.concatenate([np.full(nS, -8.0), np.full(nF, -1.0), [L2, L2, -3.0, L2, L2], np.full(nI, -4.0), np.full(nC, -4.0), np.full(nC, -6.0), np.full(nR, -2.0)])
+        hi = np.concatenate([np.full(nS, 5.0), np.full(nF, 1.0), [0.0, 0.0, 3.0, 0.0, 0.0], np.full(nI, 4.0), np.full(nC, 4.0), np.full(nC, 6.0), np.full(nR, 2.0)])
         r = least_squares(res, np.clip(th0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), loss="soft_l1", f_scale=SCALE,
                           jac_sparsity=self.J, x_scale=1.0)
         self.th = r.x
@@ -383,12 +407,17 @@ def price(c, fits, point):
     F = fits.get(ty)
     if F is None:
         return None
-    a, bf, lDs, lDc, lam, u, dc, rho = F.unpack(F.th)
+    a, bf, dd, u, dc, rho, rs = F.unpack(F.th)
+    lDs, lDc, lam, lD1s, lD1c = dd
+    RS = dict(zip(F.rst, rs))
     A, Bf, U = dict(zip(F.keys, a)), dict(zip(F.fams, bf)), dict(zip(F.items, u))
     best = math.inf
     for k, (path, cl) in enumerate(c["alts"]):
-        r, extra = 0.0, 0.0
-        if cl:
+        r, extra, top = 0.0, 0.0, 0.0
+        if cl and c["k"] and ROLL:      # a value per roll point on top (a stat it hasn't seen: one scroll point's m)
+            top = sum(rr * RS.get(st, A.get(point_key(ty, st)[0], 0.0) / point_key(ty, st)[1] if point_key(ty, st) else 0.0)
+                      for st, rr in cl)
+        elif cl:
             if (c["item"], cl) in F.cls:
                 i = F.cls.index((c["item"], cl))
                 r, extra = rho[i], dc[i]
@@ -398,7 +427,9 @@ def price(c, fits, point):
         uu = (U.get((c["item"], main_fam(steps(c, k))), 0.0) + c["L"] * lam) if c["k"] else 0.0
         for key, s, lv in steps(c, k):
             v = (v + s) * math.exp(A.get(key, 0.0) + Bf.get(fam_of(key), 0.0) * lv)
-        best = min(best, math.log(max(v, 1.0)) + c["f"] * ((lDc + extra) if c["k"] == 0 else lDs) + uu)
+        f = c["f"]
+        fail = (f > 0) * ((lD1c + extra) if c["k"] == 0 else lD1s) + max(f - 1, 0) * (lDc if c["k"] == 0 else lDs)
+        best = min(best, math.log(max(v, 1.0)) + fail + uu + top)
     return best
 
 

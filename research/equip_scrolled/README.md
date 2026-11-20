@@ -724,3 +724,31 @@ Hat, Top, Bottom, Earrings; worse on scrolled copies without identical sales (fi
 79.2% vs 44.2%), Gloves, Outfit, Shield, Dagger. Typical miss: implied better nearly everywhere.
 
     .venv-research/bin/python research/equip_scrolled/implied.py central/research.db out.pkl [N0=1 ...]   # ~2 min
+
+### 2026-11-19 evening: the ladders per equipment type (owner: "implied as a base ... outperform the formula in all categories")
+
+What the formula had that implied lacked, found by reading both (`ledger_price.py`, `fundamental.py`, `model.py`): its
+ladder's shape is market-wide and each item only moves its level (the median of its own sales against the ladder,
+n / (n + 3)); implied fitted each item's own shape, so thin items (1-9 scrolled sales) got nonsense (100-205% against
+26-35%), and one slope per item across its families made Work Gloves' magic attack and crit ladders as steep as its
+attack ladder. Changes, each kept only if it scored better (whole stats period, 45,810 sales from 11-15 22:41, the
+better/worse-copy guard on; price-weighted / typical):
+
+| step | all | new scrolled finished | scrolled, slots left |
+|---|---|---|---|
+| per item fits (above) | 34.9% / 13.8% | 70.6% | 61.9% |
+| ladders per type, each item a level | 28.6% / 14.3% | 41.2% | 71.6% |
+| an item's level per scroll family, a value per open slot | 26.9% / 14.3% | 34.7% | 67.7% |
+| the first failure apart from later ones | 26.4% / 14.3% | 34.8% | 55.6% |
+| the pull 0.5 (**now**) | **25.9% / 14.3%** | 33.7% | 55.8% |
+| the website formula | 28.3% / 14.5% | 28.6% | 41.9% |
+| tried, worse: a step per point of the stat (MODE 1) | 32.3% | 56.5% | 72.5% |
+| tried, worse: levels counted within a family (LOCAL 1) | 29.0% | 43.4% | 71.1% |
+| tried, worse: a scrolled copy's roll as a value per point on top (ROLL 1) | 29.2% | | 57.8% |
+
+Implied now wins overall, every day but 11-16 (26.7% vs 26.3%), on copies with 1-2 and 3+ identical sales, clean odd
+rolls (32.1% vs 46.7%), clean copies with failed slots (47.9% vs 53.5%), scrolled copies whose state sold before,
+perfect copies (17.5% vs 21.8%), and Gloves, Claw, Earrings, Dagger, Cape, Hat, Bottom, Polearm, Top. Still behind:
+scrolled copies of new states (finished 33.7% vs 28.6%, slots left 71.7% vs 44.2%), clean normal copies (18.1% vs
+18.0%: B), Outfit (49.5% vs 43.5%), Wand (24.4% vs 14.8%), Shield (28.2% vs 18.8%). The guard (never above the
+cheapest better copy's sales, never below a worse one's with 3+) comes from model.py's bounds, not implied.py.
