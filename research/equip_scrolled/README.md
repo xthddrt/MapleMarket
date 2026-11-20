@@ -958,6 +958,13 @@ KT (40-275) and the used-up share (0.36-0.63): the values in use (1.5, 100, 0.5)
 0.8-1.3 against 0.2-0.5, N0 0.3-0.7 against 0.08-0.17, DL 0.35-1.3 against 2.0-3.5, KI 2.4-5.5 against 0.4-2.2): noise.
 One at a time (60 runs), no knob gains more than 0.14 points; B from the last 10 to 1000 normal clean sales: 20.5-20.7%.
 
+**Not run to convergence.** The two searches ran a fixed 12 generations and were still improving slowly at the end (A
+26.94 -> 26.80, B 22.52 -> 22.41 over the last three). A third search on every sale, not seeded with the settings in
+use (468 runs from random settings), reached every sale 20.63% / never sold 29.95% (in use: 20.60% / 30.71%) and chose
+G0 1.49, a used-up share of 0.49 and TOP 2.25 by itself, the other knobs elsewhere (N0 0.16, H_NEAR 1.35, KT 255); on
+the held-out sales +0.34 [-0.39, +1.18], never sold +1.23 [-1.61, +4.58]. The held-out night only tells differences
+above about half a point apart: no tuned setting is measurably better, which is not the same as none existing.
+
 **Used-up values** (what a copy with nothing gained and no slot left is worth, as a share of B):
 | | tuning days (every sale / never sold) | held out |
 |---|---|---|
