@@ -5,7 +5,7 @@ A copy's price is two things multiplied:
 
     price = structure(its state) x the item's own level near that state
 
-STRUCTURE (first principles; nothing fitted but one growth rate per type):
+STRUCTURE (first principles; nothing fitted):
   a wearer pays for the final stats, whichever scrolls made them, so the state is the points, not the path:
       E      the copy's gain in a scroll family's stat over the item's typical clean copy (its roll included), in units
              of the family's 100% scroll
@@ -15,10 +15,11 @@ STRUCTURE (first principles; nothing fitted but one growth rate per type):
   plain  what a used-up copy with nothing gained is worth: 0.5 B for a weapon, else the type's measured share of B
   m      the ladder's level: such that the clean normal copy's own bet is worth its clean price, V(0, N) = B
          (break-even for whoever scrolls it: the scrolls' prices and B set the level, no scrolled sale needed)
-  g      the growth per point, per equipment type: the weighted median of the slopes between pairs of one item's copies
-         that differ in points: its finished copies (ln of the scroll part against points) and its clean copies with
-         different rolls in a family's stat (ln price against the roll), with the prior G0 weighing KT such pairs
-  B      the item's normal clean price: the median of its last 50 earlier normal clean sales (3 or more)
+  g      the growth per point: 1.5 for every equipment type (learned per type from pairs of one item's copies it was no
+         better: README, the ablation of 2026-11-20)
+  B      the item's normal clean price: the median of its last 50 earlier normal clean sales (3 or more), each weighing
+         0.5 ^ (its age / 24 hours): prices move. A copy read before the scroll count was recorded and with every slot
+         left is a clean copy (implied.CLEAN_K0)
   by kind of copy:
       clean, normal roll          B
       clean, odd roll             B x the product over its rolled stats of rho^(the roll in points). rho, the growth
@@ -38,8 +39,8 @@ LEVEL (the implied part: states nobody sold are backed out of the states that so
   structures are taken at the copy's own g and used-up share: one yardstick for the misses and the copy.
 
 No path search, no least squares (implied.py's first formulation had both). Every number is from sales strictly
-before the copy (but the typical clean copy and which stats' rolls count, as before); g and plain's share are refreshed
-every STEP hours.
+before the copy (but the typical clean copy and which stats' rolls count, as before); the types' roll growth and plain's
+share are refreshed every STEP hours.
 
     python research/equip_scrolled/ladder.py central/research.db out.pkl [NAME=value ...]
 Scores: README.md, "The ladder". The settings below were scanned and searched (ladder_tune.py, 2026-11-20): no tuned
@@ -65,17 +66,14 @@ H = 3600 * 1000
 LOW = {"WDEF", "MDEF", "HP", "MP"}   # their rolls don't make an odd roll, except in a type whose clean copies' prices move with them:
 LOWSLOPE = 0.08      # by this much (ln price) a point or more (0: never). On every sale given, as the typical copy is; 2026-11-20:
                      # Shield WDEF 0.16 a point (-4: x0.64 ... +4: x2.3), every other type and stat 0.00-0.03
-G0, KT = 1.5, 100.0  # the prior growth per point, weighing this many pair-points (10: slots left 38.8%, 30: 35.7%, 100: 32.5%)
-GRID = [round(1.15 + 0.05 * i, 2) for i in range(24)]   # g is snapped to it (the structures are cached per g)
+G0 = 1.5             # g, the growth per point, every type's
 TOP = 2.0            # W is linear above this many points a slot
 WEAPON_PLAIN = 0.5   # as the website formula
 PLAIN_OF = {}        # {type: its used-up value as a share of B} given outright (unset: WEAPON_PLAIN for a weapon, else measured); ladder_tune.py
 DL = 1.0             # a slot left apart is this many points apart (the level's distance)
-PREM_FLOOR, SP_MIN, NCAP, B_N = 0.5, 0.2, 3, 50   # guards: the other rolls' premium at least -PREM_FLOOR B; a finished copy is a point of g when its
-B_HL = 0.0           # B's sales weigh 0.5 ^ (age / this many hours) (0: the plain median)
-                     # scroll part is SP_MIN of its price or more; a state counts at most NCAP sales in a pair; B: the last B_N normal clean sales
+NCAP, B_N = 3, 50    # a state counts at most NCAP sales in a pair; B: the last B_N normal clean sales,
+B_HL = 24.0          # each weighing 0.5 ^ (age / this many hours) (0: the plain median; 12-48 alike, none 0.2 of a point worse)
 KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
-CLEANPAIRS = 1.0     # a pair of clean copies of one item that differ in a roll weighs this much of a finished pair in g (0: unused)
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
 MIN_B = 3
@@ -275,7 +273,7 @@ def dist_roll(a, b):
 # ---- the walk --------------------------------------------------------------------------------------------------------
 
 def pair_slopes(pts):
-    """[(slope, weight)] between the distinct-E medians of one item's finished points [(E, ln scroll part)]."""
+    """[(slope, weight)] between the distinct-roll medians of one item's clean copies [(roll in units, ln price)]."""
     by = collections.defaultdict(list)
     for E, y in pts:
         by[E].append(y)
@@ -285,11 +283,10 @@ def pair_slopes(pts):
 
 
 def walk(sales, cuts, every=False):
-    """({id: ln price} for the copies at or after cuts[0] (every: all copies), each from the sales before it, {type: g now}, {id: (ln structure,
+    """({id: ln price} for the copies at or after cuts[0] (every: all copies), each from the sales before it, {id: (ln structure,
     [ids of the earlier sales its level leaned on])})."""
     pred, note = {}, {}
-    g_of, share = {}, {}                              # per type, refreshed at each cut
-    fin_pts = collections.defaultdict(lambda: collections.defaultdict(list))   # type -> item -> [(E, ln scroll part)]
+    share = {}                                        # per type, refreshed at each cut
     cl_pts = collections.defaultdict(lambda: collections.defaultdict(list))    # type -> (item, stat) -> [(roll in units, ln price)] of clean copies with that one stat rolled
     norm_lp = collections.defaultdict(list)           # item -> ln prices of its normal clean copies (roll 0 of every stat)
     rho_T, rho_c = {}, {}                             # (type, stat) -> ln rho; (item, stat) -> (points then, ln rho)
@@ -303,23 +300,13 @@ def walk(sales, cuts, every=False):
     def refresh():
         every = [v for vs in used_up.values() for v in vs]
         for ty in {c["type"] for c in sales}:
-            sl, wt = [math.log(G0)], [KT]
-            for pts in fin_pts[ty].values():
-                for s, w in pair_slopes(pts):
-                    sl.append(s)
-                    wt.append(w)
             per = collections.defaultdict(lambda: ([], []))        # stat -> the clean pairs' slopes, weights
             for (it, st), pts in cl_pts[ty].items():
                 for s, w in pair_slopes(pts + zero(it)):
                     per[st][0].append(s)
                     per[st][1].append(w)
-                    if st in fam_stats[ty] and CLEANPAIRS:
-                        sl.append(s)
-                        wt.append(w * CLEANPAIRS)
-            g = math.exp(wmedian(np.array(sl), np.array(wt)))
-            g_of[ty] = min(GRID, key=lambda x: abs(x - g))
             for st, (a, b) in per.items():
-                rho_T[(ty, st)] = wmedian(np.array(a + [math.log(g_of[ty]) if st in fam_stats[ty] else 0.0]), np.array(b + [KR]))
+                rho_T[(ty, st)] = wmedian(np.array(a + [math.log(G0) if st in fam_stats[ty] else 0.0]), np.array(b + [KR]))
             v = used_up[ty] if len(used_up[ty]) >= 5 else every
             share[ty] = min(float(np.median(v)), 1.0) if len(v) >= 5 else 0.3
         rho_c.clear()
@@ -336,7 +323,7 @@ def walk(sales, cuts, every=False):
         n = len(pts) + len(norm_lp[c["item"]])
         if key not in rho_c or rho_c[key][0] != n:
             ps = pair_slopes(pts + zero(c["item"])) if pts else []
-            prior = rho_T.get((ty, st), math.log(g_of[ty]) if st in fam_stats[ty] else 0.0)
+            prior = rho_T.get((ty, st), math.log(G0) if st in fam_stats[ty] else 0.0)
             rho_c[key] = (n, wmedian(np.array([x[0] for x in ps] + [prior]), np.array([x[1] for x in ps] + [KI])))
         return rho_c[key][1]
 
@@ -363,7 +350,7 @@ def walk(sales, cuts, every=False):
         while ci < len(cuts) and cuts[ci] <= c["t"]:
             refresh()
             ci += 1
-        ty, g = c["type"], g_of[c["type"]]
+        ty, g = c["type"], G0
         k = round(PLAIN_OF.get(ty, WEAPON_PLAIN if c["weapon"] else share[ty]), 2)   # the used-up share now: the copy's and, for its level, the earlier copies'
         c["plain"] = k * c["B"]
         live, ask = every or c["t"] >= cuts[0], c.get("ask")
@@ -412,7 +399,7 @@ def walk(sales, cuts, every=False):
             off = tuple(sorted((s, v) for s, v in c["x"].items() if (s not in LOW or s in c["lowok"]) and s != s0
                                and (s not in gained or ((s, v),) in seen)))
             c["pts"] = [c["pts"][0]] + [(s, E) for s, E in c["pts"][1:] if s not in dict(off)]
-            c["prem"] = max(math.exp(odd_price(c, off)) - c["B"], -PREM_FLOOR * c["B"]) if off else 0.0
+            c["prem"] = math.exp(odd_price(c, off)) - c["B"] if off else 0.0
             hh = scr_h[(c["item"], s0)]
             if live:
                 p = s = structure(c, g, k)
@@ -423,11 +410,7 @@ def walk(sales, cuts, every=False):
             if ask or nogain:
                 continue
             hh.append(c)
-            if c["L"] == 0:
-                sp = c["price"] - c["plain"] - c["prem"]
-                if sp > SP_MIN * c["price"] and E0 >= 1:
-                    fin_pts[ty][c["item"]].append((E0, math.log(sp)))
-    return pred, g_of, note
+    return pred, note
 
 
 def cuts_of(copies):
@@ -450,7 +433,7 @@ def prices(db_path, asks=(), last=None):
             sales.append(c)
     sales.sort(key=lambda c: (c["t"], not c.get("ask")))   # (stable; a listed copy before a sale of the same moment)
     copies = prepare(db, sales, thin=1)[0]
-    pred, _, note = walk(copies, cuts_of(copies), every=True)
+    pred, note = walk(copies, cuts_of(copies), every=True)
     return {i: (p, *note.get(i, (p, []))) for i, p in pred.items()}
 
 
@@ -477,8 +460,7 @@ if __name__ == "__main__":
     db, sales, _, _ = IM.load(db_path)
     sales, FAMS, low_ok = prepare(db, sales)
     cuts = cuts_of(sales)
-    pred, g_of, _ = walk(sales, cuts)
-    print(f"{len(sales)} sales with B, {len(pred)} priced, {time.time() - t0:.0f} s; rolls that count beside the usual: {low_ok}; g per type now: "
-          + ", ".join(f"{t} {g}" for t, g in sorted(g_of.items())), file=sys.stderr)
+    pred, _ = walk(sales, cuts)
+    print(f"{len(sales)} sales with B, {len(pred)} priced, {time.time() - t0:.0f} s; rolls that count beside the usual: {low_ok}", file=sys.stderr)
     keep = ("id", "t", "price", "item", "name", "type", "N", "L", "k", "f", "final", "normal", "kind", "roll", "logB")
     pickle.dump({"rows": [{k: c[k] for k in keep} for c in sales], "pred": pred, "cuts": cuts}, open(out, "wb"))

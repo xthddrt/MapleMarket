@@ -1152,3 +1152,23 @@ Against the three fixes with everything kept, 90%: price-weighted -0.0034 .. -0.
 fair against the site's now: median x1.00, a tenth of the copies above x1.09, a tenth below x0.92.
 In the blend: the asks' weight by price stays (flat 4: +0.16 price-weighted, +0.43 typical; two steps at 100k: typical
 +0.06), min(n, 2) for the sales stays (flat 2: each sale equal +0.09). Waiting for the owner.
+
+## 2026-11-20: applied to the website (owner: "yes, all of it")
+
+The three fixes, the two removals and no bounds, as tested above. `implied.CLEAN_K0` on; `ladder.py`: `B_HL` 24, g =
+`G0` 1.5 for every type (KT, GRID, CLEANPAIRS, SP_MIN, PREM_FLOOR and the finished copies' pairs deleted; `walk` returns
+(prices, notes)); `model.py`: `ask_weight()`, `LADDER_W` 2, rule 3 only with `old=True`; the Equipment tab no longer
+shows a floor or a ceiling and shows the weight the listings had. Checked: the repo's ladder gives the tested prices
+(75,674 sales, largest difference 0) and the repo's model the tested site price on a sales-only run (76,115 sales, 0).
+The full site run (listed copies in it; a thin item's B from its clean listings lets 138 more sales be priced and
+teach), the same 76,253 sales, deployed -> new:
+| | every sale | after 11-19 22:39 |
+|---|---|---|
+| price-weighted | 19.71% -> **18.89%** | 21.12% -> **19.61%** |
+| each sale equal | 27.50% -> **25.92%** | 28.58% -> **26.84%** |
+| typical | 14.29% -> **13.24%** | 15.56% -> **14.52%** |
+Fair from the formula alone 37.4% -> 35.2%; the tab's sigma: sales 19% -> 18%, asks 30% -> 34%, formula 49% -> 47%.
+The 108,038 listed copies seen in the last 24 hours: none lost or gained a price; new fair / deployed fair median x1.00,
+the middle half x0.97-1.04, 5% below x0.87, 5% above x1.17 (formula-priced copies: 5% above x1.77, the ones the ceiling
+held down). Offers 2 sigma or more below fair 1,203 -> 1,400 (1,050 in both); at or under half of fair 697 -> 780.
+The research runs changed with it (the scorers' ladder is this one now; `model.run(old=True)` is still the benchmark).

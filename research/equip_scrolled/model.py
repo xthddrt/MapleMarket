@@ -5,14 +5,16 @@ equipments"): fundamental.py's baseline, for every sale and every listed copy. N
 
 A copy's fair price at a time (only what was read before it; README.md, "The baseline"):
   1. identical copies (same item, stats, slots left): the median of their earlier sales, weighing their number up to 2, the
-     10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 4, and the
-     ladder's price for the copy (2. below), weighing 0.5, averaged in logs (SALES_CAP, ASK_W, LADDER_W). Here WITHOUT the same seller's sales and asks and without the copy's own
+     10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 0.8 for a
+     copy worth up to 10k and 8 from 1M (ask_weight: cheap copies are listed carelessly, dear ones undercut closely), and
+     the ladder's price for the copy (2. below), weighing 2, averaged in logs. Here WITHOUT the same seller's sales and asks and without the copy's own
      (a listed copy must not price itself or its seller's other copies of it: the Equipment deviation page looks for
      cheap offers). fundamental.baseline() keeps them; on the sales that made no difference (20.9% -> 21.1%).
   2. none: the ladder, ladder.py (owner, 2026-11-20: "retain the exact formula with the 1.5 and 0.5 as the champion formula
      ... update the maplemarket repo and website with it"; README.md, "The ladder"): price = structure x the item's own
      level near that state, from the sales before the copy (the same seller's too; a listed copy's ask enters nothing).
-     Never above a better / below a worse copy's sale-based price. Every copy (owner, 2026-11-20: "the old formula
+     No longer held between a better and a worse copy's sale prices (rule 3; owner, 2026-11-20, after the ablation: the
+     ceiling bound on 37% of the sales and doubled the miss there). Every copy (owner, 2026-11-20: "the old formula
      shouldn't even be used anymore"): the first hours' too, an item with 1-2 clean sales or none (B as the formula had it,
      ladder.THIN_B), a scrolled copy that gained in no family's stat (its best family at 0 points); where the ladder still
      has no B, no price. Only with old=True (the scorers' benchmark): the formula before it, ledger_price.py (owner, 2026-11-17; standalone/FORMULA.md):
@@ -52,10 +54,17 @@ MIN_FLOOR_SALES = 3   # a worse copy raises a price (rule 3's floor) only with t
                       # (owner, 2026-11-17: "as conservative than not": 20.7% -> about 21.5% on the sales, kept for safety)
 MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule for scrolls and NX: 3 or more live asks)
 # The fair price where identical copies trade: the log-mean of their earlier sales' median weighing min(n, SALES_CAP), their
-# live asks' 10th percentile weighing ASK_W and the ladder (rule 3 applied) weighing LADDER_W (owner, 2026-11-20: "tune the
-# blend with identical sales with this new formulation"). Was: sales n, asks 2, no formula. Tuned on two halves of the items
-# (both chose 0.25-0.5 / 4 / 2-3) and checked on the 9.5 hours after: 25.2% -> 22.0% (README.md, "The blend")
-SALES_CAP, ASK_W, LADDER_W = 2, 4.0, 0.5
+# live asks' 10th percentile weighing ask_weight() and the ladder weighing LADDER_W (owner, 2026-11-20: "tune the blend with
+# identical sales with this new formulation"; then "identical asks weight is surprisingly high ... double check": on the
+# typical sale the asks are the worst of the three and the best only on dear copies). README.md, "the asks' weight
+# re-checked" and "ablation": no worse than asks 4 / ladder 0.5 on three measures, both halves of the items and the hours after
+SALES_CAP, LADDER_W = 2, 2.0
+ASK_W, ASK_LOW, ASK_FROM, ASK_TO = 8.0, 0.1, 4.0, 6.0   # the asks weigh ASK_W from 10^ASK_TO mesos, ASK_LOW of it up to 10^ASK_FROM
+
+
+def ask_weight(G):
+    """The identical asks' weight for a copy whose price level is G (log10 mesos)."""
+    return ASK_W * np.clip(ASK_LOW + (1 - ASK_LOW) * (G - ASK_FROM) / (ASK_TO - ASK_FROM), ASK_LOW, 1)
 
 
 def listed(db):
@@ -101,8 +110,9 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
         at = lambda j: np.array([lad[r["id"]][j] / np.log(10) if r["id"] in lad else np.nan for r in D.rows])   # noqa: E731
         G, F = at(0), at(1)
         nb = {i: [row[j] for j in lad[D.rows[i]["id"]][2] if j in row][-lp.NB_SHOWN:] for i in np.where(np.isfinite(G))[0]}
-    rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G)
-    P = mix(D, [(S, np.minimum(ns, SALES_CAP)), (np.where(na >= min_asks, A, np.nan), ASK_W), (rule3, LADDER_W)], rule3)
+    rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G) if old else G      # (the bounds: the old formula's only)
+    wa = ask_weight(np.where(np.isfinite(rule3), rule3, A))                         # (no ladder price: the asks' own level)
+    P = mix(D, [(S, np.minimum(ns, SALES_CAP)), (A, wa), (rule3, LADDER_W)], rule3)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
     # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back
@@ -121,7 +131,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
             # the evidence behind each price, for the Equipment deviation page (owner, 2026-11-17: "shows me all the sales
             # data that was used to derive the fair price"): the formula F (layer 1), the gap price G (F moved by nb:
             # the item's other copies' sales, layer 2; a clean normal copy: its nearby sales), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
-            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
+            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "wa": wa, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
 
 
 def self_check():

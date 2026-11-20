@@ -73,14 +73,14 @@ def evidence(m, i, pos):
     """The rest of what offer i's fair price was made from: {"a": the identical live asks it used (price each, the same
     seller's left out; only when 3 or more: the cheapest ASKS_SHOWN, "an" how many, "ap" their 10th
     percentile, the price used), "b": the item's clean normal price then, and for a formula price "f": the
-    formula alone, "g": after the move to the nearby sales, "l": the formula's price mixed into a price from identical copies, "nb": those nearby sales (positions in the item's "sales"
-    list), "lo" / "hi": the dearest worse / the cheapest better copy's price when it moved the price (rule 3), "lc" / "hc":
-    that copy's cell (its sales are in the item's list)}."""
+    formula alone, "g": after the move to the nearby sales, "l": the formula's price mixed into a price from identical copies,
+    "wa": the weight the asks had in it, "nb": those nearby sales (positions in the item's "sales" list)}."""
     D, ev = m["D"], {}
     if m["asks_used"][i]:
         p = np.sort(D.ak[i][0][~D.ak[i][1]])
         # (the cheapest ASKS_SHOWN, how many and their 10th percentile, the price used: every one made the file 4x as big)
         ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(np.percentile(p, 10)))
+        ev["wa"] = round(float(m["wa"][i]), 1)
     if np.isfinite(m["base"][i]):
         ev["b"] = round(10 ** m["base"][i])
     if m["src"][i] != "formula" and np.isfinite(m["rule3"][i]):   # the formula's part in a price from identical copies
@@ -89,12 +89,6 @@ def evidence(m, i, pos):
         for k, v in (("f", m["F"][i]), ("g", m["G"][i])):
             if np.isfinite(v):
                 ev[k] = round(10 ** v)
-        # rule 3, when it set the price: the bound and the cell whose sales set it (the page lists them)
-        bound = m["lo"][i] <= m["hi"][i]      # (rule 3 leaves the price alone where the floor is above the ceiling)
-        if bound and np.isfinite(m["lo"][i]) and m["lo"][i] > m["G"][i]:
-            ev["lo"], ev["lc"] = round(10 ** m["lo"][i]), int(m["lo_c"][i])
-        if bound and np.isfinite(m["hi"][i]) and m["hi"][i] < m["G"][i]:
-            ev["hi"], ev["hc"] = round(10 ** m["hi"][i]), int(m["hi_c"][i])
         ev["nb"] = [pos[j] for j in m["nb"].get(i, ()) if j in pos]
     return ev
 

@@ -351,12 +351,17 @@ owner asks for them (owner, 2026-10-11: they take too long): `refresh_scalp.py -
 `research/equip_scrolled/README.md`; about 90 s and 1.3 GB more; a failure never stops the Fair tab). It prices every
 equipment sale and every listed copy with the game server's stats, each from what was read before it: the earlier
 sales of identical copies (same item, stats and slots left; their median weighing their number up to 2), 3 or more
-live offers of them (the lowest 10%, weighing 4) and the ladder's price for the copy (weighing 0.5), averaged in logs;
-where no identical copy trades, the ladder alone (since 2026-11-20, owner: "the champion formula";
+live offers of them (the lowest 10%, weighing 0.8 for a copy worth up to 10k and 8 from 1M: cheap copies are listed
+carelessly, dear ones undercut closely) and the ladder's price for the copy (weighing 2), averaged in logs; where no
+identical copy trades, the ladder alone (since 2026-11-20, owner: "the champion formula";
 `research/equip_scrolled/ladder.py`: price = the copy's structure x the item's own level near that state; README there,
-"The ladder"; every copy, the old formula no longer used anywhere: owner, 2026-11-20); never from the copy itself or its
-seller's other copies of it. On the sales: 22.5% -> 20.9%
-price-weighted, the 9.5 hours after the tuning data 24.7% -> 21.9%, copies with no identical one trading 62.5% -> 44.1%
+"The ladder"; every copy, the old formula no longer used anywhere); never from the copy itself or its seller's other
+copies of it. Simplified after an ablation (owner, 2026-11-20: "yes, all of it"): the growth per point is 1.5 for every
+type, the clean price weighs recent sales more (half-life 24 h) and counts clean copies read before the scroll count was
+recorded, and a price is no longer held between a better and a worse copy's sale prices (that ceiling bound on 37% of
+the sales and doubled the miss there). On the sales, the site's price before -> after: 19.7% -> 18.9% price-weighted,
+27.5% -> 25.9% each sale equal, 14.3% -> 13.2% typical; the hours after the tuning data 21.1% -> 19.6%; copies with no
+identical one trading 37.4% -> 35.2%
 there. Two things use it:
 - **The Fair price tab's Stat-adjusted switch.** A copy's factor is now the model's fair for that copy / the item's
   clean normal price then (before: `equip_value.py`'s stat factors, unscrolled copies only; scrolled copies had none).
