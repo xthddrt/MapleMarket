@@ -1603,3 +1603,17 @@ The website's price (central.db of 19:02, 81,361 sales; the site now 18.58% pric
 and no worse on the sales, and each reprices a fifth to two fifths of the listed failed-slot copies. Everything else
 earns its place on one of the two checks. Same numbers, fewer names: the three in the roll's growth and B's minimum are
 all 3 (KI, KR, NCAP, MIN_B), `level()` is `moved()` towards the structure itself.
+
+## 2026-11-20: the exponential discount and the two trims applied to the website (owner: "Yes, apply those")
+
+`ladder.py`: a scrolled copy with R_FROM (8) points or more starts from structure x (1 + delta)^r, r its points from the
+8th on, delta the median of ln(sold / structure) / r over its group's earlier scrolled sales with 8+ points (from
+POOL_MIN 8; armour's r capped at ARM_RMAX 3: flat from 10 points); under 8 points the structure itself (the factor f
+dropped). The table (POOL_AT, the two sides of 10 points) is gone. `model.py`: identical copies' sales weigh 1 whatever
+their number (SALES_CAP gone). The failed-slot rule (THETA) unchanged: still open. Checked: the repo ladder against the
+tested lab run on research.db, every one of 80,948 sales the same (largest difference 0); the repo's site run against
+the lab's re-blend, the same (0). The site's price on central.db of 19:02 (81,361 sales), before -> after: 18.58% ->
+18.51% price-weighted (-0.07 [-0.23, +0.05]), 26.08% -> 26.03% each sale equal, 13.28% -> 13.26% typical; the hours after
+11-19 22:39 -0.21; no identical copy trading -0.25. Listed copies of the last 24 hours (109,185): 3.2% move by 5%+, 64 up
+and 50 down by 30%+; at or under half of fair 787 -> 767. Fish Spear +15 (55 attack, asked 449,001) 735k -> 582k;
+Scimitar +15 1.56M -> 884k; Nakamaki +13 695k -> 608k; Black Dragon Robe 854k -> 919k.

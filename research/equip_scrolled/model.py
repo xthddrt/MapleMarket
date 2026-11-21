@@ -4,7 +4,7 @@ equipments"): fundamental.py's baseline, for every sale and every listed copy. N
     m = model.run(db_path)      # every equipment sale and every listed copy (one per serial and stats, at its first reading)
 
 A copy's fair price at a time (only what was read before it; README.md, "The baseline"):
-  1. identical copies (same item, stats, slots left): the median of their earlier sales, weighing their number up to 2, the
+  1. identical copies (same item, stats, slots left): the median of their earlier sales, weighing 1 whatever their number, the
      10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 8 x (the
      copy's price rank among the sales)^2 (ask_weight: cheap copies are listed carelessly, dear ones undercut closely), and
      the ladder's price for the copy (2. below), weighing 2, averaged in logs. Here WITHOUT the same seller's sales and asks and without the copy's own
@@ -53,12 +53,13 @@ MIN_SIGMA_N = 30      # a (kind, source) group with fewer sales takes its source
 MIN_FLOOR_SALES = 3   # a worse copy raises a price (rule 3's floor) only with this many sales; a better one lowers it from any
                       # (owner, 2026-11-17: "as conservative than not": 20.7% -> about 21.5% on the sales, kept for safety)
 MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule for scrolls and NX: 3 or more live asks)
-# The fair price where identical copies trade: the log-mean of their earlier sales' median weighing min(n, SALES_CAP), their
+# The fair price where identical copies trade: the log-mean of their earlier sales' median weighing 1 (their number does not
+# count: the ladder's level already counts the item's nearby sales; owner, 2026-11-20, "Yes, apply those"), their
 # live asks' 10th percentile weighing ask_weight() and the ladder weighing LADDER_W (owner, 2026-11-20: "tune the blend with
 # identical sales with this new formulation"; then "identical asks weight is surprisingly high ... double check": on the
 # typical sale the asks are the worst of the three and the best only on dear copies). README.md, "the asks' weight
 # re-checked" and "ablation": no worse than asks 4 / ladder 0.5 on three measures, both halves of the items and the hours after
-SALES_CAP, LADDER_W = 2, 2.0
+LADDER_W = 2.0
 ASK_W, ASK_POW = 8.0, 2   # the asks weigh ASK_W x (the copy's price rank among the sales)^ASK_POW. No number in mesos (owner, 2026-11-20:
                           # "minimum things that should be re-tuned when we have more data"): it fits as 0.8 at 10k to 8 at 1M did
 
@@ -102,7 +103,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
     L = mix(D, [(S, ns), (A, 2.0)])
     X = fu.Prep(D, L=L, min_floor=MIN_FLOOR_SALES)
     row = {r["id"]: i for i, r in enumerate(D.rows)}
-    start = np.zeros(D.n)      # log10 of the factor a scrolled copy's structure started from (ladder.py: its group's sold / structure)
+    start = np.zeros(D.n)      # log10 of the factor a scrolled copy's structure started from (ladder.py: its group's rate a point ^ its points from the 8th on)
     if old:      # the formula before the ladder (the research benchmark only)
         tree = X.formula(fu.R, fu.LAM)
         F, G, used = lp.price(D, X.b, X.share, tree, X.funds[("linear", True, "best")])
@@ -115,7 +116,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
         nb = {i: [row[j] for j in lad[D.rows[i]["id"]][2] if j in row][-lp.NB_SHOWN:] for i in np.where(np.isfinite(G))[0]}
     rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G) if old else G      # (the bounds: the old formula's only)
     wa = ask_weight(np.where(np.isfinite(rule3), rule3, A), rule3[D.real & np.isfinite(rule3)])   # (no ladder price: the asks' own level)
-    P = mix(D, [(S, np.minimum(ns, SALES_CAP)), (A, wa), (rule3, LADDER_W)], rule3)
+    P = mix(D, [(S, 1.0), (A, wa), (rule3, LADDER_W)], rule3)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
     # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back

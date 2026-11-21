@@ -124,11 +124,11 @@
   <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Fair</b>: the
     equipment model's price for that exact copy when it was first seen (research/equip_scrolled/model.py), never from the
     copy itself or its seller's other sales and offers of it. <b>Fair from</b>: <b>sales n</b> = the median of n earlier
-    sales of identical copies (same item, stats and slots), with 3 or more live offers of them and the formula mixed in; <b>asks n</b> =
+    sales of identical copies (same item, stats and slots; their median, however many), with 3 or more live offers of them and the formula mixed in; <b>asks n</b> =
     no such sale, the lowest 10% of n live offers of identical copies, the formula mixed in; <b>formula</b> = no identical copy trades:
     the ladder (each stat point multiplies the scroll part by 1.5; its level from the scroll prices), moved
-    toward what the item's nearest sold states sold for; a scrolled copy first by what scrolled copies of its group (armour, weapons,
-    low-tier weapons) with as many points (under 10, or 10 and more) sold for against the same ladder. Listings count more the dearer
+    toward what the item's nearest sold states sold for; a scrolled copy with 8 or more points first by its group's rate a point (armour, weapons,
+    low-tier weapons: what their scrolled copies sold for against the same ladder, per point from the 8th on; armour's up to 10 points). Listings count more the dearer
     the copy is among equipment (cheap copies are listed carelessly).
     <b>σ below fair</b>: log10(price ÷ fair) ÷ σ; negative is below fair. <b>σ %</b>: how far real sales of that kind of
     copy, priced the same way, land from this fair price (measured: the middle two thirds of them are within it). A
@@ -249,7 +249,7 @@ function evidence(r) {
     const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
     h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
          `the ladder: the item's clean price, each stat point multiplying the scroll part by 1.5, its level set so that scrolling a clean copy just pays: <b>${fmt(ev.f)}</b>` +
-         (ev.k != null ? `; times <b>${ev.k}</b>, what scrolled copies of its group with as many points sold for against this ladder${nb.length ? "" : `: <b>${fmt(ev.g)}</b>`}` : "") +
+         (ev.k != null ? `; times <b>${ev.k}</b>, its group's rate a point from the 8th on (what scrolled copies of its group sold for against this ladder) for its points${nb.length ? "" : `: <b>${fmt(ev.g)}</b>`}` : "") +
          (nb.length ? `; moved by how the item's nearest sold states sold against the same ladder (the ${nb.length} below; the nearer and the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
          `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;
     h += `<h3>The item's other copies' earlier sales it was moved toward, newest first</h3>` + saleTable(nb, lab);
