@@ -1678,3 +1678,10 @@ miss). Against the site: +0.06 .. +0.34 points price-weighted, +0.42 .. +0.59 ea
 after 11-19 22:39 14.70% against 14.77%; by kind the same within 0.6 points but copies with slots used and no gain
 31.4% / 24.9% against 29.3% / 22.6% (the ladder's other states). Three numbers instead of the ladder and its 25 or so:
 H 5 sales, the asks' 8 against the sales' 2, the power 2 (the 10th percentile and 3 asks as the site has them).
+The offers' weight made simple (owner: "this offer ask part ... so unneccesarily complex ... as simple as possible while
+still adding real pricing metric benefits"): fair = (1 - share) x S + share x A in logs, S alone with under 3 offers; the
+same 62,601 sales, H 5 (H 3 alike): share 0 15.35% / 22.49% / 11.80%; 0.2 14.83 / 22.24 / 11.70; 0.35 14.54 / 22.23 /
+11.82; **0.5 14.37 / 22.39 / 12.05** (against the site +0.15 .. +0.48 price-weighted); the copy's rank 14.43 / 22.24 / 11.76;
+rank^2 14.35 / 22.16 / 11.63; 8 rank^2 / (2 + 8 rank^2) 14.27 / 22.18 / 11.69. Half and half takes 1.0 of the 1.1
+points the offers can give price-weighted, with no rank; the rank's only gain is the typical sale (cheap copies'
+offers are careless).
