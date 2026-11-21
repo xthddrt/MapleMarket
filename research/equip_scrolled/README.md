@@ -1707,3 +1707,8 @@ Floor 0, ceiling 0.60: the cheapest 1% half-way 778,962 steepness 5.09 (0.53% of
 of fair under 30k, a trough of 0.05-0.25 at 100k-700k, 0.46-0.57 from 1m): the fit flips between a step and a gentle
 rise as the share moves. The tab (review/equip_deviation.html): a BUY is a copy priced from 3+ identical sales at or
 under (0.60 / (1 + (572,527 / fair)^1.99)) x fair.
+**2026-11-21, the tab's curve changed** (owner: "1.5% bottom, 0.75 ceiling, 0 floor"): half-way 554,435, steepness 0.77,
+buys 1.22% of the mesos (bid 0.03 x fair at 10k, 0.16 at 100k, 0.29 at 300k, 0.46 at 1m, 0.59 at 3m). Copies seen only
+sold count as sales alone in the fit (counting them as offers too counted each sold bargain twice). Floor 0, ceiling
+0.75, the cheapest 1% / 1.25% / 1.75% / 2%: half-way 1,028,963 / 784,876 / 385,378 / 248,344, steepness 1.29 / 1.00 /
+0.63 / 0.50; with ceiling 0.60 the 1% and 1.25% fits are steps at ~600k-800k.
