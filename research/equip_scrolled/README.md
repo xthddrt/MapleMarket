@@ -1653,3 +1653,28 @@ THETA gone (and from ladder_tune.py's search). Checked: the repo ladder against 
 of 82,732 sales the same (largest difference 0); the repo's website run against the tested one, the same (0). The site's
 price on central.db of 21:28, before -> after: 18.50% -> 18.46% price-weighted, 26.01% -> 25.96% each sale equal, 13.27%
 typical; Cutlus +5 attack, 6 of 7 slots 190,207 -> 5,576.
+
+## 2026-11-20: copies with 3+ identical earlier sales priced from those sales alone (tested; NOT on the website)
+
+Owner: "We will only be trading equipments that have effectively >=3+ identical sales ... the most simple formulation
+... minimizing the miss-rate metric for equipments that have >=3+ identical sales ... or is it the best way ...
+literally with those sales data of some sort of EWMA and lowest ask lower of both". The site's model on central.db of
+22:29 (model.run): 62,601 of 84,961 sales (74%; 57% of the mesos) have 3+ earlier sales of identical copies (same item,
+stats, slots left) by other sellers: clean normal 42,011 (85% of its mesos), clean odd 16,235 (65%), scrolled finished
+1,855 (39%), scrolled with slots left 534 (26%), slots used with no gain 1,966 (54%). On them (price-weighted / each
+sale equal / typical; S = the weighted median of those sales, each weighing half as much as the sale H sales newer;
+A = the 10th percentile of 3+ live identical asks by other sellers; q = the copy's price rank among the equipment sold):
+| | price-wtd | each equal | typical | 1M+ |
+|---|---|---|---|---|
+| the site now (ladder 2 + identical sales 1 + asks 8 q^2) | 14.08% | 21.68% | 11.40% | 9.09% |
+| A: S only, plain median / H 3 / H 5 / H 10 / 24 h | 17.15 / 15.20 / 15.35 / 15.72 / 15.43 | 22.5-23.0 | 11.4-12.5 | |
+| B: min(S, A) ("lower of both"), H 3 / 5 / 10 | 14.93 / 14.89 / 15.01 | 22.6-23.1 | 12.50 (leans low: sold / fair 1.01-1.02) | 9.4-10.7 |
+| C: 0.8 S + 0.2 A, H 3 / 5 / 10 | 14.71 / 14.83 / 15.12 | 22.1-22.6 | 11.6-12.0 | 9.7-11.2 |
+| S with the same seller's earlier sales too (H 3, 5) | as without (+-0.02) | | | |
+| a trimmed recency-weighted mean for S (x2 from the median dropped) | 0.1 worse than the median | | | |
+| **S (H 5) weighing 2 + A weighing 8 q^2** | **14.27%** | **22.18%** | **11.68%** | 9.17% |
+The asks' weight rising with the copy's price is what closes most of the gap (dear copies carry the price-weighted
+miss). Against the site: +0.06 .. +0.34 points price-weighted, +0.42 .. +0.59 each sale equal (90%, items resampled);
+after 11-19 22:39 14.70% against 14.77%; by kind the same within 0.6 points but copies with slots used and no gain
+31.4% / 24.9% against 29.3% / 22.6% (the ladder's other states). Three numbers instead of the ladder and its 25 or so:
+H 5 sales, the asks' 8 against the sales' 2, the power 2 (the 10th percentile and 3 asks as the site has them).
