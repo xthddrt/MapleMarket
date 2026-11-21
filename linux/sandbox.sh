@@ -21,8 +21,9 @@
 # host name, Windows MachineGuid and InstallDate, kept in ~/.config/maple-sandbox-N/id/<account>/, outside; the user
 # list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
 # /etc/fstab (disk UUIDs), the SSH host keys,
-# monitor EDIDs, the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU
-# model (the cpuid instruction), the GPU (the game draws with it), the public IP.
+# monitor EDIDs, the boot line; hidden: firmware variables; the account's own made-up board in place of the PC's make,
+# model, BIOS and board serial (DMI). Not hideable: the CPU model (the cpuid instruction), the GPU (the game draws with
+# it; Wine's WMI lists the Vulkan devices), the public IP.
 #
 # One sandbox per display, kept up like the display: every Wine program of a prefix must share one wineserver, and a
 # process can't join a sandbox's namespaces later (nsenter, pasta PID: EPERM), so a loop inside runs what it's sent
@@ -94,7 +95,7 @@ if ! up; then
     # /sys: only the GPU and the CPU (owner, 2026-11-16: monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
     # the ACPI tree, input, sound and disk models in the whole /sys): each render node's device, the drm and char-device
     # links to it, its PCI bus link, /sys/devices/system/cpu (Wine's processor topology). Monitors' EDIDs blank.
-    sysargs=(--dir /sys --ro-bind /sys/devices/system/cpu /sys/devices/system/cpu)
+    sysargs=(--dir /sys --ro-bind /sys/devices/system/cpu /sys/devices/system/cpu --ro-bind "$ID/dmi" /sys/class/dmi/id)
     for r in /sys/class/drm/renderD*; do
         g=$(readlink -f "$r/device") && [ -d "$g" ] || continue
         sysargs+=(--ro-bind "$g" "$g")

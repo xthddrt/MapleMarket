@@ -155,11 +155,12 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
 - **Hardware IDs:** a machine-id and MAC of its own (made once, kept outside in `~/.config/maple-sandbox-5/`), hostname
   `maple`, the user list without real names; blank: disk, USB, Wi-Fi, Bluetooth serials and addresses, `/etc/fstab`
   (disk UUIDs), the SSH host keys, monitor EDIDs,
-  the boot line; hidden: the PC's make, model and BIOS (DMI), firmware variables. Not hideable: the CPU model, the GPU,
-  the public IP.
+  the boot line; hidden: firmware variables. The PC's make, model, BIOS and board serial (DMI) are the account's own
+  made-up retail board (2026-11-21; `linux/sandbox_identity.py`), not this PC's; Wine's system UUID is the account's
+  machine-id. Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
-  and `/sys/devices/system/cpu`. Nothing else of `/sys` exists inside.
+  `/sys/devices/system/cpu`, and the account's made-up board at `/sys/class/dmi/id`. Nothing else of `/sys` exists inside.
 - **Uptime 1 hour**: a time namespace (`linux/packet_redirect.sh`) moves boot time and the tick count so they read
   1 hour when the sandbox starts (then they count up as usual); the wall clock is real.
 - **Trackers named to nowhere** in the sandbox's `/etc/hosts` (IPv4 and IPv6): Google Analytics, Tag Manager,

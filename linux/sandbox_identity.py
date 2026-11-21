@@ -45,7 +45,39 @@ def new_identity():
         "mac": "02:" + ":".join(f"{b:02x}" for b in secrets.token_bytes(5)),   # (locally administered, unicast)
         "hostname": "desktop-" + "".join(secrets.choice(alnum) for _ in range(7)),
         "machine_guid": str(uuid.uuid4()),
+        "dmi": new_dmi(),
     }
+
+
+# The PC's make, model, BIOS and board serial as Wine reads them from /sys/class/dmi/id (Windows' SMBIOS: WMI's
+# Win32_BaseBoard, Win32_ComputerSystem, Win32_BIOS; the analytics SDK's mid2 hashes the board's model and serial).
+# Hidden, every account sent the same blanks (owner, 2026-11-21: "include in the sandbox CPU and graphics card", "Yes,
+# do that"). Retail LGA1700 boards an i5-14400 using its own graphics fits; '#' a digit, '@' a capital letter.
+# shortcut: the boards' strings are as these makers usually fill them, not copied from a real board's dmidecode.
+COMMON = {"product_version": "System Version", "product_serial": "System Serial Number", "product_sku": "SKU",
+          "product_family": "To be filled by O.E.M.", "board_asset_tag": "Default string", "chassis_type": "3",
+          "chassis_vendor": "Default string", "chassis_version": "Default string", "chassis_serial": "Default string",
+          "chassis_tag": "Default string", "chassis_asset_tag": "Default string"}
+BOARDS = (
+    {"sys_vendor": "ASUS", "product_name": "System Product Name", "board_vendor": "ASUSTeK COMPUTER INC.",
+     "board_name": "PRIME B760M-A D4", "board_version": "Rev 1.xx", "board_serial": "23#############",
+     "bios_vendor": "American Megatrends Inc.", "bios_version": "1820", "bios_date": "03/20/2024"},
+    {"sys_vendor": "Micro-Star International Co., Ltd.", "product_name": "MS-7D98", "product_version": "1.0",
+     "board_vendor": "Micro-Star International Co., Ltd.", "board_name": "PRO B760M-A WIFI DDR4 (MS-7D98)",
+     "board_version": "1.0", "board_serial": "07D9811_N@1E######",
+     "bios_vendor": "American Megatrends International, LLC.", "bios_version": "1.H0", "bios_date": "05/14/2024"},
+    {"sys_vendor": "Gigabyte Technology Co., Ltd.", "product_name": "B760M DS3H DDR4", "product_version": "Default string",
+     "board_vendor": "Gigabyte Technology Co., Ltd.", "board_name": "B760M DS3H DDR4", "board_version": "x.x",
+     "board_serial": "SN#######@###", "bios_vendor": "American Megatrends International, LLC.",
+     "bios_version": "F15", "bios_date": "04/11/2024"},
+)
+
+
+def new_dmi():
+    d = {**COMMON, **secrets.choice(BOARDS)}
+    d["board_serial"] = "".join(secrets.choice(string.digits) if c == "#" else
+                                secrets.choice(string.ascii_uppercase) if c == "@" else c for c in d["board_serial"])
+    return d
 
 
 def read_reg(path):
@@ -94,6 +126,11 @@ def ensure(state, account, prefix):
     f = os.path.join(d, "identity.json")
     if os.path.exists(f):
         ident = json.load(open(f))
+        if "dmi" not in ident:   # (an identity from before 2026-11-21: its board added once, then kept)
+            ident["dmi"] = new_dmi()
+            with open(f + ".tmp", "w") as out:
+                json.dump(ident, out, indent=1)
+            os.replace(f + ".tmp", f)
     else:
         legacy = os.path.join(state, "machine-id")
         first = not os.path.isdir(ids) or not os.listdir(ids)
@@ -104,6 +141,7 @@ def ensure(state, account, prefix):
                 "mac": open(os.path.join(state, "mac")).read().strip(),
                 "hostname": "maple",
                 "machine_guid": r.get(("Software\\\\Microsoft\\\\Cryptography", "MachineGuid"), "").strip('"') or str(uuid.uuid4()),
+                "dmi": new_dmi(),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:
@@ -120,6 +158,10 @@ def ensure(state, account, prefix):
     for name, key in (("machine-id", "machine_id"), ("mac", "mac"), ("hostname", "hostname")):
         with open(os.path.join(d, name), "w") as out:
             out.write(ident[key] + ("\n" if name != "mac" else ""))
+    os.makedirs(os.path.join(d, "dmi"), exist_ok=True)   # (bound at /sys/class/dmi/id inside; linux/sandbox.sh)
+    for name, value in ident["dmi"].items():
+        with open(os.path.join(d, "dmi", name), "w") as out:
+            out.write(value + "\n")
     if os.path.exists(reg):
         write_reg(reg, ident)
     return d
