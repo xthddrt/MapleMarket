@@ -201,6 +201,8 @@ def check_quote_events():
 KEEP_NOSTATS = False   # equipment read without its stats kept (owner, 2026-10-12, the website's Fair tab only:
                        # equipment isn't hovered since 2026-10-11, so every new reading of it has none and the tab's
                        # equipment stopped updating; export_fair.py builds its own events with this on, never the cache)
+KEEP_SCROLLED = False  # scrolled equipment kept (owner, 2026-11-21, the website's Fair tab only: its totals count every
+                       # sale and offer; its line and dots only the copies the equipment model prices from 3+ identical sales)
 KEEP_TIMED = False     # time-limited copies (expires_at, from the game server's data, 2026-11-15) kept: for an item
                        # that also comes permanent they are another product, so never in its fair price; export_fair.py
                        # keeps them to list them (permanent_items says which items that is)
@@ -307,7 +309,7 @@ def _build():
     ids = same_item_ids()
     print(f'screen-era ids onto the server\'s: {ids}', file=sys.stderr)
     s = onto_server_ids(recharge_unit(s, "price_raw", "quantity"), ids)
-    s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & ~s.scrolled
+    s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & (KEEP_SCROLLED | ~s.scrolled)
           & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
     s['lp'] = np.log10(s.price_each.astype(float))
     s['segment'] = _segment(s.category, s.is_cash)
@@ -337,7 +339,7 @@ def _build():
         raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
     ev = onto_server_ids(recharge_unit(ev, "price_bundle", "qty_items"), ids)
     ev = ev[(KEEP_NOSTATS | ~ev.equip_nostats)
-            & ~ev.scrolled & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
+            & (KEEP_SCROLLED | ~ev.scrolled) & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
     ev['segment'] = _segment(ev.category, ev.is_cash)
     quotes = pd.DataFrame({
         'obs_id': ev.listing_id.astype(int).values, 'key': ev.key.astype(str).values,

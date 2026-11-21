@@ -242,6 +242,7 @@ def main(argv=None):
     # they were. This tab's own events (data.KEEP_NOSTATS), never the shared cache (the feed and backtests keep theirs).
     import types
     H.KEEP_NOSTATS = True
+    H.KEEP_SCROLLED = True   # (in the totals and tables; the line and dots: only 3+ copies, clean_equivalent / eq.sp)
     H.KEEP_TIMED = True   # (listed on the tab, flagged; the fair price is from the permanent copies only)
     sales, quotes, keys = H._timed_build()
     raw = types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
