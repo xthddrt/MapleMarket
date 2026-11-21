@@ -84,6 +84,7 @@ H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
 THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
 POOL_MIN, POOL_AT, LOW_GAP = 8, 10.0, 15   # a scrolled copy's start (see the top): its group's pool from POOL_MIN sales, split at POOL_AT
                      # points; a weapon is low-tier LOW_GAP levels below its type's top traded tier (POOL_MIN huge: no table)
+UNK_MARGIN = 2.0     # (prepare: a copy without a scroll count is a scrolled one from this many 100% scrolls above the best clean roll; 1: the same fit)
 MIN_B = 3
 THIN_B = 0           # 1: where an item has fewer than MIN_B earlier clean sales, B as the website's formula had it (the median of
                      # 1-2, else the 25th percentile of MIN_B or more clean copies listed in the LIVE_H hours before); the website's
@@ -197,6 +198,18 @@ def prepare(db, sales, thin=None):
             FAMS[ty] = [f for name, f in fam_all.items() if name.startswith(pre + " ")]
         t0 = typ[c["item"]]
         c["x"] = {s: c["final"].get(s, 0) - t0.get(s, 0) for s in set(c["final"]) | set(t0) if round(c["final"].get(s, 0) - t0.get(s, 0))}
+    # a copy read before the scroll count was recorded, with slots used (implied.UNKNOWN_K; 758 sales of 11-11 .. 11-17): a scroll
+    # passed if a scroll family's stat is UNK_MARGIN of its 100% scroll or more above the best roll of the item's clean copies
+    # (it is then a scrolled copy; how many passed does not matter here). Else it could be a clean copy with failed slots: left out
+    roll_top = collections.defaultdict(float)
+    for c in sales:
+        if c["k"] == 0 and c["f"] == 0 and not c.get("ask"):
+            for s, v in c["x"].items():
+                roll_top[(c["item"], s)] = max(roll_top[(c["item"], s)], v)
+    for c in sales:
+        if c["k"] is None and any(c["x"].get(f["stat"], 0) >= roll_top[(c["item"], f["stat"])] + UNK_MARGIN * f["unit"] for f in FAMS[c["type"]]):
+            c["k"], c["f"] = 1, c["N"] - c["L"] - 1
+    sales = [c for c in sales if c["k"] is not None]
     low_ok = collections.defaultdict(set)   # {type: the LOW stats that count as a roll there}
 
     def classify():

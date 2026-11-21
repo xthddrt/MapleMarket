@@ -1390,3 +1390,49 @@ sys.path.insert, the working tree's ladder.py: it was the old blend and bounds o
 the website. So "19.71% -> 18.89%" measured the blend and the bounds only and left the ladder's own fixes out of the
 gain; the research-level tests (stashed or explicitly imported copies) were not affected. From now: the "before" of a
 site comparison is run from the repository with the edits stashed (as here).
+
+## 2026-11-20: the Fish Spear, the cap again, the per-point shape, and 758 sales the ladder left out (`implied.UNKNOWN_K`, off: NOT on the website yet)
+
+Owner: "what happened to the fish spear +15 weapon rule is 40k. theres no way its 978k ... the table factor is inherently
+an incorrect methodology ... the structure is scaled up with an exponential function ... the table factor is a one time
+multiplicitive function"; then, with the Sales tab open: "there is actually a sale previously before the server era ...
++15 fish spear [438,888] ... see if there are additional sales data we can incorporate ... the fair is probably closer
+to ~435k than 935k".
+**The weapon rule** was deleted in the last change (left out on my advice: nothing in the sales). **It stays out**: a
+Fish Spear with 54 attack sold at 438,888 on 11-15; the rule prices it at 40k (x2) to 60k (x3). On the sales the rule
+is flat (table + cap x1.5 / 2 / 3 / 4: +0.02 / 0.00 / -0.01 / -0.02 points); low-tier weapons with 10+ points sold at
+0.6 to 5.3 times the higher-base item's price at their attack (median 2.9 at 10-13 points): not a bound.
+**The sale was not in the ladder.** `implied.load` took a sale without a scroll count only with every slot left
+(CLEAN_K0). 758 sales of 11-11 .. 11-17 have checked stats, slots used and no scroll count (the scrolled and failed
+copies of the days before the scroll count was read); the site's identical-copy part already used them, the ladder did
+not. With `UNKNOWN_K` such a copy is a scrolled one when a scroll family's stat is `UNK_MARGIN` (2) 100% scrolls or more
+above the best roll of the item's clean copies (510 sales, 76 items, 430M mesos; margin 1: 515, the same fit); the 248
+others could be clean copies with failed slots and stay out. The same 79,185 sales, live -> with them (research.db of
+17:08, walk-forward): every sale 19.90% -> 19.36% (-0.54 [-0.75, -0.30]), half A -0.75, half B -0.53, after 11-19 22:39
+-0.12; each sale equal -0.02; typical -0.04; weapons' scrolled -0.6, armour's -1.8, low-tier weapons with 10+ points
+54.0% -> 48.8%, weapons with no nearby sale -4.2, armour with none -5.2: nothing worse. The 515 themselves, each from
+the sales before it: 23.6% price-weighted, 12.8% typical, sold / fair 1.01.
+The site's price (full run, the same 79,779 sales): 18.49% -> 18.11% price-weighted (90%: -0.0022 .. -0.0008 log10), each
+sale equal 26.03% -> 26.03%, typical 13.25% -> 13.24%; no identical copy 33.7% -> 31.9%; scrolled copies 15.7% -> 14.8%;
+307 more sales priced. Listed copies of the last 24 hours: 3% change by 1% or more (median x1.02).
+**The Fish Spear.** The Sales tab counts "+15" from the game's base (39); the Equipment tab from the typical clean copy
+(40). The copy that sold has 54 attack; the one listed at 449,001 has 55. With the older sales: the 54-attack copy
+listed at 399,999: 512,520 (its identical sale 438,888 and the ladder's 553,847); the 55-attack one: 978,172 -> 735,488
+(the structure adds 24% for the point, and a sale a point away is trusted 59%, not 67%). The other low-tier listings
+move up about 10% (Scimitar +15 1.34M -> 1.56M, Nakamaki +13 629k -> 695k): the older low-tier sales sold nearer their
+structure.
+**The per-point shape** (the factor falls inside "10 points and more": low-tier 0.46 / 0.64 / 0.30 at 10-12 / 12-14 / 14+,
+armour 1.36 / 1.63 / 1.02; Theil-Sen growth a point against the structure's 1.5: weapons near the top 1.46, low-tier
+1.31, armour 1.59). Every way of putting a slope in fits the SALES worse than the flat cell (against the table; low-tier
+weapons with 10+ points in brackets, 28-34 sales):
+| tried | every sale | [low-tier 10+, typical] |
+|---|---|---|
+| a line in the points per group, in the table's place | +0.17 | [+2.0]; weapons with no nearby sale +12.2 |
+| the 10+ cell with its own slope (from 30 / 20 sales) | +0.02 / +0.10 | [+4.5 / +13.0] |
+| the same, the older sales in | +0.06 | [+9.6] |
+| the factor in the yardstick too (misses against corrected structures) | +0.06 | [+24] |
+| a third range from 12 / 13 / 14 points | +0.02 / +0.08 / +0.05 | [+13 / +6 / +2] |
+| low-tier 10+ factor x 0.9 / 0.8 / 0.7 a point | 0.00 / +0.01 / +0.02 | [+7 / +15 / +21] |
+| the higher-base item priced by its own roll growth (in the cap) | +0.03 | [+28] |
+So the objection is right about the shape and the sales are too few to carry it (34 low-tier sales with 10+ points):
+the flat cell and the item's own nearest sales stay; more sales in is what moved the price.
