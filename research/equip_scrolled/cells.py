@@ -180,10 +180,11 @@ class Data:
                         self.better[i, 1] = P[dom & (W != me)].min()
 
     # ---- comparables -------------------------------------------------------------------------------------------
-    def sales_comp(self, last=None, half_h=None, seller=True, serial=True, lookback_h=None):
+    def sales_comp(self, last=None, half_h=None, seller=True, serial=True, lookback_h=None, half_n=None):
         """(log10 comparable, how many) from each sale's earlier identical sales: the median of the last `last`
-        (all), weighted 0.5 ^ (age / half_h) when given; seller / serial False: without the same seller's / the same
-        copy's earlier sales; lookback_h: only sales seen in the last so many hours."""
+        (all), weighted 0.5 ^ (age / half_h) when given, or 0.5 ^ (the sales newer than it / half_n); seller / serial
+        False: without the same seller's / the same copy's earlier sales; lookback_h: only sales seen in the last so
+        many hours."""
         out, cnt = np.full(self.n, np.nan), np.zeros(self.n, int)
         for i, (y, age, ss, sr, _) in enumerate(self.sc):
             m = np.ones(len(y), bool)
@@ -197,7 +198,8 @@ class Data:
             if last:
                 y, age = y[-last:], age[-last:]
             if len(y):
-                out[i], cnt[i] = (wmedian(y, 0.5 ** (age / (half_h * H))) if half_h else np.median(y)), len(y)
+                wt = 0.5 ** (age / (half_h * H)) if half_h else 0.5 ** (np.arange(len(y))[::-1] / half_n) if half_n else None
+                out[i], cnt[i] = (wmedian(y, wt) if wt is not None else np.median(y)), len(y)
         return out, cnt
 
     def ask_comp(self, q=10, seller=True):

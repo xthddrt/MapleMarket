@@ -4,7 +4,10 @@ equipments"): fundamental.py's baseline, for every sale and every listed copy. N
     m = model.run(db_path)      # every equipment sale and every listed copy (one per serial and stats, at its first reading)
 
 A copy's fair price at a time (only what was read before it; README.md, "The baseline"):
-  1. identical copies (same item, stats, slots left): the median of their earlier sales, weighing 1 whatever their number, the
+  0. IDENT_MIN (3) or more earlier sales of identical copies by other sellers: half their weighted median (each sale
+     weighing half as much as the one IDENT_HL (5) sales newer), half the 10th percentile of 3 or more identical live
+     asks by other sellers (fewer: the sales alone), in logs; nothing else (owner, 2026-11-20: "done apply it").
+  1. fewer such sales, identical copies (same item, stats, slots left): the median of their earlier sales, weighing 1 whatever their number, the
      10th percentile of their live asks (3 or more of them, as fair_simple; baseline() takes even one), weighing 8 x (the
      copy's price rank among the sales)^2 (ask_weight: cheap copies are listed carelessly, dear ones undercut closely), and
      the ladder's price for the copy (2. below), weighing 2, averaged in logs. Here WITHOUT the same seller's sales and asks and without the copy's own
@@ -53,6 +56,12 @@ MIN_SIGMA_N = 30      # a (kind, source) group with fewer sales takes its source
 MIN_FLOOR_SALES = 3   # a worse copy raises a price (rule 3's floor) only with this many sales; a better one lowers it from any
                       # (owner, 2026-11-17: "as conservative than not": 20.7% -> about 21.5% on the sales, kept for safety)
 MIN_ASKS = 3          # live asks count from this many on (fair_simple's rule for scrolls and NX: 3 or more live asks)
+# A copy with IDENT_MIN or more earlier sales of identical copies (other sellers, other copies) is priced from them and the
+# identical live asks alone (owner, 2026-11-20: "We will only be trading equipments that have effectively >=3+ identical
+# sales"; "done apply it"): half the weighted median of those sales, each weighing half as much as the sale IDENT_HL
+# newer, half the asks' 10th percentile (3 or more; else the sales alone), in logs; no formula. On the 62,601 sales with
+# 3+ (central.db of 22:29): 14.37% / 22.39% / 12.05% against 14.08% / 21.68% / 11.40% with the formula; README.md there
+IDENT_MIN, IDENT_HL = 3, 5
 # The fair price where identical copies trade: the log-mean of their earlier sales' median weighing 1 (their number does not
 # count: the ladder's level already counts the item's nearby sales; owner, 2026-11-20, "Yes, apply those"), their
 # live asks' 10th percentile weighing ask_weight() and the ladder weighing LADDER_W (owner, 2026-11-20: "tune the blend with
@@ -117,6 +126,9 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
     rule3 = np.where(X.lo <= X.hi, np.clip(G, X.lo, X.hi), G) if old else G      # (the bounds: the old formula's only)
     wa = ask_weight(np.where(np.isfinite(rule3), rule3, A), rule3[D.real & np.isfinite(rule3)])   # (no ladder price: the asks' own level)
     P = mix(D, [(S, 1.0), (A, wa), (rule3, LADDER_W)], rule3)
+    S5, _ = D.sales_comp(seller=False, serial=False, half_n=IDENT_HL)
+    ident = ns >= IDENT_MIN
+    P = np.where(ident, np.where(np.isfinite(A), 0.5 * S5 + 0.5 * A, S5), P)
     ns, na = np.where(np.isfinite(S), ns, 0), np.where(np.isfinite(A), na, 0)
     src = source(ns, na)
     # sigma: the sales' own misses against this price, by kind of copy and source; thin groups fall back
@@ -135,7 +147,7 @@ def run(db_path, offers=True, min_asks=MIN_ASKS, old=False):
             # the evidence behind each price, for the Equipment deviation page (owner, 2026-11-17: "shows me all the sales
             # data that was used to derive the fair price"): the formula F (layer 1), the gap price G (F moved by nb:
             # the item's other copies' sales, layer 2; a clean normal copy: its nearby sales), rule 3's floor / ceiling and the cells that set them, and D (cells; D.ak: the asks each price used)
-            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "wa": wa, "start": start, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
+            "F": F, "G": G, "S": S, "A": A, "rule3": rule3, "wa": wa, "S5": S5, "ident": ident, "start": start, "nb": nb, "lo": X.lo, "hi": X.hi, "lo_c": X.lo_c, "hi_c": X.hi_c, "asks_used": na >= min_asks, "D": D}
 
 
 def self_check():

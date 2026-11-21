@@ -74,16 +74,19 @@ def evidence(m, i, pos):
     seller's left out; only when 3 or more: the cheapest ASKS_SHOWN, "an" how many, "ap" their 10th
     percentile, the price used), "b": the item's clean normal price then, and for a formula price "f": the
     formula alone, "g": after the move to the nearby sales, "l": the formula's price mixed into a price from identical copies,
-    "wa": the weight the asks had in it, "k": the factor a scrolled copy's formula started from (its group's rate a point ^ its points from the 8th on), "nb": those nearby sales (positions in the item's "sales" list)}."""
+    "wa": the weight the asks had in it, "s5": with 3+ identical sales, their weighted median (half the price; the asks the other half), "k": the factor a scrolled copy's formula started from (its group's rate a point ^ its points from the 8th on), "nb": those nearby sales (positions in the item's "sales" list)}."""
     D, ev = m["D"], {}
     if m["asks_used"][i]:
         p = np.sort(D.ak[i][0][~D.ak[i][1]])
         # (the cheapest ASKS_SHOWN, how many and their 10th percentile, the price used: every one made the file 4x as big)
         ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(np.percentile(p, 10)))
         ev["wa"] = round(float(m["wa"][i]), 1)
+    if m["ident"][i]:      # 3+ identical sales: their weighted median (5-sale half-life), half and half with the asks
+        ev["s5"] = round(10 ** float(m["S5"][i]))
+        ev.pop("wa", None)
     if np.isfinite(m["base"][i]):
         ev["b"] = round(10 ** m["base"][i])
-    if m["src"][i] != "formula" and np.isfinite(m["rule3"][i]):   # the formula's part in a price from identical copies
+    if m["src"][i] != "formula" and not m["ident"][i] and np.isfinite(m["rule3"][i]):   # the formula's part in a price from identical copies
         ev["l"] = round(10 ** m["rule3"][i])
     if m["src"][i] == "formula":
         for k, v in (("f", m["F"][i]), ("g", m["G"][i])):

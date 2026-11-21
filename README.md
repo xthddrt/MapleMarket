@@ -349,7 +349,10 @@ owner asks for them (owner, 2026-10-11: they take too long): `refresh_scalp.py -
 **Equipment on the website (owner, 2026-11-17).** The Fair refresh first runs the equipment fair model
 (`research/optimize/export_equip_deviation.py`: `research/equip_scrolled/model.py`, the baseline of
 `research/equip_scrolled/README.md`; about 90 s and 1.3 GB more; a failure never stops the Fair tab). It prices every
-equipment sale and every listed copy with the game server's stats, each from what was read before it: the earlier
+equipment sale and every listed copy with the game server's stats, each from what was read before it. With 3 or more
+earlier sales of identical copies by other sellers (since 2026-11-20, owner: "done apply it"; 74% of the sales): half
+their weighted median (each sale weighing half as much as the one 5 sales newer) and half the 10th percentile of 3 or
+more identical live offers by other sellers (fewer: the sales alone), nothing else. Otherwise: the earlier
 sales of identical copies (same item, stats and slots left; their median weighing 1 whatever their number), 3 or more
 live offers of them (the lowest 10%, weighing 8 x (the copy's price rank among the equipment sold)^2: cheap copies are
 listed carelessly, dear ones undercut closely; no number in mesos) and the ladder's price for the copy (weighing 2),

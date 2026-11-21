@@ -1691,3 +1691,8 @@ percentile is best in every setting near the top (the lowest offer and the 25th 
 share 0.6: 14.27% / 22.71% / 12.48% (each equal +0.3, typical +0.4 against H 5, 0.5's 14.37% / 22.39% / 12.05%); best
 each equal and typical: H 12, share 0.3: 14.95% / 22.09% / 11.60%. Chosen on half of the items: H 3, 0.6 (half A) and
 H 12, 0.5 (half B): the surface is flat and the halves disagree; H 5, 10th percentile, 0.5 kept.
+**Applied to the website (owner: "done apply it")**: `model.py` IDENT_MIN 3, IDENT_HL 5; `cells.sales_comp(half_n=)`.
+Checked: the repo's model against the tested formula on every row of central.db of 22:29, largest difference 6e-7
+(log10, float32 rounding); every other row unchanged. Every sale (83,891): 18.50% / 25.99% / 13.28% -> 18.68% / 26.53%
+/ 13.88%; the 3+ set 14.08% / 21.68% / 11.40% -> 14.37% / 22.39% / 12.05%. Listed copies of the last 24 h (107,242):
+35% move by 5%+, 856 up and 456 down by 30%+, the middle one unchanged; at or under half of fair 695 -> 705.
