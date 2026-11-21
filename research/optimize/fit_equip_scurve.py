@@ -45,8 +45,6 @@ def chart(path, d, pts, cur, title):
     ink, muted, grid, surf = "#1f1f1e", "#6b6b68", "#e6e6e3", "#fcfcfb"
     fig, ax = plt.subplots(figsize=(12, 7.5), dpi=150, facecolor=surf)
     for m_, c, lab in ((d.sale.values, "#2a78d6", "sales"), (~d.sale.values, "#eb6834", "cheapest quarter of each item's offers below fair")):
-        if not m_.any():
-            continue
         ax.scatter(10 ** d.x[m_], d.r[m_], s=3, color=c, alpha=0.12, lw=0, label=f"{lab} ({int(m_.sum()):,})")
     x, q, _, lo, hi = pts
     ax.vlines(10 ** x, lo, hi, color=ink, alpha=0.3, lw=2.2)
@@ -64,7 +62,7 @@ def chart(path, d, pts, cur, title):
     for s_ in ax.spines.values():
         s_.set_visible(False)
     leg = ax.legend(loc="upper right", frameon=False, labelcolor=ink, fontsize=9, markerscale=4)
-    for h in leg.legend_handles[:int(d.sale.any()) + int((~d.sale).any())]:
+    for h in leg.legend_handles[:2]:
         h.set_alpha(0.8)
     ax.set_title(title, loc="left", color=ink, fontsize=12.5, pad=12)
     fig.savefig(path, facecolor=surf, bbox_inches="tight")
@@ -74,7 +72,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--all", action="store_true", help="every priced copy, not only those from 3+ identical sales")
     ap.add_argument("--ceiling", type=float, default=FB.CEILING)
-    ap.add_argument("--sales-only", action="store_true", help="the sales alone, no offers (owner, 2026-11-20: \"redo this with just sales\")")
+    ap.add_argument("--floor", type=float, help="the floor (default: the lowest 1%% point)")
     ap.add_argument("--chart")
     ap.add_argument("--lots", help="a pickle of the lots: read it if it exists, else write it after the model run")
     a = ap.parse_args(argv)
@@ -86,10 +84,8 @@ def main(argv=None):
         del m
         if a.lots:
             d.to_pickle(a.lots)
-    if a.sales_only:
-        d = d[d.sale].reset_index(drop=True)
     pts = FB.points(d, np.random.default_rng(0))
-    floor = float(np.floor(np.nanmin(pts[1]) * 100) / 100)
+    floor = a.floor if a.floor is not None else float(np.floor(np.nanmin(pts[1]) * 100) / 100)
     lm, g, _ = FB.fit(d.x.values, d.r.values, d.w.values, floor, a.ceiling)
     bid = FB.S(d.x.values, floor, a.ceiling, lm, g)
     cur = {"floor": floor, "ceiling": a.ceiling, "half_way": 10 ** lm, "steepness": g,
@@ -108,7 +104,7 @@ def main(argv=None):
             print(f"   fair {10 ** lo_:>11,.0f}-{10 ** hi_:<11,.0f} {int(k.sum()):6,} lots: bid {FB.S((lo_ + hi_) / 2, floor, a.ceiling, lm, g):.2f} x fair, "
                   f"buys {100 * d.w[k & (d.r <= bid)].sum() / d.w[k].sum():.2f}% of its mesos")
     if a.chart:
-        chart(a.chart, d, pts, cur, ("Equipment: sold ÷ fair against fair, every sale" if a.sales_only else "Equipment: price ÷ fair against fair, sales and the cheapest quarter of offers below fair")
+        chart(a.chart, d, pts, cur, "Equipment: price ÷ fair against fair, sales and the cheapest quarter of offers below fair"
               + ("" if a.all else " (copies priced from 3+ identical sales)"))
         print("chart:", a.chart)
 
