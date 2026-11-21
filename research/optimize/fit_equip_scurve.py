@@ -48,7 +48,7 @@ def chart(path, d, pts, cur, title):
         ax.scatter(10 ** d.x[m_], d.r[m_], s=3, color=c, alpha=0.12, lw=0, label=f"{lab} ({int(m_.sum()):,})")
     x, q, _, lo, hi = pts
     ax.vlines(10 ** x, lo, hi, color=ink, alpha=0.3, lw=2.2)
-    ax.plot(10 ** x, q, "o", ms=5.5, color=ink, mec=surf, mew=0.9, label="the mesos-weighted 1% points (bar: 16-84% range)")
+    ax.plot(10 ** x, q, "o", ms=5.5, color=ink, mec=surf, mew=0.9, label=f"the mesos-weighted {FB.SHARE:.1%} points (bar: 16-84% range)")
     X = np.linspace(x.min() - 0.2, x.max() + 0.2, 600)
     ax.plot(10 ** X, FB.S(X, cur["floor"], cur["ceiling"], np.log10(cur["half_way"]), cur["steepness"]), color="#c0392b", lw=3,
             label=f"S-curve fit: {cur['floor']:.2f} + {cur['ceiling'] - cur['floor']:.2f} / (1 + ({cur['half_way'] / 1e3:,.0f}k / fair)^"
@@ -72,10 +72,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--all", action="store_true", help="every priced copy, not only those from 3+ identical sales")
     ap.add_argument("--ceiling", type=float, default=FB.CEILING)
+    ap.add_argument("--share", type=float, default=FB.SHARE, help="the cheapest share of the mesos (default 0.01)")
     ap.add_argument("--floor", type=float, help="the floor (default: the lowest 1%% point)")
     ap.add_argument("--chart")
     ap.add_argument("--lots", help="a pickle of the lots: read it if it exists, else write it after the model run")
     a = ap.parse_args(argv)
+    FB.SHARE = a.share      # (fit_bid_scurve's points() and fit() read it)
     if a.lots and os.path.exists(a.lots):
         d = pd.read_pickle(a.lots)
     else:
@@ -92,11 +94,11 @@ def main(argv=None):
            "bought": 100 * float(d.w[d.r <= bid].sum() / d.w.sum())}
     print(f"{'every priced copy' if a.all else 'copies priced from 3+ identical sales'}: {int(d.sale.sum()):,} sales and {int((~d.sale).sum()):,} "
           f"offers (the cheapest quarter of each item's under fair), {d.w.sum() / 1e9:.2f}B mesos at fair")
-    print("the mesos-weighted 1% points (price / fair) by fair:")
+    print(f"the mesos-weighted {FB.SHARE:.1%} points (price / fair) by fair:")
     for x, q, ms_, lo, hi in zip(*pts):
         if abs(x * 2 - round(x * 2)) < 1e-6:
             print(f"   fair {10 ** x:>12,.0f}: {q:5.2f}  ({lo:.2f}-{hi:.2f})")
-    print(f"lowest 1% point {np.nanmin(pts[1]):.2f} at fair {10 ** pts[0][np.nanargmin(pts[1])]:,.0f}; floor {floor:.2f}, ceiling {a.ceiling:.2f}")
+    print(f"lowest point {np.nanmin(pts[1]):.2f} at fair {10 ** pts[0][np.nanargmin(pts[1])]:,.0f}; floor {floor:.2f}, ceiling {a.ceiling:.2f}")
     print(f"S-curve: half-way {10 ** lm:,.0f}, steepness {g:.2f}; buys {cur['bought']:.2f}% of the mesos")
     for lo_, hi_ in FB.RANGES:
         k = (d.x >= lo_) & (d.x < hi_)
