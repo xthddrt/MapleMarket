@@ -100,7 +100,7 @@
         cheapest quarter of each item's offers below fair). Only a copy whose fair is <b>40,000 or more</b> is bought.</p>
     </section>
     <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="cons" type="checkbox" checked> Conservative fair:
-      no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut); the S-curve bid is taken on it</label></div>
+      for a copy with <b>under 10 identical sales</b>, no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut); the S-curve bid is taken on it</label></div>
     <div class="rulefoot"><button class="btn" id="reset">Back to the fitted numbers</button></div>
     <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
@@ -144,7 +144,8 @@ let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   /
 // as 3-identical trades or more"; then, 2026-11-21: "go with 2% floor 0.2 ... 40k or more", then "push the 0.25/0.75 2% fit"): floor 0.25 and ceiling 0.75 the owner's, the half-way fair and steepness fitted on the model's fair, fair 40k or more only, to the cheapest 2% of the mesos by
 // research/optimize/fit_equip_scurve.py (research.db of 2026-11-21 06:09)
 const FITTED = {lo: 0.25, hi: 0.75, mid: 1097637, g: 1.90};
-const MIN_FAIR = 40000;   // (owner, 2026-11-21: "include in the buy trigger that it is 40k or more value": the fit's range)
+const MIN_FAIR = 40000;
+const CONS_N = 10;   // (owner, 2026-11-21: "do the conservative switch only under 10 identical sales": more sales, a fair to trust)   // (owner, 2026-11-21: "include in the buy trigger that it is 40k or more value": the fit's range)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" ? (r.c1 ?? Infinity) : r[k];
@@ -159,7 +160,7 @@ function recompute() {
   for (const r of DATA) {
     // (the fair used: the model's, or no higher than the cheapest other identical listing; owner 2026-11-17, restored 2026-11-21:
     //  "that needs to be a buying trigger consideration")
-    r.fu = $("cons").checked && r.c1 != null ? Math.min(r.fair, r.c1) : r.fair;
+    r.fu = $("cons").checked && r.c1 != null && r.n < CONS_N ? Math.min(r.fair, r.c1) : r.fair;
     r.bid = r.fu > 0 ? (C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / r.fu, C.g))) * r.fu : null;
     r.profit = (1 - FEE) * r.fu - r.price;
     r.pick = r.src === "sales" && r.n >= 3 && r.fair >= MIN_FAIR && r.bid != null && r.price <= r.bid ? 1 : 0;   // (only a fair from 3+ identical sales)
