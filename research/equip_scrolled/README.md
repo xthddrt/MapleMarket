@@ -1466,3 +1466,37 @@ left out. Checked: the repo's ladder = the tested run (79,695 sales, largest dif
 run before (the repository's code, the switch off) and after on the same 79,779 sales: 18.49% -> 18.11% price-weighted,
 each sale equal 26.03% -> 26.03%, typical 13.25% -> 13.24%; no identical copy 33.7% -> 31.9%; 307 more sales priced.
 The Fish Spear with 54 attack listed at 399,999: 628,840 -> 512,520; the one with 55 at 449,001: 978,172 -> 735,488.
+
+## 2026-11-20: the group table restated: an exponential discount, growth per group inside the structure, more weight on the item's own sales (tested, nothing changed)
+
+Owner: "my objection to the table's shape is ... that it is multiplicative ... instead of something like (1+g)^r
+exponential formula discount"; then "the scrolled group table ... is just incorrect. The structure ... should just
+factor the above grouping automatically ... the level, i think should be weighted more ... even if its a farther away
+datapoint". research.db of 19:01, the older scrolled sales in (live), 80,948 sales; change in points of the
+price-weighted miss against the live ladder (90%, items resampled; each sale equal, typical):
+| | every sale | each equal | typical | low-tier weapons 10+ | armour 10+ | weapons near the top 10+ | no nearby sale, weapons / armour |
+|---|---|---|---|---|---|---|---|
+| **exponential discount from 8 points**: the group's factor under 8, then x (1 + delta) a point | +0.01 [-0.18, +0.20] | 0.00 | +0.01 | -15.5 (typ -4.4) | -0.1 (typ -2.3) | +0.9 | +1.0 / +1.6 |
+| the same from 10 points | +0.29 [+0.01, +0.67] | 0.00 | +0.01 | +1.3 | +6.6 | -0.3 | -1.4 / +0.5 |
+| the same from 10, never a premium | +0.11 [+0.01, +0.23] | 0.00 | +0.01 | +1.3 | +2.7 | -0.3 | -1.4 / +0.4 |
+| the discount also in the earlier sales' yardstick (from 8 / 10) | +0.01 / +0.48 | 0.00 / +0.01 | | -9.4 / +7.8 | -0.3 / +10.9 | | |
+| no table | +0.37 [+0.16, +0.60] | 0.00 | 0.00 | +7.4 | +4.7 | -0.4 | -2.3 / +3.5 |
+| **no table, growth a point learned per group** (pairs within items, prior 1.5 weighing 100 / 30 / 10) | +0.50 / +0.48 / +0.53 | +0.03 .. +0.06 | +0.03 .. +0.05 | +7.0 / +7.2 / +6.1 | +3.8 / +2.4 / +1.9 | -0.4 .. -0.2 | -3.7 .. -5.5 / +3.7 .. +7.4 |
+| ... and the level weighted more (H_FAR 6 / none; H_NEAR 1.5; N0 0.25) | +0.49 / +0.69; +0.32; +0.31 | | | | | | |
+| **level weighted more**, with the table: trust falling slower (H_FAR 6 / none) | +0.08 / +0.26 | +0.03 / +0.08 | +0.01 / +0.02 | -1.3 / -2.2 | -0.1 / +1.5 | +0.8 / +1.5 | 0 |
+| ... the shrink halved (N0 0.25) | +0.05 [-0.12, +0.20] | +0.08 | -0.04 | -1.0 | -1.0 | +1.4 | +0.2 / -0.1 |
+| ... farther sales weighing more against the nearest (H_NEAR 1.5; and H_FAR none) | +0.16; +0.38 | +0.12; +0.19 | +0.23; +0.24 | +1.1; -1.4 | +0.3; +2.0 | +0.4; +1.2 | |
+The learned growth a point: armour 1.60, weapons 1.45, low-tier weapons 1.45 (the low tier has too few same-item pairs
+at high points to learn its own rate). With the discount from 8 points: weapons x1.01 under 8 then x0.989 a point (529
+sales), low-tier x0.94 then x0.855 a point (94; x0.59 at 10, x0.37 at 13, x0.27 at 15), armour x1.04 then x1.103 a point
+(438; x1.39 at 10, x2.27 at 15, where its 7 sales with 14+ points sold at 1.02 of the structure).
+Why: the 1.5-a-point curve with its break-even height fits every group to about 8 points (sold / structure 0.94-1.04);
+a growth rate per group moves the break-even height and with it the low points, where most scrolled sales are. The
+groups differ above 8-10 points only. The item's own farther sales: every heavier weighting was worse (the current
+settings were searched on two halves of the items on 2026-11-20 and held).
+**The ask ceiling, quantified** (from `scr_walk`: a scrolled copy at most its structure x the median ask / structure
+of the item's other listed scrolled copies, other sellers, within 2 points + slots, 2 or more, listed in the 72 hours
+before): it exists for 81% of the 4,715 scrolled sales and binds on 6% (about 280); there sold / fair 0.78 -> 0.88 and
+the typical miss 39% -> 27%; all scrolled sales -0.11 price-weighted, -0.65 each sale equal, -0.11 typical; all the
+sales (scrolled ones are 5% of them, 38% of the mesos) about -0.04, -0.03 and 0.00. Four settings (quantile, distance,
+count, window) and the listed copies' asks inside the walk: not worth it for now.
