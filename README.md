@@ -359,7 +359,7 @@ identical copy trades, the ladder alone (since 2026-11-20, owner: "the champion 
 "The ladder"; every copy, the old formula no longer used anywhere); never from the copy itself or its seller's other
 copies of it. Simplified after an ablation (owner, 2026-11-20: "yes, all of it"): the growth per point is 1.5 for every
 type, the clean price weighs recent sales more (half-life 24 h) and counts clean copies read before the scroll count was
-recorded, and a price is no longer held between a better and a worse copy's sale prices (that ceiling bound on 37% of
+recorded (and, since the Fish Spear +15 of 11-15, the scrolled copies read then: those whose stats show a scroll passed), and a price is no longer held between a better and a worse copy's sale prices (that ceiling bound on 37% of
 the sales and doubled the miss there). A scrolled copy starts from the ladder's structure x what scrolled copies of
 its group (armour, weapons, weapons 15 levels or more below their type's top tier) with as many points (under 10; 10 and
 more) sold for against it, learned from the sales as they come (owner, 2026-11-20: armour with 10+ points sells at about

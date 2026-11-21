@@ -1457,3 +1457,12 @@ the item's own nearby sale moved the price (7,826 sales): sigma 35%, typical mis
 NO nearby sale of the item (883): sigma 104%, typical miss 51%, 69% within half and double. The Equipment tab gives
 both one sigma by kind (47-80%), so a copy like the Scimitar (asked 500k) shows about 3 sigma under a fair it is not
 known within a factor of two.
+
+## 2026-11-20: the older scrolled sales applied to the website (owner: "older scrolled sales yes add it")
+
+`implied.UNKNOWN_K` on: a sale (or listed copy) read without its scroll count and with slots used is a scrolled copy
+when a scroll family's stat is 2 or more 100% scrolls above the best roll of the item's clean copies (510 sales), else
+left out. Checked: the repo's ladder = the tested run (79,695 sales, largest difference 0). The site's price, the full
+run before (the repository's code, the switch off) and after on the same 79,779 sales: 18.49% -> 18.11% price-weighted,
+each sale equal 26.03% -> 26.03%, typical 13.25% -> 13.24%; no identical copy 33.7% -> 31.9%; 307 more sales priced.
+The Fish Spear with 54 attack listed at 399,999: 628,840 -> 512,520; the one with 55 at 449,001: 978,172 -> 735,488.

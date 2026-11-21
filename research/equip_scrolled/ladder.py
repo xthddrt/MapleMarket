@@ -19,7 +19,8 @@ STRUCTURE (first principles; nothing fitted):
          better: README, the ablation of 2026-11-20)
   B      the item's normal clean price: the median of its earlier normal clean sales (3 or more), each weighing
          0.5 ^ (its age / 24 hours): prices move. A copy read before the scroll count was recorded and with every slot
-         left is a clean copy (implied.CLEAN_K0)
+         left is a clean copy (implied.CLEAN_K0); one with slots used is a scrolled copy when its stats show a scroll
+         passed (implied.UNKNOWN_K, prepare), else it is left out
   by kind of copy:
       clean, normal roll          B
       clean, odd roll             B x the product over its rolled stats of rho^(the roll in points). rho, the growth
