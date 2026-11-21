@@ -1685,3 +1685,9 @@ same 62,601 sales, H 5 (H 3 alike): share 0 15.35% / 22.49% / 11.80%; 0.2 14.83 
 rank^2 14.35 / 22.16 / 11.63; 8 rank^2 / (2 + 8 rank^2) 14.27 / 22.18 / 11.69. Half and half takes 1.0 of the 1.1
 points the offers can give price-weighted, with no rank; the rank's only gain is the typical sale (cheap copies'
 offers are careless).
+Tuned (owner: "see what tuning gets with weight of prev sales and bottom % of asks"): H 2 / 3 / 5 / 8 / 12 sales x the
+offers' 0 (lowest) / 10th / 25th / 50th percentile x their share 0.3-0.8 (120 settings), the same sales. The 10th
+percentile is best in every setting near the top (the lowest offer and the 25th / 50th worse). Best price-weighted: H 3,
+share 0.6: 14.27% / 22.71% / 12.48% (each equal +0.3, typical +0.4 against H 5, 0.5's 14.37% / 22.39% / 12.05%); best
+each equal and typical: H 12, share 0.3: 14.95% / 22.09% / 11.60%. Chosen on half of the items: H 3, 0.6 (half A) and
+H 12, 0.5 (half B): the surface is flat and the halves disagree; H 5, 10th percentile, 0.5 kept.
