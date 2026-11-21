@@ -1436,3 +1436,24 @@ weapons with 10+ points in brackets, 28-34 sales):
 | the higher-base item priced by its own roll growth (in the cap) | +0.03 | [+28] |
 So the objection is right about the shape and the sales are too few to carry it (34 low-tier sales with 10+ points):
 the flat cell and the item's own nearest sales stay; more sales in is what moved the price.
+
+## 2026-11-20: a Scimitar at 1.56M, comparable asks as a ceiling, and how sure a price without the item's own sale is (tested, nothing changed)
+
+Owner: "how does scimitar make sense at 1.56m the other most expensive sold scimitar in all our records is 59999".
+**It has no sale behind it.** 252 Scimitar sales, all but one clean (the dearest 29,999; the one with a slot used
+9,999); no scrolled Scimitar ever sold. About 20 were listed (asks: +10 100-200k, +12/+13 200-420k, +15 700k, +17 300k
+then 500k), none recorded sold. The 1.56M of the +17 (70 attack; "+15" from its typical 55): structure 3.78M (two-handed
+sword scrolls at 207k on a 9k item) x 0.41, the low-tier weapons' 10+ factor; no sale of the item to move it.
+**Comparable asks as a ceiling** (`scr_walk`, 4,715 scrolled sales, 33,163 listed scrolled copies): a copy at most at
+its structure x the median ask / structure of the item's other listed scrolled copies (other sellers, other copies,
+within 2 points + slots, 2 or more, seen in the 72 hours before). 81% of the sales have one, it binds on 6%; where it
+binds sold / fair 0.78 -> 0.88, typical miss 39% -> 27%; every scrolled sale -0.11 price-weighted, -0.65 each sale equal,
+-0.11 typical; low-tier weapons with 10+ points -3.2; nothing worse (the lower quartile instead of the median binds on
+23% and is worse price-weighted, +0.5). On the listed scrolled copies of the last 24 hours it binds on 8% (x0.91 in the
+median): Blue Axe +15 1.27M -> 1.08M. It does NOT reach the Scimitar: its two comparable asks (+13 at 700k, +11 at 400k)
+are at 0.37 and 0.46 of their structures, where the factor already is.
+**How sure such a price is.** Sold scrolled and failed-slot copies against the ladder (research.db, the older sales in):
+the item's own nearby sale moved the price (7,826 sales): sigma 35%, typical miss 18%, 91% sold within half and double;
+NO nearby sale of the item (883): sigma 104%, typical miss 51%, 69% within half and double. The Equipment tab gives
+both one sigma by kind (47-80%), so a copy like the Scimitar (asked 500k) shows about 3 sigma under a fair it is not
+known within a factor of two.
