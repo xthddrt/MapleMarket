@@ -2344,6 +2344,14 @@ class Handler(review_server.Handler):
                     return self.send(fh.read())
             except OSError:
                 return self.send({"error": "no feed yet"}, code=404)
+        if url.path == "/api/equip-feed":   # for the PCs: the equipment price table (equip_feed.py; owner, 2026-11-21)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            try:
+                with open(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"), "rb") as fh:
+                    return self.send(fh.read())
+            except OSError:
+                return self.send({"error": "no equipment feed yet"}, code=404)
         if url.path == "/api/snapshot":   # for the PCs: a consistent copy of the whole central database
             # (SQLite backup, screenshots not included), with the PCs' token: query everything locally, as on
             # the website PC with deploy/fetch_central.py, without the SSH key (2026-10-10).

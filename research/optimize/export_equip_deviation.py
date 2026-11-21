@@ -35,6 +35,8 @@ RESEARCH = os.path.dirname(HERE)
 REPO = os.path.dirname(RESEARCH)
 sys.path[:0] = [RESEARCH, os.path.join(RESEARCH, "equip_scrolled")]
 import mm_paths  # noqa: E402
+sys.path.insert(0, REPO)
+import equip_feed as EF  # noqa: E402
 
 OUT = os.path.join(REPO, "central", "equip_deviation_web")
 FACTORS = os.path.join(REPO, "central", "equip_fair.pkl")
@@ -196,6 +198,40 @@ def build(m, hours=WINDOW_H, details=None, shops=None):
             "cells": {str(k): v for k, v in cells.items() if k in used}}
 
 
+def equip_table(m, t_cut, items=None):
+    """The live buyer's price table (equip_feed.py) as known just before t_cut (ms): per item and group (stats and slots
+    left), every sale of a group with IDENT_MIN or more, oldest first, and the group's live asks then, each
+    [price, seller, serial] (model.py: cells.Data's sc and live(); the buyer leaves out the offer's own seller and copy,
+    as the model does). items: only these item ids (the parity test)."""
+    from cells import LIVE_H, H
+    D = m["D"]
+    by = {}
+    for i in np.argsort(D.t, kind="stable"):
+        r = D.rows[i]
+        if D.real[i] and D.t[i] < t_cut and (items is None or r["item"] in items):
+            by.setdefault((r["item"], r["cell"]), []).append(i)
+    out = {}
+    for (item, cell), g in by.items():
+        if len(g) >= EF.IDENT_MIN:
+            final, L = D.finals[item][cell]
+            out.setdefault(item, {})[cell] = (EF.key_of(final, L), {
+                "s": [[D.rows[i]["price"], D.rows[i]["seller"], D.rows[i]["serial"]] for i in g], "a": []})
+    seller_of = {v: k for k, v in D.sellers.items()}
+    for item, groups in out.items():
+        if item not in D.asks:
+            continue
+        T, P, S, G, W, C = D.asks[item]
+        serial_of = {v: k for k, v in D.serial_no[item].items()}
+        lo, hi = np.searchsorted(T, t_cut - LIVE_H * H), np.searchsorted(T, t_cut)
+        idx = np.arange(lo, hi)[G[lo:hi] >= t_cut]
+        if len(idx):
+            _, last = np.unique(S[idx][::-1], return_index=True)      # (each copy's latest reading, as live())
+            for j in idx[len(idx) - 1 - last]:
+                if C[j] in groups:
+                    groups[C[j]][1]["a"].append([round(10 ** float(P[j])), seller_of[W[j]], serial_of[S[j]]])
+    return {str(item): dict(v for v in groups.values()) for item, groups in out.items()}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT)
@@ -214,6 +250,13 @@ def main(argv=None):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, separators=(",", ":"))
     os.replace(tmp, os.path.join(args.out, "quotes.json"))
+    # the live buyer's table (equip_feed.py; owner, 2026-11-21: "whatever those logic would have said to bought we buy")
+    t_end = int(np.max(m["D"].t))
+    table = {"meta": {"snapshot_ms": t_end, "generated_ms": int(datetime.now().timestamp() * 1000), "curve": EF.CURVE,
+                      "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N}, "items": equip_table(m, t_end + 1)}
+    with open(os.path.join(args.out, "equip_feed.json.tmp"), "w", encoding="utf-8") as fh:
+        json.dump(table, fh, separators=(",", ":"))
+    os.replace(os.path.join(args.out, "equip_feed.json.tmp"), os.path.join(args.out, "equip_feed.json"))
     print(f"equipment model: {len(sale):,} sales and {len(listing):,} listing readings with a factor -> {FACTORS}; equipment "
           f"deviation: {data['meta']['n']:,} offers ({data['meta']['since']} - {data['meta']['until']}; {data['meta']['n_timed']} "
           f"time-limited and {data['meta']['n_unpriced']} without a price left out) -> {args.out}", flush=True)

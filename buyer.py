@@ -55,6 +55,7 @@ import numpy as np
 
 import shop_reader as sr
 import buy_rule
+import equip_feed
 import equip_value
 import sync_client
 
@@ -81,6 +82,12 @@ TEST_MAX_MESOS = 51   # (owner, 2026-10-12: test with an order of 50 mesos or le
 TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
+# Equipment (owner, 2026-11-21: "whatever those logic would have said to bought we buy and rest we dont"): the Equipment
+# tab's rule (equip_feed.py) on its price table (/api/equip-feed). EQUIP_LIVE False: decided and logged (logs/
+# would_buy.jsonl, "equip") but never bought nor sent as an order: the store doesn't list equipment yet; the owner
+# turns it on.
+EQUIP_LIVE = False
+_equip = {"table": None, "pulled": 0.0}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
@@ -177,6 +184,9 @@ def order_units(order):
     sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
+    if order.get("item_id") is not None and is_equip(order["item_id"]):
+        return (None, "equipment: the Equipment tab's rule decided it on the sending PC") if EQUIP_LIVE else \
+            (0, "equipment buying is off (buyer.EQUIP_LIVE)")
     if order.get("item_id") is not None and not traded(order["item_id"]):
         return 0, "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)"
     if order.get("item_id") is not None and sr.ITEM_IS_CASH.get(order["item_id"]):
@@ -236,6 +246,22 @@ def feed():
                                         "(desk1's MapleMarketFeed task, research/optimize/refresh_scalp.log)")
         return None
     return _feed["items"]
+
+
+def equip_table():
+    """The equipment price table (equip_feed.py), pulled as the feed is; None when there's none or it's older than
+    MAX_AGE_MIN (then no equipment is decided)."""
+    now = time.time()
+    if now - _equip["pulled"] >= PULL_EVERY_S and sync_client.configured():
+        _equip["pulled"] = now
+        try:
+            _equip["table"] = sync_client.get(sync_client.load_config(), "/api/equip-feed", timeout=FEED_TIMEOUT_S)
+        except Exception as e:   # keep the last one (its age decides)
+            note(f"couldn't pull the equipment feed ({type(e).__name__}: {e})")
+    t = _equip["table"]
+    if not t or (now * 1000 - t["meta"]["snapshot_ms"]) / 60000 > MAX_AGE_MIN:
+        return None
+    return t
 
 
 def note(msg):
@@ -354,6 +380,11 @@ def traded(item_id):
     return item_id in _trade
 
 
+def is_equip(item_id):
+    """Regular equipment (not NX): priced and bought by the Equipment tab's rule (equip_feed.py), not by the feed."""
+    return sr.ITEM_CATEGORIES.get(item_id) == "Equip" and not sr.ITEM_IS_CASH.get(item_id)
+
+
 def is_test_order(order):
     return str(order.get("machine") or "").endswith(TEST_TAG)
 
@@ -438,37 +469,46 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
     for it in page:
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
-        if not traded(it["item_id"]):
-            continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
-        row = items.get(it["item_id"])
-        if row is None:
-            continue   # the model can't price this item
         each = it["price"] / it["bundle_size"]
-        if row["kind"] == "equip piece" and sr.ITEM_CATEGORIES.get(it["item_id"]) is None:
-            continue   # (its game category unknown on this PC: can't tell equipment from a chair; not bought, fail closed)
-        if row["kind"] == "equip piece" and sr.ITEM_CATEGORIES.get(it["item_id"]) == "Equip":
-            # Priced by its stats (equip_value.py, owner 2026-10-11): the item's fair is its typical copy's; this copy's
-            # fair, buy limit and selling price scale by copy_factor. Only unscrolled copies (every enhancement slot left).
-            # Not priceable (stats unread or unverified, scrolled or not known to be unscrolled, too few sold copies, or a
-            # feed without stat pricing): not bought. (Other pieces, e.g. chairs, by the item's price as before.)
-            # Scored with the FEED's factors, the ones its typical scores were made with (never this PC's own: a scraper
-            # on other factors than the feed's mispriced a typical copy by up to x3, 2026-10-11); none: not bought.
-            factors = _feed["meta"].get("equip_factors")
-            f = None if not factors else equip_value.copy_factor(
-                it.get("stats") if it.get("stats_checked") else None, row.get("stat_typical"),
-                upgrade_slots(it["item_id"]), factors)
-            if f is None:
-                if each <= row["buy_limit"]:
-                    print(f"      buy check: {it['item_name']} slot {first_slot + it['position'] + 1} at {each:,.0f} is under "
-                          f"its item's limit, but this copy can't be priced by its stats: not bought", flush=True)
+        eq = None
+        if is_equip(it["item_id"]):
+            # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 3+ identical sales, fair
+            # 40,000+, at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
+            tab = equip_table()
+            if tab is None or it.get("expires_at") or not it.get("stats_checked"):
                 continue
-            row = dict(row, item_fair=row["fair"], copy_factor=round(f, 4), fair=row["fair"] * f,
-                       buy_limit=row["buy_limit"] * f, sell_at=row["sell_at"] * f)
+            ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
+            if not ok:
+                if eq and each <= NEAR_MISS * eq["bid"]:
+                    print(f"      near miss (equipment): {it['item_name']} slot {first_slot + it['position'] + 1} at "
+                          f"{each:,.0f}: {why} (fair {eq['fair']:,.0f}, {eq['n']} identical sales)", flush=True)
+                continue
+            if not EQUIP_LIVE:   # (logged only: never bought nor sent as an order; no mesos read for it)
+                _log(DRY_LOG, {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL,
+                               "room": room, "seller": seller, "slot": first_slot + it["position"] + 1,
+                               "item_id": it["item_id"], "name": it["item_name"], "kind": "equip piece",
+                               "price_each": each, "serial": it.get("serial"), "equip": eq,
+                               "skipped": "equipment buying is off (buyer.EQUIP_LIVE)"})
+                print(f"      WOULD BUY (equipment, off): {it['item_name']} slot {first_slot + it['position'] + 1} at "
+                      f"{each:,.0f} (fair {eq['fair']:,.0f}, bid {eq['bid']:,.0f}, {eq['n']} identical sales)", flush=True)
+                continue
+            row = {"kind": "equip piece", "fair": eq["fair"], "buy_limit": eq["bid"], "sell_at": eq["fair"],
+                   "sigma_log10": None, "stock_cap": None, "n_sales": None}
+        else:
+            if not traded(it["item_id"]):
+                continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
+            row = items.get(it["item_id"])
+            if row is None:
+                continue   # the model can't price this item
+            if row["kind"] == "equip piece":
+                continue   # (another piece, e.g. a chair: no rule for it, never bought)
         held = stock_held(it["item_id"]) if live else _held.get(it["item_id"], 0)
         available = (it.get("quantity") or 0) or it["bundle_size"]
         mf = rule_params() if row["kind"] != "equip piece" else None
         want = None
-        if mf is not None:
+        if eq is not None:
+            want = 1   # (one copy: the rule decided above)
+        elif mf is not None:
             # The rule by trading mesos (buy_rule.py): how many units; 0 = not a buy. A PC that sends orders holds no
             # stock: the most the rule would buy at any stack the money account might hold.
             # (A stat scroll as if buy_rule.STACK_HELD were held, on every PC: owner, 2026-10-12.)
@@ -510,7 +550,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
                "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
-               "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor")}
+               "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor"), "equip": eq}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
             rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
                        rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"],
@@ -546,14 +586,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             rec["skipped"] = (f"stock limit reached ({held:g} of {cap:g} held)" if room_units < it["bundle_size"]
                               else short if live and short and row["kind"] == "stackable" else "no whole bundle")
         # (mf: the rule by trading mesos replaces the next four filters, not the mesos checks after them)
-        elif mf is None and f_net is not None and item_net is None:
+        elif mf is None and eq is None and f_net is not None and item_net is None:
             rec["skipped"] = "filter: no 24 h item stats in the feed"
-        elif mf is None and f_net is not None and item_net < f_net:
+        elif mf is None and eq is None and f_net is not None and item_net < f_net:
             rec["skipped"] = f"filter: item NET 24 h {item_net:,.0f} < {f_net:,}"
-        elif mf is None and f_slot is not None and slot_gain < f_slot:
+        elif mf is None and eq is None and f_slot is not None and slot_gain < f_slot:
             rec["skipped"] = (f"filter: a full slot ({row.get('slot_units') or 1:g}) at this edge makes {slot_gain:,.0f} "
                               f"< {f_slot:,}")
-        elif mf is None and f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
+        elif mf is None and eq is None and f_roi is not None and (rec["trade_roi"] is None or rec["trade_roi"] < f_roi):
             rec["skipped"] = f"filter: this trade's ROI {rec['trade_roi'] or 0:.0%} < {f_roi:.0%}"
         elif live and not keep_trying and mesos is not None and it["price"] > mesos:
             rec["skipped"] = short
