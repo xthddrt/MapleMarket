@@ -50,10 +50,6 @@ FAIR_PAGE = os.path.join(CODE, "review", "fair.html")
 SPOTS = os.path.join(ROOT, "spots_web")
 SPOTS_PAGE = os.path.join(CODE, "review", "spots.html")
 SPOT_FEEDBACK = os.path.join(ROOT, "review", "spot_feedback.json")
-# The Factors tab: the buy and sell factors from the simple LP (research/optimize/refresh_factors.py ->
-# MARKET_ROOT/factors_web/factors.json; deploy/push_backtest.py factors copies it to the server)
-FACTORS = os.path.join(ROOT, "factors_web")
-FACTORS_PAGE = os.path.join(CODE, "review", "factors.html")
 # The Deviation tab: the last 24 h's offers by standard deviations below fair (research/optimize/export_deviation.py ->
 # MARKET_ROOT/deviation_web/quotes.json, with the pricing feed; deploy/push_backtest.py deviation; owner 2026-10-17)
 DEVIATION = os.path.join(ROOT, "deviation_web")
@@ -485,13 +481,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send(d)
         elif url.path == "/api/feedback":
             self.send(json.load(open(FEEDBACK, encoding="utf-8")) if os.path.exists(FEEDBACK) else {})
-        elif url.path in ("/backtest", "/scalp"):
-            # (retired, owner 2026-10-13: "i don't use that anymore only use fair price now")
+        elif url.path in ("/backtest", "/scalp", "/factors"):
+            # (retired, owner 2026-10-13: "i don't use that anymore only use fair price now"; the Factors tab, owner
+            # 2026-11-21: "remove the factors tab. we don't use that anymore")
             self.send_response(302)
             self.send_header("Location", "/fair")
             self.end_headers()
-        elif url.path in ("/fair", "/spots", "/factors", "/deviation", "/equip-deviation"):
-            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/factors": FACTORS_PAGE, "/deviation": DEVIATION_PAGE,
+        elif url.path in ("/fair", "/spots", "/deviation", "/equip-deviation"):
+            page = {"/fair": FAIR_PAGE, "/spots": SPOTS_PAGE, "/deviation": DEVIATION_PAGE,
                     "/equip-deviation": EQUIP_DEVIATION_PAGE}[url.path]
             self.send(open(page, "rb").read(), "text/html; charset=utf-8")
         elif url.path in ("/chart.js", "/colfilter.js"):
@@ -515,9 +512,8 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self.send({"error": "no fit yet"} if path == CURVE_FILE else {"state": "none"},
                           code=404 if path == CURVE_FILE else 200)
-        elif url.path in ("/api/factors", "/api/deviation", "/api/equip-deviation"):   # as exported (JSON)
-            path = (os.path.join(FACTORS, "factors.json") if url.path == "/api/factors" else
-                    os.path.join(EQUIP_DEVIATION if url.path == "/api/equip-deviation" else DEVIATION, "quotes.json"))
+        elif url.path in ("/api/deviation", "/api/equip-deviation"):   # as exported (JSON)
+            path = os.path.join(EQUIP_DEVIATION if url.path == "/api/equip-deviation" else DEVIATION, "quotes.json")
             data = None
             try:   # (a refresh can swap the folder while this reads: then 404, not an error)
                 with open(path, "rb") as fh:
