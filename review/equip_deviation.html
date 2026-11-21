@@ -99,11 +99,13 @@
         steepness fitted to the cheapest 1.5% of the mesos of every sale and the cheapest quarter of each item's offers below
         fair: research/optimize/fit_equip_scurve.py).</p>
     </section>
+    <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="cons" type="checkbox" checked> Conservative fair:
+      no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut); the S-curve bid is taken on it</label></div>
     <div class="rulefoot"><button class="btn" id="reset">Back to the fitted numbers</button></div>
     <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
     <p class="muted" style="margin:8px 0 0">Over the offers the filters below let through. <b>Profit at fair</b>: each picked
-      copy sold at its fair, the 3% fee taken. Expected, not realised, and only as good as the fair price: the rule only buys copies priced from 3 or more identical sales.</p>
+      copy sold at the fair used (the conservative one when that switch is on), the 3% fee taken. Expected, not realised, and only as good as the fair price: the rule only buys copies priced from 3 or more identical sales.</p>
   </div>
 
   <div class="card">
@@ -134,7 +136,7 @@
 </main>
 <script>
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
-  ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["pf", "Price ÷ fair"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
+  ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["fu", "Fair used"], ["pf", "Price ÷ fair used"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
   ["profit", "Profit at fair"], ["pick", "S-curve buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
 // The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
@@ -144,7 +146,7 @@ let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   /
 const FITTED = {lo: 0.00, hi: 0.75, mid: 554435, g: 0.77};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fair : k === "c1" ? (r.c1 ?? Infinity) : r[k];
+const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" ? (r.c1 ?? Infinity) : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
 function curveRule() {   // (a box left empty or out of range: the fitted number; a floor over the ceiling: the ceiling)
   const hi = num("cceil", FITTED.hi);
@@ -154,12 +156,15 @@ function setBoxes(C) { $("cfl").value = C.lo; $("cceil").value = C.hi; $("cmid")
 function recompute() {
   const C = curveRule();
   for (const r of DATA) {
-    r.bid = r.fair > 0 ? (C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / r.fair, C.g))) * r.fair : null;
-    r.profit = (1 - FEE) * r.fair - r.price;
+    // (the fair used: the model's, or no higher than the cheapest other identical listing; owner 2026-11-17, restored 2026-11-21:
+    //  "that needs to be a buying trigger consideration")
+    r.fu = $("cons").checked && r.c1 != null ? Math.min(r.fair, r.c1) : r.fair;
+    r.bid = r.fu > 0 ? (C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / r.fu, C.g))) * r.fu : null;
+    r.profit = (1 - FEE) * r.fu - r.price;
     r.pick = r.src === "sales" && r.n >= 3 && r.bid != null && r.price <= r.bid ? 1 : 0;   // (only a fair from 3+ identical sales)
   }
   const sh = f => (C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / f, C.g))).toFixed(2);
-  $("ruletext").textContent = `Buys a copy priced from 3+ identical sales at or under: ${sh(1e4)} × fair at 10k, ${sh(1e5)} at 100k, ` +
+  $("ruletext").textContent = `Buys a copy priced from 3+ identical sales at or under (fair: the fair used): ${sh(1e4)} × fair at 10k, ${sh(1e5)} at 100k, ` +
     `${sh(C.mid)} at ${fmt(C.mid)}, ${sh(3e6)} at 3m`;
   apply();
 }
@@ -187,8 +192,8 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
     <td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td>
-    <td>${(r.price / r.fair).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.fu)}</td>
+    <td>${(r.price / r.fu).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
     <td>${r.n}</td><td>${fmt(r.profit)}</td>
     <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
@@ -201,6 +206,7 @@ function draw() {
 }
 ["q", "kind", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["cfl", "cceil", "cmid", "cgam"].forEach(id => $(id).addEventListener("input", recompute));
+$("cons").addEventListener("change", recompute);
 $("reset").onclick = () => { setBoxes(FITTED); recompute(); };
 setBoxes(FITTED);
 $("prev").onclick = () => { page--; draw(); };
@@ -227,7 +233,7 @@ function evidence(r) {
           `<td class="l">${esc(r.pc ?? "–")}</td><td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l">${esc(r.shop ?? "–")}</td>` +
           `<td class="l">${esc(r.item)}</td><td class="l">${esc(r.copy)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td></tr></table>` +
           (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>` +
-                          (r.c1 < r.fair ? ` — under the model's fair` : "") + ".</p>" : "") +
+                          (r.c1 < r.fair ? ` — under the model's fair, so the conservative fair is ${fmt(r.c1)}` : "") + ".</p>" : "") +
           (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
   if (r.src !== "formula") {
     const used = before.filter(s => s[2] === r.cell && !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
