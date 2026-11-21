@@ -111,7 +111,7 @@
       <label>Item or seller <input id="q" type="search" placeholder="e.g. Work Gloves"></label>
       <label>Kind <select id="kind"><option value="">All</option><option>clean</option><option>clean, odd stats</option>
         <option>finished</option><option>slots left</option><option>no points</option></select></label>
-      <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any" value="100000"></label>
+      <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any"></label>
       <label>Fair at most <input id="maxfair" type="number" step="10000" min="0" placeholder="any"></label>
       <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="buy">What the S-curve buys</option><option value="sold">All sold (incl. never seen listed)</option></select></label>
       <span class="stat" id="stat"></span>
@@ -136,7 +136,7 @@
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
   ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["pf", "Price ÷ fair"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
   ["profit", "Profit at fair"], ["pick", "S-curve buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
-let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, fair at least 100,000, price / fair lowest first)
+let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
 // The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
 // buy trigger is what follows this exact s-curve ... remove the other 2 filters ... the buy filter is automatically also set
 // as 3-identical trades or more"; then, 2026-11-21: "1.5% bottom, 0.75 ceiling, 0 floor"): floor 0 and ceiling 0.75 the owner's, the half-way fair and steepness fitted to the cheapest 1.5% of the mesos by
