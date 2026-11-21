@@ -1500,3 +1500,34 @@ before): it exists for 81% of the 4,715 scrolled sales and binds on 6% (about 28
 the typical miss 39% -> 27%; all scrolled sales -0.11 price-weighted, -0.65 each sale equal, -0.11 typical; all the
 sales (scrolled ones are 5% of them, 38% of the mesos) about -0.04, -0.03 and 0.00. Four settings (quantile, distance,
 count, window) and the listed copies' asks inside the walk: not worth it for now.
+
+## 2026-11-20: the exponential discount written cleanly, armour split or not, and armour's premium bounded (tested, NOT on the website yet)
+
+Owner: "exponential discount is what makes the most sense ... drop all the other adjustments ... look to see if armor
+should be split as well". The discount, clean: a scrolled copy starts from structure x f x (1 + delta)^r, r the points
+from the 8th on (0 under 8); per group f = the median sold / structure of its scrolled sales under 8 points, delta = the
+median of (ln sold / structure - ln f) / r over its sales with 8 or more (both from 8 sales; walk-forward). Groups:
+weapons, weapons 15+ levels below their type's top tier, armour. research.db of 19:01, 80,948 sales; change in points
+against the live table (90%, items resampled):
+| | every sale | each equal | typical | low-tier weapons 10+ | armour 10+ (price-wtd / typical) | weapons near the top 10+ |
+|---|---|---|---|---|---|---|
+| exponential discount, armour one group | +0.01 [-0.20, +0.22] | -0.01 | 0.00 | -14.9 / -5.1 | +0.3 / -2.3 | +1.0 |
+| ... armour split by tier (15+ below its type's top) | +0.01 | -0.01 | -0.01 | | +0.4 / -3.5 | |
+| ... by its scroll (defence / HP apart) | +0.03 | -0.03 | -0.01 | | +0.6 / -4.4 (defence-scrolled +10.4 / -6.5) | |
+| ... by slot type (falling back to armour) | +0.05 | -0.01 | -0.01 | | +1.4 / -0.8 | |
+| ... tier and scroll; tier, scroll and type | +0.01; +0.01 | | | | +0.1 / -3.0; +0.1 / -1.1 | |
+| **armour one group, its premium flat from 10 points** | **-0.13 [-0.27, 0.00]** | **-0.02** | 0.00 | -14.9 / -5.1 | **-2.7 / -2.1** | +1.0 |
+| ... flat from 11 points | -0.14 [-0.29, +0.01] | -0.01 | 0.00 | | -3.0 / -2.1 | |
+| every group flat after 3 / 5 / 7 points of discount | -0.14 / -0.12 / -0.07 | | | -9.3 / -12.4 / -13.6 (typical +4.6 / +10.6 / +4.5) | | |
+| a discount only, never a premium | +0.12 | | | | +2.1 / +0.5 | |
+| armour: the median of its 8+ sales, flat | -0.01 | | | | -1.1 / -0.7 | |
+**Armour is not split**: its sub-groups learn the same rate (low tier x1.156 a point, top x1.158; defence-scrolled differ,
+on 28 and 15 sales). **Armour's premium is bounded**: by points its scrolled sales sold at 1.18 (8-10), 1.35 (10-12), 1.29
+(12-14), 1.25 (14-17) of the structure: it rises to 10 points and stays; compounding gave a Black Dragon Robe with 19.5
+points 2.48M (asked 289k; 854k now). Learned at the end of the data: weapons x1.02 under 8 then x0.985 a point (0.97 at
+10, 0.93 at 13); low-tier weapons x0.97 then x0.842 (0.58 at 10, 0.35 at 13, 0.24 at 15); armour x1.01 then x1.129 to
+10 points (1.45) and flat. Listed scrolled copies of the last 24 hours (9,954), the formula's price before the blend,
+table -> this: 28% change by 1%+, the middle one by x0.99; weapons near the top x0.99-1.00, low-tier weapons a tenth below
+x0.88, armour within x0.98-1.02 for 80%. Fish Spear +15 (55 attack, asked 449,001) 735k -> 598k; Scimitar +15 1.56M -> 944k;
+Blue Axe +15 1.27M -> 697k; Nakamaki +13 695k -> 625k, +14 1.00M -> 744k; Ryden +11 283k -> 388k; Black Dragon Robe 854k ->
+911k; top-tier copies and armour under 8 points unchanged.
