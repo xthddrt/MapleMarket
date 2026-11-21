@@ -113,7 +113,7 @@
         <option>finished</option><option>slots left</option><option>no points</option></select></label>
       <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any" value="100000"></label>
       <label>Fair at most <input id="maxfair" type="number" step="10000" min="0" placeholder="any"></label>
-      <label>Show <select id="show"><option value="">Every offer</option><option value="buy">What the S-curve buys</option><option value="listed">Still listed</option><option value="sold">Sold</option></select></label>
+      <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="buy">What the S-curve buys</option><option value="sold">All sold (incl. never seen listed)</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
@@ -175,8 +175,10 @@ function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, mf = parseFloat($("minfair").value),
         xf = parseFloat($("maxfair").value), sh = $("show").value;
   VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
+  // (owner, 2026-11-21: the tab shows what we could have bought, as the Deviation tab; every sold copy only under "All sold")
+  VIEW = VIEW.filter(r => sh === "sold" ? r.sold : !r.sold);
   summary(VIEW);
-  if (sh) VIEW = VIEW.filter(r => sh === "buy" ? r.pick : sh === "sold" ? r.sold : !r.sold);
+  if (sh === "buy") VIEW = VIEW.filter(r => r.pick);
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
   page = 0; draw();
@@ -268,7 +270,7 @@ fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.statu
   // only what we trade: copies priced from 3+ identical sales (owner, 2026-11-21: "in the equipments tab i still see some
   // sort of fair from and it include other stuff we don't trade")
   DATA = every.filter(r => r.src === "sales" && r.n >= 3);
-  $("meta").innerHTML = `Every equipment copy first seen listed, or seen sold (most bargains are bought before a visit sees them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
+  $("meta").innerHTML = `Every equipment copy first seen listed (what we could have bought; <i>All sold</i> under Show: every copy seen sold, most bought before a visit saw them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, of which <b>${fmt(DATA.length)}</b> priced from 3 or more identical sales (the ones we trade) are shown. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +
     `Left out: ${fmt(m.n_unpriced)} copies with no price yet (the item has too few clean sales)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}.`;
   $("spread").innerHTML = "Measured σ % (and the sales it is from): " + Object.entries(m.spread || {}).map(([k, v]) =>
