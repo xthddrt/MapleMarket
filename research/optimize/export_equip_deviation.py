@@ -64,9 +64,10 @@ def copy_label(r, typ):
 
 def factors(m):
     """({sale id: (factor, source)}, {listing id: (factor, source)}): fair / the item's clean normal price then, where
-    both are known; source "sales" / "asks" / "formula" (model.py)."""
+    both are known; source "ident" (3+ identical sales) / "sales" / "asks" / "formula" (model.py)."""
     f = 10 ** (m["fair"] - m["base"])
-    ok, src = np.isfinite(f), m["src"]
+    # ("ident": priced from 3+ identical sales, the copies we trade; the Fair tab's line uses only those, owner 2026-11-21)
+    ok, src = np.isfinite(f), np.where(m["ident"], "ident", m["src"])
     sale = {m["rows"][i]["id"]: (float(f[i]), str(src[i])) for i in np.where(ok & m["real"])[0]}
     return sale, {lid: (float(f[i]), str(src[i])) for lid, i in m["listing"].items() if ok[i]}
 

@@ -104,12 +104,13 @@ function drawChart(d) {
   // S.adj (Stat-adjusted) a point is drawn at its typical copy's price (price / factor), comparable with the fair line
   const E = d.eq, adj = !!(E && S.adj);
   if (E && !d._eq) {
-    d.q.forEach((p, i) => { p.cf = E.qf[i]; p.cd = E.qd[i]; });
-    d.s.forEach((p, i) => { p.cf = E.sf[i]; p.cd = E.sd[i]; });
+    d.q.forEach((p, i) => { p.cf = E.qf[i]; p.cd = E.qd[i]; p.pr = E.qp ? E.qp[i] : 1; });
+    d.s.forEach((p, i) => { p.cf = E.sf[i]; p.cd = E.sd[i]; p.pr = E.sp ? E.sp[i] : 1; });
     d._eq = true;
   }
   const av = (v, cf) => adj && cf ? v / cf : v;
-  const q = d.q.filter(p => inX(p[0])), s = d.s.filter(p => inX(p[0]));
+  // (equipment: only copies priced from 3+ identical sales are drawn, the line's data; the totals keep every copy, owner 2026-11-21)
+  const q = d.q.filter(p => inX(p[0]) && p.pr !== 0), s = d.s.filter(p => inX(p[0]) && p.pr !== 0);
   const fair = d.fair.filter(p => p[0] >= x0 - 6e5 && p[0] <= x1);
   const fairOf = t => { if (!fair.length || t < fair[0][0]) return null;   // the fair line's value at t
     let a = 0, b = fair.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (fair[m][0] <= t) a = m; else b = m - 1; } return fair[a][1]; };

@@ -59,20 +59,22 @@ def equip_factors():
         return None
 
 
-def clean_equivalent(sales, quotes, q2l):
-    """The fair line's input for equipment: each sale's and offer's price brought to the item's clean normal copy
-    (price / factor) where identical copies' real prices give the factor ("sales", "asks"); a formula factor is too
-    wide for the line (the 10th percentile of the asks would follow its misses), so those copies stay as read, as
-    every copy did before."""
+def clean_equivalent(sales, quotes, q2l, keys):
+    """The fair line's input for equipment: only copies priced from 3+ identical sales (owner, 2026-11-21: "only use
+    copies with 3+ identical sales in the fair line"), each price brought to the item's clean normal copy (price /
+    factor); every other equipment copy left out of the line (the tab's tables keep them). Other items as read."""
     by_sale, by_listing = FACTORS
+    equip_keys = set(keys.key[(keys.category == "Equip") & (pd.to_numeric(keys.is_cash, errors="coerce") != 1)].astype(str))   # (NX is not equipment, as data._segment)
     out = []
-    for df, f in ((sales, sales.sale_id.map(lambda i: by_sale.get(i, (np.nan, ""))[0] if by_sale.get(i, (0, "formula"))[1] != "formula" else np.nan)),
-                  (quotes, quotes.quote_id.map(q2l).map(lambda i: by_listing.get(i, (np.nan, ""))[0] if by_listing.get(i, (0, "formula"))[1] != "formula" else np.nan))):
-        f = f.astype(float)
-        m = f.notna() & (f > 0)
-        df = df.copy()
-        df.loc[m, "price_each"] = df.loc[m, "price_each"] / f[m]
-        df.loc[m, "lp"] = df.loc[m, "lp"] - np.log10(f[m])
+    for df, f in ((sales, sales.sale_id.map(lambda i: by_sale.get(i, (np.nan, ""))[0] if by_sale.get(i, (0, ""))[1] == "ident" else np.nan)),
+                  (quotes, quotes.quote_id.map(q2l).map(lambda i: by_listing.get(i, (np.nan, ""))[0] if by_listing.get(i, (0, ""))[1] == "ident" else np.nan))):
+        f = f.to_numpy(float)
+        m = np.isfinite(f) & (f > 0)
+        equip = df.key.astype(str).isin(equip_keys).to_numpy()
+        keep = m | ~equip
+        df, m, f = df[keep].reset_index(drop=True), m[keep], f[keep]
+        df.loc[m, "price_each"] = df.loc[m, "price_each"].to_numpy() / f[m]
+        df.loc[m, "lp"] = df.loc[m, "lp"].to_numpy() - np.log10(f[m])
         out.append(df)
     return out
 
@@ -178,6 +180,10 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
         eq = W.equip_details(key, q, s)
         if eq is not None:   # each copy's stats and factor: the chart's points, the sales table (same order as s) and offers
             series["eq"] = eq
+            if FACTORS:   # each point priced from 3+ identical sales (1) or not (0): only those are drawn (owner, 2026-11-21)
+                ok = lambda d, i: int(pd.notna(i) and d.get(int(i), (0, ""))[1] == "ident")
+                eq["sp"] = [ok(FACTORS[0], i) for i in s.sale_id]
+                eq["qp"] = [ok(FACTORS[1], i) for i in q.listing_id]
             if len(q):
                 first = q.sort_values("t").drop_duplicates("quote_id").set_index("quote_id").listing_id
                 oi = [W.EQUIP[1].get(int(first[x])) if pd.notna(first.get(x)) else None for x in g.index]
@@ -216,7 +222,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         }
     rows = _map(one, list(ev_all.all_keys()))
-    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-17 each copy's price brought to the item's clean normal copy by the equipment model where identical copies' sales or asks price it, else as read); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
+    meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
@@ -251,7 +257,7 @@ def main(argv=None):
         import quote_book
         import pandas as pd
         qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
-        perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id)
+        perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id, keys)
     ev = fair_v3.item_events(perm, equip_stats=False)
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
     # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
