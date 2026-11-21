@@ -1696,3 +1696,14 @@ Checked: the repo's model against the tested formula on every row of central.db 
 (log10, float32 rounding); every other row unchanged. Every sale (83,891): 18.50% / 25.99% / 13.28% -> 18.68% / 26.53%
 / 13.88%; the 3+ set 14.08% / 21.68% / 11.40% -> 14.37% / 22.39% / 12.05%. Listed copies of the last 24 h (107,242):
 35% move by 5%+, 856 up and 456 down by 30%+, the middle one unchanged; at or under half of fair 695 -> 705.
+
+## 2026-11-21: the Equipment tab's S-curve buy rule (owner: "1.25% is the curve we set ... and what our buy trigger is for equipments")
+
+The Deviation tab's S-curve study for equipment (research/optimize/fit_equip_scurve.py): copies priced from 3+
+identical sales, every sale and the cheapest quarter of each item's offers below fair, each weighing its fair; the
+half-way fair and steepness minimizing the mesos-weighted pinball loss at the chosen share, floor and ceiling fixed.
+Floor 0, ceiling 0.60: the cheapest 1% half-way 778,962 steepness 5.09 (0.53% of the mesos bought); 1.25% 572,527 /
+1.99 (0.65%); 1.5% 210,019 / 0.48 (1.34%); 2% 50,279 / 0.39; 2.5% 9,965 / 0.34. The 1% points are not one S (0.33-0.42
+of fair under 30k, a trough of 0.05-0.25 at 100k-700k, 0.46-0.57 from 1m): the fit flips between a step and a gentle
+rise as the share moves. The tab (review/equip_deviation.html): a BUY is a copy priced from 3+ identical sales at or
+under (0.60 / (1 + (572,527 / fair)^1.99)) x fair.
