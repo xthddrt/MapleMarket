@@ -1617,3 +1617,31 @@ the lab's re-blend, the same (0). The site's price on central.db of 19:02 (81,36
 11-19 22:39 -0.21; no identical copy trading -0.25. Listed copies of the last 24 hours (109,185): 3.2% move by 5%+, 64 up
 and 50 down by 30%+; at or under half of fair 787 -> 767. Fish Spear +15 (55 attack, asked 449,001) 735k -> 582k;
 Scimitar +15 1.56M -> 884k; Nakamaki +13 695k -> 608k; Black Dragon Robe 854k -> 919k.
+
+## 2026-11-20: rolls priced from clean-roll sales everywhere (tested; NOT on the website yet)
+
+Owner, on a Cutlus +5 attack with 6 of 7 slots priced 189,772 while a clean +5 with 7 slots sold for 11,111: "the
+pricing logic should be consistent for all cases". What a rolled point sells for on clean copies (every slot open)
+against what the ladder makes of it (the roll as points, V(roll, N) / B), research.db of 21:26:
+| | +1..+2: sold / B, ladder / B | +3..+5 |
+|---|---|---|
+| top-tier weapons | 1.85, 2.96 (1,296 sales) | 4.97, 8.95 (200) |
+| low-tier weapons | 1.29, 8.33 (1,932) | 1.71, 35.6 (374) |
+| armour | 1.88, 7.92 (3,940) | 3.38, 37.7 (8) |
+(The ladder is calibrated to break even on a clean copy: where the scrolls cost many times the item, starting a few
+points up multiplies the scrolled outcomes while their cost stays: armour's plain share taken as 0.3 here.)
+One rule tried in parts (`ROLLX`, lab): price = the clean price of the copy's rolls (the odd-roll rule) x the ladder's
+value of its scroll points and slots left / B. Change in points against the live ladder (82,732 sales; + = worse):
+| | every sale | each equal | typical | failed-slot sales | scrolled armour |
+|---|---|---|---|---|---|
+| 1. failed slots only: clean-roll price x V(0, L) / B (no THETA) | -0.06 [-0.10, -0.02] | -0.08 [-0.11, -0.04] | -0.01 | -3.32 | |
+| 2. and a scrolled copy: its other rolls by the clean-roll ratio (multiplied), not added in mesos | +13.06 | +0.56 | +0.19 | | +58.5 |
+| 3. and the roll in its scrolled stat (what k scrolls at the largest gain cannot give) by the clean-roll ratio | +0.58 [+0.08, +1.16] | -0.01 | 0.00 | | +1.6 (slots left +5.5) |
+Once a copy is scrolled its stats are final stats: a rolled point there is a point like any other (2 and 3 kept as they
+are). The website's price (central.db of 21:28, 83,171 sales; the site 18.50% / 26.01% / 13.27%) with 1: -0.04 [-0.08,
+-0.01] price-weighted, -0.05 each equal, 0.00 typical; formula alone -0.18 / -0.46; copies with failed slots and no
+gain 38.2% -> 36.4%. Listed (106,486 of the last 24 h): 0.9% move by 5%+, 194 up and 211 down by 30%+, all with failed
+slots. Failed-slot sales by bias (median sold / price), live -> 1: no roll x1.00 -> x1.00; rolled up, slots left x0.84
+-> x1.14 (price-weighted 54% -> 47%); rolled down x1.23 -> x1.13; rolled, every slot failed 60% -> 57%. Cutlus +5, 6 of
+7 slots: 190,207 -> 5,576 (a typical Cutlus loses about half with one failed slot: V(0, 6) / B 0.52, unbiased on 2,777
+one-failed-slot sales); Serpent's Tongue +4, 6 of 7 2.35M -> 774k; Bamboo Spear +4, 5 of 7 864k -> 316k.
