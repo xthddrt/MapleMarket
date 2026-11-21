@@ -73,6 +73,7 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="every priced copy, not only those from 3+ identical sales")
     ap.add_argument("--ceiling", type=float, default=FB.CEILING)
     ap.add_argument("--share", type=float, default=FB.SHARE, help="the cheapest share of the mesos (default 0.01)")
+    ap.add_argument("--sales-only", action="store_true", help="the sales alone, no offers")
     ap.add_argument("--floor", type=float, help="the floor (default: the lowest 1%% point)")
     ap.add_argument("--chart")
     ap.add_argument("--lots", help="a pickle of the lots: read it if it exists, else write it after the model run")
@@ -86,6 +87,8 @@ def main(argv=None):
         del m
         if a.lots:
             d.to_pickle(a.lots)
+    if a.sales_only:
+        d = d[d.sale].reset_index(drop=True)
     pts = FB.points(d, np.random.default_rng(0))
     floor = a.floor if a.floor is not None else float(np.floor(np.nanmin(pts[1]) * 100) / 100)
     lm, g, _ = FB.fit(d.x.values, d.r.values, d.w.values, floor, a.ceiling)
