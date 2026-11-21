@@ -1531,3 +1531,75 @@ table -> this: 28% change by 1%+, the middle one by x0.99; weapons near the top 
 x0.88, armour within x0.98-1.02 for 80%. Fish Spear +15 (55 attack, asked 449,001) 735k -> 598k; Scimitar +15 1.56M -> 944k;
 Blue Axe +15 1.27M -> 697k; Nakamaki +13 695k -> 625k, +14 1.00M -> 744k; Ryden +11 283k -> 388k; Black Dragon Robe 854k ->
 911k; top-tier copies and armour under 8 points unchanged.
+
+## 2026-11-20: the whole formulation reviewed for what can go (tested, NOT on the website yet)
+
+Owner: "review the entire formulation ... consolidate ... simplify ... reframework ... the most simple formulation
+possible that is roughly similar in miss metrics"; then, after some forty single removals: "logic and reason with a new
+proposed formulations and then assessing intuitively if they make sense and then choosing the best 3 or 4 to test".
+Against the exponential discount with armour flat from 10 points (above). **Every change gets two checks**: the sold
+copies (research.db of 19:01, 80,948 sales, walk-forward; change in points, + = worse, 90% by resampling items) and the
+listed copies (48,209 odd, failed-slot and scrolled copies seen in the last 24 hours: the formula's price before the
+blend). The second one decided twice where the first said "free".
+
+What each piece answers, and what removing it costs (price-weighted [90%] / each sale equal; listed: changed by 5%+,
+up / down by 30%+):
+| removed or replaced | sold copies | listed copies | |
+|---|---|---|---|
+| the group's factor under 8 points (f = 1; it learns 1.02, 0.97, 1.01) | -0.02 [-0.10, +0.06] / 0.00 | 0.2%, none by 30% | **goes** |
+| the linear part of the ladder above 2 points a slot (TOP) | +0.02 | 17-18 point copies double (Shinkita +18 15.6M -> 31.2M) | stays |
+| the tree: one scroll kind in closed form; the 60% scroll alone | +0.93; +1.75 | | stays |
+| the other families of a scrolled copy | +0.04 [+0.01, +0.06] / +0.01 | 0.4%, 7 / 57 | stays (a sum over the scrolled stats: no constant) |
+| the other rolls' premium on a scrolled copy | +0.40 [+0.08, +0.82] | | stays |
+| a roll's growth: the item's leaning on its type's (KI) | -0.05 / +0.05 | 2.7%, 187 / 210 (an odd Bamboo Spear 187k -> 10.9M) | stays |
+| ... the type's leaning on 1.5 (KR); the type's alone; a state's 3 sales a pair (NCAP) | +0.10 [+0.02, +0.20]; +0.36; each equal +0.33 | KR: 4.2%, 502 / 376 | stay |
+| defence / HP rolls never a roll (LOWSLOPE 0) | +0.58 [+0.01, +1.73] | | stays |
+| the used-up share: 0.5 for armour too; measured for weapons too | 0.00 (failed-slot copies +1.2, typical +0.11); +0.08 [+0.01, +0.15] | measured: 2.2%, 194 / 2 | stays |
+| B by the weighted median from the first sale (MIN_B 1) | +0.02 [0.00, +0.06] / +0.06 | 3.4%, 121 / 182 | stays |
+| the low-tier group; from 7 points; 10 levels; from 3 sales; slots in the distance (DL) | +0.16; +0.20; +0.13; +0.03; +0.14 | | stay |
+| refreshing every 24 hours, not 6 | +0.03 | | not a rule |
+
+Reframings set aside on logic and the numbers already there: one scale for every stat point, rolled or scrolled (a roll
+on a whole clean copy carries what scrolling can still add: the type's growth alone already costs +0.36); the discount
+inside the growth rate (+0.48, above); the group's curve folded into the item's own level (it is what a copy with no
+nearby sale starts from; cross-item pricing did not help, "a stat is a stat"); the item's sales entering once, the blend
+without its identical-sales part (the website's price: +0.09 price-weighted, typical +0.06, and 24% of the listed copies
+move by 5%+); the asks weighing 8 x rank, not squared (typical +0.10).
+
+**The failed-slot rule** (a copy with failed slots only: now its family roll through the tree x the clean roll's premium
+^ THETA 0.5). Three rules without a constant, against the rule now:
+| | every sale | each equal | failed-slot sales (price-wtd / typical) | listed failed-slot copies: 5%+, up / down 30%+ | priced above the same roll clean by 30%+ / 2x+ (of 5,798 listed) |
+|---|---|---|---|---|---|
+| now | | | 42.2% / 26.5% | | 109 / 55 |
+| as a scrolled copy with no points gained (family rolls in the tree, the other rolls' premium in mesos) | -0.02 [-0.07, +0.04] | -0.02 | -0.93 / -0.09 | 16.9%, 239 / 183 | 112 / 42 |
+| ... sharing the scrolled copies' level pool | -0.03 | 0.00 | +0.02 / +0.80 | | |
+| the tree's price x (the clean roll's price / the tree's with every slot open) ^ (slots left / slots) | 0.00 [-0.03, +0.05] | -0.02 | +0.06 / -0.07 | 22.3%, 302 / 429 | 24 / 2 |
+| the clean roll's price x (k + (1 - k) x slots left / slots), k the used-up share: no tree (FAILLIN 2, earlier) | -0.04 [-0.11, +0.02] | -0.12 [-0.17, -0.08] | -2.48 / -0.85 | 38.1%, 622 / 131 | 30 / 8 |
+
+Of the 4,101 failed-slot sales 3,859 have no roll: the rule for a rolled one rests on 242 sales (156 up, 86 down), every
+rule missing them by about half. Typical miss (median sold / price): now up 55% (x0.84), down 50% (x1.16); the power
+rule up 77% (x1.34), down 32% (x0.85); clean x share up 53% (x0.90), down 31% (x0.87), and the copies without a roll 25.0%
+against 25.5%. The rule now prices a copy with a failed slot above the same roll clean and whole: Cutlus +5 attack, 6 of 7
+slots: clean with that roll 10,826, priced 189,772, asked 14,500 (the tree values a rolled point as a scrolled one, which
+nobody pays on a low item); Serpent's Tongue +4, 6 of 7: clean 1.25M, priced 2.35M (the power rule 696k, clean x share
+1.16M). Earlier the clean x share rule was set aside for raising about 600 listed copies by 30%+; against the clean
+prices the rule now is the one out of line in the worst cases, so that no longer rules it out. Its weak point: a used-up
+rolled copy (k x its clean roll's price) and a used-up scrolled copy with the same stats (the ladder) are priced by two
+rules; a Pink-Flowered Earrings with a +1 roll and 2 of 5 slots (clean with that roll 2.2M, B 596k, asked 220k) goes 418k
+-> 1.11M (the power rule 250k).
+
+The website's price (central.db of 19:02, 81,361 sales; the site now 18.58% price-weighted, 26.08% each sale equal,
+13.28% typical; change in points; listed: 109,185 copies of the last 24 hours):
+| | every sale | after 11-19 22:39 | each equal | typical | listed: 5%+, up / down 30%+ |
+|---|---|---|---|---|---|
+| the exponential discount, f dropped, the blend as it is | -0.04 [-0.20, +0.07] | 0.00 | -0.02 | 0.00 | 0.5%, 5 / 29 |
+| **... identical sales weighing 1 whatever their number (no cap of 2)** | **-0.07 [-0.23, +0.05]** | -0.21 | -0.05 | -0.02 | 3.2%, 64 / 50 |
+| ... and the power rule for failed slots | -0.06 [-0.23, +0.07] | -0.24 | -0.05 | -0.01 | 4.3%, 234 / 436 |
+| ... or the clean x share rule | -0.10 [-0.29, +0.02] | -0.20 | -0.16 | -0.04 | 4.8%, 529 / 162 |
+| (no asks part) | +1.06 [+0.55, +1.49] | | +0.38 | +0.35 | |
+
+**What goes without a cost**: f, the cap on the identical sales' weight, and with the exponential discount the table
+(POOL_AT, the two sides of 10 points). **Open, the owner's**: the failed-slot rule (THETA): either rule above is simpler
+and no worse on the sales, and each reprices a fifth to two fifths of the listed failed-slot copies. Everything else
+earns its place on one of the two checks. Same numbers, fewer names: the three in the roll's growth and B's minimum are
+all 3 (KI, KR, NCAP, MIN_B), `level()` is `moved()` towards the structure itself.
