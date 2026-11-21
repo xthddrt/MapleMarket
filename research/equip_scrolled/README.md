@@ -1645,3 +1645,11 @@ slots. Failed-slot sales by bias (median sold / price), live -> 1: no roll x1.00
 -> x1.14 (price-weighted 54% -> 47%); rolled down x1.23 -> x1.13; rolled, every slot failed 60% -> 57%. Cutlus +5, 6 of
 7 slots: 190,207 -> 5,576 (a typical Cutlus loses about half with one failed slot: V(0, 6) / B 0.52, unbiased on 2,777
 one-failed-slot sales); Serpent's Tongue +4, 6 of 7 2.35M -> 774k; Bamboo Spear +4, 5 of 7 864k -> 316k.
+
+## 2026-11-20: the failed-slot rule applied to the website (owner: "Yes, apply it")
+
+`ladder.py`: a copy with failed slots only = its roll's clean price (the odd-roll rule) x V(0, L) / B of its best family;
+THETA gone (and from ladder_tune.py's search). Checked: the repo ladder against the tested run on research.db, every one
+of 82,732 sales the same (largest difference 0); the repo's website run against the tested one, the same (0). The site's
+price on central.db of 21:28, before -> after: 18.50% -> 18.46% price-weighted, 26.01% -> 25.96% each sale equal, 13.27%
+typical; Cutlus +5 attack, 6 of 7 slots 190,207 -> 5,576.

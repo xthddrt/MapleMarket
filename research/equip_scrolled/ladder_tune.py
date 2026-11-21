@@ -36,7 +36,7 @@ KNOBS = {
     "G0": (1.3, 1.7, False, [1.3, 1.4, 1.6, 1.7]), "TOP": (1.5, 3.5, False, [1.0, 1.5, 3.0, 5.0]),
     "PLAIN": (0.2, 0.8, False, [0.2, 0.35, 0.5, 0.65, 0.8]), "KI": (0.3, 30, True, [0.3, 1, 10, 30]), "KR": (0.3, 30, True, [0.3, 1, 10, 30]),
     "H_NEAR": (0.15, 2.0, True, [0.15, 0.3, 1.0, 2.0]), "H_FAR": (1.0, 15.0, True, [1.0, 2.0, 5.0, 10.0]),
-    "N0": (0.06, 2.0, True, [0.1, 0.25, 1.0, 2.0]), "THETA": (0.0, 1.0, False, [0.0, 0.25, 0.75, 1.0]), "DL": (0.25, 4.0, True, [0.3, 0.5, 2.0, 4.0]),
+    "N0": (0.06, 2.0, True, [0.1, 0.25, 1.0, 2.0]), "DL": (0.25, 4.0, True, [0.3, 0.5, 2.0, 4.0]),
 }
 ONLY_SCAN = {"WEAPON_PLAIN": [0.2, 0.3, 0.4, 0.6, 0.7], "NCAP": [1, 10]}   # (KT, CLEANPAIRS, PREM_FLOOR, SP_MIN: searched 2026-11-20, then removed with g's learning)
 DEFAULTS = {k: getattr(LD, k) for k in list(KNOBS) + list(ONLY_SCAN) + ["PLAIN_OF"] if k != "PLAIN"}

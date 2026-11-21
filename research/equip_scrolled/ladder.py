@@ -28,7 +28,10 @@ STRUCTURE (first principles; nothing fitted):
                                   clean copies that differ in that stat alone, with the type's (the same over all its
                                   items) weighing KI pairs; the type's: with g weighing KR (a stat no scroll of the
                                   type raises: with 1, no value)
-      clean, slots failed         V(roll, L) of the best family (every slot failed: plain), x (its roll's clean price / B)^THETA
+      clean, slots failed         its roll's clean price (the odd-roll rule) x V(0, L) / B of the best family (every slot
+                                  failed: plain / B): the roll as clean copies sell it, the slots as the ladder values them
+                                  (owner, 2026-11-20: "the pricing logic should be consistent for all cases"; the roll as
+                                  points priced a Cutlus +5 with 6 of 7 slots 190k, a clean +5 sold for 11,111)
       scrolled, finished          W(E) of its main family + the other families' m (g^E - 1) + its other rolls' clean premium
       scrolled, slots left        V(E, L) + the same
 
@@ -85,7 +88,6 @@ NCAP = 3             # a state counts at most NCAP sales in a pair
 B_HL = 24.0          # B: the earlier normal clean sales, each weighing 0.5 ^ (age / this many hours) (0: the plain median; 24-48 alike)
 KI, KR = 3.0, 3.0    # a clean roll's growth per point: the type's weighs KI pairs against the item's own, the prior KR against the type's (10: 21.0%, 3: 20.7%)
 H_NEAR, H_FAR, N0 = 0.5, 3.0, 0.5
-THETA = 0.5          # how much of a roll's clean premium (in logs) a clean copy keeps once a slot failed
 POOL_MIN, R_FROM, LOW_GAP = 8, 8.0, 15   # a scrolled copy's start (see the top): its group's rate a point from POOL_MIN sales, counted from the
                      # R_FROM-th point; a weapon is low-tier LOW_GAP levels below its type's top traded tier (POOL_MIN huge: the structure itself)
 ARM_RMAX = 3.0       # armour's premium stops growing after this many points of it (its sold / structure by points: 1.18 at 8-10, 1.35, 1.29, 1.25 above)
@@ -175,8 +177,8 @@ def structure(c, g, k):
         c["plain"] = k * c["B"]
         B, plain, N = c["B"], c["plain"], c["N"]
         if c["kind"] == "fail":
-            v = max([fam_value(c, s, E, c["L"], g)[0] for s, E in c["pts"]] or [plain])
-            v = math.log(max(v, 1.0)) + THETA * c["rollprem"]
+            v = max([fam_value(c, s, 0.0, c["L"], g)[0] for s, _ in c["pts"]] or [plain])
+            v = math.log(max(v, 1.0)) + c["rollprem"]
         else:   # scrolled
             (s0, E0), rest = c["pts"][0], c["pts"][1:]
             v0, _ = fam_value(c, s0, E0, c["L"], g)
