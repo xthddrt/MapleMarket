@@ -96,8 +96,8 @@
       </div>
       <p class="rnote">Share of fair = floor + (ceiling − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>). Change any box
         to try it on these offers. The fitted numbers (owner, 2026-11-21: floor 0, ceiling 0.75; the half-way fair and
-        steepness fitted to the cheapest 1.5% of the mesos of every sale and the cheapest quarter of each item's offers below
-        fair: research/optimize/fit_equip_scurve.py).</p>
+        steepness fitted on the conservative fair to the cheapest 2% of the mesos of every sale and the cheapest quarter of
+        each item's offers below it: research/optimize/fit_equip_scurve.py).</p>
     </section>
     <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="cons" type="checkbox" checked> Conservative fair:
       no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut); the S-curve bid is taken on it</label></div>
@@ -141,9 +141,9 @@ const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Ro
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
 // The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
 // buy trigger is what follows this exact s-curve ... remove the other 2 filters ... the buy filter is automatically also set
-// as 3-identical trades or more"; then, 2026-11-21: "1.5% bottom, 0.75 ceiling, 0 floor"): floor 0 and ceiling 0.75 the owner's, the half-way fair and steepness fitted to the cheapest 1.5% of the mesos by
-// research/optimize/fit_equip_scurve.py (central.db of 2026-11-20 23:24)
-const FITTED = {lo: 0.00, hi: 0.75, mid: 554435, g: 0.77};
+// as 3-identical trades or more"; then, 2026-11-21: "go with 2%"): floor 0 and ceiling 0.75 the owner's, the half-way fair and steepness fitted on the conservative fair (min(fair, cheapest other identical listing)) to the cheapest 2% of the mesos by
+// research/optimize/fit_equip_scurve.py (research.db of 2026-11-21 06:09)
+const FITTED = {lo: 0.00, hi: 0.75, mid: 221108, g: 0.51};
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" ? (r.c1 ?? Infinity) : r[k];
