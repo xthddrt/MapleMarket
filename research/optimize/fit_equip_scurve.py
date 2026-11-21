@@ -6,8 +6,8 @@ sales"). Research only: nothing on the website, no buyer.
 
   - Copies: equipment priced from 3 or more earlier identical sales (model.py IDENT_MIN: the ones we trade; --all: every
     priced copy), each against the equipment model's fair when it was seen (central.db).
-  - Data: every such sale, and per item the cheapest quarter of its listed copies below fair (each copy once, at its first
-    reading); each weighs its mesos at fair (one copy: fair).
+  - Data: every such sale, and per item the cheapest quarter of its copies offered below fair, listed or sold (each copy
+    once, at its first reading); each weighs its mesos at fair (one copy: fair).
   - The 1% points and the fit as fit_bid_scurve.py (its S, points, fit): the mesos-weighted 1% every 0.05 decade of fair,
     their 16-84% range by resampling items; the half-way fair and steepness minimizing the mesos-weighted 1% pinball
     loss, the ceiling 0.75 (the owner's for the other kinds) and the floor at the lowest 1% point.
@@ -32,7 +32,9 @@ def lots(m, every=False):
     ok = np.isfinite(m["fair"]) & (m["ident"] if not every else True)
     d = pd.DataFrame({"x": m["fair"], "r": 10 ** (m["y"] - m["fair"]), "w": 10 ** m["fair"],
                       "key": [r["item"] for r in m["rows"]], "sale": m["real"]})[ok]
-    off = d[~d.sale & (d.r < 1)]
+    # offers: every copy seen listed below fair, the sold ones too (a sold copy was an offer at its price; most are seen only
+    # once sold: owner, 2026-11-21: "include sold copies ... we need to have consistency in terms of how we fit the s curve")
+    off = d[d.r < 1]
     keep = off.groupby("key", group_keys=False).apply(lambda g: g.nsmallest(max(1, int(np.ceil(len(g) * FB.OFFER_SHARE))), "r"))
     return pd.concat([d[d.sale], keep]).reset_index(drop=True)
 

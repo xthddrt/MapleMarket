@@ -43,7 +43,9 @@ ASKS_SHOWN = 8      # the cheapest identical listings shown beside a fair price 
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")      # (as export_deviation.py)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")     # (model.py's segments, short)
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
-        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1"]
+        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold"]
+# (sold: 1 for a copy seen sold, priced as when it sold (owner, 2026-11-21: "include sold copies in the equipments tab": most
+#  bargains are bought before a visit sees them listed, so they are seen only sold), 0 for one seen listed)
 # (c1: the cheapest identical copy other sellers listed when the offer was seen, any number of them; none: null. The page's
 #  conservative fair is the lower of fair and c1: reselling, that copy is the one to undercut; owner, 2026-11-17: "i need
 #  to know my fair price isn't skewed up". Of the 218 offers the default triggers picked, identical copies then sold at a
@@ -154,9 +156,14 @@ def build(m, hours=WINDOW_H, details=None, shops=None):
     sales, cells, pos, sellers, copies = item_sales(m, details)
     num = lambda d, k: d.get(k, -1) if k is not None else -1
     out, timed, unpriced, used = [], 0, 0, set()
-    for i in np.where(~real & (t >= since))[0]:
+    for i in np.where(t >= since)[0]:
         r = rows[i]
-        machine, ch, rm, expires, _ = m["info"][r["id"]]
+        if real[i]:      # a copy seen sold: where and when from the sale
+            shop, ch, rm, _ = (details or {}).get(r["id"], (None, None, None, None))
+            machine, expires = None, None
+        else:
+            machine, ch, rm, expires, _ = m["info"][r["id"]]
+            shop = (shops or {}).get(i)
         if r["seller"] in OURS:
             continue
         if expires:
@@ -170,7 +177,7 @@ def build(m, hours=WINDOW_H, details=None, shops=None):
                         round(100 * (10 ** float(sig[i]) - 1), 1), str(m["src"][i]),
                         int(m["ns"][i]) if m["src"][i] == "sales" else int(m["na"][i]), s24.get(r["item"], 0),
                         int(r["item"]), int(r["t"]), int(r["cell"]), num(sellers, r["seller"]), num(copies, r["serial"]),
-                        evidence(m, i, pos), r["seller"], (shops or {}).get(i), cheapest_other(m, i)])
+                        evidence(m, i, pos), r["seller"], shop, cheapest_other(m, i), int(real[i])])
             used.add(r["item"])
     out.sort(key=lambda x: x[9])
     ok = real & np.isfinite(fair)
