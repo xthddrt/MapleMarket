@@ -78,6 +78,9 @@ with tempfile.TemporaryDirectory() as d:
     os.makedirs(only)
     sh.write(only, {"cpu": "", "gpu": "G", "ram_kb": 0}, nt, mem, cpu)
     checks.append(("write: the graphics name alone", os.listdir(only), ["dxvk.conf"]))
+    sh.write(d, {"cpu": "", "gpu": "G", "ram_kb": 0}, nt, mem, cpu)
+    checks.append(("write: values cleared since the last start: their files are gone, the others stay",
+                   (sorted(os.listdir(d)), os.path.exists(d + "/wine/x86_64-unix/ntdll.so")), (["dxvk.conf", "gpu", "none", "ntdll.so", "wine"], False)))
 
 h = si.new_hw()
 checks.append(("identity: a made-up CPU, graphics name and a RAM size of 15.5 to 15.95 GiB",

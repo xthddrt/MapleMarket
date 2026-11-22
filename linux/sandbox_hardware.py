@@ -81,22 +81,27 @@ def cpuinfo(real, cpu):
 
 
 def write(d, hw, ntdll, real_meminfo, real_cpuinfo):
-    """The account's files below its identity folder d: wine/x86_64-unix/ntdll.so, meminfo, cpuinfo, dxvk.conf (only for the values set)."""
-    if (hw.get("cpu") or hw.get("ram_kb")) and os.path.exists(ntdll):
+    """The account's files below its identity folder d: wine/x86_64-unix/ntdll.so, meminfo, cpuinfo, dxvk.conf, each only for the
+    values set (a file from an earlier start with a value since cleared is removed: sandbox.sh binds what is there)."""
+    cpu, ram, gpu = hw.get("cpu"), hw.get("ram_kb"), hw.get("gpu")
+    ntdll_out = os.path.join(d, "wine/x86_64-unix/ntdll.so")
+    for f in (ntdll_out, os.path.join(d, "cpuinfo"), os.path.join(d, "meminfo"), os.path.join(d, "dxvk.conf")):
+        if os.path.exists(f):
+            os.remove(f)
+    if (cpu or ram) and os.path.exists(ntdll):
         data = open(ntdll, "rb").read()
-        if hw.get("cpu"):
-            data = patch_brand(data, hw["cpu"])
-        if hw.get("ram_kb"):
-            data = patch_ram(data, hw["ram_kb"])
-        out = os.path.join(d, "wine/x86_64-unix/ntdll.so")
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        put(out, data, "wb")
-    if hw.get("cpu"):
-        put(os.path.join(d, "cpuinfo"), cpuinfo(real_cpuinfo, hw["cpu"]), "w")
-    if hw.get("ram_kb"):
-        put(os.path.join(d, "meminfo"), meminfo(real_meminfo, hw["ram_kb"]), "w")
-    if hw.get("gpu"):
-        put(os.path.join(d, "dxvk.conf"), dxvk_conf(hw["gpu"]), "w")
+        if cpu:
+            data = patch_brand(data, cpu)
+        if ram:
+            data = patch_ram(data, ram)
+        os.makedirs(os.path.dirname(ntdll_out), exist_ok=True)
+        put(ntdll_out, data, "wb")
+    if cpu:
+        put(os.path.join(d, "cpuinfo"), cpuinfo(real_cpuinfo, cpu), "w")
+    if ram:
+        put(os.path.join(d, "meminfo"), meminfo(real_meminfo, ram), "w")
+    if gpu:
+        put(os.path.join(d, "dxvk.conf"), dxvk_conf(gpu), "w")
 
 
 def put(path, content, mode):
