@@ -29,7 +29,7 @@ def measure(paths):
     accounts, owner_of, items_of = set(), {}, collections.defaultdict(set)   # serial -> item ids
     for path in paths:
         feed = ps.Feed("/nonexistent")
-        for line in open(path, "rb"):
+        for line in ps.open_recording(path):
             if not any(k in line for k in ps.LINE_KEYS):
                 continue
             try:

@@ -8,7 +8,8 @@ channel_log) deleted on the server by id. A market.db that looks restored from a
 highest id below what was sent, or many rows gone) is refused: nothing is sent (check_ids). Then new screenshots
 from the last IMAGE_DAYS days (item rows, title, seller and tooltip images, and each room with its shops
 circled and as the game showed it, as JPEG) go up as zips. The game's reference tables (game_items, nx boxes) are sent whole when they change.
-Once an hour (and whenever the disk runs short) captures here that are safe to go are deleted: prune.
+Once an hour (and whenever the disk runs short) files here that are safe to go are deleted and finished packet
+recordings compressed, so a scraper can run for weeks: prune (the rules: ROOM_KEEP_DAYS and the lines after it).
 
 Speed (owner, 2026-10-18: "room scraping has to be fast ... correctness needs to not be lowered at all"): the uploads
 run in their own low-priority process (start_background; a thread inside the scraper competed with the shop reading for
@@ -33,6 +34,7 @@ Settings in config.local.json (not in git):
 """
 import argparse
 import atexit
+import gzip
 import hashlib
 import http.client
 import io
@@ -76,11 +78,22 @@ TRIGGERS = tuple(f"sync_{t}_{op}" for t in ("scans", "listings", "crawl_shops") 
 FULL_EVERY_S = 24 * 3600   # a full round (every row compared) at least this often anyway
 # Local clean-up (prune; 2026-11-16: the linux PC's disk filled at 14:30, "No space left on device", the scraper and
 # market.db's writes failed: screenshots were never deleted here, ~10 GB a day, 96% of it the room shots)
-ROOM_KEEP_DAYS = 1     # room shots, once uploaded: today's and yesterday's kept here (the server keeps IMAGE_DAYS)
-SMALL_KEEP_DAYS = 30   # everything else in captures/<day>/ (rows, title, seller and tooltip images reverify.py reads
-#   again, failed/ that regress.py tests on): ~0.1 GB a day
-PACKET_KEEP_DAYS = 3   # captures/packets/ (packet_proxy.py's recordings)
-MIN_FREE_GB = 10       # less free than this: uploaded room shots deleted, oldest first, today's too
+# 2026-11-21 (owner, "automatic storage management" for weeks unattended): one runner wrote ~3 GB a day and the disk
+# filled in ~10 days. Since 11-16 every shop is read from packets, so its screenshots are evidence only (uploaded; the
+# server keeps IMAGE_DAYS) and the packet recordings are the data itself: kept long, compressed (~19x).
+ROOM_KEEP_DAYS = 1     # uploaded screenshots (room shots; rows, title and seller images of a packet-read shop): today's
+#   and yesterday's kept here
+SMALL_KEEP_DAYS = 30   # everything else in captures/<day>/ (a screen-read shop's images reverify.py reads again,
+#   tooltips, sign-in shots)
+FAILED_KEEP_DAYS = 7   # captures/<day>/failed/ (full-screen shots regress.py tests on; ~0.35 GB a day)
+PACKET_KEEP_DAYS = 90  # captures/packets/ (packet_proxy.py's recordings: the source of every shop read)
+RECORDING_KEEP_DAYS = 7   # client-server's full sandbox recordings (linux/packet_redirect.sh; ~2 GB a day, ~6x smaller
+#   compressed); the scraper doesn't read them
+LOG_KEEP_DAYS = 30     # logs/crawl_*.log
+FINISHED_S = 3600      # a recording not written to for this long is finished: compressed (.gz), never before
+CS_CAPTURES = os.path.join(os.environ.get("MM_CS_DIR") or os.path.expanduser("~/client-server"), "captures")
+MIN_FREE_GB = 10       # less free than this: deleted early, oldest first, until there's enough: uploaded screenshots,
+#   then failed/ shots, then client-server's recordings, then crawl logs (never packets/ nor market.db)
 STOP_FREE_GB = 2       # still less: the scraper stops between rooms (stop_now.txt) and an alert, before market.db fails
 PRUNE_EVERY_S = 3600
 
@@ -529,17 +542,63 @@ def new_screenshots(st, full=None):
     return out
 
 
+def screen_read(since):
+    """The captures/... path prefixes ("captures/<day>/<room>/<time>_<seller>") of shops read from the screen since
+    the day `since` (no listing read from the server's data; an empty shop counts too), whose images reverify.py may
+    read again; None when market.db can't be read (then every image is kept as such)."""
+    try:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            rows = db.execute("SELECT image_path FROM scans WHERE scanned_at >= ? AND image_path IS NOT NULL AND NOT "
+                              "EXISTS (SELECT 1 FROM listings l WHERE l.scan_id = scans.id AND l.raw_price LIKE "
+                              "'%(server data)')", (since,)).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    out = set()
+    for (p,) in rows:
+        p = p.replace("\\", "/")
+        k = p.rfind("captures/")
+        if k >= 0 and p.endswith("_rows.png"):
+            out.add(p[k:-len("_rows.png")])
+    return out
+
+
+def compress(path):
+    """path -> path.gz (same mtime), then path deleted. Returns the bytes freed (0: not done)."""
+    tmp = f"{path}.gz.{os.getpid()}"   # (two checkouts may prune the same client-server folder)
+    try:
+        stat = os.stat(path)
+        with open(path, "rb") as src, gzip.open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst, 2 ** 20)
+        os.utime(tmp, (stat.st_atime, stat.st_mtime))
+        os.replace(tmp, path + ".gz")
+        os.remove(path)
+        return stat.st_size - os.path.getsize(path + ".gz")
+    except OSError as e:
+        say(f"prune: {path} not compressed ({type(e).__name__}: {e})")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return 0
+
+
 def prune(st, now=None, free=None):
-    """Delete local captures that are safe to go (the module's ROOM_KEEP_DAYS etc.); a screenshot not yet uploaded stays
-    while the server would still take it. Then, if the disk is still short of MIN_FREE_GB, uploaded room shots of any
-    day, oldest first; short of STOP_FREE_GB even so: the scraper is stopped between rooms and an alert raised.
-    free(): the free bytes (a test's stand-in). Returns (files deleted, bytes freed, stopped)."""
+    """Delete local files that are safe to go (the module's ROOM_KEEP_DAYS etc.; a screenshot not yet uploaded stays
+    while the server would still take it) and compress finished packet recordings. Then, if the disk is still short of
+    MIN_FREE_GB, delete early, oldest first (MIN_FREE_GB's order); short of STOP_FREE_GB even so: the scraper is
+    stopped between rooms and an alert raised. free(): the free bytes (a test's stand-in).
+    Returns (files deleted, bytes freed, stopped)."""
     now = now or time.time()
     free = free or (lambda: shutil.disk_usage(ROOT).free)
     day = lambda n: (datetime.fromtimestamp(now) - timedelta(days=n)).strftime("%Y-%m-%d")
     sent = {p: (s, m) for p, s, m in st.execute("SELECT path, size, mtime FROM sent_files")}
     captures = os.path.join(ROOT, "captures")
-    gone, freed, spare = [0], [0], []   # spare: uploaded room shots kept for now [(mtime, path, size)]
+    screen = screen_read(day(SMALL_KEEP_DAYS))
+    gone, freed = [0], [0]
+    spare = {"shots": [], "failed": [], "recordings": [], "logs": []}   # kept for now, deleted early if short [(mtime, path, size)]
 
     def rm(path, size):
         try:
@@ -549,39 +608,68 @@ def prune(st, now=None, free=None):
         gone[0] += 1
         freed[0] += size
 
+    def files(folder, prefix, suffixes):
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            path = os.path.join(folder, name)
+            if name.startswith(prefix) and name.endswith(suffixes) and os.path.isfile(path):
+                yield path, os.stat(path)
+
     for d in sorted(os.listdir(captures)) if os.path.isdir(captures) else []:
         if len(d) != 10 or not d[:4].isdigit():
             continue   # (tooltip_lab and the like: kept)
-        for dirpath, _, files in os.walk(os.path.join(captures, d)):
-            for name in files:
+        for dirpath, _, names in os.walk(os.path.join(captures, d)):
+            for name in names:
                 path = os.path.join(dirpath, name)
                 stat = os.stat(path)
-                if not name.endswith(ROOM_SHOTS) or os.path.basename(dirpath) == "failed":
+                rel = os.path.relpath(path, ROOT).replace("\\", "/")
+                image = next((x for x in IMAGE_SUFFIXES if name.endswith(x)), None)
+                if os.path.basename(dirpath) == "failed":
+                    if d < day(FAILED_KEEP_DAYS):
+                        rm(path, stat.st_size)
+                    else:
+                        spare["failed"].append((stat.st_mtime, path, stat.st_size))
+                elif not image or (image not in ROOM_SHOTS and (screen is None or rel[:-len(image)] in screen)):
                     if d < day(SMALL_KEEP_DAYS):
                         rm(path, stat.st_size)
-                elif sent.get(os.path.relpath(path, ROOT).replace("\\", "/")) == (stat.st_size, stat.st_mtime):
+                elif sent.get(rel) == (stat.st_size, stat.st_mtime):
                     if d < day(ROOM_KEEP_DAYS):
                         rm(path, stat.st_size)
                     else:
-                        spare.append((stat.st_mtime, path, stat.st_size))
+                        spare["shots"].append((stat.st_mtime, path, stat.st_size))
                 elif d < day(IMAGE_DAYS):
                     rm(path, stat.st_size)   # (never uploaded, and the server wouldn't take it now)
-    packets = os.path.join(captures, "packets")
-    for name in os.listdir(packets) if os.path.isdir(packets) else []:
-        path = os.path.join(packets, name)
-        stat = os.stat(path)
-        if os.path.isfile(path) and now - stat.st_mtime > PACKET_KEEP_DAYS * 86400:
+    for folder, prefix, keep, kind in ((os.path.join(captures, "packets"), "proxy-", PACKET_KEEP_DAYS, None),
+                                       (CS_CAPTURES, "sandbox-", RECORDING_KEEP_DAYS, "recordings")):
+        for path, stat in list(files(folder, prefix, (".jsonl", ".jsonl.gz"))):
+            if now - stat.st_mtime > keep * 86400:
+                rm(path, stat.st_size)
+                continue
+            if path.endswith(".jsonl") and now - stat.st_mtime > FINISHED_S:
+                freed[0] += compress(path)
+                path += ".gz"
+                if not os.path.exists(path):
+                    continue
+            if kind:
+                spare[kind].append((os.path.getmtime(path), path, os.path.getsize(path)))
+    logs = sorted(files(os.path.join(ROOT, "logs"), "crawl_", (".log",)), key=lambda f: f[1].st_mtime)
+    for path, stat in logs[:-1]:   # (never the newest: the running crawl's)
+        if now - stat.st_mtime > LOG_KEEP_DAYS * 86400:
             rm(path, stat.st_size)
+        else:
+            spare["logs"].append((stat.st_mtime, path, stat.st_size))
     left = free()
-    for _, path, size in sorted(spare):
-        if left >= MIN_FREE_GB * 2 ** 30:
-            break
-        rm(path, size)
-        left += size
+    for kind in ("shots", "failed", "recordings", "logs"):
+        for _, path, size in sorted(spare[kind]):
+            if left >= MIN_FREE_GB * 2 ** 30:
+                break
+            if kind == "recordings" and now - os.path.getmtime(path) <= FINISHED_S:
+                continue   # (being recorded)
+            rm(path, size)
+            left += size
     for d in sorted(os.listdir(captures)) if os.path.isdir(captures) else []:
         if len(d) != 10 or not d[:4].isdigit() or d >= day(ROOM_KEEP_DAYS):
             continue   # (not today's or yesterday's: the scraper may have just made one, to write into)
-        for dirpath, dirs, files in os.walk(os.path.join(captures, d), topdown=False):
+        for dirpath, dirs, names in os.walk(os.path.join(captures, d), topdown=False):
             if not os.listdir(dirpath):
                 os.rmdir(dirpath)   # (an emptied room or day folder)
     st.execute("DELETE FROM sent_files WHERE path < ?", ("captures/" + day(IMAGE_DAYS),))   # (no longer looked at)
@@ -598,8 +686,8 @@ def prune(st, now=None, free=None):
             alerts.record("disk_full", msg)
         except Exception as e:   # noqa: BLE001  (the stop file is what matters; an alert that can't show is logged)
             say(f"disk_full alert not shown ({type(e).__name__}: {e})")
-    if gone[0]:
-        say(f"prune: {gone[0]} files deleted here ({freed[0] / 2 ** 30:.2f} GB), {free() / 2 ** 30:.1f} GB free")
+    if gone[0] or freed[0]:
+        say(f"prune: {gone[0]} files deleted here, {freed[0] / 2 ** 30:.2f} GB freed, {free() / 2 ** 30:.1f} GB free")
     return gone[0], freed[0], stopped
 
 

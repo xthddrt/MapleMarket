@@ -16,7 +16,7 @@ sales are worked out again because sales.py changed.
                                                      small transactions); then, with the scraper stopped:
     .venv/bin/python -c "import sqlite3, sales, shop_reader as sr; sales.rebuild(sqlite3.connect(sr.DB_PATH))"
 
-Recordings: captures/packets/proxy-*.jsonl by default. Make a copy of market.db first (--apply says where it put one).
+Recordings: captures/packets/proxy-*.jsonl and the compressed proxy-*.jsonl.gz by default. Make a copy of market.db first (--apply says where it put one).
 Run it after the scraper runs today's packet_shop (a scraper started before keeps writing the old serials; run again).
 """
 import collections
@@ -82,7 +82,7 @@ def plan(db, paths):
 
 def main(argv):
     apply, rebuild = "--apply" in argv, "--no-rebuild" not in argv
-    paths = [p for p in argv if p not in ("--apply", "--no-rebuild")] or sorted(glob.glob(os.path.join(ps.ROOT, "captures", "packets", "proxy-*.jsonl")))
+    paths = [p for p in argv if p not in ("--apply", "--no-rebuild")] or sorted(glob.glob(os.path.join(ps.ROOT, "captures", "packets", "proxy-*.jsonl*")))
     db = sqlite3.connect(sr.DB_PATH, timeout=60)
     new, c = plan(db, paths)
     for k, v in sorted(c.items()):

@@ -27,6 +27,7 @@ bits: 50 hovered tooltips, and on 3,853 equipment items each stat is present whe
 import collections
 import difflib
 import glob
+import gzip
 import json
 import os
 import re
@@ -62,6 +63,11 @@ LOOSE_MIN = 0.6         # nothing read exactly: the seller or the title read at 
 SAME_TITLE_MIN = 0.8    # a title read "exactly" this alike the server's: the exact font reading still slips ("1 23" for
                         # "123", "Iv50" for "lv50": 65 of 657 on 2026-11-15)
 BAD_LINE = (ValueError, KeyError, TypeError, IndexError, struct.error)   # a line or message not as expected
+
+
+def open_recording(path):
+    """A recording to read line by line: sync_client.prune compresses finished ones (.jsonl.gz)."""
+    return gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")
 
 
 # The lines worth parsing: the proxy's own records, and the messages read here in any build's numbers.

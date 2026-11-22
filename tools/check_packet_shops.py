@@ -21,7 +21,7 @@ def opens(path):
     """Every shop opened (time_ns, header body, list body), read as packet_shop's Feed reads them: by the numbers of
     the build each connection names, or of the recording's time (packet_numbers.py)."""
     feed, out = ps.Feed("/nonexistent"), []
-    for line in open(path, "rb"):
+    for line in ps.open_recording(path):
         if not any(k in line for k in ps.LINE_KEYS):
             continue
         last = feed.opens[-1] if feed.opens else None

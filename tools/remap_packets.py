@@ -26,6 +26,7 @@ Names come from client-server's traffic/protocol.py (its numbers are the ones be
 Read-only: writes nothing but --md and --renumbering.
 """
 import collections
+import gzip
 import json
 import os
 import sys
@@ -42,7 +43,7 @@ def read(paths):
                                             "bodies": []})
     first = last = None
     for path in paths:
-        for line in open(path, "rb"):
+        for line in (gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")):
             if b'"message"' not in line[:40]:
                 continue
             try:
