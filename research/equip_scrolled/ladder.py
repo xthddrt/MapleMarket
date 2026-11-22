@@ -128,21 +128,30 @@ def _W(E, m, g, plain, cap):
 
 def tree(E, L, m, g, plain, cap, kinds):
     """(V, dV/dm) of a copy with E points and L open slots."""
-    memo = {}
+    memo, done = {}, {}   # (done: the finished states, on their exact E as before; memo: the open ones on E to a quarter point)
 
     def V(E, L):
         if L == 0:
-            return _W(E, m, g, plain, cap), _a(E, g, cap)
+            r = done.get(E)
+            if r is None:
+                a = _a(E, g, cap)
+                r = done[E] = (plain * g ** E if E < 0 else plain + m * a, a)   # (_W, _a)
+            return r
         k = (round(E * 4), L)
-        if k not in memo:
-            best = (_W(E, m, g, plain, cap), _a(E, g, cap))
+        best = memo.get(k)
+        if best is None:
+            a = _a(E, g, cap)
+            best = (plain * g ** E if E < 0 else plain + m * a, a)
+            d = None
             for p, steps, cst in kinds:
-                u, d = V(E + steps, L - 1), V(E, L - 1)
+                u = V(E + steps, L - 1)
+                if d is None:   # (after the first kind's u, as before: the memo keeps the first E to reach a key)
+                    d = V(E, L - 1)
                 v = p * u[0] + (1 - p) * d[0] - cst
                 if v > best[0]:
                     best = (v, p * u[1] + (1 - p) * d[1])
             memo[k] = best
-        return memo[k]
+        return best
     return V(E, L)
 
 
@@ -222,6 +231,7 @@ def prepare(db, sales, thin=None):
     def classify():
         """roll, normal and B (the median of the item's last 50 earlier normal clean sales) of every copy."""
         hist = collections.defaultdict(lambda: ([], []))
+        arrs = {}   # item -> (n, ts, lp as arrays)
         clean_asks = collections.defaultdict(list)   # item -> its clean normal listed copies seen so far
         for c in sales:   # (in time order)
             c["roll"] = tuple(sorted((s, v) for s, v in c["x"].items() if s not in LOW or s in low_ok[c["type"]])) if c["k"] == 0 else ()
@@ -230,8 +240,11 @@ def prepare(db, sales, thin=None):
             j = bisect.bisect_left(ts, c["t"])
             c["logB"] = None
             if j >= MIN_B:
-                x = np.array(lp[:j])
-                c["logB"] = wmedian(x, 0.5 ** ((c["t"] - np.array(ts[:j])) / (B_HL * H))) if B_HL else float(np.median(x))
+                a = arrs.get(c["item"])
+                if a is None or a[0] != len(ts):
+                    a = arrs[c["item"]] = (len(ts), np.array(ts), np.array(lp))
+                x = a[2][:j]
+                c["logB"] = wmedian(x, 0.5 ** ((c["t"] - a[1][:j]) / (B_HL * H))) if B_HL else float(np.median(x))
             if c["logB"] is None and (THIN_B if thin is None else thin):   # the website's own clean price (fundamental.clean_price): 1-2 sales, else live clean asks
                 live = [x for x in clean_asks[c["item"]] if x["last"] >= c["t"] - LIVE_H * H] if not j else []
                 c["logB"] = (float(np.median(lp[:j])) if j else
@@ -258,18 +271,20 @@ def prepare(db, sales, thin=None):
                     low_ok[ty].add(st)
         if low_ok:
             classify()
-    out = []
+    out, shared = [], {}   # (equal scroll kinds and prices: one object, read only; ~1 GB less)
     for c in sales:
         ty = c["type"]
         if c["logB"] is None:
             continue
         c["B"] = math.exp(c["logB"])
-        c["fams"] = {}
+        fams = {}
         for f in FAMS[ty]:
             kinds = [(p, pts / f["unit"], cst) for tier, p, pts, sid, chaos in f["tiers"] if not chaos
                      for cst in [fair.at(sid, c["t"] - 1)] if cst]
             if kinds:
-                c["fams"][f["stat"]] = (f["unit"], kinds)
+                kinds = shared.setdefault(tuple(kinds), kinds)
+                fams[f["stat"]] = (f["unit"], kinds)
+        c["fams"] = shared.setdefault(tuple((s, u, id(k)) for s, (u, k) in fams.items()), fams)   # (read only)
         c["weapon"], c["lowok"] = len(FAMS[ty]) == 1, low_ok[ty]
         c["kind"] = ("normal" if c["normal"] else "odd" if c["k"] == 0 and c["f"] == 0 else "fail" if c["k"] == 0 else "scrolled")
         c["_s"] = {}
@@ -326,6 +341,13 @@ def walk(sales, cuts, every=False):
     fail_h = collections.defaultdict(list)            # (item, roll) -> [copy]
     scr_h = collections.defaultdict(list)             # (item, main stat) -> [copy]
     ci = 0
+    # Caches of what the loops below computed for the earlier copies, extended as their lists grow (the same numbers, each
+    # computed once instead of for every later copy; 2026-11-22: the walk 150 s):
+    n_ref = [0]                                       # refreshes so far (they change every rho)
+    cl_n = collections.defaultdict(int)               # item -> clean one-stat points added (they change its rho)
+    odd_R = {}                                        # item -> ((refreshes, its normal sales, cl_n): rho unchanged since, [miss of each odd_h copy])
+    odd_d = {}                                        # (item, roll) -> [dist_roll of roll to each odd_h copy]
+    hist_R = {}                                       # id(a fail_h / scr_h list) -> (k, [ln price - structure at G0, k], [L], [main points])
 
     def refresh():
         every = [v for vs in used_up.values() for v in vs]
@@ -340,6 +362,7 @@ def walk(sales, cuts, every=False):
             v = used_up[ty] if len(used_up[ty]) >= 5 else every
             share[ty] = min(float(np.median(v)), 1.0) if len(v) >= 5 else 0.3
         rho_c.clear()
+        n_ref[0] += 1
 
     def zero(item):
         """The item's normal clean copies as the roll-0 point of any stat's pairs."""
@@ -372,15 +395,36 @@ def walk(sales, cuts, every=False):
 
     def near(hh, d):
         """The earlier sales a level leaned on: the nearest states' (weighing 0.1 or more)."""
-        return [x["id"] for x, v in zip(hh, d) if v - d.min() <= -H_NEAR * math.log(0.1)]
+        dm = d.min()
+        return [x["id"] for x, v in zip(hh, d) if v - dm <= -H_NEAR * math.log(0.1)]
+
+    def hist(hh, k):
+        """(misses ln price - structure at (g, k), slots left, main points) of the copies in hh, as arrays."""
+        e = hist_R.get(id(hh))
+        if e is None or e[0] != k:
+            e = hist_R[id(hh)] = (k, [], [], [])
+        for x in hh[len(e[1]):]:
+            e[1].append(math.log(x["price"]) - structure(x, G0, k))
+            e[2].append(x["L"])
+            e[3].append(x["pts"][0][1] if "pts" in x else 0.0)
+        return np.array(e[1]), np.array(e[2], float), np.array(e[3], float)
 
     def odd_price(c, roll, top=False):
         """ln price of a clean copy of c's item with this roll (c's own B), by the odd-roll rule (top: c itself, noted)."""
         p = s = odd_struct(c, roll)
-        hh = odd_h[c["item"]]
+        it = c["item"]
+        hh = odd_h[it]
         if hh:
-            d = np.array([dist_roll(roll, r) for r, _ in hh])
-            p += level(np.array([math.log(x["price"]) - odd_struct(x, r) for r, x in hh]), d)
+            dl = odd_d.setdefault((it, roll), [])
+            dl.extend(dist_roll(roll, r) for r, _ in hh[len(dl):])
+            d = np.array(dl)
+            # (rho moves only at a refresh or when the item's clean points grow: until then the earlier misses stand)
+            ver = (n_ref[0], len(norm_lp[it]), cl_n[it])
+            e = odd_R.get(it)
+            if e is None or e[0] != ver:
+                e = odd_R[it] = (ver, [])
+            e[1].extend(math.log(x["price"]) - odd_struct(x, r) for r, x in hh[len(e[1]):])
+            p += level(np.array(e[1]), d)
         if top:
             note[c["id"]] = (s, near([x for _, x in hh], d) if hh else [])
         return p
@@ -412,6 +456,7 @@ def walk(sales, cuts, every=False):
             if len(c["roll"]) == 1:   # one stat rolled: a point of that stat's growth
                 st, v = c["roll"][0]
                 cl_pts[ty][(c["item"], st)].append((v / (c["fams"][st][0] if st in c["fams"] else 1.0), math.log(c["price"])))
+                cl_n[c["item"]] += 1
             continue
         nogain = not points(c)   # a scrolled copy that gained in no family: (every) its best family at 0 points, teaching nothing
         if nogain and not (every and c["fams"]):
@@ -424,8 +469,9 @@ def walk(sales, cuts, every=False):
             if live:
                 p = s = structure(c, g, k)
                 if hh:
-                    d = np.array([DL * abs(x["L"] - c["L"]) for x in hh], float)
-                    p += level(np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                    R, Ls, _ = hist(hh, k)
+                    d = DL * np.abs(Ls - c["L"])
+                    p += level(R, d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [])
             if ask:
                 continue
@@ -449,8 +495,9 @@ def walk(sales, cuts, every=False):
                 lim = s + float(np.median(rate[gk])) * (min(r, ARM_RMAX) if gk == "armour" else r) if r >= 1 and len(rate[gk]) >= POOL_MIN else s
                 p = moved(s, lim)
                 if hh:
-                    d = np.array([abs(x["pts"][0][1] - E0) + DL * abs(x["L"] - c["L"]) for x in hh])
-                    p = moved(s, lim, np.array([math.log(x["price"]) - structure(x, g, k) for x in hh]), d)
+                    R, Ls, Es = hist(hh, k)
+                    d = np.abs(Es - E0) + DL * np.abs(Ls - c["L"])
+                    p = moved(s, lim, R, d)
                 pred[c["id"]], note[c["id"]] = p, (s, near(hh, d) if hh else [], lim - s)
             if ask or nogain:
                 continue
