@@ -86,8 +86,10 @@ if ! up; then
     HN=$(cat "$ID/hostname")
     # (third-party trackers the launcher's web page loads, from monitor-filter's audit: named to nowhere; owner, 2026-11-16)
     { printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$HN"
+      # (Chrome's component updater and field-trial seed: the kernel, RAM size and CPU features; sign-in doesn't use them; owner, 2026-11-22)
       for h in www.google-analytics.com analytics.google.com ssl.google-analytics.com www.googletagmanager.com \
-               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com; do
+               stats.g.doubleclick.net googleads.g.doubleclick.net connect.facebook.net www.facebook.com \
+               update.googleapis.com clients2.google.com clientservices.googleapis.com; do
           printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
       done; } > "$STATE/hosts"
     extra=()
@@ -136,10 +138,21 @@ if ! up; then
         [ -f "$w" ] && python3 "$MM/linux/sandbox_wbemprox.py" "$w" "$ID/wine/$a/wbemprox.dll" "$(cat "$ID/machine-id")" &&
             optargs+=(--ro-bind "$ID/wine/$a/wbemprox.dll" "$w")
     done
+    # The account's own CPU model, RAM size and graphics name, one made-up value each for every channel (the registry, WMI, the game's
+    # own reports): Wine's ntdll.so with them in place of cpuid's and sysinfo()'s, /proc/meminfo and cpuinfo with them, DXVK's
+    # device description (owner, 2026-11-22: "can we not also sandbox cpu model, graphics name and 15GB of RAM?";
+    # linux/sandbox_hardware.py)
+    hwargs=()
+    python3 "$MM/linux/sandbox_hardware.py" "$ID" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so /proc/meminfo /proc/cpuinfo ||
+        echo "sandbox.sh: no CPU/RAM/graphics names for $ACCOUNT (linux/sandbox_hardware.py failed; Wine's own stay)" >&2
+    [ -f "$ID/wine/x86_64-unix/ntdll.so" ] &&
+        optargs+=(--ro-bind "$ID/wine/x86_64-unix/ntdll.so" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so)
+    [ -f "$ID/dxvk.conf" ] && hwargs+=(--ro-bind "$ID/dxvk.conf" /etc/opt/dxvk.conf --setenv DXVK_CONFIG_FILE /etc/opt/dxvk.conf)
     # Vulkan without Mesa's software renderer (lavapipe): Wine lists every Vulkan device as a graphics card, and
-    # "llvmpipe (LLVM ...)" is Linux-only (hashed into mid2). The real GPU's driver stays.
+    # "llvmpipe (LLVM ...)" is Linux-only (hashed into mid2). The real GPU's driver stays. (--setenv: --clearenv drops an
+    # exported variable, which is why the 2026-11-22 fix before this one did nothing)
     vk=$(ls /usr/share/vulkan/icd.d/*.json 2>/dev/null | grep -v '/lvp_icd' | paste -sd:)
-    [ -n "$vk" ] && export VK_DRIVER_FILES="$vk" VK_ICD_FILENAMES="$vk"
+    [ -n "$vk" ] && hwargs+=(--setenv VK_DRIVER_FILES "$vk" --setenv VK_ICD_FILENAMES "$vk")
     # /proc: a boot_id of its own (this boot's is the same in every sandbox of this PC, and unique to the PC), and the
     # hardware lists empty (PCI ids, disks, interrupts, kernel modules, sound cards, swap files, ACPI). Nothing in the
     # steady state reads them (a 200 s trace of the game and its anti-cheat, 2026-11-18).
@@ -150,6 +163,9 @@ if ! up; then
     done
     for d in bus asound scsi acpi; do
         [ -d "/proc/$d" ] && procargs+=(--tmpfs "/proc/$d" --remount-ro "/proc/$d")
+    done
+    for f in meminfo cpuinfo; do
+        [ -f "$ID/$f" ] && procargs+=(--ro-bind "$ID/$f" "/proc/$f")   # (the account's RAM size and CPU model)
     done
     # (the account's Google address for linux/xdg-open: a file, not the environment every program inside can read)
     printf '%s\n' "$ACCOUNT" > "$STATE/google_account"
@@ -206,7 +222,7 @@ if ! up; then
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv TZ "$TZN" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
-        --setenv SSLKEYLOGFILE "$CHROME/chrome.keylog" --setenv MM_IN_SANDBOX 1 --chdir / \
+        --setenv SSLKEYLOGFILE "$CHROME/chrome.keylog" --setenv MM_IN_SANDBOX 1 "${hwargs[@]}" --chdir / \
         bash -c 'while :; do while IFS= read -r line; do
                      eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
                  done < /run/maple-sandbox/requests; done' \

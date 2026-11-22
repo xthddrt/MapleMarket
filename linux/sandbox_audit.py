@@ -23,7 +23,9 @@ Why each check (sandbox.sh's header says what it hides):
   net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place, a gateway MAC that is
           none of this PC's (NGS sends it).
   tz      a time zone that isn't this PC's (the VPN exit's).
-  chrome  Chrome's policy file: statistics and crash reports off.
+  chrome  Chrome's policy file: statistics and crash reports off; its updater and field-trial hosts named to nowhere.
+  hw      the CPU model, RAM size and graphics name are the account's own: Wine's ntdll.so without the cpuid brand and
+          sysinfo code, /proc/meminfo and cpuinfo, DXVK's device description, Vulkan without Mesa's software renderer.
 """
 import glob
 import os
@@ -145,11 +147,57 @@ def check_tz(root, host_zone):
     return bool(zone) and zone != host_zone, (f"time zone {zone}" if zone and zone != host_zone else f"time zone is this PC's ({zone or 'unset'})")
 
 
+CHROME_HOSTS = ("update.googleapis.com", "clients2.google.com", "clientservices.googleapis.com")   # (kernel, RAM, CPU features)
+
+
 def check_chrome(root):
-    """Chrome's policy file turns usage statistics and crash reports off (they carried the real kernel and user name)."""
+    """Chrome's policy file turns usage statistics and crash reports off (they carried the real kernel and user name), and
+    /etc/hosts names its component updater and field-trial hosts to nowhere (the kernel, RAM size and CPU features)."""
     pol = read(root + "/etc/opt/chrome/policies/managed/maple.json", 4096)
-    ok = bool(pol) and b'"MetricsReportingEnabled": false' in pol
-    return ok, ("Chrome statistics and crash reports off" if ok else "Chrome's policy file is missing")
+    hosts = (read(root + "/etc/hosts", 1 << 16) or b"").decode(errors="replace")
+    open_ = [h for h in CHROME_HOSTS if f"0.0.0.0 {h}\n" not in hosts]
+    ok = bool(pol) and b'"MetricsReportingEnabled": false' in pol and not open_
+    if ok:
+        return ok, "Chrome statistics and crash reports off, updater hosts null-routed"
+    return ok, ("Chrome's policy file is missing" if not pol else "Chrome still reaches " + ", ".join(open_) if open_ else "Chrome's statistics are on")
+
+
+# the code in Wine's ntdll.so that asks the CPU for its brand string and the kernel for the RAM size (sandbox_hardware.py replaces both)
+NTDLL_BRAND = bytes.fromhex("0fa23d0300008076")
+NTDLL_RAM = bytes.fromhex("8b45e8480faf45a0")
+
+
+def first(text, key):
+    """The first line of text starting with key, its value after the colon."""
+    for ln in text.splitlines():
+        if ln.startswith(key):
+            return ln.split(":", 1)[1].strip()
+    return None
+
+
+def check_hw(root, pids, host_mem, host_cpu):
+    """The CPU model, RAM size and graphics name an account's programs see are not this PC's: ntdll.so's cpuid brand and sysinfo
+    code gone, /proc/meminfo's MemTotal and cpuinfo's model name changed, DXVK's device description set, and no
+    lavapipe among the Vulkan drivers (it shows up as a second graphics card, "llvmpipe")."""
+    ntdll = read(root + "/opt/wine-stable/lib/wine/x86_64-unix/ntdll.so", 1 << 24)
+    if ntdll is None:
+        return None, "no Wine at /opt/wine-stable"
+    bad = []
+    if NTDLL_BRAND in ntdll or NTDLL_RAM in ntdll:
+        bad.append("Wine's own cpuid / sysinfo code (CPU model, RAM)")
+    mem = (read(root + "/proc/meminfo", 1 << 16) or b"").decode()
+    if not mem or first(mem, "MemTotal") == first(host_mem, "MemTotal"):
+        bad.append("this PC's MemTotal")
+    cpu = (read(root + "/proc/cpuinfo", 1 << 20) or b"").decode()
+    if not cpu or first(cpu, "model name") == first(host_cpu, "model name"):
+        bad.append("this PC's CPU model in /proc/cpuinfo")
+    conf = (read(root + "/etc/opt/dxvk.conf", 4096) or b"").decode()
+    if "dxgi.customDeviceDesc" not in conf:
+        bad.append("no DXVK device description")
+    vk = [x for p in pids for x in (read(f"/proc/{p}/environ") or b"").split(b"\0") if x.startswith(b"VK_DRIVER_FILES=")]
+    if not vk or any(b"lvp_icd" in v for v in vk):
+        bad.append("Vulkan's software renderer (llvmpipe) is listed" if vk else "no VK_DRIVER_FILES (llvmpipe is a second graphics card)")
+    return not bad, ("own CPU model, RAM size and graphics name, no llvmpipe" if not bad else "still this PC's: " + ", ".join(bad))
 
 
 def sandbox_pids(init):
@@ -211,6 +259,7 @@ def main(argv):
         ("net", check_net(init, host_macs())),
         ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
         ("chrome", check_chrome(root)),
+        ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
     rules = fence_rules(init)
     results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else

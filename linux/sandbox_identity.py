@@ -49,6 +49,18 @@ def new_gateway_mac():
     return secrets.choice(ROUTER_OUIS) + ":" + ":".join(f"{b:02x}" for b in secrets.token_bytes(3))
 
 
+# One profile: what an i5-13400 PC with its own graphics would say (this PC's CPU is family 6 model 183, 16 threads, the
+# graphics A782: the same silicon, a name a few model numbers off, the iGPU's Windows name).
+# shortcut: a single profile and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it); another PC needs its own list.
+PROFILES = (("13th Gen Intel(R) Core(TM) i5-13400", "Intel(R) UHD Graphics 730"),)
+RAM_KB = (16_250_000, 16_720_000)
+
+
+def new_hw():
+    cpu, gpu = secrets.choice(PROFILES)
+    return {"cpu": cpu, "gpu": gpu, "ram_kb": secrets.randbelow(RAM_KB[1] - RAM_KB[0]) // 4 * 4 + RAM_KB[0]}
+
+
 def new_identity():
     alnum = string.ascii_lowercase + string.digits
     return {
@@ -58,6 +70,7 @@ def new_identity():
         "machine_guid": str(uuid.uuid4()),
         "dmi": new_dmi(),
         "gateway_mac": new_gateway_mac(),
+        "hw": new_hw(),
     }
 
 
@@ -138,9 +151,10 @@ def ensure(state, account, prefix):
     f = os.path.join(d, "identity.json")
     if os.path.exists(f):
         ident = json.load(open(f))
-        if "dmi" not in ident or "gateway_mac" not in ident:   # (an identity from before 2026-11-21 / 22: added once, then kept)
+        if not {"dmi", "gateway_mac", "hw"} <= ident.keys():   # (an identity from before 2026-11-21 / 22: added once, then kept)
             ident.setdefault("dmi", new_dmi())
             ident.setdefault("gateway_mac", new_gateway_mac())
+            ident.setdefault("hw", new_hw())
             with open(f + ".tmp", "w") as out:
                 json.dump(ident, out, indent=1)
             os.replace(f + ".tmp", f)
@@ -156,6 +170,7 @@ def ensure(state, account, prefix):
                 "machine_guid": r.get(("Software\\\\Microsoft\\\\Cryptography", "MachineGuid"), "").strip('"') or str(uuid.uuid4()),
                 "dmi": new_dmi(),
                 "gateway_mac": new_gateway_mac(),
+                "hw": new_hw(),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:

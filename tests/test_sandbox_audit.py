@@ -100,7 +100,37 @@ with tempfile.TemporaryDirectory() as d:
     case("tz: no zone file: fail", sa.check_tz(tree(), "America/Regina")[0], False)
     case("chrome: no policy file: fail", sa.check_chrome(tree())[0], False)
     touch(r, "etc/opt/chrome/policies/managed/maple.json", text='{"MetricsReportingEnabled": false}\n')
-    case("chrome: statistics and crash reports off: pass", sa.check_chrome(r)[0], True)
+    case("chrome: policy file but Chrome's updater hosts open: fail", sa.check_chrome(r)[0], False)
+    touch(r, "etc/hosts", text="127.0.0.1 localhost\n" + "".join(f"0.0.0.0 {h}\n:: {h}\n" for h in sa.CHROME_HOSTS))
+    case("chrome: statistics and crash reports off, updater hosts null-routed: pass", sa.check_chrome(r)[0], True)
+
+    # CPU model, RAM size, graphics name (linux/sandbox_hardware.py)
+    wine_ntdll = sa.NTDLL_BRAND + b"\x90" * 8 + sa.NTDLL_RAM
+    host_mem, host_cpu = "MemTotal:       16056620 kB\n", "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i5-14400\n"
+    r = tree()
+    nt = "opt/wine-stable/lib/wine/x86_64-unix/ntdll.so"
+    case("hw: no Wine: skip", sa.check_hw(r, [], host_mem, host_cpu)[0], None)
+
+    def hw(ntdll=b"patched", mem="MemTotal:       16500000 kB\n", cpu="model name\t: 13th Gen Intel(R) Core(TM) i5-13400\n",
+           conf="dxgi.customDeviceDesc = Intel(R) UHD Graphics 730\n", vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json"):
+        r = tree()
+        os.makedirs(os.path.dirname(os.path.join(r, nt)))
+        with open(os.path.join(r, nt), "wb") as f:
+            f.write(ntdll)
+        touch(r, "proc/meminfo", text=mem), touch(r, "proc/cpuinfo", text=cpu), touch(r, "etc/opt/dxvk.conf", text=conf)
+        real = sa.read
+        sa.read = lambda path, n=100000: vk if path.endswith("/environ") else real(path, n)
+        try:
+            return sa.check_hw(r, [1], host_mem, host_cpu)[0]
+        finally:
+            sa.read = real
+    case("hw: own CPU model, RAM, graphics name, no llvmpipe: pass", hw(), True)
+    case("hw: Wine's own cpuid / sysinfo code: fail", hw(ntdll=wine_ntdll), False)
+    case("hw: this PC's MemTotal: fail", hw(mem=host_mem), False)
+    case("hw: this PC's CPU model in cpuinfo: fail", hw(cpu=host_cpu), False)
+    case("hw: no DXVK device description: fail", hw(conf=""), False)
+    case("hw: lavapipe among the Vulkan drivers: fail", hw(vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json:/x/intel_icd.json"), False)
+    case("hw: no VK_DRIVER_FILES at all (--clearenv dropped it): fail", hw(vk=b"HOME=/home/u"), False)
 
     # identity files, real home
     r = tree()
