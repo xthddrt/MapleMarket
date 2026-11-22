@@ -23,13 +23,14 @@ USERID=${SUDO_UID:-1000}
 #  PC's link of the same number: the Wi-Fi's too, 2026-11-21; or failed, "Link 14 not known". A no-op one instead: the
 #  namespace's DNS is /etc/netns/mm<N>/resolv.conf)
 NOOP=/var/lib/mm-vpn-noop   # (not /run: mounted noexec)
-myst() {
+in_ns() {   # a command in the namespace with the no-op resolvconf
     [ -x "$NOOP/resolvconf" ] || { mkdir -p "$NOOP" && printf '#!/bin/sh\nexit 0\n' > "$NOOP/resolvconf" && chmod 755 "$NOOP/resolvconf"; }
-    # (mystvpn runs wg-quick with its own PATH: the no-op is bind-mounted over resolvconf's target in a private mount
-    #  namespace that only this mystvpn sees)
+    # (mystvpn and wg-quick run with their own PATH: the no-op is bind-mounted over resolvconf's target in a private
+    #  mount namespace that only this command sees)
     unshare -m --propagation private sh -c 'mount --bind "$1" "$(readlink -f /usr/sbin/resolvconf)" && shift &&
-        exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" env XDG_CONFIG_HOME="$CONF" mystvpn "$@"
+        exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" "$@"
 }
+myst() { in_ns env XDG_CONFIG_HOME="$CONF" mystvpn "$@"; }
 others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
     for o in $(ip netns list | awk '{print $1}' | grep -x 'mm[0-9]*'); do
         [ "$o" = "$NS" ] && continue
@@ -38,6 +39,46 @@ others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
     done
 }
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
+# The saved Mysterium connection again, same exit IP (owner, 2026-11-22: "Yes, build it"): mystvpn always asks with
+# reset_connection true, which hands out a new IP every time (4 of 4, mm5 2026-11-22); false gives back the
+# connection Mysterium still holds for this key: the same IP, also after the tunnel was gone 3 min. `disconnect` ends
+# it. Only for the same country (and city, when one is asked for). Prints the exit IP; fails with nothing changed but
+# the tunnel taken down.
+resume() {
+    local d=$CONF/mystvpn ip
+    [ -s "$d/session.json" ] || return 1
+    for w in $(ip -n "$NS" -br link show type wireguard 2>/dev/null | awk '{print $1}'); do ip -n "$NS" link del "$w"; done
+    myst cities --country "$1" >/dev/null 2>&1   # (an API call of its own: renews an expired access token)
+    ip=$(ip netns exec "$NS" python3 -I - "$d" "$1" "${2:-}" <<'PY'
+import json, os, sys, urllib.request
+d, cc, city = sys.argv[1:4]
+s = json.load(open(f"{d}/session.json"))
+if s["country"].upper() != cc.upper() or (city and s["city"].lower() != city.lower()):
+    sys.exit(f"saved connection is {s['country']} {s['city']}, not {cc} {city}")
+body = {"public_key": s["public_key"], "country": s["country"].upper(), "city": s["city"], "ip_type": s["ip_type"],
+        "os_type": "linux-cli", "cli_version": "0.3.2", "os_version": "", "reset_connection": False}
+req = urllib.request.Request("https://api.mysteriumvpn.com/api/v1/connection/connect", json.dumps(body).encode(),
+                             {"Content-Type": "application/json", "Accept": "application/json",
+                              "User-Agent": "Go-http-client/1.1",   # (mystvpn's own; Python's gets 403)
+                              "Authorization": "Bearer " + open(f"{d}/credentials/access_token").read().strip()})
+r = json.load(urllib.request.urlopen(req, timeout=60))
+if not r.get("exit_ip") or "%private_key%" not in r.get("wg_config", ""):
+    sys.exit("no connection in the answer")
+tmp = s["config_path"] + ".new"
+with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+    f.write(r["wg_config"].replace("%private_key%", s["private_key"]))
+os.replace(tmp, s["config_path"])
+s.update(session_id=r.get("id") or s["session_id"], exit_ip=r["exit_ip"])
+with open(f"{d}/session.json.new", "w") as f:
+    json.dump(s, f)
+os.chmod(f"{d}/session.json.new", 0o600); os.replace(f"{d}/session.json.new", f"{d}/session.json")
+print(r["exit_ip"])
+PY
+) || return 1
+    in_ns wg-quick up "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["config_path"])' "$d/session.json")" >/dev/null 2>&1 || return 1
+    for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done
+    echo "$ip"
+}
 # The exit IPs this display's sandbox has run under (owner, 2026-11-21: "save what the last residential vpn was for an account
 # and try that first"; a display is one account): lines "epoch ip country city", newest last, written by `check`.
 HIST=$CONF/exit-history
@@ -95,6 +136,10 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              set -- "$1" "$2" "$cc" "$( [ "$city" = - ] || echo "$city")"
          fi
          taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=5; [ -n "$mine" ] && tries=8
+         # First the saved connection again (same IP); only if that fails or another tunnel has its IP, the tries
+         if ip=$(resume "$3" "${4:-}") && ! grep -qxF "$ip" <<< "$taken"; then
+             echo "$NS: resumed its saved connection: same exit IP $ip"; tries=0
+         else ip=""; fi
          for try in $(seq 1 $tries); do
              # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
              myst disconnect >/dev/null 2>&1 || true

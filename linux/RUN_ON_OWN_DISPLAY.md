@@ -146,8 +146,11 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   `mystvpn`, its own sign-in in `/root/mystvpn-mm<display>`). Its programs can send only through that tunnel (kill
   switch); no connected tunnel, no sandbox. Each tunnel's exit IP is unique among this PC's tunnels (`connect` tries
   again, else disconnects): two tunnels of one account on one exit node shared a session, and ending one took the
-  other down (2026-11-21). The game learns its public IP at start, so restart it after a tunnel changes. Once per
-  display, then again after a reboot or a Wi-Fi change (`up`, `connect`):
+  other down (2026-11-21). The game learns its public IP at start, so restart it after a tunnel changes. `connect`
+  first resumes the saved Mysterium connection (same IP, also after a drop or a reboot; `disconnect`/`down` end it),
+  and only then asks for a new one; with no country it goes where the last IP was, and `linux/sandbox.sh` runs that
+  itself when the tunnel is down (2026-11-22). Once per display, then again after a reboot or a Wi-Fi change (`up`,
+  `connect`):
 
       sudo linux/vpn_netns.sh up 5                  # the namespace
       sudo linux/vpn_netns.sh auth 5                # once: approve the printed link in a browser
