@@ -63,24 +63,26 @@ checks.append(("meminfo: MemTotal the account's, MemAvailable no more than it, t
 cpu = "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i5-14400\ncpu MHz\t\t: 2500.0\nprocessor\t: 1\nmodel name\t: Intel(R) Core(TM) i5-14400\n"
 checks.append(("cpuinfo: every model name the account's", sh.cpuinfo(cpu, "A B").count("model name\t: A B"), 2))
 checks.append(("cpuinfo: nothing of this PC's model", "i5-14400" in sh.cpuinfo(cpu, "A B"), False))
-checks.append(("dxvk.conf: the device description", sh.dxvk_conf("Intel(R) UHD Graphics 730"), "dxgi.customDeviceDesc = Intel(R) UHD Graphics 730\n"))
 
 with tempfile.TemporaryDirectory() as d:
     nt = os.path.join(d, "ntdll.so")
     open(nt, "wb").write(data)
     hw = si.new_hw()
     sh.write(d, hw, nt, mem, cpu)
-    checks.append(("write: all four files", sorted(os.listdir(d)), ["cpuinfo", "dxvk.conf", "meminfo", "ntdll.so", "wine"]))
+    checks.append(("write: all four, the layer as a folder", sorted(os.listdir(d)), ["cpuinfo", "meminfo", "ntdll.so", "vklayer", "wine"]))
+    checks.append(("write: the layer's library, manifest and name",
+                   (sorted(os.listdir(d + "/vklayer")), open(d + "/vklayer/name").read() == hw["gpu"] + "\n"),
+                   (["layer.json", "libVkLayer_mm_gpu_name.so", "name"], True)))
     os.makedirs(d + "/none")
     sh.write(d + "/none", {"cpu": "", "gpu": "", "ram_kb": 0}, nt, mem, cpu)
     checks.append(("write: an empty value leaves its file out (an experiment's one input at a time)", os.listdir(d + "/none"), []))
     only = d + "/gpu"
     os.makedirs(only)
     sh.write(only, {"cpu": "", "gpu": "G", "ram_kb": 0}, nt, mem, cpu)
-    checks.append(("write: the graphics name alone", os.listdir(only), ["dxvk.conf"]))
+    checks.append(("write: the graphics name alone", os.listdir(only), ["vklayer"]))
     sh.write(d, {"cpu": "", "gpu": "G", "ram_kb": 0}, nt, mem, cpu)
     checks.append(("write: values cleared since the last start: their files are gone, the others stay",
-                   (sorted(os.listdir(d)), os.path.exists(d + "/wine/x86_64-unix/ntdll.so")), (["dxvk.conf", "gpu", "none", "ntdll.so", "wine"], False)))
+                   (sorted(os.listdir(d)), os.path.exists(d + "/wine/x86_64-unix/ntdll.so")), (["gpu", "none", "ntdll.so", "vklayer", "wine"], False)))
 
 h = si.new_hw()
 checks.append(("identity: a made-up CPU, graphics name and a RAM size of 15.5 to 15.95 GiB",

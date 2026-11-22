@@ -25,7 +25,7 @@ Why each check (sandbox.sh's header says what it hides):
   tz      a time zone that isn't this PC's (the VPN exit's).
   chrome  Chrome's policy file: statistics and crash reports off; its updater and field-trial hosts named to nowhere.
   hw      the CPU model, RAM size and graphics name are the account's own: Wine's ntdll.so without the cpuid brand and
-          sysinfo code, /proc/meminfo and cpuinfo, DXVK's device description, Vulkan without Mesa's software renderer.
+          sysinfo code, /proc/meminfo and cpuinfo, the Vulkan layer that renames the graphics card, no Mesa software renderer.
 """
 import glob
 import os
@@ -177,7 +177,7 @@ def first(text, key):
 
 def check_hw(root, pids, host_mem, host_cpu):
     """The CPU model, RAM size and graphics name an account's programs see are not this PC's: ntdll.so's cpuid brand and sysinfo
-    code gone, /proc/meminfo's MemTotal and cpuinfo's model name changed, DXVK's device description set, and no
+    code gone, /proc/meminfo's MemTotal and cpuinfo's model name changed, the Vulkan renaming layer in place and on, and no
     lavapipe among the Vulkan drivers (it shows up as a second graphics card, "llvmpipe")."""
     ntdll = read(root + "/opt/wine-stable/lib/wine/x86_64-unix/ntdll.so", 1 << 24)
     if ntdll is None:
@@ -191,10 +191,14 @@ def check_hw(root, pids, host_mem, host_cpu):
     cpu = (read(root + "/proc/cpuinfo", 1 << 20) or b"").decode()
     if not cpu or first(cpu, "model name") == first(host_cpu, "model name"):
         bad.append("this PC's CPU model in /proc/cpuinfo")
-    conf = (read(root + "/etc/opt/dxvk.conf", 4096) or b"").decode()
-    if "dxgi.customDeviceDesc" not in conf:
-        bad.append("no DXVK device description")
-    vk = [x for p in pids for x in (read(f"/proc/{p}/environ") or b"").split(b"\0") if x.startswith(b"VK_DRIVER_FILES=")]
+    layer = read(root + "/etc/opt/vklayer/libVkLayer_mm_gpu_name.so", 1 << 20)
+    name = (read(root + "/etc/opt/vklayer/name", 512) or b"").strip()
+    if not layer or not name:
+        bad.append("no Vulkan layer renaming the graphics card")
+    env = [x for p in pids for x in (read(f"/proc/{p}/environ") or b"").split(b"\0")]
+    if layer and b"VK_INSTANCE_LAYERS=VK_LAYER_MM_gpu_name" not in env:
+        bad.append("the renaming layer isn't turned on (VK_INSTANCE_LAYERS)")
+    vk = [x for x in env if x.startswith(b"VK_DRIVER_FILES=")]
     if not vk or any(b"lvp_icd" in v for v in vk):
         bad.append("Vulkan's software renderer (llvmpipe) is listed" if vk else "no VK_DRIVER_FILES (llvmpipe is a second graphics card)")
     return not bad, ("own CPU model, RAM size and graphics name, no llvmpipe" if not bad else "still this PC's: " + ", ".join(bad))

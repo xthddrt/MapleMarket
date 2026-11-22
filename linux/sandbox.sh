@@ -22,8 +22,8 @@
 # list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
 # /etc/fstab (disk UUIDs), the SSH host keys,
 # monitor EDIDs, the boot line; hidden: firmware variables; the account's own made-up board in place of the PC's make,
-# model, BIOS and board serial (DMI). Not hideable: the CPU model (the cpuid instruction), the GPU (the game draws with
-# it; Wine's WMI lists the Vulkan devices), the public IP.
+# model, BIOS and board serial (DMI), its own made-up CPU model, graphics name and RAM size (linux/sandbox_hardware.py; the
+# game still runs on the real ones). Not hideable: a program that runs the cpuid instruction itself, the public IP.
 #
 # One sandbox per display, kept up like the display: every Wine program of a prefix must share one wineserver, and a
 # process can't join a sandbox's namespaces later (nsenter, pasta PID: EPERM), so a loop inside runs what it's sent
@@ -139,15 +139,16 @@ if ! up; then
             optargs+=(--ro-bind "$ID/wine/$a/wbemprox.dll" "$w")
     done
     # The account's own CPU model, RAM size and graphics name, one made-up value each for every channel (the registry, WMI, the game's
-    # own reports): Wine's ntdll.so with them in place of cpuid's and sysinfo()'s, /proc/meminfo and cpuinfo with them, DXVK's
-    # device description (owner, 2026-11-22: "can we not also sandbox cpu model, graphics name and 15GB of RAM?";
-    # linux/sandbox_hardware.py)
+    # own reports): Wine's ntdll.so with them in place of cpuid's and sysinfo()'s, /proc/meminfo and cpuinfo with them, a
+    # Vulkan layer that renames every graphics card (owner, 2026-11-22: "can we not also sandbox cpu model, graphics name and
+    # 15GB of RAM?"; linux/sandbox_hardware.py, linux/vk_name_layer.c)
     hwargs=()
     python3 "$MM/linux/sandbox_hardware.py" "$ID" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so /proc/meminfo /proc/cpuinfo ||
         echo "sandbox.sh: no CPU/RAM/graphics names for $ACCOUNT (linux/sandbox_hardware.py failed; Wine's own stay)" >&2
     [ -f "$ID/wine/x86_64-unix/ntdll.so" ] &&
         optargs+=(--ro-bind "$ID/wine/x86_64-unix/ntdll.so" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so)
-    [ -f "$ID/dxvk.conf" ] && hwargs+=(--ro-bind "$ID/dxvk.conf" /etc/opt/dxvk.conf --setenv DXVK_CONFIG_FILE /etc/opt/dxvk.conf)
+    [ -d "$ID/vklayer" ] && hwargs+=(--ro-bind "$ID/vklayer" /etc/opt/vklayer --setenv VK_LAYER_PATH /etc/opt/vklayer
+                                     --setenv VK_INSTANCE_LAYERS VK_LAYER_MM_gpu_name)
     # Vulkan without Mesa's software renderer (lavapipe): Wine lists every Vulkan device as a graphics card, and
     # "llvmpipe (LLVM ...)" is Linux-only (hashed into mid2). The real GPU's driver stays. (--setenv: --clearenv drops an
     # exported variable, which is why the 2026-11-22 fix before this one did nothing)

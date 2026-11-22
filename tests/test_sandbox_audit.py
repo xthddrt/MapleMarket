@@ -112,12 +112,12 @@ with tempfile.TemporaryDirectory() as d:
     case("hw: no Wine: skip", sa.check_hw(r, [], host_mem, host_cpu)[0], None)
 
     def hw(ntdll=b"patched", mem="MemTotal:       16500000 kB\n", cpu="model name\t: 13th Gen Intel(R) Core(TM) i5-13400\n",
-           conf="dxgi.customDeviceDesc = Intel(R) UHD Graphics 730\n", vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json"):
+           layer=True, vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json\0VK_INSTANCE_LAYERS=VK_LAYER_MM_gpu_name"):
         r = tree()
         os.makedirs(os.path.dirname(os.path.join(r, nt)))
         with open(os.path.join(r, nt), "wb") as f:
             f.write(ntdll)
-        touch(r, "proc/meminfo", text=mem), touch(r, "proc/cpuinfo", text=cpu), touch(r, "etc/opt/dxvk.conf", text=conf)
+        touch(r, "proc/meminfo", text=mem), touch(r, "proc/cpuinfo", text=cpu), (touch(r, "etc/opt/vklayer/libVkLayer_mm_gpu_name.so", text="elf"), touch(r, "etc/opt/vklayer/name", text="Intel(R) UHD Graphics 730\n")) if layer else None
         real = sa.read
         sa.read = lambda path, n=100000: vk if path.endswith("/environ") else real(path, n)
         try:
@@ -128,7 +128,8 @@ with tempfile.TemporaryDirectory() as d:
     case("hw: Wine's own cpuid / sysinfo code: fail", hw(ntdll=wine_ntdll), False)
     case("hw: this PC's MemTotal: fail", hw(mem=host_mem), False)
     case("hw: this PC's CPU model in cpuinfo: fail", hw(cpu=host_cpu), False)
-    case("hw: no DXVK device description: fail", hw(conf=""), False)
+    case("hw: no Vulkan renaming layer: fail", hw(layer=False), False)
+    case("hw: the layer is there but not turned on: fail", hw(vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json"), False)
     case("hw: lavapipe among the Vulkan drivers: fail", hw(vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json:/x/intel_icd.json"), False)
     case("hw: no VK_DRIVER_FILES at all (--clearenv dropped it): fail", hw(vk=b"HOME=/home/u"), False)
 

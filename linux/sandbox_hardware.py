@@ -5,19 +5,22 @@ usage: sandbox_hardware.py <the account's identity folder> <Wine's unix ntdll.so
 
 Wine takes the CPU model from the cpuid instruction (ntdll.so's start-up code keeps it in a 48-byte buffer: the registry's
 ProcessorNameString, WMI's Win32_Processor.Name, the game's CPU line), the RAM from the sysinfo() call (GlobalMemoryStatusEx, WMI's
-TotalPhysicalMemory; not /proc/meminfo) and the graphics card from the Vulkan driver's device name, which DXVK (the prefix's
-dxgi.dll) hands to the game and to WMI. Each gets one made-up value per account, the same in every channel:
+TotalPhysicalMemory; not /proc/meminfo) and the graphics card from the Vulkan driver's device name (Wine's display devices, WMI's
+Win32_VideoController, DXVK's DXGI adapter). Each gets one made-up value per account, the same in every channel:
   - ntdll.so: the cpuid calls for the brand string become stores of the account's name, and the physical memory size the account's
     (same size, the code after them untouched);
   - meminfo, cpuinfo: this PC's /proc files with MemTotal and the "model name" lines the account's (for a program that reads them
     through Wine's Z: drive; the other lines are the moment's own);
-  - dxvk.conf: dxgi.customDeviceDesc, read through DXVK_CONFIG_FILE.
+  - vklayer/: a Vulkan layer (linux/vk_name_layer.c, compiled here with gcc) that writes the name over every deviceName; DXVK's own
+    override (dxgi.customDeviceDesc) was tried first and doesn't reach Wine's display devices, so not the anti-cheat's gpu line.
 The identity folder's identity.json "hw" ({cpu, gpu, ram_kb}) holds the values; an empty value leaves that one alone.
 """
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 
 # cpuid(0x80000000); if the highest leaf is below 0x80000004 skip the brand, else cpuid 0x80000002..4 into a buffer
@@ -71,8 +74,22 @@ def meminfo(real, ram_kb):
     return "\n".join(out) + "\n"
 
 
-def dxvk_conf(gpu):
-    return f"dxgi.customDeviceDesc = {gpu}\n"
+LAYER = "VK_LAYER_MM_gpu_name"
+LAYER_JSON = {"file_format_version": "1.1.2", "layer": {
+    "name": LAYER, "type": "GLOBAL", "library_path": "/etc/opt/vklayer/libVkLayer_mm_gpu_name.so", "api_version": "1.3.0",
+    "implementation_version": "1", "description": "one made-up graphics card name",
+    "functions": {"vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"}}}
+
+
+def write_layer(folder, gpu):
+    """folder (bound at /etc/opt/vklayer inside): the layer's library, its manifest and the name."""
+    os.makedirs(folder, exist_ok=True)
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vk_name_layer.c")
+    so = os.path.join(folder, "libVkLayer_mm_gpu_name.so")
+    subprocess.run(["gcc", "-shared", "-fPIC", "-O2", "-o", so + ".tmp", src], check=True)
+    os.replace(so + ".tmp", so)
+    put(os.path.join(folder, "layer.json"), json.dumps(LAYER_JSON), "w")
+    put(os.path.join(folder, "name"), gpu[:255] + "\n", "w")
 
 
 def cpuinfo(real, cpu):
@@ -81,13 +98,14 @@ def cpuinfo(real, cpu):
 
 
 def write(d, hw, ntdll, real_meminfo, real_cpuinfo):
-    """The account's files below its identity folder d: wine/x86_64-unix/ntdll.so, meminfo, cpuinfo, dxvk.conf, each only for the
+    """The account's files below its identity folder d: wine/x86_64-unix/ntdll.so, meminfo, cpuinfo, vklayer/, each only for the
     values set (a file from an earlier start with a value since cleared is removed: sandbox.sh binds what is there)."""
     cpu, ram, gpu = hw.get("cpu"), hw.get("ram_kb"), hw.get("gpu")
     ntdll_out = os.path.join(d, "wine/x86_64-unix/ntdll.so")
-    for f in (ntdll_out, os.path.join(d, "cpuinfo"), os.path.join(d, "meminfo"), os.path.join(d, "dxvk.conf")):
+    for f in (ntdll_out, os.path.join(d, "cpuinfo"), os.path.join(d, "meminfo")):
         if os.path.exists(f):
             os.remove(f)
+    shutil.rmtree(os.path.join(d, "vklayer"), ignore_errors=True)
     if (cpu or ram) and os.path.exists(ntdll):
         data = open(ntdll, "rb").read()
         if cpu:
@@ -101,7 +119,7 @@ def write(d, hw, ntdll, real_meminfo, real_cpuinfo):
     if ram:
         put(os.path.join(d, "meminfo"), meminfo(real_meminfo, ram), "w")
     if gpu:
-        put(os.path.join(d, "dxvk.conf"), dxvk_conf(gpu), "w")
+        write_layer(os.path.join(d, "vklayer"), gpu)
 
 
 def put(path, content, mode):
