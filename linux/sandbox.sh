@@ -78,7 +78,9 @@ if ! up; then
     WINEPREFIX=$PREFIX wineserver -k 2>/dev/null
     # The account's identity (the identity protocol, linux/RUN_ON_OWN_DISPLAY.md: one per account, kept, never shared):
     # its machine-id, MAC, host name, and its MachineGuid, InstallDate and ComputerName written into the prefix's
-    # registry now, with no wineserver running to write over them. No identity, no sandbox.
+    # registry now, with no wineserver running to write over them. No identity, no sandbox. The machine-id also goes at
+    # /var/lib/dbus/machine-id: Wine's SMBIOS system UUID (WMI, mid2) comes from there; without it every account
+    # showed Wine's placeholder deaddead-dead-dead-dead-deaddeaddead (2026-11-22).
     ID=$(python3 "$MM/linux/sandbox_identity.py" "$STATE" "$ACCOUNT" "$PREFIX") && [ -s "$ID/hostname" ] ||
         { echo "sandbox.sh: no identity for '$ACCOUNT' (linux/sandbox_identity.py)" >&2; exit 1; }
     HN=$(cat "$ID/hostname")
@@ -170,6 +172,7 @@ if ! up; then
         --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
         --symlink usr/lib32 /lib32 \
         --ro-bind "$ID/machine-id" /etc/machine-id --ro-bind "$ID/hostname" /etc/hostname \
+        --ro-bind "$ID/machine-id" /var/lib/dbus/machine-id \
         --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
         "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline "${procargs[@]}" \
         --dev /dev --dev-bind /dev/dri /dev/dri \

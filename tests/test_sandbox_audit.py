@@ -80,7 +80,9 @@ with tempfile.TemporaryDirectory() as d:
     # identity files, real home
     r = tree()
     touch(r, "etc/machine-id", text="made-up\n"), touch(r, "etc/hostname", text="desktop-abc\n")
-    case("ids: its own machine-id and host name: pass", sa.check_ids(r, "real-id", "real-host")[0], True)
+    case("ids: no dbus machine-id (Wine's UUID is deaddead-...): fail", sa.check_ids(r, "real-id", "real-host")[0], False)
+    touch(r, "var/lib/dbus/machine-id", text="made-up\n")
+    case("ids: its own machine-id, host name and UUID: pass", sa.check_ids(r, "real-id", "real-host")[0], True)
     case("ids: the PC's machine-id: fail", sa.check_ids(r, "made-up", "real-host")[0], False)
     case("home: the prefix and Chrome only: pass", sa.check_home(tree(dirs=["home/u/.wine-nexon", "home/u/.config"]), "u")[0], True)
     case("home: an .ssh folder inside: fail", sa.check_home(tree(dirs=["home/u/.ssh"]), "u")[0], False)

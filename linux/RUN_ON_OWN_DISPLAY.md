@@ -181,7 +181,9 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   (disk UUIDs), the SSH host keys, monitor EDIDs,
   the boot line; hidden: firmware variables. The PC's make, model, BIOS and board serial (DMI) are the account's own
   made-up retail board (2026-11-21; `linux/sandbox_identity.py`), not this PC's; Wine's system UUID is the account's
-  machine-id. Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
+  machine-id (bound at `/var/lib/dbus/machine-id` too, where Wine reads it; until 2026-11-22 it wasn't, and every
+  account's WMI UUID was Wine's placeholder `deaddead-dead-dead-dead-deaddeaddead`, hashed into the analytics `mid2`).
+  Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
   `/sys/devices/system/cpu`, and the account's made-up board at `/sys/class/dmi/id`. Nothing else of `/sys` exists inside.

@@ -98,8 +98,10 @@ def check_env(pids):
 def check_ids(root, host_machine_id, host_name):
     mid = (read(root + "/etc/machine-id", 64) or b"").strip().decode()
     name = (read(root + "/etc/hostname", 64) or b"").strip().decode()
-    bad = [w for w, ok in (("machine-id", mid and mid != host_machine_id), ("hostname", name and name != host_name)) if not ok]
-    return not bad, ("own machine-id and host name" if not bad else "this PC's: " + ", ".join(bad))
+    dbus = (read(root + "/var/lib/dbus/machine-id", 64) or b"").strip().decode()   # (Wine's system UUID)
+    bad = [w for w, ok in (("machine-id", mid and mid != host_machine_id), ("hostname", name and name != host_name),
+                           ("dbus machine-id (Wine's UUID)", dbus and dbus == mid)) if not ok]
+    return not bad, ("own machine-id, host name and UUID" if not bad else "missing or this PC's: " + ", ".join(bad))
 
 
 def check_home(root, user):
