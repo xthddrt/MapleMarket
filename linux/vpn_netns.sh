@@ -8,7 +8,7 @@
 #
 #   sudo linux/vpn_netns.sh up N                the namespace (again after a reboot or a Wi-Fi change; idempotent)
 #   sudo linux/vpn_netns.sh auth N              sign that namespace's mystvpn in (browser approval)
-#   sudo linux/vpn_netns.sh connect N CC [city] connect it (residential); prefers an exit IP this tunnel's sandbox ran under before
+#   sudo linux/vpn_netns.sh connect N [CC [city]] connect it (residential; no CC: where its newest exit IP was); prefers an exit IP this tunnel's sandbox ran under before
 #                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh); notes its exit IP in the history
@@ -87,12 +87,19 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # unique after 5 tries: disconnected (no sandbox starts without it).
          # An IP this display's sandbox ran under before is preferred, newest first (the account keeps its address): the
          # newest is taken at any try, an older one from the 3rd try on; with a history there are 8 tries.
+         # No country given: the place of this display's newest exit IP (owner, 2026-11-22: stay in the same city and
+         # IP; a reconnect from linux/sandbox.sh passes none).
+         if [ -z "${3:-}" ]; then
+             read -r _ _ cc city < <(tail -n1 "$HIST" 2>/dev/null)
+             [ -n "${cc:-}" ] || { echo "$NS: no country given and no earlier exit IP on record" >&2; exit 2; }
+             set -- "$1" "$2" "$cc" "$( [ "$city" = - ] || echo "$city")"
+         fi
          taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=5; [ -n "$mine" ] && tries=8
          for try in $(seq 1 $tries); do
              # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
              myst disconnect >/dev/null 2>&1 || true
              ip=""
-             myst connect --ip-type residential --country "${3:?country code}" ${4:+--city "$4"} &&
+             myst connect --ip-type residential --country "$3" ${4:+--city "$4"} &&
                  ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
              if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then
                  [ -z "$mine" ] && break

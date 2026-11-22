@@ -146,6 +146,11 @@ if ! up; then
     # maplerunner it needs vpn"): pasta runs inside linux/vpn_netns.sh's namespace mm$N, as this user, where it can
     # send only through that tunnel; DNS to 1.1.1.1 through it (ip netns exec's /etc/netns/mm$N/resolv.conf: pasta's
     # -D 1.1.1.1 forwarded nothing, 2026-11-21). No tunnel, no sandbox (never this PC's own address).
+    # A dropped tunnel (or a reboot) is connected again where it was, preferring its last IP (owner, 2026-11-22)
+    sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
+        echo "$(date '+%F %T') :$N's VPN (mm$N) isn't connected: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
+        sudo -n "$MM/linux/vpn_netns.sh" up "$N" >> "$MM/logs/sandbox-$N.log" 2>&1 &&
+            sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
     sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
