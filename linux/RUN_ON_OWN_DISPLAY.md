@@ -191,6 +191,19 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   real GPU (no `llvmpipe`). Outside a sandbox Wine reads the disk's real serial through UDisks2; inside there's no system
   bus, so it can't (checked). Still Wine's: the `Wine HID`/`USB`/`Bluetooth` bus devices in Win32_PnPEntity (from Wine's
   drivers) and the `winedevice.exe` process.
+- **What NGS and the web pages saw, fixed 2026-11-22** (client-server `docs/reference/fields/tls13.md` 6): (1) the anti-cheat's
+  `gateway_mac` was this PC's real Wi-Fi MAC in the 3 runs before the VPN network (pasta answers ARP for the gateway with its
+  own source MAC, which defaults to the host's route interface; verified: without `-M` the guest sees `00:72:ee:..`), and a
+  random one after: now `pasta -M` = the account's `gateway_mac` (identity.json, made once, kept, a router-like vendor prefix).
+  (2) The time zone: this PC's `America/Regina` went to the launcher's web beacon and Chrome. Now the VPN exit's city sets it
+  (`sandbox_identity.py region`: Calgary/Edmonton America/Denver, Ottawa/Toronto/Montreal America/Toronto, Vancouver, Winnipeg,
+  Halifax; else the country's, else UTC): `TZ` in the environment and `/etc/timezone`; Wine's country (`Geo` in user.reg,
+  the NGS `geo_id`) follows the exit's country (was Wine's default US next to a Canadian IP). (3) Chrome inside gets a policy
+  file (`/etc/opt/chrome/policies/managed/maple.json`): usage statistics and crash reports off, which sent the real kernel,
+  Ubuntu release, GPU ids, `/home/<user>` and a minidump to Google. The audit has `net` (no MAC of this PC's), `tz` and `chrome`.
+  Not fixed: the CPU/RAM/GPU descriptions, `Wine`/`DXVK` in NGS's module records (version resources of ~80 DLLs) and
+  `system_obj.edition`, the game-window screenshots the anti-cheat uploads, Chrome's Linux user agent and kernel in its update
+  checks. Check after a restart: `client-server/analysis/identity-consistency.py`.
   Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,

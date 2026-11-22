@@ -93,6 +93,15 @@ with tempfile.TemporaryDirectory() as d:
     case("wmi: each account its own disk serial", wb.replacements("ab" * 16)[2] != wb.replacements("cd" * 16)[2], True)
     case("wmi: no Wine at all: skip", sa.check_wmi(tree())[0], None)
 
+    r = tree()
+    case("tz: this PC's zone inside: fail", (touch(r, "etc/timezone", text="America/Regina\n"), sa.check_tz(r, "America/Regina")[0])[1], False)
+    touch(r, "etc/timezone", text="America/Denver\n")
+    case("tz: the exit's zone: pass", sa.check_tz(r, "America/Regina")[0], True)
+    case("tz: no zone file: fail", sa.check_tz(tree(), "America/Regina")[0], False)
+    case("chrome: no policy file: fail", sa.check_chrome(tree())[0], False)
+    touch(r, "etc/opt/chrome/policies/managed/maple.json", text='{"MetricsReportingEnabled": false}\n')
+    case("chrome: statistics and crash reports off: pass", sa.check_chrome(r)[0], True)
+
     # identity files, real home
     r = tree()
     touch(r, "etc/machine-id", text="made-up\n"), touch(r, "etc/hostname", text="desktop-abc\n")
@@ -113,6 +122,8 @@ with tempfile.TemporaryDirectory() as d:
     try:
         case("net: pasta's gateway MAC, eth0 only: pass", sa.check_net(1, "dc:a6:33:a9:f0:b0")[0], True)
         case("net: the LAN router's MAC as the gateway: fail", sa.check_net(1, "00:72:EE:FF:55:0A")[0], False)
+        case("net: any of this PC's adapters' MACs as the gateway: fail", sa.check_net(1, {"88:ae:dd:8e:6f:e3", "00:72:ee:ff:55:0a"})[0], False)
+        case("net: none of this PC's MACs: pass", sa.check_net(1, {"88:ae:dd:8e:6f:e3", "aa:bb:cc:dd:ee:ff"})[0], True)
     finally:
         sa.read = real
 

@@ -169,6 +169,13 @@ if ! up; then
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
         exit 1; }
+    # Where this exit is (owner, 2026-11-22): the time zone (TZ, /etc/timezone) and Wine's country follow the VPN's city, not this
+    # PC (America/Regina went to the launcher's web beacon and Chrome; NGS got Wine's default country US with a Canadian exit)
+    read -r _ _ _ EXIT_CC EXIT_CITY < <(sudo -n "$MM/linux/vpn_netns.sh" history "$N" | head -1) || true
+    TZN=$(python3 "$MM/linux/sandbox_identity.py" region "$STATE" "$PREFIX" "${EXIT_CC:-}" "${EXIT_CITY:-}") || { TZN=UTC; echo UTC > "$STATE/timezone"; }
+    # Chrome inside: no usage statistics and no crash reports (they carried the real kernel, Ubuntu release, user name and
+    # a minidump to Google); a policy file where Chrome reads it (/etc/opt is empty on this PC)
+    printf '{"MetricsReportingEnabled": false, "UrlKeyedAnonymizedDataCollectionEnabled": false}\n' > "$STATE/chrome-policy.json"
     mapfile -d '' envv < <(env -0)   # (sudo clears the environment; packet_redirect.sh and the proxies need it)
     innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
            env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
@@ -176,7 +183,7 @@ if ! up; then
     # shellcheck disable=SC2016
     MM_BOOT_OFFSET=$boot_offset setsid "${innet[@]}" pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 \
         --dns-forward 10.0.2.3 \
-        --ns-mac-addr "$(cat "$ID/mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
+        --ns-mac-addr "$(cat "$ID/mac")" -M "$(cat "$ID/gateway-mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
       "$MM/linux/packet_redirect.sh" \
       bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
         --hostname "$HN" --new-session \
@@ -185,7 +192,9 @@ if ! up; then
         --symlink usr/lib32 /lib32 \
         --ro-bind "$ID/machine-id" /etc/machine-id --ro-bind "$ID/hostname" /etc/hostname \
         --ro-bind "$ID/machine-id" /var/lib/dbus/machine-id \
-        --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd \
+        --ro-bind "$STATE/hosts" /etc/hosts --ro-bind "$STATE/passwd" /etc/passwd --ro-bind "$STATE/timezone" /etc/timezone \
+        --tmpfs /etc/opt --dir /etc/opt/chrome/policies/managed \
+        --ro-bind "$STATE/chrome-policy.json" /etc/opt/chrome/policies/managed/maple.json \
         "${sysargs[@]}" --proc /proc --ro-bind /dev/null /proc/cmdline "${procargs[@]}" \
         --dev /dev --dev-bind /dev/dri /dev/dri \
         --tmpfs /tmp --perms 1777 --dir /tmp/.X11-unix --ro-bind "$XSOCK" "$XSOCK" \
@@ -195,7 +204,7 @@ if ! up; then
         --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
         --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
-        --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv DISPLAY ":$N" \
+        --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv TZ "$TZN" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \
         --setenv SSLKEYLOGFILE "$CHROME/chrome.keylog" --setenv MM_IN_SANDBOX 1 --chdir / \
         bash -c 'while :; do while IFS= read -r line; do

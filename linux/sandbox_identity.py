@@ -38,6 +38,17 @@ def computer_name(hostname):
     return hostname.upper()[:15]
 
 
+# The router's MAC as the guest sees it: pasta answers ARP for the gateway with its own source MAC (-M), which defaults to the
+# host's route interface: the PC's real Wi-Fi MAC before the per-display VPN, a random veth MAC after it, and NGS sends it
+# (collected_info env_obj.gateway_mac; tls13.md 6, owner, 2026-11-22: "fix all the leaks"). Each account gets a stable made-up one.
+# shortcut: vendor prefixes of common consumer routers, from memory and not checked against the IEEE list.
+ROUTER_OUIS = ("50:c7:bf", "a0:63:91", "c0:56:27", "d8:07:b6", "9c:3d:cf", "04:d4:c4", "24:5a:4c", "b0:be:76")
+
+
+def new_gateway_mac():
+    return secrets.choice(ROUTER_OUIS) + ":" + ":".join(f"{b:02x}" for b in secrets.token_bytes(3))
+
+
 def new_identity():
     alnum = string.ascii_lowercase + string.digits
     return {
@@ -46,6 +57,7 @@ def new_identity():
         "hostname": "desktop-" + "".join(secrets.choice(alnum) for _ in range(7)),
         "machine_guid": str(uuid.uuid4()),
         "dmi": new_dmi(),
+        "gateway_mac": new_gateway_mac(),
     }
 
 
@@ -126,8 +138,9 @@ def ensure(state, account, prefix):
     f = os.path.join(d, "identity.json")
     if os.path.exists(f):
         ident = json.load(open(f))
-        if "dmi" not in ident:   # (an identity from before 2026-11-21: its board added once, then kept)
-            ident["dmi"] = new_dmi()
+        if "dmi" not in ident or "gateway_mac" not in ident:   # (an identity from before 2026-11-21 / 22: added once, then kept)
+            ident.setdefault("dmi", new_dmi())
+            ident.setdefault("gateway_mac", new_gateway_mac())
             with open(f + ".tmp", "w") as out:
                 json.dump(ident, out, indent=1)
             os.replace(f + ".tmp", f)
@@ -142,6 +155,7 @@ def ensure(state, account, prefix):
                 "hostname": "maple",
                 "machine_guid": r.get(("Software\\\\Microsoft\\\\Cryptography", "MachineGuid"), "").strip('"') or str(uuid.uuid4()),
                 "dmi": new_dmi(),
+                "gateway_mac": new_gateway_mac(),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:
@@ -155,9 +169,9 @@ def ensure(state, account, prefix):
             p = os.path.join(state, legacy_file)
             if os.path.exists(p) and ident.get("migrated"):
                 os.remove(p)
-    for name, key in (("machine-id", "machine_id"), ("mac", "mac"), ("hostname", "hostname")):
+    for name, key in (("machine-id", "machine_id"), ("mac", "mac"), ("hostname", "hostname"), ("gateway-mac", "gateway_mac")):
         with open(os.path.join(d, name), "w") as out:
-            out.write(ident[key] + ("\n" if name != "mac" else ""))
+            out.write(ident[key] + ("\n" if name not in ("mac", "gateway-mac") else ""))
     os.makedirs(os.path.join(d, "dmi"), exist_ok=True)   # (bound at /sys/class/dmi/id inside; linux/sandbox.sh)
     for name, value in ident["dmi"].items():
         with open(os.path.join(d, "dmi", name), "w") as out:
@@ -167,7 +181,58 @@ def ensure(state, account, prefix):
     return d
 
 
+# Where the sandbox says it is: the time zone and country of its VPN exit (owner, 2026-11-22: "fix all the leaks"). The launcher's
+# web beacon and Chrome sent this PC's real zone (America/Regina, UTC-6) next to a Calgary/Ottawa exit IP, and NGS sent Wine's
+# default country US while the analytics said CA. Zones are the ones Wine can name (America/Edmonton gives Windows an empty
+# zone name; Denver is the same clock and maps to "Mountain Standard Time").
+# shortcut: a few Canadian cities and four countries, else Toronto / New York / UTC; extend when another exit is used.
+CITY_ZONES = {"calgary": "America/Denver", "edmonton": "America/Denver", "vancouver": "America/Vancouver",
+              "winnipeg": "America/Winnipeg", "halifax": "America/Halifax", "toronto": "America/Toronto",
+              "ottawa": "America/Toronto", "montreal": "America/Toronto"}
+COUNTRY_ZONES = {"CA": "America/Toronto", "US": "America/New_York", "GB": "Europe/London", "DE": "Europe/Berlin"}
+COUNTRY_GEO = {"CA": 39, "US": 244, "GB": 242, "DE": 94}   # (Windows GeoIDs)
+
+
+def zone_for(country, city):
+    return CITY_ZONES.get((city or "").lower()) or COUNTRY_ZONES.get((country or "").upper(), "UTC")
+
+
+def write_geo(path, country):
+    """The country into user.reg's Control Panel\\International\\Geo (Name and Nation); False when the key or country isn't there."""
+    country = (country or "").upper()
+    if country not in COUNTRY_GEO or not os.path.exists(path):
+        return False
+    out, in_geo, done = [], False, 0
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        for line in f:
+            if line.startswith("["):
+                in_geo = line.startswith("[Control Panel\\\\International\\\\Geo]")
+            elif in_geo and line.startswith('"Name"='):
+                line, done = f'"Name"="{country}"\n', done + 1
+            elif in_geo and line.startswith('"Nation"='):
+                line, done = f'"Nation"="{COUNTRY_GEO[country]}"\n', done + 1
+            out.append(line)
+    if done != 2:
+        return False
+    with open(path + ".region-tmp", "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.writelines(out)
+    os.replace(path + ".region-tmp", path)
+    return True
+
+
+def region(state, prefix, country, city):
+    """The exit's time zone into STATE/timezone (bound at /etc/timezone inside; TZ is set from it), its country into the prefix."""
+    zone = zone_for(country, city)
+    with open(os.path.join(state, "timezone"), "w") as f:
+        f.write(zone + "\n")
+    write_geo(os.path.join(prefix, "user.reg"), country)
+    return zone
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("usage: sandbox_identity.py STATE_DIR ACCOUNT PREFIX")
-    print(ensure(*sys.argv[1:]))
+    if len(sys.argv) == 6 and sys.argv[1] == "region":
+        print(region(*sys.argv[2:]))
+    elif len(sys.argv) == 4:
+        print(ensure(*sys.argv[1:]))
+    else:
+        sys.exit("usage: sandbox_identity.py STATE_DIR ACCOUNT PREFIX | sandbox_identity.py region STATE_DIR PREFIX COUNTRY CITY")

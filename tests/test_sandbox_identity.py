@@ -66,6 +66,17 @@ with tempfile.TemporaryDirectory() as t:
                     bool(re.fullmatch(r"02(:[0-9a-f]{2}){5}", ib["mac"])),
                     bool(re.fullmatch(r"desktop-[a-z0-9]{7}", ib["hostname"])),
                     bool(re.fullmatch(r"[0-9a-f-]{36}", ib["machine_guid"]))], [True] * 4))
+    checks.append(("a gateway MAC of its own, in its file, kept for the same account",
+                   (bool(re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", ib["gateway_mac"])), ib["gateway_mac"] != ia["gateway_mac"],
+                    ib["gateway_mac"] != ib["mac"], open(os.path.join(b, "gateway-mac")).read(), ia["gateway_mac"] == json.load(open(os.path.join(a, "identity.json")))["gateway_mac"]),
+                   (True, True, True, ib["gateway_mac"], True)))
+    old = json.load(open(os.path.join(a, "identity.json"))); del old["gateway_mac"]
+    json.dump(old, open(os.path.join(a, "identity.json"), "w"))
+    si.ensure(state, "physics11rz@gmail.com", prefix)
+    checks.append(("an identity from before the gateway MAC gets one once, then keeps it",
+                   (bool(re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", json.load(open(os.path.join(a, "identity.json")))["gateway_mac"])),
+                    open(os.path.join(a, "gateway-mac")).read() == json.load(open(os.path.join(a, "identity.json")))["gateway_mac"]), (True, True)))
+    si.ensure(state, "remathrepa@gmail.com", prefix)   # (the registry is the last account's again)
     text = open(reg).read()
     checks.append(("the registry has its MachineGuid and ComputerName",
                    (f'"MachineGuid"="{ib["machine_guid"]}"' in text, f'"ComputerName"="{ib["hostname"].upper()}"' in text),

@@ -20,8 +20,12 @@ Why each check (sandbox.sh's header says what it hides):
   ids     machine-id, host name: the sandbox's own.
   wmi     Wine's WMI (wbemprox.dll) without its Wine names ("Wine Audio Device", "Wine Disk Drive"): the patched copy.
   home    nothing of the real home folder (ssh keys, config.local.json and its token).
-  net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place.
+  net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place, a gateway MAC that is
+          none of this PC's (NGS sends it).
+  tz      a time zone that isn't this PC's (the VPN exit's).
+  chrome  Chrome's policy file: statistics and crash reports off.
 """
+import glob
 import os
 import socket
 import subprocess
@@ -123,13 +127,29 @@ def check_home(root, user):
     return not bad and not deep, (f"home inside: {', '.join(got)}" if not (bad or deep) else f"real home content inside: {', '.join(bad + deep)}")
 
 
-def check_net(pid, host_gateway_mac):
+def check_net(pid, host_macs):
+    """host_macs: this PC's own addresses (every adapter's and the LAN router's); one string or a collection. NGS sends the MAC
+    of the gateway the sandbox sees (pasta's -M); before 2026-11-22 that was this PC's Wi-Fi adapter's."""
     arp = (read(f"/proc/{pid}/net/arp") or b"").decode().splitlines()[1:]
     macs = {ln.split()[3].lower() for ln in arp if len(ln.split()) >= 4}
     route = (read(f"/proc/{pid}/net/route") or b"").decode().splitlines()[1:]
     ifaces = {ln.split()[0] for ln in route}
-    leaked = bool(host_gateway_mac) and host_gateway_mac.lower() in macs
-    return (not leaked and ifaces <= {"eth0"}), (f"interfaces {sorted(ifaces)}, gateway MAC " + ("the real LAN router's" if leaked else "its own"))
+    host = {host_macs.lower()} if isinstance(host_macs, str) else {m.lower() for m in host_macs or ()}
+    leaked = bool(host & macs)
+    return (not leaked and ifaces <= {"eth0"}), (f"interfaces {sorted(ifaces)}, gateway MAC " + ("this PC's own (an adapter's or the router's)" if leaked else "its own"))
+
+
+def check_tz(root, host_zone):
+    """The time zone the sandbox shows is not this PC's (the launcher's web beacon and Chrome send it)."""
+    zone = (read(root + "/etc/timezone", 64) or b"").decode().strip()
+    return bool(zone) and zone != host_zone, (f"time zone {zone}" if zone and zone != host_zone else f"time zone is this PC's ({zone or 'unset'})")
+
+
+def check_chrome(root):
+    """Chrome's policy file turns usage statistics and crash reports off (they carried the real kernel and user name)."""
+    pol = read(root + "/etc/opt/chrome/policies/managed/maple.json", 4096)
+    ok = bool(pol) and b'"MetricsReportingEnabled": false' in pol
+    return ok, ("Chrome statistics and crash reports off" if ok else "Chrome's policy file is missing")
 
 
 def sandbox_pids(init):
@@ -145,14 +165,21 @@ def sandbox_pids(init):
     return out
 
 
-def host_gateway_mac():
+def host_macs():
+    """Every address that identifies this PC's network: each adapter's and the LAN router's."""
+    macs = set()
+    for a in glob.glob("/sys/class/net/*/address"):
+        m = (read(a, 32) or b"").decode().strip().lower()
+        if m and m != "00:00:00:00:00:00":
+            macs.add(m)
     try:
         gw = subprocess.run(["ip", "route", "show", "default"], capture_output=True, text=True, timeout=5).stdout.split()
         gw = gw[gw.index("via") + 1]
         out = subprocess.run(["ip", "neigh", "show", gw], capture_output=True, text=True, timeout=5).stdout.split()
-        return out[out.index("lladdr") + 1]
+        macs.add(out[out.index("lladdr") + 1].lower())
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        return None
+        pass
+    return macs
 
 
 def fence_rules(init):
@@ -181,7 +208,9 @@ def main(argv):
         ("wmi", check_wmi(root)),
         ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
         ("home", check_home(root, user)),
-        ("net", check_net(init, host_gateway_mac())),
+        ("net", check_net(init, host_macs())),
+        ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
+        ("chrome", check_chrome(root)),
     ]
     rules = fence_rules(init)
     results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else
