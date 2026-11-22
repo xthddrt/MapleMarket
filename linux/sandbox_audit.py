@@ -24,10 +24,13 @@ Why each check (sandbox.sh's header says what it hides):
           none of this PC's (NGS sends it).
   tz      a time zone that isn't this PC's (the VPN exit's).
   chrome  Chrome's policy file: statistics and crash reports off; its updater and field-trial hosts named to nowhere.
+  cookies no cookie jar of the sandbox's Chrome or launcher, and no cached geolocation answer, names a region or time zone other than the exit's
+          (OneTrust's `geolocation=CA;SK`), and no Chrome profile file holds this PC's time zone (linux/sandbox_cookies.py cleans at each start).
   hw      the CPU model, RAM size and graphics name are the account's own: Wine's ntdll.so without the cpuid brand and
           sysinfo code, /proc/meminfo and cpuinfo, the Vulkan layer that renames the graphics card, no Mesa software renderer.
 """
 import glob
+import json
 import os
 import socket
 import subprocess
@@ -49,6 +52,14 @@ def read(path, n=100000):
         with open(path, "rb") as f:
             return f.read(n)
     except OSError:
+        return None
+
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
         return None
 
 
@@ -204,6 +215,29 @@ def check_hw(root, pids, host_mem, host_cpu):
     return not bad, ("own CPU model, RAM size and graphics name, no llvmpipe" if not bad else "still this PC's: " + ", ".join(bad))
 
 
+def check_cookies(state, host_zone):
+    """state: what linux/sandbox_cookies.py wrote at the sandbox's start ({region, zone, jars, cache}), None for a sandbox from before it.
+    The jars are read as they are now (a browser's later cookies count too)."""
+    if not state:
+        return None, "no exit-region.json: this sandbox started before linux/sandbox_cookies.py"
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sandbox_cookies as sc
+    bad = []
+    for jar in state["jars"]:
+        try:
+            bad += [f"{n} of {h}: {why}" for _, h, n, why in sc.jar_problems(jar, state["region"], state["zone"])]
+        except Exception as e:
+            bad.append(f"{jar}: {e}")
+        profile = jar[:-len("/Network/Cookies")] if jar.endswith("/Network/Cookies") else os.path.dirname(jar)
+        for f in (os.path.join(profile, "Preferences"), os.path.join(os.path.dirname(profile), "Local State")):
+            if host_zone and host_zone.encode() in (read(f, 1 << 22) or b""):
+                bad.append(f"{os.path.basename(f)} holds this PC's time zone")
+    got = sc.cache_region(state["cache"]) if state.get("cache") else None
+    if got not in (None, state["region"]):
+        bad.append(f"cached geolocation answer {got}")
+    return not bad, (f"no jar or cache names a region other than {state['region'] or '(unknown exit region: none at all)'}" if not bad else "; ".join(bad))
+
+
 def sandbox_pids(init):
     ns = os.readlink(f"/proc/{init}/ns/pid")
     out = []
@@ -263,6 +297,7 @@ def main(argv):
         ("net", check_net(init, host_macs())),
         ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
         ("chrome", check_chrome(root)),
+        ("cookies", check_cookies(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), (read("/etc/timezone") or b"").decode().strip())),
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
     rules = fence_rules(init)

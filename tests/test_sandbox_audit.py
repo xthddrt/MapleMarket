@@ -104,6 +104,29 @@ with tempfile.TemporaryDirectory() as d:
     touch(r, "etc/hosts", text="127.0.0.1 localhost\n" + "".join(f"0.0.0.0 {h}\n:: {h}\n" for h in sa.CHROME_HOSTS))
     case("chrome: statistics and crash reports off, updater hosts null-routed: pass", sa.check_chrome(r)[0], True)
 
+
+    # cookies: the jars and the launcher cache name no other region than the exit's (linux/sandbox_cookies.py)
+    import json as _json, sqlite3 as _sq
+    r = tree()
+    jarp = os.path.join(r, "Default/Cookies")
+    os.makedirs(os.path.dirname(jarp))
+    def mkjar(path, geo):
+        con = _sq.connect(path)
+        con.execute("create table cookies (host_key text, name text, value text, encrypted_value blob)")
+        con.execute("insert into cookies values ('.nexon.com','OptanonConsent',?,x'')", ("a=1&geolocation=" + geo + "&b=2",))
+        con.commit(); con.close()
+    mkjar(jarp, "CA;ON")
+    st = {"region": "CA;ON", "zone": "America/Toronto", "jars": [jarp], "cache": None}
+    case("cookies: no state file (a sandbox from before): skip", sa.check_cookies(None, "America/Regina")[0], None)
+    case("cookies: a jar with the exit's region: pass", sa.check_cookies(st, "America/Regina")[0], True)
+    r2 = tree(); jar2 = os.path.join(r2, "Default/Cookies"); os.makedirs(os.path.dirname(jar2)); mkjar(jar2, "CA;SK")
+    case("cookies: a jar with another province: fail", sa.check_cookies({**st, "jars": [jar2]}, "America/Regina")[0], False)
+    case("cookies: exit region unknown, any geolocation fails", sa.check_cookies({**st, "region": ""}, "America/Regina")[0], False)
+    open(os.path.join(r, "Preferences"), "w").write("{}")
+    open(os.path.join(r, "Default/Preferences"), "w").write('{"tz": "America/Regina"}')
+    case("cookies: this PC's time zone in the profile's Preferences: fail", sa.check_cookies(st, "America/Regina")[0], False)
+    case("cookies: ...but not when the PC's zone is another one: pass", sa.check_cookies(st, "Europe/Oslo")[0], True)
+
     # CPU model, RAM size, graphics name (linux/sandbox_hardware.py)
     wine_ntdll = sa.NTDLL_BRAND + b"\x90" * 8 + sa.NTDLL_RAM
     host_mem, host_cpu = "MemTotal:       16056620 kB\n", "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i5-14400\n"

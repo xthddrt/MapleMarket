@@ -190,6 +190,18 @@ if ! up; then
     # PC (America/Regina went to the launcher's web beacon and Chrome; NGS got Wine's default country US with a Canadian exit)
     read -r _ _ _ EXIT_CC EXIT_CITY < <(sudo -n "$MM/linux/vpn_netns.sh" history "$N" | head -1) || true
     TZN=$(python3 "$MM/linux/sandbox_identity.py" region "$STATE" "$PREFIX" "${EXIT_CC:-}" "${EXIT_CITY:-}") || { TZN=UTC; echo UTC > "$STATE/timezone"; }
+    # Location a browser kept from an earlier visit (OneTrust's cookie `geolocation=CA;SK`, this PC's real province, under an Ontario
+    # exit; the launcher's cache had served the answer from before the VPN): out of both cookie jars and the launcher's cache
+    # unless it is this exit's. A jar that can't be cleaned means no start (owner, 2026-11-22; linux/sandbox_cookies.py)
+    jars=()
+    for j in "$CHROME"/*/Cookies "$CHROME"/*/Network/Cookies "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Network/Cookies; do
+        [ -f "$j" ] && jars+=(--jar "$j")
+    done
+    python3 "$MM/linux/sandbox_cookies.py" "${EXIT_CC:-}" "${EXIT_CITY:-}" "$TZN" "${jars[@]}" \
+        --cache "$(ls -d "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Cache/Cache_Data 2>/dev/null | head -1)" \
+        --state "$STATE/exit-region.json" >> "$MM/logs/sandbox-$N.log" 2>&1 || {
+        echo "sandbox.sh: :$N holds another region than its exit's in a cookie jar or cache, and it couldn't be removed (linux/sandbox_cookies.py; logs/sandbox-$N.log)" >&2
+        exit 1; }
     # Chrome inside: no usage statistics and no crash reports (they carried the real kernel, Ubuntu release, user name and
     # a minidump to Google); a policy file where Chrome reads it (/etc/opt is empty on this PC)
     printf '{"MetricsReportingEnabled": false, "UrlKeyedAnonymizedDataCollectionEnabled": false}\n' > "$STATE/chrome-policy.json"

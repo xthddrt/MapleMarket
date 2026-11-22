@@ -1,0 +1,140 @@
+"""linux/sandbox_cookies.py: location cookies and cached geolocation answers taken out at the sandbox's start (owner, 2026-11-22).
+Offline, on made-up cookie jars and a made-up Chromium block-file cache.
+
+    python tests/test_sandbox_cookies.py      ends with FAILURES: n
+"""
+import gzip
+import hashlib
+import json
+import os
+import sqlite3
+import struct
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "linux"))
+import sandbox_cookies as sc  # noqa: E402
+
+checks = []
+
+
+def chrome_value(host, text):
+    """What Chrome 130+ on Linux stores: v10 + AES-128-CBC(key from 'peanuts') of sha256(host) + the value."""
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    pad = padding.PKCS7(128).padder()
+    data = pad.update(hashlib.sha256(host.encode()).digest() + text.encode()) + pad.finalize()
+    e = Cipher(algorithms.AES(hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1, 16)), modes.CBC(b" " * 16)).encryptor()
+    return b"v10" + e.update(data) + e.finalize()
+
+
+def jar(path, rows):
+    con = sqlite3.connect(path)
+    con.execute("create table cookies (host_key text, name text, value text, encrypted_value blob)")
+    con.executemany("insert into cookies values (?,?,?,?)", rows)
+    con.commit()
+    con.close()
+
+
+def names(path):
+    con = sqlite3.connect(path)
+    got = sorted(r[0] for r in con.execute("select name from cookies"))
+    con.close()
+    return got
+
+
+def consent(geo):
+    return "isGpcEnabled=0&datestamp=Sun+Nov+22+2026+18:09:20+GMT-0500&groups=C0001:1" + (f"&geolocation={geo}" if geo else "") + "&AwaitingReconsent=false"
+
+
+def cache(folder, region_json, compress=True):
+    """A block-file cache with one entry for the geolocation URL: header 8 KB, a 256-byte entry in data_1 whose stream 1 is a 256-byte block in data_1 too."""
+    key = b"1/0/https://" + sc.GEO_KEY
+    body = json.dumps(region_json).encode()
+    body = gzip.compress(body) if compress else body
+    d1 = bytearray(8192 + 256 * 4)
+    entry = bytearray(256)
+    struct.pack_into("<IIIIIIQII", entry, 0, 1, 0, 0, 1, 0, 0, 0, len(key), 0)
+    struct.pack_into("<4i", entry, 40, 100, len(body), 0, 0)
+    addr = 0x80000000 | (2 << 28) | (1 << 16) | 2   # block-file type 2 (256-byte blocks), file data_1, block 2
+    struct.pack_into("<4I", entry, 56, 0, addr, 0, 0)
+    entry[96:96 + len(key)] = key
+    d1[8192 + 256:8192 + 512] = entry   # entry in block 1
+    d1[8192 + 2 * 256:8192 + 2 * 256 + len(body)] = body   # body in block 2
+    os.makedirs(folder)
+    open(os.path.join(folder, "data_1"), "wb").write(bytes(d1))
+
+
+with tempfile.TemporaryDirectory() as d:
+    p = lambda n: os.path.join(d, n)
+    H = ".nexon.com"
+    # the region of an exit
+    checks.append(("exit region: Ottawa is CA;ON, Calgary CA;AB, Montreal CA;QC", [sc.exit_region("CA", c) for c in ("Ottawa", "calgary", "MONTREAL")], ["CA;ON", "CA;AB", "CA;QC"]))
+    checks.append(("exit region: a city it doesn't know, or none, is unknown", (sc.exit_region("CA", "Regina"), sc.exit_region("", "ottawa")), ("", "")))
+
+    # a launcher jar (plain values)
+    jar(p("launcher"), [(H, "OptanonConsent", consent("CA;SK"), b""), (H, "OptanonAlertBoxClosed", "2026-11-04T14:23:28.468Z", b""),
+                        ("www.nexon.com", "session", "abc", b"")])
+    got = sc.strip_jar(p("launcher"), "CA;ON", "America/Toronto")
+    checks.append(("launcher jar: the cookie with another province is deleted, the others stay", (names(p("launcher")), [(n, w[:20]) for _, n, w in got]),
+                   (["OptanonAlertBoxClosed", "session"], [("OptanonConsent", "geolocation=CA;SK (e")])))
+    # the exit's own region stays
+    jar(p("same"), [(H, "OptanonConsent", consent("CA;ON"), b"")])
+    checks.append(("a cookie with the exit's region stays", (sc.strip_jar(p("same"), "CA;ON", "America/Toronto"), names(p("same"))), ([], ["OptanonConsent"])))
+    # no geolocation parameter: nothing to remove
+    jar(p("none"), [(H, "OptanonConsent", consent(None), b"")])
+    checks.append(("a cookie without a geolocation parameter stays", (sc.strip_jar(p("none"), "CA;ON", "America/Toronto"), names(p("none"))), ([], ["OptanonConsent"])))
+    # URL-encoded value (the launcher's jar writes CA%3BSK in some versions)
+    jar(p("enc"), [(H, "OptanonConsent", consent("CA%3BSK"), b"")])
+    checks.append(("an encoded semicolon is seen too", len(sc.jar_problems(p("enc"), "CA;ON", "America/Toronto")) , 1))
+    # unknown exit region: any geolocation goes
+    jar(p("unk"), [(H, "OptanonConsent", consent("CA;ON"), b"")])
+    checks.append(("exit region unknown: even CA;ON is removed", len(sc.strip_jar(p("unk"), "", "America/Toronto")), 1))
+    # another IANA zone in any cookie
+    jar(p("zone"), [(H, "tz", "America/Regina", b""), (H, "tz2", "America/Toronto", b""), (H, "x", "Europe is nice", b"")])
+    checks.append(("a cookie naming another zone goes, the sandbox's own stays", (sorted(n for _, n, _ in sc.strip_jar(p("zone"), "CA;ON", "America/Toronto")), names(p("zone"))), (["tz"], ["tz2", "x"])))
+
+    # a Chrome jar (encrypted values)
+    try:
+        jar(p("chrome"), [(H, "OptanonConsent", "", chrome_value(H, consent("CA;SK"))), (H, "keep", "", chrome_value(H, "fine")),
+                          (H, "OptanonConsentBad", "", b"v10garbage")])
+        checks.append(("chrome jar: the encrypted cookie with another province is read and deleted", [n for _, n, _ in sc.strip_jar(p("chrome"), "CA;ON", "America/Toronto")], ["OptanonConsent"]))
+        checks.append(("chrome jar: the others stay (an unreadable one that isn't OptanonConsent too)", names(p("chrome")), ["OptanonConsentBad", "keep"]))
+        jar(p("chrome2"), [(H, "OptanonConsent", "", b"v10garbage")])
+        checks.append(("chrome jar: an OptanonConsent that can't be read is deleted", len(sc.strip_jar(p("chrome2"), "CA;ON", "America/Toronto")), 1))
+    except ImportError:
+        checks.append(("chrome jar tests need the cryptography package", "missing", "present"))
+
+    # the launcher's HTTP cache
+    cache(p("c_sk"), {"country": "CA", "state": "SK", "stateName": "Saskatchewan"})
+    cache(p("c_on"), {"country": "CA", "state": "ON", "stateName": "Ontario"})
+    cache(p("c_plain"), {"country": "CA", "state": "SK"}, compress=False)
+    os.makedirs(p("c_empty"))
+    open(os.path.join(p("c_empty"), "data_1"), "wb").write(b"\0" * 9000)
+    checks.append(("cache: the region of a stored answer is read (gzip or plain)", (sc.cache_region(p("c_sk")), sc.cache_region(p("c_on")), sc.cache_region(p("c_plain"))), ("CA;SK", "CA;ON", "CA;SK")))
+    checks.append(("cache: no geolocation entry means nothing to do", (sc.cache_region(p("c_empty")), sc.cache_region(p("nowhere"))), (None, None)))
+    checks.append(("cache: another region removes the whole folder", (sc.strip_cache(p("c_sk"), "CA;ON"), os.path.exists(p("c_sk"))), (True, False)))
+    checks.append(("cache: the exit's region keeps it", (sc.strip_cache(p("c_on"), "CA;ON"), os.path.exists(p("c_on"))), (False, True)))
+
+    # the command line: cleans, writes what the audit reads, refuses (status 1) on a jar it can't open
+    jar(p("j1"), [(H, "OptanonConsent", consent("CA;SK"), b"")])
+    cache(p("c1"), {"country": "CA", "state": "SK"})
+    out = p("state.json")
+    rc = sc.main(["CA", "Ottawa", "America/Toronto", "--jar", p("j1"), "--jar", p("missing"), "--cache", p("c1"), "--state", out])
+    st = json.load(open(out))
+    checks.append(("main: cleans the jar and the cache, writes the state for the audit",
+                   (rc, names(p("j1")), os.path.exists(p("c1")), st["region"], st["zone"], st["jars"]), (0, [], False, "CA;ON", "America/Toronto", [p("j1")])))
+    open(p("notadb"), "w").write("this is not a database")
+    try:
+        sc.main(["CA", "Ottawa", "America/Toronto", "--jar", p("notadb")])
+        checks.append(("main: a jar that can't be read is an error (the start is refused)", "no error", "error"))
+    except Exception:
+        checks.append(("main: a jar that can't be read is an error (the start is refused)", "error", "error"))
+
+fails = 0
+for name, got, want in checks:
+    ok = got == want
+    fails += not ok
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  (got {got!r}, want {want!r})"))
+print(f"FAILURES: {fails}" if fails else f"all {len(checks)} checks pass; FAILURES: 0")
+sys.exit(1 if fails else 0)

@@ -205,6 +205,16 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   Not fixed: `Wine`/`DXVK` in NGS's module records (version resources of ~80 DLLs) and `system_obj.edition`, the game-window
   screenshots the anti-cheat uploads, Chrome's Linux user agent. Check after a restart: `client-server/analysis/identity-consistency.py`.
   Not hideable: a program that runs the cpuid instruction itself, the public IP.
+- **A location a browser kept from before the VPN (2026-11-22, owner: "fix the optanonconsent issue. make sure it doesnt happen again in the future";
+  `linux/sandbox_cookies.py`, the audit's `cookies`)**: the launcher's and Chrome's OneTrust cookie `OptanonConsent` held `geolocation=CA;SK`, this PC's
+  province, while the sandbox says Ontario. OneTrust's script asks `geolocation.onetrust.com` (an answer by the request's IP, `{"country","state"}`), writes it
+  into that cookie, and the browser caches the answer: the launcher's cache held the one from 2026-11-04 (this PC's own address) and served it without asking
+  again; Chrome's jar had it too. Nothing comes from the browser itself. At every start, after the VPN check, `sandbox.sh` runs `sandbox_cookies.py` with the
+  exit's country and city and the sandbox's time zone: in both jars any cookie whose value says another region (`geolocation=` not the exit's, from the city's
+  province: `CITY_REGIONS`) or another IANA zone is deleted, an OptanonConsent that can't be read (Chrome's encrypted value) too, and a launcher cache that holds
+  a geolocation answer for another region is removed whole; a jar it can't clean means no start. An exit city it has no province for removes every geolocation.
+  It writes `STATE/exit-region.json` for the audit's `cookies` check (no jar or cache names another region, this PC's zone is in no Chrome `Preferences` or
+  `Local State`). A sandbox that is already running keeps its old jar until its next start (`:5` included): then the start cleans it.
 - **CPU model, RAM size and graphics name (2026-11-22, owner: "can we not also sandbox cpu model, graphics name and 15GB of
   RAM?"; `linux/sandbox_hardware.py`, `linux/vk_name_layer.c`, the audit's `hw`)**: each account has one made-up value of each
   (identity.json `hw`: `13th Gen Intel(R) Core(TM) i5-13400`, `Intel(R) UHD Graphics 730`, a RAM size of 15.5 to 15.95 GiB),
