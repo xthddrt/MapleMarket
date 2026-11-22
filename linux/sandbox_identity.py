@@ -51,7 +51,7 @@ def new_gateway_mac():
 
 # One profile: what an i5-13400 PC with its own graphics would say (this PC's CPU is family 6 model 183, 16 threads, the
 # graphics A782: the same silicon, a name a few model numbers off, the iGPU's Windows name).
-# shortcut: a single profile and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it); another PC needs its own list.
+# shortcut: a single profile and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it; NGS rounds it to 16); another PC needs its own list.
 PROFILES = (("13th Gen Intel(R) Core(TM) i5-13400", "Intel(R) UHD Graphics 730"),)
 RAM_KB = (16_250_000, 16_720_000)
 

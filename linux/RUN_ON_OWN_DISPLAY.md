@@ -187,8 +187,9 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   account's own patched `wbemprox.dll` is bound over Wine's inside, so the sound device is `Realtek(R) Audio` (the
   analytics sent `Wine Audio Device` in plain text), the disk a retail SSD model with the account's own serial (was
   `Wine Disk Drive` / `WINEHDISK`), the BIOS version `ALASKA - 1`, the manufacturer `Microsoft` (was `The Wine Project`),
-  the CD drive an LG one. Vulkan without Mesa's software renderer (`VK_DRIVER_FILES`), so the only graphics card is the
-  real GPU (no `llvmpipe`). Outside a sandbox Wine reads the disk's real serial through UDisks2; inside there's no system
+  the CD drive an LG one. Vulkan without Mesa's software renderer (`VK_DRIVER_FILES`, passed with `--setenv`: the first
+  version exported it before bwrap's `--clearenv`, which dropped it, so `llvmpipe` stayed listed until the fix of 2026-11-22
+  noon), so the only graphics card is the real GPU (no `llvmpipe`). Outside a sandbox Wine reads the disk's real serial through UDisks2; inside there's no system
   bus, so it can't (checked). Still Wine's: the `Wine HID`/`USB`/`Bluetooth` bus devices in Win32_PnPEntity (from Wine's
   drivers) and the `winedevice.exe` process.
 - **What NGS and the web pages saw, fixed 2026-11-22** (client-server `docs/reference/fields/tls13.md` 6): (1) the anti-cheat's
@@ -201,10 +202,29 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   the NGS `geo_id`) follows the exit's country (was Wine's default US next to a Canadian IP). (3) Chrome inside gets a policy
   file (`/etc/opt/chrome/policies/managed/maple.json`): usage statistics and crash reports off, which sent the real kernel,
   Ubuntu release, GPU ids, `/home/<user>` and a minidump to Google. The audit has `net` (no MAC of this PC's), `tz` and `chrome`.
-  Not fixed: the CPU/RAM/GPU descriptions, `Wine`/`DXVK` in NGS's module records (version resources of ~80 DLLs) and
-  `system_obj.edition`, the game-window screenshots the anti-cheat uploads, Chrome's Linux user agent and kernel in its update
-  checks. Check after a restart: `client-server/analysis/identity-consistency.py`.
-  Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
+  Not fixed: `Wine`/`DXVK` in NGS's module records (version resources of ~80 DLLs) and `system_obj.edition`, the game-window
+  screenshots the anti-cheat uploads, Chrome's Linux user agent. Check after a restart: `client-server/analysis/identity-consistency.py`.
+  Not hideable: a program that runs the cpuid instruction itself, the public IP.
+- **CPU model, RAM size and graphics name (2026-11-22, owner: "can we not also sandbox cpu model, graphics name and 15GB of
+  RAM?"; `linux/sandbox_hardware.py`, `linux/vk_name_layer.c`, the audit's `hw`)**: each account has one made-up value of each
+  (identity.json `hw`: `13th Gen Intel(R) Core(TM) i5-13400`, `Intel(R) UHD Graphics 730`, a RAM size of 15.5 to 15.95 GiB),
+  the same in every place a program inside can ask. Wine reads the CPU model from the cpuid instruction, the RAM from `sysinfo()`
+  and the card's name from Vulkan, so inside only: (1) Wine's `ntdll.so` is bound as a patched copy: its start-up code that
+  asks cpuid for the brand string stores the account's name instead (the registry's `ProcessorNameString`, WMI's
+  `Win32_Processor.Name`, the game's CPU line, NGS's `device_obj.cpu`, the analytics' `mid2`), and the code that asks the
+  kernel for the physical memory size returns the account's (GlobalMemoryStatusEx, WMI's TotalPhysicalMemory, the game's RAM
+  line, NGS's `device_obj.ram`: it rounds GiB, so a made-up 15.5 to 15.95 GiB reads `16` where this PC's 15.31 read `15`); (2) `/proc/meminfo` and `/proc/cpuinfo` are copies with
+  the same values (a program that walks files through `Z:`); (3) a Vulkan layer (`VK_INSTANCE_LAYERS`) writes the name over
+  every `deviceName` (Wine's display devices, WMI's `Win32_VideoController`, DXVK's adapter, NGS's `device_obj.gpu`, the
+  game's graphics line). DXVK's own `dxgi.customDeviceDesc` doesn't reach Wine's display devices (tested). Chrome's component
+  updater and field-trial hosts (`update.googleapis.com`, `clients2.google.com`, `clientservices.googleapis.com`: kernel, RAM
+  size and CPU features) are named to nowhere in the sandbox's `/etc/hosts`; sign-in doesn't use them. The values come from the
+  identity: clear one in identity.json (`""` / `0`) and its file isn't made, which is how the hwid experiments of 2026-11-22
+  were run. One consequence: the last group of NGS's `hwid` is a function of the CPU name too, so it changes once when this is
+  first turned on (client-server `docs/reference/fields/tls13-ngs.md` 14). Left real: the PCI ids (`8086:a782`, the same as a
+  real UHD 730), the CPU's family/model/stepping and flags, the logical CPU count, the frequency, VRAM sizes, and anything
+  that runs `cpuid` itself instead of asking Wine (the Chromium-based launcher and overlay do, for their own crash reports).
+  Needs `gcc` at sandbox start (for the layer); if a step fails the sandbox starts with that value left real and says so.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
   `/sys/devices/system/cpu`, and the account's made-up board at `/sys/class/dmi/id`. Nothing else of `/sys` exists inside.
@@ -249,8 +269,8 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   prints PASS or FAIL for each of the above, the LAN fence and the identity files; `tests/test_sandbox_audit.py` tests
   the checks offline. Run it after every change to `sandbox.sh`, and after a restart.
 - **Still reachable (owner's decisions, 2026-11-18):** the user name (Linux `bob`, Wine's `C:\users\bob`: the identity
-  protocol's open item), the time zone (`/etc/localtime`: Wine and the game read it every few seconds), the CPU model
-  (`cpuid`, and `/proc/cpuinfo`), the amount of RAM (`/proc/meminfo`), the GPU, the public IP. Not tested: the clipboard
+  protocol's open item), the time zone (`/etc/localtime`: Wine and the game read it every few seconds; the sandbox's `/etc/timezone`
+  and `TZ` are the VPN exit's), the public IP. Not tested: the clipboard
   (a rootful Xwayland is expected to share it with the desktop while its window has the focus, and `own_display.sh`'s
   Xwayland has no flag to turn that off; to test: put a marker on the desktop clipboard, click into `:5`, and ask
   `:5` for its clipboard).
@@ -272,8 +292,8 @@ please record that as the protocol"):
 - **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
   `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
   one would stand out).
-- **What can't be per account** (the same real values for every account): CPU and GPU models, RAM size, kernel version,
-  timezone, the public IP.
+- **What can't be per account** (the same real values for every account): the kernel version, the PCI ids and CPU family, the
+  public IP (the VPN exit's, per display).
 
 **How (2026-11-16):** `linux/sandbox_identity.py`, run by `linux/sandbox.sh` at each start for the account in
 `config.local.json`, keeps each account's set in `~/.config/maple-sandbox-5/id/<account>/` (`identity.json`, and the
