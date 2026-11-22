@@ -78,7 +78,8 @@ def clean_equivalent(sales, quotes, q2l, keys):
         out.append(df)
     return out
 
-WORKERS = 5   # the items by this many forked processes (owner, 2026-11-19: the refresh as fast as possible; 8 took 5.9 GB in all)
+WORKERS = 2   # the items by this many forked processes (each copies ~1 GB of the parent's 3.4 as it touches the rows' objects;
+#   2026-11-22: 1 worker 110 s / 3.4 GB, 2 workers 54 s / 5.5 GB, 5 over 8 GB, killed)
 
 
 def _map(fn, keys):
@@ -119,6 +120,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     #  one on each call, 1,164 times over hundreds of thousands of quotes: ~10 of the export's 22 minutes, 2026-10-17)
     q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
     unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
+    del qe   # (before the fork: the workers copy what the parent holds)
     def one(key):   # (an item's file, and its row in the table)
         info = ev_all.info(key).to_dict()
         s = ev_all.sales_of(key).sort_values(["t_known", "sale_id"])
@@ -259,7 +261,10 @@ def main(argv=None):
         import pandas as pd
         qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
         perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id, keys)
+        del qe
     ev = fair_v3.item_events(perm, equip_stats=False)
+    del sales, quotes, raw, perm   # (~2.5 GB the items don't read; held, each forked worker's share grew: 8 GB, 2026-11-22)
+    gc.collect()
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
     # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
     # for their sigma_group. No fitted constants: every point uses only what was known before it, so a refresh adds the

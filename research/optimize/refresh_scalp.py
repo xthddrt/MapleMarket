@@ -22,7 +22,7 @@ This PC (the default):
                folder, checked, then swapped in
      then research/fairprice/export_fair.py -> central/fair_web (the Fair price tab: every item's history)
   5. push      only with --push (and the default outputs): deploy/push_backtest.py backtest scalp fair
-  --fair: only the Fair price tab (fetch, freeze, fair events, export fair, push fair: ~2-3 minutes); what
+  --fair: only the Fair price tab (fetch, freeze, fair events, export fair, push fair: ~10-12 minutes); what
   refresh_tabs.cmd runs (owner, 2026-10-11: the Scalp and Backtest tabs take too long; the Fair tab is what matters)
 
     <repo>/.venv/bin/python <repo>/research/optimize/refresh_scalp.py
@@ -452,19 +452,9 @@ def main(argv=None):
         qe_cmd = ([PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
                   + (["--pkl-only"] if server or args.feed or args.fair else [])
                   + (["--incremental"] if (args.feed or args.fair) and not server else []))
-        qe_failed = []
-        if args.fair:   # beside the equipment model, which doesn't read it (owner, 2026-11-19: as fast as possible; ~2 + 2.6 GB)
-            import threading
-
-            def _qe():
-                try:
-                    run("quote_events", qe_cmd, env)
-                except Exception as e:   # noqa: BLE001  (raised before the Fair export, which needs it)
-                    qe_failed.append(e)
-            extras = threading.Thread(target=_qe, name="quote_events")   # (joined in finally whatever happens)
-            extras.start()
-        else:
-            run("quote_events", qe_cmd, env)
+        # (one after the other: beside the equipment model they took ~2.5 + 4.9 GB at once and the Fair tab's refresh
+        # was killed for memory with a scraper running, 2026-11-22)
+        run("quote_events", qe_cmd, env)
         if not args.fair:
             run("fair events", [PY, os.path.join(HARNESS, "data.py"), "--rebuild"], env)
         if args.feed:   # the pricing feed only (the tabs stay as they were)
@@ -515,9 +505,6 @@ def main(argv=None):
                 equip = True
             except Exception as e:   # noqa: BLE001
                 log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
-            extras.join()
-            if qe_failed:
-                raise qe_failed[0]
             run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
             dev = False   # the Deviation tab (the last 24 h) on the Fair tab's lines just made; never stops the Fair tab
             try:
