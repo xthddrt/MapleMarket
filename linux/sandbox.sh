@@ -128,6 +128,18 @@ if ! up; then
     for d in wine-stable google; do
         [ -d "/opt/$d" ] && optargs+=(--ro-bind "/opt/$d" "/opt/$d")
     done
+    # Wine's WMI names itself (sound "Wine Audio Device", sent in plain text by the game's analytics; disk "Wine Disk Drive",
+    # hashed into its mid2; BIOS, manufacturer, CD drive): the account's own patched wbemprox.dll over Wine's, inside only
+    # (owner, 2026-11-22; linux/sandbox_wbemprox.py)
+    for a in x86_64-windows i386-windows; do
+        w=/opt/wine-stable/lib/wine/$a/wbemprox.dll
+        [ -f "$w" ] && python3 "$MM/linux/sandbox_wbemprox.py" "$w" "$ID/wine/$a/wbemprox.dll" "$(cat "$ID/machine-id")" &&
+            optargs+=(--ro-bind "$ID/wine/$a/wbemprox.dll" "$w")
+    done
+    # Vulkan without Mesa's software renderer (lavapipe): Wine lists every Vulkan device as a graphics card, and
+    # "llvmpipe (LLVM ...)" is Linux-only (hashed into mid2). The real GPU's driver stays.
+    vk=$(ls /usr/share/vulkan/icd.d/*.json 2>/dev/null | grep -v '/lvp_icd' | paste -sd:)
+    [ -n "$vk" ] && export VK_DRIVER_FILES="$vk" VK_ICD_FILENAMES="$vk"
     # /proc: a boot_id of its own (this boot's is the same in every sandbox of this PC, and unique to the PC), and the
     # hardware lists empty (PCI ids, disks, interrupts, kernel modules, sound cards, swap files, ACPI). Nothing in the
     # steady state reads them (a 200 s trace of the game and its anti-cheat, 2026-11-18).

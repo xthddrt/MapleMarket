@@ -18,6 +18,7 @@ Why each check (sandbox.sh's header says what it hides):
           unique to this boot, the same in every sandbox of this PC.
   env     account names in the environment of every program inside (anything inside can read its own environment).
   ids     machine-id, host name: the sandbox's own.
+  wmi     Wine's WMI (wbemprox.dll) without its Wine names ("Wine Audio Device", "Wine Disk Drive"): the patched copy.
   home    nothing of the real home folder (ssh keys, config.local.json and its token).
   net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place.
 """
@@ -61,6 +62,17 @@ def check_run(root):
     got = listdir(root + "/run/maple-sandbox")
     extra = sorted(set(got or []) - {"requests", "google_account"})
     return not extra, ("only the request FIFO" if not extra else f"also writable from inside: {', '.join(extra)}")
+
+
+WINE_WMI_NAMES = ("Wine Audio Device", "Wine Disk Drive", "The Wine Project")
+
+
+def check_wmi(root):
+    dll = read(root + "/opt/wine-stable/lib/wine/x86_64-windows/wbemprox.dll", 1 << 24)
+    if not dll:
+        return None, "no Wine at /opt/wine-stable"
+    left = [n for n in WINE_WMI_NAMES if n.encode("utf-16-le") in dll]
+    return not left, ("Wine's WMI names replaced (linux/sandbox_wbemprox.py)" if not left else "Wine's WMI still says " + ", ".join(left))
 
 
 def check_opt(root):
@@ -166,6 +178,7 @@ def main(argv):
         ("etc", check_etc(root)),
         ("proc", check_proc(root, (read("/proc/sys/kernel/random/boot_id") or b"").strip())),
         ("env", check_env(sandbox_pids(init))),
+        ("wmi", check_wmi(root)),
         ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
         ("home", check_home(root, user)),
         ("net", check_net(init, host_gateway_mac())),

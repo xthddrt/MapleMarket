@@ -183,6 +183,14 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   made-up retail board (2026-11-21; `linux/sandbox_identity.py`), not this PC's; Wine's system UUID is the account's
   machine-id (bound at `/var/lib/dbus/machine-id` too, where Wine reads it; until 2026-11-22 it wasn't, and every
   account's WMI UUID was Wine's placeholder `deaddead-dead-dead-dead-deaddeaddead`, hashed into the analytics `mid2`).
+  Wine's WMI without its Wine names (2026-11-22; `linux/sandbox_wbemprox.py`, checked by the audit's `wmi`): the
+  account's own patched `wbemprox.dll` is bound over Wine's inside, so the sound device is `Realtek(R) Audio` (the
+  analytics sent `Wine Audio Device` in plain text), the disk a retail SSD model with the account's own serial (was
+  `Wine Disk Drive` / `WINEHDISK`), the BIOS version `ALASKA - 1`, the manufacturer `Microsoft` (was `The Wine Project`),
+  the CD drive an LG one. Vulkan without Mesa's software renderer (`VK_DRIVER_FILES`), so the only graphics card is the
+  real GPU (no `llvmpipe`). Outside a sandbox Wine reads the disk's real serial through UDisks2; inside there's no system
+  bus, so it can't (checked). Still Wine's: the `Wine HID`/`USB`/`Bluetooth` bus devices in Win32_PnPEntity (from Wine's
+  drivers) and the `winedevice.exe` process.
   Not hideable: the CPU model (cpuid), the GPU (Wine lists the Vulkan devices), the public IP.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,

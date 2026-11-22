@@ -77,6 +77,22 @@ with tempfile.TemporaryDirectory() as d:
     finally:
         plain.kill(), leaky.kill()
 
+    # Wine's WMI: the patched copy (linux/sandbox_wbemprox.py)
+    sys.path.insert(0, os.path.join(ROOT, "linux"))
+    import sandbox_wbemprox as wb
+    wine = b"MZ..." + "Wine Audio Device".encode("utf-16-le") + b"\0\0" + "Wine Disk Drive".encode("utf-16-le") + b"\0\0" + \
+        "The Wine Project".encode("utf-16-le") + b"\0\0" + "IDE\\CDROMWINE_CD-ROM_____x".encode("utf-16-le") + b"..."
+    r = tree(); dll = os.path.join(r, "opt/wine-stable/lib/wine/x86_64-windows/wbemprox.dll")
+    touch(r, "opt/wine-stable/lib/wine/x86_64-windows/wbemprox.dll"); open(dll, "wb").write(wine)
+    case("wmi: Wine's own wbemprox.dll: fail", sa.check_wmi(r)[0], False)
+    patched, missing = wb.patch(wine, "ab" * 16)
+    open(dll, "wb").write(patched)
+    case("wmi: the patched copy: pass", sa.check_wmi(r)[0], True)
+    case("wmi: same size, sound now Realtek(R) Audio", (len(patched) == len(wine), "Realtek(R) Audio".encode("utf-16-le") + b"\0\0\0\0" in patched), (True, True))
+    case("wmi: CD-ROM id patched inside its string", "CDROMHL-DT-ST_DVD+-RW".encode("utf-16-le") in patched, True)
+    case("wmi: each account its own disk serial", wb.replacements("ab" * 16)[2] != wb.replacements("cd" * 16)[2], True)
+    case("wmi: no Wine at all: skip", sa.check_wmi(tree())[0], None)
+
     # identity files, real home
     r = tree()
     touch(r, "etc/machine-id", text="made-up\n"), touch(r, "etc/hostname", text="desktop-abc\n")
