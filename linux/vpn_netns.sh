@@ -2,8 +2,8 @@
 # One game display's own Mysterium residential VPN (owner, 2026-11-21: "two wayland scraper runner going and each gets a
 # different residential vpn"): a network namespace mm<N> joined to this PC by a veth pair, its own mystvpn (own sign-in
 # and state in /root/mystvpn-mm<N>, own WireGuard tunnel inside the namespace), the tunnel's UDP out through the Wi-Fi
-# (policy table 199, so it never rides this PC's own VPN). linux/sandbox.sh starts that display's pasta inside it when
-# config.local.json has "vpn_netns": true. Kill switch: inside the namespace the user's programs (pasta: uid 1000) may
+# (policy table 199, so it never rides this PC's own VPN). linux/sandbox.sh always starts that display's pasta inside it
+# (no tunnel, no sandbox). Kill switch: inside the namespace the user's programs (pasta: uid 1000) may
 # send only through the tunnel or loopback; mystvpn (root) still reaches its servers to connect.
 #
 #   sudo linux/vpn_netns.sh up N                the namespace (again after a reboot or a Wi-Fi change; idempotent)

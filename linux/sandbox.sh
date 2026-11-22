@@ -142,19 +142,18 @@ if ! up; then
     # (pasta: its own namespace for the network, bubblewrap inside it for the rest; -T/-U none and --no-map-gw: nothing
     #  of this PC's own localhost reachable. The FIFO loop's first process is pasta > python3 (the time namespace) >
     #  bwrap > bwrap (the pid namespace's first) > bash: that fourth one is "pid", whose end ends everything inside)
-    # This display's own residential VPN (config "vpn_netns": true; owner, 2026-11-21: each runner its own): pasta runs
-    # inside linux/vpn_netns.sh's namespace mm$N, as this user, where it can send only through that tunnel; DNS to
-    # 1.1.1.1 through it (ip netns exec's /etc/netns/mm$N/resolv.conf: pasta's -D 1.1.1.1 forwarded nothing,
-    # 2026-11-21). No tunnel, no sandbox (never this PC's own address).
-    innet=()
-    if [ "$(python3 -c "import json;print(int(bool(json.load(open('$MM/config.local.json')).get('vpn_netns'))))")" = 1 ]; then
-        sudo -n "$MM/linux/vpn_netns.sh" check "$N" ||
-            { echo "sandbox.sh: vpn_netns is on and :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh connect $N <country>" >&2; exit 1; }
-        mapfile -d '' envv < <(env -0)   # (sudo clears the environment; packet_redirect.sh and the proxies need it)
-        innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
-               env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
-        echo "$(date '+%F %T') sandbox for :$N in mm$N (its own VPN)" >> "$MM/logs/sandbox-$N.log"
-    fi
+    # This display's own residential VPN, always (owner, 2026-11-21: each runner its own; "in the sandbox mode for
+    # maplerunner it needs vpn"): pasta runs inside linux/vpn_netns.sh's namespace mm$N, as this user, where it can
+    # send only through that tunnel; DNS to 1.1.1.1 through it (ip netns exec's /etc/netns/mm$N/resolv.conf: pasta's
+    # -D 1.1.1.1 forwarded nothing, 2026-11-21). No tunnel, no sandbox (never this PC's own address).
+    sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
+        echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
+        echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
+        exit 1; }
+    mapfile -d '' envv < <(env -0)   # (sudo clears the environment; packet_redirect.sh and the proxies need it)
+    innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
+           env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
+    echo "$(date '+%F %T') sandbox for :$N in mm$N (its own VPN)" >> "$MM/logs/sandbox-$N.log"
     # shellcheck disable=SC2016
     MM_BOOT_OFFSET=$boot_offset setsid "${innet[@]}" pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 \
         --dns-forward 10.0.2.3 \

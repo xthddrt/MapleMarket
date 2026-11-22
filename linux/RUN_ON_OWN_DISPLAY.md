@@ -141,6 +141,19 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   (read-only) and `logs/xdg-open.log`, the desktop's `nxl://` handler files (read-only), `/usr` `/etc` `/sys` read-only,
   `/opt` with Wine and Chrome only, the GPU, and the internet only, through pasta (package `passt`): its own interface,
   address 10.0.2.15 and MAC; no route to this PC's localhost services, no abstract sockets outside.
+- **Its own residential VPN, required** (owner, 2026-11-21: each runner its own; "it needs vpn"): the sandbox's
+  network lives in the namespace `mm<display>` of `linux/vpn_netns.sh`, with its own Mysterium tunnel (Linux CLI
+  `mystvpn`, its own sign-in in `/root/mystvpn-mm<display>`). Its programs can send only through that tunnel (kill
+  switch); no connected tunnel, no sandbox. Each tunnel's exit IP is unique among this PC's tunnels (`connect` tries
+  again, else disconnects): two tunnels of one account on one exit node shared a session, and ending one took the
+  other down (2026-11-21). The game learns its public IP at start, so restart it after a tunnel changes. Once per
+  display, then again after a reboot or a Wi-Fi change (`up`, `connect`):
+
+      sudo linux/vpn_netns.sh up 5                  # the namespace
+      sudo linux/vpn_netns.sh auth 5                # once: approve the printed link in a browser
+      sudo linux/vpn_netns.sh connect 5 CA calgary  # country, optional city (mystvpn cities --country CA)
+      sudo linux/vpn_netns.sh status 5              # the IP seen from inside
+
 - **No LAN** (2026-11-16: the router's web page and a printer were reachable from inside): `linux/packet_redirect.sh`
   drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before
   anything starts; pasta's DNS forwarder (10.0.2.3) stays. If that rule can't be set, the sandbox doesn't start.
