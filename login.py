@@ -247,6 +247,21 @@ def _at_login_server():
         return None
 
 
+def _close_launcher(log):
+    """Linux, the game on its own display: the Nexon launcher (about 1 GB with its Chrome parts) closed once the game is
+    in a map (owner, 2026-11-22: "you don't need it when the game is running"; :5 kept scraping and changing channels
+    without it). Only this game's (its Wine prefix); a later sign-in opens it again (account_recover_mac)."""
+    import os
+    import sys
+    if not (sys.platform.startswith("linux") and os.environ.get("MM_SANDBOX")):
+        return
+    try:
+        import account_recover_mac
+        account_recover_mac.close_launcher(log)
+    except Exception as e:   # noqa: BLE001  (left running: only memory)
+        log(f"  login: the Nexon launcher couldn't be closed ({type(e).__name__}: {e}); left running")
+
+
 def _login_try(hwnd, log=print, may_restart=True):
     """One try: if the game is on its login screens, go through them into the game. True when in the game. The game's
     "This account has not been verified" box: the owner's fix (account_recover; owner, 2026-10-14), then the login
@@ -308,6 +323,7 @@ def _login_try(hwnd, log=print, may_restart=True):
                     log(f"  login: back in the game ({_hms()})")
                 import chat_box
                 chat_box.keep_minimized(hwnd, log)   # (a login opens it; owner, 2026-10-13: always minimized)
+                _close_launcher(log)
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
                 return True
