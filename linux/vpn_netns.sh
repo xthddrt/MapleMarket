@@ -14,10 +14,27 @@
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace
 set -eu
 cmd=${1:-}; N=${2:-}
-case "$N" in [5-9]) ;; *) echo "usage: sudo $0 up|auth|connect|status|check|down <display 5-9> ..." >&2; exit 2 ;; esac
+case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
 NS=mm$N; H=mmv${N}h; I=mmv${N}n; NET=10.199.$N; CONF=/root/mystvpn-$NS
 USERID=${SUDO_UID:-1000}
-myst() { ip netns exec "$NS" env XDG_CONFIG_HOME="$CONF" mystvpn "$@"; }
+# (resolvconf, from wg-quick inside the namespace, reached this PC's systemd-resolved and set the tunnel's DNS on the
+#  PC's link of the same number: the Wi-Fi's too, 2026-11-21; or failed, "Link 14 not known". A no-op one instead: the
+#  namespace's DNS is /etc/netns/mm<N>/resolv.conf)
+NOOP=/var/lib/mm-vpn-noop   # (not /run: mounted noexec)
+myst() {
+    [ -x "$NOOP/resolvconf" ] || { mkdir -p "$NOOP" && printf '#!/bin/sh\nexit 0\n' > "$NOOP/resolvconf" && chmod 755 "$NOOP/resolvconf"; }
+    # (mystvpn runs wg-quick with its own PATH: the no-op is bind-mounted over resolvconf's target in a private mount
+    #  namespace that only this mystvpn sees)
+    unshare -m --propagation private sh -c 'mount --bind "$1" "$(readlink -f /usr/sbin/resolvconf)" && shift &&
+        exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" env XDG_CONFIG_HOME="$CONF" mystvpn "$@"
+}
+others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
+    for o in $(ip netns list | awk '{print $1}' | grep -x 'mm[0-9]*'); do
+        [ "$o" = "$NS" ] && continue
+        ip netns exec "$o" env XDG_CONFIG_HOME="/root/mystvpn-$o" mystvpn status 2>/dev/null |
+            awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}'
+    done
+}
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
 
 case "$cmd" in
@@ -49,7 +66,21 @@ table inet mm_vpn_only {
 EOF
     echo "$NS up: $NET.2 via $DEV ($GW); uid $USERID only through its tunnel" ;;
 auth) myst auth ;;
-connect) myst connect --ip-type residential --country "${3:?country code}" ${4:+--city "$4"}
+connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each runner gets a unique IP"; two of 11
+         # tunnels had come out on the same Calgary address): one another mm* tunnel has, connect again; still not
+         # unique after 5 tries: disconnected (no sandbox starts without it).
+         taken=$(others_ips); ip=""
+         for try in 1 2 3 4 5; do
+             # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
+             myst disconnect >/dev/null 2>&1 || true
+             ip=""
+             myst connect --ip-type residential --country "${3:?country code}" ${4:+--city "$4"} &&
+                 ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
+             [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken" && break
+             echo "$NS: exit IP '${ip:-none}' is another tunnel's or missing: connecting again ($try/5)" >&2; ip=""
+         done
+         [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP after 5 tries: disconnected" >&2; exit 1; }
+         echo "$NS: unique exit IP $ip"
          # (the tunnel's own UDP still carries the inner socket's uid: marked, it passes the kill switch)
          for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done ;;
 status) myst status || true
