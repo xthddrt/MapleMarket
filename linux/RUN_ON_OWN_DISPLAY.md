@@ -153,6 +153,14 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
       sudo linux/vpn_netns.sh auth 5                # once: approve the printed link in a browser
       sudo linux/vpn_netns.sh connect 5 CA calgary  # country, optional city (mystvpn cities --country CA)
       sudo linux/vpn_netns.sh status 5              # the IP seen from inside
+      sudo linux/vpn_netns.sh history 5             # the exit IPs this display's sandbox has run under, newest first
+
+  **Restarting the display, the sandbox or the game keeps the tunnel and its IP**; only `connect` (after a reboot, a
+  Wi-Fi change or by hand) asks Mysterium for a new exit, and `mystvpn` cannot ask for a particular IP (only country and
+  city; `refresh` went to Germany). So each sandbox start (`check`) notes its exit IP in `/root/mystvpn-mm<display>/exit-history`,
+  and `connect` connects again until an IP of that history comes up: the newest at any try, an older one from the 3rd try
+  on, 8 tries (5 without a history), then any unique IP (owner, 2026-11-21: "save what the last residential vpn was
+  for an account and try that first"). A city's pool is small (Ottawa gave 174.115... twice in three connects).
 
 - **No LAN** (2026-11-16: the router's web page and a printer were reachable from inside): `linux/packet_redirect.sh`
   drops private, link-local, multicast and reserved IPv4 and all IPv6 but loopback in the sandbox's network, before

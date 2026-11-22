@@ -8,9 +8,11 @@
 #
 #   sudo linux/vpn_netns.sh up N                the namespace (again after a reboot or a Wi-Fi change; idempotent)
 #   sudo linux/vpn_netns.sh auth N              sign that namespace's mystvpn in (browser approval)
-#   sudo linux/vpn_netns.sh connect N CC [city] connect it (residential)
+#   sudo linux/vpn_netns.sh connect N CC [city] connect it (residential); prefers an exit IP this tunnel's sandbox ran under before
+#                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
-#   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh)
+#   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh); notes its exit IP in the history
+#   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace
 set -eu
 cmd=${1:-}; N=${2:-}
@@ -36,6 +38,20 @@ others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
     done
 }
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
+# The exit IPs this display's sandbox has run under (owner, 2026-11-21: "save what the last residential vpn was for an account
+# and try that first"; a display is one account): lines "epoch ip country city", newest last, written by `check`.
+HIST=$CONF/exit-history
+hist_ips() {   # newest first, each once, for country $1 and city $2 (city empty: any)
+    [ -s "$HIST" ] || return 0
+    tac "$HIST" | awk -v c="$1" -v city="$2" 'tolower($3) == tolower(c) && (city == "" || tolower($4) == tolower(city)) && !seen[$2]++ {print $2}'
+}
+note_ip() {    # the tunnel's current exit IP into the history, unless it is already the newest entry
+    local ip cc city
+    read -r ip cc city < <(myst status 2>/dev/null | awk '/^Connected:/{c=$2} c == "yes" && /^IP address:/{ip=$3} c == "yes" && /^Country:/{cc=$2} c == "yes" && /^City:/{city=$2} END{print ip, cc, city}')
+    [ -n "$ip" ] || return 0
+    mkdir -p "$CONF"
+    [ "$(tail -n1 "$HIST" 2>/dev/null | awk '{print $2}')" = "$ip" ] || echo "$(date +%s) $ip $cc ${city:--}" >> "$HIST"
+}
 
 case "$cmd" in
 up)
@@ -69,27 +85,40 @@ auth) myst auth ;;
 connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each runner gets a unique IP"; two of 11
          # tunnels had come out on the same Calgary address): one another mm* tunnel has, connect again; still not
          # unique after 5 tries: disconnected (no sandbox starts without it).
-         taken=$(others_ips); ip=""
-         for try in 1 2 3 4 5; do
+         # An IP this display's sandbox ran under before is preferred, newest first (the account keeps its address): the
+         # newest is taken at any try, an older one from the 3rd try on; with a history there are 8 tries.
+         taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=5; [ -n "$mine" ] && tries=8
+         for try in $(seq 1 $tries); do
              # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
              myst disconnect >/dev/null 2>&1 || true
              ip=""
              myst connect --ip-type residential --country "${3:?country code}" ${4:+--city "$4"} &&
                  ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
-             [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken" && break
-             echo "$NS: exit IP '${ip:-none}' is another tunnel's or missing: connecting again ($try/5)" >&2; ip=""
+             if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then
+                 [ -z "$mine" ] && break
+                 rank=$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1)
+                 [ "$rank" = 1 ] && break
+                 [ -n "$rank" ] && [ "$try" -ge 3 ] && break
+                 echo "$NS: exit IP $ip is not one of this account's recent ones (${rank:+#$rank, }looking for #1): connecting again ($try/$tries)" >&2
+                 [ "$try" -lt "$tries" ] && continue
+                 break   # (nothing known came up: this unique one stays)
+             fi
+             echo "$NS: exit IP '${ip:-none}' is another tunnel's or missing: connecting again ($try/$tries)" >&2; ip=""
          done
-         [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP after 5 tries: disconnected" >&2; exit 1; }
-         echo "$NS: unique exit IP $ip"
+         [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP after $tries tries: disconnected" >&2; exit 1; }
+         if [ -z "$mine" ]; then echo "$NS: unique exit IP $ip (no earlier IP on record)"
+         elif grep -qxF "$ip" <<< "$mine"; then echo "$NS: unique exit IP $ip (its #$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1) most recent)"
+         else echo "$NS: unique exit IP $ip (a new one; earlier: $(tr '\n' ' ' <<< "$mine" | cut -c1-80))"; fi
          # (the tunnel's own UDP still carries the inner socket's uid: marked, it passes the kill switch)
          for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done ;;
 status) myst status || true
         echo "seen from inside (as uid $USERID): $(ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
             curl -s --max-time 10 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|loc)=' | tr '\n' ' ')" ;;
-check) tunnel_up ;;
+check) tunnel_up && { note_ip; true; } ;;
+history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
       ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true ;;
-*) echo "usage: sudo $0 up|auth|connect|status|check|down <display 5-9> ..." >&2; exit 2 ;;
+*) echo "usage: sudo $0 up|auth|connect|status|check|history|down <display 5-9> ..." >&2; exit 2 ;;
 esac
