@@ -259,6 +259,24 @@ def in_owner_order(shops, ids, view, off):
     return [p for row in rows for p in sorted(row, key=lambda q: at[q][0])]
 
 
+def other_spots(point, sign, board_click, first, width):
+    """Where else to double-click a sign whose click sent no visit (VISIT_SENT_S), up to 3: on the top row the strip
+    of it showing at the top edge, at y 1, around where its sign stands (sign: its point; a tail's stands for it);
+    elsewhere its board and its coins. Never where it was clicked, off the window or on the minimap's bar."""
+    x, y = point
+    if y < TOP_BAR_H + 7:
+        sx = sign[0]
+        cands = [(x, 1), (sx, 1), (sx + 25, 1), (sx - 25, 1), (sx + 50, 1)]
+    else:
+        cands = [c for c in (board_click, (x, y), (x + 20, y - 10)) if c is not None]
+    out = []
+    for c in cands:
+        if 3 <= c[0] <= width - 6 and c[1] >= 1 and not on_minimap_bar(*c) and abs(c[0] - first[0]) + abs(c[1] - first[1]) > 4 \
+                and all(abs(c[0] - o[0]) + abs(c[1] - o[1]) > 4 for o in out):
+            out.append(c)
+    return out[:3]
+
+
 def popup_ok_button(frame):
     """Where the OK button of a game message box (e.g. "The room is full.") is, or None."""
     scores = cv2.matchTemplate(frame, OK_BUTTON, cv2.TM_CCOEFF_NORMED)
@@ -728,6 +746,13 @@ SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 
 # later than 0.8 s 2.7%, 1.3 s 0.8%, 1.5 s 0.5%, 1.8 s 0.22%, and past that only 6 at 2.5-3.25 s; 10 clicks sent no
 # visit at all (they wait the whole 1.8 s).
 SERVER_ANSWER_S = 1.8
+# With the client's visits recorded (packet_shop.visit_since; owner, 2026-11-23: "we need to fix all misses ... fix all
+# the issues outstanding"): a click that sent no visit within VISIT_SENT_S missed the sign (2026-11-23: top-row signs
+# with a 2-3 px strip showing, missed twice each, every try waiting the whole grace): other spots are tried at once
+# (other_spots); a click that sent one is answered, up to SERVER_ANSWER_VISITED_S (3,300 of 3,300 visits that day,
+# the slowest 3.25 s).
+VISIT_SENT_S = 0.3
+SERVER_ANSWER_VISITED_S = 3.5
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1685,23 +1710,46 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             else:
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             t_click = time.time()
+            t_first = t_before_click   # (this sign's first click: any visit since then is this sign's)
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
-            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
-                                   quick=True)
+            visits_known = fast and packet_shop.FEED.visits_seen
+            opened, visited = None, None
+            if visits_known and not packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S):
+                # The click sent no visit: it missed the sign. A full shop's box comes at once (the game's own); else
+                # its other spots, each checked the same way.
+                shot = sr.grab(hwnd)
+                if not sr.is_blank(shot) and popup_ok_button(shot) is not None:
+                    opened = "popup"
+                else:
+                    close_character_info(hwnd)   # (a click on its owner opens that)
+                    first = (cx, cy) if (x, y) not in tail_clicks else tail_clicks[(x, y)]
+                    for ax, ay in other_spots((x, y), location.get((x, y), (x, y)), board_click, first, frame.shape[1]):
+                        print(f"      note: the click sent no visit to the game (missed the sign): clicking ({ax}, {ay})")
+                        t_before_click = time.time()
+                        sr.click(hwnd, ax, ay, double=True, jitter_x=0, jitter_y=0, margin=1)
+                        t_click = time.time()
+                        if packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S):
+                            break
+            if visits_known and opened is None:
+                visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
+            if opened is None and visited is not False:
+                opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
+                                       quick=True)
             clicks += 1
-            if opened is None and fast and packet_shop.FEED.opened_since(
-                    int(t_before_click * 1e9), max(0.0, SERVER_ANSWER_S - (time.time() - t_click))):
+            answer_s = SERVER_ANSWER_VISITED_S if visited else SERVER_ANSWER_S
+            if opened is None and fast and visited is not False and packet_shop.FEED.opened_since(
+                    int(t_first * 1e9), max(0.0, answer_s - (time.time() - t_click))):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
             if opened is None or opened == "popup":
                 char_check_due = True
             t_waited = time.time() - t_click
-            if opened is None:
+            if opened is None and visited is not False:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
                 # more and close any that appears (unread: it's tried again at the end like any other).
                 time.sleep(LATE_SHOP_WAIT_FAST_S if fast else LATE_SHOP_WAIT_S)
                 late = sr.grab(hwnd)
                 anchor = None if sr.is_blank(late) else sr.find_anchor(late)
-                if anchor is not None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
+                if anchor is not None and fast and packet_shop.FEED.opened_since(int(t_first * 1e9), 0):
                     # (the server opened it after the wait, 2026-11-23 14:20:21: Sniffleheim's shop 2.06 s after the
                     #  visit, closed unread and clicked again at the end; owner: "clicked, waited extra long, then
                     #  clicked it again". Its messages are this click's (packet_shop.scan checks): read now)
@@ -1759,7 +1807,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 # The game server's own data for this shop (packet_shop), else the screen as before.
-                scan = packet_shop.scan(hwnd, room, t_before_click) or sr.scan_live(hwnd, room, db)
+                scan = packet_shop.scan(hwnd, room, t_first) or sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
                 print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting{_noticed()}: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")

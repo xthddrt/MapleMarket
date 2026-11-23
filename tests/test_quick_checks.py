@@ -146,6 +146,30 @@ checks.append(("... a sign the list doesn't name: by its point + the view's offs
 checks.append(("... no offset known for an unnamed sign: unchanged", rc.in_owner_order([(900, 260), (230, 249)], {}, view_o, None),
                [(900, 260), (230, 249)]))
 
+# the client's visits (C 0x181 action 2) in the recording: packet_shop.Feed.visit_since
+import json, struct, tempfile  # noqa: E401,E402
+import packet_shop as ps  # noqa: E402
+feed = ps.Feed(tempfile.mkdtemp())
+t0 = time.time_ns()
+visit = struct.pack("<HII", 0xCD20, 2, 11768).hex()
+feed._take({"kind": "message", "direction": "client_to_server", "conn": 1, "time_ns": t0, "opcode": "0x181",
+            "body_hex": visit})
+feed._take({"kind": "message", "direction": "client_to_server", "conn": 1, "time_ns": t0 + 5, "opcode": "0x181",
+            "body_hex": struct.pack("<HI", 0xCD20, 3).hex()})   # (a leave: not a visit)
+feed.poll = lambda: None
+checks.append(("Feed: the client's visit recorded (object id), a leave not; visit_since finds it, nothing after it",
+               (feed.visits_seen, feed.visits, [o for _, o in feed.visit_since(t0 - 1, 0)], feed.visit_since(t0 + 1, 0)),
+               (True, [(t0, 11768)], [11768], [])))
+# other_spots: where else to click a sign whose click sent no visit
+checks.append(("other_spots: a top-row strip: y 1 around its point and its sign, not where it was clicked",
+               rc.other_spots((711, 8), (711, 8), None, (711, 8), 1366), [(711, 1), (736, 1), (686, 1)]))
+_pinned, rc.PINNED = rc.PINNED, False
+checks.append(("... never on the minimap's bar (top left, the minimap not pinned)",
+               rc.other_spots((120, 5), (120, 5), None, (120, 5), 1366), []))
+rc.PINNED = _pinned
+checks.append(("... a sign below the top: its board and its coins, not the spot already clicked",
+               rc.other_spots((400, 300), (400, 300), (440, 278), (440, 278), 1366), [(400, 300), (420, 290)]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

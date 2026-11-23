@@ -345,6 +345,8 @@ class Feed:
         self.refused_at = None     # the last "can't change channel now" (0x1b4, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
+        self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
+        self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -429,7 +431,15 @@ class Feed:
         t = r["time_ns"]
         server_names, client_names = _MSG_NAMES[(self.numbers or packet_numbers.for_time(t))["name"]]
         if r.get("direction") == "client_to_server":
-            if client_names.get(int(r["opcode"], 16)) == "enter_portal":
+            cname = client_names.get(int(r["opcode"], 16))
+            if cname == "mini_room_action":
+                b = bytes.fromhex(r["body_hex"])   # (the wire opcode, u32 action, u32 the shop's object id)
+                if len(b) >= 10 and struct.unpack_from("<I", b, 2)[0] == 2:
+                    self.visits.append((t, struct.unpack_from("<I", b, 6)[0]))
+                    del self.visits[:-50]
+                    self.visits_seen = True
+                return
+            if cname == "enter_portal":
                 name = portal_name(bytes.fromhex(r["body_hex"]))
                 if name is not None and t > (self.portal_at or 0):
                     self.portal_at, self.portal = t, name
@@ -469,6 +479,18 @@ class Feed:
             self.pending[conn] = None
             self.opens.sort(key=lambda o: o[0])
             del self.opens[:-20]
+
+    def visit_since(self, since_ns, wait_s):
+        """The client's shop visits (C 0x181 action 2) sent after since_ns: waits up to wait_s for the first. A double-click
+        that reaches a shop's sign sends one within a frame; none means the click missed it (2026-11-23: top-row signs
+        with a 2-3 px strip showing)."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [v for v in self.visits if v[0] >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.02)
 
     def opened_since(self, since_ns, wait_s):
         """The shops opened after since_ns: waits up to wait_s for the first."""
