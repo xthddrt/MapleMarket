@@ -699,8 +699,9 @@ SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 
 # ... but not always: the server can answer later (2026-11-23 13:54:29, FM1's first click: oorg's shop opened ~1.5 s after
 # the press, was taken as not opened, left open, closed unread before the next click and read again at the end; owner:
 # "it wasn't full i saw the shop open"). So with the server's messages, its answer is awaited up to this long after the
-# click before the click counts as not opened (the window then as above); a click that opened nothing costs ~1 s more.
-SERVER_ANSWER_S = 2.0
+# click (the press done) before the click counts as not opened (the window then as above): SHOP_OPEN_WAIT_FAST_S + 0.5 s
+# (owner: "lets do 0.5 seconds extra instead of 1s just to save some time"; watched whether it is enough).
+SERVER_ANSWER_S = 1.3
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1661,7 +1662,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                                    quick=True)
             clicks += 1
             if opened is None and fast and packet_shop.FEED.opened_since(
-                    int(t_before_click * 1e9), max(0.0, SERVER_ANSWER_S - (time.time() - t_before_click))):
+                    int(t_before_click * 1e9), max(0.0, SERVER_ANSWER_S - (time.time() - t_click))):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
             if opened is None or opened == "popup":
                 char_check_due = True
