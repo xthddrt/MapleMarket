@@ -211,21 +211,35 @@ const LISTS = {
   },
 };
 const LS = {};   // per list: rows, filters, sort, how many shown, selected row
-const PAGE_ROWS = 200;
+const PAGE_ROWS = 200;   // (= review_server.HEAD_ROWS)
 
-async function fetchRows(t, set) {
-  const rows = await fetch(LISTS[t].url + (set === "previous" ? "?set=previous" : "")).then(r => r.json());
-  if (t === "quotes") {   // how many offers each item has in this set (right now, or previously quoted)
+// A tab opens with its head: the rows it shows first, made ahead on the server (a few hundred). The whole list (Sales:
+// 700,000 rows) is fetched the first time the page needs more: another page, a filter, another order (owner,
+// 2026-11-23: "i mainly care about seeing the latest sales or highest sales when i go in"). Rows come as lists of
+// values under "cols" (as objects the whole Sales list was over the 537 MB a string can be in Chrome).
+async function fetchRows(t, set, head) {
+  const q = [set === "previous" ? "set=previous" : "", head ? "head=1" : ""].filter(Boolean).join("&");
+  const d = await fetch(LISTS[t].url + (q ? "?" + q : "")).then(r => r.json());
+  const rows = d.rows.map(v => { const r = {}; d.cols.forEach((c, i) => r[c] = v[i]); return r; });
+  if (t === "quotes" && !head) {   // how many offers each item has in this set (a head has them from the server)
     const n = {};
     rows.forEach(r => n[r.item_name] = (n[r.item_name] || 0) + 1);
     rows.forEach(r => r.n_offers = n[r.item_name]);
   }
-  return rows;
+  return {rows, total: d.total, cats: d.cats, head: !!d.head};
+}
+// What a head shows exactly: Sales, the first page, latest or highest price first; Quotes, the cheapest per item, any
+// order. No filter.
+const HEAD_SORTS = ["seen_at", "price_each", "unit_price"];   // (high to low; = review_server.HEAD_SORTS)
+function headEnough(t, L) {
+  const f = L.f;
+  if (f.q.trim() || f.kind || f.cat || f.nx || f.unver) return false;
+  return t === "quotes" ? f.cheapest : L.shown <= PAGE_ROWS && L.sort.dir === -1 && HEAD_SORTS.includes(L.sort.k);
 }
 async function loadList(t) {
   if (LS[t]) return LS[t];
-  const rows = await fetchRows(t, "current");
-  return LS[t] = {rows, sets: {current: rows}, sort: {...LISTS[t].sort}, shown: PAGE_ROWS, sel: null,
+  const s = await fetchRows(t, "current", true);
+  return LS[t] = {rows: s.rows, sets: {current: s}, sort: {...LISTS[t].sort}, shown: PAGE_ROWS, sel: null,
                   f: {q: "", kind: "", cat: "", nx: "", unver: false, cheapest: t === "quotes", set: "current"}};
 }
 function unverified(t, r) {   // "Not verified": any flag not 1 (unknown counts too), or stats not verified
@@ -280,7 +294,7 @@ async function renderList(t) {
       ${t === "quotes" ? `<select id="fset" title="Offers now, or what sellers offered before where they aren't current any more">${sets.map(k => opt(k, f.set)).join("")}</select>` : ""}
       <input type="search" id="fq" placeholder='Search item / seller / shop  ("Exact Item")' value="${esc(f.q)}">
       ${t === "sales" ? `<select id="fkind"><option value="">All kinds</option>${kinds.map(k => opt(k, f.kind)).join("")}</select>` : ""}
-      <select id="fcat">${options(uniq(L.rows, "category"), f.cat, "All categories")}</select>
+      <select id="fcat">${options(uniq(L.sets[f.set].cats?.map(category => ({category})) ?? L.rows, "category"), f.cat, "All categories")}</select>
       ${t === "quotes" ? `<label><input type="checkbox" id="fcheap" ${f.cheapest ? "checked" : ""}> Cheapest per item</label>` : ""}
       <span class="radios">${[["", "All"], ["nx", "NX"], ["non", "Non-NX"]].map(([v, l]) =>
         `<label><input type="radio" name="fnx" value="${v}" ${f.nx === v ? "checked" : ""}> ${l}</label>`).join("")}</span>
@@ -300,9 +314,9 @@ async function renderList(t) {
   on("#fset", "change", async e => {   // the other set: fetched the first time it's picked
     const set = e.target.value;
     $("#count").textContent = "Loading…";
-    L.sets[set] ||= await fetchRows(t, set);
+    L.sets[set] ||= await fetchRows(t, set, true);
     if (view !== t) return;
-    f.set = set; L.rows = L.sets[set]; L.shown = PAGE_ROWS; L.sel = null;
+    f.set = set; L.rows = L.sets[set].rows; L.shown = PAGE_ROWS; L.sel = null;
     if (f.cat && !L.rows.some(r => String(r.category ?? "?") === f.cat)) f.cat = "";   // a choice the other set doesn't have
     renderList(t);
   });
@@ -311,21 +325,33 @@ async function renderList(t) {
   if (sel) showDetail(t, sel);
 }
 function drawTable(t) {
-  const L = LS[t], cfg = LISTS[t], rows = filtered(t);
+  const L = LS[t], cfg = LISTS[t], set = L.f.set, s = L.sets[set];
+  if (s.head && !headEnough(t, L)) {   // the whole list, once (the table stays as it is meanwhile)
+    $("#count").textContent = `Loading all ${s.total.toLocaleString()}…`;
+    s.loading ||= fetchRows(t, set, false).then(whole => {
+      L.sets[set] = whole;
+      if (L.f.set === set) L.rows = whole.rows;
+      if (view === t && LS[t] === L && L.f.set === set) drawTable(t);
+    }).catch(() => { s.loading = null; if (view === t) $("#count").textContent = "Couldn't load the whole list: try again"; });
+    return;
+  }
+  const rows = filtered(t), total = s.head && t === "sales" ? s.total : rows.length;   // (a Sales head: no filter on)
   const cols = cfg.cols.filter(c => !c[4] || c[4] === L.f.set);
   L.view = rows;
-  $("#count").textContent = `${rows.length.toLocaleString()} of ${L.rows.length.toLocaleString()}`;
+  $("#count").textContent = `${total.toLocaleString()} of ${s.total.toLocaleString()}`;
   const arrow = k => L.sort.k === k ? (L.sort.dir > 0 ? " ▲" : " ▼") : "";
   $("#tbl").innerHTML = `<table><thead><tr>${cols.map(([k, label, , cls]) =>
       `<th data-k="${k}" class="${cls === "num" ? "num" : ""}">${label}${arrow(k)}</th>`).join("")}</tr></thead>
     <tbody>${rows.slice(0, L.shown).map(r => {
       const key = cfg.key(r);
       return `<tr data-key="${esc(key)}" class="${key === L.sel ? "sel" : ""}">${cols.map(([k, , fn, cls]) => `<td class="${cls || ""}">${fn(r)}</td>`).join("")}</tr>`; }).join("")}</tbody></table>
-    ${rows.length > L.shown ? `<p style="text-align:center"><button class="btn" id="more">Show ${Math.min(PAGE_ROWS, rows.length - L.shown)} more</button></p>` : ""}`;
-  // first click: prices/quantities low→high, mesos and times high→low, text A→Z; second click reverses
+    ${total > L.shown ? `<p style="text-align:center"><button class="btn" id="more">Show ${Math.min(PAGE_ROWS, total - L.shown)} more${
+      s.head && t === "sales" ? ` <span class="muted">(loads all ${s.total.toLocaleString()} sales the first time)</span>` : ""}</button></p>` : ""}`;
+  // first click: prices/quantities low→high, mesos and times high→low, text A→Z; second click reverses. Sales' prices:
+  // high→low first (owner, 2026-11-23: "highest sales"; shown at once from the head)
   document.querySelectorAll("#tbl th[data-k]").forEach(h => h.onclick = () => {
-    const k = h.dataset.k;
-    L.sort = L.sort.k === k ? {k, dir: -L.sort.dir} : {k, dir: ["mesos", "n_offers", ...TIMES].includes(k) ? -1 : 1};
+    const k = h.dataset.k, high = ["mesos", "n_offers", ...TIMES].includes(k) || (t === "sales" && HEAD_SORTS.includes(k));
+    L.sort = L.sort.k === k ? {k, dir: -L.sort.dir} : {k, dir: high ? -1 : 1};
     drawTable(t);
   });
   document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => select(t, tr.dataset.key));
@@ -456,7 +482,9 @@ function drawDetail(t, r, d, p, loading) {
       <tr><th class="num">Each</th><th class="num">Qty</th><th>Seller</th><th class="num">Ch</th><th class="num">Rm</th></tr>
       ${same.slice(0, 15).map(x => `<tr ${x === r ? 'style="font-weight:700;background:var(--sel)"' : ""}><td class="num">${each(x.price_each)}</td>
         <td class="num">${fmt(x.quantity)}</td><td>${esc(x.seller)}</td><td class="num">${x.channel}</td><td class="num">${x.room}</td></tr>`).join("")}</table>
-      <p class="muted">${same.length > 15 ? `… ${same.length - 15} more. ` : ""}<span class="link" id="allOffers">List them all in the table</span></p></div>` : ""}
+      <p class="muted">${same.length > 15 ? `… ${same.length - 15} more. ` : ""}<span class="link" id="allOffers">List them all in the table</span></p></div>`
+      : t === "quotes" && LS.quotes.sets[LS.quotes.f.set].head && r.n_offers > 1 ? `<div class="card"><h3>${r.n_offers} ${LS.quotes.f.set === "previous" ? "previously quoted " : ""}offers of this item</h3>
+      <p class="muted"><span class="link" id="allOffers">List them all in the table</span> (loads every offer the first time)</p></div>` : ""}
     ${d ? `<div class="card"><h3>Room · shop circled · click to enlarge</h3>${roomShot(d)}</div>` : ""}`;
   document.querySelectorAll("#detail .thumbs img").forEach(x => x.onclick = () => { $("#zoom img").src = x.dataset.big; $("#zoom").style.display = "flex"; });
   document.querySelectorAll("#detail .roomwrap").forEach(w => w.onclick = () => {

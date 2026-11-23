@@ -307,7 +307,8 @@ const LS = {};   // per list: rows, filters, sort, how many shown, selected row
 const PAGE_ROWS = 200;
 
 async function fetchRows(t, set) {
-  const rows = await fetch(LISTS[t].url + (set === "previous" ? "?set=previous" : "")).then(r => r.json());
+  const d = await fetch(LISTS[t].url + (set === "previous" ? "?set=previous" : "")).then(r => r.json());
+  const rows = d.rows.map(v => { const r = {}; d.cols.forEach((c, i) => r[c] = v[i]); return r; });   // (rows as lists of values)
   if (t === "quotes") {   // how many offers each item has in this set (right now, or previously quoted)
     const n = {};
     rows.forEach(r => n[r.item_name] = (n[r.item_name] || 0) + 1);
