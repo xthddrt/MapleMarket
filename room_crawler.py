@@ -777,6 +777,7 @@ SERVER_ANSWER_VISITED_S = 3.5
 # (packet_shop.scan shot=False), and is closed with Esc, the client's own leave (C 0x181 action 3) confirming it. Any
 # step that doesn't come: the screen way, as before. False: the screen way throughout.
 PACKET_DRIVEN = True
+PREMOVE = True   # (packet-driven) the cursor moved to the next shop while the server answers this one (False: as before)
 PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
 PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
@@ -1605,6 +1606,29 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             print(f"  [{i}/{len(shops)}] skipped, read before: {v['title']!r} (channel {sr.CHANNEL}, seller "
                   f"{skip[p]}, shop {v['shop_id']}; read {known[skip[p]][2][11:19]})")
 
+    def aim(x, y, cx, cy, board_click):
+        """The exact point the sign at (x, y) is double-clicked at, its wobble chosen: (x, y, margin, drift)."""
+        if (x, y) in tail_clicks:
+            # Only the bottom of a balloon and its tail show (its sign above the screen): click
+            # the balloon's message box, a few rows at the top edge, without up/down wobble
+            # (it could leave the game's window there).
+            tx, ty = tail_clicks[(x, y)]
+            return tx + random.randint(-6, 6), ty, sr.MOUSE_MARGIN, 1
+        if x < 10:
+            # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
+            # wobble; on its board if known (its slot icons are buttons that don't open the shop).
+            # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
+            #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
+            edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
+            return 1, edge_y + random.randint(-2, 2), 1, 0
+        if (cx, cy) == (x, y) and y <= TIP_Y:
+            # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
+            # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
+            # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
+            # the usual wobble, kept 3 px off the edge, missed it twice)
+            return tip_x(frame, x), 1, 1, 0
+        return cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), sr.MOUSE_MARGIN, 2
+
     def set_outcome(p, what, scan_id=None):
         outcome[p] = (what, scan_id)
         db.execute("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?", (what, scan_id, rowid[p]))
@@ -1659,6 +1683,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
         clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
         left_by_packet = False   # (the last shop's close confirmed by the client's leave: no window can be open)
+        preplaced = None   # ((number, is a retry), aim()) of the next shop: the cursor moved there while the last opened
         while queue:
             i, (x, y), retry = queue.pop(0)
             if _F10:
@@ -1737,27 +1762,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     set_outcome((x, y), "under_minimap")
                     continue
             t_before_click = time.time()   # (the server's answer can come before the click call returns: packet_shop)
-            if (x, y) in tail_clicks:
-                # Only the bottom of a balloon and its tail show (its sign above the screen): click
-                # the balloon's message box, a few rows at the top edge, without up/down wobble
-                # (it could leave the game's window there).
-                tx, ty = tail_clicks[(x, y)]
-                sr.click(hwnd, tx + random.randint(-6, 6), ty, double=True, jitter_x=1, jitter_y=0)
-            elif x < 10:
-                # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
-                # wobble; on its board if known (its slot icons are buttons that don't open the shop).
-                # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
-                #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
-                edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
-                sr.click(hwnd, 1, edge_y + random.randint(-2, 2), double=True, jitter_x=0, margin=1)
-            elif (cx, cy) == (x, y) and y <= TIP_Y:
-                # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
-                # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
-                # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
-                # the usual wobble, kept 3 px off the edge, missed it twice)
-                sr.click(hwnd, tip_x(frame, x), 1, double=True, jitter_x=0, jitter_y=0, margin=1)
-            else:
-                sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
+            # (pre-moved there while the last shop opened: that very point, else aimed now; glided only if not there)
+            pt = preplaced[1] if preplaced and preplaced[0] == (i, retry) else aim(x, y, cx, cy, board_click)
+            preplaced = None
+            sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0, margin=pt[2], placed=True)
             t_click = time.time()
             t_first = t_before_click   # (this sign's first click: any visit since then is this sign's)
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
@@ -1782,6 +1790,19 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             if visits_known and opened is None:
                 visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
             via_packets = False
+            if opened is None and visited and PACKET_DRIVEN and PREMOVE and queue:
+                # (the visit went out: while the server answers, the cursor goes to the next shop's point; owner,
+                #  2026-11-23: "pre-move the mouse to the next shop's box ... when you click esc ... immediately open
+                #  the next shop")
+                ni, (nx, ny), nretry = queue[0]
+                if outcome[(nx, ny)][0] != "logged":
+                    nb = board_clicks.get((nx, ny))
+                    ncx, ncy = click_spot((nx, ny), nb, frame.shape[1], again=bool(nretry or misclicked.get(ni)))
+                    if not on_minimap_bar(ncx, ncy):
+                        npt = aim(nx, ny, ncx, ncy, nb)
+                        left, top, _, _ = sr.client_rect(hwnd)
+                        sr.move_mouse(left + npt[0], top + npt[1], margin=npt[2])
+                        preplaced = ((ni, nretry), npt)
             if opened is None and visited and PACKET_DRIVEN:
                 # (packet-driven: the server's header and item list, no screenshots)
                 if packet_shop.FEED.opened_since(int(t_first * 1e9), max(0.0, SERVER_ANSWER_VISITED_S - (time.time() - t_click))):

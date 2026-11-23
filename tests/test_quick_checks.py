@@ -176,6 +176,28 @@ checks.append(("... cut off at the left edge: other heights at x 1, not the one 
 checks.append(("... a sign below the top: its board and its coins, not the spot already clicked",
                rc.other_spots((400, 300), (400, 300), (440, 278), (440, 278), 1366), [(400, 300), (420, 290)]))
 
+# sr.click(placed=True): pre-moved to the next shop's point while the last one opened (owner, 2026-11-23)
+moves, sleeps, presses = [], [], []
+saved = (sr.client_rect, sr.gio.cursor_pos, sr.move_mouse, sr.time.sleep, sr.press, sr.FAST, sr.random.random)
+sr.random.random = lambda: 0.9   # (no pixel drift between the two presses: it would count as a move here)
+cursor = [(110, 220)]
+sr.client_rect = lambda hwnd: (10, 20, 1366, 768)
+sr.gio.cursor_pos = lambda: cursor[0]
+sr.move_mouse = lambda x, y, margin=3: moves.append((x, y)) or cursor.__setitem__(0, (x, y))
+sr.time.sleep = lambda t: sleeps.append(t)
+sr.press = lambda: presses.append(1)
+sr.FAST = False
+try:
+    sr.click(None, 100, 200, double=True, jitter_x=0, placed=True)
+    checks.append(("click placed, the cursor there already: no glide, a short pause, two presses",
+                   (list(moves), max(sleeps[:1]) <= 0.06, len(presses)), ([], True, 2)))
+    moves.clear(); sleeps.clear(); presses.clear(); cursor[0] = (500, 500)
+    sr.click(None, 100, 200, double=True, jitter_x=0, placed=True)
+    checks.append(("... not there (a retry jumped the queue): glided to that exact point, the usual pause",
+                   (moves[:1], sleeps[0] >= 0.1), ([(110, 220)], True)))
+finally:
+    sr.client_rect, sr.gio.cursor_pos, sr.move_mouse, sr.time.sleep, sr.press, sr.FAST, sr.random.random = saved
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

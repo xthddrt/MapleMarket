@@ -488,20 +488,33 @@ def press():
 _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
 
 
-def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN):
+PLACED_PX = 3              # (placed) the cursor this close to the point already: no glide
+PLACED_HOVER_S = (0.04, 0.06)   # ... and this short a pause before pressing: it has rested there while the last shop was read
+
+
+def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False):
     """Glide to client coordinates (x, y), give or take a couple of pixels (jitter_x sideways,
     jitter_y up and down), and
-    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel)."""
+    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel).
+    placed: (x, y) is the exact point (its wobble chosen already, room_crawler's pre-move to the next shop while the
+    last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
-    tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
-    move_mouse(tx, ty, margin=margin)
+    if placed:
+        tx, ty = left + x, top + y
+        cx, cy = gio.cursor_pos()
+        there = abs(cx - tx) <= PLACED_PX and abs(cy - ty) <= PLACED_PX
+    else:
+        tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
+        there = False
+    if not there:
+        move_mouse(tx, ty, margin=margin)
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
+    time.sleep(random.uniform(*PLACED_HOVER_S) if there else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
