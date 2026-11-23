@@ -2885,10 +2885,13 @@ def save_scan(db, scan):
     title, seller, room, items = scan["title"], scan["seller"], scan["room"], scan["items"]
     for it in items:
         sales.one_set(it)   # (a star or bullet set: one item at its price, owner 2026-11-19)
-    image_path = capture_path("rows", room, seller)
-    cv2.imwrite(image_path, scan["rows_img"])
-    title_path = capture_path("title", room, seller)
-    cv2.imwrite(title_path, scan["title_img"])
+    image_path = title_path = None   # (none from the crawl's packet-driven visits: no screenshot, packet_shop.scan)
+    if scan.get("rows_img") is not None:
+        image_path = capture_path("rows", room, seller)
+        cv2.imwrite(image_path, scan["rows_img"])
+    if scan.get("title_img") is not None:
+        title_path = capture_path("title", room, seller)
+        cv2.imwrite(title_path, scan["title_img"])
     seller_path = None
     if scan.get("seller_img") is not None:
         seller_path = capture_path("seller", room, seller)

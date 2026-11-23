@@ -347,6 +347,7 @@ class Feed:
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
         self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
         self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
+        self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -438,6 +439,9 @@ class Feed:
                     self.visits.append((t, struct.unpack_from("<I", b, 6)[0]))
                     del self.visits[:-50]
                     self.visits_seen = True
+                elif len(b) >= 6 and struct.unpack_from("<I", b, 2)[0] == 3:
+                    self.leaves.append(t)
+                    del self.leaves[:-50]
                 return
             if cname == "enter_portal":
                 name = portal_name(bytes.fromhex(r["body_hex"]))
@@ -491,6 +495,17 @@ class Feed:
             if found or time.time() >= deadline:
                 return found
             time.sleep(0.02)
+
+    def left_since(self, since_ns, wait_s):
+        """The client's leaving a shop (C 0x181 action 3) after since_ns: waits up to wait_s. The client sends it as the
+        shop's window closes (Esc), so it confirms the close without a screenshot."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [t for t in self.leaves if t >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.01)
 
     def opened_since(self, since_ns, wait_s):
         """The shops opened after since_ns: waits up to wait_s for the first."""
@@ -875,17 +890,20 @@ def same_shop(header, title, seller, title_checked, seller_checked):
     return False, f"the screen shows {seller!r}'s shop {title!r}"
 
 
-def scan(hwnd, room, since, log=print):
+def scan(hwnd, room, since, log=print, shot=True):
     """The open shop from the server's messages (since: time.time() just before the click that opened it), as scan_live
-    returns it; None when it has to be read from the screen (the reason is printed)."""
+    returns it; None when it has to be read from the screen (the reason is printed). shot False (the crawl's packet-
+    driven visits, owner 2026-11-23: "minimize that to zero if possible"): no screenshot of the window, so no images
+    and no on-screen header check (the server's data wins anyway, owner 2026-11-17), unless the shop opened before the
+    click (late), which is checked on screen as before."""
     try:
-        return _scan(hwnd, room, since, log)
+        return _scan(hwnd, room, since, log, shot)
     except (OSError, *BAD_LINE) as e:   # (the recording gone, a message cut short: the screen, never a stopped crawl)
         log(f"      server data not usable ({type(e).__name__}: {e}); reading the screen")
         return None
 
 
-def _scan(hwnd, room, since, log):
+def _scan(hwnd, room, since, log, shot=True):
     if FEED is None or not FEED.fresh():
         return None
     import buyer
@@ -914,6 +932,24 @@ def _scan(hwnd, room, since, log):
         except Unknown as e:
             log(f"      server data not understood ({e}); reading the screen")
             return None
+    if not shot and not late:
+        FEED.used.add(_t_ns)
+        sr.CURRENT_TITLE = header["title"]
+        if sr.BUY_HOOK is not None:
+            # (a dry run: the buy check uses the window only for an offer that qualifies; the window opens where it
+            #  always does, else one screenshot finds it)
+            anchor = sr._LAST_ANCHOR[0]
+            if anchor is None:
+                anchor = sr.find_anchor(sr.grab(hwnd))
+            try:
+                sr.BUY_HOOK(items, 0, hwnd, anchor, header["seller"], room)
+            except Exception as e:   # a failed check never stops the shop being saved
+                log(f"  warning: buy check failed: {type(e).__name__}: {e}")
+        return {"title": header["title"], "title_checked": True, "title_img": None, "seller": header["seller"],
+                "seller_checked": True, "seller_img": None, "seller_box_img": None, "room": room, "items": items,
+                "rows_img": None, "complete": True, "source": "server", "seller_id": header["seller_id"],
+                "shop_id": header["object_id"], "started_at": datetime.fromtimestamp(since).astimezone().isoformat(
+                    timespec="seconds"), "list_at_ns": _t_ns}
     anchor = None
     for _ in range(45):   # (the window is open: wait_for_shop saw it)
         frame = sr.grab(hwnd)

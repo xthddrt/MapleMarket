@@ -681,6 +681,19 @@ def _leave_by_middle(hwnd, anchor):
     return False
 
 
+def close_by_packet(hwnd, t_opened):
+    """Close the shop just read from the server's messages: Esc once the window has surely opened, the client's leave
+    (C 0x181 action 3) confirming it. False when no leave came (the caller closes it the screen way, leave_shop)."""
+    import packet_shop
+    time.sleep(max(0.0, PACKET_CLOSE_SETTLE_S - (time.time() - t_opened)))
+    t_esc = time.time()
+    sr.press_key("esc")
+    if packet_shop.FEED is not None and packet_shop.FEED.left_since(int(t_esc * 1e9), PACKET_LEAVE_WAIT_S):
+        return True
+    print("      note: no leave from the client after Esc: closing the screen way")
+    return False
+
+
 def leave_shop(hwnd, quick=False):
     """Close the open shop: press Esc (no mouse movement needed); if the shop is still open after
     about a second, click LEAVE STORE instead. Twice, before giving up. A black screenshot says
@@ -753,6 +766,14 @@ SERVER_ANSWER_S = 1.8
 # the slowest 3.25 s).
 VISIT_SENT_S = 0.3
 SERVER_ANSWER_VISITED_S = 3.5
+# Packet-driven visits (owner, 2026-11-23: "packet driven open and close ... of course i want a fall back to non-packet
+# version"; "minimize that to zero if possible"): with the client's visits recorded, a shop counts as open when the
+# server's header and item list are in (no screenshots while waiting), is read from them with no screenshot
+# (packet_shop.scan shot=False), and is closed with Esc, the client's own leave (C 0x181 action 3) confirming it. Any
+# step that doesn't come: the screen way, as before. False: the screen way throughout.
+PACKET_DRIVEN = True
+PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
+PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1621,6 +1642,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
         clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
+        left_by_packet = False   # (the last shop's close confirmed by the client's leave: no window can be open)
         while queue:
             i, (x, y), retry = queue.pop(0)
             if _F10:
@@ -1668,7 +1690,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 char_check_due = False
             # A shop window still open (one that didn't close) would be read as this shop: close it first. (Where it
             # opens; the whole screen before the room's first click.)
-            if sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None and not leave_shop(hwnd):
+            if not left_by_packet and sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None \
+                    and not leave_shop(hwnd):
                 print("  a shop window is still open and won't close; stopping")
                 break
             print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
@@ -1732,10 +1755,16 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                             break
             if visits_known and opened is None:
                 visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
-            if opened is None and visited is not False:
+            via_packets = False
+            if opened is None and visited and PACKET_DRIVEN:
+                # (packet-driven: the server's header and item list, no screenshots)
+                if packet_shop.FEED.opened_since(int(t_first * 1e9), max(0.0, SERVER_ANSWER_VISITED_S - (time.time() - t_click))):
+                    opened, via_packets, t_opened = "server", True, time.time()
+            elif opened is None and visited is not False:
                 opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
                                        quick=True)
             clicks += 1
+            left_by_packet = False
             answer_s = SERVER_ANSWER_VISITED_S if visited else SERVER_ANSWER_S
             if opened is None and fast and visited is not False and packet_shop.FEED.opened_since(
                     int(t_first * 1e9), max(0.0, answer_s - (time.time() - t_click))):
@@ -1807,7 +1836,14 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 # The game server's own data for this shop (packet_shop), else the screen as before.
-                scan = packet_shop.scan(hwnd, room, t_first) or sr.scan_live(hwnd, room, db)
+                if via_packets:
+                    scan = packet_shop.scan(hwnd, room, t_first, shot=False)
+                    if scan is None:   # (not read from the server's data: the window, on screen, as before)
+                        via_packets = False
+                        wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)
+                        scan = sr.scan_live(hwnd, room, db)
+                else:
+                    scan = packet_shop.scan(hwnd, room, t_first) or sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
                 print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting{_noticed()}: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")
@@ -1940,7 +1976,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.remove(other)
             else:
                 set_outcome((x, y), "logged", save(scan, (x, y)))
-            if not leave_shop(hwnd, quick=True):
+            if via_packets and close_by_packet(hwnd, t_opened):
+                left_by_packet = True
+            elif not leave_shop(hwnd, quick=True):
                 print("  LEAVE STORE didn't close the shop; stopping")
                 break
             if verdict == "other":

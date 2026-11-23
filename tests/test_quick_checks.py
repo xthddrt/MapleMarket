@@ -160,6 +160,10 @@ feed.poll = lambda: None
 checks.append(("Feed: the client's visit recorded (object id), a leave not; visit_since finds it, nothing after it",
                (feed.visits_seen, feed.visits, [o for _, o in feed.visit_since(t0 - 1, 0)], feed.visit_since(t0 + 1, 0)),
                (True, [(t0, 11768)], [11768], [])))
+feed._take({"kind": "message", "direction": "client_to_server", "conn": 1, "time_ns": t0 + 10, "opcode": "0x181",
+            "body_hex": struct.pack("<HI", 0xCD20, 3).hex()})
+checks.append(("Feed.left_since: the client's leave after Esc confirms the close (packet-driven close)",
+               (feed.left_since(t0 + 6, 0), feed.left_since(t0 + 11, 0)), ([t0 + 10], [])))
 # other_spots: where else to click a sign whose click sent no visit
 checks.append(("other_spots: a top-row strip: y 1 around its point and its sign, not where it was clicked",
                rc.other_spots((711, 8), (711, 8), None, (711, 8), 1366), [(711, 1), (736, 1), (686, 1)]))
