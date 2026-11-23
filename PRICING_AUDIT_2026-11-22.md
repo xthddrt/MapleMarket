@@ -64,21 +64,28 @@ points. Three changes were supported in both periods and are live:
 
 ## Refresh time
 
-| Step | Before | Now |
-|---|---|---|
-| Fetch | 68-198 s | 7-21 s (only the new rows, verified against the server) |
-| Copy the database | 16 s | 0 |
-| Quotes | 53 s (138 s whole) | 51-61 s |
-| Equipment model | 300 s | every 3 hours (289 s then) |
-| Fair export | 157 s | 155 s |
-| Deviation tab | 14 s | 15 s |
-| Upload | 31 s | 31 s |
-| **Total** | **12.5 min** | **about 4.5 min** (10 when the equipment model runs) |
+| Step | Before | Stage 1 | Stage 2 (measured 22:50) |
+|---|---|---|---|
+| Fetch | 68-198 s | 7-35 s | 28 s (only the new rows, verified against the server) |
+| Copy the database | 16 s | 0 | 0 |
+| Quotes | 53 s (138 s whole) | 51-81 s | 50 s |
+| Equipment model | 300 s | every 3 hours | every 3 hours (280-300 s then) |
+| Fair export | 157 s | 155-167 s | 80 s |
+| Deviation tab | 14 s | 13-21 s | 15 s |
+| Upload | 31 s | 12-23 s | 12 s |
+| **Total** | **12.5 min** | **about 5 min** | **3 min 9 s** (about 8 when the equipment model runs) |
 
-Memory: 5.5 GB at its peak, was over 8 GB.
+Memory: about 5 GB at its peak. `refresh_tabs.sh` sets its limit to the free memory less 2.5 GB (7 GB at most) and
+does not start when that is under 4.5 GB: on 2026-11-22 a refresh with a fixed 7 GB limit and 5 GB free ran the PC
+out of memory and the kernel killed the desktop app.
 
-Next stage, to reach about a minute:
-- Quotes: redo only new scans and open readings (239,832 readings instead of 652,758).
-- Fair export: keep the model's state between runs, write items with more workers, read the quote table once.
+Stage 2 (127acb1), each part checked to give the same output as before: the fair lines fitted and the item files
+written by 8 workers that share the tables; each row's key kept between builds; the quote build redoes only the
+scans that can still change; the snapshot's fingerprint in one pass per table.
+
+Still to do for about a minute:
+- Quotes (50 s): reading every usable scan's rows index (7 s), the derived columns over the whole table (8 s), the
+  1.5 GB table read and written each time.
+- Fair export (80 s): the event tables (about 25 s), equipment labels (8 s), item files (19 s).
 - Item files: a frozen history file and a small recent file per item, so only the recent one is rewritten and
   uploaded.
