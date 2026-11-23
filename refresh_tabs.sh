@@ -7,12 +7,14 @@
 cd "$(dirname "$0")" || exit 1
 # Linux: in its own memory-capped scope (~5.5 GB at its peak), so it can't take the scrapers down with it, nor they it
 if [ -z "${MM_REFRESH_SCOPE:-}" ] && command -v systemd-run >/dev/null; then
-  # Its cap is what is free now, less 1.5 GB, and 7 GB at most: with a 7 GB cap and 5 GB free the whole PC ran out
-  # instead and the kernel killed the desktop app (2026-11-22 22:45, the game on :6 at 5.2 GB). Under 4.5 GB: not started.
+  # Its cap is what is free now, less 2.5 GB, and 7 GB at most: with a 7 GB cap and 5 GB free the whole PC ran out
+  # instead and the kernel killed the desktop app (2026-11-22 22:45, the game on :6 at 5.2 GB). The 2.5 GB: what else
+  # took while a refresh ran (the app starting again took 2 GB of the 1.5 left it, the same night). A cap under 4.5 GB
+  # (the fair step needs 5): not started.
   avail=$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
-  cap=$(( avail - 1500 )); [ "$cap" -gt 7000 ] && cap=7000
+  cap=$(( avail - 2500 )); [ "$cap" -gt 7000 ] && cap=7000
   if [ "$cap" -lt 4500 ]; then
-    echo "Not started: ${avail} MB of memory is free and the refresh needs about 6 GB. Nothing was changed."
+    echo "Not started: ${avail} MB of memory is free and the refresh needs 7 GB free. Nothing was changed."
     exit 1
   fi
   exec systemd-run --user --scope --quiet --unit="mm-refresh-$(date +%s)" -p MemoryMax="${cap}M" -p MemorySwapMax=0 \
