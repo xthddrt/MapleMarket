@@ -615,11 +615,31 @@ def _crc(text):
     return zlib.crc32(text.encode("utf-8", "surrogatepass"))
 
 
-def _part_fp(db, cut):
+_FP_KNOWN = None   # (cut, _part_fp at it) this process has checked or taken on trust: save_state adds only the rows since
+
+
+def _part_counts(db, cut):
+    """[scans, their listing rows] before cut: _part_fp's two counts, without its checksums."""
+    return [db.execute("SELECT COUNT(*) FROM scans s WHERE julianday(s.scanned_at) < ?", (cut,)).fetchone()[0],
+            db.execute("SELECT COUNT(*) FROM listings l JOIN scans s ON s.id = l.scan_id WHERE julianday(s.scanned_at) < ?",
+                       (cut,)).fetchone()[0]]
+
+
+def _whole_copy_since(path):
+    """True unless deploy/fetch_central.py's --delta has kept the snapshot since `path` was written: it takes only rows
+    the server added and checks nothing older changed, or copies the whole file and marks when (central.db.whole).
+    No mark at all: the whole file is copied at every fetch, anything may have changed."""
+    whole = os.path.join(mm_paths.REPO, "central", "central.db.whole")
+    return not os.path.exists(whole) or not os.path.exists(path) or os.path.getmtime(whole) > os.path.getmtime(path)
+
+
+def _part_fp(db, cut, since=None):
     """A checksum of everything before cut that the readings and predecessors read: each scan's columns (with its
     crawl's channel_confirmed / finished_all), each listing row of those scans, the game items' categories. Sums of a
-    CRC of each row: any row added, removed or changed changes it."""
+    CRC of each row: any row added, removed or changed changes it. since: only the rows from then on (the sums of two
+    stretches add up to the whole's: _fp_add)."""
     db.create_function("crc", 1, _crc, deterministic=True)
+    lo = (-1e18 if since is None else since, cut)
     scols = [r[1] for r in db.execute("PRAGMA table_info(scans)") if r[1] not in _SCAN_FP_SKIP]
     # (the seller's name in any letter case: the server rewrites old scans' names to the shop's usual spelling,
     # 'CHINATOWN' -> 'Chinatown', 10 in 37 minutes on 10-15; every match ignores case, and quote_events_incremental
@@ -628,11 +648,16 @@ def _part_fp(db, cut):
                                 + ["quote(c.channel_confirmed)", "quote(c.finished_all)"])
     l_expr = " || '|' || ".join(f"quote(l.{c})" for c in _ROW_FP)
     return (list(db.execute(f"SELECT COUNT(*), SUM(crc({s_expr})) FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id "
-                            "WHERE julianday(s.scanned_at) < ?", (cut,)).fetchone())
+                            "WHERE julianday(s.scanned_at) >= ? AND julianday(s.scanned_at) < ?", lo).fetchone())
             + list(db.execute(f"SELECT COUNT(*), SUM(crc({l_expr})) FROM listings l JOIN scans s ON s.id = l.scan_id "
-                              "WHERE julianday(s.scanned_at) < ?", (cut,)).fetchone())
+                              "WHERE julianday(s.scanned_at) >= ? AND julianday(s.scanned_at) < ?", lo).fetchone())
             + list(db.execute("SELECT COUNT(*), SUM(crc(quote(item_id) || '|' || quote(category) || '|' || "
                               "quote(is_cash))) FROM game_items").fetchone()))
+
+
+def _fp_add(a, b):
+    """The checksum of two stretches together: the scans' and listings' counts and sums added (b's game items: now's)."""
+    return [(x or 0) + (y or 0) if (x is not None or y is not None) else None for x, y in zip(a[:4], b[:4])] + list(b[4:])
 
 
 def save_state(pred, num, db=None):
@@ -642,8 +667,12 @@ def save_state(pred, num, db=None):
     db = db or connect()
     try:
         cut = T_END - OVERLAP_H / 24
+        # (the checksum to the last build's cut is known, _FP_KNOWN: only the rows since are read; all 3.3 M rows
+        #  took 16 s here and 16 s more at the next build's check, of its 80 s, 2026-11-22)
+        fp = (_fp_add(_FP_KNOWN[1], _part_fp(db, cut, since=_FP_KNOWN[0])) if _FP_KNOWN is not None and _FP_KNOWN[0] <= cut
+              else _part_fp(db, cut))
         st = {"version": INC_VERSION, "lean": mm_paths.LEAN, "db": os.path.realpath(mm_paths.DB), "t_end": T_END,
-              "cut": cut, "fp": _part_fp(db, cut), "pred": pred, "num": num}
+              "cut": cut, "fp": fp, "pred": pred, "num": num}
     finally:
         if own:
             db.close()
@@ -675,8 +704,13 @@ def quote_events_incremental(workers=1, log=print):
     db = connect()
     db.row_factory = None
     try:
-        if _part_fp(db, cut) != st["fp"]:
-            return None, "the data before the cutoff changed (a late upload or a correction)"
+        # Nothing before the cutoff may have changed. The fetch has checked that no older row did (_whole_copy_since)
+        # and no row was added before the cutoff (the counts): then the checksum is as it was. Else it is worked out.
+        global _FP_KNOWN
+        if _whole_copy_since(sp) or _part_counts(db, cut) != [st["fp"][0], st["fp"][2]]:
+            if _part_fp(db, cut) != st["fp"]:
+                return None, "the data before the cutoff changed (a late upload or a correction)"
+        _FP_KNOWN = (cut, st["fp"])
         scans = load_scans(db)
         usable = scans[scans.usable == 1]
         by_scan = _ScanRows(db, usable.scan_id.tolist())
@@ -692,8 +726,22 @@ def quote_events_incremental(workers=1, log=print):
         pred = {s: (pred_old[s] if o else pred_new[s]) for s, o in zip(usable.scan_id.tolist(), old.tolist())}
         succ = successors(scans, pred)
         t_of = dict(zip(scans.scan_id.tolist(), scans.t.tolist()))
-        redo = [s for s in by_scan.ids if t_of[s] >= cut or s not in succ or t_of[succ[s]] >= cut]
         prev = pd.read_pickle(path)
+        # Built again: the scans from the cutoff on; those whose next look is; and of those with no next look, the ones
+        # that can still change. A scan with no next look was built again at every build (70,569 of 82,001 scans, 552,013
+        # readings, 2026-11-22), but since a reading ends at the first crawl that no longer lists its shop, one whose
+        # readings all ended before the cutoff is final until a next look comes: only those with a reading still open,
+        # or ended from the cutoff on (a late crawl or scan could move that), are built again. And the scans from before
+        # the game's shop lists: their "shop_not_opened" reads every later crawl of the room (239,832 readings in all).
+        ends = pd.DataFrame({"scan_id": prev.scan_id.values, "open": prev.valid_until.isna().values,
+                             "end": prev.valid_until.values}).groupby("scan_id").agg(open=("open", "any"), end=("end", "max"))
+        unsettled = set(ends.index[(ends.open | (ends.end >= cut)).values].tolist())
+        built = set(ends.index.tolist())
+        listed = db.execute("SELECT MIN(julianday(started_at)) FROM crawls WHERE server_shops IS NOT NULL").fetchone()[0] \
+            if "server_shops" in {r[1] for r in db.execute("PRAGMA table_info(crawls)")} else None
+        listed = float("inf") if listed is None else listed
+        redo = [s for s in by_scan.ids if t_of[s] >= cut or (t_of[succ[s]] >= cut if s in succ else
+                                                              (s in unsettled or s not in built or t_of[s] < listed))]
         derived = [c for c in ("quote_id", "lineage_id", "obs_n", "gap_h", "in_test") if c in prev.columns]
         # (only the readings of usable scans before the cutoff that aren't built again: a scan from the cutoff on that
         # was usable last time and isn't now, excluded since, has no readings any more; 10-15 02:42)

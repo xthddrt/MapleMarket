@@ -129,19 +129,23 @@ def fingerprint(db=None, keying=KEYING, lean=None):
               "realpath": os.path.realpath(_db_path(db)),
               "lean": bool(LEAN if lean is None else lean),
               "keying": str(keying)}
-        last_text, last_jd, fp["scans_n"], fp["scans_max_id"], fp["scans_excluded_n"] = one(
-            "SELECT MAX(scanned_at), MAX(julianday(scanned_at)), COUNT(*), MAX(id), COUNT(excluded) FROM scans")
-        fp["last_scan"], fp["last_scan_jd"] = last_text, last_jd
-        fp["listings_n"], fp["listings_max_id"], fp["listings_sold_n"], fp["listings_price_sum"], \
-            fp["listings_qty_sum"] = one("SELECT COUNT(*), MAX(id), TOTAL(sold), TOTAL(price), TOTAL(quantity) "
-                                         "FROM listings")
-        fp["sales_n"], fp["sales_max_id"], fp["sales_qty_sum"], fp["sales_price_sum"], fp["sales_item_sum"] = one(
-            "SELECT COUNT(*), MAX(id), TOTAL(quantity), TOTAL(unit_price), TOTAL(item_id) FROM sales")
+        # One pass over each table (review 2026-11-22: a SELECT per sum read listings 3 times, sales 9 and scans twice,
+        # 2.4 s with the file in memory and 53 s when it wasn't, at every step of the refresh): the same sums, together.
         # content sums of the other columns the caches read (review follow-up: an upsert or recomputation that
         # writes no correction row still changes the fingerprint). A column an older snapshot lacks gives None.
         cols = {t: _columns(con, t) for t in ("listings", "scans", "sales")}
+        base = {"scans": [("last_scan", "MAX(scanned_at)"), ("last_scan_jd", "MAX(julianday(scanned_at))"), ("scans_n", "COUNT(*)"),
+                          ("scans_max_id", "MAX(id)"), ("scans_excluded_n", "COUNT(excluded)")],
+                "listings": [("listings_n", "COUNT(*)"), ("listings_max_id", "MAX(id)"), ("listings_sold_n", "TOTAL(sold)"),
+                             ("listings_price_sum", "TOTAL(price)"), ("listings_qty_sum", "TOTAL(quantity)")],
+                "sales": [("sales_n", "COUNT(*)"), ("sales_max_id", "MAX(id)"), ("sales_qty_sum", "TOTAL(quantity)"),
+                          ("sales_price_sum", "TOTAL(unit_price)"), ("sales_item_sum", "TOTAL(item_id)")]}
+        for table in ("scans", "listings", "sales"):
+            exprs = base[table] + [(name, expr) for name, t, col, expr in _CONTENT_SUMS if t == table and col in cols[table]]
+            for (name, _), v in zip(exprs, one(f"SELECT {', '.join(e for _, e in exprs)} FROM {table}")):
+                fp[name] = v
         for name, table, col, expr in _CONTENT_SUMS:
-            fp[name] = one(f"SELECT {expr} FROM {table}")[0] if col in cols[table] else None
+            fp.setdefault(name, None)
         for t, extra in (("corrections", ", MAX(at)"), ("auto_exclusions", ""), ("deleted", "")):
             if _has_table(con, t):
                 r = one(f"SELECT COUNT(*){extra} FROM {t}")
