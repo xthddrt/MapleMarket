@@ -654,7 +654,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if not _rush_into_room(hwnd, room, floor, log):
         return False
     t_in = time.time()
-    record_entrance(hwnd, room, log)   # where we arrive = the exit portal (for walking back here later)
+    arrived = find_room_dot(hwnd, tries=4)   # where we arrive = the exit portal (for walking back here later)
     # No shop listed by the game server (packet_shop: True the moment one is, False once the room's list has settled
     # with none): leave at once: no jump, no minimap, no name read (the server's map is this room), no look (owner,
     # 2026-11-15: "if no shops immediately leave. no wasting time"; an empty room took ~6 s, 1-2 s of it in the room)
@@ -663,6 +663,8 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         packet_shop.start(log=lambda *a: None)   # (a run's first room comes before its first crawl)
     state = None if keep_minimap else packet_shop.room_list_state(
         room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None)
+    if state is not None:   # (the server's map is this room)
+        record_entrance(room, arrived, log)
     if leave_if_empty and state == "empty":
         set_location(room)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
@@ -680,6 +682,8 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         log("  no shop on the top row (the server's list): no jump")
     if keep_minimap:
         set_location(room)
+        if state is None:   # (the map change through the portal is the confirmation here)
+            record_entrance(room, arrived, log)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s (minimap kept open)")
         return True
     if not set_minimap(hwnd, "collapsed"):
@@ -699,6 +703,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if where != room:
         log(f"  expected room {room}, but the map reads {where!r}")
         return False
+    record_entrance(room, arrived, log)
     set_location(room)
     log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, collapsing the minimap "
         f"{t_collapsed - t_in:.1f}s, checking the room's name {time.time() - t_collapsed:.1f}s")
@@ -1123,9 +1128,10 @@ def room_dots():
         return {}
 
 
-def record_entrance(hwnd, room, log=print):
-    """Note where we arrived in the room (its entrance), right after coming in: the minimap is still open."""
-    pos = find_room_dot(hwnd, tries=4)
+def record_entrance(room, pos, log=print):
+    """Note where we arrived in the room (its entrance): pos read right after coming in (the minimap still open), saved
+    only once the room is confirmed (2026-11-23 00:38: the Entrance's own spot was saved as room 9's after a missed
+    entry, and every way back to room 9's entrance failed for 3.5 h)."""
     if pos is None:
         return
     dots = room_dots()
