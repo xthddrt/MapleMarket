@@ -348,6 +348,8 @@ class Feed:
         self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
         self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
         self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
+        self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
+                                   # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -478,6 +480,9 @@ class Feed:
             self.refused_at = max(t, self.refused_at or 0)
         elif op == "shop_header":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
+            if len(body) > 2 and body[2] == 3:   # (the server's close of the shop the client left: action 3)
+                self.closes.append(t)
+                del self.closes[:-50]
         elif op == "shop_item_list" and self.pending.get(conn):
             self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
             self.pending[conn] = None
@@ -503,6 +508,16 @@ class Feed:
         while True:
             self.poll()
             found = [t for t in self.leaves if t >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.01)
+
+    def closed_since(self, since_ns, wait_s):
+        """The server's closing of a shop (the mini-room result, action 3) after since_ns: waits up to wait_s."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [t for t in self.closes if t >= since_ns]
             if found or time.time() >= deadline:
                 return found
             time.sleep(0.01)

@@ -164,6 +164,10 @@ feed._take({"kind": "message", "direction": "client_to_server", "conn": 1, "time
             "body_hex": struct.pack("<HI", 0xCD20, 3).hex()})
 checks.append(("Feed.left_since: the client's leave after Esc confirms the close (packet-driven close)",
                (feed.left_since(t0 + 6, 0), feed.left_since(t0 + 11, 0)), ([t0 + 10], [])))
+feed._take({"kind": "message", "direction": "server_to_client", "conn": 1, "time_ns": t0 + 20, "opcode": "0x578",
+            "body_hex": struct.pack("<HIIII", 0x578, 3, 0, 0, 0)[:10].hex()})
+checks.append(("Feed.closed_since: the server's close (the mini-room result, action 3) after the leave",
+               (feed.closed_since(t0 + 11, 0), feed.closed_since(t0 + 21, 0)), ([t0 + 20], [])))
 # other_spots: where else to click a sign whose click sent no visit
 checks.append(("other_spots: a top-row strip: y 1 around its point and its sign, not where it was clicked",
                rc.other_spots((711, 8), (711, 8), None, (711, 8), 1366), [(711, 1), (736, 1), (686, 1)]))

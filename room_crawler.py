@@ -691,6 +691,11 @@ def close_by_packet(hwnd, t_opened):
     t_esc = time.time()
     sr.press_key("esc")
     if packet_shop.FEED is not None and packet_shop.FEED.left_since(int(t_esc * 1e9), PACKET_LEAVE_WAIT_S):
+        # (and the server's close: the game ignores a click on the next shop until it comes, 2026-11-23 17:22, the
+        #  pre-move's clicks right after the leave: 16 of 47 sent no visit, 14 of them before the server's close;
+        #  owner: "you are clicking to open next shop slightly too early")
+        if not packet_shop.FEED.closed_since(int(t_esc * 1e9), PACKET_SERVER_CLOSE_WAIT_S):
+            print("      note: the server's close didn't come; going on")
         return True
     print("      note: no leave from the client after Esc: closing the screen way")
     return False
@@ -780,6 +785,7 @@ PACKET_DRIVEN = True
 PREMOVE = True   # (packet-driven) the cursor moved to the next shop while the server answers this one (False: as before)
 PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
 PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
+PACKET_SERVER_CLOSE_WAIT_S = 1.5   # the server's close follows the leave in 0.18-0.91 s (2026-11-23, 39 closes)
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
