@@ -179,7 +179,8 @@ with tempfile.TemporaryDirectory() as d:
     case("home: the prefix and Chrome only: pass", sa.check_home(tree(dirs=["home/u/.wine-nexon", "home/u/.config"]), "u")[0], True)
     case("home: an .ssh folder inside: fail", sa.check_home(tree(dirs=["home/u/.ssh"]), "u")[0], False)
     case("home: of the repo's linux/ only the two scripts run inside: pass",
-         sa.check_home(tree("repo/linux/nexon-launcher", "repo/linux/xdg-open", "home/u/.local/share/applications/nxl.desktop"), "u", "/repo")[0], True)
+         sa.check_home(tree("repo/linux/nexon-launcher", "repo/linux/xdg-open", "home/u/.local/share/applications/nxl.desktop",
+                            "home/u/.local/share/applications/mimeapps.list"), "u", "/repo")[0], True)
     case("home: all of linux/ inside (sandbox.sh names both accounts): fail",
          sa.check_home(tree("repo/linux/nexon-launcher", "repo/linux/xdg-open", "repo/linux/sandbox.sh"), "u", "/repo")[0], False)
     case("home: the desktop's other programs listed inside: fail",

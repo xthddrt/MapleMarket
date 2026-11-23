@@ -155,7 +155,8 @@ def check_home(root, user, repo=None):
     bad = [e for e in got if e in HOME_FORBIDDEN]
     deep = [e for e in ("MapleMarket",) if os.path.exists(f"{root}/home/{user}/{e}/config.local.json")]
     more = sorted(set(listdir(f"{root}{repo}/linux") or []) - REPO_INSIDE) if repo else []
-    apps = listdir(f"{root}/home/{user}/.local/share/applications") or []
+    # (programs only: a program inside writes its own empty mimeapps.list there, 2026-11-23)
+    apps = [e for e in listdir(f"{root}/home/{user}/.local/share/applications") or [] if e.endswith(".desktop")]
     if more or len(apps) > 1:
         return False, "; ".join(w for w in (f"the repo's linux/ shows {len(more)} files beyond its two scripts" if more else "",
                                             f"{len(apps)} of the desktop's programs listed" if len(apps) > 1 else "") if w)
