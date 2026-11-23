@@ -251,7 +251,8 @@ PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x229 betwe
 
 def parse_shop(b):
     """A shop owner's 0x229: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
-    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known)}, else
+    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known),
+    "permit" (its store permit's item id: sign_kind)}, else
     None (no shop). Checked on 2026-11-15's recording against 363 signs found on screen: the owner's x is the sign's
     click point + the room view's offset, within 1 px; y within 8 px (the screen finder's own steps)."""
     if len(b) < 70 or b[-42:-39] != b"nN\x00":
@@ -264,8 +265,21 @@ def parse_shop(b):
             if kind in (3, 4) and users < 10:
                 xy = _owner_xy(b, s - 14)
                 return {"title": b[s:end].decode("latin1"), "shop_id": obj, "users": users,
-                        "x": xy[0] if xy else None, "y": xy[1] if xy else None}
+                        "x": xy[0] if xy else None, "y": xy[1] if xy else None,
+                        "permit": struct.unpack_from("<I", b, end)[0]}
     return None
+
+
+# The store permit (the item id right after the sign's title) decides how the shop looks (2026-11-23's 862 signs found
+# on screen, a booth's counter seen under 11 of 608 Regular ones and 223 of 254 of the others, the rest hidden):
+BALLOON_PERMITS = (5140000, 5140006)            # Regular Store Permit: a speech balloon over its owner
+BOOTH_PERMITS = (5140002, 5140003, 5140005)     # Pink, Fall, Special: a booth (pink, wooden, yellow) with a counter
+
+
+def sign_kind(shop):
+    """"balloon", "booth", or None (a permit not seen yet: Summer 5140001, Spring 5140004) for a parse_shop."""
+    p = shop.get("permit")
+    return "balloon" if p in BALLOON_PERMITS else "booth" if p in BOOTH_PERMITS else None
 
 
 def _owner_xy(b, sign_at):

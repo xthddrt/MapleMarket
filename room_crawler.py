@@ -966,10 +966,54 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
     return out
 
 
+# The packet path's signs at the top and right edges (owner, 2026-11-23: "Yes, build it"). On 2026-11-19, 754 of 1,966
+# rooms were looked at on screen for a sign at the screen's edge: 688 the top row of the upstairs rooms (its balloons
+# above the screen, only a tail or the coins' last rows showing; booths by their counter) and 54 at the right edge
+# (coins at x 1314-1349 showing, the board cut off).
+TOP_STRIP_H = 120   # a top-row sign's parts that show lie in this strip (tails at y 0-34, booth counters at y 50-90)
+RIGHT_COINS_X = 12  # a sign point at least this far from the right edge: its coins show, though its board is cut off
+
+
+def at_top(point, shape):
+    """A sign point under the top bar or above the screen, across the screen's width (the top row of the upstairs
+    rooms: only parts of its signs show)."""
+    return 10 <= point[0] <= shape[1] - RIGHT_COINS_X and point[1] < TOP_BAR_H + 7
+
+
+def coins_in_view(point, shape):
+    """in_plain_view, or a sign at the right edge whose coins still show (it is clicked on its coins: click_spot)."""
+    x, y = point
+    return 10 <= x <= shape[1] - RIGHT_COINS_X and TOP_BAR_H + 7 <= y <= shape[0] - 50 and not on_minimap_bar(x, y)
+
+
+def top_signs(frame):
+    """The signs find_shops sees in the frame's top strip: [(point to double-click, its sign's point, board click, tail
+    click, found by)] (a balloon found by its "tail", or a booth by its "counter", stands for its sign: STANDS_FOR;
+    else its "coins")."""
+    points = find_shops(frame[:TOP_STRIP_H])
+    return [(p, STANDS_FOR.get(p, p), BOARD_CLICKS.get(p), TAIL_CLICKS.get(p),
+             "tail" if p in TAIL_CLICKS else "counter" if p in STANDS_FOR else "coins") for p in points]
+
+
+TOP_FOUND_BY = {"balloon": ("tail", "coins"), "booth": ("counter", "coins"), None: ("tail", "counter", "coins")}
+
+
+def top_match(signs, point, taken, kind=None):
+    """The top_signs entry whose sign stands where the server puts `point` (SAME_COLUMN; a point above the screen
+    counts as at y 3, where find_shops puts a cut-off sign), found the way its kind shows (packet_shop.sign_kind: a
+    balloon by its tail or coins, a booth by its counter or coins), nearest first; None if none is free."""
+    x, y = point[0], max(3, point[1])
+    cands = [(abs(s[1][0] - x) + abs(s[1][1] - y), s) for s in signs if s[0] not in taken and s[4] in TOP_FOUND_BY[kind]
+             and abs(s[1][0] - x) <= SAME_COLUMN[0] and abs(s[1][1] - y) <= SAME_COLUMN[1]]
+    return min(cands)[1] if cands else None
+
+
 def packet_look(hwnd, room, view, known):
     """The room's shops from the server's list and one screenshot (look_round's dict, plus "ids": {point: owner id}),
     or (None, why) when the screen has to be looked at instead: the room's view not learned, a shop to open without a
-    place or at the screen's edge, or its coins not where expected after PACKET_FRAMES screenshots."""
+    place or at the screen's edge (left, bottom, or a top-row sign whose tail, coins or counter isn't seen), or its
+    coins not where expected after PACKET_FRAMES screenshots."""
+    import packet_shop
     off = view_offset(room)
     if off is None:
         return None, "this room's view isn't learned yet"
@@ -981,6 +1025,7 @@ def packet_look(hwnd, room, view, known):
     if len(set(expect.values())) < len(expect):
         return None, "two shops at one point"
     frame, found, edge = None, {}, {}
+    top, top_seen = {}, {}   # a top-row shop: its top_signs entry, and the frame it was seen in
     todo = [oid for oid in expect if oid not in known]
     for n in range(PACKET_FRAMES):
         if n:
@@ -989,10 +1034,19 @@ def packet_look(hwnd, room, view, known):
         if sr.is_blank(shot):
             continue
         frame = shot
+        strip = None
         for oid in todo:
-            if oid in edge:
+            if oid in edge or oid in top:
                 continue
-            if not in_plain_view(expect[oid], frame.shape):
+            if at_top(expect[oid], frame.shape):
+                # (its tail, its coins' last rows or its booth's counter, as the screen look finds them; not seen in
+                #  any screenshot: the screen look, below)
+                strip = top_signs(frame) if strip is None else strip
+                m = top_match(strip, expect[oid], {t[0] for t in top.values()}, packet_shop.sign_kind(view[oid]))
+                if m is not None:
+                    top[oid], top_seen[oid] = m, frame
+                continue
+            if not coins_in_view(expect[oid], frame.shape):
                 # (cut off at the left edge: clicked on the part that shows, by where the server puts it; a sign off
                 #  the left edge with nothing showing can't be clicked, from here or by the screen look: left out)
                 e = edge_click(expect[oid], frame.shape, frame)
@@ -1007,11 +1061,14 @@ def packet_look(hwnd, room, view, known):
                 q = coin_near(frame, expect[oid])
                 if q is not None:
                     found[oid] = q
-        if len(found) + len(edge) == len(todo):
+        if len(found) + len(edge) + len(top) == len(todo):
             break
     if frame is None:
         return None, "every screenshot came out black"
-    todo = [oid for oid in todo if oid not in edge]
+    unseen_top = [oid for oid in todo if at_top(expect[oid], frame.shape) and oid not in top]
+    if unseen_top:
+        return None, f"{view[unseen_top[0]]['title']!r} is at the screen's edge (top row, not seen)"
+    todo = [oid for oid in todo if oid not in edge and oid not in top]
     if 2 * len(found) < len(todo):
         # (most coins where expected: the view is right, and a sign hidden a moment, by a player in front, an effect
         #  or a chat bubble, is clicked where it stands; the shop that opens is checked by its owner's id)
@@ -1023,15 +1080,26 @@ def packet_look(hwnd, room, view, known):
     if unseen:
         print(f"  note: {len(unseen)} shop(s) off the left edge with nothing showing: not clickable from here "
               f"({', '.join(repr(view[o]['title']) for o in unseen)})")
+    if top:
+        print(f"  note: {len(top)} top-row sign(s) found at the top edge by their tail, coins or counter")
     edge = {oid: e for oid, e in edge.items() if e is not None}
-    points = {oid: found.get(oid, p) for oid, p in expect.items() if oid not in unseen}
+    points = {oid: top[oid][0] if oid in top else found.get(oid, p) for oid, p in expect.items() if oid not in unseen}
     shops = in_visit_order(list(points.values()))
     clicks = {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
               if p[1] - 7 + BOARD_FROM_COINS[1] >= 3}
     clicks.update({points[oid]: e for oid, e in edge.items()})
-    return {"shops": shops, "location": {p: p for p in shops}, "board_clicks": clicks,
-            "tail_clicks": {}, "seen_in": {p: frame for p in shops}, "frame": frame,
-            "ids": {p: oid for oid, p in points.items()}}, None
+    # (a top-row sign is clicked as the screen look would: its board, else its coins or tail tip, or its booth's counter)
+    for oid, (p, _, board, _, _) in top.items():
+        clicks.pop(p, None)
+        if board is not None:
+            clicks[p] = board
+    location = {p: p for p in shops}
+    location.update({p: sign for p, sign, _, _, _ in top.values()})
+    seen_in = {p: frame for p in shops}
+    seen_in.update({top[oid][0]: f for oid, f in top_seen.items()})
+    return {"shops": shops, "location": location, "board_clicks": clicks,
+            "tail_clicks": {p: tail for p, _, _, tail, _ in top.values() if tail is not None}, "seen_in": seen_in,
+            "frame": frame, "ids": {p: oid for oid, p in points.items()}}, None
 
 
 def relook_needed(found, previous):

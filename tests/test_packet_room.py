@@ -40,13 +40,18 @@ def player(char_id, x, y, title, shop_id, users=0, pet=None):
 
 s = ps.parse_shop(player(77, -120, -416, "Stuff", 23456, 1))
 checks.append(("a shop, no pet: title, shop number, visitors, owner's place", s,
-               {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416}))
+               {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416, "permit": 0x4E6E00}))
 s = ps.parse_shop(player(78, 1500, 1188, "cheap scrolls", 23457, pet="Brown Puppy"))
 checks.append(("a pet out: the owner's place, not the pet's", (s["x"], s["y"], s["shop_id"]), (1500, 1188, 23457)))
 chair = player(80, 300, -200, "chair", 23458).replace(b"\x01\x01\x00\x00\x00\x01", b"\x01\x01\x01\x00\x00\x01")
 checks.append(("sitting on a chair (a flag 01): the owner's place", (ps.parse_shop(chair)["x"], ps.parse_shop(chair)["y"]),
                (300, -200)))
 checks.append(("no shop sign: None", ps.parse_shop(player(79, 0, 0, "x", 1)[:-43] + bytes(43)), None))
+booth = player(81, 10, 20, "booth", 23459).replace(b"\x00nN\x00", b"\x25nN\x00")   # (5140005 = 0x4E6E25)
+checks.append(("the store permit after the title: a booth's (Special), a balloon's (Regular), one not seen yet",
+               (ps.parse_shop(booth)["permit"], ps.sign_kind(ps.parse_shop(booth)),
+                ps.sign_kind({"permit": 5140000}), ps.sign_kind({"permit": 5140001})),
+               (5140005, "booth", "balloon", None)))
 setfield = bytearray(103)
 setfield[0:2] = struct.pack("<H", 0x1A5)
 struct.pack_into("<I", setfield, 36, ps.FM_MAP + 7)
@@ -222,7 +227,36 @@ try:
                    (why, look is not None and 9 not in look["ids"].values()), (None, True)))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "top", "shop_id": 9, "users": 0,
                                                      "x": 300 + OFF[0], "y": 5 + OFF[1]}}, {4: (None, None, "x")})
-    checks.append(("... a sign to open at the top edge: the screen look", (look, why), (None, "'top' is at the screen's edge")))
+    checks.append(("... a top-row sign with nothing of it showing: the screen look", (look, why),
+                   (None, "'top' is at the screen's edge (top row, not seen)")))
+    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 42 px right of its point
+    tailed = frame.copy()
+    tailed[0:rc.BALLOON_TAIL.shape[0], 320:320 + rc.BALLOON_TAIL.shape[1]] = rc.BALLOON_TAIL   # tip (342, 8)
+    sr.grab = lambda hwnd: tailed
+    top9 = {"title": "top", "shop_id": 9, "users": 0, "x": 300 + OFF[0], "y": -1 + OFF[1], "permit": 5140000}
+    look, why = rc.packet_look(None, 7, {**view2, 9: top9}, {4: (None, None, "x")})
+    checks.append(("packet_look: a top-row balloon found by its tail: clicked on the tail, standing for its sign",
+                   (why, look["ids"].get((342, 8)) if look else None, look["tail_clicks"].get((342, 8)) if look else None,
+                    look["location"].get((342, 8)) if look else None), (None, 9, (342, 1), (300, 3))))
+    look, why = rc.packet_look(None, 7, {**view2, 9: dict(top9, permit=5140005)}, {4: (None, None, "x")})
+    checks.append(("... the same tail for a booth's shop (Special Store Permit): not taken, the screen look",
+                   (look, why), (None, "'top' is at the screen's edge (top row, not seen)")))
+    sr.grab = lambda hwnd: shots.append(1) or frame
+    # a sign at the right edge whose coins show (2026-11-19: 54 rooms, coins at x 1314-1349): found by its coins
+    right = frame.copy()
+    put_coin(right, (1340, 540))
+    sr.grab = lambda hwnd: right
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "right", "shop_id": 9, "users": 0, "x": 1340 + OFF[0],
+                                                     "y": 544 + OFF[1], "permit": 5140000}}, {4: (None, None, "x")})
+    checks.append(("packet_look: a sign at the right edge, its coins showing: found, clicked on its coins (board off screen)",
+                   (why, look["ids"].get((1340, 540)) if look else None,
+                    rc.click_spot((1340, 540), look["board_clicks"].get((1340, 540)), 1366) if look else None),
+                   (None, 9, (1340, 540))))
+    sr.grab = lambda hwnd: shots.append(1) or frame
+    checks.append(("at_top / coins_in_view: the top row across the width; the right edge's coins",
+                   (rc.at_top((300, -1), frame.shape), rc.at_top((5, -1), frame.shape), rc.at_top((300, 40), frame.shape),
+                    rc.coins_in_view((1340, 540), frame.shape), rc.coins_in_view((1360, 540), frame.shape),
+                    rc.in_plain_view((1340, 540), frame.shape)), (True, False, False, True, False, False)))
     warm = frame.copy()
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
     checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
