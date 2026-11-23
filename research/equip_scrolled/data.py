@@ -56,6 +56,16 @@ def families(db):
     return out
 
 
+def _middle(values):
+    """The median as a value a copy has: of an even number's two middle values, the one more copies have (the lower on a
+    tie). statistics.median gave their average, a stat like 5.5 that no copy equals: the item then had no typical copy,
+    no clean price and no fair line at all (28 items with 725 sales, Blue Jangoon Armor's 119 among them; 2026-11-22),
+    until its next clean sale made the count odd again."""
+    v = sorted(values)
+    lo, hi = v[(len(v) - 1) // 2], v[len(v) // 2]
+    return hi if v.count(hi) > v.count(lo) else lo
+
+
 def build(path, queries=()):
     """The dict main() pickles. queries [(id, item id, stats json, price, t ms, upgrades, seller, serial)]: copies to
     PRICE (model.py: listed copies), added as rows flagged "q" after everything is made from the sales; they never
@@ -100,7 +110,7 @@ def build(path, queries=()):
     typ = {}
     for i, v in clean.items():
         if len(v) >= 3:
-            typ[i] = {s: statistics.median([c.get(s, 0) for c in v]) for s in {s for c in v for s in c}}
+            typ[i] = {s: _middle([c.get(s, 0) for c in v]) for s in {s for c in v for s in c}}
     rows = [r for r in rows if r["item"] in typ]
 
     def typical(item, type_, final):

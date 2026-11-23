@@ -202,6 +202,14 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
         # metric. add that into fair value tab"): the units of every offer still up (its latest reading's quantity), over
         # the units sold a day across the last 7 days (fewer if the item is newer; at least 1 day)
         listed = int(live.groupby("quote_id", sort=False).qty.last().sum()) if len(live) else 0
+        # the cheapest ask now, in the fair price's own terms. Equipment: as the clean normal copy (price / factor), of
+        # the copies the line is drawn from; the cheapest of every copy, scrolled and worse than normal ones too, stood
+        # over 20% under the clean copy's fair for 225 of 552 items (2026-11-22)
+        ask_now = W.rnd(live.price_each.min(), 6) if len(live) else None
+        if eq is not None and FACTORS and len(live):
+            fs = [FACTORS[1].get(int(i), (0, "")) if pd.notna(i) else (0, "") for i in live.listing_id]
+            ce = [pe / f for pe, (f, src) in zip(live.price_each, fs) if src == "ident" and f > 0]
+            ask_now = W.rnd(min(ce), 6) if ce else None
         span = min(7.0, max(1.0, float(T - s.t_known.iloc[0]))) if len(s) else 7.0
         per_day = float(s[s.t_known >= T - span].quantity.sum()) / span if len(s) else 0.0
         return {
@@ -217,7 +225,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "last_sale": W.ms(s.t_known.iloc[-1]) if len(s) else None,
             "last_price": W.rnd(s.price_each.iloc[-1], 6) if len(s) else None,
             "offers_now": int(live.quote_id.nunique()) if len(live) else 0,
-            "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
+            "ask_now": ask_now,
             "listed_now": listed, "units_day": W.rnd(per_day, 4),
             "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
