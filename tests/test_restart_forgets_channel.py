@@ -37,6 +37,30 @@ finally:
     channel.STATE.clear()
     channel.STATE.update(saved[1])
 
+
+# A mismatch stops the pass it happened in, not the passes after it: room_mover._main empties the list before anything
+# else (it never was: after one mismatch every pass of the same runner stopped at its first channel change).
+class _Reached(Exception):
+    pass
+
+
+def _reached():
+    raise _Reached
+
+
+saved_confirm = channel.confirm_from_earlier_reads
+channel.MISMATCHES.append((1.0, 30, 38, 4))
+channel.confirm_from_earlier_reads = _reached   # (the first thing a pass does after emptying the list)
+try:
+    room_mover._main(["--channel", "1", "--rooms", "1"])
+    got = "the pass went on"
+except _Reached:
+    got = list(channel.MISMATCHES)
+finally:
+    channel.confirm_from_earlier_reads = saved_confirm
+    channel.MISMATCHES.clear()
+checks.append(("a new pass starts without the last pass's mismatch", got, []))
+
 fails = 0
 for name, got, want in checks:
     ok = got == want

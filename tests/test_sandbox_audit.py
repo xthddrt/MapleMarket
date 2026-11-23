@@ -57,6 +57,8 @@ with tempfile.TemporaryDirectory() as d:
     case("etc: masked (empty) inside: pass", sa.check_etc(tree(dirs=["etc/netplan", "etc/cups"]), host)[0], True)
     case("etc: a copy of the PC's netplan inside: fail", sa.check_etc(tree("etc/netplan/01.yaml", dirs=["etc/cups"]), host)[0], False)
     case("etc: folders the PC doesn't have are not asked for: pass", sa.check_etc(tree(dirs=["etc"]), tree()) [0], True)
+    case("etc: the user list's backup (passwd-, real names) readable inside: fail",
+         (lambda r: (touch(r, "etc/passwd-", text="u:x:1000:1000:Real Name:/home/u:/bin/bash\n"), sa.check_etc(r, tree())[0])[1])(tree(dirs=["etc"])), False)
 
     # /proc: hardware lists empty, boot_id its own
     case("proc: everything empty and an own boot_id: pass",
@@ -176,6 +178,13 @@ with tempfile.TemporaryDirectory() as d:
     case("ids: the PC's machine-id: fail", sa.check_ids(r, "made-up", "real-host")[0], False)
     case("home: the prefix and Chrome only: pass", sa.check_home(tree(dirs=["home/u/.wine-nexon", "home/u/.config"]), "u")[0], True)
     case("home: an .ssh folder inside: fail", sa.check_home(tree(dirs=["home/u/.ssh"]), "u")[0], False)
+    case("home: of the repo's linux/ only the two scripts run inside: pass",
+         sa.check_home(tree("repo/linux/nexon-launcher", "repo/linux/xdg-open", "home/u/.local/share/applications/nxl.desktop",
+                            "home/u/.local/share/applications/mimeapps.list"), "u", "/repo")[0], True)
+    case("home: all of linux/ inside (sandbox.sh names both accounts): fail",
+         sa.check_home(tree("repo/linux/nexon-launcher", "repo/linux/xdg-open", "repo/linux/sandbox.sh"), "u", "/repo")[0], False)
+    case("home: the desktop's other programs listed inside: fail",
+         sa.check_home(tree("home/u/.local/share/applications/nxl.desktop", "home/u/.local/share/applications/other.desktop"), "u", "/repo")[0], False)
     case("home: config.local.json (the token) inside: fail",
          sa.check_home(tree("home/u/MapleMarket/config.local.json"), "u")[0], False)
 

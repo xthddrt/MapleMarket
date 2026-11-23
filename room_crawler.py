@@ -1309,6 +1309,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         if look is None:
             raise RuntimeError("Every look at the room came out black; not crawling (a room that seems empty "
                                "would count as completely crawled)")
+        # (the server's list again after the look: one read too early has grown by now; it stayed in use as it was,
+        #  saved as the room's list and deciding which shops were read before: 2026-11-22 10:24, 10 of 22 listed and 13
+        #  shops read before opened again; code review)
+        grown = packet_shop.room_view(room, wait_s=0) if view is not None else None
+        if grown is not None and grown.keys() != view.keys():
+            view, known = grown, known_shops(db, sr.CHANNEL, grown)
         previous = previous_found(db, sr.CHANNEL, room)
         # (no shop found and no other player on the minimap: an empty room, no second look; owner, 2026-11-12: "if you see
         # no red dot ... skip that room"; the second look cost ~4 s of an empty room's 5)
@@ -1757,6 +1763,16 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # every shop found was tried (none skipped by stopping early); a buy-order visit opens only its shops: never
             # complete (a complete crawl says who has closed their shop)
             finished_all = targets is None
+            # Nor one whose list of the room was read before the server had sent it all: a lagging channel sends the
+            # room's players in batches seconds apart (2026-11-22 12:13, channel 3 room 19: 13 of 21 shops listed when
+            # the list was read, the rest 3-4 s later; saved as complete, the 8 never opened counted as closed until
+            # the next visit). The list now has owners the one used lacked (or they opened since): not complete.
+            late = packet_shop.room_shops(room) if finished_all and listed is not None else None
+            missed = [o for o in late or {} if o not in listed]
+            if missed:
+                finished_all = False
+                print(f"  note: the server lists {len(missed)} shops now that its list lacked when the room was "
+                      f"entered: not counted as a complete crawl")
         # A shop opened in doubt (its title matched no board) and not read since: keep it, without a spot.
         for scan in doubted.values():
             if not any(same_shop(scan, s) for s in scanned):

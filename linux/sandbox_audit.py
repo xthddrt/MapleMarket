@@ -20,7 +20,9 @@ Why each check (sandbox.sh's header says what it hides):
           any variable at all in the sandbox's first process (bwrap itself: it kept its starter's whole environment).
   ids     machine-id, host name: the sandbox's own.
   wmi     Wine's WMI (wbemprox.dll) without its Wine names ("Wine Audio Device", "Wine Disk Drive"): the patched copy.
-  home    nothing of the real home folder (ssh keys, config.local.json and its token).
+  home    nothing of the real home folder (ssh keys, config.local.json and its token); of this checkout's linux/ only
+          nexon-launcher and xdg-open (sandbox.sh names both accounts, other files this PC's real zone); of the
+          desktop's programs only the nxl:// handler.
   net     the internet only: no route or neighbour of this PC's LAN, the fence's rules in place, a gateway MAC that is
           none of this PC's (NGS sends it).
   tz      a time zone that isn't this PC's (the VPN exit's).
@@ -44,7 +46,8 @@ import sys
 
 # /etc folders that describe this PC's setup; inside they are empty (linux/sandbox.sh masks them)
 ETC_MASKED = ("netplan", "NetworkManager", "wpa_supplicant", "network", "networkd-dispatcher", "cups", "cupshelpers", "ufw",
-              "openvpn", "bluetooth", "sudoers.d", "credstore.encrypted", "gdm3")
+              "openvpn", "bluetooth", "sudoers.d", "credstore.encrypted", "gdm3", "netns")
+REPO_INSIDE = {"nexon-launcher", "xdg-open"}   # of the repo's linux/: the two scripts run inside (sandbox.sh names both accounts)
 # /proc files and folders that list this PC's hardware or its swap files; inside they are empty
 PROC_MASKED_FILES = ("modules", "partitions", "diskstats", "interrupts", "misc", "devices", "key-users", "swaps")
 PROC_MASKED_DIRS = ("bus", "asound", "scsi", "acpi")
@@ -106,6 +109,7 @@ def check_opt(root):
 
 def check_etc(root, host="/etc"):
     open_ = [d for d in ETC_MASKED if os.path.isdir(f"{host}/{d}") and listdir(f"{host}/{d}") and listdir(f"{root}/etc/{d}")]
+    open_ += ["passwd- (real names)"] if read(f"{root}/etc/passwd-", 64) else []
     return not open_, ("host setup folders empty inside" if not open_ else "readable inside: " + ", ".join(open_))
 
 
@@ -144,10 +148,18 @@ def check_ids(root, host_machine_id, host_name):
     return not bad, ("own machine-id, host name and UUID" if not bad else "missing or this PC's: " + ", ".join(bad))
 
 
-def check_home(root, user):
+def check_home(root, user, repo=None):
+    """repo: this checkout's folder; of its linux/ only REPO_INSIDE may show inside, and of the desktop's programs
+    (~/.local/share/applications) only the one nxl:// handler."""
     got = listdir(f"{root}/home/{user}") or []
     bad = [e for e in got if e in HOME_FORBIDDEN]
     deep = [e for e in ("MapleMarket",) if os.path.exists(f"{root}/home/{user}/{e}/config.local.json")]
+    more = sorted(set(listdir(f"{root}{repo}/linux") or []) - REPO_INSIDE) if repo else []
+    # (programs only: a program inside writes its own empty mimeapps.list there, 2026-11-23)
+    apps = [e for e in listdir(f"{root}/home/{user}/.local/share/applications") or [] if e.endswith(".desktop")]
+    if more or len(apps) > 1:
+        return False, "; ".join(w for w in (f"the repo's linux/ shows {len(more)} files beyond its two scripts" if more else "",
+                                            f"{len(apps)} of the desktop's programs listed" if len(apps) > 1 else "") if w)
     return not bad and not deep, (f"home inside: {', '.join(got)}" if not (bad or deep) else f"real home content inside: {', '.join(bad + deep)}")
 
 
@@ -340,7 +352,7 @@ def main(argv):
         ("env", check_env(sandbox_pids(init), init)),
         ("wmi", check_wmi(root)),
         ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
-        ("home", check_home(root, user)),
+        ("home", check_home(root, user, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
         ("net", check_net(init, host_macs())),
         ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
         ("chrome", check_chrome(root, os.path.expanduser("~/.config/google-chrome-maple" + ("" if disp == "5" else f"-{disp}")))),
