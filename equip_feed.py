@@ -64,16 +64,28 @@ def share(fair):
     return CURVE["lo"] + (CURVE["hi"] - CURVE["lo"]) / (1 + (CURVE["mid"] / fair) ** CURVE["g"])
 
 
+def serial_key(serial):
+    """A copy's serial as every reading of it has it: its first 10 hex digits. The readings of 2026-11-15 to 11-18 hold
+    '000000' and those 10 (the serial read 3 bytes early, until packet_shop's fix of 11-18; tools/repair_serials.py was
+    never run on them): 86,534 of those are the first 10 of a later reading's serial, and no two of 764,644 full
+    serials share theirs (2026-11-22). Until then a copy read in both forms was two copies: 1,027 sales counted the
+    copy's own earlier sale as another copy's."""
+    if not serial:
+        return serial
+    return serial[6:] if serial.startswith("000000") else serial[:10]
+
+
 def price(group, seller, serial):
     """{n, na, fair, c1, fair_used, bid} of a copy of this group (the table's {"s": [[price, seller, serial]] its sales
     in time order, "a": [[price, seller, serial]] its live asks}) offered by seller, or None under IDENT_MIN sales."""
-    sales = [p for p, s, c in group["s"] if s != seller and (serial is None or c != serial)]
+    serial = serial_key(serial)   # (the table's too, below: one made before 2026-11-22 holds whole serials)
+    sales = [p for p, s, c in group["s"] if s != seller and (serial is None or serial_key(c) != serial)]
     n = len(sales)
     if n < IDENT_MIN:
         return None
     y = [math.log10(p) for p in sales]
     s5 = wmedian(y, [0.5 ** ((n - 1 - k) / IDENT_HL) for k in range(n)])
-    asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or c != serial)]
+    asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or serial_key(c) != serial)]
     fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
     fair = 10 ** fair
     c1 = round(10 ** min(asks)) if asks else None

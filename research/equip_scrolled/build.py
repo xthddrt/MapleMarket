@@ -53,6 +53,17 @@ ARMOR_PREFIX = {"Bottom": "bottomwear", "Top": "topwear", "Outfit": "overall arm
 FAIR_DIR = os.path.join(ROOT, "central", "fair_web", "item")
 
 
+def serial_key(serial):
+    """A copy's serial as every reading of it has it: its first 10 hex digits. The readings of 2026-11-15 to 11-18 hold
+    '000000' and those 10 (the serial read 3 bytes early, until packet_shop's fix of 11-18; tools/repair_serials.py was
+    never run on them): 86,534 of those are the first 10 of a later reading's serial, and no two of 764,644 full
+    serials share theirs (2026-11-22). Until then a copy read in both forms was two copies: 1,027 sales counted the
+    copy's own earlier sale as another copy's."""
+    if not serial:
+        return serial
+    return serial[6:] if serial.startswith("000000") else serial[:10]
+
+
 def ms(iso):
     return int(datetime.fromisoformat(iso).timestamp() * 1000)
 

@@ -290,6 +290,8 @@ def _rsync(remote, dest):
             os.remove(side)
     subprocess.run(["rsync", "-z", "--no-whole-file", "--rsync-path=sudo rsync", "-e", " ".join(["ssh", *SSH]),
                     f"ubuntu@{HOST}:{snap}", dest], check=True)
+    # (not left on the server: 1.6 GB a PC; four such files held 4.9 of its last 9 GB, 2026-11-22)
+    subprocess.run(["ssh", *SSH, f"ubuntu@{HOST}", f"sudo rm -f {snap} {snap}-wal {snap}-shm"])
     for side in (dest + "-wal", dest + "-shm"):   # (opened between the two, by a reader)
         if os.path.exists(side):
             os.remove(side)

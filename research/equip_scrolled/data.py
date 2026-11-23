@@ -35,7 +35,7 @@ from functools import reduce
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ARMOR_PREFIX, COL, ROOT, TIP, Fair, load_scrolls, ms  # noqa: E402
+from build import ARMOR_PREFIX, COL, ROOT, TIP, Fair, load_scrolls, ms, serial_key  # noqa: E402
 
 H = 3600 * 1000
 
@@ -133,7 +133,7 @@ def build(path, queries=()):
         if r["item_id"] in typ:
             type_, L, final = parse(r["stats"])
             if type_ in touched and L == gi[r["item_id"]]["upgrade_slots"] and typical(r["item_id"], type_, final):
-                reads[r["item_id"]][r["serial"]].append((ms(r["scanned_at"]), r["price"], r["shop"]))
+                reads[r["item_id"]][serial_key(r["serial"])].append((ms(r["scanned_at"]), r["price"], r["shop"]))
     asks = {}   # item -> arrays over readings: t, price, serial index, gone-known time of the serial
     for i, by_serial in reads.items():
         T, P, S, G = [], [], [], []

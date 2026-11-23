@@ -514,7 +514,11 @@ def main(argv=None):
             equip = False
             factors = os.path.join(CENTRAL, "equip_fair.pkl")
             age = (time.time() - os.path.getmtime(factors)) / 60 if os.path.exists(factors) else None
-            if (args.equip_every and age is not None and age < args.equip_every
+            whole = os.path.join(CENTRAL, "central.db.whole")   # (fetch_central: when the whole file was last copied)
+            # (not across a whole copy: it is fetched when rows changed in place, e.g. the server worked every sale out
+            #  again under new ids, 2026-11-22; the factors are by sale id)
+            since_whole = os.path.exists(factors) and (not os.path.exists(whole) or os.path.getmtime(factors) > os.path.getmtime(whole))
+            if (args.equip_every and age is not None and age < args.equip_every and since_whole
                     and mm_paths.earlier_state(factors, mm_paths.fingerprint(research_db))):
                 log(f"[equipment model] its last run is {age:.0f} min old (--equip-every {args.equip_every:g}): kept; the "
                     "copies read since have no factor yet")

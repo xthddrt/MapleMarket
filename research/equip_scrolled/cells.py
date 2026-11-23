@@ -38,7 +38,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ov  # noqa: E402
-from build import ROOT, TIP, ms  # noqa: E402
+from build import ROOT, TIP, ms, serial_key  # noqa: E402
 
 H = 3600 * 1000
 LIVE_H = 6
@@ -257,14 +257,14 @@ def load(pkl, db_path, loc=None):
         at = {i: (ch, rm) for i, ch, rm in db.execute("SELECT id, channel, room FROM sales")}
         for r in d["rows"]:
             r["price"] = r["price"] / f(*at.get(r["id"], (None, None)))
-    keys = {i: (seller, serial) for i, seller, serial in db.execute("SELECT id, seller, serial FROM sales")}
+    keys = {i: (seller, serial_key(serial)) for i, seller, serial in db.execute("SELECT id, seller, serial FROM sales")}
     shop = "s.seller || '|' || s.channel || '|' || s.room"
     scans = collections.defaultdict(list)
     for k, at in db.execute(f"SELECT {shop}, s.scanned_at FROM scans s WHERE s.excluded IS NULL AND s.complete IS NOT 0"):
         scans[k].append(ms(at))
     for v in scans.values():
         v.sort()
-    listings = ((item, stats, price / f(ch, rm), serial, ms(at), k, seller) for item, stats, price, serial, at, k, seller, ch, rm in db.execute(
+    listings = ((item, stats, price / f(ch, rm), serial_key(serial), ms(at), k, seller) for item, stats, price, serial, at, k, seller, ch, rm in db.execute(
         f"SELECT l.item_id, l.stats, l.price, l.serial, s.scanned_at, {shop}, s.seller, s.channel, s.room FROM listings l JOIN scans s "
         "ON s.id = l.scan_id WHERE l.stats_checked = 1 AND l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL "
         "AND l.sold = 0 AND s.excluded IS NULL"))
