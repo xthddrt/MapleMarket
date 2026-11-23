@@ -121,6 +121,18 @@ try:
 finally:
     sr.find_anchor, rc.popup_ok_button, sr.grab, sr.is_blank = _find, _popup, _grab, _blank
 
+# in_visit_order: FM1's bottom row of 2026-11-23 13:54 (a booth at y 440, balloons at 475-493): one row, left to right
+fm1 = [(43, 43), (488, 37), (612, 32), (230, 249), (373, 235), (518, 239), (374, 475), (826, 440), (987, 478),
+       (517, 487), (645, 493), (1177, 489)]
+checks.append(("in_visit_order: FM1's bottom row as one row, left to right (was 374, 826, 987, then 517, 645, 1177)",
+               rc.in_visit_order(fm1),
+               [(43, 43), (488, 37), (612, 32), (230, 249), (373, 235), (518, 239),
+                (374, 475), (517, 487), (645, 493), (826, 440), (987, 478), (1177, 489)]))
+checks.append(("... signs 60 px apart in height stay two rows", rc.in_visit_order([(500, 300), (100, 240), (900, 245)]),
+               [(100, 240), (900, 245), (500, 300)]))
+checks.append(("SERVER_ANSWER_S: a late server answer (oorg: ~1.5 s after the press) is waited for",
+               rc.SERVER_ANSWER_S >= 1.8, True))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

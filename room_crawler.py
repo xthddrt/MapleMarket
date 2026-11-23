@@ -223,10 +223,13 @@ def find_shops(frame):
 
 def in_visit_order(points):
     """Row by row, top to bottom, each row left to right. Signs on the same platform sit a few
-    pixels apart in height (booths vs signs held by characters), so group by nearness."""
+    pixels apart in height (booths vs signs held by characters), so group by nearness: a sign within SAME_ROW_PX of
+    the row's lowest one so far joins it (2026-11-23, FM1's bottom row: a booth at y 440 and balloons at y 475-493
+    were two rows measured from the row's first sign, and the clicks went left to right twice; platforms stand ~200 px
+    apart)."""
     rows = []
     for x, y in sorted(points, key=lambda p: p[1]):
-        if rows and y - rows[-1][0][1] <= SAME_ROW_PX:
+        if rows and y - rows[-1][-1][1] <= SAME_ROW_PX:
             rows[-1].append((x, y))
         else:
             rows.append([(x, y)])
@@ -693,6 +696,11 @@ LATE_SHOP_WAIT_S = 0.7    # after wait_for_shop gave up: a shop window that open
 # (owner, 2026-11-15: "you take too long after each attempt to open shop and it doesn't open ... that time should be
 # reduced": ~4.5 s each); one it has opened gets its window waited for a little longer
 SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 1.0
+# ... but not always: the server can answer later (2026-11-23 13:54:29, FM1's first click: oorg's shop opened ~1.5 s after
+# the press, was taken as not opened, left open, closed unread before the next click and read again at the end; owner:
+# "it wasn't full i saw the shop open"). So with the server's messages, its answer is awaited up to this long after the
+# click before the click counts as not opened (the window then as above); a click that opened nothing costs ~1 s more.
+SERVER_ANSWER_S = 2.0
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1652,7 +1660,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
                                    quick=True)
             clicks += 1
-            if opened is None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
+            if opened is None and fast and packet_shop.FEED.opened_since(
+                    int(t_before_click * 1e9), max(0.0, SERVER_ANSWER_S - (time.time() - t_before_click))):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
             if opened is None or opened == "popup":
                 char_check_due = True
