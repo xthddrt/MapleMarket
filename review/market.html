@@ -163,10 +163,13 @@ function upgradesText(li) {
   return `scrolled ${li.upgrades}×` + (failed == null ? "" : failed < 0 ? ' <span class="flag">(slots don\'t add up)</span>' : `, ${failed} failed`)
     + (left != null ? `, ${left} slot${left === 1 ? "" : "s"} left` : "");
 }
-// why the latest visit couldn't read a shop (crawl_shops.outcome; left_out: read, but the reading was left out)
+// why the latest visit couldn't read a shop (crawl_shops.outcome; left_out: read, but the reading was left out).
+// 'known' is not one of them: a shop read before that the game still lists isn't opened again (62% of the shops; they
+// all carried "not read last visit" until 2026-11-22)
+const SKIPPED = r => r.last_visit_outcome === "known";
 const OUTCOME = {full: "full", not_opened: "didn't open", opens_another_shop: "its sign opened another shop",
                  under_minimap: "under the minimap", not_read: "didn't read", not_tried: "not tried", left_out: "reading left out"};
-const unopened = r => (r.last_visit_unopened ? ` <span class="flag" title="The latest visit to this shop couldn't read it: this is its listing as last read">not read last visit</span>` : "")
+const unopened = r => (r.last_visit_unopened && !SKIPPED(r) ? ` <span class="flag" title="The latest visit to this shop couldn't read it: this is its listing as last read">not read last visit</span>` : "")
   + (r.room_visit_complete === 0 ? ` <span class="flag" title="This room has had no complete visit yet: every shop read there is listed, and one an interrupted visit didn't reach may have closed">room not fully visited</span>` : "");
 // ISO times carry their PC's UTC offset (desk1 and desk2 may differ): sorted as times, not as text
 const TIMES = ["seen_at", "last_checked", "last_seen"];
@@ -434,7 +437,8 @@ function drawDetail(t, r, d, p, loading) {
       <b>Offer</b><span>${fmt(r.quantity)} left${listed}${r.listed_quantity > r.quantity ? ` (${fmt(r.listed_quantity - r.quantity)} sold)` : ""}${exact}, ${priceText(r.bundle_size, r.price)}${flagIf(notOk(r.price_checked), "price")} (${each(r.price_each)} each)</span>
       ${r.reason ? `<b>Last seen</b><span>${esc(r.last_seen)} · <span class="flag">not current: ${esc(r.reason)}</span></span>`
         : `<b>Checked</b><span>${esc(r.last_checked)}</span>`}
-      ${r.last_visit_unopened ? `<b>Last visit</b><span class="flag">The latest visit to this shop couldn't read it
+      ${r.last_visit_unopened && SKIPPED(r) ? `<b>Last visit</b><span>Not opened again: read before, and the game still lists this shop. This is its listing as read then.</span>`
+        : r.last_visit_unopened ? `<b>Last visit</b><span class="flag">The latest visit to this shop couldn't read it
         (${OUTCOME[r.last_visit_outcome] || esc(r.last_visit_outcome)}): this is its listing as last read.</span>` : ""}
       ${r.room_visit_complete === 0 ? `<b>Room</b><span class="flag">No complete visit of this room yet: every shop read there is listed (one an interrupted visit didn't reach may have closed).</span>` : ""}`;
   $("#detail").innerHTML = `${itemCard(r, li)}
