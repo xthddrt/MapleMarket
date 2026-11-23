@@ -133,6 +133,19 @@ checks.append(("... signs 60 px apart in height stay two rows", rc.in_visit_orde
 checks.append(("SERVER_ANSWER_S: the server's answer awaited 1.0 s past the window's own wait (99.8% of answers)",
                round(rc.SERVER_ANSWER_S - rc.SHOP_OPEN_WAIT_FAST_S, 2), 1.0))
 
+# in_owner_order: by where each character stands (the server's place), not the click points
+OFFV = (-591, 978)
+pts = {(43, 43): 1, (488, 37): 2, (826, 440): 3, (374, 475): 4, (517, 487): 5, (230, 249): 6}
+view_o = {1: {"x": 43 - 591, "y": 978 + 50}, 2: {"x": 470 - 591, "y": 978 + 50}, 3: {"x": 830 - 591, "y": 978 + 470},
+          4: {"x": 374 - 591, "y": 978 + 470}, 5: {"x": 517 - 591, "y": 978 + 470}, 6: {"x": 230 - 591, "y": 978 + 250}}
+checks.append(("in_owner_order: rows by the characters' height, each left to right by their x (the booth's sign at y 440 "
+               "joins its platform's row)", rc.in_owner_order(list(pts), pts, view_o, OFFV),
+               [(43, 43), (488, 37), (230, 249), (374, 475), (517, 487), (826, 440)]))
+checks.append(("... a sign the list doesn't name: by its point + the view's offset",
+               rc.in_owner_order([(900, 260), (230, 249)], {(230, 249): 6}, view_o, OFFV), [(230, 249), (900, 260)]))
+checks.append(("... no offset known for an unnamed sign: unchanged", rc.in_owner_order([(900, 260), (230, 249)], {}, view_o, None),
+               [(900, 260), (230, 249)]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

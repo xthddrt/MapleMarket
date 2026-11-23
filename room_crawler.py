@@ -236,6 +236,29 @@ def in_visit_order(points):
     return [p for row in rows for p in sorted(row)]
 
 
+def in_owner_order(shops, ids, view, off):
+    """The shops row by row, top to bottom, each row left to right, by where each shop's character stands (the server's
+    place for it; a sign the list doesn't name: its point + the room's view offset), not by the click points, which sit
+    at other heights on booths, balloons and cut-off signs (owner, 2026-11-23: "make sure the store open path is by
+    character's x.y location not where you exactly click to open shop"). Owners on one platform share its height; a
+    row takes owners within SAME_ROW_PX of the row's lowest so far. Unchanged when a place can't be told."""
+    def place(p):
+        s = view.get(ids.get(p))
+        if s is not None and s.get("x") is not None:
+            return s["x"], s["y"]
+        return None if off is None else (p[0] + off[0], p[1] + off[1])
+    at = {p: place(p) for p in shops}
+    if any(v is None for v in at.values()):
+        return shops
+    rows = []
+    for p in sorted(shops, key=lambda q: (at[q][1], at[q][0])):
+        if rows and at[p][1] - at[rows[-1][-1]][1] <= SAME_ROW_PX:
+            rows[-1].append(p)
+        else:
+            rows.append([p])
+    return [p for row in rows for p in sorted(row, key=lambda q: at[q][0])]
+
+
 def popup_ok_button(frame):
     """Where the OK button of a game message box (e.g. "The room is full.") is, or None."""
     scores = cv2.matchTemplate(frame, OK_BUTTON, cv2.TM_CCOEFF_NORMED)
@@ -1466,6 +1489,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             shops[:] = in_visit_order(shops)
             print(f"  added from the server's list ({len(added)} not found on screen): {', '.join(map(repr, added))}")
     ids = ids or {}
+    if view is not None:   # (owner, 2026-11-23: the order by where each shop's character stands, not the click point)
+        shops[:] = in_owner_order(shops, ids, view, view_offset(room))
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
         SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
