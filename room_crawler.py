@@ -699,9 +699,12 @@ SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 
 # ... but not always: the server can answer later (2026-11-23 13:54:29, FM1's first click: oorg's shop opened ~1.5 s after
 # the press, was taken as not opened, left open, closed unread before the next click and read again at the end; owner:
 # "it wasn't full i saw the shop open"). So with the server's messages, its answer is awaited up to this long after the
-# click (the press done) before the click counts as not opened (the window then as above): SHOP_OPEN_WAIT_FAST_S + 0.5 s
-# (owner: "lets do 0.5 seconds extra instead of 1s just to save some time"; watched whether it is enough).
-SERVER_ANSWER_S = 1.3
+# click (the press done) before the click counts as not opened (the window then as above). 1.8 s, 1.0 s past
+# SHOP_OPEN_WAIT_FAST_S (owner: "lets give it the extra time as you originally planned. but can you check how long is
+# the shortest extra time"): of 2,757 visits on 2026-11-23 (each tied to its click by the seller), the server answered
+# later than 0.8 s 2.7%, 1.3 s 0.8%, 1.5 s 0.5%, 1.8 s 0.22%, and past that only 6 at 2.5-3.25 s; 10 clicks sent no
+# visit at all (they wait the whole 1.8 s).
+SERVER_ANSWER_S = 1.8
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 

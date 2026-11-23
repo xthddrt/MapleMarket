@@ -130,8 +130,8 @@ checks.append(("in_visit_order: FM1's bottom row as one row, left to right (was 
                 (374, 475), (517, 487), (645, 493), (826, 440), (987, 478), (1177, 489)]))
 checks.append(("... signs 60 px apart in height stay two rows", rc.in_visit_order([(500, 300), (100, 240), (900, 245)]),
                [(100, 240), (900, 245), (500, 300)]))
-checks.append(("SERVER_ANSWER_S: the server's answer awaited 0.5 s past the window's own wait",
-               round(rc.SERVER_ANSWER_S - rc.SHOP_OPEN_WAIT_FAST_S, 2), 0.5))
+checks.append(("SERVER_ANSWER_S: the server's answer awaited 1.0 s past the window's own wait (99.8% of answers)",
+               round(rc.SERVER_ANSWER_S - rc.SHOP_OPEN_WAIT_FAST_S, 2), 1.0))
 
 bad = 0
 for name, got, want in checks:
