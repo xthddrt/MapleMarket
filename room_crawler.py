@@ -683,6 +683,9 @@ def _leave_by_middle(hwnd, anchor):
     return False
 
 
+LAST_LEAVE = [None]   # (time.time() of the client's last leave, from the recording: close_by_packet)
+
+
 def close_by_packet(hwnd, t_opened):
     """Close the shop just read from the server's messages: Esc once the window has surely opened, the client's leave
     (C 0x181 action 3) confirming it. False when no leave came (the caller closes it the screen way, leave_shop)."""
@@ -690,12 +693,9 @@ def close_by_packet(hwnd, t_opened):
     time.sleep(max(0.0, PACKET_CLOSE_SETTLE_S - (time.time() - t_opened)))
     t_esc = time.time()
     sr.press_key("esc")
-    if packet_shop.FEED is not None and packet_shop.FEED.left_since(int(t_esc * 1e9), PACKET_LEAVE_WAIT_S):
-        # (and the server's close: the game ignores a click on the next shop until it comes, 2026-11-23 17:22, the
-        #  pre-move's clicks right after the leave: 16 of 47 sent no visit, 14 of them before the server's close;
-        #  owner: "you are clicking to open next shop slightly too early")
-        if not packet_shop.FEED.closed_since(int(t_esc * 1e9), PACKET_SERVER_CLOSE_WAIT_S):
-            print("      note: the server's close didn't come; going on")
+    left = packet_shop.FEED.left_since(int(t_esc * 1e9), PACKET_LEAVE_WAIT_S) if packet_shop.FEED is not None else []
+    if left:
+        LAST_LEAVE[0] = left[0] / 1e9   # (the next click is timed from it: PRESS_AFTER_LEAVE)
         return True
     print("      note: no leave from the client after Esc: closing the screen way")
     return False
@@ -786,6 +786,15 @@ PREMOVE = True   # (packet-driven) the cursor moved to the next shop while the s
 PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
 PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
 PACKET_SERVER_CLOSE_WAIT_S = 1.5   # the server's close follows the leave in 0.18-0.91 s (2026-11-23, 39 closes)
+# The next click after a close, timed from the client's own leave (owner, 2026-11-23: "minimum wait time between shop
+# close confirmation and next shop open click"; "based on packet information so its not an arbitary wait"). The
+# server's close isn't what the game waits for (a visit sent before it opened the shop 282 of 282 times that day); the
+# game ignores a click for a moment after its window closes (pressed ~0.05 s after the leave: 16 of 47 sent no visit).
+# So the first press waits PRESS_AFTER_LEAVE[0] after the leave, learnt as it goes: a click there that sends no visit
+# adds PRESS_STEP_UP_S, every PRESS_EASE_EVERY clicks that do take off PRESS_STEP_DOWN_S, within PRESS_AFTER_LEAVE_RANGE.
+PRESS_AFTER_LEAVE = [0.20]          # (mutable: learnt over the run; 0.20: a visit at ~0.38 s, under the 0.57 s before)
+PRESS_AFTER_LEAVE_RANGE = (0.05, 0.45)
+PRESS_STEP_UP_S, PRESS_STEP_DOWN_S, PRESS_EASE_EVERY = 0.05, 0.01, 20
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -1690,6 +1699,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
         left_by_packet = False   # (the last shop's close confirmed by the client's leave: no window can be open)
         preplaced = None   # ((number, is a retry), aim()) of the next shop: the cursor moved there while the last opened
+        eased = [0]        # (clicks after a close that took since PRESS_AFTER_LEAVE last eased)
         while queue:
             i, (x, y), retry = queue.pop(0)
             if _F10:
@@ -1775,13 +1785,28 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # (pre-moved there while the last shop opened: that very point, else aimed now; glided only if not there)
             pt = preplaced[1] if preplaced and preplaced[0] == (i, retry) else aim(x, y, cx, cy, board_click)
             preplaced = None
+            after_close = left_by_packet and LAST_LEAVE[0] is not None
+            if after_close:
+                time.sleep(max(0.0, LAST_LEAVE[0] + PRESS_AFTER_LEAVE[0] - time.time()))
             sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0, margin=pt[2], placed=True)
             t_click = time.time()
             t_first = t_before_click   # (this sign's first click: any visit since then is this sign's)
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
             visits_known = fast and packet_shop.FEED.visits_seen
             opened, visited = None, None
-            if visits_known and not packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S):
+            took = packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S) if visits_known else None
+            if visits_known and after_close:
+                if took:
+                    eased[0] += 1
+                    if eased[0] >= PRESS_EASE_EVERY:
+                        eased[0] = 0
+                        PRESS_AFTER_LEAVE[0] = max(PRESS_AFTER_LEAVE_RANGE[0], PRESS_AFTER_LEAVE[0] - PRESS_STEP_DOWN_S)
+                else:
+                    eased[0] = 0
+                    PRESS_AFTER_LEAVE[0] = min(PRESS_AFTER_LEAVE_RANGE[1], PRESS_AFTER_LEAVE[0] + PRESS_STEP_UP_S)
+                    print(f"      note: pressed too soon after the last close: the press now waits "
+                          f"{PRESS_AFTER_LEAVE[0]:.2f} s after a close")
+            if visits_known and not took:
                 # The click sent no visit: it missed the sign. A full shop's box comes at once (the game's own); else
                 # its other spots, each checked the same way.
                 shot = sr.grab(hwnd)
