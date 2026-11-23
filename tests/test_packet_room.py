@@ -261,18 +261,23 @@ try:
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
     checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
                    (rc.edge_click((-106, 484), frame.shape, frame), rc.edge_click((-106, 484), frame.shape, warm),
-                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 445))))
+                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 465))))
     # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
     checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
                    (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
                     rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape),
                     rc.edge_click((-106, 484), frame.shape)),
-                   ((1, 445), None, None, None, (1, 447))))
+                   ((1, 465), None, None, None, (1, 447))))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
                                                      "x": -90 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
-                   (None, (1, 445), True)))
+                   (None, (1, 465), True)))
+    checks.append(("edge_click by the sign's kind (2026-11-23): a balloon at its board's middle (y - 17), a booth at its roof "
+                   "(y - 37); a balloon past a balloon's reach shows nothing",
+                   (rc.edge_click((-78, 482), frame.shape, frame, "balloon"), rc.edge_click((-78, 482), frame.shape, frame, "booth"),
+                    rc.edge_click((-100, 484), frame.shape, warm, "balloon"), rc.edge_click((-106, 484), frame.shape, warm, "booth")),
+                   ((1, 465), (1, 445), None, (1, 447))))
     # not_found_on_screen: the shops the server lists that no sign found on screen is
     O = (-591, 974)
     own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-90 + O[0], 300 + O[1]),
@@ -280,7 +285,7 @@ try:
     got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
-                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 263), 16), ((900, 300), (940, 278), 17)]))
+                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 283), 16), ((900, 300), (940, 278), 17)]))
     own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
     checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
                    "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",

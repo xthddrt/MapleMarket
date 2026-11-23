@@ -171,6 +171,8 @@ _pinned, rc.PINNED = rc.PINNED, False
 checks.append(("... never on the minimap's bar (top left, the minimap not pinned)",
                rc.other_spots((120, 5), (120, 5), None, (120, 5), 1366), []))
 rc.PINNED = _pinned
+checks.append(("... cut off at the left edge: other heights at x 1, not the one clicked",
+               rc.other_spots((-78, 482), (-78, 482), (1, 465), (1, 465), 1366), [(1, 452), (1, 474), (1, 445)]))
 checks.append(("... a sign below the top: its board and its coins, not the spot already clicked",
                rc.other_spots((400, 300), (400, 300), (440, 278), (440, 278), 1366), [(400, 300), (420, 290)]))
 

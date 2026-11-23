@@ -267,11 +267,13 @@ def other_spots(point, sign, board_click, first, width):
     if y < TOP_BAR_H + 7:
         sx = sign[0]
         cands = [(x, 1), (sx, 1), (sx + 25, 1), (sx - 25, 1), (sx + 50, 1)]
+    elif x < 10:   # (cut off at the left edge: other heights of what shows, at x 1)
+        cands = [(1, y - EDGE_BALLOON_UP), (1, y - 30), (1, y - 8), (1, y - EDGE_CLICK_UP)]
     else:
         cands = [c for c in (board_click, (x, y), (x + 20, y - 10)) if c is not None]
     out = []
     for c in cands:
-        if 3 <= c[0] <= width - 6 and c[1] >= 1 and not on_minimap_bar(*c) and abs(c[0] - first[0]) + abs(c[1] - first[1]) > 4 \
+        if 1 <= c[0] <= width - 6 and c[1] >= 1 and not on_minimap_bar(*c) and abs(c[0] - first[0]) + abs(c[1] - first[1]) > 4 \
                 and all(abs(c[0] - o[0]) + abs(c[1] - o[1]) > 4 for o in out):
             out.append(c)
     return out[:3]
@@ -994,16 +996,26 @@ EDGE_WARM_MIN = 8      # ... and is seen: warm pixels (red over blue by 40+: a y
                        # clicked twice for nothing, 2026-11-15)
 
 
-def edge_click(point, shape, frame=None):
+EDGE_BALLOON_UP = 17   # a balloon cut off at the left edge is double-clicked this far above its point: its board's middle
+                       # (owner, 2026-11-23: "the click on pixel that show on cut off shops shouldn't miss"; at y-37 the
+                       # click landed 0-5 px under a balloon's top border, or on it: 36 of 311 such clicks missed past x -60;
+                       # the failed ones' boards spanned 41-44 above their point to 6-20 below)
+
+
+def edge_click(point, shape, frame=None, kind=None):
     """Where to double-click a sign whose click point is off the screen's left edge but whose board reaches into it:
     x 1, its board's height. None when it doesn't reach in, that height is off the playfield, or (frame given) it is
     further out than a balloon reaches and no booth's roof shows there."""
     x, y = point
     if not -EDGE_SIGN_REACH + 3 <= x < 10:
         return None
-    cy = y - EDGE_CLICK_UP
+    # (a balloon, by its store permit, or any sign whose balloon would reach in: its board's middle; past a balloon's
+    #  reach only a booth's roof can show, at its tip)
+    cy = y - (EDGE_BALLOON_UP if kind == "balloon" or (kind is None and x >= -BALLOON_REACH) else EDGE_CLICK_UP)
     if not TOP_BAR_H + 3 <= cy <= shape[0] - 50 or on_minimap_bar(1, cy):
         return None
+    if x < -BALLOON_REACH and kind == "balloon":
+        return None   # (nothing of a balloon reaches in from there)
     if x < -BALLOON_REACH and frame is not None:
         a = frame[max(0, cy - 10):cy + 11, 0:4].astype(int)
         if int(((a[..., 2] - a[..., 0]) > 40).sum()) < EDGE_WARM_MIN:
@@ -1043,7 +1055,7 @@ def server_verdict(ids, view, clicked, got, outcome):
     return ("own", None) if ids.get(clicked) is None else ("elsewhere", None)
 
 
-def not_found_on_screen(owners, off, matched, found_at, frame):
+def not_found_on_screen(owners, off, matched, found_at, frame, kinds=None):
     """[(click point, where to double-click, owner id)] for the shops the server lists ({owner: its place}) that no sign
     found on screen (found_at: their points and stand-in points) is: by where the server puts them (a sign hidden in
     every look, or cut off at the left edge with a corner showing; 2026-11-15, ch35 FM2 'cheap slop'). Never where a
@@ -1059,7 +1071,7 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
             q = coin_near(frame, q) or q
             click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
         else:
-            click = edge_click(q, frame.shape, frame)
+            click = edge_click(q, frame.shape, frame, (kinds or {}).get(oid))
             if click is None:
                 continue
         if any(_inside(a, q[0]) and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
@@ -1151,7 +1163,7 @@ def packet_look(hwnd, room, view, known):
             if not coins_in_view(expect[oid], frame.shape):
                 # (cut off at the left edge: clicked on the part that shows, by where the server puts it; a sign off
                 #  the left edge with nothing showing can't be clicked, from here or by the screen look: left out)
-                e = edge_click(expect[oid], frame.shape, frame)
+                e = edge_click(expect[oid], frame.shape, frame, packet_shop.sign_kind(view[oid]))
                 if e is None and expect[oid][0] < 10 and TOP_BAR_H + 3 <= expect[oid][1] - EDGE_CLICK_UP <= frame.shape[0] - 50:
                     edge[oid] = None
                     continue
@@ -1530,7 +1542,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         added = []
         for q, click, oid in [] if off is None else not_found_on_screen(owners, off, set(ids.values()),
                                                                          [location.get(p, p) for p in shops] + shops,
-                                                                         frame):
+                                                                         frame,
+                                                                         {o: packet_shop.sign_kind(v) for o, v in view.items()}):
             shops.append(q)
             location[q], seen_in[q], board_clicks[q], ids[q] = q, frame, click, oid
             added.append(view[oid]["title"])
