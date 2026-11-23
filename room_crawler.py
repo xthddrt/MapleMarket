@@ -2035,7 +2035,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # The cursor off the signs before the room is left: left on the last sign double-clicked (packet_shop no longer
     # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
-    park_for_room_shot(hwnd, settle=False)
+    # (with the pause: without it, 15:19-15:30 on 2026-11-23, Up at the exit portal missed the first time and leaving
+    #  took 3.4-3.7 s a room instead of 1.8 s; the game needs the cursor settled off the sign)
+    park_for_room_shot(hwnd)
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
           + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
           + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
