@@ -1647,7 +1647,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 print("  a shop window is still open and won't close; stopping")
                 break
             print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
-                  + (" (retry: it was full)" if retry else ""))
+                  + ((" (retry: it was full)" if i in full else " (retry: it didn't open)") if retry else ""))
             # A little variation in where on the sign it clicks, like a person would.
             # The middle of the sign board when it's safely clickable (on screen, below the top bar
             # where the minimap title and the announcement banner sit); else its coins. A retry
@@ -1747,8 +1747,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     print("The first 3 shops all failed to open; stopping so it doesn't click through the whole room")
                     break
                 if not retry:
-                    # Maybe full without saying so (its slot icons off-screen), or the click missed:
-                    # one more try at the end.
+                    # Not full (that shows its red icon or the game's box, above): the click opened nothing (on a
+                    # top-row sign with only a strip showing, the game got no visit at all, 2026-11-23); one more try
+                    # at the end. (owner, 2026-11-23: "you have incorrectly labeled it as a full shop")
                     print("      will try again at the end")
                     queue.append((i, (x, y), True))
                     continue
@@ -1934,7 +1935,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
     park_for_room_shot(hwnd)
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
-          + f", {len(failed)} didn't open"
+          + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
+          + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
           + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
 
 
