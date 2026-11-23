@@ -1700,7 +1700,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 # more and close any that appears (unread: it's tried again at the end like any other).
                 time.sleep(LATE_SHOP_WAIT_FAST_S if fast else LATE_SHOP_WAIT_S)
                 late = sr.grab(hwnd)
-                if not sr.is_blank(late) and sr.find_anchor(late) is not None:
+                anchor = None if sr.is_blank(late) else sr.find_anchor(late)
+                if anchor is not None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
+                    # (the server opened it after the wait, 2026-11-23 14:20:21: Sniffleheim's shop 2.06 s after the
+                    #  visit, closed unread and clicked again at the end; owner: "clicked, waited extra long, then
+                    #  clicked it again". Its messages are this click's (packet_shop.scan checks): read now)
+                    t_waited = time.time() - t_click
+                    print(f"      note: the shop opened late ({t_waited:.2f}s, the server's answer after the wait): read")
+                    opened = anchor
+                elif anchor is not None:
                     print("      note: a shop window opened late; closing it unread")
                     if not leave_shop(hwnd):
                         print("  LEAVE STORE didn't close the shop; stopping")

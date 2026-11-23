@@ -90,7 +90,7 @@ try:
     checks.append(("... nothing opens: None after the timeout, the whole screen looked at now and then (each look "
                    "~170 ms itself on this PC)", (got, 1 <= calls["full"] <= 3), (None, True)))
     script([closed, closed, open_a])
-    got = rc.wait_for_shop(None, open_=True, timeout=0.8)
+    got = rc.wait_for_shop(None, open_=True, timeout=3.0)   # (each whole-screen check ~0.27 s on a busy PC)
     checks.append(("... not quick (every other caller): as before, the whole screen each check",
                    (got, calls["full"] >= 2, calls["popup"] >= 2), (A, True, True)))
     # closing
