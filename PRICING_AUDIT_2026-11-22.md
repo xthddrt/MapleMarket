@@ -16,41 +16,50 @@ life 3.1 h). Of 283,437 shops read, 476 were read twice.
 | 3 | Equipment: the typical copy's stat was an average of two middle values (5.5), which no copy has | 34 items (819 sales) had no fair line; lines came and went. 12 priced again at once | 54dd360 |
 | 4 | Fair tab: an equipment item's cheapest ask was the cheapest of every copy, compared with the clean copy's fair | Over 20% "under fair" for 225 of 552 items | 54dd360 |
 
-## Fixed and tested, waiting for a server deploy
+## Fixed later the same day (owner's go-ahead)
 
-`sales.py` runs on the server. Branch `sales-another-shop`.
+| # | Bug | Effect | Commit |
+|---|---|---|---|
+| 5 | Sales: a new shop's sales were reduced by what the seller's previous shop had left | Server sales rebuilt (22 min): 642,254 -> 648,486 events, no errors. Orange Potion +7.6%, Iron Hog's Metal Hoof +8.1% | 9a71fdf |
+| 6 | Sales: a server scan that differed from its neighbours was excluded as a "misread" | 16 scans and their sales back | 9a71fdf |
+| 7 | Market tab: a full shop's spot showed the seller who had left | 281 of 13,764 shops; 0 after. The view: 109 s -> 6 s | e7ae618 |
+| 8 | Market tab: skipped shops were labelled "not read last visit" | 6,460 shops no longer flagged; the real failures still are | e7ae618 |
+| 9 | Equipment: one copy with two serial forms was two copies | Compared on the first 10 hex digits (0 collisions in 764,644) | 3110bf0 |
 
-| # | Bug | Effect |
-|---|---|---|
-| 5 | A new shop's sales were reduced by what the seller's previous shop had left | 5,064 sale events lost (625,762 -> 630,826), 3.3% of items sold. Iron Hog's Metal Hoof +8.1%, Wolbi Throwing Stars +7.7%, Orange Potion +7.6% |
-| 6 | A server scan that differed from its neighbours was excluded as a "misread" | 16 scans and their 20 sales |
+## The fair formula, fitted again by kind of item (bd0f963)
 
-Checked by rebuilding every sale on a copy of the database (249 s): no sale lost, no errors, sales before 11-15
-identical. Deploying means new `sales.py` on the server and one rebuild of the sales there.
+`research/fairprice/refit_groups.py`: every sale since 11-17 against the fair just before it; chosen on the first 70%
+of the sales, checked on the last 30%.
+
+| Group | Check sales | Miss before | Best variant | Gain |
+|---|---|---|---|---|
+| Scrolls | 33,049 | 13.56% | no smoothing | 0.06 |
+| NX | 17,529 | 7.15% | none better | 0 |
+| Stars | 2,871 | 11.74% | none beyond noise | 0 |
+| Clean equipment | 24,881 | 25.60% | twice the sales memory | 0.12 |
+| Others | 55,975 | 11.01% | no asks, longer memory | 0.08 |
+
+The 0.8 sales / 0.2 asks weights, the 10th percentile and the smoothing stay: nothing beats them by more than 0.06
+points. Three changes were supported in both periods and are live:
+- the 10th percentile ask is interpolated between the offers (it was the cheapest ask under 10 asks);
+- under 3 live asks, scrolls and equipment use the sales alone, not sales + 5% (that sat 3-5% over the sales); NX keeps it;
+- equipment's sales memory is twice as long (better on each of 7 days).
 
 ## Found, not fixed
 
-- **Market tab** (`schema.py` views): a full shop's spot shows the previous occupant's listing though the game's list
-  says that seller left (233 of 14,378 shops, 2,051 offers); one short sweep hides a still-open shop (7 shops); the
-  label "couldn't read it" is on 62% of shops, which were only skipped.
+- **Market tab**: 189 shops the game lists and we have read are still not shown (1.4%).
 - **Buyer** (`buyer.py:462`): equipment offers are never evaluated while the scroll/NX feed is stale.
-- **Equipment**: one copy carries two serial forms from 11-15 to 11-18 readings (86,078 copies; 1,027 sales count
-  their own earlier sale as another copy); the ladder sees same-moment sales (12,504 sales, display only); sigma,
-  ask weight and the typical copy use the whole history, so past rows move a little.
+- **Equipment**: the ladder sees same-moment sales (12,504 sales, display only); sigma, ask weight and the typical
+  copy use the whole history, so past rows move a little.
 - **Labels**: `quantity_assumed` on 8,926 star-set sales that are exact; several docstrings describe retired behaviour.
+- **Server disk**: 94% full (41 GB of screenshots).
 
 ## Owner decisions
 
-1. **Re-reading shops.** Everything a shop sells after its one read is never recorded, and its offers are never seen
-   sold. In 365 shops read twice by accident, the second read found 757 more sale events against 815 at the first,
-   priced about 5% higher. Asks at or under 1.1x fair were sold by the next read in 25% of cases after 0.5-3 h, about
-   half after 6-12 h. About 15-20% of "current" offers are probably gone. Re-reading open shops every few hours
-   would fix this at the cost of scraping time.
-2. **The ask price in fair.** "10th percentile of live asks" is the cheapest ask whenever there are 3 to 9 asks
-   (`fair_simple.py:315`). One cheap listing moved fair by 14-20% in four scrolls checked.
-3. **The pricing feed.** It stopped on 2026-11-17; nothing schedules it on this PC; the buyer is not live. A refresh
-   that is killed or never starts raises no alert (the Fair tab was stale for 31 hours on 11-21/22).
-4. **Smaller settings**: equipment "live asks" are those read in the last 6 h; identical equipment sales never age
+1. **Re-reading shops**: decided 2026-11-22, shops stay read once. What a shop sells after its one read is not recorded.
+2. **The pricing feed** stopped on 2026-11-17; nothing schedules it on this PC; the buyer is not live. A refresh
+   that is killed or never starts raises no alert.
+3. **Smaller settings**: equipment "live asks" are those read in the last 6 h; identical equipment sales never age
    out; the buy curve was fitted on the fair before these fixes; the buyer's 240-minute freshness limit.
 
 ## Refresh time
