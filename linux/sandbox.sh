@@ -22,8 +22,8 @@
 # list without real names; blank: disk, USB, Wi-Fi and Bluetooth serials and addresses,
 # /etc/fstab (disk UUIDs), the SSH host keys,
 # monitor EDIDs, the boot line; hidden: firmware variables; the account's own made-up board in place of the PC's make,
-# model, BIOS and board serial (DMI), its own made-up CPU model, graphics name and RAM size (linux/sandbox_hardware.py; the
-# game still runs on the real ones). Not hideable: a program that runs the cpuid instruction itself, the public IP.
+# model, BIOS and board serial (DMI), its own made-up graphics name and RAM size (linux/sandbox_hardware.py; the
+# game still runs on the real ones; the CPU model is the real one, on purpose: the anti-cheat runs cpuid itself). Not hideable: a program that runs the cpuid instruction itself, the public IP.
 #
 # One sandbox per display, kept up like the display: every Wine program of a prefix must share one wineserver, and a
 # process can't join a sandbox's namespaces later (nsenter, pasta PID: EPERM), so a loop inside runs what it's sent
@@ -138,13 +138,13 @@ if ! up; then
         [ -f "$w" ] && python3 "$MM/linux/sandbox_wbemprox.py" "$w" "$ID/wine/$a/wbemprox.dll" "$(cat "$ID/machine-id")" &&
             optargs+=(--ro-bind "$ID/wine/$a/wbemprox.dll" "$w")
     done
-    # The account's own CPU model, RAM size and graphics name, one made-up value each for every channel (the registry, WMI, the game's
-    # own reports): Wine's ntdll.so with them in place of cpuid's and sysinfo()'s, /proc/meminfo and cpuinfo with them, a
+    # The account's own RAM size and graphics name (the CPU model stays the real one: owner, 2026-11-22: "Use real CPU name"), one made-up value each for every channel (the registry, WMI, the game's
+    # own reports): Wine's ntdll.so with them in place of sysinfo()'s, /proc/meminfo with it, a
     # Vulkan layer that renames every graphics card (owner, 2026-11-22: "can we not also sandbox cpu model, graphics name and
     # 15GB of RAM?"; linux/sandbox_hardware.py, linux/vk_name_layer.c)
     hwargs=()
     python3 "$MM/linux/sandbox_hardware.py" "$ID" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so /proc/meminfo /proc/cpuinfo ||
-        echo "sandbox.sh: no CPU/RAM/graphics names for $ACCOUNT (linux/sandbox_hardware.py failed; Wine's own stay)" >&2
+        echo "sandbox.sh: no RAM/graphics names for $ACCOUNT (linux/sandbox_hardware.py failed; Wine's own stay)" >&2
     [ -f "$ID/wine/x86_64-unix/ntdll.so" ] &&
         optargs+=(--ro-bind "$ID/wine/x86_64-unix/ntdll.so" /opt/wine-stable/lib/wine/x86_64-unix/ntdll.so)
     [ -d "$ID/vklayer" ] && hwargs+=(--ro-bind "$ID/vklayer" /etc/opt/vklayer --setenv VK_LAYER_PATH /etc/opt/vklayer

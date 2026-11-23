@@ -215,26 +215,34 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   a geolocation answer for another region is removed whole; a jar it can't clean means no start. An exit city it has no province for removes every geolocation.
   It writes `STATE/exit-region.json` for the audit's `cookies` check (no jar or cache names another region, this PC's zone is in no Chrome `Preferences` or
   `Local State`). A sandbox that is already running keeps its old jar until its next start (`:5` included): then the start cleans it.
-- **CPU model, RAM size and graphics name (2026-11-22, owner: "can we not also sandbox cpu model, graphics name and 15GB of
-  RAM?"; `linux/sandbox_hardware.py`, `linux/vk_name_layer.c`, the audit's `hw`)**: each account has one made-up value of each
-  (identity.json `hw`: `13th Gen Intel(R) Core(TM) i5-13400`, `Intel(R) UHD Graphics 730`, a RAM size of 15.5 to 15.95 GiB),
-  the same in every place a program inside can ask. Wine reads the CPU model from the cpuid instruction, the RAM from `sysinfo()`
-  and the card's name from Vulkan, so inside only: (1) Wine's `ntdll.so` is bound as a patched copy: its start-up code that
-  asks cpuid for the brand string stores the account's name instead (the registry's `ProcessorNameString`, WMI's
-  `Win32_Processor.Name`, the game's CPU line, NGS's `device_obj.cpu`, the analytics' `mid2`), and the code that asks the
-  kernel for the physical memory size returns the account's (GlobalMemoryStatusEx, WMI's TotalPhysicalMemory, the game's RAM
-  line, NGS's `device_obj.ram`: it rounds GiB, so a made-up 15.5 to 15.95 GiB reads `16` where this PC's 15.31 read `15`); (2) `/proc/meminfo` and `/proc/cpuinfo` are copies with
-  the same values (a program that walks files through `Z:`); (3) a Vulkan layer (`VK_INSTANCE_LAYERS`) writes the name over
+- **Graphics name and RAM size made up, the CPU model the real one (2026-11-22, owner: "can we not also sandbox cpu model, graphics
+  name and 15GB of RAM?", then "Use real CPU name"; `linux/sandbox_hardware.py`, `linux/vk_name_layer.c`, the audit's `hw`)**: each
+  account has one made-up graphics name and RAM size (identity.json `hw`: `Intel(R) UHD Graphics 730`, a RAM size of 15.5 to
+  15.95 GiB), the same in every place a program inside can ask; `hw.cpu` stays empty and the sandbox reports this PC's real CPU
+  model (`Intel(R) Core(TM) i5-14400` here) everywhere, again the same in every channel (the registry's `ProcessorNameString`,
+  WMI's `Win32_Processor.Name`, the SMBIOS processor version string, `/proc/cpuinfo`, the game's CPU line, NGS's `device_obj.cpu`,
+  the analytics' `mid2`). **Why the real one, on purpose:** the anti-cheat's core executes `cpuid` itself (it can't be intercepted)
+  and puts a 12-bit hash of the real brand string into its hardware id (the x31 hash of the name, low 12 bits: `0xB92` for this CPU;
+  the made-up `13th Gen ... i5-13400` hashed to `0xB6D`), so a made-up name made every report disagree with what the core reads. The real model isn't unique to this PC (every i5-14400 says the same), so a made-up name hid
+  nothing and consistency is worth more. Wine reads the RAM from `sysinfo()` and the card's name from Vulkan, so inside only: (1) Wine's
+  `ntdll.so` is bound as a patched copy where the code that asks the kernel for the physical memory size returns the account's
+  (GlobalMemoryStatusEx, WMI's TotalPhysicalMemory, the game's RAM line, NGS's `device_obj.ram`: it rounds GiB, so a made-up 15.5
+  to 15.95 GiB reads `16` where this PC's 15.31 read `15`); its cpuid brand code is Wine's own; (2) `/proc/meminfo` is a copy with the same
+  RAM size (a program that walks files through `Z:`); `/proc/cpuinfo` is this PC's own; (3) a Vulkan layer (`VK_INSTANCE_LAYERS`) writes the name over
   every `deviceName` (Wine's display devices, WMI's `Win32_VideoController`, DXVK's adapter, NGS's `device_obj.gpu`, the
   game's graphics line). DXVK's own `dxgi.customDeviceDesc` doesn't reach Wine's display devices (tested). Chrome's component
   updater and field-trial hosts (`update.googleapis.com`, `clients2.google.com`, `clientservices.googleapis.com`: kernel, RAM
   size and CPU features) are named to nowhere in the sandbox's `/etc/hosts`; sign-in doesn't use them. The values come from the
-  identity: clear one in identity.json (`""` / `0`) and its file isn't made, which is how the hwid experiments of 2026-11-22
-  were run. One consequence: the last group of NGS's `hwid` is a function of the CPU name too, so it changes once when this is
-  first turned on (client-server `docs/reference/fields/tls13-ngs.md` 14). Left real: the PCI ids (`8086:a782`, the same as a
-  real UHD 730), the CPU's family/model/stepping and flags, the logical CPU count, the frequency, VRAM sizes, and anything
-  that runs `cpuid` itself instead of asking Wine (the Chromium-based launcher and overlay do, for their own crash reports).
-  Needs `gcc` at sandbox start (for the layer); if a step fails the sandbox starts with that value left real and says so.
+  identity: clear one in identity.json (`""` / `0`) and its file isn't made (a file from an earlier start is removed), which is
+  how the hwid experiments of 2026-11-22 were run (E7/E7b: all names empty, the original behaviour). `sandbox_identity.py` migrated
+  the made-up CPU out of the existing identities once (an identity whose `hw.cpu` is the made-up `13th Gen Intel(R) Core(TM) i5-13400`
+  gets `""` at its next start, `:5`'s included; its graphics name and RAM size stay) and new identities get none; a name set by hand
+  for an experiment is left alone. The hardware id's group 5 low 12 bits now equal the hash of the CPU name the report carries (the
+  audit's `hw` requires `/proc/cpuinfo`'s model name to be this PC's and Wine's cpuid brand code untouched). Left real: the PCI ids
+  (`8086:a782`, the same as a real UHD 730), the CPU's family/model/stepping and flags, the logical CPU count, the frequency, VRAM
+  sizes, and anything that runs `cpuid` itself instead of asking Wine (the anti-cheat core, and the Chromium-based launcher and
+  overlay for their own crash reports). Needs `gcc` at sandbox start (for the layer); if a step fails the sandbox starts with that
+  value left real and says so.
 - **`/sys` only the GPU and CPU** (2026-11-16, after monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
   the ACPI tree, input, sound and disk models): each render node's PCI device and its drm, char-device and PCI links,
   `/sys/devices/system/cpu`, and the account's made-up board at `/sys/class/dmi/id`. Nothing else of `/sys` exists inside.
@@ -302,7 +310,7 @@ please record that as the protocol"):
 - **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
   `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
   one would stand out).
-- **What can't be per account** (the same real values for every account): the kernel version, the PCI ids and CPU family, the
+- **What can't be per account** (the same real values for every account): the kernel version, the PCI ids, the CPU model and family, the
   public IP (the VPN exit's, per display).
 
 **How (2026-11-16):** `linux/sandbox_identity.py`, run by `linux/sandbox.sh` at each start for the account in

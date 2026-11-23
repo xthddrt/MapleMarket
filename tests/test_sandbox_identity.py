@@ -76,6 +76,13 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("an identity from before the gateway MAC gets one once, then keeps it",
                    (bool(re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", json.load(open(os.path.join(a, "identity.json")))["gateway_mac"])),
                     open(os.path.join(a, "gateway-mac")).read() == json.load(open(os.path.join(a, "identity.json")))["gateway_mac"]), (True, True)))
+    checks.append(("hardware: a new account and the taken-over one have a graphics name and RAM size, no made-up CPU (the real one shows)",
+                   [(h["cpu"], bool(h["gpu"]), bool(h["ram_kb"])) for h in (ia["hw"], ib["hw"])], [("", True, True)] * 2))
+    old = json.load(open(os.path.join(b, "identity.json"))); old["hw"]["cpu"] = "13th Gen Intel(R) Core(TM) i5-13400"
+    json.dump(old, open(os.path.join(b, "identity.json"), "w"))
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    now = json.load(open(os.path.join(b, "identity.json")))["hw"]
+    checks.append(("hardware: the CPU name made up before 2026-11-22 is cleared at the next start, the rest kept", now, {**old["hw"], "cpu": ""}))
     si.ensure(state, "remathrepa@gmail.com", prefix)   # (the registry is the last account's again)
     text = open(reg).read()
     checks.append(("the registry has its MachineGuid and ComputerName",

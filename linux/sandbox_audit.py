@@ -26,8 +26,10 @@ Why each check (sandbox.sh's header says what it hides):
   chrome  Chrome's policy file: statistics and crash reports off; its updater and field-trial hosts named to nowhere.
   cookies no cookie jar of the sandbox's Chrome or launcher, and no cached geolocation answer, names a region or time zone other than the exit's
           (OneTrust's `geolocation=CA;SK`), and no Chrome profile file holds this PC's time zone (linux/sandbox_cookies.py cleans at each start).
-  hw      the CPU model, RAM size and graphics name are the account's own: Wine's ntdll.so without the cpuid brand and
-          sysinfo code, /proc/meminfo and cpuinfo, the Vulkan layer that renames the graphics card, no Mesa software renderer.
+  hw      the RAM size and graphics name are the account's own (Wine's ntdll.so without its sysinfo code, /proc/meminfo, the Vulkan
+          layer that renames the graphics card, no Mesa software renderer) and the CPU model is this PC's real one everywhere
+          (Wine's cpuid brand code untouched, /proc/cpuinfo's model name the host's): the anti-cheat runs cpuid itself, so a made-up
+          name would disagree with the hash it reads (owner, 2026-11-22: "Use real CPU name").
 """
 import glob
 import json
@@ -173,7 +175,7 @@ def check_chrome(root):
     return ok, ("Chrome's policy file is missing" if not pol else "Chrome still reaches " + ", ".join(open_) if open_ else "Chrome's statistics are on")
 
 
-# the code in Wine's ntdll.so that asks the CPU for its brand string and the kernel for the RAM size (sandbox_hardware.py replaces both)
+# the code in Wine's ntdll.so that asks the CPU for its brand string (must stay: the CPU model is the real one) and the kernel for the RAM size (sandbox_hardware.py replaces the second)
 NTDLL_BRAND = bytes.fromhex("0fa23d0300008076")
 NTDLL_RAM = bytes.fromhex("8b45e8480faf45a0")
 
@@ -187,21 +189,24 @@ def first(text, key):
 
 
 def check_hw(root, pids, host_mem, host_cpu):
-    """The CPU model, RAM size and graphics name an account's programs see are not this PC's: ntdll.so's cpuid brand and sysinfo
-    code gone, /proc/meminfo's MemTotal and cpuinfo's model name changed, the Vulkan renaming layer in place and on, and no
-    lavapipe among the Vulkan drivers (it shows up as a second graphics card, "llvmpipe")."""
+    """The RAM size and graphics name an account's programs see are not this PC's and its CPU model is: ntdll.so's sysinfo code gone
+    and its cpuid brand code still Wine's own (so the registry, WMI and the game get the real brand, the one the anti-cheat's own
+    cpuid reads), /proc/meminfo's MemTotal changed and cpuinfo's model name this PC's, the Vulkan renaming layer in place and on, and
+    no lavapipe among the Vulkan drivers (it shows up as a second graphics card, "llvmpipe")."""
     ntdll = read(root + "/opt/wine-stable/lib/wine/x86_64-unix/ntdll.so", 1 << 24)
     if ntdll is None:
         return None, "no Wine at /opt/wine-stable"
     bad = []
-    if NTDLL_BRAND in ntdll or NTDLL_RAM in ntdll:
-        bad.append("Wine's own cpuid / sysinfo code (CPU model, RAM)")
+    if NTDLL_RAM in ntdll:
+        bad.append("Wine's own sysinfo code (RAM)")
+    if NTDLL_BRAND not in ntdll:
+        bad.append("a made-up CPU brand in ntdll.so")
     mem = (read(root + "/proc/meminfo", 1 << 16) or b"").decode()
     if not mem or first(mem, "MemTotal") == first(host_mem, "MemTotal"):
         bad.append("this PC's MemTotal")
     cpu = (read(root + "/proc/cpuinfo", 1 << 20) or b"").decode()
-    if not cpu or first(cpu, "model name") == first(host_cpu, "model name"):
-        bad.append("this PC's CPU model in /proc/cpuinfo")
+    if not first(host_cpu, "model name") or first(cpu, "model name") != first(host_cpu, "model name"):
+        bad.append("a CPU model in /proc/cpuinfo that isn't this PC's")
     layer = read(root + "/etc/opt/vklayer/libVkLayer_mm_gpu_name.so", 1 << 20)
     name = (read(root + "/etc/opt/vklayer/name", 512) or b"").strip()
     if not layer or not name:
@@ -212,7 +217,7 @@ def check_hw(root, pids, host_mem, host_cpu):
     vk = [x for x in env if x.startswith(b"VK_DRIVER_FILES=")]
     if not vk or any(b"lvp_icd" in v for v in vk):
         bad.append("Vulkan's software renderer (llvmpipe) is listed" if vk else "no VK_DRIVER_FILES (llvmpipe is a second graphics card)")
-    return not bad, ("own CPU model, RAM size and graphics name, no llvmpipe" if not bad else "still this PC's: " + ", ".join(bad))
+    return not bad, ("real CPU model, own RAM size and graphics name, no llvmpipe" if not bad else "wrong: " + ", ".join(bad))
 
 
 def check_cookies(state, host_zone):

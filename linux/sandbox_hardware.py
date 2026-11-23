@@ -1,19 +1,22 @@
-"""The account's own CPU model, graphics card name and RAM size inside the sandbox (owner, 2026-11-22: "can we not also
-sandbox cpu model, graphics name and 15GB of RAM?"; linux/sandbox.sh binds the results inside only).
+"""The account's own graphics card name and RAM size, and (only when set) CPU model, inside the sandbox (owner, 2026-11-22: "can we not
+also sandbox cpu model, graphics name and 15GB of RAM?"; linux/sandbox.sh binds the results inside only). The CPU model is no longer
+made up: "Use real CPU name" (owner, 2026-11-22), because the anti-cheat runs cpuid itself and hashes the real brand string into its
+hardware id; identity.json's hw.cpu stays empty, which leaves Wine's cpuid code and /proc/cpuinfo alone (the code below still patches
+a name when one is set, for an experiment).
 
 usage: sandbox_hardware.py <the account's identity folder> <Wine's unix ntdll.so> <the host's /proc/meminfo> <its /proc/cpuinfo>
 
 Wine takes the CPU model from the cpuid instruction (ntdll.so's start-up code keeps it in a 48-byte buffer: the registry's
 ProcessorNameString, WMI's Win32_Processor.Name, the game's CPU line), the RAM from the sysinfo() call (GlobalMemoryStatusEx, WMI's
 TotalPhysicalMemory; not /proc/meminfo) and the graphics card from the Vulkan driver's device name (Wine's display devices, WMI's
-Win32_VideoController, DXVK's DXGI adapter). Each gets one made-up value per account, the same in every channel:
+Win32_VideoController, DXVK's DXGI adapter). Each gets one made-up value per account, the same in every channel (the CPU model only when set):
   - ntdll.so: the cpuid calls for the brand string become stores of the account's name, and the physical memory size the account's
     (same size, the code after them untouched);
   - meminfo, cpuinfo: this PC's /proc files with MemTotal and the "model name" lines the account's (for a program that reads them
     through Wine's Z: drive; the other lines are the moment's own);
   - vklayer/: a Vulkan layer (linux/vk_name_layer.c, compiled here with gcc) that writes the name over every deviceName; DXVK's own
     override (dxgi.customDeviceDesc) was tried first and doesn't reach Wine's display devices, so not the anti-cheat's gpu line.
-The identity folder's identity.json "hw" ({cpu, gpu, ram_kb}) holds the values; an empty value leaves that one alone.
+The identity folder's identity.json "hw" ({cpu, gpu, ram_kb}) holds the values; an empty value leaves that one alone (cpu: always, now).
 """
 import json
 import os

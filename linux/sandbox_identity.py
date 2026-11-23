@@ -49,16 +49,18 @@ def new_gateway_mac():
     return secrets.choice(ROUTER_OUIS) + ":" + ":".join(f"{b:02x}" for b in secrets.token_bytes(3))
 
 
-# One profile: what an i5-13400 PC with its own graphics would say (this PC's CPU is family 6 model 183, 16 threads, the
-# graphics A782: the same silicon, a name a few model numbers off, the iGPU's Windows name).
-# shortcut: a single profile and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it; NGS rounds it to 16); another PC needs its own list.
-PROFILES = (("13th Gen Intel(R) Core(TM) i5-13400", "Intel(R) UHD Graphics 730"),)
+# The graphics name an i5-13x00-class PC with its own graphics would show (this PC's silicon is the A782 iGPU: the Windows name of a
+# UHD 730) and a made-up RAM size. No CPU name: the anti-cheat runs `cpuid` itself and puts a hash of the real brand string into its
+# hardware id, so a made-up name made every report disagree with what it reads; the real model isn't unique to this PC (owner,
+# 2026-11-22: "Use real CPU name"). An empty hw.cpu leaves Wine's cpuid code and /proc/cpuinfo alone (linux/sandbox_hardware.py).
+# shortcut: a single graphics name and a made-up 15.5 to 15.95 GiB (a 16 GB PC as Windows shows it; NGS rounds it to 16); another PC needs its own list.
+GPU = "Intel(R) UHD Graphics 730"
 RAM_KB = (16_250_000, 16_720_000)
+MADE_UP_CPUS = ("13th Gen Intel(R) Core(TM) i5-13400",)   # (what identities made 2026-11-22 before the change carry: cleared once)
 
 
 def new_hw():
-    cpu, gpu = secrets.choice(PROFILES)
-    return {"cpu": cpu, "gpu": gpu, "ram_kb": secrets.randbelow(RAM_KB[1] - RAM_KB[0]) // 4 * 4 + RAM_KB[0]}
+    return {"cpu": "", "gpu": GPU, "ram_kb": secrets.randbelow(RAM_KB[1] - RAM_KB[0]) // 4 * 4 + RAM_KB[0]}
 
 
 def new_identity():
@@ -151,10 +153,13 @@ def ensure(state, account, prefix):
     f = os.path.join(d, "identity.json")
     if os.path.exists(f):
         ident = json.load(open(f))
-        if not {"dmi", "gateway_mac", "hw"} <= ident.keys():   # (an identity from before 2026-11-21 / 22: added once, then kept)
-            ident.setdefault("dmi", new_dmi())
-            ident.setdefault("gateway_mac", new_gateway_mac())
-            ident.setdefault("hw", new_hw())
+        before = json.dumps(ident)
+        ident.setdefault("dmi", new_dmi())   # (an identity from before 2026-11-21 / 22: added once, then kept)
+        ident.setdefault("gateway_mac", new_gateway_mac())
+        ident.setdefault("hw", new_hw())
+        if ident["hw"].get("cpu") in MADE_UP_CPUS:   # (the made-up CPU name of before 2026-11-22: cleared once; the real one is shown)
+            ident["hw"]["cpu"] = ""
+        if json.dumps(ident) != before:
             with open(f + ".tmp", "w") as out:
                 json.dump(ident, out, indent=1)
             os.replace(f + ".tmp", f)

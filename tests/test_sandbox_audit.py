@@ -128,13 +128,14 @@ with tempfile.TemporaryDirectory() as d:
     case("cookies: ...but not when the PC's zone is another one: pass", sa.check_cookies(st, "Europe/Oslo")[0], True)
 
     # CPU model, RAM size, graphics name (linux/sandbox_hardware.py)
-    wine_ntdll = sa.NTDLL_BRAND + b"\x90" * 8 + sa.NTDLL_RAM
+    wine_ntdll = sa.NTDLL_BRAND + b"\x90" * 8 + sa.NTDLL_RAM   # (Wine's own: cpuid brand code and sysinfo code)
+    own_ntdll = sa.NTDLL_BRAND + b"\x90" * 8 + b"movabs"       # (the brand code Wine's own, the RAM code replaced)
     host_mem, host_cpu = "MemTotal:       16056620 kB\n", "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i5-14400\n"
     r = tree()
     nt = "opt/wine-stable/lib/wine/x86_64-unix/ntdll.so"
     case("hw: no Wine: skip", sa.check_hw(r, [], host_mem, host_cpu)[0], None)
 
-    def hw(ntdll=b"patched", mem="MemTotal:       16500000 kB\n", cpu="model name\t: 13th Gen Intel(R) Core(TM) i5-13400\n",
+    def hw(ntdll=own_ntdll, mem="MemTotal:       16500000 kB\n", cpu=host_cpu,
            layer=True, vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json\0VK_INSTANCE_LAYERS=VK_LAYER_MM_gpu_name"):
         r = tree()
         os.makedirs(os.path.dirname(os.path.join(r, nt)))
@@ -147,10 +148,12 @@ with tempfile.TemporaryDirectory() as d:
             return sa.check_hw(r, [1], host_mem, host_cpu)[0]
         finally:
             sa.read = real
-    case("hw: own CPU model, RAM, graphics name, no llvmpipe: pass", hw(), True)
-    case("hw: Wine's own cpuid / sysinfo code: fail", hw(ntdll=wine_ntdll), False)
+    case("hw: real CPU model, own RAM, graphics name, no llvmpipe: pass", hw(), True)
+    case("hw: Wine's own sysinfo code (this PC's RAM size): fail", hw(ntdll=wine_ntdll), False)
     case("hw: this PC's MemTotal: fail", hw(mem=host_mem), False)
-    case("hw: this PC's CPU model in cpuinfo: fail", hw(cpu=host_cpu), False)
+    case("hw: a made-up CPU model in cpuinfo: fail", hw(cpu="model name\t: 13th Gen Intel(R) Core(TM) i5-13400\n"), False)
+    case("hw: no cpuinfo inside: fail", hw(cpu=""), False)
+    case("hw: a made-up CPU brand patched into ntdll.so (cpuid code gone): fail", hw(ntdll=b"\x90" * 8 + b"movabs"), False)
     case("hw: no Vulkan renaming layer: fail", hw(layer=False), False)
     case("hw: the layer is there but not turned on: fail", hw(vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json"), False)
     case("hw: lavapipe among the Vulkan drivers: fail", hw(vk=b"VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json:/x/intel_icd.json"), False)

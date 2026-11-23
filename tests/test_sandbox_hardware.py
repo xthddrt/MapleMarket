@@ -67,9 +67,9 @@ checks.append(("cpuinfo: nothing of this PC's model", "i5-14400" in sh.cpuinfo(c
 with tempfile.TemporaryDirectory() as d:
     nt = os.path.join(d, "ntdll.so")
     open(nt, "wb").write(data)
-    hw = si.new_hw()
+    hw = {**si.new_hw(), "cpu": "A B"}   # (a name set on purpose: an experiment)
     sh.write(d, hw, nt, mem, cpu)
-    checks.append(("write: all four, the layer as a folder", sorted(os.listdir(d)), ["cpuinfo", "meminfo", "ntdll.so", "vklayer", "wine"]))
+    checks.append(("write: all four with a CPU name set, the layer as a folder", sorted(os.listdir(d)), ["cpuinfo", "meminfo", "ntdll.so", "vklayer", "wine"]))
     checks.append(("write: the layer's library, manifest and name",
                    (sorted(os.listdir(d + "/vklayer")), open(d + "/vklayer/name").read() == hw["gpu"] + "\n"),
                    (["layer.json", "libVkLayer_mm_gpu_name.so", "name"], True)))
@@ -85,9 +85,19 @@ with tempfile.TemporaryDirectory() as d:
                    (sorted(os.listdir(d)), os.path.exists(d + "/wine/x86_64-unix/ntdll.so")), (["gpu", "none", "ntdll.so", "vklayer", "wine"], False)))
 
 h = si.new_hw()
-checks.append(("identity: a made-up CPU, graphics name and a RAM size of 15.5 to 15.95 GiB",
-               (bool(h["cpu"]) and bool(h["gpu"]), 15.5 * 2**20 <= h["ram_kb"] <= 15.95 * 2**20, h["ram_kb"] % 4), (True, True, 0)))
-checks.append(("identity: a new identity has it", "hw" in si.new_identity(), True))
+checks.append(("identity: no made-up CPU (the real one shows), a graphics name and a RAM size of 15.5 to 15.95 GiB",
+               (h["cpu"], bool(h["gpu"]), 15.5 * 2**20 <= h["ram_kb"] <= 15.95 * 2**20, h["ram_kb"] % 4), ("", True, True, 0)))
+checks.append(("identity: a new identity has it, with no CPU", si.new_identity()["hw"]["cpu"], ""))
+
+with tempfile.TemporaryDirectory() as d:   # the real-CPU route end to end: a start after a made-up name leaves no trace of it
+    nt = os.path.join(d, "ntdll.so")
+    open(nt, "wb").write(data)
+    sh.write(d, {"cpu": "13th Gen Intel(R) Core(TM) i5-13400", "gpu": "G", "ram_kb": 16616156}, nt, mem, cpu)
+    sh.write(d, si.new_hw(), nt, mem, cpu)
+    bound = open(d + "/wine/x86_64-unix/ntdll.so", "rb").read()
+    checks.append(("real CPU: no cpuinfo copy, ntdll.so has Wine's brand code and the RAM patch, the layer and meminfo stay",
+                   (sorted(os.listdir(d)), sh.BRAND in bound, sh.TOTALRAM in bound, b"i5-13400" in bound),
+                   (["meminfo", "ntdll.so", "vklayer", "wine"], True, False, False)))
 
 with tempfile.TemporaryDirectory() as state:
     prefix = os.path.join(state, "prefix")
@@ -99,8 +109,20 @@ with tempfile.TemporaryDirectory() as state:
     si.ensure(state, "a@b.c", prefix)
     again = json.load(open(os.path.join(folder, "identity.json")))["hw"]
     si.ensure(state, "a@b.c", prefix)
-    checks.append(("identity: one from before gets hw once, then keeps it",
-                   (bool(re.fullmatch(r"[\w() .-]+", again["cpu"])), json.load(open(os.path.join(folder, "identity.json")))["hw"] == again), (True, True)))
+    checks.append(("identity: one from before gets hw once (no CPU), then keeps it",
+                   (again["cpu"], json.load(open(os.path.join(folder, "identity.json")))["hw"] == again), ("", True)))
+    # one with the made-up CPU of 2026-11-22: cleared once, graphics name and RAM kept, and then stable
+    made_up = {**again, "cpu": "13th Gen Intel(R) Core(TM) i5-13400"}
+    json.dump({**old, "hw": made_up}, open(os.path.join(folder, "identity.json"), "w"))
+    si.ensure(state, "a@b.c", prefix)
+    after = json.load(open(os.path.join(folder, "identity.json")))["hw"]
+    si.ensure(state, "a@b.c", prefix)
+    checks.append(("identity: the made-up CPU is cleared once, gpu and RAM kept, then stable",
+                   (after, json.load(open(os.path.join(folder, "identity.json")))["hw"]), ({**made_up, "cpu": ""}, after)))
+    json.dump({**old, "hw": {**made_up, "cpu": "Test CPU"}}, open(os.path.join(folder, "identity.json"), "w"))
+    si.ensure(state, "a@b.c", prefix)
+    checks.append(("identity: another name set on purpose (an experiment) is left alone",
+                   json.load(open(os.path.join(folder, "identity.json")))["hw"]["cpu"], "Test CPU"))
 
 bad = 0
 for name, got, want in checks:
