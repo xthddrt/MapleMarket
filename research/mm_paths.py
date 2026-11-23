@@ -205,6 +205,27 @@ def stamp_diff(obj_path, fp):
     return diff
 
 
+GROWS = ("scans_n", "scans_max_id", "listings_n", "listings_max_id", "sales_n", "sales_max_id")   # (and the sums over them)
+KEPT = ("corrections_n", "corrections_max_at", "auto_exclusions_n", "deleted_n", "scans_excluded_n")
+
+
+def earlier_state(obj_path, fp):
+    """True when the cache was made from an EARLIER STATE of the snapshot fp is of: the same file, kind and keying, every
+    count and last id no larger, and nothing corrected, removed or excluded since (KEPT equal). The tables only grow (no
+    row of scans, listings or sales differed between two copies an hour apart, 2026-11-22; deploy/fetch_central.py
+    --delta checks it at every fetch), so what the cache says of its rows still holds; rows added since aren't in it.
+    For a cache keyed by row id that a reader may use a few hours old (the equipment model's factors)."""
+    d = stamp_diff(obj_path, fp)
+    if d is None or "file" in d or "stamp" in d:
+        return False
+    if d == {}:
+        return True
+    grown = all(k in GROWS or k.endswith("_sum") or k.startswith("sales_") or k in ("last_scan", "last_scan_jd",
+                                                                                   "listings_sold_n") for k in d)
+    return grown and not any(k in d for k in KEPT) and all(
+        d[k][0] is not None and d[k][1] is not None and d[k][0] <= d[k][1] for k in GROWS if k in d)
+
+
 def check_stamp(obj_path, fp):
     """True only when the cache exists, has a stamp equal to fp, and is the file that was stamped. A cache
     without a stamp (every cache written before this existed, e.g. the *.s1 ones) is False: rebuild it from its

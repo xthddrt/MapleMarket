@@ -366,6 +366,11 @@ def main(argv=None):
     ap.add_argument("--fair", action="store_true", help="only the Fair price tab (fetch, freeze, fair events, "
                                                          "research/fairprice/export_fair.py; with --push: copied to the "
                                                          "server): what refresh_tabs.cmd runs")
+    ap.add_argument("--equip-every", type=float, default=0, metavar="MIN",
+                    help="--fair: run the equipment model only when its last run is older than MIN minutes (default 0: "
+                         "every time). Between runs the Fair tab keeps the factors of the copies it priced; copies read "
+                         "since wait for the next run, and the Equipment deviation tab stays as it was (owner, 2026-11-22: "
+                         "the refresh in a minute; the model is 5 of its 12)")
     ap.add_argument("--freeze-only", action="store_true", help=argparse.SUPPRESS)   # (the refresh's own freeze step)
     ap.add_argument("--wait-lock", type=float, default=0, metavar="MIN",
                     help="another refresh running: wait up to MIN minutes for it to finish (default: stop at once); "
@@ -444,9 +449,16 @@ def main(argv=None):
             run("freeze", [PY, os.path.abspath(__file__), "--freeze-only", "--source-db", args.source_db,
                            "--keep-days", f"{keep_days:g}"], env)
         else:
-            if not args.no_fetch:
-                run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")], env)
-            freeze(os.path.join(CENTRAL, "central.db"), research_db)
+            central_db = os.path.join(CENTRAL, "central.db")
+            if not args.no_fetch:   # (--fair: only the rows added since the last fetch, into research.db too: 7-11 s, was 68-198)
+                run("fetch", [PY, os.path.join(REPO, "deploy", "fetch_central.py")]
+                    + (["--delta", "--also", research_db] if args.fair else []), env)
+            sys.path.insert(0, os.path.join(REPO, "deploy"))
+            import fetch_central
+            if args.fair and os.path.exists(research_db) and fetch_central.same_rows(central_db, research_db):
+                log("[freeze] research.db holds central.db's rows already (the fetch brought it along): not copied")
+            else:
+                freeze(central_db, research_db)
         # (the feed and the Fair tab: from the last build, only what's new built again (owner, 2026-10-15 / 10-17;
         # quote_book.OVERLAP_H; anything that doesn't match builds it all); the other runs build it all)
         qe_cmd = ([PY, os.path.join(RESEARCH, "deepdive", "quotes", "quote_book.py")]
@@ -500,11 +512,18 @@ def main(argv=None):
             # equipment fair lines, and the Equipment deviation tab; it never stops the Fair tab (without it the Fair
             # export says so and uses equip_value's factors as before)
             equip = False
-            try:
-                run("equipment model", [PY, os.path.join(HERE, "export_equip_deviation.py")], env)
-                equip = True
-            except Exception as e:   # noqa: BLE001
-                log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
+            factors = os.path.join(CENTRAL, "equip_fair.pkl")
+            age = (time.time() - os.path.getmtime(factors)) / 60 if os.path.exists(factors) else None
+            if (args.equip_every and age is not None and age < args.equip_every
+                    and mm_paths.earlier_state(factors, mm_paths.fingerprint(research_db))):
+                log(f"[equipment model] its last run is {age:.0f} min old (--equip-every {args.equip_every:g}): kept; the "
+                    "copies read since have no factor yet")
+            else:
+                try:
+                    run("equipment model", [PY, os.path.join(HERE, "export_equip_deviation.py")], env)
+                    equip = True
+                except Exception as e:   # noqa: BLE001
+                    log(f"  (the equipment model and the Equipment deviation tab not refreshed: {e})")
             run("export fair", [PY, os.path.join(REPO, "research", "fairprice", "export_fair.py")], env)
             dev = False   # the Deviation tab (the last 24 h) on the Fair tab's lines just made; never stops the Fair tab
             try:

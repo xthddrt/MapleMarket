@@ -44,10 +44,12 @@ def equip_factors():
     """The equipment model's copy factors (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
     equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"): ({sale id: (factor,
     source)}, {listing id: (factor, source)}), factor = the copy's fair / the item's clean normal price then
-    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). None when they weren't made from
-    this snapshot (the ids differ between snapshots): equip_value's factors as before."""
+    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). From this snapshot, or from an
+    earlier state of it (the equipment model runs every few hours, refresh_scalp.py --equip-every: the ids it priced
+    are the same rows now; a copy read since has no factor yet and waits out of the line for the next run). None when
+    they are of another snapshot: equip_value's factors as before."""
     try:
-        if not mm_paths.check_stamp(EQUIP_FACTORS, mm_paths.fingerprint()):
+        if not mm_paths.earlier_state(EQUIP_FACTORS, mm_paths.fingerprint()):
             print("equipment model: no factors for this snapshot (export_equip_deviation.py not run on it): the "
                   "Stat-adjusted switch uses equip_value's as before", flush=True)
             return None
