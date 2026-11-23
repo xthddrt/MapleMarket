@@ -52,6 +52,11 @@ if [ "${1:-}" = "--stop" ]; then
 fi
 [ $# -gt 0 ] || { echo "usage: DISPLAY=:5 linux/sandbox.sh <command> [args] | --stop" >&2; exit 2; }
 
+# One start at a time per display: a retry that came while a slow start (the VPN's reconnect, the exit's lookup) was
+# still running saw "not up" too and started a second sandbox on the same prefix (code review, 2026-11-22). Held to
+# the end of this script; the sandbox itself doesn't keep it (9>&- at pasta below).
+mkdir -p "$RUN" && chmod 700 "$RUN" && exec 9>"$RUN/start.lock" && flock -w 300 9 ||
+    { echo "sandbox.sh: another start of :$N's sandbox has run for 5 minutes (or $RUN can't be written)" >&2; exit 1; }
 if up && xgone; then
     echo "$(date '+%F %T') the X server of :$N started again: its sandbox starts again with it" >> "$MM/logs/sandbox-$N.log"
     kill -9 "$(cat "$RUN/pid")"; rm -f "$FIFO" "$RUN/pid" "$RUN/xino"
@@ -65,8 +70,11 @@ if ! up; then
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
     # Chrome's profile lock names the host that took it: one left by another account's identity (its own host name)
     # reads as "in use on another computer" and Chrome never shows the sign-in page (2026-11-19, remathrepa after
-    # physics11rz; also 2026-11-17). No Chrome of this folder running: the lock is stale.
-    pgrep -u "$(id -u)" -f -- "--user-data-dir=$CHROME( |\$)" >/dev/null || rm -f "$CHROME"/Singleton{Lock,Cookie,Socket}
+    # physics11rz; also 2026-11-17). No Chrome of this folder running: the lock is stale, and the folder's list of
+    # profiles can be cleaned of the ones that aren't in it (sandbox_cookies.py --chrome, below).
+    chromearg=()
+    pgrep -u "$(id -u)" -f -- "--user-data-dir=$CHROME( |\$)" >/dev/null ||
+        { rm -f "$CHROME"/Singleton{Lock,Cookie,Socket}; chromearg=(--chrome "$CHROME"); }
     mkdir -p "$RUN" "$CHROME" "$STATE" && chmod 700 "$RUN" "$STATE" && rm -f "$FIFO" "$RUN/pid" "$RUN/xino" &&
         mkfifo -m 600 "$FIFO" && stat -c %i "$XSOCK" > "$RUN/xino" || exit 1   # (xino: which X server this sandbox has)
     # (uptime and the tick count read 1 hour when the sandbox starts, a time namespace: linux/packet_redirect.sh;
@@ -205,7 +213,7 @@ if ! up; then
     done
     python3 "$MM/linux/sandbox_cookies.py" "$EXIT_REGION" "$TZN" "${jars[@]}" \
         --cache "$(ls -d "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Cache/Cache_Data 2>/dev/null | head -1)" \
-        --state "$STATE/exit-region.json" >> "$MM/logs/sandbox-$N.log" 2>&1 || {
+        --state "$STATE/exit-region.json" "${chromearg[@]}" >> "$MM/logs/sandbox-$N.log" 2>&1 || {
         echo "sandbox.sh: :$N holds another region than its exit's in a cookie jar or cache, and it couldn't be removed (linux/sandbox_cookies.py; logs/sandbox-$N.log)" >&2
         exit 1; }
     # Chrome inside: no usage statistics and no crash reports (they carried the real kernel, Ubuntu release, user name and
@@ -215,12 +223,15 @@ if ! up; then
     innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
            env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
     echo "$(date '+%F %T') sandbox for :$N in mm$N (its own VPN)" >> "$MM/logs/sandbox-$N.log"
+    # (env -i bwrap: --clearenv below cleans what bwrap starts, not bwrap itself, the first process inside, and anything
+    #  inside reads /proc/1/environ: it held all 104 variables of this script's starter, the real host name
+    #  (SESSION_MANAGER) among them, the same in every sandbox of this PC; code review, 2026-11-22; the audit's `env`)
     # shellcheck disable=SC2016
     MM_BOOT_OFFSET=$boot_offset setsid "${innet[@]}" pasta --config-net -q -I eth0 -a 10.0.2.15 -n 24 -g 10.0.2.2 \
         --dns-forward 10.0.2.3 \
         --ns-mac-addr "$(cat "$ID/mac")" -M "$(cat "$ID/gateway-mac")" -t none -u none -T none -U none --no-map-gw -P "$RUN/pasta.pid" -- \
       "$MM/linux/packet_redirect.sh" \
-      bwrap --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
+      env -i "$(command -v bwrap)" --unshare-user --uid "$(id -u)" --gid "$(id -g)" --unshare-pid --unshare-ipc --unshare-uts \
         --hostname "$HN" --new-session \
         --ro-bind /usr /usr --ro-bind /etc /etc "${etcargs[@]}" "${optargs[@]}" \
         --symlink usr/bin /bin --symlink usr/sbin /sbin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
@@ -245,7 +256,7 @@ if ! up; then
         bash -c 'while :; do while IFS= read -r line; do
                      eval "set -- $line" && (exec setsid "$@" </dev/null >/dev/null 2>&1 &)
                  done < /run/maple-sandbox/requests; done' \
-        </dev/null >>"$MM/logs/sandbox-$N.log" 2>&1 &
+        </dev/null >>"$MM/logs/sandbox-$N.log" 2>&1 9>&- &
     for _ in $(seq 100); do   # (pasta > python3 (the time namespace) > bwrap > the pid namespace's first, a bwrap too)
         p=$(cat "$RUN/pasta.pid" 2>/dev/null) && p=$(pgrep -P "$p" -x python3) && p=$(pgrep -P "$p" -x bwrap) &&
             p=$(pgrep -P "$p" -x bwrap) && echo "$p" > "$RUN/pid" && break

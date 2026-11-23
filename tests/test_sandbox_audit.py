@@ -74,8 +74,11 @@ with tempfile.TemporaryDirectory() as d:
     try:
         case("env: no account in the environment: pass", sa.check_env([plain.pid])[0], True)
         case("env: MM_GOOGLE_ACCOUNT in a process's environment: fail", sa.check_env([plain.pid, leaky.pid])[0], False)
+        bare = subprocess.Popen(["/usr/bin/sleep", "30"], env={})
+        case("env: the sandbox's first process with no variable at all: pass", sa.check_env([plain.pid], bare.pid)[0], True)
+        case("env: the first process still holds its starter's variables: fail", sa.check_env([plain.pid], plain.pid)[0], False)
     finally:
-        plain.kill(), leaky.kill()
+        plain.kill(), leaky.kill(), bare.kill()
 
     # Wine's WMI: the patched copy (linux/sandbox_wbemprox.py)
     sys.path.insert(0, os.path.join(ROOT, "linux"))
@@ -103,6 +106,11 @@ with tempfile.TemporaryDirectory() as d:
     case("chrome: policy file but Chrome's updater hosts open: fail", sa.check_chrome(r)[0], False)
     touch(r, "etc/hosts", text="127.0.0.1 localhost\n" + "".join(f"0.0.0.0 {h}\n:: {h}\n" for h in sa.CHROME_HOSTS))
     case("chrome: statistics and crash reports off, updater hosts null-routed: pass", sa.check_chrome(r)[0], True)
+    c = tree(dirs=["Profile 2"])
+    touch(c, "Local State", text='{"profile": {"info_cache": {"Profile 2": {}}}}')
+    case("chrome: every listed profile is in the folder: pass", sa.check_chrome(r, c)[0], True)
+    touch(c, "Local State", text='{"profile": {"info_cache": {"Default": {"user_name": "x@example.invalid"}, "Profile 2": {}}}}')
+    case("chrome: a listed profile with no folder (another account's name and e-mail): fail", sa.check_chrome(r, c)[0], False)
 
 
     # cookies: the jars and the launcher cache name no other region than the exit's (linux/sandbox_cookies.py)

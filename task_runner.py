@@ -23,6 +23,16 @@ if sys.platform.startswith("linux"):
         print(f"task_runner.py: {_problem}", file=sys.stderr)
         sys.exit(2)
 os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+if sys.platform != "win32":
+    # (one runner per folder: a second one, started by hand 4 s after the keeper's, ended the launcher under the first's
+    #  sign-in, and both wrote crawler.log; 2026-11-22 17:20. Held until this process ends; its children don't inherit it)
+    import fcntl
+    _runner_lock = open(os.path.join(ROOT, "logs", "runner.lock"), "w")
+    try:
+        fcntl.flock(_runner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("task_runner.py: another runner of this folder is running (logs/runner.lock): not started", file=sys.stderr)
+        sys.exit(2)
 log = open(os.path.join(ROOT, "logs", "crawler.log"), "w", encoding="utf-8", buffering=1)   # latest run
 run_log = open(os.path.join(ROOT, "logs", f"crawl_{datetime.now():%Y-%m-%d_%H%M%S}.log"), "w",
                encoding="utf-8", buffering=1)                                             # kept per run

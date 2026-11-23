@@ -356,6 +356,20 @@ Its Chrome folder is `~/.config/google-chrome-maple-6`, which needs its own one-
 `linux/nexon-launcher` tell `:5`-`:9` apart by `DISPLAY` alone, because the launcher runs under `sudo`, which drops
 other variables.
 
+## Keeping a runner alive: `linux/keep_runner.sh`
+
+One runner per folder (`logs/runner.lock`: a second `task_runner.py` there exits at once). The keeper starts it again
+when its process is gone or its crawl log is quiet for 40 minutes, each restart in a systemd scope of its own; it does
+not start it again after a stop on purpose (`stop_now.txt`, `stop_after_pass.txt`). Start the keeper in its own scope
+too (an out-of-memory kill stops a whole scope):
+
+```
+systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
+  'cd ~/MapleMarket-2 && MM_DISPLAY=:6 setsid nohup linux/keep_runner.sh 12 >/dev/null 2>&1 </dev/null & disown'
+```
+
+`12` is the hours it watches; its log is `logs/keep_runner_<N>.log`.
+
 ## Running monitor-filter's block loop on `:5`
 
 The loop (`~/monitor-filter/relax/live_supervise.sh`) must also run inside the wrapper. `live_block.py` refuses to

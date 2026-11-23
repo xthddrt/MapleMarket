@@ -130,6 +130,17 @@ with tempfile.TemporaryDirectory() as d:
         checks.append(("main: a jar that can't be read is an error (the start is refused)", "no error", "error"))
     except Exception:
         checks.append(("main: a jar that can't be read is an error (the start is refused)", "error", "error"))
+    cd = p("chrome-folder")
+    os.makedirs(os.path.join(cd, "Profile 2"))
+    json.dump({"profile": {"info_cache": {"Default": {"user_name": "a@example.invalid"}, "Profile 2": {"user_name": "g@example.invalid"}},
+                           "profiles_order": ["Default", "Profile 2"], "last_used": "Profile 2"}, "other": 1},
+              open(os.path.join(cd, "Local State"), "w"))
+    open(os.path.join(cd, ".com.google.Chrome.Local State.abc"), "w").write("a@example.invalid")
+    sc.main(["CA;ON", "America/Toronto", "--chrome", cd])
+    ls = json.load(open(os.path.join(cd, "Local State")))
+    checks.append(("profiles: one listed with no folder goes; the one with a folder and the rest of the file stay; Chrome's leftover copy goes",
+                   (list(ls["profile"]["info_cache"]), ls["profile"]["profiles_order"], ls["other"], sorted(os.listdir(cd))),
+                   (["Profile 2"], ["Profile 2"], 1, ["Local State", "Profile 2"])))
 
 fails = 0
 for name, got, want in checks:
