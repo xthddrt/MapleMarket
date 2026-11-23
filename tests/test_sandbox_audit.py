@@ -171,6 +171,21 @@ with tempfile.TemporaryDirectory() as d:
     case("home: config.local.json (the token) inside: fail",
          sa.check_home(tree("home/u/MapleMarket/config.local.json"), "u")[0], False)
 
+    # exit: the exit this sandbox started under is the live one (linux/sandbox_exit.py; owner, 2026-11-22: "follow the live exit")
+    rec = {"ip": "38.135.12.34", "country": "CA", "state": "ON", "region": "CA;ON", "zone": "America/Toronto"}
+    live = {"ip": "38.135.12.34", "country": "CA", "state": "ON"}
+    case("exit: no recorded exit IP (a sandbox from before): skip", (sa.check_exit(None, live)[0], sa.check_exit({"region": "CA;ON"}, live)[0]), (None, None))
+    case("exit: the live exit can't be read now: skip, with the reason", sa.check_exit(rec, "1.1.1.1: timed out"), (None, "the live exit can't be read now (1.1.1.1: timed out)"))
+    ok_ = sa.check_exit(rec, live)
+    case("exit: the same IP and region: pass, no full address shown", (ok_[0], "38.135.x.x CA;ON" in ok_[1], "12.34" in ok_[1]), (True, True, False))
+    bad_ = sa.check_exit(rec, {"ip": "24.66.9.9", "country": "CA", "state": "BC"}, "6")
+    case("exit: another IP and region: fail, says what to do, no full address",
+         (bad_[0], "24.66.x.x CA;BC" in bad_[1], "restart the sandbox" in bad_[1], "DISPLAY=:6 linux/sandbox.sh --stop" in bad_[1], "9.9" in bad_[1]), (False, True, True, True, False))
+    case("exit: the same region but another IP: fail (the account's address changed under a running game)", sa.check_exit(rec, {**live, "ip": "38.135.99.99"})[0], False)
+    case("exit: the same IP but another region: fail", sa.check_exit(rec, {**live, "state": "QC"})[0], False)
+    case("exit: the region lookup failed but the IP is the recorded one: pass, says so", (sa.check_exit(rec, {"ip": rec["ip"], "country": None, "state": None, "why": "x"})[0], "region lookup failed" in sa.check_exit(rec, {"ip": rec["ip"], "country": None, "state": None, "why": "x"})[1]), (True, True))
+    case("exit: the region lookup failed and the IP changed: fail", sa.check_exit(rec, {"ip": "24.66.9.9", "country": None, "state": None, "why": "x"})[0], False)
+
     # network: pasta's own gateway, eth0 only
     arp = "IP address       HW type     Flags       HW address            Mask     Device\n10.0.2.2  0x1  0x2  00:72:ee:ff:55:0a  *  eth0\n"
     route = "Iface\tDestination\tGateway\neth0\t00000000\t0202000A\n"

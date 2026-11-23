@@ -26,6 +26,9 @@ Why each check (sandbox.sh's header says what it hides):
   chrome  Chrome's policy file: statistics and crash reports off; its updater and field-trial hosts named to nowhere.
   cookies no cookie jar of the sandbox's Chrome or launcher, and no cached geolocation answer, names a region or time zone other than the exit's
           (OneTrust's `geolocation=CA;SK`), and no Chrome profile file holds this PC's time zone (linux/sandbox_cookies.py cleans at each start).
+  exit    the exit this sandbox started under (STATE/exit-region.json: its IP and region, which gave the zone and Wine's country) is the exit
+          that is live now, asked of the exit itself (linux/sandbox_exit.py). A running game can't change its zone: on a FAIL restart the display's
+          sandbox (owner, 2026-11-22: "fix the region and time zone to follow the live exit"). SKIP when the live exit can't be read now.
   hw      the RAM size and graphics name are the account's own (Wine's ntdll.so without its sysinfo code, /proc/meminfo, the Vulkan
           layer that renames the graphics card, no Mesa software renderer) and the CPU model is this PC's real one everywhere
           (Wine's cpuid brand code untouched, /proc/cpuinfo's model name the host's): the anti-cheat runs cpuid itself, so a made-up
@@ -243,6 +246,24 @@ def check_cookies(state, host_zone):
     return not bad, (f"no jar or cache names a region other than {state['region'] or '(unknown exit region: none at all)'}" if not bad else "; ".join(bad))
 
 
+def check_exit(state, live, disp="N"):
+    """state: STATE/exit-region.json (what linux/sandbox_exit.py recorded at the sandbox's start), None for a sandbox from before it.
+    live: sandbox_exit.probe() now ({ip, country, state}, country None when only the region lookup failed), or the reason it can't be read."""
+    if not state or not state.get("ip"):
+        return None, "no exit IP recorded: this sandbox started before linux/sandbox_exit.py"
+    if isinstance(live, str):
+        return None, f"the live exit can't be read now ({live})"
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from sandbox_exit import mask
+    was = f"{mask(state['ip'])} {state['region']}"
+    now_region = None if live["country"] is None else f"{live['country']};{live['state']}"
+    if live["ip"] == state["ip"] and now_region in (None, state["region"]):
+        return True, f"live exit {was}, the one this sandbox started under (zone {state['zone']})" + ("" if now_region else "; region lookup failed, same IP")
+    return False, (f"the exit changed since this sandbox started: it started under {was} (zone {state['zone']}), the live exit is "
+                   f"{mask(live['ip'])} {now_region or '(region unknown)'}. A running game can't change its zone or country: restart the sandbox "
+                   f"(stop the runner, `DISPLAY=:{disp} linux/sandbox.sh --stop`, start the runner again)")
+
+
 def sandbox_pids(init):
     ns = os.readlink(f"/proc/{init}/ns/pid")
     out = []
@@ -279,6 +300,16 @@ def fence_rules(init):
     return r.stdout if r.returncode == 0 else None
 
 
+def live_exit(disp):
+    """sandbox_exit.probe() of display disp, or the reason it failed (a string)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sandbox_exit
+    try:
+        return sandbox_exit.probe(disp)
+    except sandbox_exit.Unavailable as e:
+        return str(e)
+
+
 def main(argv):
     disp = (argv[1] if len(argv) > 1 else os.environ.get("DISPLAY", ":5")).lstrip(":").split(".")[0]
     run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}") + f"/maple-sandbox-{disp}"
@@ -303,6 +334,7 @@ def main(argv):
         ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
         ("chrome", check_chrome(root)),
         ("cookies", check_cookies(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), (read("/etc/timezone") or b"").decode().strip())),
+        ("exit", check_exit(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), live_exit(disp), disp)),
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
     rules = fence_rules(init)

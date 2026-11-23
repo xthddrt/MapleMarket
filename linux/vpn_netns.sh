@@ -12,7 +12,8 @@
 #                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh); notes its exit IP in the history
-#   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first
+#   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
+#                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace
 set -eu
 cmd=${1:-}; N=${2:-}

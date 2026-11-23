@@ -196,12 +196,11 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   `gateway_mac` was this PC's real Wi-Fi MAC in the 3 runs before the VPN network (pasta answers ARP for the gateway with its
   own source MAC, which defaults to the host's route interface; verified: without `-M` the guest sees `00:72:ee:..`), and a
   random one after: now `pasta -M` = the account's `gateway_mac` (identity.json, made once, kept, a router-like vendor prefix).
-  (2) The time zone: this PC's `America/Regina` went to the launcher's web beacon and Chrome. Now the VPN exit's city sets it
-  (`sandbox_identity.py region`: Calgary/Edmonton America/Denver, Ottawa/Toronto/Montreal America/Toronto, Vancouver, Winnipeg,
-  Halifax; else the country's, else UTC): `TZ` in the environment and `/etc/timezone`; Wine's country (`Geo` in user.reg,
+  (2) The time zone: this PC's `America/Regina` went to the launcher's web beacon and Chrome. Now the VPN exit sets it (its **live**
+  location since 2026-11-22, see "The live exit" below; before that the history's city): `TZ` in the environment and `/etc/timezone`; Wine's country (`Geo` in user.reg,
   the NGS `geo_id`) follows the exit's country (was Wine's default US next to a Canadian IP). (3) Chrome inside gets a policy
   file (`/etc/opt/chrome/policies/managed/maple.json`): usage statistics and crash reports off, which sent the real kernel,
-  Ubuntu release, GPU ids, `/home/<user>` and a minidump to Google. The audit has `net` (no MAC of this PC's), `tz` and `chrome`.
+  Ubuntu release, GPU ids, `/home/<user>` and a minidump to Google. The audit has `net` (no MAC of this PC's), `tz`, `chrome` and, since the live exit, `exit`.
   Not fixed: `Wine`/`DXVK` in NGS's module records (version resources of ~80 DLLs) and `system_obj.edition`, the game-window
   screenshots the anti-cheat uploads, Chrome's Linux user agent. Check after a restart: `client-server/analysis/identity-consistency.py`.
   Not hideable: a program that runs the cpuid instruction itself, the public IP.
@@ -210,11 +209,31 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   province, while the sandbox says Ontario. OneTrust's script asks `geolocation.onetrust.com` (an answer by the request's IP, `{"country","state"}`), writes it
   into that cookie, and the browser caches the answer: the launcher's cache held the one from 2026-11-04 (this PC's own address) and served it without asking
   again; Chrome's jar had it too. Nothing comes from the browser itself. At every start, after the VPN check, `sandbox.sh` runs `sandbox_cookies.py` with the
-  exit's country and city and the sandbox's time zone: in both jars any cookie whose value says another region (`geolocation=` not the exit's, from the city's
-  province: `CITY_REGIONS`) or another IANA zone is deleted, an OptanonConsent that can't be read (Chrome's encrypted value) too, and a launcher cache that holds
-  a geolocation answer for another region is removed whole; a jar it can't clean means no start. An exit city it has no province for removes every geolocation.
-  It writes `STATE/exit-region.json` for the audit's `cookies` check (no jar or cache names another region, this PC's zone is in no Chrome `Preferences` or
+  the live exit's region (`CA;ON`, from `sandbox_exit.py`) and the sandbox's time zone: in both jars any cookie whose value says another region (`geolocation=` not the exit's) or another IANA zone is deleted, an OptanonConsent that can't be read (Chrome's encrypted value) too, and a launcher cache that holds
+  a geolocation answer for another region is removed whole; a jar it can't clean means no start. The exit's region is never unknown (no region, no start).
+  It adds to `STATE/exit-region.json` what the audit's `cookies` check needs (no jar or cache names another region, this PC's zone is in no Chrome `Preferences` or
   `Local State`). A sandbox that is already running keeps its old jar until its next start (`:5` included): then the start cleans it.
+- **The live exit: zone, Wine's country and the cookie region follow it (2026-11-22, owner: "fix the region and time zone to follow the live exit";
+  `linux/sandbox_exit.py`, the audit's `exit`)**: until then they came from the newest line of `vpn_netns.sh history`, which is the IP and city
+  **mystvpn says** it has (`mystvpn status`), not the address the internet sees: `mm6` said Ottawa `174.115.x.x` for 19 hours while Cloudflare and
+  Nexon's analytics saw `38.135.x.x` (also `mm5`: Calgary `75.158.x.x` said, `68.145.x.x` seen), so the zone agreed with the real exit by luck, and
+  `connect`'s "same IP as last time" and "unique among the tunnels" compare the said IPs, not the seen ones. Now at every start, after the VPN check and
+  before any browser or the game, `sandbox.sh` runs `sandbox_exit.py N`: from inside `mm<N>`, as this user (the path pasta's traffic takes; the same
+  `sudo -n ip netns exec` that starts pasta, no new sudo), it asks `https://1.1.1.1/cdn-cgi/trace` (the exit IP and its country; 1.1.1.1 is the
+  namespace's DNS server already) and OneTrust's `geolocation.onetrust.com/cookieconsentpub/v1/geo/location` (`{country, state}` by the request's IP,
+  the answer the launcher's page asks for itself; no new destination for the account), and the two countries must agree. The region (`CA;ON`)
+  gives the zone and Wine's country (`sandbox_identity.py`: Ontario/Quebec/Nunavut America/Toronto, Alberta/NT America/Denver, **British Columbia
+  America/Los_Angeles, Manitoba America/Chicago** (Wine gives Windows an empty zone name for Vancouver, Winnipeg, Edmonton, Yellowknife: tested on a throwaway prefix, Wine 11.0), Saskatchewan
+  America/Regina, NS/NB/PE America/Halifax, Newfoundland America/St_Johns, Yukon America/Whitehorse; US states; GB, DE), writes
+  `STATE/exit-region.json` (`ip`, `country`, `state`, `region`, `zone`) and hands the region to the cookie cleaner. **When it can't be determined:** the
+  exit IP not readable: no start; only the region lookup down: the recorded region is used **only if the live exit IP is the recorded one's**, else no
+  start; a country or province with no zone in the tables: no start. The start's message says which and ends with
+  `sudo linux/vpn_netns.sh status N`; never UTC, never the history line. Add a new province, state or country to `ZONE_STATES` / `COUNTRY_ZONES` /
+  `COUNTRY_GEO` after trying the zone in a throwaway Wine prefix (`TZ=<zone> wine reg query HKLM\System\CurrentControlSet\Control\TimeZoneInformation`:
+  `StandardName` must not be empty). **A running game can't change its zone:** the audit's `exit` asks the live exit again (read-only, two requests
+  through the tunnel) and fails when its IP or region isn't the one the sandbox started under (SKIP when it can't be asked). On a FAIL the keeper or
+  the owner restarts that display's sandbox: stop the runner, `DISPLAY=:N linux/sandbox.sh --stop`, start the runner again; there is no automatic
+  restart. `tests/test_sandbox_exit.py`.
 - **Graphics name and RAM size made up, the CPU model the real one (2026-11-22, owner: "can we not also sandbox cpu model, graphics
   name and 15GB of RAM?", then "Use real CPU name"; `linux/sandbox_hardware.py`, `linux/vk_name_layer.c`, the audit's `hw`)**: each
   account has one made-up graphics name and RAM size (identity.json `hw`: `Intel(R) UHD Graphics 730`, a RAM size of 15.5 to
@@ -284,7 +303,7 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
     A 200 s trace of the running game and anti-cheat opened none of them; `cpuinfo` and `meminfo` stay (Wine needs them).
   - *Environment:* no `MM_GOOGLE_ACCOUNT` (above).
 - **Check it:** `python3 linux/sandbox_audit.py :5` reads the running sandbox from outside (nothing runs inside) and
-  prints PASS or FAIL for each of the above, the LAN fence and the identity files; `tests/test_sandbox_audit.py` tests
+  prints PASS or FAIL for each of the above, the LAN fence, the identity files and whether the VPN exit is still the one the sandbox started under (`exit`); `tests/test_sandbox_audit.py` tests
   the checks offline. Run it after every change to `sandbox.sh`, and after a restart.
 - **Still reachable (owner's decisions, 2026-11-18):** the user name (Linux `bob`, Wine's `C:\users\bob`: the identity
   protocol's open item), the time zone (`/etc/localtime`: Wine and the game read it every few seconds; the sandbox's `/etc/timezone`

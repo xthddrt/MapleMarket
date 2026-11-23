@@ -186,10 +186,16 @@ if ! up; then
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
         exit 1; }
-    # Where this exit is (owner, 2026-11-22): the time zone (TZ, /etc/timezone) and Wine's country follow the VPN's city, not this
-    # PC (America/Regina went to the launcher's web beacon and Chrome; NGS got Wine's default country US with a Canadian exit)
-    read -r _ _ _ EXIT_CC EXIT_CITY < <(sudo -n "$MM/linux/vpn_netns.sh" history "$N" | head -1) || true
-    TZN=$(python3 "$MM/linux/sandbox_identity.py" region "$STATE" "$PREFIX" "${EXIT_CC:-}" "${EXIT_CITY:-}") || { TZN=UTC; echo UTC > "$STATE/timezone"; }
+    # Where this exit really is (owner, 2026-11-22: "fix the region and time zone to follow the live exit"): asked of the exit itself, from inside
+    # mm$N as this user, the way pasta reaches it (the history line is what mystvpn says, not the address the internet sees: it was a
+    # day stale). The time zone (TZ, /etc/timezone) and Wine's country (user.reg Geo, NGS geo_id) follow it, and so does the cookie cleaner's
+    # region. Not determinable (no exit IP; or no region and a new IP): no start, never UTC (linux/sandbox_exit.py; the audit's `exit`)
+    exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
+    tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
+    [ $rc = 0 ] && read -r TZN EXIT_REGION <<< "$exitout" || {
+        cat "$STATE/exit.err" >&2
+        echo "sandbox.sh: no sandbox for :$N: the location of its VPN exit can't be determined (above; logs/sandbox-$N.log). Check the tunnel: sudo linux/vpn_netns.sh status $N" >&2
+        exit 1; }
     # Location a browser kept from an earlier visit (OneTrust's cookie `geolocation=CA;SK`, this PC's real province, under an Ontario
     # exit; the launcher's cache had served the answer from before the VPN): out of both cookie jars and the launcher's cache
     # unless it is this exit's. A jar that can't be cleaned means no start (owner, 2026-11-22; linux/sandbox_cookies.py)
@@ -197,7 +203,7 @@ if ! up; then
     for j in "$CHROME"/*/Cookies "$CHROME"/*/Network/Cookies "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Network/Cookies; do
         [ -f "$j" ] && jars+=(--jar "$j")
     done
-    python3 "$MM/linux/sandbox_cookies.py" "${EXIT_CC:-}" "${EXIT_CITY:-}" "$TZN" "${jars[@]}" \
+    python3 "$MM/linux/sandbox_cookies.py" "$EXIT_REGION" "$TZN" "${jars[@]}" \
         --cache "$(ls -d "$PREFIX"/drive_c/users/*/AppData/Roaming/NexonLauncher/Cache/Cache_Data 2>/dev/null | head -1)" \
         --state "$STATE/exit-region.json" >> "$MM/logs/sandbox-$N.log" 2>&1 || {
         echo "sandbox.sh: :$N holds another region than its exit's in a cookie jar or cache, and it couldn't be removed (linux/sandbox_cookies.py; logs/sandbox-$N.log)" >&2

@@ -68,10 +68,6 @@ def cache(folder, region_json, compress=True):
 with tempfile.TemporaryDirectory() as d:
     p = lambda n: os.path.join(d, n)
     H = ".nexon.com"
-    # the region of an exit
-    checks.append(("exit region: Ottawa is CA;ON, Calgary CA;AB, Montreal CA;QC", [sc.exit_region("CA", c) for c in ("Ottawa", "calgary", "MONTREAL")], ["CA;ON", "CA;AB", "CA;QC"]))
-    checks.append(("exit region: a city it doesn't know, or none, is unknown", (sc.exit_region("CA", "Regina"), sc.exit_region("", "ottawa")), ("", "")))
-
     # a launcher jar (plain values)
     jar(p("launcher"), [(H, "OptanonConsent", consent("CA;SK"), b""), (H, "OptanonAlertBoxClosed", "2026-11-04T14:23:28.468Z", b""),
                         ("www.nexon.com", "session", "abc", b"")])
@@ -120,13 +116,17 @@ with tempfile.TemporaryDirectory() as d:
     jar(p("j1"), [(H, "OptanonConsent", consent("CA;SK"), b"")])
     cache(p("c1"), {"country": "CA", "state": "SK"})
     out = p("state.json")
-    rc = sc.main(["CA", "Ottawa", "America/Toronto", "--jar", p("j1"), "--jar", p("missing"), "--cache", p("c1"), "--state", out])
+    json.dump({"ip": "38.135.1.2", "country": "CA", "state": "ON", "region": "CA;ON", "zone": "America/Toronto"}, open(out, "w"))   # (what sandbox_exit.py recorded)
+    rc = sc.main(["CA;ON", "America/Toronto", "--jar", p("j1"), "--jar", p("missing"), "--cache", p("c1"), "--state", out])
     st = json.load(open(out))
-    checks.append(("main: cleans the jar and the cache, writes the state for the audit",
-                   (rc, names(p("j1")), os.path.exists(p("c1")), st["region"], st["zone"], st["jars"]), (0, [], False, "CA;ON", "America/Toronto", [p("j1")])))
+    checks.append(("main: cleans the jar and the cache, writes the state for the audit, keeps the exit IP sandbox_exit.py recorded",
+                   (rc, names(p("j1")), os.path.exists(p("c1")), st["region"], st["zone"], st["jars"], st["ip"]), (0, [], False, "CA;ON", "America/Toronto", [p("j1")], "38.135.1.2")))
+    jar(p("j2"), [(H, "OptanonConsent", consent("CA;ON"), b"")])
+    sc.main(["CA;BC", "America/Los_Angeles", "--jar", p("j2")])
+    checks.append(("main: the region it is given is the live exit's: an Ontario answer goes under a British Columbia exit", names(p("j2")), []))
     open(p("notadb"), "w").write("this is not a database")
     try:
-        sc.main(["CA", "Ottawa", "America/Toronto", "--jar", p("notadb")])
+        sc.main(["CA;ON", "America/Toronto", "--jar", p("notadb")])
         checks.append(("main: a jar that can't be read is an error (the start is refused)", "no error", "error"))
     except Exception:
         checks.append(("main: a jar that can't be read is an error (the start is refused)", "error", "error"))

@@ -95,6 +95,38 @@ with tempfile.TemporaryDirectory() as t:
     si.ensure(state, "physics11rz@gmail.com", prefix)
     checks.append(("back to the first account: its values in the registry again", open(reg).read(), REG))
 
+    # where the sandbox says it is: the live exit's province / state -> zone, country -> Wine's Geo (owner, 2026-11-22: "follow the live exit")
+    zf = si.zone_for
+    checks.append(("zone: Canadian provinces (OneTrust codes), Wine's empty-name zones avoided",
+                   [zf("CA", p) for p in ("ON", "QC", "AB", "BC", "MB", "SK", "NS", "NB", "PE", "NL", "NT", "YT")],
+                   ["America/Toronto", "America/Toronto", "America/Denver", "America/Los_Angeles", "America/Chicago", "America/Regina",
+                    "America/Halifax", "America/Halifax", "America/Halifax", "America/St_Johns", "America/Denver", "America/Whitehorse"]))
+    checks.append(("zone: US states by state, one-zone countries by country, case does not matter",
+                   [zf("US", "NY"), zf("us", "az"), zf("US", "TX"), zf("US", "CA"), zf("US", "HI"), zf("GB", "ENG"), zf("DE", ""), zf("GB", None)],
+                   ["America/New_York", "America/Phoenix", "America/Chicago", "America/Los_Angeles", "Pacific/Honolulu", "Europe/London", "Europe/Berlin", "Europe/London"]))
+    checks.append(("zone: none for a province or country it doesn't know (no UTC)", [zf("CA", "XX"), zf("CA", ""), zf("US", ""), zf("FR", "75"), zf("", ""), zf(None, None)], [None] * 6))
+    checks.append(("zone: every mapped zone is a real zone and none is one Wine gives an empty name",
+                   [z for z in set(si.STATE_ZONES.values()) | set(si.COUNTRY_ZONES.values())
+                    if z in si.WINE_EMPTY_ZONES or (os.path.isdir("/usr/share/zoneinfo") and not os.path.exists("/usr/share/zoneinfo/" + z))], []))
+    checks.append(("zone: every region it lists is two capital letters, every country it has a zone for has a Wine country",
+                   (all(len(st) == 2 and st.isupper() for _, st in si.STATE_ZONES), set(si.COUNTRY_ZONES) | {c for c, _ in si.STATE_ZONES} <= set(si.COUNTRY_GEO)), (True, True)))
+    uw = os.path.join(prefix, "user.reg")
+    open(uw, "w").write('WINE REGISTRY Version 2\n\n[Control Panel\\\\International\\\\Geo] 1\n"Name"="US"\n"Nation"="244"\n\n[Other] 1\n"Name"="keep"\n')
+    got = si.region(state, prefix, "ca", "ON")
+    checks.append(("region: the zone file and Wine's country follow the exit; other keys stay",
+                   (got, open(os.path.join(state, "timezone")).read(), open(uw).read()),
+                   ("America/Toronto", "America/Toronto\n", 'WINE REGISTRY Version 2\n\n[Control Panel\\\\International\\\\Geo] 1\n"Name"="CA"\n"Nation"="39"\n\n[Other] 1\n"Name"="keep"\n')))
+    try:
+        si.region(state, prefix, "CA", "XX")
+        checks.append(("region: an exit with no zone is an error and leaves the zone file alone", "no error", "error"))
+    except ValueError:
+        checks.append(("region: an exit with no zone is an error and leaves the zone file alone", open(os.path.join(state, "timezone")).read(), "America/Toronto\n"))
+    try:
+        si.region(state, prefix, "FR", "75")
+        checks.append(("region: another country is an error too", "no error", "error"))
+    except ValueError:
+        checks.append(("region: another country is an error too", "error", "error"))
+
 bad = 0
 for name, got, want in checks:
     good = got == want

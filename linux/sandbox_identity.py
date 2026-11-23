@@ -201,20 +201,33 @@ def ensure(state, account, prefix):
     return d
 
 
-# Where the sandbox says it is: the time zone and country of its VPN exit (owner, 2026-11-22: "fix all the leaks"). The launcher's
-# web beacon and Chrome sent this PC's real zone (America/Regina, UTC-6) next to a Calgary/Ottawa exit IP, and NGS sent Wine's
-# default country US while the analytics said CA. Zones are the ones Wine can name (America/Edmonton gives Windows an empty
-# zone name; Denver is the same clock and maps to "Mountain Standard Time").
-# shortcut: a few Canadian cities and four countries, else Toronto / New York / UTC; extend when another exit is used.
-CITY_ZONES = {"calgary": "America/Denver", "edmonton": "America/Denver", "vancouver": "America/Vancouver",
-              "winnipeg": "America/Winnipeg", "halifax": "America/Halifax", "toronto": "America/Toronto",
-              "ottawa": "America/Toronto", "montreal": "America/Toronto"}
-COUNTRY_ZONES = {"CA": "America/Toronto", "US": "America/New_York", "GB": "Europe/London", "DE": "Europe/Berlin"}
+# Where the sandbox says it is: the time zone and country of its LIVE VPN exit (linux/sandbox_exit.py asks the exit itself at every start;
+# owner, 2026-11-22: "fix the region and time zone to follow the live exit"). The launcher's web beacon and Chrome sent this PC's real zone
+# (America/Regina, UTC-6) next to a Calgary/Ottawa exit IP, and NGS sent Wine's default country US while the analytics said CA.
+# Zones are the ones Wine can name: tested 2026-11-22 on a throwaway prefix (Wine 11.0, TZ=<zone>, TimeZoneInformation): Edmonton, Vancouver,
+# Winnipeg and Yellowknife give Windows an EMPTY zone name, so Alberta and the Northwest Territories use Denver, British Columbia Los_Angeles,
+# Manitoba Chicago (the same clocks); Regina, Toronto, Halifax, St_Johns, New_York, Chicago, Denver, Phoenix, Los_Angeles, Anchorage,
+# Honolulu, London and Berlin each give a real name (Whitehorse and Phoenix: "Mountain Standard Time (Mexico)", the same clock).
+# shortcut: a US state or Canadian territory that spans two zones (FL IN KY MI TN TX KS NE ND SD OR ID, NU) gets its larger one; another country has no
+# zone until it is added to COUNTRY_ZONES / COUNTRY_GEO (and CA / US by state): the start is then refused, not sent to UTC.
+WINE_EMPTY_ZONES = ("America/Edmonton", "America/Vancouver", "America/Winnipeg", "America/Yellowknife")
+ZONE_STATES = {
+    "CA": {"America/Toronto": "ON QC NU", "America/Denver": "AB NT", "America/Los_Angeles": "BC", "America/Chicago": "MB",
+           "America/Regina": "SK", "America/Halifax": "NS NB PE", "America/St_Johns": "NL", "America/Whitehorse": "YT"},
+    "US": {"America/New_York": "CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC VT VA WV",
+           "America/Chicago": "AL AR IL IA KS LA MN MS MO NE ND OK SD TN TX WI",
+           "America/Denver": "CO ID MT NM UT WY", "America/Phoenix": "AZ", "America/Los_Angeles": "CA NV OR WA",
+           "America/Anchorage": "AK", "Pacific/Honolulu": "HI"},
+}
+STATE_ZONES = {(cc, st): zone for cc, zs in ZONE_STATES.items() for zone, sts in zs.items() for st in sts.split()}
+COUNTRY_ZONES = {"GB": "Europe/London", "DE": "Europe/Berlin"}   # (one zone for the whole country)
 COUNTRY_GEO = {"CA": 39, "US": 244, "GB": 242, "DE": 94}   # (Windows GeoIDs)
 
 
-def zone_for(country, city):
-    return CITY_ZONES.get((city or "").lower()) or COUNTRY_ZONES.get((country or "").upper(), "UTC")
+def zone_for(country, state):
+    """The IANA zone for the exit's country and province / state (OneTrust's codes: CA ON, US NY); None when none is known."""
+    cc = (country or "").upper()
+    return STATE_ZONES.get((cc, (state or "").upper())) or COUNTRY_ZONES.get(cc)
 
 
 def write_geo(path, country):
@@ -240,9 +253,13 @@ def write_geo(path, country):
     return True
 
 
-def region(state, prefix, country, city):
-    """The exit's time zone into STATE/timezone (bound at /etc/timezone inside; TZ is set from it), its country into the prefix."""
-    zone = zone_for(country, city)
+def region(state, prefix, country, province):
+    """The exit's time zone into STATE/timezone (bound at /etc/timezone inside; TZ is set from it), its country into the prefix.
+    ValueError when there is no zone or no Wine country for it: no fall back to UTC (the start is refused)."""
+    zone = zone_for(country, province)
+    if not zone or (country or "").upper() not in COUNTRY_GEO:
+        raise ValueError(f"no time zone or Wine country known for exit {country or '?'} {province or '?'}: "
+                         "add it to ZONE_STATES / COUNTRY_ZONES / COUNTRY_GEO in linux/sandbox_identity.py (test the zone with Wine first)")
     with open(os.path.join(state, "timezone"), "w") as f:
         f.write(zone + "\n")
     write_geo(os.path.join(prefix, "user.reg"), country)
@@ -255,4 +272,4 @@ if __name__ == "__main__":
     elif len(sys.argv) == 4:
         print(ensure(*sys.argv[1:]))
     else:
-        sys.exit("usage: sandbox_identity.py STATE_DIR ACCOUNT PREFIX | sandbox_identity.py region STATE_DIR PREFIX COUNTRY CITY")
+        sys.exit("usage: sandbox_identity.py STATE_DIR ACCOUNT PREFIX | sandbox_identity.py region STATE_DIR PREFIX COUNTRY PROVINCE")

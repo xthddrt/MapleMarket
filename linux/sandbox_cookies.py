@@ -6,13 +6,13 @@ exit that the sandbox says is in Ontario. OneTrust's script asks geolocation.one
 {"country","state","stateName"}), stores it in that cookie, and the browser caches the answer for days: the launcher's cache held
 the one from 2026-11-04 (this PC's own address) and the 17:02 start used it without asking again. Nothing of this comes from the browser itself.
 
-    python3 sandbox_cookies.py CC CITY ZONE [--jar PATH]... [--cache DIR] [--state FILE]
+    python3 sandbox_cookies.py REGION ZONE [--jar PATH]... [--cache DIR] [--state FILE]
 
-Before the browsers start (linux/sandbox.sh, after the VPN check): CC and CITY are the VPN exit's country and city, ZONE the
-sandbox's time zone. In each jar every cookie whose value names another region (`geolocation=...` not the exit's) or another IANA
+Before the browsers start (linux/sandbox.sh, after the VPN check and linux/sandbox_exit.py): REGION is the LIVE VPN exit's `CC;STATE`
+(OneTrust's own form: CA;ON), ZONE the sandbox's time zone. In each jar every cookie whose value names another region (`geolocation=...` not the exit's) or another IANA
 zone is deleted, and so is any OptanonConsent whose value can't be read; a launcher cache that holds a geolocation answer for another
 region is removed whole. A jar or cache that can't be cleaned ends the run with exit status 1 (the start is refused). FILE gets
-what the audit (linux/sandbox_audit.py `cookies`) needs. Exit region unknown (a city not in CITY_REGIONS): any geolocation is wrong.
+what the audit (linux/sandbox_audit.py `cookies`) needs, added to what sandbox_exit.py recorded there. Empty REGION: any geolocation is wrong.
 """
 import gzip
 import hashlib
@@ -25,17 +25,8 @@ import struct
 import sys
 import urllib.parse
 
-# shortcut: the cities linux/sandbox_identity.py has zones for, with their provinces; another exit city has no region and every
-# location cookie is taken out until it is added here.
-CITY_REGIONS = {"calgary": "AB", "edmonton": "AB", "vancouver": "BC", "winnipeg": "MB", "halifax": "NS", "toronto": "ON",
-                "ottawa": "ON", "montreal": "QC"}
 ZONE_RE = re.compile(r"\b(?:America|Europe|Asia|Africa|Australia|Pacific|Atlantic|Indian)/[A-Za-z_]+")
 GEO_KEY = b"geolocation.onetrust.com/cookieconsentpub/v1/geo/location"
-
-
-def exit_region(country, city):
-    prov = CITY_REGIONS.get((city or "").lower())
-    return f"{country.upper()};{prov}" if country and prov else ""
 
 
 def decrypt(host, enc):
@@ -124,8 +115,7 @@ def strip_cache(cache_dir, region):
 
 
 def main(argv):
-    country, city, zone, *rest = argv
-    region = exit_region(country, city)
+    region, zone, *rest = argv
     jars = [rest[i + 1] for i in range(len(rest)) if rest[i] == "--jar"]
     cache = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--cache"), None)
     state = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--state"), None)
@@ -136,8 +126,12 @@ def main(argv):
     if cache and os.path.isdir(cache) and strip_cache(cache, region):
         print(f"removed the cache {cache}: a geolocation answer for another region")
     if state:
+        try:
+            old = json.load(open(state))   # (sandbox_exit.py's exit IP and region stay)
+        except (OSError, ValueError):
+            old = {}
         with open(state, "w") as f:
-            json.dump({"region": region, "zone": zone, "jars": [j for j in jars if os.path.exists(j)], "cache": cache}, f)
+            json.dump({**old, "region": region, "zone": zone, "jars": [j for j in jars if os.path.exists(j)], "cache": cache}, f)
     return 0
 
 
