@@ -36,11 +36,24 @@ Outcome of a quote observation at the shop's next look
   withdrawn            new session; the item is not in the shop any more (taken off, or sold
                        and then the shop relisted: indistinguishable)
   shop_gone            no later usable look at this seller; a later complete crawl of the room
-                       did not find the shop (closed; possibly sold out)
-  shop_not_opened      no later usable look; a later crawl found a shop at its spot but
-                       could not open/read it (full, not_opened, ...)
+                       no longer had the shop (closed; possibly sold out)
+  shop_not_opened      (a crawl without the game server's shop list only) no later usable look; a
+                       later crawl found a shop at its spot but could not open/read it (full, ...)
   unreadable_next      the seller's later scans were all unusable (incomplete / excluded)
-  censored             no later complete crawl of the room before the snapshot ended
+  censored             nothing later ended it before the snapshot: no later complete crawl of the
+                       room, or every later one still had the shop (not opened again: read before)
+
+When a reading's shop is still there (valid_until; owner, 2026-11-22: "ok apply the fix")
+--------------------------------------------------------------------------------------------
+A shop read in the last 24 h isn't opened again (room_crawler.KNOWN_HOURS, since 2026-11-15): the
+crawl only sees it in the game server's list of the room's shops (crawls.server_shops: seller id
+and shop number, a new number each time a seller opens a shop). So a reading stays valid while
+the room's complete crawls still list that shop, and ends at the first of: the shop's next look,
+the first complete crawl that no longer lists it (_Rooms.gone_at). A crawl without a list (the
+screen era, before 2026-11-15): it had the shop only if it read the seller. Until 2026-11-22 a
+skipped shop counted as "not opened" and its readings ended at the room's next crawl (half of a
+day's readings, the live book 45,680 asks instead of ~97,000), and any later look at the seller,
+in whatever room, days later, moved that end to the look.
 
 Liftable at the observation instant (liftable = 1)
 --------------------------------------------------
@@ -54,6 +67,7 @@ are never observations here: only the scan itself is.
 
 Times are julian days (julianday() of the ISO text, which carries its UTC offset).
 """
+import json
 import os
 import sqlite3
 import sys
@@ -103,11 +117,13 @@ def _norm(text):
 
 # ---------------------------------------------------------------- scans and their chain
 def load_scans(db):
+    have = {r[1] for r in db.execute("PRAGMA table_info(scans)")}   # (a snapshot from before the server's ids: none)
+    ids = ", ".join(f"s.{c}" if c in have else f"NULL AS {c}" for c in ("seller_id", "shop_id"))
     return pd.read_sql(f"""
         SELECT s.id AS scan_id, julianday(s.scanned_at) AS t, s.scanned_at, julianday(s.started_at) AS t_start,
                s.machine, s.channel, s.room, s.seller, lower(s.seller) AS who, s.shop_title,
                s.sign_x, s.sign_y, s.session_id, s.session_note, s.crawl_id, c.channel_confirmed,
-               ({USABLE}) AS usable
+               ({USABLE}) AS usable, {ids}
         FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id""", db)
 
 
@@ -277,11 +293,44 @@ def _match_relist(prev_rows, next_rows):
     return out
 
 
-def _later_room_visit(db):
-    """(channel, room) -> sorted complete-crawl start times (channel not shown wrong)."""
-    v = pd.read_sql("SELECT channel, room, julianday(started_at) AS t FROM crawls "
-                    "WHERE finished_all = 1 AND channel_confirmed IS NOT 0", db)
-    return {k: np.sort(g.t.values) for k, g in v.groupby(["channel", "room"])}
+class _Rooms:
+    """The rooms' complete crawls (channel not shown wrong) and whether each still had a shop (see the top, "When a
+    reading's shop is still there")."""
+
+    def __init__(self, db, scans):
+        have = {r[1] for r in db.execute("PRAGMA table_info(crawls)")}
+        v = pd.read_sql(f"SELECT id, channel, room, julianday(started_at) AS t, "
+                        f"{'server_shops' if 'server_shops' in have else 'NULL AS server_shops'} FROM crawls "
+                        "WHERE finished_all = 1 AND channel_confirmed IS NOT 0 ORDER BY julianday(started_at), id", db)
+        self.listed = {}    # crawl id -> ({(seller id, shop number)}, {seller ids listed without a shop number: 11-15's first lists})
+        for cid, js in zip(v.id.tolist(), v.server_shops.tolist()):
+            if js is not None:
+                shops = json.loads(js)
+                self.listed[cid] = ({(int(x["owner_id"]), int(x["shop_id"])) for x in shops if x.get("shop_id") is not None},
+                                    {int(x["owner_id"]) for x in shops if x.get("shop_id") is None})
+        self.visits = {k: (g.t.values, g.id.tolist()) for k, g in v.groupby(["channel", "room"])}   # (in time order)
+        m = scans.crawl_id.notna() & scans.who.notna()
+        self.read = set(zip(scans.crawl_id[m].astype(int).tolist(), scans.who[m].tolist()))   # (crawl, seller) read, usable or not
+
+    def gone_at(self, sc, before=np.inf, next_crawl=None):
+        """(start, crawl id) of the room's first complete crawl after the reading sc, and before `before`, that no longer
+        had its shop; None: every one still had it (next_crawl: the crawl of the shop's next look, which had it)."""
+        v = self.visits.get((sc.channel, sc.room))
+        if v is None:
+            return None
+        ts, ids = v
+        known = not (pd.isna(sc.seller_id) or pd.isna(sc.shop_id))
+        for i in range(int(np.searchsorted(ts, sc.t, side="right")), len(ts)):
+            if not ts[i] < before:
+                break
+            shops = self.listed.get(ids[i]) if known else None
+            if shops is not None:
+                here = (int(sc.seller_id), int(sc.shop_id)) in shops[0] or int(sc.seller_id) in shops[1]
+            else:
+                here = ids[i] == next_crawl or (ids[i], sc.who) in self.read
+            if not here:
+                return float(ts[i]), ids[i]
+        return None
 
 
 # ---------------------------------------------------------------- the quote event table
@@ -307,7 +356,7 @@ def _combine(parts):
     if "O" in kinds and kinds - {"O"} <= {"i", "f"} and all(x is None for a in parts if a.dtype.kind == "O" for x in a):
         return np.concatenate([np.full(len(a), np.nan) if a.dtype.kind == "O" else a for a in parts])
     return pd.Series([x for a in parts for x in a.tolist()]).values
-def _events_of(ids, by_scan, S, succ, unusable, room_visits, failed_spots):
+def _events_of(ids, by_scan, S, succ, unusable, rooms, failed_spots):
     """The quote observations of these scans (ascending ids, each with rows): {column: [chunk arrays]} as _flush makes
     them. quote_events' loop, run whole or (MM_WORKERS) on contiguous parts of the scans in worker processes."""
     recs, done = {}, {}             # column -> this chunk's values / the finished chunks' arrays (memory)
@@ -324,25 +373,29 @@ def _events_of(ids, by_scan, S, succ, unusable, room_visits, failed_spots):
         nby_pos = {r["position"]: r for r in nrows}
         no_next_outcome = None
         # valid_until: when this reading stops being the latest knowledge of the shop, known at that
-        # moment (no look-ahead): its next look, or the start of the room's next complete crawl that
-        # did not find it (shop_gone / shop_not_opened). NaN: nothing later (censored / unreadable).
+        # moment (no look-ahead): its next look, or the start of the room's first complete crawl that
+        # no longer had the shop, whichever is first (the top: "When a reading's shop is still there").
+        # NaN: nothing later ended it (censored / unreadable).
         valid_until = nsc.t if nsc is not None else np.nan
-        if nsc is None:
+        if nsc is not None:   # (the shop left the room before this look: its readings ended then, wherever the seller is next)
+            gone = rooms.gone_at(sc, nsc.t, None if pd.isna(nsc.crawl_id) else int(nsc.crawl_id))
+            if gone is not None:
+                valid_until = gone[0]
+        else:
             later_bad = unusable.get(sc.who)
-            if later_bad is not None and (later_bad > sc.t).any():
-                no_next_outcome = "unreadable_next"
+            bad = later_bad[later_bad > sc.t] if later_bad is not None else ()
+            gone = rooms.gone_at(sc, bad[0] if len(bad) else np.inf)   # (before the seller's next, unusable, scan)
+            if gone is not None:
+                no_next_outcome = "shop_gone"
+                valid_until = gone[0]
+                f = failed_spots.get((sc.channel, sc.room))
+                # (a crawl with the game's shop list: the shop isn't in it, whatever stands at its spot)
+                if gone[1] not in rooms.listed and f is not None and sc.sign_x is not None and not pd.isna(sc.sign_x):
+                    near = f[(f.t > sc.t) & ((f.x - sc.sign_x).abs() <= 30) & ((f.y - sc.sign_y).abs() <= 30)]
+                    if len(near):
+                        no_next_outcome = "shop_not_opened"
             else:
-                vis = room_visits.get((sc.channel, sc.room))
-                if vis is not None and (vis > sc.t).any():
-                    no_next_outcome = "shop_gone"
-                    valid_until = vis[vis > sc.t][0]
-                    f = failed_spots.get((sc.channel, sc.room))
-                    if f is not None and sc.sign_x is not None and not pd.isna(sc.sign_x):
-                        near = f[(f.t > sc.t) & ((f.x - sc.sign_x).abs() <= 30) & ((f.y - sc.sign_y).abs() <= 30)]
-                        if len(near):
-                            no_next_outcome = "shop_not_opened"
-                else:
-                    no_next_outcome = "censored"
+                no_next_outcome = "unreadable_next" if len(bad) else "censored"
         unsold_in_scan = sum(1 for r in srows if not r["sold"])
         for r in srows:
             if r["sold"]:
@@ -424,7 +477,7 @@ def _init_events(scans, succ, num):
     cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
                      "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
     _CTX.update(by_scan=by_scan, S={r.scan_id: r for r in scans.itertuples(index=False)}, succ=succ,
-                unusable=unusable, room_visits=_later_room_visit(db),
+                unusable=unusable, rooms=_Rooms(db, scans),
                 failed_spots={k: g for k, g in cs.groupby(["channel", "room"])})
 
 
@@ -469,7 +522,7 @@ def _quote_events(db=None, pred=None, workers=1):
 
     # later unusable scans of a seller (to tell "unreadable" from "gone")
     unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
-    room_visits = _later_room_visit(db)
+    rooms = _Rooms(db, scans)
     cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, c.room "
                      "FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
     failed_spots = {k: g for k, g in cs.groupby(["channel", "room"])}
@@ -477,7 +530,7 @@ def _quote_events(db=None, pred=None, workers=1):
     if workers > 1 and len(by_scan.ids) >= 4 * workers:
         done = _events_parallel(by_scan, scans, succ, workers)
     else:
-        done = _events_of(by_scan.ids, by_scan, S, succ, unusable, room_visits, failed_spots)
+        done = _events_of(by_scan.ids, by_scan, S, succ, unusable, rooms, failed_spots)
     num = by_scan.num
     del by_scan
     ev = _frame(done)
@@ -545,7 +598,7 @@ def _finish(ev):
 # builds it all, as before. Checked equal to the whole build: the 00:55 build then the 01:32 snapshot of 10-15, 1,759,691
 # readings, every column and dtype the same (37 s, the whole build 139 s).
 OVERLAP_H = 4.0      # (no scan arrived more than 2 h after newer ones on 10-13..15; 44 of 81,138 1-2 h late)
-INC_VERSION = 1
+INC_VERSION = 2      # (2: a reading's end by the game's shop list, 2026-11-22; a build of 1 is built again whole)
 _SCAN_FP_SKIP = ("image_path", "title_image", "seller_image",   # (where its screenshots are: not read here)
                  "session_note")   # (the server's sales redo writes it on old scans, 13 in 15 min on 10-15; read only by
                                    # sales.py's recording, not by the readings nor previous_scan; session_id is checked)
@@ -660,7 +713,7 @@ def quote_events_incremental(workers=1, log=print):
             unusable = scans[scans.usable == 0].groupby("who").t.apply(np.sort).to_dict()
             cs = pd.read_sql("SELECT cs.crawl_id, cs.x, cs.y, cs.outcome, julianday(c.started_at) AS t, c.channel, "
                              "c.room FROM crawl_shops cs JOIN crawls c ON c.id = cs.crawl_id WHERE cs.outcome != 'logged'", db)
-            done = _events_of(redo, by_scan, S, succ, unusable, _later_room_visit(db),
+            done = _events_of(redo, by_scan, S, succ, unusable, _Rooms(db, scans),
                               {k: g for k, g in cs.groupby(["channel", "room"])})
         new = _frame(done)
         log(f"incremental: kept {len(keep):,} readings of {len(prev):,}; built {len(new):,} again from {len(redo):,} "
@@ -762,8 +815,26 @@ def displaced_sales(sales_linked, ev, lifts):
     return out
 
 
+def _check():
+    """gone_at: a shop the game still lists stays, one it no longer lists is gone at that crawl; a crawl without a list had
+    the shop only if it read the seller."""
+    from types import SimpleNamespace as N
+    r = object.__new__(_Rooms)
+    r.visits = {(1, 1): (np.array([10.0, 11.0, 12.0, 13.0]), [1, 2, 3, 4])}
+    r.listed = {1: ({(7, 70)}, set()), 2: ({(7, 70)}, set()), 3: ({(7, 71)}, set())}   # (crawl 3: the seller's new shop; crawl 4: no list)
+    r.read = {(4, "a")}
+    sc = N(channel=1, room=1, t=9.5, seller_id=7, shop_id=70, who="a")
+    assert r.gone_at(sc) == (12.0, 3)                        # not opened again twice (still listed), gone at the third crawl
+    assert r.gone_at(sc, before=11.5) is None                # ... which is after its next look
+    assert r.gone_at(N(channel=1, room=1, t=12.5, seller_id=7, shop_id=71, who="a")) is None        # crawl 4 read the seller
+    assert r.gone_at(N(channel=1, room=1, t=12.5, seller_id=7, shop_id=71, who="b")) == (13.0, 4)   # ... and not this one
+    assert r.gone_at(N(channel=1, room=1, t=9.5, seller_id=np.nan, shop_id=np.nan, who="b"), next_crawl=1) == (11.0, 2)   # no ids: by the read
+    assert r.gone_at(N(channel=2, room=1, t=9.5, seller_id=7, shop_id=70, who="a")) is None          # a room with no complete crawl
+
+
 if __name__ == "__main__":
     import time
+    _check()
     out_dir = OUT_DIR
     os.makedirs(out_dir, exist_ok=True)
     t0 = time.time()
