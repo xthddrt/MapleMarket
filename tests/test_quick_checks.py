@@ -194,7 +194,7 @@ sr.FAST = False
 try:
     sr.click(None, 100, 200, double=True, jitter_x=0, placed=True)
     checks.append(("click placed, the cursor there already: no glide, a short pause, two presses",
-                   (list(moves), max(sleeps[:1]) <= 0.06, len(presses)), ([], True, 2)))
+                   (list(moves), max(sleeps[:1]) <= 0.015, len(presses)), ([], True, 2)))
     moves.clear(); sleeps.clear(); presses.clear(); cursor[0] = (500, 500)
     sr.click(None, 100, 200, double=True, jitter_x=0, placed=True)
     checks.append(("... not there (a retry jumped the queue): glided to that exact point, the usual pause",

@@ -489,7 +489,9 @@ _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
 
 
 PLACED_PX = 3              # (placed) the cursor this close to the point already: no glide
-PLACED_HOVER_S = (0.04, 0.06)   # ... and this short a pause before pressing: it has rested there while the last shop was read
+PLACED_HOVER_S = (0.005, 0.015)   # ... and this short a pause before pressing: it has rested there while the last shop
+                                 # opened, was read and closed (~0.5 s; owner, 2026-11-23: "minimum wait time between shop
+                                 # close confirmation and next shop open click")
 
 
 def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False):
