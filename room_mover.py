@@ -2023,7 +2023,7 @@ LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) + COALESCE(shops_known, 0) >= {FRESH_SHARE} * (shops_found - "
-             "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome = 'full')))")
+             "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome IN ('full', 'being_set_up'))))")
 ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 30))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
 
 

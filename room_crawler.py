@@ -1697,6 +1697,16 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                     set_outcome((x, y), "full")
                     continue
+            st = (view or {}).get(ids.get((x, y))) or {}
+            if st.get("users") == 1:
+                # (the sign's state, which parse_shop calls "users": 1 = being set up, 2 = open (client-server
+                #  docs/reference/fields/s-shops.md). A shop being set up ignores clicks: no visit, no box (2026-11-23
+                #  15:29, 'MEEPO' at the left edge, four heights on its board, twice; 141 of 5,130 signs that day): not
+                #  clicked, read on the next visit)
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is being set up (the server's list): not open yet; "
+                      "not clicked")
+                set_outcome((x, y), "being_set_up")
+                continue
             login.check_connected()   # (the game cut off: log back in now, not after each shop "didn't open")
             # (Character Info, which blocks clicks on the shops behind it, comes only from a click on a player: looked
             #  for before the room's first click, after a click that opened no shop and every CHAR_INFO_EVERY-th click,

@@ -331,6 +331,10 @@ checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3
                "of 3 with 1 full is; 2 + 2 of 6 with 2 full is; 2 + 1 of 6 with 1 full and 1 not opened isn't; "
                "a room whose only shop is full is",
                [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
+db.execute("INSERT INTO crawls VALUES (8, 'x', 6, 3, 1)")   # (2 of its 6 being set up: 3 + 1 of 4)
+db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)", [(8, "being_set_up"), (8, "being_set_up")])
+checks.append(("... shops being set up (not open yet, not clicked; 2026-11-23) are left out of the count like full ones",
+               db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id = 8").fetchone()[0], 1))
 
 # an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
 db.execute("DROP TABLE crawls")
