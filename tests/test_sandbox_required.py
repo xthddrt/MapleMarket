@@ -56,6 +56,22 @@ finally:
     os.environ.clear()
     os.environ.update(saved[2])
 
+# on the sandboxed display the launcher is the sandbox's own, whatever config.local.json's launcher_command says
+saved = (arm._cfg, arm.subprocess.Popen, dict(os.environ))
+started = []
+try:
+    arm.subprocess.Popen = lambda cmd, **kw: started.append(cmd)
+    os.environ["MM_SANDBOX"] = SANDBOX
+    for cfg in ({"launcher_command": "/somewhere/relax/kf-launcher"}, {}):
+        arm._cfg = lambda cfg=cfg: cfg
+        arm._open_linux_launcher(lambda m: None)
+    checks.append(("launcher_command left on another launcher, or not set: still the sandbox's own launcher, through the sandbox",
+                   started, [[SANDBOX, os.path.join(ROOT, "linux", "nexon-launcher")]] * 2))
+finally:
+    arm._cfg, arm.subprocess.Popen = saved[0], saved[1]
+    os.environ.clear()
+    os.environ.update(saved[2])
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

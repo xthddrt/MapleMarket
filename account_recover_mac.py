@@ -474,7 +474,14 @@ def _open_linux_launcher(log):
     """config.local.json "launcher_command" (a command line, e.g. a wrapper script or "lutris lutris:rungame/..."), else
     wine with nexon_launcher.exe in the game's prefix; started on its own (it outlives this run, as on the Mac)."""
     cmd, env = _cfg().get("launcher_command"), dict(os.environ)
-    if cmd:
+    sandbox = os.environ.get("MM_SANDBOX")
+    if sandbox:
+        # On the game's own display: the sandbox's own linux/nexon-launcher, through the sandbox, whatever
+        # "launcher_command" says. A value left on monitor-filter's kf-launcher by a killed block loop (it starts Wine
+        # through sudo), or no value (plain wine, below), started the launcher and the game OUTSIDE the sandbox: on this
+        # PC's own address, with its own hardware (code review, 2026-11-22)
+        cmd = [sandbox, os.path.join(os.path.dirname(sandbox), "nexon-launcher")]
+    elif cmd:
         cmd = shlex.split(os.path.expanduser(cmd)) if isinstance(cmd, str) else [os.path.expanduser(c) for c in cmd]
         if _cfg().get("wine_prefix"):   # (else the command's own: a wrapper may pick its prefix itself)
             env["WINEPREFIX"] = gio.linux.WINE_PREFIX

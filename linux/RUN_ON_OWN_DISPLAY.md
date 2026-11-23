@@ -123,7 +123,9 @@ What `own_display.sh` does, in order:
 
 During a run:
 
-- The scraper's client restart (`account_recover_mac.py`) runs `launcher_command`. On `:5`, `linux/nexon-launcher`
+- The scraper's client restart (`account_recover_mac.py`) runs the sandbox's own `linux/nexon-launcher`, through the
+  sandbox, whatever `launcher_command` says (since 2026-11-22: a value left on another launcher, or none, started
+  the launcher and the game outside the sandbox). On `:5`, `linux/nexon-launcher`
   adds `--disable-gpu --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows
   --disable-renderer-backgrounding`. Without these the launcher page stayed white until a real click.
 - "Continue with Google" calls Wine's browser, which is `linux/xdg-open`. On `:5` it opens the sign-in in the `:5`
@@ -281,8 +283,10 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
 - Starting it ends a wineserver of the prefix running outside (two on one prefix break it).
 - **monitor-filter's block loop** starts Wine through sudo (`kf-launcher`), outside the sandbox. Since 2026-11-17 the
   scraper refuses to run that way (below), so the loop's `MM_NO_SANDBOX=1` runs of `task_runner.py` stop at once.
-- `nexon-launcher --update` runs inside too, where `~/.local/bin/nexon-launcher-patch` isn't: run updates with the
-  sandbox stopped and `MM_NO_SANDBOX=1`.
+- `nexon-launcher --update` runs inside too (`DISPLAY=:5 linux/sandbox.sh ~/MapleMarket/linux/nexon-launcher --update`):
+  Nexon's updater talks to Nexon, so never with `MM_NO_SANDBOX=1`, which runs it on this PC's own address. Its last
+  step, `~/.local/bin/nexon-launcher-patch`, isn't inside: run that one afterwards from a plain shell (with the
+  display's `WINEPREFIX`); it only edits `app.asar` in the prefix, no network. (Not tried since this was written.)
 - **Walled since 2026-11-18** (owner: "see if we are properly blocking all NGS communications with outside programs and
   files and information"; a Wine program reaches the sandbox's whole root as its `Z:` drive, so each of these was
   reachable by the anti-cheat, not only by Linux programs):
@@ -295,8 +299,14 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   - */run/maple-sandbox:* only the request FIFO. Before, the folder with `pid` (what `sandbox.sh --stop` kills with
     `kill -9`) was writable from inside.
   - */opt:* Wine and Chrome only (it listed the other programs installed here).
+  - *The repo and the desktop's programs (2026-11-22):* of the checkout only `linux/nexon-launcher` and `linux/xdg-open`
+    (all of `linux/` went inside: `sandbox.sh` names both accounts, other files this PC's real time zone and
+    province); of `~/.local/share/applications` only the `nxl://` handler, with a `mimeapps.list` that names only it
+    (the desktop's other programs and its default ones were listed). A script to run inside must be somewhere the
+    sandbox shows, e.g. the display's Chrome folder.
   - */etc:* the folders that say how this PC is set up (netplan, NetworkManager, Wi-Fi, cups, ufw, openvpn, Bluetooth,
-    sudoers, credstore, gdm3) are empty inside.
+    sudoers, credstore, gdm3, and `netns`: every game display's VPN namespace by name) are empty inside; `passwd-`
+    (the user list's backup, with real names) is blank like `fstab`.
   - */proc:* `boot_id` is the sandbox's own (new at each start, like its uptime; the PC's is one number for the whole
     boot, the same in every sandbox: it could tie accounts together), and the hardware lists are empty: `modules`, `partitions`,
     `diskstats`, `interrupts`, `misc`, `devices`, `key-users`, `swaps`, `bus/` (PCI ids), `asound/`, `scsi/`, `acpi/`.
@@ -385,7 +395,8 @@ cd ~/monitor-filter && rm -f relax/live/STOP && setsid nohup \
 - While it runs, the loop sets `launcher_command` to `relax/kf-launcher`, which starts the launcher under kfilter.
   It puts the old value back when it stops cleanly.
 - **If the loop was killed** (not stopped with `relax/live/STOP`), check `config.local.json` and set
-  `launcher_command` back to `/home/bob/.local/bin/nexon-launcher`. Otherwise a normal scrape tries to use kfilter.
+  `launcher_command` back to `/home/bob/.local/bin/nexon-launcher`. (A scrape on the sandboxed display no longer
+  reads it, 2026-11-22: it used kfilter's launcher, which starts Wine outside the sandbox.)
 - To stop the loop cleanly:
   ```
   touch relax/live/STOP

@@ -499,15 +499,16 @@ def start(log=print):
     return FEED
 
 
-def room_shops():
-    """The shops the server listed in the current room: {owner's account number: parse_shop}, or None when not known."""
+def room_shops(room=None):
+    """The shops the server listed in the current room: {owner's account number: parse_shop}, or None when not known.
+    room: only if the current map is Free Market room `room` (else None)."""
     try:
         if FEED is None or not FEED.fresh():
             return None
         FEED.poll()
     except OSError:
         return None
-    return None if FEED.room_at is None else dict(FEED.signs)
+    return None if FEED.room_at is None or (room is not None and not _here(room)) else dict(FEED.signs)
 
 
 def channel_now(since=0.0, wait_s=0.0):

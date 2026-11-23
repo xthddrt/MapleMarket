@@ -104,6 +104,16 @@ try:
     checks.append(("... empty, settled: 'empty'", ps.room_list_state(8, ps.TOP_ROW_Y, 0.1), "empty"))
     ps.FEED = FakeFeed(ps.FM_MAP + 3, 0.1, {2: {"title": "b", "y": 30}})
     checks.append(("... a downstairs room (no top_y): any shop, 'top' at once", ps.room_list_state(3, None, 0.1), "top"))
+    # room_shops(room): the list now, for the crawl's end (a list read at the entry before the server had sent it all
+    # is short: the owners it lacks show here, and the crawl isn't counted complete)
+    f = FakeFeed(ps.FM_MAP + 7, 1.5, {77: {"title": "a"}})
+    ps.FEED = f
+    at_entry = ps.room_view(7, wait_s=0.1)
+    f.signs[78] = {"title": "b"}   # (a later batch, after the list was read)
+    f.player_at = time.time() * 1e9
+    checks.append(("room_shops(room): the owners the list lacked when the room was entered",
+                   [o for o in ps.room_shops(7) if o not in at_entry], [78]))
+    checks.append(("room_shops(room): another map's list (the room was left): None", ps.room_shops(8), None))
 finally:
     ps.FEED = saved_feed
 saved_jumped = dict(rm.JUMPED)

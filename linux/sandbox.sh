@@ -7,8 +7,9 @@
 #   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
 #
 # Inside: this display's X socket and no other (the desktop's :0 and gnome-shell's :1, and another game display, started
-# with -ac, were reachable until 2026-11-18), the Wine prefix, this display's Chrome folder, the repo's linux/
-# (read-only) and logs/xdg-open.log, the desktop's nxl:// handler (read-only), /usr /etc /sys and the GPU read-only,
+# with -ac, were reachable until 2026-11-18), the Wine prefix, this display's Chrome folder, of the repo only
+# linux/nexon-launcher and linux/xdg-open (read-only; all of linux/ until 2026-11-22: this script names both accounts,
+# other files this PC's real time zone and province) and logs/xdg-open.log, the one nxl:// handler (read-only), /usr /etc /sys and the GPU read-only,
 # /opt with Wine and Chrome only, and the internet only, through pasta: its own interface, address (10.0.2.15) and MAC;
 # no route to this PC's localhost services or the LAN (linux/packet_redirect.sh's fence), no abstract sockets outside.
 # Not inside: the rest of the home folder (config.local.json and its token too), /run/user (D-Bus, keyring, SSH agent,
@@ -100,10 +101,17 @@ if ! up; then
                update.googleapis.com clients2.google.com clientservices.googleapis.com; do
           printf '0.0.0.0 %s\n:: %s\n' "$h" "$h"   # (both: an IPv6 lookup passed the IPv4 line by and asked DNS)
       done; } > "$STATE/hosts"
+    # Chrome hands Nexon's nxl:// link back to the launcher through xdg-open: the one handler that takes it, a list of
+    # default programs that names only it, and the launcher's script. (All of ~/.local/share/applications and the
+    # desktop's own mimeapps.list went inside: this PC's other programs and its default ones; code review, 2026-11-22)
     extra=()
-    for p in "$HOME/.local/share/applications" "$HOME/.config/mimeapps.list" "$HOME/.local/bin/nexon-launcher"; do
-        [ -e "$p" ] && extra+=(--ro-bind "$p" "$p")   # (Chrome hands Nexon's nxl:// link back through these)
-    done
+    nxl=$HOME/.local/share/applications/$(xdg-mime query default x-scheme-handler/nxl 2>/dev/null)
+    if [ -f "$nxl" ]; then
+        printf '[Default Applications]\nx-scheme-handler/nxl=%s\n' "${nxl##*/}" > "$STATE/mimeapps.list"
+        extra+=(--ro-bind "$nxl" "$nxl" --ro-bind "$STATE/mimeapps.list" "$HOME/.config/mimeapps.list")
+    fi
+    [ -e "$HOME/.local/bin/nexon-launcher" ] &&
+        extra+=(--ro-bind "$HOME/.local/bin/nexon-launcher" "$HOME/.local/bin/nexon-launcher")
     # /sys: only the GPU and the CPU (owner, 2026-11-16: monitor-filter's audit saw ~4,650 reads of USB vendor/product ids,
     # the ACPI tree, input, sound and disk models in the whole /sys): each render node's device, the drm and char-device
     # links to it, its PCI bus link, /sys/devices/system/cpu (Wine's processor topology). Monitors' EDIDs blank.
@@ -121,7 +129,8 @@ if ! up; then
         [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
     done
     : > "$STATE/empty"   # (an empty file, not /dev/null, which reads as "permission denied" on a read-only mount)
-    for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub; do   # (disk UUIDs, host keys: monitor-filter saw fstab read)
+    # (disk UUIDs, host keys: monitor-filter saw fstab read; passwd-: the user list's backup, real names and all)
+    for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub /etc/passwd-; do
         [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")
     done
     # What a Wine program reaches through its Z: drive is all of this root, and the anti-cheat walks files, not only
@@ -130,7 +139,7 @@ if ! up; then
     # /etc: the folders that say how this PC is set up, empty (network and VPN setup, printers, firewall, Wi-Fi, ...)
     etcargs=()
     for d in netplan NetworkManager wpa_supplicant network networkd-dispatcher cups cupshelpers ufw openvpn bluetooth \
-             sudoers.d credstore.encrypted gdm3; do
+             sudoers.d credstore.encrypted gdm3 netns; do   # (netns: every game display's VPN namespace by name)
         [ -d "/etc/$d" ] && etcargs+=(--tmpfs "/etc/$d" --remount-ro "/etc/$d")
     done
     # /opt: Wine and Chrome only (it listed the other programs installed here)
@@ -248,7 +257,8 @@ if ! up; then
         --bind "$FIFO" /run/maple-sandbox/requests --ro-bind "$STATE/google_account" /run/maple-sandbox/google_account \
         --ro-bind "$STATE/resolv.conf" "$(readlink -f /etc/resolv.conf)" \
         --tmpfs "$HOME" --bind "$PREFIX" "$PREFIX" --bind "$CHROME" "$CHROME" \
-        --ro-bind "$MM/linux" "$MM/linux" --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
+        --ro-bind "$MM/linux/nexon-launcher" "$MM/linux/nexon-launcher" --ro-bind "$MM/linux/xdg-open" "$MM/linux/xdg-open" \
+        --bind "$MM/logs/xdg-open.log" "$MM/logs/xdg-open.log" "${extra[@]}" \
         --clearenv --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER" \
         --setenv PATH /usr/local/bin:/usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" --setenv TZ "$TZN" --setenv DISPLAY ":$N" \
         --setenv XDG_RUNTIME_DIR "/run/user/$(id -u)" --setenv WINEPREFIX "$PREFIX" --setenv WINEDEBUG -all \

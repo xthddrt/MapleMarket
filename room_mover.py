@@ -2435,6 +2435,11 @@ def _main(argv=None):
         rooms += list(range(a, b + 1)) if a <= b else list(range(a, b - 1, -1))
     rooms = list(dict.fromkeys(rooms)) if args.rooms == ROUTE else rooms
     import channel
+    # (a mismatch stops the pass it happened in, not every pass after it: the list was never emptied, and with --repeat
+    #  each later pass changed channel and stopped at once, 2026-11-17 08:35: three passes of 0 minutes, a client
+    #  restart, a 30-minute wait, and so on. The read that didn't match already marked its crawls wrong and is the
+    #  channel we're on now, channel._record_read.)
+    channel.MISMATCHES.clear()
     earlier = channel.confirm_from_earlier_reads()   # crawls of a run stopped before its last channel read
     if earlier:
         print(f"{earlier} crawls of a stopped run: channel confirmed by the read before them")
