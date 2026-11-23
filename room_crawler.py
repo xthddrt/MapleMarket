@@ -535,21 +535,38 @@ def same_shop(a, b):
     return same_title and same_items
 
 
-def wait_for_shop(hwnd, open_, timeout=3.0):
+# The crawl's quick checks (owner, 2026-11-23: "build all 4 and test it"): on the Linux PC a whole-screen search for the
+# shop window takes ~170 ms and one for a game message box ~94 ms, run on every check (py-spy of the live runner: a third
+# of each shop's ~1.7 s). The shop window opens in the same place every time (sr.find_anchor), so the crawl looks there,
+# and over the whole screen once every QUICK_FULL_EVERY_S, and for a message box only after POPUP_AFTER_S.
+QUICK_FULL_EVERY_S = 0.35   # a shop opens ~0.18 s after the double-click: most opens are seen before the first whole look
+POPUP_AFTER_S = 0.25        # "The room is full." comes with the server's answer, ~0.2 s after the click
+QUICK_POLL_S = 0.02         # between quick checks (each a screenshot, ~30 ms, and a ~1 ms match)
+CHAR_INFO_EVERY = 5         # the crawl looks for a Character Info box before every this-many-th click, as well
+
+
+def wait_for_shop(hwnd, open_, timeout=3.0, quick=False):
     """Wait until a shop window is open (open_=True) or closed (open_=False). While waiting for one
-    to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once."""
-    end = time.time() + timeout
+    to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once.
+    quick (the crawl's own opens and closes, once the window's place is known): the window looked for only where it
+    opens (a window gone from there is closed), the whole screen every QUICK_FULL_EVERY_S, a message box after
+    POPUP_AFTER_S."""
+    start = time.time()
+    end, full_due = start + timeout, start + QUICK_FULL_EVERY_S
     while time.time() < end:
         frame = sr.grab(hwnd)
         if sr.is_blank(frame):   # the game drew nothing: no telling whether a shop is open
             time.sleep(0.05)
             continue
-        anchor = sr.find_anchor(frame)
+        local = quick and sr._LAST_ANCHOR[0] is not None and time.time() < full_due
+        anchor = sr.find_anchor(frame, local_only=local)
+        if not local:
+            full_due = time.time() + QUICK_FULL_EVERY_S
         if (anchor is not None) == open_:
             return anchor if open_ else True
-        if open_ and popup_ok_button(frame) is not None:
+        if open_ and (not quick or time.time() - start >= POPUP_AFTER_S) and popup_ok_button(frame) is not None:
             return "popup"
-        time.sleep(0.05)
+        time.sleep(QUICK_POLL_S if quick else 0.05)
     return None
 
 
@@ -620,11 +637,12 @@ def _leave_by_middle(hwnd, anchor):
     return False
 
 
-def leave_shop(hwnd):
+def leave_shop(hwnd, quick=False):
     """Close the open shop: press Esc (no mouse movement needed); if the shop is still open after
     about a second, click LEAVE STORE instead. Twice, before giving up. A black screenshot says
     nothing about whether a shop is open, so it never counts as closed. After a buy attempt
-    (AFTER_BUY) LEAVE STORE's middle is clicked first (owner, 2026-10-11)."""
+    (AFTER_BUY) LEAVE STORE's middle is clicked first (owner, 2026-10-11). quick (the crawl): after Esc, the window
+    gone from where it was is closed (wait_for_shop's quick)."""
     global AFTER_BUY
     after_buy, AFTER_BUY = AFTER_BUY, False
     frame = sr.grab(hwnd)
@@ -640,7 +658,7 @@ def leave_shop(hwnd):
         print("      the shop is still open after LEAVE STORE's middle (3 tries, after a buy)")
     for attempt in range(2):
         sr.press_key("esc")
-        if wait_for_shop(hwnd, open_=False, timeout=1.2) is not None:
+        if wait_for_shop(hwnd, open_=False, timeout=1.2, quick=quick and not attempt) is not None:
             return True
         frame = sr.grab(hwnd)
         anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
@@ -1540,6 +1558,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
+        clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
         while queue:
             i, (x, y), retry = queue.pop(0)
             if _F10:
@@ -1579,9 +1598,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     set_outcome((x, y), "full")
                     continue
             login.check_connected()   # (the game cut off: log back in now, not after each shop "didn't open")
-            close_character_info(hwnd)   # it blocks clicks on the shops behind it
-            # A shop window still open (one that didn't close) would be read as this shop: close it first.
-            if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
+            # (Character Info, which blocks clicks on the shops behind it, comes only from a click on a player: looked
+            #  for before the room's first click, after a click that opened no shop and every CHAR_INFO_EVERY-th click,
+            #  not before each, ~0.17 s; the quick checks above wait_for_shop)
+            if char_check_due or clicks % CHAR_INFO_EVERY == 0:
+                close_character_info(hwnd)
+                char_check_due = False
+            # A shop window still open (one that didn't close) would be read as this shop: close it first. (Where it
+            # opens; the whole screen before the room's first click.)
+            if sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None and not leave_shop(hwnd):
                 print("  a shop window is still open and won't close; stopping")
                 break
             print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
@@ -1624,9 +1649,13 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
             t_click = time.time()
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
-            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S)
+            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
+                                   quick=True)
+            clicks += 1
             if opened is None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
+            if opened is None or opened == "popup":
+                char_check_due = True
             t_waited = time.time() - t_click
             if opened is None:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
@@ -1816,7 +1845,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.remove(other)
             else:
                 set_outcome((x, y), "logged", save(scan, (x, y)))
-            if not leave_shop(hwnd):
+            if not leave_shop(hwnd, quick=True):
                 print("  LEAVE STORE didn't close the shop; stopping")
                 break
             if verdict == "other":

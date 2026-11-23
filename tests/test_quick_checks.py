@@ -1,0 +1,129 @@
+"""The crawl's quick shop-window checks (room_crawler.wait_for_shop / leave_shop quick=True, sr.find_anchor local_only;
+owner, 2026-11-23: "build all 4 and test it"). Offline: made-up screenshots with the shop window's buttons and a game
+message box's OK button pasted in.
+
+    python tests/test_quick_checks.py      ends with FAILURES: n
+"""
+import os
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import room_crawler as rc  # noqa: E402
+import shop_reader as sr  # noqa: E402
+
+checks = []
+rng = np.random.default_rng(1)
+base = rng.integers(40, 200, (768, 1366, 3), dtype=np.uint8)   # (noise: no flat patch matches a template by chance)
+A, B = (420, 310), (90, 560)
+
+
+def with_window(at, ok=None):
+    f = base.copy()
+    th, tw = sr.TEMPLATE.shape[:2]
+    f[at[1]:at[1] + th, at[0]:at[0] + tw] = sr.TEMPLATE
+    if ok is not None:
+        oh, ow = rc.OK_BUTTON.shape[:2]
+        f[ok[1]:ok[1] + oh, ok[0]:ok[0] + ow] = rc.OK_BUTTON
+    return f
+
+
+closed, open_a, open_b = base.copy(), with_window(A), with_window(B)
+popup = base.copy()
+popup[380:380 + rc.OK_BUTTON.shape[0], 660:660 + rc.OK_BUTTON.shape[1]] = rc.OK_BUTTON
+
+# find_anchor(local_only)
+sr._LAST_ANCHOR[0] = A
+checks.append(("find_anchor local_only: the window where it opens", sr.find_anchor(open_a, local_only=True), A))
+checks.append(("... none there: None, without the whole screen", sr.find_anchor(closed, local_only=True), None))
+checks.append(("... a window elsewhere: None locally, found by the whole-screen look",
+               (sr.find_anchor(open_b, local_only=True), sr.find_anchor(open_b)), (None, B)))
+sr._LAST_ANCHOR[0] = None
+checks.append(("... no place known yet: the whole screen", sr.find_anchor(open_b, local_only=True), B))
+
+# wait_for_shop with a scripted sequence of screenshots; counting whole-screen looks and message-box looks
+calls = {"full": 0, "popup": 0}
+_find, _popup, _grab, _blank = sr.find_anchor, rc.popup_ok_button, sr.grab, sr.is_blank
+
+
+def counting_find(frame, local_only=False):
+    # (a whole-screen look: no place known, or not local_only and nothing where it opens)
+    if sr._LAST_ANCHOR[0] is None or (not local_only and _find(frame, True) is None):
+        calls["full"] += 1
+    return _find(frame, local_only)
+
+
+def counting_popup(frame):
+    calls["popup"] += 1
+    return _popup(frame)
+
+
+def script(frames):
+    seq = list(frames)
+    sr.grab = lambda hwnd: seq.pop(0) if len(seq) > 1 else seq[0]
+    calls.update(full=0, popup=0)
+
+
+sr.find_anchor, rc.popup_ok_button, sr.is_blank = counting_find, counting_popup, lambda f: False
+try:
+    sr._LAST_ANCHOR[0] = A
+    script([closed, closed, closed, open_a])
+    t = time.time()
+    got = rc.wait_for_shop(None, open_=True, timeout=0.8, quick=True)
+    checks.append(("wait_for_shop quick: opens where expected: found, no whole-screen or message-box look",
+                   (got, calls["full"], calls["popup"], time.time() - t < 0.25), (A, 0, 0, True)))
+    script([closed] * 3 + [open_b])
+    got = rc.wait_for_shop(None, open_=True, timeout=0.8, quick=True)
+    checks.append(("... opens somewhere else: found by the whole-screen look within QUICK_FULL_EVERY_S, the place "
+                   "learned", (got, calls["full"] >= 1, sr._LAST_ANCHOR[0]), (B, True, B)))
+    sr._LAST_ANCHOR[0] = A
+    script([popup])
+    t = time.time()
+    got = rc.wait_for_shop(None, open_=True, timeout=0.8, quick=True)
+    checks.append(("... a message box: 'popup', only looked for after POPUP_AFTER_S",
+                   (got, rc.POPUP_AFTER_S <= time.time() - t < 0.6), ("popup", True)))
+    script([closed])
+    t = time.time()
+    got = rc.wait_for_shop(None, open_=True, timeout=0.8, quick=True)
+    checks.append(("... nothing opens: None after the timeout, the whole screen looked at now and then (each look "
+                   "~170 ms itself on this PC)", (got, 1 <= calls["full"] <= 3), (None, True)))
+    script([closed, closed, open_a])
+    got = rc.wait_for_shop(None, open_=True, timeout=0.8)
+    checks.append(("... not quick (every other caller): as before, the whole screen each check",
+                   (got, calls["full"] >= 2, calls["popup"] >= 2), (A, True, True)))
+    # closing
+    sr._LAST_ANCHOR[0] = A
+    script([open_a, open_a, closed])
+    got = rc.wait_for_shop(None, open_=False, timeout=1.2, quick=True)
+    checks.append(("wait_for_shop quick, closing: gone from where it was = closed, no whole-screen look",
+                   (got, calls["full"]), (True, 0)))
+    script([open_a, open_a, open_b])
+    got = rc.wait_for_shop(None, open_=False, timeout=0.6, quick=True)
+    checks.append(("... (made up) the window gone from its place but elsewhere: closed (as the whole-screen look "
+                   "after QUICK_FULL_EVERY_S would not say; the window never moves by itself)", got, True))
+    # leave_shop quick: Esc, then the window gone from its place
+    keys = []
+    _press = sr.press_key
+    sr.press_key = lambda k: keys.append(k)
+    sr._LAST_ANCHOR[0] = A
+    script([open_a, open_a, closed])
+    got = rc.leave_shop(None, quick=True)
+    checks.append(("leave_shop quick: Esc, closed when gone from its place, no whole-screen look",
+                   (got, keys, calls["full"]), (True, ["esc"], 0)))
+    keys.clear()
+    script([open_a, open_a, closed])
+    got = rc.leave_shop(None)
+    checks.append(("... not quick: as before (a whole-screen look says closed)", (got, keys, calls["full"] >= 1),
+                   (True, ["esc"], True)))
+    sr.press_key = _press
+finally:
+    sr.find_anchor, rc.popup_ok_button, sr.grab, sr.is_blank = _find, _popup, _grab, _blank
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
+print("FAILURES:", bad)

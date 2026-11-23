@@ -524,9 +524,10 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN)
 _LAST_ANCHOR = [None]   # where the shop window was found last (it opens in the same place every time)
 
 
-def find_anchor(frame):
+def find_anchor(frame, local_only=False):
     """Top-left of the shop window's buttons, or None. Looks where it was last time first (a small
-    area: ~1 ms instead of ~50 ms for the whole screen), then everywhere."""
+    area: ~1 ms instead of ~170 ms for the whole screen on the Linux PC), then everywhere; local_only (and a place
+    known): only there (room_crawler's quick checks, which search the whole screen now and then)."""
     th, tw = TEMPLATE.shape[:2]
     last = _LAST_ANCHOR[0]
     if last is not None:
@@ -536,6 +537,8 @@ def find_anchor(frame):
             _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, TEMPLATE, cv2.TM_CCOEFF_NORMED))
             if score >= ANCHOR_MIN_SCORE:
                 return x0 + loc[0], y0 + loc[1]
+        if local_only:
+            return None
     _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, TEMPLATE, cv2.TM_CCOEFF_NORMED))
     if score >= ANCHOR_MIN_SCORE:
         _LAST_ANCHOR[0] = loc
