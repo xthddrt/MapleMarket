@@ -1742,7 +1742,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # (Character Info, which blocks clicks on the shops behind it, comes only from a click on a player: looked
             #  for before the room's first click, after a click that opened no shop and every CHAR_INFO_EVERY-th click,
             #  not before each, ~0.17 s; the quick checks above wait_for_shop)
-            if char_check_due or clicks % CHAR_INFO_EVERY == 0:
+            # (with the client's visits recorded, a click on a player sends no visit and that path closes Character
+            #  Info itself: no look every CHAR_INFO_EVERY-th click, ~0.17 s right after the server's close; owner,
+            #  2026-11-23: "open the next shop as soon as possible once close confirmation gets there")
+            tracked = packet_shop.FEED is not None and packet_shop.FEED.fresh() and packet_shop.FEED.visits_seen
+            if char_check_due or (not tracked and clicks % CHAR_INFO_EVERY == 0):
                 close_character_info(hwnd)
                 char_check_due = False
             # A shop window still open (one that didn't close) would be read as this shop: close it first. (Where it
