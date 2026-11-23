@@ -36,7 +36,6 @@ import argparse
 import atexit
 import gzip
 import hashlib
-import http.client
 import io
 import json
 import os
@@ -61,6 +60,8 @@ ROOM_SHOTS = ("_room.png", "_room_raw.png")   # the room with its shops circled,
                                               # (the page circles one shop on that): sent as JPEG (~0.4 MB, not ~1.3)
 ROOM_JPEG_QUALITY = 85
 CHUNK_ROWS = 500           # rows per upload request
+SCAN_PAGE = 2000           # scans read at a time, with their listings: a full round held every listing at once, 1.4 GB
+                           # at 1.2 million listings and growing daily, in the runner's scope (code review, 2026-11-22)
 ZIP_BYTES = 20 * 2 ** 20   # screenshots per upload request
 IMAGE_SUFFIXES = ("_rows.png", "_title.png", "_seller.png", "_sellerbox.png") + ROOM_SHOTS
 TABLES = ("crawls", "scans", "crawl_shops", "channel_log", "item_kinds")   # listings go with their scan
@@ -373,9 +374,11 @@ def send_deletions(cfg, db, st, gone):
     return n
 
 
-def changed_rows(db, st, tbl, rows, key_of):
-    """The rows whose fingerprint differs from what was last sent: [(key, hash, row)]."""
-    sent = dict(st.execute("SELECT key, hash FROM sent WHERE tbl = ?", (tbl,)))
+def changed_rows(db, st, tbl, rows, key_of, sent=None):
+    """The rows whose fingerprint differs from what was last sent: [(key, hash, row)]. sent: the table's {key: hash}
+    when the caller already read it (a table sent a page at a time)."""
+    if sent is None:
+        sent = dict(st.execute("SELECT key, hash FROM sent WHERE tbl = ?", (tbl,)))
     out = []
     for row in rows:
         k, h = str(key_of(row)), fingerprint(row)
@@ -425,36 +428,42 @@ def send_rows(cfg, db, st, keys=None, waiting=None):
     keys of rows not sent because a row they point at hasn't arrived yet are added to, (table, key)."""
     db.row_factory = sqlite3.Row
     total = 0
+
+    def send(tbl, items, payload, step=CHUNK_ROWS):
+        for i in range(0, len(items), step):
+            chunk = items[i:i + step]
+            post(cfg, "/api/ingest", {"machine": cfg["machine"], "table": tbl, "rows": payload(chunk)})
+            mark_sent(st, tbl, chunk)
+        return len(items)
+
     for tbl in TABLES:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (tbl,)).fetchone():
             continue
         some = keys.get(tbl, set()) if keys is not None and tbl in CHANGE_TABLES else None
         if tbl == "scans":
-            # A scan goes up with all its listings whenever it or any of them changed.
-            if some is None:
-                scans = {r["id"]: dict(r) for r in db.execute("SELECT * FROM scans ORDER BY id")}
-                found = db.execute("SELECT * FROM listings ORDER BY scan_id, position")
-            else:
-                scans = {r["id"]: dict(r) for r in sorted(_rows_in(db, "SELECT * FROM scans WHERE id IN ({qs})", some),
-                                                          key=lambda r: r["id"])}
-                found = sorted(_rows_in(db, "SELECT * FROM listings WHERE scan_id IN ({qs})", scans),
-                               key=lambda r: (r["scan_id"], r["position"]))
-            listings = {}
-            for r in found:
-                listings.setdefault(r["scan_id"], []).append(dict(r))
-            for s in scans.values():
-                for c in IMAGE_COLUMNS:
-                    s[c] = relative(s.get(c))
-                s.pop("session_id", None), s.pop("session_note", None)   # worked out on the server
-            state = _State(st, db)
-            bundles = []
-            for sid, s in scans.items():
-                if _arrived(s, {"crawl_id": "crawls"}, state):
-                    bundles.append({"id": sid, "scan": s, "listings": listings.get(sid, [])})
-                elif waiting is not None:
-                    waiting.add(("scans", sid))
-            items = changed_rows(db, st, "scans", bundles, lambda b: b["id"])
-            payload = lambda chunk: [{"scan": b["scan"], "listings": b["listings"]} for _, _, b in chunk]
+            # A scan goes up with all its listings whenever it or any of them changed. Read and sent SCAN_PAGE scans at
+            # a time, a full round too.
+            ids = sorted(some) if some is not None else [r[0] for r in db.execute("SELECT id FROM scans ORDER BY id")]
+            state, sent = _State(st, db), dict(st.execute("SELECT key, hash FROM sent WHERE tbl = 'scans'"))
+            for i in range(0, len(ids), SCAN_PAGE):
+                scans = {r["id"]: dict(r) for r in sorted(_rows_in(db, "SELECT * FROM scans WHERE id IN ({qs})",
+                                                                   ids[i:i + SCAN_PAGE]), key=lambda r: r["id"])}
+                listings = {}
+                for r in sorted(_rows_in(db, "SELECT * FROM listings WHERE scan_id IN ({qs})", scans),
+                                key=lambda r: (r["scan_id"], r["position"])):
+                    listings.setdefault(r["scan_id"], []).append(dict(r))
+                bundles = []
+                for sid, s in scans.items():
+                    for c in IMAGE_COLUMNS:
+                        s[c] = relative(s.get(c))
+                    s.pop("session_id", None), s.pop("session_note", None)   # worked out on the server
+                    if _arrived(s, {"crawl_id": "crawls"}, state):
+                        bundles.append({"id": sid, "scan": s, "listings": listings.get(sid, [])})
+                    elif waiting is not None:
+                        waiting.add(("scans", sid))
+                total += send("scans", changed_rows(db, st, "scans", bundles, lambda b: b["id"], sent),
+                              lambda chunk: [{"scan": b["scan"], "listings": b["listings"]} for _, _, b in chunk], 50)
+            continue
         elif tbl == "crawl_shops":
             state = _State(st, db)
             if some is None:
@@ -479,12 +488,7 @@ def send_rows(cfg, db, st, keys=None, waiting=None):
             rows = [dict(r) for r in db.execute(f"SELECT * FROM {tbl} ORDER BY id")]
             items = changed_rows(db, st, tbl, rows, lambda r: r["id"])
             payload = lambda chunk: [r for _, _, r in chunk]
-        step = 50 if tbl == "scans" else CHUNK_ROWS
-        for i in range(0, len(items), step):
-            chunk = items[i:i + step]
-            post(cfg, "/api/ingest", {"machine": cfg["machine"], "table": tbl, "rows": payload(chunk)})
-            mark_sent(st, tbl, chunk)
-            total += len(chunk)
+        total += send(tbl, items, payload)
     db.row_factory = None
     return total
 
@@ -869,7 +873,7 @@ def run(once=False, accept_deletions=False, parent=None):
                 "they're deleted on the server too): that round runs without the id checks and lifts the refusal.")
             if once:
                 return 2
-        except (urllib.error.URLError, OSError, sqlite3.Error, ValueError, http.client.HTTPException) as e:
+        except Exception as e:   # noqa: BLE001  (any error: an uploader that ended on one took the prune with it)
             say(f"sync failed ({type(e).__name__}: {e}); trying again next round")
             if once:
                 return 1

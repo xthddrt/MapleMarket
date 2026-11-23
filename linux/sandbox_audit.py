@@ -16,7 +16,8 @@ Why each check (sandbox.sh's header says what it hides):
   etc     host configuration that says how this PC is set up (netplan, cups, ufw, openvpn, ...).
   proc    hardware lists (PCI ids, disks, interrupts, kernel modules, sound cards, swap files) and boot_id, a number
           unique to this boot, the same in every sandbox of this PC.
-  env     account names in the environment of every program inside (anything inside can read its own environment).
+  env     account names in the environment of every program inside (anything inside can read its own environment), and
+          any variable at all in the sandbox's first process (bwrap itself: it kept its starter's whole environment).
   ids     machine-id, host name: the sandbox's own.
   wmi     Wine's WMI (wbemprox.dll) without its Wine names ("Wine Audio Device", "Wine Disk Drive"): the patched copy.
   home    nothing of the real home folder (ssh keys, config.local.json and its token).
@@ -117,8 +118,13 @@ def check_proc(root, host_boot_id):
     return not bad, ("hardware lists empty, boot_id its own" if not bad else "readable inside: " + ", ".join(bad))
 
 
-def check_env(pids):
-    """pids: the sandbox's processes (host numbers)."""
+def check_env(pids, init=None):
+    """pids: the sandbox's processes (host numbers). init: its first one, which must hold no variable at all: bwrap's
+    --clearenv cleans what it starts, not bwrap itself, and anything inside reads /proc/1/environ (code review,
+    2026-11-22: 104 of the starter's, the real host name among them)."""
+    kept = [e for e in (read(f"/proc/{init}/environ") or b"").split(b"\0") if e] if init else []
+    if kept:
+        return False, f"the sandbox's first process holds {len(kept)} variables of the program that started it (linux/sandbox.sh: env -i bwrap)"
     bad = {}
     for p in pids:
         env = read(f"/proc/{p}/environ") or b""
@@ -166,9 +172,14 @@ def check_tz(root, host_zone):
 CHROME_HOSTS = ("update.googleapis.com", "clients2.google.com", "clientservices.googleapis.com")   # (kernel, RAM, CPU features)
 
 
-def check_chrome(root):
+def check_chrome(root, chrome_dir=None):
     """Chrome's policy file turns usage statistics and crash reports off (they carried the real kernel and user name), and
-    /etc/hosts names its component updater and field-trial hosts to nowhere (the kernel, RAM size and CPU features)."""
+    /etc/hosts names its component updater and field-trial hosts to nowhere (the kernel, RAM size and CPU features).
+    chrome_dir: this display's Chrome folder, which lists no profile that isn't in it (linux/sandbox_cookies.py --chrome)."""
+    listed = ((read_json(os.path.join(chrome_dir, "Local State")) or {}).get("profile", {}).get("info_cache", {})) if chrome_dir else {}
+    stray = [k for k in listed if not os.path.isdir(os.path.join(chrome_dir, k))]
+    if stray:
+        return False, f"Chrome's folder lists {len(stray)} profiles that aren't in it (another account's name and e-mail)"
     pol = read(root + "/etc/opt/chrome/policies/managed/maple.json", 4096)
     hosts = (read(root + "/etc/hosts", 1 << 16) or b"").decode(errors="replace")
     open_ = [h for h in CHROME_HOSTS if f"0.0.0.0 {h}\n" not in hosts]
@@ -326,13 +337,13 @@ def main(argv):
         ("opt", check_opt(root)),
         ("etc", check_etc(root)),
         ("proc", check_proc(root, (read("/proc/sys/kernel/random/boot_id") or b"").strip())),
-        ("env", check_env(sandbox_pids(init))),
+        ("env", check_env(sandbox_pids(init), init)),
         ("wmi", check_wmi(root)),
         ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
         ("home", check_home(root, user)),
         ("net", check_net(init, host_macs())),
         ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
-        ("chrome", check_chrome(root)),
+        ("chrome", check_chrome(root, os.path.expanduser("~/.config/google-chrome-maple" + ("" if disp == "5" else f"-{disp}")))),
         ("cookies", check_cookies(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), (read("/etc/timezone") or b"").decode().strip())),
         ("exit", check_exit(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), live_exit(disp), disp)),
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),

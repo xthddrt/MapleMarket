@@ -6,7 +6,7 @@ exit that the sandbox says is in Ontario. OneTrust's script asks geolocation.one
 {"country","state","stateName"}), stores it in that cookie, and the browser caches the answer for days: the launcher's cache held
 the one from 2026-11-04 (this PC's own address) and the 17:02 start used it without asking again. Nothing of this comes from the browser itself.
 
-    python3 sandbox_cookies.py REGION ZONE [--jar PATH]... [--cache DIR] [--state FILE]
+    python3 sandbox_cookies.py REGION ZONE [--jar PATH]... [--cache DIR] [--state FILE] [--chrome DIR]
 
 Before the browsers start (linux/sandbox.sh, after the VPN check and linux/sandbox_exit.py): REGION is the LIVE VPN exit's `CC;STATE`
 (OneTrust's own form: CA;ON), ZONE the sandbox's time zone. In each jar every cookie whose value names another region (`geolocation=...` not the exit's) or another IANA
@@ -114,11 +114,43 @@ def strip_cache(cache_dir, region):
     return True
 
 
+def strip_profiles(chrome_dir):
+    """The profiles Chrome's `Local State` lists that have no folder here, taken off its list: their names. :5's folder
+    began as a copy of the desktop's Chrome and still listed two of the owner's own Google accounts, e-mail and name,
+    readable inside (code review, 2026-11-22). Chrome's leftover copies of the file (.com.google.Chrome.*) go too. Only
+    with no Chrome of this folder running (linux/sandbox.sh passes --chrome then)."""
+    path = os.path.join(chrome_dir, "Local State")
+    if not os.path.exists(path):
+        return []
+    for f in os.listdir(chrome_dir):
+        if f.startswith(".com.google.Chrome.") and os.path.isfile(os.path.join(chrome_dir, f)):
+            os.remove(os.path.join(chrome_dir, f))
+    with open(path) as f:
+        state = json.load(f)
+    prof = state.get("profile", {})
+    gone = [k for k in prof.get("info_cache", {}) if not os.path.isdir(os.path.join(chrome_dir, k))]
+    if gone:
+        for k in gone:
+            del prof["info_cache"][k]
+        for name in ("profiles_order", "last_active_profiles"):
+            if isinstance(prof.get(name), list):
+                prof[name] = [k for k in prof[name] if k not in gone]
+        with open(path + ".mm", "w") as f:
+            json.dump(state, f)
+        os.chmod(path + ".mm", os.stat(path).st_mode & 0o777)
+        os.replace(path + ".mm", path)
+    return gone
+
+
 def main(argv):
     region, zone, *rest = argv
     jars = [rest[i + 1] for i in range(len(rest)) if rest[i] == "--jar"]
     cache = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--cache"), None)
     state = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--state"), None)
+    chrome = next((rest[i + 1] for i in range(len(rest)) if rest[i] == "--chrome"), None)
+    if chrome and os.path.isdir(chrome):
+        for name in strip_profiles(chrome):
+            print(f"took profile {name!r} off the list of {chrome}: it has no folder here (another account's)")
     for jar in jars:
         if os.path.exists(jar):
             for host, name, why in strip_jar(jar, region, zone):

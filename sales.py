@@ -292,7 +292,9 @@ def _newer_misread_visit(db, scan, prev, at):
         later = db.execute(f"SELECT * FROM scans WHERE {BEFORE} AND {USABLE} AND room IS :room AND channel IS :channel "
                            "AND seller != :seller COLLATE NOCASE AND (seller_checked IS NOT 1 OR :checked IS NOT 1) "
                            # (one of the two names is the misread: it can't be verified)
-                           "AND (julianday(scanned_at), id) > (julianday(:pat), :pid) "
+                           # (the plain >= first, as in BEFORE: the room's index then starts at prev, not at the room's
+                           #  first scan)
+                           "AND julianday(scanned_at) >= julianday(:pat) AND (julianday(scanned_at), id) > (julianday(:pat), :pid) "
                            f"ORDER BY {VISIT_ORDER_DESC}", dict(at, pat=prev["scanned_at"], pid=prev["id"], checked=scan["seller_checked"])).fetchall()
     finally:
         db.row_factory = None
@@ -315,9 +317,12 @@ def previous_scan(db, scan):
     seller name and the same listing counts: the name was misread in one of the two scans."""
     at = {"seller": scan["seller"], "at": scan["scanned_at"], "id": scan["id"],
           "room": scan["room"], "channel": scan["channel"]}
+    # (+room, +channel: by the seller's index. Without the +, SQLite took the room's and walked every scan of the room
+    #  back to the seller's, 3 ms a scan at 318,000 scans; a rebuild held the uploads up for 16 minutes; code review,
+    #  2026-11-22)
     here, latest = (_scan(db, f"seller = :seller COLLATE NOCASE {where}AND {BEFORE} AND {USABLE} "
                               f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", at)
-                    for where in ("AND room IS :room AND channel IS :channel ", ""))
+                    for where in ("AND +room IS :room AND +channel IS :channel ", ""))
     if here is not None and latest is not None and here["id"] != latest["id"]:
         # The seller's latest visit was in another room: another shop open at the same time, or this shop
         # moved there and back (same title; 2 such returns in the data by 2026-10-10). The contents decide:

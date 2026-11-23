@@ -159,7 +159,10 @@ s1 = scan("2026-10-18T07:00:05-06:00", [("Arrows", 100, 10), ("Iron Ore", 5, 300
 s2 = scan("2026-10-18T07:00:09-06:00", [("Blue Potion", 20, 50)], seller="Cozy", crawl_id=c1)
 both("INSERT INTO channel_log (at, event, channel) VALUES ('2026-10-18T07:00:00-06:00', 'read', 1)")
 both("INSERT INTO item_kinds (item_name, has_stats) VALUES ('Arrows', 0)")
+sync_client.SCAN_PAGE = 1   # (scans are read and sent a page at a time: here every scan is its own page)
 round_("1 first round", expect_full_b=True)
+check("1: every scan and its listings arrived, a page at a time",
+      (len(server_rows("desk1")["scans"]), len(server_rows("desk1")["listings"])), (2, 3))
 round_("2 nothing new", expect_full_b=False)
 c2 = crawl("2026-10-18T07:05:00-06:00", room=2)
 s3 = scan("2026-10-18T07:05:05-06:00", [("Arrows", 50, 11)], seller="Dory", crawl_id=c2)
