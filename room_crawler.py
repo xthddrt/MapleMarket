@@ -727,16 +727,19 @@ def leave_shop(hwnd, quick=False):
     return not after_buy and _leave_by_middle(hwnd, anchor)
 
 
-def park_for_room_shot(hwnd):
+def park_for_room_shot(hwnd, settle=True):
     """Glide the cursor to the bottom status bar (over the level and character name: part of the
-    game's interface in every room, so no shop can be under it, and nothing pops up there)."""
+    game's interface in every room, so no shop can be under it, and nothing pops up there). settle False: no pause
+    after the glide (the end of a room, before leaving: no screenshot follows; owner, 2026-11-23: "see where that
+    delays the process"; the pause cost ~0.13 s a room)."""
     left, top, _, _ = sr.client_rect(hwnd)
     x0, y0, x1, y1 = ROOM_PARK
     cx, cy = sr.gio.cursor_pos()
     if x0 <= cx - left <= x1 and y0 <= cy - top <= y1:
         return   # (already there: parked when the last room was done; owner, 2026-11-15: one glide, not two)
     sr.move_mouse(left + random.randint(x0, x1), top + random.randint(y0, y1))
-    time.sleep(random.uniform(0.15, 0.25))
+    if settle:
+        time.sleep(random.uniform(0.15, 0.25))
 
 
 # ---------- looking at the room ----------
@@ -2019,7 +2022,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # The cursor off the signs before the room is left: left on the last sign double-clicked (packet_shop no longer
     # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
-    park_for_room_shot(hwnd)
+    park_for_room_shot(hwnd, settle=False)
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
           + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
           + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
