@@ -70,6 +70,8 @@ if sr.gio.WINE:   # each PC learns its own (one shared file would get conflictin
                                                                                              #  the shared one)
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
 JUMP_SETTLE_S = 0.9   # after the jump on arrival, the camera's rise: the room isn't looked at before this
+LATE_PASSES = 3   # at most this many more passes through a room for shops the server listed late (batches 0.5 s
+                  # apart, up to 4 seen; each pass reads the list again when it starts)
 JUMPED = {}   # room -> whether its last entry jumped (an upstairs room without a shop on its top row isn't jumped in)
 JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms (map data, 2026-11): jump (Shift) on
                                                      # arrival to see the top row of shops; 1-6, 13-16: the ground layout
@@ -2189,12 +2191,15 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 room_crawler.SPACE_CHECK = money_swap.space_check if money and swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
-                    if room_crawler.LATE_SHOPS[0] and not room_crawler.LAST_INTERRUPTED:
+                    for _ in range(LATE_PASSES):
+                        if not room_crawler.LATE_SHOPS[0] or room_crawler.LAST_INTERRUPTED:
+                            break
                         # (the server listed shops only after the room's list was read, its players coming in
-                        #  batches: once more for them before leaving, the shops just read skipped as read before;
-                        #  owner, 2026-11-23 22:10, room 4: 8 listed on entering, 13 more after, 1 shop opened)
+                        #  batches: through the room again for them before leaving, the shops just read skipped as
+                        #  read before, until a pass ends with none new; owner, 2026-11-23 22:10, room 4: 8 listed
+                        #  on entering, 13 more in 4 batches 0.5 s apart while its one shop was open)
                         log(f"  the server listed {room_crawler.LATE_SHOPS[0]} more shops after the room's list was "
-                            "read: crawling the room once more for them")
+                            "read: through the room again for them")
                         crawl(room)
                 except (money_swap.ShopTime, money_swap.Stop, room_crawler.login.Disconnected):
                     raise   # (our store opened in this room: the shop from now; the owner's needed; or disconnected)
