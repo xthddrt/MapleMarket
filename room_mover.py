@@ -2190,7 +2190,9 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if problem is None:
             if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED
                     else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED,   # (still open)
-                                    again_s=0.4 if entered == "empty" else None)):
+                                    # (crawled: Up again after 0.3 s if the game ignored it, not after the 3 s wait;
+                                    #  2026-11-23 21:18-21:25 every first Up missed and cost 3.2 s)
+                                    again_s=0.4 if entered == "empty" else 0.3)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
                 continue
