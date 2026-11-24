@@ -378,10 +378,11 @@ FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game 
 FAST_PRESS_S, FAST_GAP_S = 0.06, 0.09   # (FAST) a press held, and the gap between a double-click's two presses
 
 
-def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN):
+def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     """Glide the cursor from where it is to screen point (x, y) along a slightly curved path,
     speeding up then slowing down, with a randomized duration and bend. The point is kept inside
-    the game window (a few pixels in from its edges): outside it, clicks and hovers go nowhere."""
+    the game window (a few pixels in from its edges): outside it, clicks and hovers go nowhere. duration: the glide's
+    own length in seconds (randomized the same way) instead of the one from its distance."""
     if keep_inside and GAME_HWND:
         left, top, w, h = client_rect(GAME_HWND)
         x = min(max(x, left + margin), left + w - 1 - margin)
@@ -394,7 +395,7 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN):
     dist = math.hypot(dx, dy)
     if dist < 1:
         return
-    duration = min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S) * random.uniform(0.85, 1.15)
+    duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15)
     # Bend the path by pushing a control point off to one side of the straight line.
     bend = random.uniform(0.08, 0.2) * dist * random.choice((-1, 1))
     cx = sx + dx / 2 - dy / dist * bend
