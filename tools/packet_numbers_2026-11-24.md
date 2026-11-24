@@ -210,6 +210,7 @@
 | S | 0x1a5 | 0x1a5 | matched | channel_entry |
 | S | 0x1a8 | 0x1a8 | run 0x1a5..0x1c6, not seen before | channel_entry |
 | S | 0x1a9 | 0x1a9 | run 0x1a5..0x1c6, not seen before | set_field |
+| S | 0x1b4 | 0x1b4 | run 0x1a5..0x1c6 |  |
 | S | 0x1b8 | 0x1b8 | run 0x1a5..0x1c6, not seen before | change_channel_refused |
 | S | 0x1c0 | 0x1c0 | run 0x1a5..0x1c6, not seen before | field_weather |
 | S | 0x1c6 | 0x1c6 | matched |  |
@@ -217,9 +218,9 @@
 | S | 0x1f0 | 0x1f0 | matched |  |
 | S | 0x1f4 | 0x1f4 | run 0x1f0..0x1f6, not seen before | field_init_9 |
 | S | 0x1f6 | 0x1f6 | matched |  |
-| S | 0x1fa | 0x1fa | run 0x1f6..0x205, not seen before | field_init_1 |
-| S | 0x205 | 0x205 | matched |  |
-| S | 0x209 | 0x209 | run 0x205..0x20b, not seen before | field_user_records |
+| S | 0x1fa | 0x1fa | run 0x1f6..0x20b, not seen before | field_init_1 |
+| S | 0x205 | 0x205 | run 0x1f6..0x20b |  |
+| S | 0x209 | 0x209 | run 0x1f6..0x20b, not seen before | field_user_records |
 | S | 0x20b | 0x20b | matched |  |
 | S | 0x20d | 0x20d | matched |  |
 | S | 0x20f | 0x20f | run 0x20d..0x22a, not seen before | field_init_3 |
@@ -286,6 +287,7 @@
 | S | 0x398 | 0x398 | matched |  |
 | S | 0x39d | ? | unknown, not seen before | ignored_by_client |
 | S | 0x44e | 0x44d | matched |  |
+| S | 0x450 | 0x44f | checked: npc_control: its parser (base S 0x454) reads the new 68-byte body whole (Fredrick 800008, control 1); inside the S 0x44e..0x62c -1 run |  |
 | S | 0x452 | 0x451 | matched | npc_enter_field |
 | S | 0x454 | 0x453 | run 0x452..0x577, not seen before | npc_control |
 | S | 0x456 | 0x455 | run 0x452..0x577, not seen before | npc_action |
