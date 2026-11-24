@@ -11,7 +11,7 @@ before build records (2026-11-18 13:xx) take the set of their time.
 A new build: tools/remap_packets.py on a client-server recording from before the update and one from after (it writes
 the full table and client-server's renumbering file), check the messages below on their bodies
 (tests/test_opcodes_<date>.py), then add a set here, newest first. A build with the same numbers as the one before:
-add its stamp to that set's "builds".
+add its stamp to that set's "builds". The whole procedure, with client-server's part: PATCH_UPDATE.md.
 
 An update can also move fields inside a message (2026-11-18: five flags added to every player's look). Each set says
 where the fields MapleMarket reads by offset are ("layout"); packet_shop's item lists are read field by field in the
