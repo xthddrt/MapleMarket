@@ -377,6 +377,14 @@ Its Chrome folder is `~/.config/google-chrome-maple-6`, which needs its own one-
 `linux/nexon-launcher` tell `:5`-`:9` apart by `DISPLAY` alone, because the launcher runs under `sudo`, which drops
 other variables.
 
+**`:7` (set up 2026-11-23, account `ewfcweaf@gmail.com`):** `~/MapleMarket-3` (branch `scraper-3`), `config.local.json`
+copied from `:6`'s with `google_account` that account, `wine_prefix` `~/.wine-nexon-3` (a copy of `~/.wine-nexon-2` with
+`AppData/Roaming/NexonLauncher`'s cookies, storage and caches removed: the launcher starts signed out), `machine`
+`linux3`; Chrome `~/.config/google-chrome-maple-7` (signed in by the owner); VPN namespace `mm7` (`sudo
+linux/vpn_netns.sh up 7`, then `auth 7`: the owner approves the link it prints, then `connect 7 CA <city>`). Its device
+identity is `~/.config/maple-sandbox-7/id/ewfcweaf@gmail.com/`. A new account's sign-in, Google's page included, is the
+owner's: a fresh Chrome first shows Chrome's terms, then the email and password page.
+
 ## Keeping a runner alive: `linux/keep_runner.sh`
 
 One runner per folder (`logs/runner.lock`: a second `task_runner.py` there exits at once). The keeper starts it again
