@@ -34,6 +34,7 @@ Settings in config.local.json (not in git):
 """
 import argparse
 import atexit
+import glob
 import gzip
 import hashlib
 import io
@@ -695,6 +696,43 @@ def prune(st, now=None, free=None):
     return gone[0], freed[0], stopped
 
 
+# A stopped display's folder (its own uploader not running) is pruned by a running one's, with that folder's own
+# code and sync_state.db (2026-11-24: :5 and :6 stopped, 26 GB of their screenshots left, 3.7 GB free on the disk)
+IDLE_PRUNE = """
+import fcntl, sync_client as sc
+f = open(sc.LOCK_PATH, "a+")
+try:
+    fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    raise SystemExit   # (its own uploader runs: it prunes its folder itself)
+sc.STOP_FREE_GB = 0    # (no stop_now.txt in a stopped folder: its next run would stop at its first room)
+st = sc.open_state()
+sc.prune(st)
+st.close()
+"""
+
+
+def prune_idle_checkouts(parent=None):
+    """The other checkouts next to this one (MapleMarket*: shortcut: found by folder name, list them in config if
+    one is ever elsewhere) pruned by their own sync_client, unless their uploader holds its lock. Linux only."""
+    if sys.platform == "win32":
+        return
+    parent = parent or os.path.dirname(os.path.realpath(ROOT))
+    for d in sorted(glob.glob(os.path.join(parent, "MapleMarket*"))):
+        if os.path.realpath(d) == os.path.realpath(ROOT) or not os.path.isfile(os.path.join(d, "sync_state.db")):
+            continue
+        py = os.path.join(d, ".venv", "bin", "python")
+        os.makedirs(os.path.join(d, "logs"), exist_ok=True)
+        try:
+            out = subprocess.run([py if os.path.exists(py) else sys.executable, "-c", IDLE_PRUNE], cwd=d,
+                                 capture_output=True, text=True, timeout=1800)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            say(f"prune of {d}: failed ({type(e).__name__}: {e})")
+            continue
+        for line in (out.stdout + out.stderr).strip().splitlines()[-3:]:
+            say(f"prune of {d}: {line}")
+
+
 def room_jpeg(path):
     """A room shot as JPEG bytes, or None if it can't be read or encoded (then the PNG goes up as it
     is): a cv2.error here isn't one of the errors run() retries on, and would stop the uploads."""
@@ -852,6 +890,7 @@ def run(once=False, accept_deletions=False, parent=None):
             st = open_state()
             try:
                 prune(st)
+                prune_idle_checkouts()
             except (OSError, sqlite3.Error) as e:
                 say(f"prune failed ({type(e).__name__}: {e}); tried again next round")
             finally:
