@@ -123,7 +123,7 @@ def _equip_adjust(s, q):
     db.close()
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'deepdive', 'quotes'))
     import quote_book
-    qe = pd.read_pickle(quote_book.quote_events_path())[['quote_id', 'listing_id']]
+    qe = quote_book.read_events(['quote_id', 'listing_id'])
     q2l = dict(zip(qe.quote_id.values, qe.listing_id.values))
     s['lp_raw'], s['price_raw'] = s.lp, s.price_each
     q['lp_raw'], q['price_raw'] = q.lp, q.price_each

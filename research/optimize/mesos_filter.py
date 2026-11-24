@@ -84,7 +84,7 @@ def build():
     os.makedirs(OUT, exist_ok=True)
     t_end = mm_paths.last_scan_jd()
     m = FS.FairModel.from_db(t_fit=t_end)
-    ev = pd.read_pickle(quote_book.quote_events_path())
+    ev = quote_book.read_events()
     ev = ev[(ev.liftable == 1) & ev.item_id.notna()].copy()
     ev["key"] = ev.item_id.astype(int).astype(str)
     ev = ev[ev.key.isin(m.groups)].sort_values(["lineage_id", "t"], kind="mergesort")

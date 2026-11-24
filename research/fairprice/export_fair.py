@@ -30,6 +30,7 @@ import data as H  # noqa: E402  (the harness: every item's sales and quotes)
 import fair_v3  # noqa: E402
 import fair_simple  # noqa: E402
 import export_web as W  # noqa: E402
+import fair_store  # noqa: E402  (the frozen history, a group of items at a time)
 
 OUT = os.path.join(mm_paths.WORK, "fair_web") if mm_paths.WORK else os.path.join(mm_paths.REPO, "central", "fair_web")
 KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
@@ -87,15 +88,16 @@ def clean_equivalent(sales, quotes, q2l, keys):
 WORKERS = int(os.environ.get("MM_FAIR_WORKERS", "8"))
 
 
-def _map(fn, keys, chunk=4):
+def _map(fn, keys, chunk=4, fresh=False):
     """[fn(key) for key in keys], in order, by WORKERS forked processes where the OS forks (Windows: one by one). fn
-    and all it reads (the model, the events) are the parent's, inherited at the fork."""
+    and all it reads (the model, the events) are the parent's, inherited at the fork. fresh: a new process for each
+    chunk (a group of items' memory given back when it's done: 8 workers kept 300-400 MB each, 2026-11-23)."""
     if not hasattr(os, "fork") or WORKERS <= 1:
         return [fn(k) for k in keys]
     global _FN
     _FN = fn
     gc.freeze()   # (the parent's objects left out of the workers' garbage collection: their memory stays shared)
-    with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
+    with multiprocessing.get_context("fork").Pool(WORKERS, maxtasksperchild=1 if fresh else None) as pool:
         return pool.map(_call, keys, chunksize=chunk)
 
 
@@ -131,15 +133,62 @@ def lean_for_workers(ev_all, q2l, unreadable):
     return q2l.reindex(uniq).values, {(code_of[a], b) for a, b in unreadable if a in code_of}
 
 
-def fit_model(ev, groups, t_fit):
-    """fair_simple.FairModel.from_db(t_fit, item_events=ev, groups=groups, base=False), each item's line worked out by the
-    forked workers (27 s of one process, 2026-11-22): the same model, its lines the same numbers."""
-    ev._q_arr["lineage_id"] = pd.factorize(ev._q_arr["lineage_id"])[0]   # (which readings are one listing: as numbers)
-    model = fair_simple.FairModel(groups, None).prepare(ev)
-    keys = sorted({str(k).split("|")[0] for k in groups})
-    for key, st in zip(keys, _map(model._core, keys, chunk=8)):
-        model._cache[key] = st
-    return model.fit(ev, t_fit)
+LIVE = None     # fair_store.update()'s live rows and keys, set by main
+GROUPS = None   # every item's group (fair_simple), set by main
+
+
+def _group_events(g, line=True):
+    """Group g's events as main and write made them from the whole tables until 2026-11-23, each item's the same:
+    (ev_all: every sale and reading; ev: the fair line's (permanent copies; equipment as its clean normal copy), None
+    without line; q2l: each quote's last listing; unreadable: the (quote, time) of readings whose shop couldn't be read
+    next)."""
+    sales, quotes = fair_store.group(LIVE, g)
+    keys = LIVE.keys[fair_store._shard(LIVE.keys.item_id.values) == g].reset_index(drop=True)
+    unreadable = {(a, round(float(b), 7)) for a, b in quotes.loc[quotes.unread.values.astype(bool), ["quote_id", "t"]].values}
+    # (a quote's listing: its copy's stats; its last reading's, over every reading of it)
+    q2l = LIVE.q2l(pd.unique(quotes.quote_id.values))
+    quotes = quotes.drop(columns=["unread", "scan_id"])
+    import types
+    ev_all = fair_v3.item_events(types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys), equip_stats=False)
+    ev = None
+    if line:
+        perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, PERM)], quotes=quotes[~H.timed_apart(quotes, PERM)],
+                                     keys=keys)
+        if FACTORS:   # equipment's line: on each copy's clean-normal-equivalent price (the tab's tables keep the prices as read)
+            perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, q2l, keys)
+        ev = fair_v3.item_events(perm, equip_stats=False)
+    return ev_all, ev, q2l, unreadable
+
+
+CORE = ("ts", "miss", "mesos", "ticks", "L", "T")   # (what the fair line keeps of an item: fair_simple's _state, predict,
+                                                     #  path and the group sigma read only these)
+
+
+def _cores(g):
+    """{item key: fair_simple's _core} of group g's items (no sales: None)."""
+    _, ev, _, _ = _group_events(g)
+    m = fair_simple.FairModel(GROUPS, None).prepare(ev)
+    out = {}
+    for key in sorted({str(i) for i in LIVE.keys.item_id[fair_store._shard(LIVE.keys.item_id.values) == g]}):
+        st = m._core(key)
+        out[key] = None if st is None else {**{k: st[k] for k in CORE}, "sig": None}
+    return out
+
+
+class _Whole:
+    t_known_max = None   # (the model's events: the whole snapshot, as the items' events)
+
+
+def fit_model(groups, shards, t_fit):
+    """fair_simple.FairModel(groups, None) fitted at t_fit on every item's events, each item's line worked out by the
+    forked workers a group at a time: the same model, its lines the same numbers."""
+    model = fair_simple.FairModel(groups, None)
+    model.events = _Whole()
+    for part in _map(_cores, shards, chunk=1, fresh=True):
+        model._cache.update(part)
+    for key in groups:   # (a traded item never seen: no line)
+        model._cache.setdefault(str(key).split("|")[0], None)
+    return model.fit(model.events, t_fit)
 
 
 def _call(key):
@@ -152,25 +201,19 @@ def kind_of(info):
     return "equipment" if info.get("category") == "Equip" else "stackable"
 
 
-def write(tmp, ev, model, step_min, gen, ev_all=None):
-    """ev: the events the fair price is from; ev_all: those and the time-limited copies (listed apart, never priced)."""
+def write(tmp, model, step_min, gen, shards):
+    """Every item's file and its row of items.json, a group of items at a time (_group_events: each item's events as
+    from the whole tables). model: the fair line, every item's worked out (main)."""
     T = H.T_END
-    ev_all = ev_all or ev
     W.load_equip_labels()
     if FACTORS and W.EQUIP:   # the equipment model's factor in place of equip_value's, the label kept; a copy the model
         for mine, labels in zip(FACTORS, W.EQUIP):   # doesn't price keeps equip_value's (unscrolled copies only)
             for i, (f, _) in mine.items():
                 labels[i] = (f, labels.get(i, (None, None))[1])
-    sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
-    import quote_book
-    qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id", "t", "outcome"]]
-    # (a quote's listing: its copy's stats; one lookup table for every item: a dict given to Series.map is turned into
-    #  one on each call, 1,164 times over hundreds of thousands of quotes: ~10 of the export's 22 minutes, 2026-10-17)
-    q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
-    unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
-    del qe   # (before the fork: the workers copy what the parent holds)
-    q2l, unreadable = lean_for_workers(ev_all, q2l, unreadable)
+    group = {}   # (the group a worker is on: its ev_all, q2l, unreadable)
+
     def one(key):   # (an item's file, and its row in the table)
+        ev_all, q2l, unreadable = group["ev_all"], group["q2l"], group["unreadable"]
         info = ev_all.info(key).to_dict()
         s = ev_all.sales_of(key).sort_values(["t_known", "sale_id"])
         q = ev_all.quotes_of(key).sort_values("t")
@@ -284,7 +327,13 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     global WORKERS
     if not shared:
         WORKERS = min(WORKERS, 2)   # (each copies ~1 GB then: 2 workers 5.5 GB, 5 over 8 GB, 2026-11-22)
-    rows = _map(one, list(ev_all.all_keys()))
+    def rows_of(g):
+        ev_all, _, q2l, unreadable = _group_events(g, line=False)
+        q2l, unreadable = lean_for_workers(ev_all, q2l, unreadable)
+        group.update(ev_all=ev_all, q2l=q2l, unreadable=unreadable)
+        return [one(key) for key in ev_all.all_keys()]
+    # (each group's rows; items.json in key order, as the whole tables' keys)
+    rows = sorted((r for part in _map(rows_of, shards, chunk=1, fresh=True) for r in part), key=lambda r: r["key"])
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
@@ -303,41 +352,31 @@ def main(argv=None):
     # Owner, 2026-10-12: every reading, equipment read without its stats too (it isn't hovered since 2026-10-11: the
     # tab's equipment had stopped updating), and no stat adjustment as the baseline: the fair line on the prices as
     # they were. This tab's own events (data.KEEP_NOSTATS), never the shared cache (the feed and backtests keep theirs).
-    import types
     H.KEEP_NOSTATS = True
     H.KEEP_SCROLLED = True   # (in the totals and tables; the line and dots: only 3+ copies, clean_equivalent / eq.sp)
     H.KEEP_TIMED = True   # (listed on the tab, flagged; the fair price is from the permanent copies only)
-    sales, quotes, keys = H._timed_build()
-    raw = types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys)
-    ev_all = fair_v3.item_events(raw, equip_stats=False)
-    global PERM
+    # (owner, 2026-11-23: the history frozen, only what's new or can still change made again; a group of items at a time)
+    global PERM, FACTORS, LIVE, GROUPS
+    LIVE = fair_store.update()
     PERM = H.permanent_items()
-    perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, PERM)], quotes=quotes[~H.timed_apart(quotes, PERM)],
-                                 keys=keys)
-    global FACTORS
     FACTORS = equip_factors()
-    if FACTORS:   # equipment's line: on each copy's clean-normal-equivalent price (the tab's tables keep the prices as read)
-        sys.path.insert(0, os.path.join(RESEARCH, "deepdive", "quotes"))
-        import quote_book
-        import pandas as pd
-        qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
-        perm.sales, perm.quotes = clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id, keys)
-        del qe
-    ev = fair_v3.item_events(perm, equip_stats=False)
-    del sales, quotes, raw, perm   # (~2.5 GB the items don't read; held, each forked worker's share grew: 8 GB, 2026-11-22)
     gc.collect()
+    keep_shared([t for t in (FACTORS or ()) if isinstance(t, dict)])
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
     # don't trade by fair_v3): the traded ones in their groups (stat scrolls, NX: the feed's), the others grouped by kind
     # for their sigma_group. No fitted constants: every point uses only what was known before it, so a refresh adds the
     # new data's points and never moves the past (sigma_group causal, fair_simple.SG_STEP).
     groups = fair_simple.traded_groups()
-    for key in ev_all.all_keys():
-        k = str(key).split("|")[0]
+    items = LIVE.keys.drop_duplicates("item_id")   # (each item's info: its first key's, as fair_v3.item_events)
+    for iid, cat, cash in zip(items.item_id.tolist(), items.category.tolist(), items.is_cash.tolist()):
+        k = str(iid)
         if k not in groups:
-            groups[k] = "other " + kind_of(ev_all.info(key).to_dict())
-    model = fit_model(ev, groups, H.T_END + 1e-6)
+            groups[k] = "other " + kind_of({"category": cat, "is_cash": cash})
+    GROUPS = groups
+    shards = sorted({int(g) for g in fair_store._shard(LIVE.keys.item_id.values)})
+    model = fit_model(groups, shards, H.T_END + 1e-6)
     gen = int(time.time() * 1000)
-    n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen, ev_all))
+    n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, model, args.step_min, gen, shards))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)
 
 

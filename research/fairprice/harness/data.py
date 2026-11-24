@@ -70,8 +70,8 @@ import mm_paths  # noqa: E402  (REPO, the snapshot, MM_WORK / MM_DB / MM_TAG)
 REPO = mm_paths.REPO
 _TAG = mm_paths.TAG
 CACHE = os.path.join(mm_paths.work_dir(HERE, 'harness'), 'cache' + ('_' + _TAG if _TAG else ''), 'events.pkl')   # MM_TAG
-QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),
-                            'quote_events.pkl' + ('.' + _TAG if _TAG else ''))
+QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),   # (= quote_book.
+                            'quote_events.store.pkl' + ('.' + _TAG if _TAG else ''))                  #  store_path())
 T_END = mm_paths.last_scan_jd()      # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 T_START = T_END - 0.5                # test window [T_START, T_END]
 T_CUTOFF = T_START                   # hyperparameters may only use what is known before this
@@ -173,7 +173,7 @@ def cached(path, what, build, rebuild=False, load=pd.read_pickle, dump=None):
 
 
 def _quote_events_id():
-    """Which quote_events.pkl the events are built from (size, mtime_ns; None when missing): part of events.pkl's
+    """Which quote events' store the events are built from (size, mtime_ns; None when missing): part of events.pkl's
     stamp, so a later quote_book.py rebuild (e.g. after an in-place correction) also makes events.pkl stale."""
     if not os.path.exists(QUOTE_EVENTS):
         return None
@@ -182,12 +182,12 @@ def _quote_events_id():
 
 
 def events_what():
-    """What events.pkl's stamp records besides the snapshot: EVENTS_VERSION and the quote_events.pkl it is from."""
+    """What events.pkl's stamp records besides the snapshot: EVENTS_VERSION and the quote events' store it is from."""
     return {'version': EVENTS_VERSION, 'quote_events': _quote_events_id()}
 
 
 def check_quote_events():
-    """quote_events.pkl must carry this snapshot's stamp (quote_book.py --pkl-only writes it), as the engine checks
+    """The quote events' store must carry this snapshot's stamp (quote_book.py --pkl-only writes it), as the engine checks
     (engine._check_quote_events_stamp). Raise, not assert: holds under -O."""
     fp = mm_paths.fingerprint(mm_paths.DB)
     if not mm_paths.check_stamp(QUOTE_EVENTS, fp):
@@ -412,6 +412,32 @@ def _build():
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
     print(f'screen-era ids onto the server\'s: {ids}', file=sys.stderr)
+    sales, s_k = _sales_frame(s, ids, perm, dup)
+    del s
+
+    # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
+    sys.path.insert(0, os.path.join(RESEARCH, 'deepdive', 'quotes'))
+    import quote_book
+    ev = quote_book.read_events(QE_COLS)      # (memory: the columns used)
+    if abs(ev.t.max() - T_END) > ONE_SECOND:
+        raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
+    quotes, q_k = _quote_frame(ev, qk, ids, perm)
+    del ev
+    keys = _keys_frame(pd.concat([s_k, q_k]))
+    if mm_paths.LEAN:         # the server's refresh: only what fair_v3 reads (and the summary below)
+        sales = sales[['key', 'item_id', 't_known', 'lp', 'kind', 'segment', 'fat_finger']]
+        quotes = quotes[['key', 'item_id', 't', 'valid_until', 'lp', 'lineage_id']]
+    return sales, quotes, keys
+
+
+QE_COLS = ['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items', 'qty_bundles',
+           'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'liftable', 'item_id', 'category', 'is_cash']
+
+
+def _sales_frame(s, ids, perm, dup):
+    """_build's sales table from item_key.keyed's sales s, and each kept row's (key, item_id, category, is_cash) in s's
+    order (for the keys). Each row is made from itself alone (with FAT_FINGER off): any part of the sales gives its part
+    of the table (research/fairprice/fair_store.py builds it a part at a time)."""
     s = onto_server_ids(recharge_unit(s, "price_raw", "quantity"), ids)
     s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & (KEEP_SCROLLED | ~s.scrolled)
           & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
@@ -428,19 +454,18 @@ def _build():
         'category': s.category.values, 'is_cash': s.is_cash.values, 'segment': s.segment.values,
         'main_delta': s.main_delta.values, 'fat_finger': s.fat_finger.values, 'expires_at': s.expires_at.values,
     }).sort_values(['t_known', 'sale_id']).reset_index(drop=True)
+    return sales, s[['key', 'item_id', 'category', 'is_cash']].assign(key=s.key.astype(str))
 
-    # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
-    ev = pd.read_pickle(QUOTE_EVENTS)
-    ev = ev[['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items', 'qty_bundles',
-             'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'liftable', 'item_id', 'category',
-             'is_cash']]      # (memory: the columns used below)
+
+def _quote_frame(ev, qk, ids, perm, extra=()):
+    """_build's quotes table from quote_book's readings ev (QE_COLS, and `extra` columns carried along) and item_key's
+    key columns qk of their listings, and each kept row's (key, item_id, category, is_cash) in ev's order (for the keys).
+    Each row from itself alone, as _sales_frame's."""
     n_ev = len(ev)
     ev = ev.merge(qk, on='listing_id', how='inner')
-    if len(ev) != n_ev:       # quote_events.pkl from another snapshot (raise, not assert: holds under -O)
+    if len(ev) != n_ev:       # the quote events of another snapshot (raise, not assert: holds under -O)
         raise AssertionError(f'{n_ev - len(ev)} of {n_ev} readings of {QUOTE_EVENTS} are not listings of '
                              f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
-    if abs(ev.t.max() - T_END) > ONE_SECOND:
-        raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
     ev = onto_server_ids(recharge_unit(ev, "price_bundle", "qty_items"), ids)
     ev = ev[(KEEP_NOSTATS | ~ev.equip_nostats)
             & (KEEP_SCROLLED | ~ev.scrolled) & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
@@ -453,18 +478,27 @@ def _build():
         'quote_id': ev.quote_id.values, 'lineage_id': ev.lineage_id.values,
         'shop_session': ev.session_id.values, 'channel': ev.channel.values, 'room': ev.room.values,
         'liftable': ev.liftable.values, 'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
-        'expires_at': ev.expires_at.values,
+        'expires_at': ev.expires_at.values, **{c: ev[c].values for c in extra},
     }).sort_values(['t', 'obs_id']).reset_index(drop=True)
+    return quotes, ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))
 
-    # ---------------- keys (static attributes)
+
+def game_names(db=None):
+    """{item_id: (name, item_type)} of the game's items, as _keys_frame reads them."""
     import sqlite3
-    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
+    own = db is None
+    db = db or sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
     gi = pd.read_sql('SELECT item_id, name, item_type FROM game_items', db)
-    db.close()
+    if own:
+        db.close()
     gi['item_id'] = pd.to_numeric(gi.item_id, errors='coerce')
-    gi = gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
-    k1 = pd.concat([s[['key', 'item_id', 'category', 'is_cash']].assign(key=s.key.astype(str)),
-                    ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))])
+    return gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
+
+
+def _keys_frame(k1, gi=None):
+    """The keys table (static attributes) from the rows' (key, item_id, category, is_cash), sales first: each key's
+    first row."""
+    gi = game_names() if gi is None else gi
     keys = k1.drop_duplicates('key').copy()
     keys['item_id'] = keys.item_id.astype(int)
     keys['item_name'] = keys.item_id.map(gi.name)
@@ -472,10 +506,7 @@ def _build():
     keys['segment'] = _segment(keys.category, keys.is_cash)
     keys['bucket'] = [k.split('|')[1] if '|' in k else '' for k in keys.key]
     keys = keys[['key', 'item_id', 'item_name', 'category', 'is_cash', 'item_type', 'segment', 'bucket']]
-    if mm_paths.LEAN:         # the server's refresh: only what fair_v3 reads (and the summary below)
-        sales = sales[['key', 'item_id', 't_known', 'lp', 'kind', 'segment', 'fat_finger']]
-        quotes = quotes[['key', 'item_id', 't', 'valid_until', 'lp', 'lineage_id']]
-    return sales, quotes, keys.sort_values('key').reset_index(drop=True)
+    return keys.sort_values('key').reset_index(drop=True)
 
 
 class Events:

@@ -32,7 +32,7 @@ MIN_PER_ITEM = 8
 def copies(db, slots):
     """Unscrolled verified copies: sales and first readings of listings, with their stats and log10 price."""
     import quote_book
-    ev = pd.read_pickle(quote_book.quote_events_path())[["listing_id", "lineage_id", "t"]]
+    ev = quote_book.read_events(["listing_id", "lineage_id", "t"])
     first = ev.sort_values(["t", "listing_id"]).drop_duplicates("lineage_id")[["listing_id", "t"]]
     out = []
     for kind, sql in (("sale", "SELECT id, item_id, stats, unit_price, julianday(seen_at) FROM sales "

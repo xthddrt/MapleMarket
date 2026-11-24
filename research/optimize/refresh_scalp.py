@@ -6,7 +6,8 @@ This PC (the default):
                as central/research_prev.db; a copy with the same content (mm_paths.fingerprint) keeps research.db as
                it is (central/research_s1.db and the *.s1 caches are never touched)
   3. caches    rebuilt in order, each from the one before (each is stamped with the snapshot's fingerprint):
-                 research/deepdive/quotes/quote_book.py           quote_events.pkl (+ its csv exports)
+                 research/deepdive/quotes/quote_book.py           the quote events' store (+ its csv exports): frozen
+                                                                  chunks, never built again, and the live part
                  research/fairprice/harness/data.py --rebuild     harness/cache/events.pkl (fair_v3's events)
                  harness evaluate.build_queries(rebuild=True)     harness/cache/queries.pkl (the harness's scoring queries)
                  engine.load_data(use_cache=False)                research/backtest/cache/prepared.pkl
