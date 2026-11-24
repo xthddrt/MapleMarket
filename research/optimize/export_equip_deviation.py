@@ -68,6 +68,13 @@ def factors(m):
     """({sale id: (factor, source)}, {listing id: (factor, source)}): fair / the item's clean normal price then, where
     both are known; source "ident" (3+ identical sales) / "sales" / "asks" / "formula" (model.py)."""
     f = 10 ** (m["fair"] - m["base"])
+    # A clean normal copy IS the item's clean normal copy: 1, not its own fair over the item's clean price. Those are two
+    # estimates of one thing (the last identical sales, half-life 5, and asks; the median of the last 50 clean sales), and
+    # their ratio is how far the price has moved, not what the copy is worth more: over 60,760 such sales it ran 0.83-1.19
+    # (5th-95th percentile), and the Fair tab's line, drawn on price / factor, stayed at the 50-sale median (2026-11-22).
+    # Other copies keep fair / base: against the clean copy's own fair instead it was no nearer the clean sales of the
+    # next 6 h (20,524 sales: median miss 19.8% against 19.5%).
+    f = np.where(m["seg"] == 0, 1.0, f)
     # ("ident": priced from 3+ identical sales, the copies we trade; the Fair tab's line uses only those, owner 2026-11-21)
     ok, src = np.isfinite(f), np.where(m["ident"], "ident", m["src"])
     sale = {m["rows"][i]["id"]: (float(f[i]), str(src[i])) for i in np.where(ok & m["real"])[0]}

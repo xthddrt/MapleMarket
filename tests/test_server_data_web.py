@@ -103,8 +103,70 @@ check("/api/sales: listed quantity, expiry and source from the sold listing",
 import gzip  # noqa: E402
 for key, want in (("sales", review_server.sales_list(db)), ("quotes", review_server.quotes_list(db)),
                   ("previous", review_server.quotes_list(db, previous=True))):
-    check(f"/api/{key}: the gzipped list is the list", json.loads(gzip.decompress(review_server.list_gz(db, key))),
+    whole, head = (json.loads(gzip.decompress(x)) for x in review_server.list_gz(db, key))
+    check(f"/api/{key}: the gzipped list is the list", [dict(zip(whole["cols"], v)) for v in whole["rows"]],
           json.loads(json.dumps(want)))
+    check(f"/api/{key}?head=1: its total", (head["total"], head["head"]), (len(want), True))
+
+
+# the head is exactly what the page shows first from the whole list (market.html's sort and "Cheapest per item")
+import functools  # noqa: E402
+import random  # noqa: E402
+
+
+def page_sort(rows, k, d):   # market.html filtered()'s sort: blanks last; times as times; ties cheapest each; stable
+    def cmp(a, b):
+        x, y = a[k], b[k]
+        if x is None or y is None:
+            return 0 if x is None and y is None else 1 if x is None else -1
+        c = (review_server._ms(x) - review_server._ms(y)) if k in ("seen_at", "last_checked") else (x > y) - (x < y)
+        pa, pb = a["price_each"] or 0, b["price_each"] or 0   # (JS: null - 5 is -5)
+        return c * d or (pa > pb) - (pa < pb)
+    return sorted(rows, key=functools.cmp_to_key(cmp))
+
+
+def page_cheapest(rows):   # market.html filtered(): the lowest each per item, the first checked most recently
+    lo, pick = {}, {}
+    for r in rows:
+        lo[r["item_name"]] = min(lo.get(r["item_name"], math.inf), r["price_each"])
+    for r in rows:
+        p = pick.get(r["item_name"])
+        if r["price_each"] == lo[r["item_name"]] and (p is None or review_server._ms(r["last_checked"]) > review_server._ms(p["last_checked"])):
+            pick[r["item_name"]] = r
+        elif r["price_each"] == lo[r["item_name"]]:
+            pick.setdefault(r["item_name"], r)
+    return list(pick.values())
+
+
+import math  # noqa: E402
+rng = random.Random(7)
+times = [f"2026-11-{d:02d}T{h:02d}:00:00-06:00" for d in (21, 22) for h in (1, 5, 9)]
+fake = [{"item_name": f"item {rng.randrange(40)}", "category": rng.choice(["Use", "Etc", None]),
+         "unit_price": rng.choice([10, 20, 50, 100, 100, 200, None]), "bundle_size": 1, "seen_at": rng.choice(times + [None]),
+         "last_checked": rng.choice(times)} for _ in range(1500)]
+for r in fake:
+    r["price_each"] = r["unit_price"] and r["unit_price"] / rng.choice([1, 2])
+cols = list(fake[0])
+for key in ("sales", "quotes"):
+    hd = review_server._Head(key)
+    for i, r in enumerate(fake, 1):
+        hd.add(i, r, [r[c] for c in cols])
+    got = json.loads(hd.json(cols, len(fake)))
+    rows = [dict(zip(got["cols"], v)) for v in got["rows"]]
+    if key == "sales":
+        for k in review_server.HEAD_SORTS:
+            first = page_sort(fake, k, -1)[:review_server.HEAD_ROWS]
+            check(f"head: the first {review_server.HEAD_ROWS} by {k}, high to low, as from the whole list",
+                  page_sort(rows, k, -1)[:review_server.HEAD_ROWS], first)
+    else:
+        priced = [r for r in fake if r["price_each"] is not None]
+        unpriced = {r["item_name"] for r in fake if r["price_each"] is None}
+        want = [r for r in page_cheapest(priced) if r["item_name"] not in unpriced]
+        n = {}
+        for r in fake:
+            n[r["item_name"]] = n.get(r["item_name"], 0) + 1
+        check("head: each item's cheapest, as the page picks it, in its order, with the item's offers",
+              [{k: v for k, v in r.items()} for r in rows], [dict(r, n_offers=n[r["item_name"]]) for r in want])
 
 d = review_server.scan_detail(db, b)
 check("/api/scan: the scan's source and seller id", (d["source"], d["seller_id"]), ("server", 222))

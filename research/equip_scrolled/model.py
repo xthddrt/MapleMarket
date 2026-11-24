@@ -49,7 +49,7 @@ import data  # noqa: E402
 import fundamental as fu  # noqa: E402
 import ladder  # noqa: E402
 import ledger_price as lp  # noqa: E402
-from build import ms  # noqa: E402
+from build import ms, serial_key  # noqa: E402
 from report import mix  # noqa: E402
 
 MIN_SIGMA_N = 30      # a (kind, source) group with fewer sales takes its source's spread, then every sale's
@@ -88,6 +88,7 @@ def listed(db):
             "SELECT l.id, l.item_id, l.stats, l.price, l.serial, l.upgrades, l.expires_at, s.scanned_at, s.seller, s.machine, "
             "s.channel, s.room FROM listings l JOIN scans s ON s.id = l.scan_id WHERE l.stats_checked = 1 AND l.stats IS NOT NULL "
             "AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0 AND s.excluded IS NULL ORDER BY s.scanned_at, l.id"):
+        serial = serial_key(serial)   # (one copy whichever way its serial was read)
         k = (serial, stats)
         if k not in q:
             q[k] = -(len(q) + 1)

@@ -233,7 +233,15 @@ def timed_apart(df, perm):
 MIN_SERVER_READINGS = 20   # same_item_ids: a name the server's data showed at least this often
 
 
-def same_item_ids(db_path=None):
+def name_id_counts(db, after=0, upto=None):
+    """{(item name, item id, read from the server's data): listings} of the listings with after < id <= upto (all of
+    them by default). They add up: the counts to one listing plus those after it are the whole table's."""
+    return {(name, iid, server): n for name, iid, server, n in db.execute(
+        "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
+        "AND id > ?" + ("" if upto is None else f" AND id <= {int(upto)}") + " GROUP BY 1, 2, 3", (after,))}
+
+
+def same_item_ids(db_path=None, counts=None):
     """{screen-era id: the server's id} (owner, 2026-11-19: "White Label Ring 1112100 ... no more sales and quotes data
     since nov 15 ... that looks like a bug"): a name several game items share, read from the screen before the server's
     data (2026-11-15), was given the first id that fit (shop_reader.set_game_item: "which of the same-named items it is
@@ -245,9 +253,7 @@ def same_item_ids(db_path=None):
     try:
         shared = {r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1")}
         seen, n_srv = {}, {}      # name -> ({server ids}, {screen ids}); name -> the server's readings of it
-        for name, iid, server, n in db.execute(
-                "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
-                "GROUP BY 1, 2, 3"):
+        for (name, iid, server), n in (name_id_counts(db) if counts is None else counts).items():
             if name in shared:
                 seen.setdefault(name, (set(), set()))[0 if server else 1].add(iid)
                 n_srv[name] = n_srv.get(name, 0) + (n if server else 0)
@@ -290,13 +296,112 @@ def recharge_unit(df, price, qty):
     return df
 
 
+KEYED_VERSION = 1
+KEYED_SETTLED_H = 6.0     # the last hours are keyed again at each build (a scan can still be left out, a late upload land)
+QK = ['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type', 'expires_at']
+KEYED = os.path.join(os.path.dirname(CACHE), 'keyed.pkl')
+LISTINGS_AGAIN = 50_000   # same_item_ids' counts are kept to this many listings before the last
+
+
+def _keyed_check(db, cut):
+    """What the kept rows rest on, read from the snapshot as it is now: the usable scans and the sales before cut, the
+    game's items. Equal to what it was when they were kept = they are the rows a whole build would make."""
+    import hashlib
+    import load
+    h = hashlib.sha256()
+    for row in db.execute("SELECT * FROM game_items ORDER BY item_id, name"):
+        h.update(repr(row).encode())
+    return {"scans": list(db.execute(f"SELECT COUNT(*), TOTAL(s.id), TOTAL(julianday(s.scanned_at)) FROM scans s WHERE {load.USABLE} "
+                                     "AND julianday(s.scanned_at) < ?", (cut,)).fetchone()),
+            "sales": list(db.execute("SELECT COUNT(*), TOTAL(id), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id) FROM sales "
+                                     "WHERE julianday(seen_at) < ?", (cut,)).fetchone()),
+            "game_items": h.hexdigest()}
+
+
+def _keyed():
+    """(item_key.keyed's sales, its quotes' key columns QK, same_item_ids): each row's key is its own (the listing, the
+    game's item), so the rows of scans and sales from before the last build's cut are kept (KEYED) and only the later
+    ones are read and keyed again: 6 h of them, not 13 days (37 + 10 + 7 of the build's 54 s were reading every row
+    again, 2026-11-22). Kept only while _keyed_check says they are what a whole build would make, and not across a
+    whole copy of the database (deploy/fetch_central.py: rows changed in place)."""
+    import sqlite3
+    import eligibility
+    import item_key
+    import load
+    if mm_paths.LEAN:   # (the server's lean build, 2 GB of memory: nothing kept, as before)
+        s, q = item_key.keyed(lean=True)
+        return s, q[QK], same_item_ids()
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
+    try:
+        sig = {"version": KEYED_VERSION, "lean": bool(mm_paths.LEAN), "db": os.path.realpath(mm_paths.DB)}
+        old, why = None, "no rows kept yet"
+        whole = os.path.join(mm_paths.REPO, "central", "central.db.whole")
+        if os.path.exists(KEYED):
+            if os.path.exists(whole) and os.path.getmtime(whole) > os.path.getmtime(KEYED):
+                why = "the database was copied whole since"
+            else:
+                try:
+                    old = pd.read_pickle(KEYED)
+                except Exception as e:   # noqa: BLE001  (a file cut short: the whole build)
+                    old, why = None, f"{type(e).__name__}: {e}"
+                if old is not None and (old.get("sig") != sig or not old["cut"] <= T_END
+                                        or _keyed_check(db, old["cut"]) != old["check"]):
+                    old, why = None, "the rows before the cut are not what they were"
+        if old is not None:
+            try:
+                s2, q2 = item_key.keyed(lean=False, since=old["cut"], flags=False)
+                s, qk = pd.concat([old["s"], s2], ignore_index=True), pd.concat([old["qk"], q2[QK + ["t"]]], ignore_index=True)
+                for df, was in ((s, old["s"]), (qk, old["qk"])):   # (a column's type as the whole table's: a part's own can differ)
+                    for c in was.columns:
+                        if df[c].dtype != was[c].dtype:
+                            df[c] = df[c].astype(was[c].dtype)
+                s = s.sort_values("id", kind="stable").reset_index(drop=True)   # (the order a whole read has: by sale id)
+                print(f"keyed rows: {len(old['s']):,} sales and {len(old['qk']):,} readings kept, {len(s2):,} and {len(q2):,} keyed "
+                      f"again (from {(T_END - old['cut']) * 24:.1f} h before the end)", file=sys.stderr)
+                counts_to, counts = old["counts_to"], old["counts"]
+                del s2, q2
+            except Exception as e:   # noqa: BLE001  (the two parts don't fit together: the whole build)
+                old, why = None, f"{type(e).__name__}: {e}"
+        if old is None:
+            print(f"keyed rows: all read again ({why})", file=sys.stderr)
+            s, q = item_key.keyed(lean=False, flags=False)
+            qk = q[QK + ["t"]]
+            del q                     # (memory: the rest of it isn't used)
+            top = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
+            counts_to, counts = max(top - LISTINGS_AGAIN, 0), None
+        counts_kept = name_id_counts(db, upto=counts_to) if counts is None else counts
+        counts_all = dict(counts_kept)
+        for k, n in name_id_counts(db, after=counts_to).items():
+            counts_all[k] = counts_all.get(k, 0) + n
+        ids = same_item_ids(counts=counts_all)
+        cut = T_END - KEYED_SETTLED_H / 24
+        top = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
+        new_to = max(top - LISTINGS_AGAIN, counts_to)
+        if new_to > counts_to:
+            for k, n in name_id_counts(db, after=counts_to, upto=new_to).items():
+                counts_kept[k] = counts_kept.get(k, 0) + n
+        keep = {"sig": sig, "cut": cut, "check": _keyed_check(db, cut), "s": s[s.t_seen < cut].reset_index(drop=True),
+                "qk": qk[qk.t < cut].reset_index(drop=True), "counts": counts_kept, "counts_to": new_to}
+    finally:
+        db.close()
+    os.makedirs(os.path.dirname(KEYED), exist_ok=True)
+    tmp = f"{KEYED}.tmp{os.getpid()}"
+    try:
+        pd.to_pickle(keep, tmp)
+        os.replace(tmp, KEYED)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    s = eligibility.running_median_flags(s)
+    s["in_test"] = s["t_seen"] >= load.T_TEST
+    return s, qk[QK], ids
+
+
 def _build():
-    import item_key           # research/deepdive/item_identity (read-only on research.db)
     check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
-    s, q = item_key.keyed(lean=mm_paths.LEAN)
+    s, qk, ids = _keyed()
     perm = permanent_items()
-    qk = q[['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type', 'expires_at']]
-    del q                     # (memory: the rest of it isn't used)
 
     # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
     # (owner, 2026-10-12: an unexpected double count stopped the feed for 1.5 h. A twin that matches its kept sale is
@@ -306,7 +411,6 @@ def _build():
     if len(dup) != N_DOUBLE_COUNT:
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
-    ids = same_item_ids()
     print(f'screen-era ids onto the server\'s: {ids}', file=sys.stderr)
     s = onto_server_ids(recharge_unit(s, "price_raw", "quantity"), ids)
     s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & (KEEP_SCROLLED | ~s.scrolled)

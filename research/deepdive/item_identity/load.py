@@ -131,7 +131,8 @@ def server_columns(db, alias="l."):
     return ", ".join(f"{alias}{c}" if c in have else f"NULL AS {c}" for c in ("upgrades", "expires_at"))
 
 
-def sales_df(db=None, quality=True):
+def sales_df(db=None, quality=True, since=None):
+    """since (julian day): only the sales seen from then on (harness/data.py keeps the earlier ones between builds)."""
     db = db or connect()
     # (the sale's own listing: the copy seen sold; sales of the older layout don't carry these)
     extra = server_columns(db, "")
@@ -142,7 +143,7 @@ def sales_df(db=None, quality=True):
                item_type, is_cash, nx_period_days, req_level, stats, stats_checked, name_verified, price_verified,
                item_id_verified, seller, channel, room, session_id, scan_id, listing_id,
                julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen, {extra}
-        FROM sales""", db)
+        FROM sales{"" if since is None else f" WHERE julianday(seen_at) >= {float(since)!r}"}""", db)
     s["price_each"] = s["unit_price"] / s["bundle_size"]
     s["in_test"] = s["t_seen"] >= T_TEST
     if quality:
@@ -150,17 +151,19 @@ def sales_df(db=None, quality=True):
     return s
 
 
-def quotes_df(db=None, quality=False, lean=False):
+def quotes_df(db=None, quality=False, lean=False, since=None):
     """Unsold listing rows on usable scans; channel_confirmed=0 crawls flagged. lean: only the columns
-    item_key.keyed(lean=True) needs for the key (the same rows, less memory)."""
+    item_key.keyed(lean=True) needs for the key (the same rows, less memory). since (julian day): only the rows of
+    scans from then on."""
     db = db or connect()
+    recent = "" if since is None else f" AND julianday(s.scanned_at) >= {float(since)!r}"
     if lean:
         l = read_sql(f"""
         SELECT l.id AS listing_id, l.item_id, l.bundle_size, l.price, l.stats, g.category, g.is_cash, {server_columns(db)}
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
-        WHERE l.sold = 0 AND {USABLE}""", db)
+        WHERE l.sold = 0 AND {USABLE}{recent}""", db)
         return _add_quality(l, db) if quality else l
     l = read_sql(f"""
         SELECT l.id AS listing_id, l.scan_id, l.position, l.item_name, l.item_id, l.quantity, l.bundle_size, l.price,
@@ -170,7 +173,7 @@ def quotes_df(db=None, quality=False, lean=False):
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
-        WHERE l.sold = 0 AND {USABLE}""", db)
+        WHERE l.sold = 0 AND {USABLE}{recent}""", db)
     l["price_each"] = l["price"] / l["bundle_size"]
     l["in_test"] = l["t"] >= T_TEST
     l["quote_key"] = l["session_id"].astype("Int64").astype(str) + ":" + l["position"].astype(str)

@@ -44,10 +44,12 @@ def equip_factors():
     """The equipment model's copy factors (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
     equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"): ({sale id: (factor,
     source)}, {listing id: (factor, source)}), factor = the copy's fair / the item's clean normal price then
-    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). None when they weren't made from
-    this snapshot (the ids differ between snapshots): equip_value's factors as before."""
+    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). From this snapshot, or from an
+    earlier state of it (the equipment model runs every few hours, refresh_scalp.py --equip-every: the ids it priced
+    are the same rows now; a copy read since has no factor yet and waits out of the line for the next run). None when
+    they are of another snapshot: equip_value's factors as before."""
     try:
-        if not mm_paths.check_stamp(EQUIP_FACTORS, mm_paths.fingerprint()):
+        if not mm_paths.earlier_state(EQUIP_FACTORS, mm_paths.fingerprint()):
             print("equipment model: no factors for this snapshot (export_equip_deviation.py not run on it): the "
                   "Stat-adjusted switch uses equip_value's as before", flush=True)
             return None
@@ -78,11 +80,14 @@ def clean_equivalent(sales, quotes, q2l, keys):
         out.append(df)
     return out
 
-WORKERS = 2   # the items by this many forked processes (each copies ~1 GB of the parent's 3.4 as it touches the rows' objects;
-#   2026-11-22: 1 worker 110 s / 3.4 GB, 2 workers 54 s / 5.5 GB, 5 over 8 GB, killed)
+# The items by this many forked processes. A worker copies a page of the parent's memory when it touches an object on
+# it, and reading a row's text touches it: with a string of its own on every quote row (the quote and lineage ids, 2.6 M
+# and 1.7 M of them) each worker copied ~1 GB of the parent's 3.4 (2 workers 5.5 GB, 5 over 8 GB, killed, 2026-11-22).
+# Those ids are numbers before the fork now (lean_for_workers), so the workers share the tables as they are.
+WORKERS = int(os.environ.get("MM_FAIR_WORKERS", "8"))
 
 
-def _map(fn, keys):
+def _map(fn, keys, chunk=4):
     """[fn(key) for key in keys], in order, by WORKERS forked processes where the OS forks (Windows: one by one). fn
     and all it reads (the model, the events) are the parent's, inherited at the fork."""
     if not hasattr(os, "fork") or WORKERS <= 1:
@@ -91,7 +96,50 @@ def _map(fn, keys):
     _FN = fn
     gc.freeze()   # (the parent's objects left out of the workers' garbage collection: their memory stays shared)
     with multiprocessing.get_context("fork").Pool(WORKERS) as pool:
-        return pool.map(_call, keys, chunksize=4)
+        return pool.map(_call, keys, chunksize=chunk)
+
+
+def keep_shared(tables):
+    """The values of these {id: (factor, text)} tables, and what they hold, made immortal (CPython 3.12+: an immortal
+    object's reference count is never written). A forked worker looks every copy's factor and label up in them, and
+    each lookup counted a reference: a write, so the worker copied the page, 332 MB for a sixth of the items
+    (2026-11-22). Returns False where it can't be done (an older Python): the workers then copy, and fewer are used."""
+    import ctypes
+    if sys.implementation.name != "cpython" or sys.version_info < (3, 12) or ctypes.sizeof(ctypes.c_void_p) != 8 or sys.byteorder != "little":
+        return False
+    for t in tables:
+        for v in t.values():
+            ctypes.memset(id(v), 0xFF, 4)        # (the low half of the count at its top: immortal, as None is)
+            for x in v:
+                if x is not None:
+                    ctypes.memset(id(x), 0xFF, 4)
+    return True
+
+
+def lean_for_workers(ev_all, q2l, unreadable):
+    """ev_all's quote ids as numbers (the same quotes under the same numbers in q2l and unreadable), and the columns with
+    a text per row that the items don't read dropped: the quote table then holds no object of its own per row.
+    Returns (q2l as an array: quote number -> listing id, unreadable re-keyed). What the items write is the same: no id
+    of a quote is in it."""
+    codes, uniq = pd.factorize(ev_all.quotes.quote_id)
+    # (.copy(): each table as whole blocks. pandas puts a table's columns together at its first row lookup, and did
+    #  so in every worker: a copy of the whole table each)
+    ev_all.quotes = ev_all.quotes.assign(quote_id=codes).drop(columns=["lineage_id", "segment"], errors="ignore").copy()
+    ev_all.sales = ev_all.sales.drop(columns=["segment"], errors="ignore").copy()
+    code_of = {u: i for i, u in enumerate(uniq)}
+    # (q2l as an array by quote number: a Series looked up by .map builds its hash table in every worker, 2.6 M entries)
+    return q2l.reindex(uniq).values, {(code_of[a], b) for a, b in unreadable if a in code_of}
+
+
+def fit_model(ev, groups, t_fit):
+    """fair_simple.FairModel.from_db(t_fit, item_events=ev, groups=groups, base=False), each item's line worked out by the
+    forked workers (27 s of one process, 2026-11-22): the same model, its lines the same numbers."""
+    ev._q_arr["lineage_id"] = pd.factorize(ev._q_arr["lineage_id"])[0]   # (which readings are one listing: as numbers)
+    model = fair_simple.FairModel(groups, None).prepare(ev)
+    keys = sorted({str(k).split("|")[0] for k in groups})
+    for key, st in zip(keys, _map(model._core, keys, chunk=8)):
+        model._cache[key] = st
+    return model.fit(ev, t_fit)
 
 
 def _call(key):
@@ -121,6 +169,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
     q2l = qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id
     unreadable = {(a, round(float(b), 7)) for a, b in qe.loc[qe.outcome == "unreadable_next", ["quote_id", "t"]].values}
     del qe   # (before the fork: the workers copy what the parent holds)
+    q2l, unreadable = lean_for_workers(ev_all, q2l, unreadable)
     def one(key):   # (an item's file, and its row in the table)
         info = ev_all.info(key).to_dict()
         s = ev_all.sales_of(key).sort_values(["t_known", "sale_id"])
@@ -131,7 +180,7 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
         st = s[H.timed_apart(s, PERM)] if "expires_at" in s else s.iloc[:0]
         qt = q[H.timed_apart(q, PERM)] if "expires_at" in q else q.iloc[:0]
         s, q = s.drop(st.index), q.drop(qt.index)
-        q = q.assign(listing_id=q.quote_id.map(q2l))
+        q = q.assign(listing_id=q2l[q.quote_id.values])
         t_first = min([v for v in (s.t_known.min() if len(s) else np.nan, q.t.min() if len(q) else np.nan) if np.isfinite(v)], default=T)
         # fair line and band over the whole history
         fair = []
@@ -202,6 +251,14 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
         # metric. add that into fair value tab"): the units of every offer still up (its latest reading's quantity), over
         # the units sold a day across the last 7 days (fewer if the item is newer; at least 1 day)
         listed = int(live.groupby("quote_id", sort=False).qty.last().sum()) if len(live) else 0
+        # the cheapest ask now, in the fair price's own terms. Equipment: as the clean normal copy (price / factor), of
+        # the copies the line is drawn from; the cheapest of every copy, scrolled and worse than normal ones too, stood
+        # over 20% under the clean copy's fair for 225 of 552 items (2026-11-22)
+        ask_now = W.rnd(live.price_each.min(), 6) if len(live) else None
+        if eq is not None and FACTORS and len(live):
+            fs = [FACTORS[1].get(int(i), (0, "")) if pd.notna(i) else (0, "") for i in live.listing_id]
+            ce = [pe / f for pe, (f, src) in zip(live.price_each, fs) if src == "ident" and f > 0]
+            ask_now = W.rnd(min(ce), 6) if ce else None
         span = min(7.0, max(1.0, float(T - s.t_known.iloc[0]))) if len(s) else 7.0
         per_day = float(s[s.t_known >= T - span].quantity.sum()) / span if len(s) else 0.0
         return {
@@ -217,12 +274,16 @@ def write(tmp, ev, model, step_min, gen, ev_all=None):
             "last_sale": W.ms(s.t_known.iloc[-1]) if len(s) else None,
             "last_price": W.rnd(s.price_each.iloc[-1], 6) if len(s) else None,
             "offers_now": int(live.quote_id.nunique()) if len(live) else 0,
-            "ask_now": W.rnd(live.price_each.min(), 6) if len(live) else None,
+            "ask_now": ask_now,
             "listed_now": listed, "units_day": W.rnd(per_day, 4),
             "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         }
+    shared = keep_shared([t for t in (*(FACTORS or ()), *(W.EQUIP[:2] if W.EQUIP else ())) if isinstance(t, dict)])
+    global WORKERS
+    if not shared:
+        WORKERS = min(WORKERS, 2)   # (each copies ~1 GB then: 2 workers 5.5 GB, 5 over 8 GB, 2026-11-22)
     rows = _map(one, list(ev_all.all_keys()))
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
             "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
@@ -274,7 +335,7 @@ def main(argv=None):
         k = str(key).split("|")[0]
         if k not in groups:
             groups[k] = "other " + kind_of(ev_all.info(key).to_dict())
-    model = fair_simple.FairModel.from_db(t_fit=H.T_END + 1e-6, item_events=ev, groups=groups, base=False)
+    model = fit_model(ev, groups, H.T_END + 1e-6)
     gen = int(time.time() * 1000)
     n, priced = W.publish(args.out, args.swap, lambda tmp: write(tmp, ev, model, args.step_min, gen, ev_all))
     print(f"fair export: {n} items ({priced} priced) -> {args.out} in {time.time() - t0:.0f} s", flush=True)

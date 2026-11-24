@@ -41,22 +41,26 @@ m = {"rows": rows, "real": real, "typ": {1: {"WDEF": 6.0}}, "seg": np.array([0, 
               -5: ("linux", 1, 1, None, T - 40 * HR)},
      "listing": {11: 2, 12: 2, 13: 5},
      "D": FakeD(), "F": np.full(7, 3.2), "G": np.full(7, 3.0), "nb": {2: np.array([0, 1])}, "lo": np.full(7, -np.inf),
-     "hi": np.full(7, np.inf), "lo_c": np.full(7, -1), "hi_c": np.full(7, -1), "asks_used": np.zeros(7, bool)}
+     "hi": np.full(7, np.inf), "lo_c": np.full(7, -1), "hi_c": np.full(7, -1), "asks_used": np.zeros(7, bool),
+     # (what the model returns since the ladder and the ident rule of 2026-11-20 / 21; no copy here has 3 identical sales)
+     "ident": np.zeros(7, bool), "rule3": np.full(7, np.nan), "start": np.zeros(7), "wa": np.zeros(7),
+     "S": np.full(7, np.nan), "A": np.full(7, np.nan), "S5": np.full(7, np.nan)}
 m["lo"][2], m["lo_c"][2] = 3.1, 0     # (a worse copy's sales lift the formula's 1,000 to 1,259)
 m["D"].ak = list(m["D"].ak)
 m["D"].ak[2] = (np.log10([900.0, 1000.0, 1200.0, 400.0]), np.array([False, False, False, True]))
 m["asks_used"][2] = True
 d = E.build(m)
 R = [dict(zip(d["cols"], r)) for r in d["rows"]]
-checks = [("one row: our own, the time-limited, the unpriced and the one from before the window are left out",
-           (len(R), d["meta"]["n"], d["meta"]["n_timed"], d["meta"]["n_unpriced"]), (1, 1, 1, 1)),
+checks = [("two rows, the listed copy and the window's sale: our own, the time-limited, the unpriced and the one from before the window are left out",
+           (len(R), d["meta"]["n"], d["meta"]["n_timed"], d["meta"]["n_unpriced"]), (2, 2, 1, 1)),
           ("the row: price 500 against fair 1,000 with sigma log10(2)/2 is 2 sd under; from the formula; 1 sale of the item in 24 h",
            [(r["item"], r["copy"], r["kind"], r["price"], r["fair"], r["sd"], r["src"], r["s24"], r["pc"], r["ch"], r["rm"]) for r in R],
-           [("Work Gloves", "+6 WATK · 2/5 slots", "slots left", 500, 1000, -2.0, "formula", 1, "linux", 3, 7)]),
+           [("Work Gloves", "+6 WATK · 2/5 slots", "slots left", 500, 1000, -2.0, "formula", 1, "linux", 3, 7),
+            ("Work Gloves", "normal stats · 5/5 slots", "clean", 1100, 1000, 0.28, "sales", 1, None, None, None)]),   # (the sale of the last 24 h)
           ("the seller's name is in the export (owner, 2026-11-17: \"you don't hide seller\")", (R[0]["seller"], R[0]["shop"]), ("SecretSeller", None)),
           ("copy_label: a normal clean copy", E.copy_label(rows[0], {"WDEF": 6.0}), "normal stats · 5/5 slots"),
           ("evidence: the asks used (the same seller's left out), the clean price, the formula, the moved price and the 2 nearby sales",
-           R[0]["ev"], {"a": [900, 1000, 1200], "an": 3, "ap": 919, "b": 100, "f": 1585, "g": 1000, "nb": [0, 1], "lo": 1259, "lc": 0}),
+           R[0]["ev"], {"a": [900, 1000, 1200], "an": 3, "ap": 919, "wa": 0.0, "b": 100, "f": 1585, "g": 1000, "nb": [0, 1]}),
           ("the item's sales for the page: time order, price, cell, anonymous seller and copy numbers; each cell's label",
            (d["sales"]["1"], d["cells"]["1"]),
            ([[T - 30 * HR, 1000, 0, -1, 0, None, None, None, None, None], [T - 2 * HR, 1100, 0, 0, 1, "OtherSeller", None, None, None, None]],

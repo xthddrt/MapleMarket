@@ -35,7 +35,7 @@ from functools import reduce
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build import ARMOR_PREFIX, COL, ROOT, TIP, Fair, load_scrolls, ms  # noqa: E402
+from build import ARMOR_PREFIX, COL, ROOT, TIP, Fair, load_scrolls, ms, serial_key  # noqa: E402
 
 H = 3600 * 1000
 
@@ -54,6 +54,16 @@ def families(db):
         out[fam] = {"fam": fam, "stat": stat, "unit": unit, "step": step,
                     "tiers": [(tier, v[0], v[1].get(stat, 0), v[2], tier == "Chaos") for tier, v in t.items() if v[1].get(stat)]}
     return out
+
+
+def _middle(values):
+    """The median as a value a copy has: of an even number's two middle values, the one more copies have (the lower on a
+    tie). statistics.median gave their average, a stat like 5.5 that no copy equals: the item then had no typical copy,
+    no clean price and no fair line at all (28 items with 725 sales, Blue Jangoon Armor's 119 among them; 2026-11-22),
+    until its next clean sale made the count odd again."""
+    v = sorted(values)
+    lo, hi = v[(len(v) - 1) // 2], v[len(v) // 2]
+    return hi if v.count(hi) > v.count(lo) else lo
 
 
 def build(path, queries=()):
@@ -100,7 +110,7 @@ def build(path, queries=()):
     typ = {}
     for i, v in clean.items():
         if len(v) >= 3:
-            typ[i] = {s: statistics.median([c.get(s, 0) for c in v]) for s in {s for c in v for s in c}}
+            typ[i] = {s: _middle([c.get(s, 0) for c in v]) for s in {s for c in v for s in c}}
     rows = [r for r in rows if r["item"] in typ]
 
     def typical(item, type_, final):
@@ -123,7 +133,7 @@ def build(path, queries=()):
         if r["item_id"] in typ:
             type_, L, final = parse(r["stats"])
             if type_ in touched and L == gi[r["item_id"]]["upgrade_slots"] and typical(r["item_id"], type_, final):
-                reads[r["item_id"]][r["serial"]].append((ms(r["scanned_at"]), r["price"], r["shop"]))
+                reads[r["item_id"]][serial_key(r["serial"])].append((ms(r["scanned_at"]), r["price"], r["shop"]))
     asks = {}   # item -> arrays over readings: t, price, serial index, gone-known time of the serial
     for i, by_serial in reads.items():
         T, P, S, G = [], [], [], []

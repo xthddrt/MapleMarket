@@ -129,19 +129,23 @@ def fingerprint(db=None, keying=KEYING, lean=None):
               "realpath": os.path.realpath(_db_path(db)),
               "lean": bool(LEAN if lean is None else lean),
               "keying": str(keying)}
-        last_text, last_jd, fp["scans_n"], fp["scans_max_id"], fp["scans_excluded_n"] = one(
-            "SELECT MAX(scanned_at), MAX(julianday(scanned_at)), COUNT(*), MAX(id), COUNT(excluded) FROM scans")
-        fp["last_scan"], fp["last_scan_jd"] = last_text, last_jd
-        fp["listings_n"], fp["listings_max_id"], fp["listings_sold_n"], fp["listings_price_sum"], \
-            fp["listings_qty_sum"] = one("SELECT COUNT(*), MAX(id), TOTAL(sold), TOTAL(price), TOTAL(quantity) "
-                                         "FROM listings")
-        fp["sales_n"], fp["sales_max_id"], fp["sales_qty_sum"], fp["sales_price_sum"], fp["sales_item_sum"] = one(
-            "SELECT COUNT(*), MAX(id), TOTAL(quantity), TOTAL(unit_price), TOTAL(item_id) FROM sales")
+        # One pass over each table (review 2026-11-22: a SELECT per sum read listings 3 times, sales 9 and scans twice,
+        # 2.4 s with the file in memory and 53 s when it wasn't, at every step of the refresh): the same sums, together.
         # content sums of the other columns the caches read (review follow-up: an upsert or recomputation that
         # writes no correction row still changes the fingerprint). A column an older snapshot lacks gives None.
         cols = {t: _columns(con, t) for t in ("listings", "scans", "sales")}
+        base = {"scans": [("last_scan", "MAX(scanned_at)"), ("last_scan_jd", "MAX(julianday(scanned_at))"), ("scans_n", "COUNT(*)"),
+                          ("scans_max_id", "MAX(id)"), ("scans_excluded_n", "COUNT(excluded)")],
+                "listings": [("listings_n", "COUNT(*)"), ("listings_max_id", "MAX(id)"), ("listings_sold_n", "TOTAL(sold)"),
+                             ("listings_price_sum", "TOTAL(price)"), ("listings_qty_sum", "TOTAL(quantity)")],
+                "sales": [("sales_n", "COUNT(*)"), ("sales_max_id", "MAX(id)"), ("sales_qty_sum", "TOTAL(quantity)"),
+                          ("sales_price_sum", "TOTAL(unit_price)"), ("sales_item_sum", "TOTAL(item_id)")]}
+        for table in ("scans", "listings", "sales"):
+            exprs = base[table] + [(name, expr) for name, t, col, expr in _CONTENT_SUMS if t == table and col in cols[table]]
+            for (name, _), v in zip(exprs, one(f"SELECT {', '.join(e for _, e in exprs)} FROM {table}")):
+                fp[name] = v
         for name, table, col, expr in _CONTENT_SUMS:
-            fp[name] = one(f"SELECT {expr} FROM {table}")[0] if col in cols[table] else None
+            fp.setdefault(name, None)
         for t, extra in (("corrections", ", MAX(at)"), ("auto_exclusions", ""), ("deleted", "")):
             if _has_table(con, t):
                 r = one(f"SELECT COUNT(*){extra} FROM {t}")
@@ -203,6 +207,27 @@ def stamp_diff(obj_path, fp):
     if rec.get("file") != now:
         diff["file"] = (rec.get("file"), now)
     return diff
+
+
+GROWS = ("scans_n", "scans_max_id", "listings_n", "listings_max_id", "sales_n", "sales_max_id")   # (and the sums over them)
+KEPT = ("corrections_n", "corrections_max_at", "auto_exclusions_n", "deleted_n", "scans_excluded_n")
+
+
+def earlier_state(obj_path, fp):
+    """True when the cache was made from an EARLIER STATE of the snapshot fp is of: the same file, kind and keying, every
+    count and last id no larger, and nothing corrected, removed or excluded since (KEPT equal). The tables only grow (no
+    row of scans, listings or sales differed between two copies an hour apart, 2026-11-22; deploy/fetch_central.py
+    --delta checks it at every fetch), so what the cache says of its rows still holds; rows added since aren't in it.
+    For a cache keyed by row id that a reader may use a few hours old (the equipment model's factors)."""
+    d = stamp_diff(obj_path, fp)
+    if d is None or "file" in d or "stamp" in d:
+        return False
+    if d == {}:
+        return True
+    grown = all(k in GROWS or k.endswith("_sum") or k.startswith("sales_") or k in ("last_scan", "last_scan_jd",
+                                                                                   "listings_sold_n") for k in d)
+    return grown and not any(k in d for k in KEPT) and all(
+        d[k][0] is not None and d[k][1] is not None and d[k][0] <= d[k][1] for k in GROWS if k in d)
 
 
 def check_stamp(obj_path, fp):

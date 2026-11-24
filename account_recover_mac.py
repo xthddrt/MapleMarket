@@ -26,6 +26,7 @@ MOZ_ENABLE_WAYLAND=0, or an Xorg session); a sign-in page that can't be seen is 
 """
 import difflib
 import json
+import re
 import os
 import shlex
 import subprocess
@@ -708,14 +709,117 @@ def _last_restart():
         return 0.0
 
 
+# A new VPN exit needs the owner's own sign-in (owner, 2026-11-23: "with each new vpn ip address used per account i need
+# to fully sign in for the account. so you need to flag it and prompt me to sign in wait for that then restart
+# scraper"): Google asks to verify on an address it hasn't seen for the account. Each account's signed-in exits are
+# kept in SIGNED_EXITS_FILE; on a new one the launcher is opened once, the owner alerted (alerts.py: the log and a
+# desktop notification, again every OWNER_SIGNIN_ALERT_S), and the runner waits for PLAY, up to OWNER_SIGNIN_WAIT_S,
+# without quitting the launcher under the owner.
+SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
+OWNER_SIGNIN_WAIT_S = 2 * 3600
+OWNER_SIGNIN_ALERT_S = 10 * 60
+
+
+def current_exit():
+    """The VPN exit IP this display's sandbox goes out by (Linux, a display of its own), or None: as the internet sees it
+    (linux/vpn_netns.sh status, "seen from inside"; the IP mystvpn says can be stale, 2026-11-23 15:52), else the record
+    linux/sandbox_exit.py wrote at the sandbox's start."""
+    disp = os.environ.get("DISPLAY", "")
+    if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
+        return None
+    try:
+        out = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "status", disp[1:]],
+                             capture_output=True, text=True, timeout=30).stdout
+        m = re.search(r"seen from inside.*?ip=([0-9a-fA-F:.]+)", out)
+        if m:
+            return m.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        with open(os.path.expanduser(f"~/.config/maple-sandbox-{disp[1:]}/exit-region.json"), encoding="utf-8") as f:
+            return json.load(f).get("ip")
+    except (OSError, ValueError):
+        return None
+
+
+def _signed_exits():
+    try:
+        with open(SIGNED_EXITS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def new_exit(account, ip=None):
+    """The exit IP if the account has never signed in on it, else None (none known, or no account)."""
+    ip = ip or current_exit()
+    return ip if ip and account and ip not in _signed_exits().get(account, {}) else None
+
+
+def note_signed_in(account, ip=None):
+    """The account is signed in on this exit (the launcher showed PLAY on it)."""
+    ip = ip or current_exit()
+    if not (ip and account):
+        return
+    data = _signed_exits()
+    if ip in data.get(account, {}):
+        return
+    data.setdefault(account, {})[ip] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    os.makedirs(os.path.dirname(SIGNED_EXITS_FILE), exist_ok=True)
+    tmp = SIGNED_EXITS_FILE + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, SIGNED_EXITS_FILE)
+
+
+def _masked(ip):
+    return ".".join(ip.split(".")[:2] + ["x", "x"]) if ip and ip.count(".") == 3 else ip
+
+
+def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
+    """A new exit: the launcher opened and taken as far as it goes by itself (Continue with Google, the account), the
+    owner alerted, and PLAY waited for while the owner signs in (Google's verification); OwnersTurn if it never comes."""
+    wait_s = OWNER_SIGNIN_WAIT_S if wait_s is None else wait_s
+    alert_s = OWNER_SIGNIN_ALERT_S if alert_s is None else alert_s
+    msg = (f"{account} is on a new VPN exit ({_masked(ip)}): sign in on the game's display "
+           f"{os.environ.get('DISPLAY', '')} (Google, and any check it asks for); the runner waits, then plays")
+    log(f"=== new VPN exit for {account}: waiting for the owner to sign in")
+    import alerts
+    alerts.record("new_vpn_exit", msg)
+    log(f"ALERT new_vpn_exit: {msg}")
+    open_launcher(log)
+    try:
+        sign_in_with_google(account, log)
+    except Stuck as e:   # (OwnersTurn: Google's verification, the owner's to do; anything else: the owner can still)
+        log(f"  account fix: {e}; waiting for the owner")
+    end, next_alert = time.time() + wait_s, time.time() + alert_s
+    while time.time() < end:
+        if _launcher_shows_play():
+            log("  account fix: signed in on the new exit (the launcher shows PLAY)")
+            return
+        if time.time() >= next_alert:
+            alerts.record("new_vpn_exit", msg + " (still waiting)")
+            next_alert = time.time() + alert_s
+        time.sleep(5)
+    raise OwnersTurn(f"a new VPN exit ({_masked(ip)}): no sign-in within {wait_s / 3600:g} h")
+
+
 def _launch(account, log):
     """The launcher opened, Google's sign-in, PLAY: the new game window; up to LAUNCH_TRIES, the launcher quit and
     opened again each time, then Stuck."""
+    ip = new_exit(account)
+    if ip:
+        wait_for_owner_signin(account, ip, log)
+        hwnd = play(log)
+        note_signed_in(account, ip)
+        return hwnd
     for attempt in range(1, LAUNCH_TRIES + 1):
         try:
             open_launcher(log)
             sign_in_with_google(account, log)
-            return play(log)
+            hwnd = play(log)
+            note_signed_in(account)   # (signed in by itself on this exit: kept as signed in)
+            return hwnd
         except OwnersTurn:
             raise
         except Stuck as e:

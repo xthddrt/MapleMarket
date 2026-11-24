@@ -37,7 +37,7 @@ SETS = [
      "server": {"set_field": 0x1A5, "user_enter_field": 0x229, "user_leave_field": 0x22A,
                 "change_channel_refused": 0x1B4,   # (not seen yet: placed by its run, 0x1a8..0x1ca all -4)
                 "shop_header": 0x578, "shop_item_list": 0x579, "opcode_table": 0x32},
-     "client": {"enter_portal": 0xD3},
+     "client": {"enter_portal": 0xD3, "mini_room_action": 0x181},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
     {"name": "2026-11-15",   # the numbers the packet reading was built on (2026-11-15 .. 2026-11-17)
@@ -45,7 +45,7 @@ SETS = [
      "from_ns": 0,
      "server": {"set_field": 0x1A9, "user_enter_field": 0x22D, "user_leave_field": 0x22E,
                 "change_channel_refused": 0x1B8, "shop_header": 0x57A, "shop_item_list": 0x57B, "opcode_table": 0x32},
-     "client": {"enter_portal": 0xD3},
+     "client": {"enter_portal": 0xD3, "mini_room_action": 0x181},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
 ]
