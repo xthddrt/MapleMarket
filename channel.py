@@ -145,6 +145,7 @@ def cursor_off_menu(hwnd):
 
 
 LAST_ANCHOR = [None]   # where the Change Channel window last opened (it opens in the same place)
+AIMED = [None]         # (that anchor, the point on the aimed channel's button the cursor went to: client x, y)
 
 
 def open_window(hwnd, log=print, aim=None):
@@ -169,10 +170,13 @@ def open_window(hwnd, log=print, aim=None):
         # 2026-11-12 15:07 (a release alone isn't a jump: Alt is the second account's jump on its press)
         sr.key_up("alt")
         _key("enter")
+        AIMED[0] = None
         if aim is not None and LAST_ANCHOR[0] is not None:
             x, y, w, h = button_box(LAST_ANCHOR[0], aim)
+            px, py = x + w // 2 + random.randint(-8, 8), y + h // 2
             left, top, _, _ = sr.client_rect(hwnd)
-            sr.move_mouse(left + x + w // 2, top + y + h // 2)
+            sr.move_mouse(left + px, top + py)
+            AIMED[0] = (LAST_ANCHOR[0], (px, py))
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:
             LAST_ANCHOR[0] = anchor
@@ -396,7 +400,10 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         return True
     x, y, w, h = button_box(anchor, ch)
     asked = time.time()   # (before the click: the request can leave before click() returns)
-    sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
+    if AIMED[0] is not None and AIMED[0][0] == anchor:   # (the cursor is on it already: no glide, a short hover)
+        sr.click(hwnd, *AIMED[0][1], double=True, placed=True)
+    else:
+        sr.click(hwnd, x + w // 2, y + h // 2, double=True, jitter_x=8)
     t1 = time.time()
     deadline, darkest, closed, f, again = t1 + CHANGE_TIMEOUT_S, 255.0, False, None, 0
     while time.time() < deadline:
