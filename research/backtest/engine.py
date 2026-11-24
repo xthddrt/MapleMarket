@@ -262,7 +262,7 @@ def _file_id(path):
 def _quote_events_path():
     sys.path.insert(0, os.path.join(DD, "quotes"))
     import quote_book      # noqa: E402
-    return quote_book.quote_events_path()
+    return quote_book.store_path()
 
 
 def cache_fingerprint():
@@ -372,9 +372,9 @@ def _prepare():
     log.append(f"sales: {n0} in db, {len(s)} after dropping the double-counted {drop} ("
                + ", ".join(f"{r.item_name} x{r.quantity:g} @{r.price_raw:g}" for r in gone.itertuples())
                + f"); fat-finger flags {int(s.fat_finger.sum())}")
-    qpath = quote_book.quote_events_path()           # MM_TAG: that snapshot's file (review 2.4)
+    qpath = quote_book.store_path()                  # MM_TAG: that snapshot's store (review 2.4)
     _check_quote_events_stamp(qpath)                 # built from this snapshot (review 2.3), else refuse
-    ev = pd.read_pickle(qpath)
+    ev = quote_book.read_events()
     # re-check the cached quote table against the snapshot: same rows, same prices
     _check_quotes_vs_db(ev, q[["listing_id", "price_raw"]], what=os.path.basename(qpath))
     ev = ev.merge(q[["listing_id", "key", "recharge", "scrolled", "equip_nostats"]], on="listing_id",

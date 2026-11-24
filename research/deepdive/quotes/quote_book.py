@@ -83,15 +83,24 @@ import mm_paths  # noqa: E402  (REPO, the snapshot, MM_WORK / MM_DB / MM_TAG)
 
 REPO = mm_paths.REPO
 DB_URI = mm_paths.ro_uri()
-OUT_DIR = mm_paths.work_dir(HERE, "quotes")   # quote_events.pkl (+ the csv exports) go here
+OUT_DIR = mm_paths.work_dir(HERE, "quotes")   # the quote events' store (+ the csv exports) go here
 
 
-def quote_events_path(tag=None):
-    """The one place quote_events.pkl lives (review 2.4): OUT_DIR/quote_events.pkl, with MM_TAG's suffix
-    (quote_events.pkl.<tag>) for another snapshot's table. Written by this module's main with a stamp of its
-    snapshot (mm_paths.stamp_pickle); readers check it with mm_paths.check_stamp(path, mm_paths.fingerprint())."""
+def _sfx(tag=None):
     tag = mm_paths.TAG if tag is None else tag
-    return os.path.join(OUT_DIR, "quote_events.pkl" + ("." + tag if tag else ""))
+    return "." + tag if tag else ""
+
+
+def store_path(tag=None):
+    """The quote events' store (review 2.4: one place; MM_TAG's suffix for another snapshot's): a small index of the
+    frozen chunks and the live part (chunk_dir), stamped with its snapshot (mm_paths.stamp_pickle). Read the table with
+    read_events(); readers check the stamp with mm_paths.check_stamp(store_path(), mm_paths.fingerprint()). (Until
+    2026-11-23 the whole table was one file, quote_events.pkl, written whole at every build.)"""
+    return os.path.join(OUT_DIR, "quote_events.store.pkl" + _sfx(tag))
+
+
+def chunk_dir(tag=None):
+    return os.path.join(OUT_DIR, "quote_events.chunks" + _sfx(tag))
 
 
 sys.path.insert(0, REPO)
@@ -501,11 +510,13 @@ def quote_events(db=None, pred=None, workers=1):
     """One row per unsold listing row in a usable scan (see module docstring for columns' meaning). workers > 1: the
     predecessors and the per-scan loop in that many processes, each with its own read-only connection to the same
     snapshot (DB_URI; only when db is None or DB_URI's: the result is the same, row for row)."""
-    return _quote_events(db, pred, workers)[0]
+    ev = _quote_events(db, pred, workers)[0]
+    return ev if mm_paths.LEAN else _derived(ev)
 
 
 def _quote_events(db=None, pred=None, workers=1):
-    """quote_events, and what an incremental build next time starts from: (ev, pred, the rows' float columns)."""
+    """quote_events without read_events' derived columns, and what the store and the next incremental build start from:
+    (ev, pred, the rows' float columns, scans, succ)."""
     own = db is None
     db = db or connect()
     scans = load_scans(db)
@@ -536,7 +547,7 @@ def _quote_events(db=None, pred=None, workers=1):
     ev = _frame(done)
     if own:
         db.close()
-    return _finish(ev), pred, num
+    return _finish(ev), pred, num, scans, succ
 
 
 def _frame(done):
@@ -550,55 +561,93 @@ def _frame(done):
     return ev
 
 
-def _finish(ev):
-    """The columns made from the whole table: quote_id, the (quote_id, t) order, obs_n / gap_h / in_test, lineage_id."""
+RELIST = ("relisted_same_price", "repriced_down", "repriced_up")   # (a quote's last reading, linked to the next quote)
+
+
+def _sort(ev):
+    """ev in (quote_id, t) order, a column at a time (= ev.sort_values(["quote_id", "t"]).reset_index(drop=True))."""
+    try:
+        from pandas.core.sorting import lexsort_indexer
+    except ImportError:
+        return ev.sort_values(["quote_id", "t"]).reset_index(drop=True)
+    order = lexsort_indexer([ev["quote_id"].values, ev["t"].values], orders=True, na_position="last")
+    for c in list(ev.columns):
+        ev[c] = ev[c].values[order]
+    return ev
+
+
+def _finish(ev, links=None, roots=None):
+    """quote_id, the (quote_id, t) order and lineage_id. The table may be the live part only (the frozen chunks' readings
+    not in it): links {listing id: [(quote id, its lineage)]}: the frozen quotes relisted as that live listing; roots
+    {quote id: lineage}: the quotes with frozen readings that go on in the live part. The same lineage as over the
+    whole table (each quote's lineage rests only on older quotes, which are frozen before it is)."""
     pool = {}                       # (one string per quote, shared by its readings: memory)
     ev["quote_id"] = [pool.setdefault(q, q) for q in (f"{a}:{b}" for a, b in zip(ev.session_id.tolist(),
                                                                                     ev.position.tolist()))]
     del pool
-    try:                            # = ev.sort_values(["quote_id", "t"]).reset_index(drop=True), a column at a time
-        from pandas.core.sorting import lexsort_indexer
-    except ImportError:
-        ev = ev.sort_values(["quote_id", "t"]).reset_index(drop=True)
-    else:
-        order = lexsort_indexer([ev["quote_id"].values, ev["t"].values], orders=True, na_position="last")
-        for c in list(ev.columns):
-            ev[c] = ev[c].values[order]
-    if not mm_paths.LEAN:
-        ev["obs_n"] = ev.groupby("quote_id").cumcount()
-        ev["gap_h"] = (ev.next_t - ev.t) * 24
-        ev["in_test"] = (ev.t >= TEST_START).astype(int)
+    ev = _sort(ev)
     # lineage: follow relisted/repriced links to the earliest quote of the chain
+    links, roots = links or {}, roots or {}
     nxt_quote = {}
     lid2q = dict(zip(ev.listing_id, ev.quote_id))
     for lid, o, nlid in zip(ev.listing_id, ev.outcome, ev.next_listing_id):
-        if o in ("relisted_same_price", "repriced_down", "repriced_up") and nlid in lid2q:
+        if o in RELIST and nlid in lid2q:
             nxt_quote[lid2q[lid]] = lid2q[nlid]
     parent = {}
-    for a, b in nxt_quote.items():
+    for a, b in nxt_quote.items():  # (in quote_id order: the first a of each b is the least)
         parent.setdefault(b, a)
+    froot = {}
+    for nlid, got in links.items():
+        b = lid2q.get(nlid)
+        if b is not None:
+            for a, lin in got:      # (a frozen quote: its lineage is final)
+                froot[a] = lin
+                if b not in parent or a < parent[b]:
+                    parent[b] = a
     def root(q):
+        if q in roots:
+            return roots[q]
         seen = set()
         while q in parent and q not in seen:
             seen.add(q)
             q = parent[q]
+            if q in froot:
+                return froot[q]
+            if q in roots:
+                return roots[q]
         return q
     ev["lineage_id"] = [root(q) for q in ev.quote_id]
     return ev
 
 
-# ---------------------------------------------------------------- the incremental build (the 15-minute feed)
-# Owner, 2026-10-15: "it should just continue from where it left off - 4 hours vs recalculating everything ... we only
-# need to calculate what previously wasn't. and maybe a little overlap to be safe". A scan's readings depend only on
-# the scan, its next look (succ) and, with no next look, the later crawls of its room; its predecessor only on what was
-# scanned before it (sales.previous_scan). So with the data before a cutoff C (the last build's snapshot less
-# OVERLAP_H) unchanged, a scan before C whose next look is also before C keeps its readings, and its predecessor; the
-# rest (every scan from C on, every seller's last look, every scan whose next look is from C on) is built again. Any
-# change before C (a late upload, a review correction, an exclusion: _part_fp) or anything else that doesn't match
-# builds it all, as before. Checked equal to the whole build: the 00:55 build then the 01:32 snapshot of 10-15, 1,759,691
-# readings, every column and dtype the same (37 s, the whole build 139 s).
-OVERLAP_H = 4.0      # (no scan arrived more than 2 h after newer ones on 10-13..15; 44 of 81,138 1-2 h late)
-INC_VERSION = 2      # (2: a reading's end by the game's shop list, 2026-11-22; a build of 1 is built again whole)
+def _derived(ev):
+    """The columns read_events adds (not under MM_LEAN), from the whole table in (quote_id, t) order: obs_n, gap_h,
+    in_test, before lineage_id, as the whole build had them."""
+    lin = ev.pop("lineage_id")
+    ev["obs_n"] = ev.groupby("quote_id").cumcount()
+    ev["gap_h"] = (ev.next_t - ev.t) * 24
+    ev["in_test"] = (ev.t >= TEST_START).astype(int)
+    ev["lineage_id"] = lin
+    return ev
+
+
+# ---------------------------------------------------------------- the store and the incremental build (the refresh)
+# Owner, 2026-10-15: "it should just continue from where it left off ... and maybe a little overlap to be safe"; owner,
+# 2026-11-23: "each time you do one it saves the entire everything done. and each next refresh should be at most say 24h
+# of latest data from previous refresh and all the new data". A scan's readings depend only on the scan, its next look
+# (succ) and, with no next look, the later crawls of its room; its predecessor only on what was scanned before it
+# (sales.previous_scan). So with the data before a cutoff C (the build's snapshot less OVERLAP_H) unchanged, a scan before
+# C whose next look is also before C (with none: whose readings all ended before C) has its readings for good. Each build
+# ends by moving those readings to a frozen chunk (_commit), never read by a build again: the next build checks that
+# nothing before C changed (_part_fp; any change builds it all) and builds every scan not frozen again (nothing new can
+# settle a scan before C), reading neither the chunks nor the live part. read_events() puts the chunks and the live part
+# together: the table a whole build makes, row for row (checked on the 2026-11-22 and -23 snapshots, every column).
+# (The scans from before the game's shop lists with no next look stay live: their "shop_not_opened" reads every later
+# crawl of the room, 239,832 readings, as before.)
+OVERLAP_H = 24.0     # (owner, 2026-11-23; 4 h until then: no scan arrived more than 2 h after newer ones on 10-13..15)
+INC_VERSION = 3      # (3: the frozen store, crawls in the checksum, 2026-11-23; a build of another version is built whole)
+STORE_VERSION = 2
+CHUNK_ROWS = 500_000  # (a frozen chunk is written this many readings at a time: the whole build's copy of them, memory)
 _SCAN_FP_SKIP = ("image_path", "title_image", "seller_image",   # (where its screenshots are: not read here)
                  "session_note")   # (the server's sales redo writes it on old scans, 13 in 15 min on 10-15; read only by
                                    # sales.py's recording, not by the readings nor previous_scan; session_id is checked)
@@ -607,7 +656,7 @@ _ROW_FP = ("id", "scan_id", "position", "item_name", "item_id", "item_id_checked
 
 
 def state_path():
-    return quote_events_path() + ".state"
+    return store_path() + ".state"
 
 
 def _crc(text):
@@ -634,34 +683,44 @@ def _whole_copy_since(path):
 
 
 def _part_fp(db, cut, since=None):
-    """A checksum of everything before cut that the readings and predecessors read: each scan's columns (with its
-    crawl's channel_confirmed / finished_all), each listing row of those scans, the game items' categories. Sums of a
-    CRC of each row: any row added, removed or changed changes it. since: only the rows from then on (the sums of two
-    stretches add up to the whole's: _fp_add)."""
+    """A checksum of everything before cut that the readings and predecessors read: each scan's columns (with whether
+    its crawl's channel was shown wrong, and its finished_all), each listing row of those scans, the crawls started
+    before cut (the rooms' complete crawls end readings), the game items' categories. Sums of a CRC of each row: any row
+    added, removed or changed changes it. since: only the rows from then on (the sums of two stretches add up to the
+    whole's: _fp_add). (A crawl's channel_confirmed only as "shown wrong" (= 0), all the readings read of it: the server
+    marks old crawls 2, "confirmed", later on, which built everything again at 2026-11-23 21:58.)"""
     db.create_function("crc", 1, _crc, deterministic=True)
     lo = (-1e18 if since is None else since, cut)
     scols = [r[1] for r in db.execute("PRAGMA table_info(scans)") if r[1] not in _SCAN_FP_SKIP]
     # (the seller's name in any letter case: the server rewrites old scans' names to the shop's usual spelling,
-    # 'CHINATOWN' -> 'Chinatown', 10 in 37 minutes on 10-15; every match ignores case, and quote_events_incremental
-    # copies the current spelling onto the readings it keeps)
+    # 'CHINATOWN' -> 'Chinatown', 10 in 37 minutes on 10-15; every match ignores case, and read_events gives every
+    # reading the current spelling)
     s_expr = " || '|' || ".join([f"quote(lower(s.{c}))" if c == "seller" else f"quote(s.{c})" for c in scols]
-                                + ["quote(c.channel_confirmed)", "quote(c.finished_all)"])
+                                + ["quote(c.channel_confirmed IS 0)", "quote(c.finished_all)"])
     l_expr = " || '|' || ".join(f"quote(l.{c})" for c in _ROW_FP)
+    ccols = {r[1] for r in db.execute("PRAGMA table_info(crawls)")}
+    c_expr = " || '|' || ".join(["quote(c.id)", "quote(c.channel)", "quote(c.room)", "quote(c.started_at)",
+                                 "quote(c.finished_all)", "quote(c.channel_confirmed IS 0)"]
+                                + (["quote(c.server_shops)"] if "server_shops" in ccols else []))
     return (list(db.execute(f"SELECT COUNT(*), SUM(crc({s_expr})) FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id "
                             "WHERE julianday(s.scanned_at) >= ? AND julianday(s.scanned_at) < ?", lo).fetchone())
             + list(db.execute(f"SELECT COUNT(*), SUM(crc({l_expr})) FROM listings l JOIN scans s ON s.id = l.scan_id "
                               "WHERE julianday(s.scanned_at) >= ? AND julianday(s.scanned_at) < ?", lo).fetchone())
+            + list(db.execute(f"SELECT COUNT(*), SUM(crc({c_expr})) FROM crawls c "
+                              "WHERE julianday(c.started_at) >= ? AND julianday(c.started_at) < ?", lo).fetchone())
             + list(db.execute("SELECT COUNT(*), SUM(crc(quote(item_id) || '|' || quote(category) || '|' || "
                               "quote(is_cash))) FROM game_items").fetchone()))
 
 
 def _fp_add(a, b):
-    """The checksum of two stretches together: the scans' and listings' counts and sums added (b's game items: now's)."""
-    return [(x or 0) + (y or 0) if (x is not None or y is not None) else None for x, y in zip(a[:4], b[:4])] + list(b[4:])
+    """The checksum of two stretches together: the scans', listings' and crawls' counts and sums added (b's game items:
+    now's)."""
+    return [(x or 0) + (y or 0) if (x is not None or y is not None) else None for x, y in zip(a[:6], b[:6])] + list(b[6:])
 
 
-def save_state(pred, num, db=None):
-    """What the next incremental build starts from, next to quote_events.pkl (written after it)."""
+def save_state(pred, num, gen, db=None):
+    """What the next incremental build starts from, next to the store (written after it): the checksum of everything
+    before this build's cutoff, the predecessors, the rows' float columns, the store's generation."""
     import pickle
     own = db is None
     db = db or connect()
@@ -672,7 +731,7 @@ def save_state(pred, num, db=None):
         fp = (_fp_add(_FP_KNOWN[1], _part_fp(db, cut, since=_FP_KNOWN[0])) if _FP_KNOWN is not None and _FP_KNOWN[0] <= cut
               else _part_fp(db, cut))
         st = {"version": INC_VERSION, "lean": mm_paths.LEAN, "db": os.path.realpath(mm_paths.DB), "t_end": T_END,
-              "cut": cut, "fp": fp, "pred": pred, "num": num}
+              "cut": cut, "fp": fp, "pred": pred, "num": num, "gen": gen}
     finally:
         if own:
             db.close()
@@ -687,17 +746,210 @@ def save_state(pred, num, db=None):
         raise
 
 
-def quote_events_incremental(workers=1, log=print):
-    """(ev, pred, num) as _quote_events would make them, from the last build (quote_events.pkl and its state) and only
-    what's new since its cutoff; (None, why) when it can't be done that way (then build it all)."""
+def _read_store(tag=None):
+    """The store's index (None: no build yet): {"gen", "chunks", "sides", "live", "fz_scan", "fz_chunk", "no_next", "drop", "links", "roots", "cols", ...}."""
     import pickle
-    path, sp = quote_events_path(), state_path()
-    if not (os.path.exists(path) and os.path.exists(sp)):
+    p = store_path(tag)
+    if not os.path.exists(p):
+        return None
+    with open(p, "rb") as fh:
+        st = pickle.load(fh)
+    return st if st.get("version") == STORE_VERSION else None
+
+
+def _listed_since(db):
+    """When the game's shop lists start (the first crawl with one); inf without."""
+    if "server_shops" not in {r[1] for r in db.execute("PRAGMA table_info(crawls)")}:
+        return float("inf")
+    t = db.execute("SELECT MIN(julianday(started_at)) FROM crawls WHERE server_shops IS NOT NULL").fetchone()[0]
+    return float("inf") if t is None else t
+
+
+def _settled(ev, scans, succ, cut, listed):
+    """The scans of ev whose readings are final with nothing before cut changing: the scan before cut and its next look
+    too, or, with none, every reading of it ended before cut (none still up) and the scan from the game's shop lists on."""
+    t_of = dict(zip(scans.scan_id.tolist(), scans.t.tolist()))
+    g = pd.DataFrame({"scan_id": ev.scan_id.values, "open": ev.valid_until.isna().values,
+                      "end": ev.valid_until.values}).groupby("scan_id").agg(open=("open", "any"), end=("end", "max"))
+    return [s for s, o, e in zip(g.index.tolist(), g.open.tolist(), g.end.tolist())
+            if t_of[s] < cut and (t_of[succ[s]] < cut if s in succ else (not o and e < cut and t_of[s] >= listed))]
+
+
+def _commit(ev, scans, succ, cut, prev, db):
+    """Writes this build: the readings of the scans settled before cut as a new frozen chunk (and its side file: the few
+    columns a later reopening reads, _reopen), the rest as the live part, and the store's index over them and the
+    earlier chunks (prev: the index this build went on from, as _reopen left it; None: a whole build). Files first, the
+    index last, in one rename: a reader sees one build or the other. Returns the index."""
+    import pickle
+    import time
+    d = chunk_dir()
+    os.makedirs(d, exist_ok=True)
+    gen = time.time_ns()
+    settled = _settled(ev, scans, succ, cut, _listed_since(db))
+    no_next = [s for s in settled if s not in succ]
+    m = ev.scan_id.isin(settled).values
+    idx = np.flatnonzero(m)
+    chunks, sides = (list(prev["chunks"]), list(prev["sides"])) if prev else ([], [])
+    fz_scan, fz_chunk = [prev["fz_scan"]] if prev else [], [prev["fz_chunk"]] if prev else []
+    ci_of = {}
+    for i, a in enumerate(range(0, len(idx), CHUNK_ROWS)):
+        part = ev.take(idx[a:a + CHUNK_ROWS]).reset_index(drop=True)
+        name, side = f"c{gen}-{i}.pkl", f"s{gen}-{i}.pkl"
+        part.to_pickle(os.path.join(d, name))
+        # (what reopening a scan of it reads: the readings of its scans with no next look, and its relisted quotes)
+        k = part.scan_id.isin(no_next).values | part.outcome.isin(RELIST).values
+        part.loc[k, ["scan_id", "listing_id", "quote_id", "lineage_id", "outcome", "next_listing_id"]].reset_index(
+            drop=True).to_pickle(os.path.join(d, side))
+        chunks.append(name)
+        sides.append(side)
+        for s in part.scan_id.unique().tolist():
+            ci_of[s] = len(chunks) - 1
+        del part
+    fz_scan.append(np.asarray(list(ci_of), np.int64))
+    fz_chunk.append(np.asarray(list(ci_of.values()), np.int32))
+    # What the next build's live part needs of the readings frozen now (_finish): the quotes relisted as a live listing,
+    # and the lineage of the quotes whose readings go on live
+    lv = ~m
+    live_lids = set(ev.listing_id.values[lv].tolist())
+    live_q = set(ev.quote_id.values[lv].tolist())
+    links = {k: v for k, v in (prev["links"] if prev else {}).items() if k in live_lids}
+    roots = {q: v for q, v in (prev["roots"] if prev else {}).items() if q in live_q}
+    for a, lin, o, nlid in zip(ev.quote_id.values[idx], ev.lineage_id.values[idx], ev.outcome.values[idx],
+                               ev.next_listing_id.values[idx]):
+        if o in RELIST and nlid in live_lids:
+            links.setdefault(nlid, []).append((a, lin))
+        if a in live_q:
+            roots[a] = lin
+    live = f"live{gen}.pkl"
+    ev.take(np.flatnonzero(lv)).reset_index(drop=True).to_pickle(os.path.join(d, live))
+    st = {"version": STORE_VERSION, "gen": gen, "chunks": chunks, "sides": sides, "live": live,
+          "fz_scan": np.concatenate(fz_scan), "fz_chunk": np.concatenate(fz_chunk),
+          "no_next": np.union1d(prev["no_next"] if prev else np.zeros(0, np.int64), np.asarray(no_next, np.int64)),
+          "drop": dict(prev["drop"]) if prev else {}, "links": links, "roots": roots, "cols": list(ev.columns),
+          "lean": mm_paths.LEAN, "cut": cut, "t_end": T_END,
+          "n_frozen": (prev["n_frozen"] if prev else 0) + len(idx), "n_live": int(lv.sum())}
+    tmp = f"{store_path()}.tmp{os.getpid()}"
+    with open(tmp, "wb") as fh:
+        pickle.dump(st, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, store_path())
+    return st
+
+
+def _reopen(store, succ, log=print):
+    """The store with the frozen scans that had no next look and have one now taken out of it, to be built again (a seller
+    seen back days later, after the shop was seen gone: 50,781 readings of 2026-11-22's frozen ones had their next look by
+    the 23rd, the longest 139 h later). Their readings in the chunks are left out from now on (store["drop"]), and what
+    the live part's lineage needs of the frozen ones is added: the lineage of their quotes (roots) and the frozen quotes
+    relisted as one of their listings (links). Reads only the chunks' side files, and only when there are such scans.
+    Returns (store, the number of scans reopened)."""
+    reopen = np.intersect1d(store["no_next"], np.asarray(list(succ), np.int64))
+    if not len(reopen):
+        return store, 0
+    st = dict(store)
+    d = chunk_dir()
+    sd = pd.concat([pd.read_pickle(os.path.join(d, n)).assign(_c=i) for i, n in enumerate(st["sides"])], ignore_index=True)
+
+    def dropped(drop):
+        out = np.zeros(len(sd), bool)
+        for c, v in drop.items():
+            out |= (sd._c.values == c) & np.isin(sd.scan_id.values, v)
+        return out
+    was = dropped(st["drop"])
+    k = np.isin(st["fz_scan"], reopen)
+    drop = {c: set(v.tolist()) for c, v in st["drop"].items()}
+    for s, c in zip(st["fz_scan"][k].tolist(), st["fz_chunk"][k].tolist()):
+        drop.setdefault(c, set()).add(s)
+    st["drop"] = {c: np.asarray(sorted(v), np.int64) for c, v in drop.items()}
+    st["fz_scan"], st["fz_chunk"] = st["fz_scan"][~k], st["fz_chunk"][~k]
+    st["no_next"] = np.setdiff1d(st["no_next"], reopen)
+    rk = np.isin(sd.scan_id.values, reopen) & ~was          # the reopened scans' readings (each scan's whole, as frozen)
+    roots = dict(st["roots"])
+    roots.update(zip(sd.quote_id.values[rk].tolist(), sd.lineage_id.values[rk].tolist()))
+    lids = set(sd.listing_id.values[rk].tolist())
+    links = {a: list(v) for a, v in st["links"].items()}
+    keep = ~dropped(st["drop"])
+    for a, lin, o, nlid in zip(sd.quote_id.values[keep], sd.lineage_id.values[keep], sd.outcome.values[keep],
+                               sd.next_listing_id.values[keep]):
+        if o in RELIST and nlid in lids:
+            links.setdefault(nlid, []).append((a, lin))
+    st["roots"], st["links"] = roots, links
+    st["n_frozen"] -= int(rk.sum())
+    log(f"reopened: {len(reopen):,} frozen scans have a next look now (a seller back after the shop was gone): "
+        f"{int(rk.sum()):,} readings built again")
+    return st, len(reopen)
+
+
+def _cleanup(st):
+    """The files no build refers to any more: the chunks and live parts of earlier builds, and the whole table of the
+    builds before the store (quote_events.pkl, its stamp and state)."""
+    keep = set(st["chunks"]) | set(st["sides"]) | {st["live"]}
+    d = chunk_dir()
+    for name in os.listdir(d):
+        if name not in keep:
+            os.remove(os.path.join(d, name))
+    old = os.path.join(OUT_DIR, "quote_events.pkl" + _sfx())
+    for p in (old, old + ".stamp.json", old + ".state"):
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def read_events(columns=None, tag=None):
+    """The quote events (the module docstring's table): the frozen chunks and the live part as one table, row for row
+    the whole build's, in (quote_id, t) order, with obs_n / gap_h / in_test (not under MM_LEAN) and each reading's seller
+    as spelled now. columns: only those (less memory)."""
+    st = _read_store(tag)
+    if st is None:
+        raise FileNotFoundError(f"{store_path(tag)}: no quote events built for this snapshot yet (python "
+                                "research/deepdive/quotes/quote_book.py --pkl-only)")
+    cols, derived = st["cols"], ([] if st["lean"] else ["obs_n", "gap_h", "in_test"])
+    want = [c for c in cols[:-1] + derived + cols[-1:] if columns is None or c in columns]
+    need = set(want) | {"quote_id", "t"}
+    if "seller" in need:
+        need.add("scan_id")
+    if set(derived) & need:
+        need.add("next_t")
+    need = [c for c in cols if c in need]
+    d = chunk_dir(tag)
+    parts = []
+    for i, name in enumerate(st["chunks"] + [st["live"]]):
+        p = pd.read_pickle(os.path.join(d, name))
+        if i in st["drop"]:   # (the readings of its scans built again since: _reopen)
+            p = p[~p.scan_id.isin(st["drop"][i])]
+        if len(p) or not parts:
+            parts.append({c: p[c].values for c in need})
+        del p
+    ev = pd.DataFrame(index=pd.RangeIndex(sum(len(p["t"]) for p in parts)))
+    for c in need:   # (each column typed as the whole build's _combine types it)
+        ev[c] = _combine([p.pop(c) for p in parts])
+    if "seller" in need:
+        db = connect()
+        try:
+            now = dict(db.execute("SELECT id, seller FROM scans"))
+        finally:
+            db.close()
+        ev["seller"] = [now[i] for i in ev.scan_id.tolist()]
+    ev = _sort(ev)
+    if set(derived) & set(want):
+        if "lineage_id" not in ev:
+            ev["lineage_id"] = None
+        ev = _derived(ev)
+    return ev[want]
+
+
+def quote_events_incremental(workers=1, log=print):
+    """(ev, pred, num, scans, succ, store) as _quote_events would make them, but ev only the readings of the scans not
+    frozen (the live part, built again), from the last build's store and state; store: its index as this build goes on
+    from it (_reopen); (None, why) when it can't be done that way (then build it all)."""
+    import pickle
+    sp, store = state_path(), _read_store()
+    if store is None or not os.path.exists(sp):
         return None, "no previous build"
     with open(sp, "rb") as fh:
         st = pickle.load(fh)
     if (st.get("version"), st.get("lean"), st.get("db")) != (INC_VERSION, mm_paths.LEAN, os.path.realpath(mm_paths.DB)):
         return None, "the previous build is of another kind"
+    if st.get("gen") != store["gen"]:
+        return None, "the store and its state are of different builds"
     cut = st["cut"]
     if not cut <= T_END:
         return None, "the snapshot ends before the previous build's"
@@ -713,6 +965,8 @@ def quote_events_incremental(workers=1, log=print):
         _FP_KNOWN = (cut, st["fp"])
         scans = load_scans(db)
         usable = scans[scans.usable == 1]
+        if not set(store["fz_scan"].tolist()) <= set(usable.scan_id.tolist()):
+            return None, "a frozen scan isn't usable any more"
         by_scan = _ScanRows(db, usable.scan_id.tolist())
         if by_scan.num != st["num"]:
             return None, "the rows' column types changed"
@@ -725,34 +979,9 @@ def quote_events_incremental(workers=1, log=print):
             _pred_of(db, new_ids)
         pred = {s: (pred_old[s] if o else pred_new[s]) for s, o in zip(usable.scan_id.tolist(), old.tolist())}
         succ = successors(scans, pred)
-        t_of = dict(zip(scans.scan_id.tolist(), scans.t.tolist()))
-        prev = pd.read_pickle(path)
-        # Built again: the scans from the cutoff on; those whose next look is; and of those with no next look, the ones
-        # that can still change. A scan with no next look was built again at every build (70,569 of 82,001 scans, 552,013
-        # readings, 2026-11-22), but since a reading ends at the first crawl that no longer lists its shop, one whose
-        # readings all ended before the cutoff is final until a next look comes: only those with a reading still open,
-        # or ended from the cutoff on (a late crawl or scan could move that), are built again. And the scans from before
-        # the game's shop lists: their "shop_not_opened" reads every later crawl of the room (239,832 readings in all).
-        ends = pd.DataFrame({"scan_id": prev.scan_id.values, "open": prev.valid_until.isna().values,
-                             "end": prev.valid_until.values}).groupby("scan_id").agg(open=("open", "any"), end=("end", "max"))
-        unsettled = set(ends.index[(ends.open | (ends.end >= cut)).values].tolist())
-        built = set(ends.index.tolist())
-        listed = db.execute("SELECT MIN(julianday(started_at)) FROM crawls WHERE server_shops IS NOT NULL").fetchone()[0] \
-            if "server_shops" in {r[1] for r in db.execute("PRAGMA table_info(crawls)")} else None
-        listed = float("inf") if listed is None else listed
-        redo = [s for s in by_scan.ids if t_of[s] >= cut or (t_of[succ[s]] >= cut if s in succ else
-                                                              (s in unsettled or s not in built or t_of[s] < listed))]
-        derived = [c for c in ("quote_id", "lineage_id", "obs_n", "gap_h", "in_test") if c in prev.columns]
-        # (only the readings of usable scans before the cutoff that aren't built again: a scan from the cutoff on that
-        # was usable last time and isn't now, excluded since, has no readings any more; 10-15 02:42)
-        redo_set = set(redo)
-        keep_ids = {s for s in by_scan.ids if s not in redo_set}
-        keep = prev[prev.scan_id.isin(keep_ids)].drop(columns=derived)
-        if "seller" in keep.columns:   # (the spelling as it is now: see _part_fp)
-            now = dict(zip(scans.scan_id.tolist(), scans.seller.tolist()))
-            keep["seller"] = [now[i] for i in keep.scan_id.tolist()]
-        if len(keep) and keep.t.max() >= cut:
-            return None, "the previous build has readings after its cutoff it should not keep"
+        store, _ = _reopen(store, succ, log)
+        frozen = set(store["fz_scan"].tolist())
+        redo = [s for s in by_scan.ids if s not in frozen]
         by_scan.ids = redo
         if workers > 1 and len(redo) >= 4 * workers:
             done = _events_parallel(by_scan, scans, succ, workers)
@@ -764,20 +993,11 @@ def quote_events_incremental(workers=1, log=print):
             done = _events_of(redo, by_scan, S, succ, unusable, _Rooms(db, scans),
                               {k: g for k, g in cs.groupby(["channel", "room"])})
         new = _frame(done)
-        log(f"incremental: kept {len(keep):,} readings of {len(prev):,}; built {len(new):,} again from {len(redo):,} "
+        log(f"incremental: {store['n_frozen']:,} readings frozen (not read); built {len(new):,} again from {len(redo):,} "
             f"scans ({len(new_ids):,} from the cutoff on, {len(pred_new):,} predecessors)")
-        if len(new) and list(new.columns) != list(keep.columns):
+        if len(new) and list(new.columns) != store["cols"][:-2]:
             return None, "the columns changed"
-        for c in keep.columns:   # (as the whole build types the column: a part's own typing can differ, e.g. None)
-            if len(new) and new[c].dtype != keep[c].dtype:
-                if keep[c].dtype.kind == "f" and new[c].dtype.kind in "iO":
-                    new[c] = pd.to_numeric(new[c], errors="raise").astype(keep[c].dtype)
-                elif keep[c].dtype.kind == "O":
-                    new[c] = new[c].astype(object)
-                else:
-                    return None, f"column {c}: {new[c].dtype} here, {keep[c].dtype} before"
-        ev = pd.concat([keep, new], ignore_index=True) if len(new) else keep.reset_index(drop=True)
-        return (_finish(ev), pred, by_scan.num), ""
+        return (_finish(new, store["links"], store["roots"]), pred, by_scan.num, scans, succ, store), ""
     finally:
         db.close()
 
@@ -888,35 +1108,34 @@ if __name__ == "__main__":
     t0 = time.time()
     fp = mm_paths.fingerprint(mm_paths.DB)      # the snapshot this table is built from (MM_LEAN included)
     db = connect()
-    # (MM_WORKERS processes, default 4: the same table; ~3.3 GB was free beside the game on desk1, 2026-10-13)
-    workers = int(os.environ.get("MM_WORKERS", "4"))
-    built = None
-    if "--incremental" in sys.argv:   # (the 15-minute feed: from the last build, only what's new; see OVERLAP_H)
-        built, why = quote_events_incremental(workers)
+    built, prev = None, None
+    if "--incremental" in sys.argv:   # (the refresh: from the last build, only what isn't frozen; see OVERLAP_H)
+        # (MM_WORKERS processes, default 4: the same table; ~3.3 GB was free beside the game on desk1, 2026-10-13)
+        built, why = quote_events_incremental(int(os.environ.get("MM_WORKERS", "4")))
         if built is None:
             print(f"incremental build not possible ({why}): building it all", flush=True)
+        else:
+            *built, prev = built
     if built is None:
-        built = _quote_events(None, workers=workers)
-    ev, pred, num = built
-    print(f"quote observations: {len(ev):,} in {time.time() - t0:.0f} s")
+        # (a whole build: one process unless MM_WORKERS says more; four took 1.5 GB each and passed the refresh's 5.6 GB
+        #  cap, 2026-11-23 22:01; one: 345 s, 3.2 GB)
+        built = _quote_events(None, workers=int(os.environ.get("MM_WORKERS", "1")))
+    print(f"quote observations: {len(built[0]):,} built in {time.time() - t0:.0f} s")
+    ev, pred, num, scans, succ = built
     if mm_paths.fingerprint(mm_paths.DB) != fp:
         raise RuntimeError(f"{mm_paths.DB} changed while quote_events was built")
-    path = quote_events_path()                  # MM_TAG: quote_events.pkl.<tag> (was always the untagged file)
-    tmp = f"{path}.tmp{os.getpid()}"
-    try:
-        ev.to_pickle(tmp)
-        os.replace(tmp, path)                   # a reader never sees half a file
-    except BaseException:                       # (no <path>.tmp<pid> left behind)
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
-    mm_paths.stamp_pickle(path, fp)
-    save_state(pred, num, db)
-    print("saved", path, "(stamped)")
+    st = _commit(ev, scans, succ, T_END - OVERLAP_H / 24, prev, db)   # (the next build's cutoff: save_state's)
+    del ev, scans
+    mm_paths.stamp_pickle(store_path(), fp)
+    save_state(pred, num, st["gen"], db)
+    _cleanup(st)
+    print(f"saved {store_path()} (stamped): {st['n_frozen']:,} readings frozen in {len(st['chunks'])} chunks, "
+          f"{st['n_live']:,} live")
     if "--pkl-only" not in sys.argv:   # (the server's refresh: the csv exports are for reading by eye only)
         # (for reading by eye; no seller names in them; MM_TAG: <name>_<tag>.csv.gz, not the current snapshot's)
         sfx = "_" + mm_paths.TAG if mm_paths.TAG else ""
         names = ["seller", "who"]
+        ev = read_events()
         for name, frame in (("quote_events", ev.drop(columns=["stats"])), ("quotes", quotes(ev)),
                             ("sales_linked", link_sales(db, ev))):
             frame.drop(columns=[c for c in names if c in frame.columns]).to_csv(

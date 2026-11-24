@@ -112,7 +112,7 @@ def _wait_for(hwnd, test, timeout):
         got = test(f)
         if got or time.time() > deadline:
             return got, f
-        time.sleep(0.1)
+        time.sleep(0.03)
 
 
 def cursor_off_window(hwnd, anchor):
@@ -144,8 +144,12 @@ def cursor_off_menu(hwnd):
         time.sleep(0.15)
 
 
-def open_window(hwnd, log=print):
-    """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None."""
+LAST_ANCHOR = [None]   # where the Change Channel window last opened (it opens in the same place)
+
+
+def open_window(hwnd, log=print, aim=None):
+    """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None. aim: a channel
+    whose button the cursor goes to while the window opens (where it opened last time)."""
     cursor_off_menu(hwnd)
     f = sr.grab(hwnd)
     anchor = find_window(f)
@@ -160,16 +164,18 @@ def open_window(hwnd, log=print):
             if not ok:
                 log(f"  Esc didn't open the game menu (try {attempt + 1})")
                 continue
-        title = _find(f, MENU_TITLE) if getattr(getattr(sr.gio, "linux", None), "NESTED", False) else None
-        if title is not None:
-            # (a display of its own: CHANGE CHANNEL clicked, as the owner does, not Enter: an Alt let go while the desktop
-            # had the focus stays held for the game, and Enter was Alt+Enter, full screen, the window gone, 2026-11-12
-            # 15:07. Not an Alt tap first: Alt is the second account's jump, and a channel isn't changed mid-jump)
-            sr.click(hwnd, title[0] + 40, title[1] + 32, jitter_x=4, jitter_y=2)
-        else:
-            _key("enter")
+        # Enter: the menu's first item, CHANGE CHANNEL (owner, 2026-11-24: "the fastest way ... press esc then enter";
+        # clicking it took ~0.6 s more). Alt let go first: one held from the desktop made Enter Alt+Enter, full screen,
+        # 2026-11-12 15:07 (a release alone isn't a jump: Alt is the second account's jump on its press)
+        sr.key_up("alt")
+        _key("enter")
+        if aim is not None and LAST_ANCHOR[0] is not None:
+            x, y, w, h = button_box(LAST_ANCHOR[0], aim)
+            left, top, _, _ = sr.client_rect(hwnd)
+            sr.move_mouse(left + x + w // 2, top + y + h // 2)
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:
+            LAST_ANCHOR[0] = anchor
             return anchor
         log(f"  Enter didn't open the Change Channel window (try {attempt + 1})")
         if menu_open(f):   # still on the menu, or something else opened: close it and start over
@@ -366,15 +372,15 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         _record_read(ch, log)
         log(f"  already on channel {ch} (the game server's message)")
         return True
-    anchor = open_window(hwnd, log)
+    anchor = open_window(hwnd, log, aim=ch)
     if anchor is None:
         return False
-    cursor_off_window(hwnd, anchor)
     if server is not None:
         # (the server's channel, not the window's blue button read off the screen: owner, 2026-11-17, "we should trust
         #  packet information vs ocr. always")
         now = server
     else:
+        cursor_off_window(hwnd, anchor)   # (the buttons are read off the screen: the cursor mustn't cover one)
         f = sr.grab(hwnd)
         now = on_channel(f, anchor)
         if now is None or now != on_channel(sr.grab(hwnd), anchor):
@@ -402,7 +408,8 @@ def change_channel(hwnd, ch, log=print, confirm=True):
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
         closed = closed or find_window(f) is None
-        if darkest >= room_mover.FADE_DARK and time.time() - t1 > CHANGE_REFUSED_S:
+        by_server = packet_shop.channel_now(since=asked) == ch
+        if not by_server and darkest >= room_mover.FADE_DARK and time.time() - t1 > CHANGE_REFUSED_S:
             # The window still open with the current channel selected: neither click was taken (2026-11-12 15:01, a
             # display of its own: the pointer on CH.38, CH.27 still selected; by hand it went), not a refusal: again.
             if not closed and again < 2 and [c for c, s in button_states(f, anchor).items() if s == "blue"] == [now]:
@@ -414,8 +421,11 @@ def change_channel(hwnd, ch, log=print, confirm=True):
                 t1, deadline, darkest = time.time(), time.time() + CHANGE_TIMEOUT_S, 255.0
                 continue
             break   # (never went dark: the game didn't start loading a channel)
-        if closed and darkest < room_mover.FADE_DARK and level > 2 * room_mover.FADE_DARK:
-            time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
+        if by_server or (closed and darkest < room_mover.FADE_DARK and level > 2 * room_mover.FADE_DARK):
+            # (the new channel's map from the game server: on at once, not after the screen's fade and SETTLE_S;
+            # owner, 2026-11-24: "see from packets if you immediately can go to next step")
+            if not by_server:
+                time.sleep(SETTLE_S)   # the map is showing; let it finish fading in
             STATE.update(channel=ch, since=_now(), pauses=sr.PAUSES)
             _log_db("changed", ch, now).commit()
             t2 = time.time()

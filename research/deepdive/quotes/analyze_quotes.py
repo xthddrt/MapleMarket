@@ -67,7 +67,7 @@ def book_rank(e, max_age_h=3.0):
 
 def main():
     db = qb.connect()
-    ev = pd.read_pickle(os.path.join(HERE, "quote_events.pkl"))
+    ev = qb.read_events()
     s = sales_frame(db)
     print(f"quote observations {len(ev):,}; quotes {ev.quote_id.nunique():,}; lineages {ev.lineage_id.nunique():,}; "
           f"items {ev.item_key.nunique()}")

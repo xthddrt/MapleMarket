@@ -58,6 +58,13 @@ try:
     rm.claim_channel = lambda order: (None, "every channel is taken by another PC ([1, 4, 3])")
     checks.append(("every channel taken: none tried", (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]),
                    (None, [])))
+    tried.clear()
+    fake_game({4})
+    asked = []
+    rm.claim_channel = lambda order: asked.append(order[:]) or (order[0], None)
+    checks.append(("a claim made in the background (first_claim): not asked again; 1 another PC's, 4 tried",
+                   (rm.enter_stalest(None, [1, 4, 3], log=quiet, first_claim=(4, None))[0], tried[:], asked),
+                   (4, [4], [[4, 3]])))
 finally:
     channel.change_channel, rm.to_entrance, rm.claim_channel = saved
 

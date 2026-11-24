@@ -140,7 +140,7 @@ def load():
         raise SystemExit("no equipment factors for this snapshot: run research/optimize/export_equip_deviation.py on it first")
     sys.path.insert(0, R + "/deepdive/quotes")
     import quote_book
-    qe = pd.read_pickle(quote_book.quote_events_path())[["quote_id", "listing_id"]]
+    qe = quote_book.read_events(["quote_id", "listing_id"])
     perm.sales, perm.quotes = E.clean_equivalent(perm.sales, perm.quotes, qe.drop_duplicates("quote_id", keep="last").set_index("quote_id").listing_id, keys)
     del qe, sales, quotes
     ev = fair_v3.item_events(perm, equip_stats=False)

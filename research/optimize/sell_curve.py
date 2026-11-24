@@ -8,7 +8,7 @@ per price bucket and kind (stackable per store18_peritem.stackable(), NX pieces,
 Code review 1.12 OPT-5 (2026-10-10): non-sales were censored at the NEXT look while sales sat at the midpoint (12 h
 sell probability 8-12 points too low), relisted_then_sold counted as censored, the kind ignored max_stack, and fair_v3
 was fitted on data up to T - 0.5 (inside the window). Now: midpoint censoring, relisted_then_sold is a sale, kinds from
-stackable(), fair_v3 fitted on data before T - 1.0. Review 2.3/2.4: reads quote_book.quote_events_path() (MM_TAG) and
+stackable(), fair_v3 fitted on data before T - 1.0. Review 2.3/2.4: reads quote_book.read_events() (MM_TAG) and
 refuses a table not stamped for this snapshot; writes sell_curve.csv[.TAG] / sell_curve_listings.pkl[.TAG] stamped.
 """
 import os
@@ -76,11 +76,11 @@ def km(d, hs=(2, 6, 12)):
 def main():
     t_end = mm_paths.last_scan_jd()
     fp = mm_paths.fingerprint(mm_paths.DB)
-    qpath = quote_book.quote_events_path()
+    qpath = quote_book.store_path()
     if not mm_paths.check_stamp(qpath, fp):
         raise RuntimeError(f"{qpath} is not stamped for {mm_paths.DB} ({mm_paths.stamp_diff(qpath, fp)}): rebuild it "
                            "with research/deepdive/quotes/quote_book.py")
-    q = listings(pd.read_pickle(qpath), t_end)
+    q = listings(quote_book.read_events(), t_end)
     m = FairModel.from_db(t_fit=t_end - WINDOW)                # constants fitted before the window (no look-ahead)
     fair = pd.Series(np.nan, index=q.index)
     for key, g in q.groupby("key"):
