@@ -146,6 +146,50 @@ def write_reg(path, ident):
     return done
 
 
+# What a Windows 10 21H1 Pro (build 19043) has under CurrentVersion and this prefix lacked: the game reads `ReleaseId` into C 0x229 (-1 "none" in the
+# 11-23 recording, 2026-11-24; Windows has "2009"), and the prefix's ProductName was "Microsoft Windows 10" (Windows' is "Windows 10 Pro"; "Microsoft "
+# is WMI's prefix). The same for every account, like the build: nothing here identifies an account. Not touched: the build number and UBR.
+WINDOWS_KEYS = ("Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion", "Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion")
+WINDOWS_VALUES = {"ProductName": "Windows 10 Pro", "ReleaseId": "2009", "DisplayVersion": "21H1",
+                  "BuildLab": "19041.vb_release.191206-1406", "BuildLabEx": "19041.1.amd64fre.vb_release.191206-1406"}
+
+
+def put_values(path, keys, values):
+    """The string values into each of `keys` in a registry file (a value already there is replaced, a missing one added at the end of the key's values,
+    a key that isn't there is left alone); a new file swapped in only when something changed. Returns the number of lines changed or added."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    want = {name: f'"{name}"="{value}"\n' for name, value in values.items()}
+    out, i, changed = [], 0, 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        if line.startswith("[") and line[1:].startswith(tuple(k + "]" for k in keys)):
+            body = []
+            while i < len(lines) and not lines[i].startswith("["):
+                body.append(lines[i])
+                i += 1
+            done = set()
+            for j, b in enumerate(body):
+                m = re.match(r'"([^"]+)"=', b)
+                if m and m.group(1) in want:
+                    done.add(m.group(1))
+                    if b != want[m.group(1)]:
+                        body[j], changed = want[m.group(1)], changed + 1
+            at = len(body)
+            while at > 0 and not body[at - 1].strip():
+                at -= 1
+            body[at:at] = [want[n] for n in want if n not in done]
+            changed += len(want) - len(done)
+            out.extend(body)
+    if changed:
+        with open(path + ".release-tmp", "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.writelines(out)
+        os.replace(path + ".release-tmp", path)
+    return changed
+
+
 # The game's own marks on the install, in the prefix's user.reg: `maple_ur` (replayed in C 0x71 and C 0x7d), `maple_hf2` (the device stamp
 # the server issues and the game sends back in C 0xb9 on the next connection), `maple_hf`, `maple_te`. The prefix is shared by every account of
 # a display, so they were shared: two accounts sent the same maple_ur, and one account's first C 0xb9 carried a stamp issued to the other's
@@ -292,6 +336,7 @@ def ensure(state, account, prefix):
             out.write(value + "\n")
     if os.path.exists(reg):
         write_reg(reg, ident)
+        put_values(reg, WINDOWS_KEYS, WINDOWS_VALUES)
     switch_markers(state, account, prefix)
     return d
 

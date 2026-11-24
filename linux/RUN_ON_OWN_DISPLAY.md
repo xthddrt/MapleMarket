@@ -348,6 +348,16 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   `:5` for its clipboard).
 - `:6`'s sandbox is `~/MapleMarket-2`'s copy of `linux/sandbox.sh`: it gets all of this when `scraper-2` has this branch.
 
+### Sandbox tells (owner, 2026-11-24: "see what we can do to fix that")
+
+Reports in the 11-23 and 11-24 recordings that say "Wine on Linux" rather than "a Windows PC" (the full table: `client-server/docs/CATEGORIES.md`,
+"Sandbox tells"). Fixed at the next sandbox start: DirectSound had no device and the game sent `Sound_DX8: DirectX 8.1 initialization failed` (C 0x194) in
+every run, so `sandbox.sh` binds an ALSA config whose default is a null sink at `~/.asoundrc` inside; the registry had no `ReleaseId` (C 0x229 sent -1)
+and called itself `Microsoft Windows 10`, so `sandbox_identity.put_values` sets a Windows 10 Pro 21H1's `ProductName`, `ReleaseId`, `DisplayVersion`,
+`BuildLab`, `BuildLabEx` in both CurrentVersion keys. Check after a restart: no C 0x194 in the first minute, and `release_id` 2009 in the exit report.
+Not fixable here: the anti-cheat's `system_obj` `Wine `/`11.0.wine-11.0` (ntdll exports other Wine DLLs import by name), Wine's own file names, sizes
+and hashes in its module list, Wine's GnuTLS fingerprint, and the counters Wine lacks (system CPU 0 %).
+
 ### Identity protocol: one identity per account (owner, 2026-11-16)
 
 The rule for every made-up identifier the sandbox shows the game (owner: "one identity per account is the best.

@@ -33,6 +33,9 @@ REG = r"""WINE REGISTRY Version 2
 "ComputerName"="MAPLE"
 """
 
+RELEASE = re.compile(r'"(ProductName|ReleaseId|DisplayVersion|BuildLab|BuildLabEx)"=')
+no_release = lambda text: "".join(ln for ln in text.splitlines(True) if not RELEASE.match(ln))   # (put there by put_values: checked below)
+
 checks = []
 with tempfile.TemporaryDirectory() as t:
     state, prefix = os.path.join(t, "state"), os.path.join(t, "prefix")
@@ -53,7 +56,10 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("its folder is the account in lower case", os.path.basename(a), "physics11rz@gmail.com"))
     checks.append(("its files for sandbox.sh", [open(os.path.join(a, f)).read().strip() for f in ("machine-id", "mac", "hostname")],
                    ["ab" * 16, "02:aa:bb:cc:dd:ee", "maple"]))
-    checks.append(("the registry unchanged for it (its own values)", open(reg).read(), REG))
+    checks.append(("the registry unchanged for it (its own values), apart from the Windows release values",
+                   no_release(open(reg).read()), REG))
+    checks.append(("a Windows 10 Pro 21H1's release values in both CurrentVersion keys (the game's C 0x229 release id was -1)",
+                   [open(reg).read().count(f'"{n}"="{v}"\n') for n, v in si.WINDOWS_VALUES.items()], [2] * 5))
 
     checks.append(("the same account: the same identity", si.ensure(state, "physics11rz@gmail.com", prefix), a))
 
@@ -90,10 +96,18 @@ with tempfile.TemporaryDirectory() as t:
                    (True, True)))
     other = lambda s: [ln for ln in s.splitlines() if not re.match(r'"(MachineGuid|ComputerName)"=', ln)]
     checks.append(("every other line as it was (ProductId and InstallDate: Wine's defaults, not per account)",
-                   other(text), other(REG)))
+                   other(no_release(text)), other(REG)))
 
     si.ensure(state, "physics11rz@gmail.com", prefix)
-    checks.append(("back to the first account: its values in the registry again", open(reg).read(), REG))
+    checks.append(("back to the first account: its values in the registry again", no_release(open(reg).read()), REG))
+    one = os.path.join(t, "one.reg")
+    open(one, "w").write(REG.replace('"RegisteredOwner"=""', '"RegisteredOwner"=""\n"ProductName"="Microsoft Windows 10"\n"ReleaseId"="2004"'))
+    n1 = si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES)
+    text1 = open(one).read()
+    checks.append(("release values: a wrong one is replaced, the missing ones added where the key's values end, a second run changes nothing",
+                   (n1, si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES), text1.count('"ProductName"="Windows 10 Pro"'), text1.count('"ReleaseId"="2009"'),
+                    "2004" in text1, no_release(text1).replace('"RegisteredOwner"=""\n', '"RegisteredOwner"=""\n') == REG),
+                   (10 - 0, 0, 2, 2, False, True)))
 
     # where the sandbox says it is: the live exit's province / state -> zone, country -> Wine's Geo (owner, 2026-11-22: "follow the live exit")
     zf = si.zone_for
