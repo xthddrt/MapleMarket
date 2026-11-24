@@ -143,6 +143,26 @@ with tempfile.TemporaryDirectory() as t:
     st.close()
     db.close()
 
+# A stopped display's folder pruned by a running one's (2026-11-24): its own sync_client, unless its uploader runs
+import fcntl  # noqa: E402
+with tempfile.TemporaryDirectory() as t:
+    stub = ("import os\nROOT = os.path.dirname(os.path.abspath(__file__))\n"
+            "LOCK_PATH = os.path.join(ROOT, 'logs', 'sync.lock')\nSTOP_FREE_GB = 2\n"
+            "def open_state():\n    return type('S', (), {'close': lambda s: None})()\n"
+            "def prune(st):\n    open(os.path.join(ROOT, 'pruned'), 'w').write(str(STOP_FREE_GB))\n")
+    for name in ("MapleMarket", "MapleMarket-2", "MapleMarket-3", "Other"):
+        os.makedirs(os.path.join(t, name, "logs"))
+        open(os.path.join(t, name, "sync_client.py"), "w").write(stub)
+        open(os.path.join(t, name, "sync_state.db"), "w").close()
+    held = open(os.path.join(t, "MapleMarket-3", "logs", "sync.lock"), "a+")
+    fcntl.flock(held.fileno(), fcntl.LOCK_EX)   # (:7's uploader running)
+    sc.ROOT = os.path.join(t, "MapleMarket")
+    sc.prune_idle_checkouts(t)
+    pruned = lambda n: open(os.path.join(t, n, "pruned")).read() if os.path.exists(os.path.join(t, n, "pruned")) else None
+    checks.append(("idle checkouts: the stopped one pruned (no stop file), not its own, not a running one, not others",
+                   [pruned(n) for n in ("MapleMarket-2", "MapleMarket", "MapleMarket-3", "Other")], ["0", None, None, None]))
+    held.close()
+
 bad = 0
 for name, got, want in checks:
     good = got == want
