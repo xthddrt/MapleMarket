@@ -171,6 +171,20 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   (mystvpn kept saying the old one), the game's connection died, and the runner restarted it; mystvpn can't ask for an IP (its
   0.3.2 API takes only country, city, IP type and reset_connection).
 
+  **What Google asks on a new exit, and who does each step** (recorded on :5, :6 and :7 on 2026-11-23,
+  `captures/verify/` in each checkout). Only some accounts are asked; `ewfcweaf@gmail.com` (:7) on new exits in Montreal
+  and Ottawa was asked only for the address and password:
+  1. Launcher, **Continue with Google**; Chrome's **Choose an account**, the account: the runner.
+  2. **Sign in / Email or phone** (Google forgot the account): the field, the address in Chrome's suggestion under it,
+     **Next**: the runner (`sign_in_with_google`, `tests/test_google_address_page.py`).
+  3. **Welcome / Enter your password**: the owner types it. Agents never type a password.
+  4. Any **Verify it's you** (a phone prompt with a number to tap, a code to a recovery phone): the owner, within
+     minutes. A prompt left unanswered turned into **Add 2-Step Verification** and then **We couldn't verify it's you**
+     for remathrepa on every new exit (2026-11-23 20:19-20:21): after that, only an exit Google already knows works, so
+     stop retrying and go back to one.
+  5. Nexon's **Returning to the Launcher**, the launcher's **PLAY**: the runner (it waits up to 2 h for PLAY, then
+     records the exit in `logs/signed_in_exits.json`).
+
   **Restarting the display, the sandbox or the game keeps the tunnel and its IP**; only `connect` (after a reboot, a
   Wi-Fi change or by hand) asks Mysterium for a new exit, and `mystvpn` cannot ask for a particular IP (only country and
   city; `refresh` went to Germany). So each sandbox start (`check`) notes its exit IP in `/root/mystvpn-mm<display>/exit-history`,
