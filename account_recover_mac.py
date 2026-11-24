@@ -69,6 +69,12 @@ class OwnersTurn(Stuck):
     """Something only the owner may answer (a password, a code): stopped at once, alerted."""
 
 
+class LauncherPageError(Stuck):
+    """The launcher's page didn't load (its window titled "Error 404": 2026-11-24 02:15, :7's VPN exit passed no
+    traffic): no more tries, everything restarted at once (owner: "when you see launcher can't open error message you
+    should automatically restart the entire wayland"; the sandbox's start connects a dead exit again)."""
+
+
 class Maintenance(OwnersTurn):
     """The game started but showed its "down for maintenance" popup (maintenance.py): this restart stops (closed), the
     login's next round tries again in half an hour (owner, 2026-10-15: "try every half hour until you get in")."""
@@ -516,6 +522,11 @@ def open_launcher(log):
     while time.time() < end:
         if _launcher_windows():
             return
+        if LINUX:
+            err = next((w["title"] for w in gio.list_windows(False) if w["title"].startswith("Error ")
+                        and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None)
+            if err:
+                raise LauncherPageError(f"the launcher's page didn't load ({err!r})")
         time.sleep(POLL_S)
     raise Stuck(f"the launcher's window didn't show in {LAUNCHER_WAIT_S} s")
 
@@ -835,6 +846,8 @@ def _launch(account, log):
             return hwnd
         except OwnersTurn:
             raise
+        except LauncherPageError:
+            raise   # (run: everything restarted at once)
         except Stuck as e:
             if attempt == LAUNCH_TRIES:
                 raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")
