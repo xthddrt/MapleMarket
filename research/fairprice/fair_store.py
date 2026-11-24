@@ -177,7 +177,7 @@ class _Keys:
 
 
 # (columns the harness's tables carry that export_fair.py never reads: not stored, owner 2026-11-24 "remove all the excess")
-UNREAD = ["seen", "category", "is_cash", "segment", "main_delta", "qty_bundles", "shop_session", "liftable"]
+UNREAD = ["seen", "category", "is_cash", "segment", "main_delta", "shop_session"]
 
 
 def _write_pieces(df, what, tag, pieces, sub=""):
