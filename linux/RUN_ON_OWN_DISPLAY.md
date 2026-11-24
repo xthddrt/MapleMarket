@@ -359,7 +359,10 @@ please record that as the protocol"):
   signs in with.
 - **The same account always shows the same identity**, every login and every restart, so Nexon's "new device" check
   (an emailed code the scraper can't type) doesn't fire again.
-- **Two accounts never share an identity**, so these identifiers can't link them.
+- **Two accounts never share an identity**, so these identifiers can't link them. That includes the game's own marks in
+  the prefix's `user.reg` (`maple_ur`, the device stamp `maple_hf2`, `maple_hf`, `maple_te`): until 2026-11-24 they
+  were the prefix's, so shared (the 11-23 and 11-24 recordings: the same `maple_ur` from two accounts, and one account's
+  first C 0xb9 carried a stamp issued to the other's account number).
 - **Not a new identity per login**: every login would look like a new device and wait for a code.
 - **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
   `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
@@ -374,6 +377,15 @@ prefix's `system.reg` before Wine starts. The identity in use before the protoco
 `maple`), the only account that had used the sandbox, so it didn't look like a new device (checked: logged in with no
 verification). Switching accounts: change `google_account`, then `DISPLAY=:5 linux/sandbox.sh --stop`.
 `tests/test_sandbox_identity.py`.
+
+**The game's marks (2026-11-24, owner: "Yes, fix it").** At each start `sandbox_identity.switch_markers` saves the `maple_*`
+values of `[Software\\Wizet\\MapleStoryClassic]` to the folder of the account that ran last (`id/<account>/markers.json`;
+`~/.config/maple-sandbox-5/marker-owner` says who that is) and, when a different account starts, puts that account's saved set
+in `user.reg`, or none: a new account starts like a fresh install and the game makes its own. The prefix's set at the time
+of the change went to the account that was running (remathrepa); `user.reg.before-marker-split` is the registry as the
+accounts shared it. The other accounts' earlier shared marks stay in Nexon's records: this stops new links, it can't remove old
+ones. Check after a restart with an account switch: C 0x71's marker and the first C 0xb9's account number in the new
+recording (`client-server/docs/CATEGORIES.md` A4).
 
 **Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
 drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process

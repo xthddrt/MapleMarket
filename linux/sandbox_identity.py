@@ -8,7 +8,8 @@ STATE/id/<account>/; never shared between accounts, never new per login.
 Before Wine starts (no wineserver of the prefix running), the account's MachineGuid and ComputerName are written into
 the prefix's system.reg. ProductId, DigitalProductId and InstallDate stay as they are: Wine's defaults, the same on
 every Wine install (wine.inf: InstallDate 1273299354, 2010-05-08), so not identifying; a random one would stand out.
-The user name isn't part of it yet (the protocol's status).
+The game's own marks in user.reg (maple_ur, maple_hf2 = the device stamp, maple_hf, maple_te) are the account's too: kept in its folder and
+put back when it starts (switch_markers). The user name isn't part of it yet (the protocol's status).
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
@@ -18,6 +19,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import string
 import sys
 import uuid
@@ -144,6 +146,98 @@ def write_reg(path, ident):
     return done
 
 
+# The game's own marks on the install, in the prefix's user.reg: `maple_ur` (replayed in C 0x71 and C 0x7d), `maple_hf2` (the device stamp
+# the server issues and the game sends back in C 0xb9 on the next connection), `maple_hf`, `maple_te`. The prefix is shared by every account of
+# a display, so they were shared: two accounts sent the same maple_ur, and one account's first C 0xb9 carried a stamp issued to the other's
+# account number (checked in the 11-23 and 11-24 recordings, 2026-11-24; owner: "Yes, fix it"). Now each account keeps its own set in its
+# identity folder (markers.json): when a different account starts, the one that ran last has its set saved, and the new one's set is put in
+# the registry, or none at all (a new account starts like a fresh install; the game makes its own). STATE/marker-owner says whose set the
+# prefix holds. An account that already shared them before this keeps the set the prefix had (the account that ran last, then).
+MARKER_KEY = "Software\\\\Wizet\\\\MapleStoryClassic"   # (as user.reg spells it)
+MARKER_RE = re.compile(r'"(maple_[^"]*)"=')
+
+
+def _marker_span(lines):
+    """(first, end) line numbers of the values directly in MARKER_KEY (its sub keys are another section), or None."""
+    start = None
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            if start is not None:
+                return start, i
+            start = i + 1 if line[1:].startswith(MARKER_KEY + "]") else None
+    return (start, len(lines)) if start is not None else None
+
+
+def read_markers(path):
+    """{name: its lines, continuation lines included} of the maple_* values in user.reg."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    span = _marker_span(lines)
+    got = {}
+    if span:
+        i = span[0]
+        while i < span[1]:
+            m = MARKER_RE.match(lines[i])
+            if m:
+                j = i
+                while lines[j].rstrip("\n").endswith("\\") and j + 1 < span[1]:
+                    j += 1
+                got[m.group(1)] = lines[i:j + 1]
+                i = j
+            i += 1
+    return got
+
+
+def write_markers(path, markers):
+    """user.reg with exactly these maple_* values in MARKER_KEY (the others, and every other key, as they were); False when the key isn't there."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    span = _marker_span(lines)
+    if not span:
+        return False
+    body, kept, i, at = lines[span[0]:span[1]], [], 0, None
+    while i < len(body):
+        if MARKER_RE.match(body[i]):
+            at = len(kept) if at is None else at   # (put back where the first one was: the same file when the set is the same)
+            while body[i].rstrip("\n").endswith("\\") and i + 1 < len(body):
+                i += 1
+        else:
+            kept.append(body[i])
+        i += 1
+    if at is None:
+        at = len(kept)
+        while at > 0 and not kept[at - 1].strip():
+            at -= 1
+    lines[span[0]:span[1]] = kept[:at] + [ln for name in sorted(markers) for ln in markers[name]] + kept[at:]
+    with open(path + ".markers-tmp", "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.writelines(lines)
+    os.replace(path + ".markers-tmp", path)
+    return True
+
+
+def switch_markers(state, account, prefix):
+    """The registry's maple_* values for the account that starts now (no wineserver of the prefix running): the account that ran last
+    has the prefix's set saved to its folder; a different one gets its own saved set, or none."""
+    path = os.path.join(prefix, "user.reg")
+    if not os.path.exists(path):
+        return
+    me, owner_file = slug(account), os.path.join(state, "marker-owner")
+    owner = open(owner_file).read().strip() if os.path.exists(owner_file) else me
+    mine = lambda a: os.path.join(state, "id", a, "markers.json")
+    have = read_markers(path)
+    if have:
+        os.makedirs(os.path.dirname(mine(owner)), mode=0o700, exist_ok=True)
+        with open(mine(owner) + ".tmp", "w") as out:
+            json.dump(have, out, indent=1)
+        os.replace(mine(owner) + ".tmp", mine(owner))
+    if owner != me:
+        if not os.path.exists(path + ".before-marker-split"):
+            shutil.copy2(path, path + ".before-marker-split")   # (once: the registry as the accounts shared it)
+        write_markers(path, json.load(open(mine(me))) if os.path.exists(mine(me)) else {})
+    with open(owner_file, "w") as out:
+        out.write(me + "\n")
+
+
 def ensure(state, account, prefix):
     """The account's identity folder (made, or taken over from the identity in use before, the first time), its values
     written into the prefix's registry."""
@@ -198,6 +292,7 @@ def ensure(state, account, prefix):
             out.write(value + "\n")
     if os.path.exists(reg):
         write_reg(reg, ident)
+    switch_markers(state, account, prefix)
     return d
 
 
