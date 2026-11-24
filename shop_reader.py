@@ -375,7 +375,8 @@ FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to hu
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
 FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
                       # a double-click on a shop's row opened no box, 2026-10-12 test order 218)
-FAST_PRESS_S, FAST_GAP_S = 0.06, 0.09   # (FAST) a press held, and the gap between a double-click's two presses
+FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
+                                              # (random within: owner, 2026-11-23, "slightly random. not always the same")
 
 
 def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
@@ -527,10 +528,12 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(FAST_GAP_S if FAST else random.uniform(0.06, 0.1))
+        time.sleep(random.uniform(*FAST_GAP_S) if FAST else random.uniform(0.06, 0.1))
         if not FAST and random.random() < 0.4:
+            # (a pixel's drift between the presses, at once: as a glide it added ~0.08 s to 40% of double-clicks;
+            #  owner, 2026-11-23: "i want fast ones. so don't make it slow at all")
             drift = random.choice((-1, 1)) if jitter_x else 0
-            move_mouse(tx + drift, ty + random.choice((-1, 0, 1)), margin=margin)   # (stays inside the window)
+            gio.set_cursor_pos(tx + drift, ty + random.choice((-1, 0, 1)))
         press()
     _last_click = (time.time(), tx, ty)
 
