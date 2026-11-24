@@ -733,11 +733,12 @@ TOP_ROW_Y = 1100   # the rock layout's rooms (7-12, 17-20): shop owners stand at
                    # jump), 1180-1200, 1420-1440 and 1500-1520 (2026-11-15's recording)
 
 
-def room_list_state(room, top_y=None, wait_s=2.5):
+def room_list_state(room, top_y=None, wait_s=2.5, needs=None):
     """On entering Free Market room `room`: "top" the moment the server lists a shop on its top row (an owner above
-    top_y; with top_y None, any shop), "shops" once the list has settled with shops but none there, "empty" once it has
-    settled with none, None when not known (no fresh recording, or the latest map isn't this room's). (owner,
-    2026-11-15: "if there is no shops in the top most row, don't jump. just scrape. or exit if empty")"""
+    top_y; with top_y None, any shop) that needs(owner id, shop) accepts (all, without needs), "shops" once the list has
+    settled with shops but none such there, "empty" once it has settled with none, None when not known (no fresh
+    recording, or the latest map isn't this room's). (owner, 2026-11-15: "if there is no shops in the top most row,
+    don't jump. just scrape. or exit if empty")"""
     deadline = time.time() + wait_s
     while True:
         try:
@@ -747,7 +748,8 @@ def room_list_state(room, top_y=None, wait_s=2.5):
         except OSError:
             return None
         if _here(room):
-            if any(top_y is None or (s.get("y") is not None and s["y"] < top_y) for s in FEED.signs.values()):
+            top = {o: s for o, s in FEED.signs.items() if top_y is None or (s.get("y") is not None and s["y"] < top_y)}
+            if top and (needs is None or needs(top)):
                 return "top"
             if _settled():
                 return "shops" if FEED.signs else "empty"

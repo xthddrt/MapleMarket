@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import sqlite3
 import time
 
 import cv2
@@ -662,7 +663,8 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if packet_shop.FEED is None:
         packet_shop.start(log=lambda *a: None)   # (a run's first room comes before its first crawl)
     state = None if keep_minimap else packet_shop.room_list_state(
-        room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None)
+        room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None,
+        needs=top_row_needs_jump() if room in JUMP_ROOMS else None)
     if state is not None:   # (the server's map is this room)
         record_entrance(room, arrived, log)
     if leave_if_empty and state == "empty":
@@ -670,7 +672,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
             f"({time.time() - t_in:.1f}s): leaving at once")
         return "empty"
-    JUMPED[room] = room in JUMP_ROOMS and state != "shops"
+    JUMPED[room] = room in JUMP_ROOMS and state not in ("shops", "empty")
     t_jump = None
     if JUMPED[room]:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
@@ -678,8 +680,10 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         sr.press_key("shift")
         t_jump = time.time()
     elif room in JUMP_ROOMS:
-        # (no shop on the top row by the server's list: no jump, the rows below are in view; owner, 2026-11-15)
-        log("  no shop on the top row (the server's list): no jump")
+        # (no shop on the top row by the server's list, or none there that needs it: no jump, the rows below are in
+        #  view; owner, 2026-11-15, and 2026-11-23: "only jump if there are stores in the top row AND atleast 1 store we
+        #  didn't scrape yet that is a balloon")
+        log("  no unread balloon on the top row (the server's list): no jump")
     if keep_minimap:
         set_location(room)
         if state is None:   # (the map change through the portal is the confirmation here)
@@ -708,6 +712,27 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, collapsing the minimap "
         f"{t_collapsed - t_in:.1f}s, checking the room's name {time.time() - t_collapsed:.1f}s")
     return True
+
+
+def top_row_needs_jump():
+    """For room_list_state: whether the top row's listed shops need the jump. Only a balloon there not read before does
+    (owner, 2026-11-23: "only jump if there are stores in the top row AND atleast 1 store we didn't scrape yet that is
+    a balloon. because if its not a balloon then you also don't need to jump to see it"): a booth shows from below; a
+    shop read before isn't opened again (room_crawler.known_shops, this PC's and the server's). A sign of a permit
+    not known yet counts as a balloon. Each shop asked once per entry."""
+    import packet_shop
+    import room_crawler
+    asked, db = {}, []
+
+    def needs(top):
+        new = {o: s for o, s in top.items() if o not in asked and packet_shop.sign_kind(s) != "booth"}
+        if new:
+            if not db:
+                db.append(sqlite3.connect(sr.DB_PATH))
+            known = room_crawler.known_shops(db[0], sr.CHANNEL, new, log=lambda *a: None)
+            asked.update({o: o not in known for o in new})
+        return any(asked.get(o) for o in top)
+    return needs
 
 
 def _rush_into_room(hwnd, room, floor, log=print):
