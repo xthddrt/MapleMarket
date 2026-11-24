@@ -14,8 +14,10 @@ import room_mover as rm  # noqa: E402
 
 checks = []
 calls = []
-saved = (rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now)
-rm.up_into_new_map = lambda hwnd, log=print, again_s=None, wait=3.0: calls.append("up") or True
+saved = (rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now, rm.minimap_state, rm.sr.grab)
+rm.sr.grab = lambda hwnd: None
+rm.minimap_state = lambda frame, ocr=True: "full" if rm.PINNED else "compact"   # (showing at once)
+rm.up_into_new_map = lambda hwnd, log=print, again_s=None, wait=3.0, by_server=False: calls.append("up") or True
 rm.map_name_now = lambda hwnd, expect=None, log=print: calls.append("name read") or "entrance"
 rm.set_minimap = lambda hwnd, want: calls.append("minimap " + want) or True
 try:
@@ -32,7 +34,7 @@ try:
     checks.append(("the server names another map: the name is read", calls == [] and
                    (rm.leave_room(None, log=lambda *a: None), calls[:]), (True, ["up", "name read", "minimap compact"])))
 finally:
-    rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now = saved
+    rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now, rm.minimap_state, rm.sr.grab = saved
 
 bad = 0
 for name, got, want in checks:

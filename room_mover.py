@@ -531,13 +531,17 @@ def known_location():
     return where if pauses == sr.PAUSES else None
 
 
-def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None):
+def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
     """Press Up and wait for a new map. A map change fades the screen to black for a moment, which
     walking or other players never do, so watch for that (no need to touch the minimap). True if
     the map changed. again_s: Up pressed again every again_s until the screen starts to darken (a room left the moment
     it was entered: the game ignores a portal's Up just after arriving; 2026-11-15, room 20: the one Up missed and
-    leaving took 6.2 s)."""
+    leaving took 6.2 s). by_server: once the new map shows, no 0.4 s for its fade-in when the game server's set field
+    for it is in (a room's exit: the caller looks for the minimap as it shows; owner, 2026-11-24: "see from packets if
+    you immediately can go to next step". Not at the set field alone: the next steps read the screen, dark till then)."""
+    import packet_shop
     set_location(None)   # wherever this leads, it's to be confirmed
+    t_up = time.time()
     sr.press_key("up")
     deadline, darkest, last_up = time.time() + wait, 255.0, time.time()
     while time.time() < deadline:
@@ -548,7 +552,8 @@ def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None):
             sr.press_key("up")   # (not once it has started to darken: that Up could take the next map's portal)
             last_up = time.time()
         if darkest < FADE_DARK and level > FADE_DARK * 2:   # went dark, and the new map is showing
-            time.sleep(0.4)   # let it finish fading in
+            if not (by_server and packet_shop.map_now(since=t_up) is not None):
+                time.sleep(0.4)   # let it finish fading in
             return True
         time.sleep(0.03)
     return darkest < FADE_DARK   # went dark and is still loading, or never changed
@@ -1031,7 +1036,7 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
     the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
     t_up = time.time()
-    if not up_into_new_map(hwnd, log=log, again_s=again_s):
+    if not up_into_new_map(hwnd, log=log, again_s=again_s, by_server=not keep_minimap):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
@@ -1051,6 +1056,11 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
         if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_up) else 0.3) \
                 == packet_shop.FM_MAP:
             set_location("entrance")
+            # (up_into_new_map didn't wait out the fade-in: the minimap looked for as it shows, up to that 0.4 s, before
+            # set_minimap would press M on a frame still fading)
+            want, end = ("full" if PINNED else "compact"), time.time() + 0.4
+            while time.time() < end and minimap_state(sr.grab(hwnd), ocr=False) != want:
+                time.sleep(0.03)
             return set_minimap(hwnd, "compact")
     where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
