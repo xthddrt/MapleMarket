@@ -235,6 +235,7 @@ with open(rec, "w") as f:
     f.write(line("0x229", player(3), t0 + 3 * MS))
     f.write(json.dumps({"kind": "data", "direction": "server_to_client", "hex": "00"}) + "\n")
 feed = ps.Feed(tmp)
+feed.numbers = ps.packet_numbers.for_build(0x6AFD0604)   # (these bodies carry 2026-11-18's numbers; by today's time they'd be read as 2026-11-24's)
 ps.FEED = feed
 titles = lambda d: {k: v["title"] for k, v in d.items()}
 check("room signs: owner -> title", titles(ps.room_shops()), {1: "NX", 2: "cheap"})
@@ -410,6 +411,7 @@ with open(os.path.join(big, "proxy-20261115-160000.jsonl"), "w") as f:
 saved_tail, ps.TAIL_BYTES = ps.TAIL_BYTES, 4096
 try:
     tail_feed = ps.Feed(big)
+    tail_feed.numbers = feed.numbers
     tail_feed.poll()
     check("first look: only the end of a long recording, cut at a whole line",
           (tail_feed.room_at, [v["title"] for v in tail_feed.signs.values()]), (t0 + 70 * MS, ["late shop"]))
@@ -426,6 +428,7 @@ with open(old_rec, "w") as f:
     f.write(line("0x1a5", b"\xa5\x01", t0 + 100 * MS))
     f.write(line("0x229", player(5, "old room shop"), t0 + 101 * MS))
 two_feed = ps.Feed(two)
+two_feed.numbers = feed.numbers
 two_feed.poll()
 with open(new_rec, "w") as f:                                # (the new proxy: its own connection 1 too)
     f.write(json.dumps({"kind": "proxy_start", "time_ns": t0 + 102 * MS}) + "\n")
