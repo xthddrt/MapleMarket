@@ -783,6 +783,11 @@ SERVER_ANSWER_VISITED_S = 3.5
 # step that doesn't come: the screen way, as before. False: the screen way throughout.
 PACKET_DRIVEN = True
 PREMOVE = True   # (packet-driven) the cursor moved to the next shop while the server answers this one (False: as before)
+# The pre-move glide's length: as slow as it can be and still rest on the point before the server's answer (owner,
+# 2026-11-23: "slow it down just to the point where all shops never wait"). 5 min on :7, 114 shops: the glide took
+# 0.13 s and ended 0.63 s before the item list; from its start to the list at least 0.35 s, 0.41 s for 99% of shops.
+# 0.30 s x 0.85-1.15 = 0.26-0.35 s. (The glide runs before the answer is waited for: a longer one would delay the read.)
+PREMOVE_GLIDE_S = 0.30
 PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
 PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
 PACKET_SERVER_CLOSE_WAIT_S = 1.5   # the server's close follows the leave in 0.18-0.91 s (2026-11-23, 39 closes)
@@ -1839,7 +1844,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     if not on_minimap_bar(ncx, ncy):
                         npt = aim(nx, ny, ncx, ncy, nb)
                         left, top, _, _ = sr.client_rect(hwnd)
-                        sr.move_mouse(left + npt[0], top + npt[1], margin=npt[2])
+                        sr.move_mouse(left + npt[0], top + npt[1], margin=npt[2], duration=PREMOVE_GLIDE_S)
                         preplaced = ((ni, nretry), npt)
             if opened is None and visited and PACKET_DRIVEN:
                 # (packet-driven: the server's header and item list, no screenshots)
