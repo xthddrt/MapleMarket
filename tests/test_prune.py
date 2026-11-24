@@ -86,11 +86,12 @@ with tempfile.TemporaryDirectory() as t:
     n, freed, stopped = sc.prune(st, now=NOW, free=plenty)
     want_gone = {"room_old_sent", "raw_old_sent", "room_15d_unsent", "rows_31d", "pkt_rows_old", "pkt_title_old",
                  "pkt_sellerbox_old", "failed_8d", "packets_91d", "rec_8d", "log_31d",
-                 "packets_old", "rec_done"}   # (the last two: compressed, below)
+                 "packets_old", "rec_done",   # (these two: compressed, below)
+                 "room_old_unsent", "changed_since_sent", "pkt_rows_unsent"}   # (nothing is uploaded since 2026-11-24: sent or not, the same)
     checks.append(("plenty of space: old uploaded room shots and packet-read shops' images, 15-day-old unsent ones, a "
                    "31-day-old row image, 8-day-old failed shots, 91-day-old packets, 8-day-old recordings and a "
                    "31-day-old log go; nothing else", {k for k in f if not exists(k)}, want_gone))
-    checks.append(("its count", n, 11))
+    checks.append(("its count", n, 14))
     gz = lambda k: os.path.join(t, f[k] + ".gz")
     checks.append(("finished recordings compressed, same mtime and content; live ones not",
                    [os.path.exists(gz(k)) for k in ("packets_old", "rec_done", "packets_live", "rec_live")] +
@@ -132,14 +133,14 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("never early: packets, the live recording, the newest log, screen-read images",
                    [exists(k) for k in ("packets_live", "rec_live", "log_newest", "rows_old", "rows_29d")] +
                    [os.path.exists(gz("packets_old"))], [True] * 6))
-    checks.append(("unsent ones never (the server would still take them)", [exists(k) for k in ("room_old_unsent", "changed_since_sent")],
-                   [True, True]))
+    checks.append(("unsent ones go like sent ones (the server keeps no screenshots since 2026-11-24)",
+                   [exists(k) for k in ("room_old_unsent", "changed_since_sent")], [False, False]))
 
     n, freed, stopped = sc.prune(st, now=NOW, free=lambda: 1 * 2 ** 30)
     checks.append(("nearly full even so: the scraper stopped between rooms",
                    (stopped, os.path.exists(os.path.join(t, "stop_now.txt")), shown), (True, True, ["disk_full"])))
     checks.append(("screen-read shops' images, unsent ones, the lab and other files kept throughout",
-                   [exists(k) for k in ("rows_old", "rows_29d", "pkt_rows_unsent", "lab", "csauth")], [True] * 5))
+                   [exists(k) for k in ("rows_old", "rows_29d", "lab", "csauth")], [True] * 4))
     st.close()
     db.close()
 

@@ -117,6 +117,10 @@ if READ_AS == "mac":
     # Throwing Stars" in ch12 rooms 1-2); spaces there are 4-5 wide after every letter.
     FONT[font_reader.SPACE_AFTER_KEY] = {**FONT.get(font_reader.SPACE_AFTER_KEY, {}), "M": 4}
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
+# Screenshots of what was read (room shots, a screen-read shop's rows/title/seller crops, hovered tooltips) are no longer
+# written (owner, 2026-11-24: "don't have it screenshot anything that isn't going to be saved in server"; the server keeps
+# none, packet data checks the rows). Failure shots (captures/<day>/failed/) still are: the server keeps them a week.
+SAVE_SHOP_IMAGES = False
 # Equipment isn't hovered (owner, 2026-10-11: equipment isn't traded, only stat scrolls and NX items; scrape faster):
 # it's saved without its stats (not read: stats and stats_checked NULL), and a cut-off name that several equipment
 # names fit stays cut off, unverified. True: hovered for its stats as before.
@@ -1494,6 +1498,8 @@ def save_tooltip_image(box, room, seller, name, slot):
     """Keep a whole hover tooltip (name, stats, description), as evidence for what was read. slot:
     the listing's position in the shop. Never overwrites a file (a re-hover of the same listing in
     the same millisecond gets a "-2" name). Returns the path."""
+    if not (SAVE_SHOP_IMAGES or LEARN_TOOLTIPS):
+        return None
     path = capture_path("tooltip", room, seller, item=name, slot=slot)
     k = 1
     while os.path.exists(path):
@@ -2905,14 +2911,14 @@ def save_scan(db, scan):
     for it in items:
         sales.one_set(it)   # (a star or bullet set: one item at its price, owner 2026-11-19)
     image_path = title_path = None   # (none from the crawl's packet-driven visits: no screenshot, packet_shop.scan)
-    if scan.get("rows_img") is not None:
+    if scan.get("rows_img") is not None and SAVE_SHOP_IMAGES:
         image_path = capture_path("rows", room, seller)
         cv2.imwrite(image_path, scan["rows_img"])
-    if scan.get("title_img") is not None:
+    if scan.get("title_img") is not None and SAVE_SHOP_IMAGES:
         title_path = capture_path("title", room, seller)
         cv2.imwrite(title_path, scan["title_img"])
     seller_path = None
-    if scan.get("seller_img") is not None:
+    if scan.get("seller_img") is not None and SAVE_SHOP_IMAGES:
         seller_path = capture_path("seller", room, seller)
         cv2.imwrite(seller_path, scan["seller_img"])
         if scan.get("seller_box_img") is not None:

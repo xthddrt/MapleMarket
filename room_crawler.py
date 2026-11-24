@@ -1595,9 +1595,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     for i, (x, y) in enumerate(shops, 1):
         cv2.circle(marked, (x, y), 12, (0, 0, 255), 2)
         cv2.putText(marked, str(i), (x + 8, y - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-    room_path = sr.capture_path("room", room)
-    cv2.imwrite(room_path, marked)
-    cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
+    if sr.SAVE_SHOP_IMAGES:   # (off since 2026-11-24: the server keeps no screenshots; sr.SAVE_SHOP_IMAGES)
+        room_path = sr.capture_path("room", room)
+        cv2.imwrite(room_path, marked)
+        cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
 
     listen_for_f10()
     print("Press F10 to stop after the current shop.")
