@@ -122,10 +122,11 @@
   <div class="tbl"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
   <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
   <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Fair</b>: the
-    equipment model's price for that exact copy when it was first seen (research/equip_scrolled/model.py), never from the
-    copy itself or its seller's other sales and offers of it. Only copies with 3 or more earlier sales of identical copies
-    (same item, stats and slots) are shown: their fair is half the weighted median of those sales (the newest counting most)
-    and half the lowest 10% of 3 or more live offers of them (fewer: the sales alone). <b>Identical sales</b>: how many.
+    price for that exact copy when it was first seen (research/optimize/export_equip_deviation.py), never from the
+    copy itself or its seller's other sales and offers of it. Only copies with 3 or more sales of identical copies
+    (same item, stats and slots) among the last 20 by other sellers are shown: their fair is half the weighted median of
+    those sales (the newest counting most) and half the lowest 10% of 3 or more live offers of them (fewer: the sales
+    alone). <b>Identical sales</b>: how many of the last 20 it used.
     <b>σ %</b>: how far real sales of such copies land from this fair price (measured: the middle two thirds of them are
     within it). <span id="spread"></span>
     Offers: every equipment copy with the game server's stats first seen listed in the window, one row per copy, at its
@@ -215,9 +216,8 @@ $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 // ---- the evidence behind a fair price (owner, 2026-11-17: "if i click it it shows me all the sales data that was used to
 // derive the fair price ... when and how much and the specs to know its not bs") ----------------------------------------
-let SALES = {}, CELLS = {};
+let SALES = {}, CELLS = {}, LAST_N = 20;
 const when = t => { const d = new Date(t); return d.toLocaleDateString("en-CA") + " " + d.toTimeString().slice(0, 5); };
-const med = v => { const a = [...v].sort((x, y) => x - y), n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : Math.sqrt(a[n / 2 - 1] * a[n / 2])) : null; };
 const same = (a, b) => a >= 0 && a === b;    // (an unknown seller or copy, -1, is nobody's)
 function saleTable(list, label, mark) {   // (a sale: [seen ms, price, cell, seller no, copy no, seller, shop, channel, room, sold after ms])
   if (!list.length) return '<p class="muted">None.</p>';
@@ -237,29 +237,15 @@ function evidence(r) {
           (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>` +
                           (r.c1 < r.fair ? ` — under the model's fair, so the conservative fair is ${fmt(r.c1)}` : "") + ".</p>" : "") +
           (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
-  if (r.src !== "formula") {
-    const used = before.filter(s => s[2] === r.cell && !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
-    const asks = ev.a || [], S = med(used.map(s => s[1])), A = ev.ap ?? null;
-    if (ev.s5 != null) h += `<h3>How the fair price was made</h3><p class="lead">${used.length} earlier sales of identical copies, so from them and the identical listings alone: ` +
-         `their weighted median, the newest counting most (each sale half as much as the one 5 sales newer), <b>${fmt(ev.s5)}</b>` +
-         (A != null ? `, and the lowest 10% of the ${ev.an} identical copies other sellers listed then, <b>${fmt(A)}</b>: half each, averaged on a log scale` : ` (fewer than 3 identical copies listed by other sellers: the sales alone)`) +
-         `. Never this copy's own sales or listings, nor its seller's.</p>`;
-    else h += `<h3>How the fair price was made</h3><p class="lead">` + (S != null ? `the median of the ${used.length} earlier sale${used.length === 1 ? "" : "s"} of identical copies below, <b>${fmt(S)}</b> (counting ${Math.min(used.length, 2)})` : "no earlier sale of an identical copy") +
-         (A != null ? `${S != null ? ", mixed with" : ":"} the lowest 10% of the ${ev.an} identical copies listed then, <b>${fmt(A)}</b>` +
-                      ` (counting ${ev.wa ?? "up to 8"}: listings count more the dearer the copy is among equipment, up to 8)` : "") +
-         (ev.l != null ? `; and the formula's price for this copy, <b>${fmt(ev.l)}</b>, counting 2; averaged on a log scale` : "") +
-         `. Never this copy's own sales or listings, nor its seller's.</p>`;
-    h += `<h3>Earlier sales of identical copies (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
-    if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
-  } else {
-    const nb = (ev.nb || []).map(k => all[k]).filter(Boolean).reverse();
-    h += `<h3>How the fair price was made</h3><p class="lead">No identical copy has sold or is listed by 3 or more other sellers, so the formula: ` +
-         `the ladder: the item's clean price, each stat point multiplying the scroll part by 1.5, its level set so that scrolling a clean copy just pays: <b>${fmt(ev.f)}</b>` +
-         (ev.k != null ? `; times <b>${ev.k}</b>, its group's rate a point from the 8th on (what scrolled copies of its group sold for against this ladder) for its points${nb.length ? "" : `: <b>${fmt(ev.g)}</b>`}` : "") +
-         (nb.length ? `; moved by how the item's nearest sold states sold against the same ladder (the ${nb.length} below; the nearer and the more of them, the further): <b>${fmt(ev.g)}</b>` : "; no earlier sale of another copy of this kind to move it") +
-         `. A formula price is the least sure kind (σ ${r.sigma_pct.toFixed(0)}%).</p>`;
-    h += `<h3>The item's other copies' earlier sales it was moved toward, newest first</h3>` + saleTable(nb, lab);
-  }
+  // (the sales it used: the group's last 20 before it, less this seller's and this copy's; export_equip_deviation.py LAST_N)
+  const used = before.filter(s => s[2] === r.cell).slice(-LAST_N).filter(s => !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
+  const asks = ev.a || [], A = ev.ap ?? null;
+  h += `<h3>How the fair price was made</h3><p class="lead">The last ${LAST_N} sales of identical copies, less this seller's and this copy's: ${used.length} left, ` +
+       `their weighted median, the newest counting most (each sale half as much as the one 5 sales newer), <b>${fmt(ev.s5)}</b>` +
+       (A != null ? `, and the lowest 10% of the ${ev.an} identical copies other sellers listed then, <b>${fmt(A)}</b>: half each, averaged on a log scale` : ` (fewer than 3 identical copies listed by other sellers: the sales alone)`) +
+       `. Never this copy's own sales or listings, nor its seller's.</p>`;
+  h += `<h3>The sales of identical copies it used (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
+  if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
   const recent = before.slice(-40).reverse();
   h += `<h3>The item's last ${recent.length} sales before this offer, any copy (identical copies in green)</h3>` + saleTable(recent, lab, s => s[2] === r.cell);
   return `<div class="ev">${h}</div>`;
@@ -273,14 +259,14 @@ function toggle(tr) {
 }
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
-  FEE = m.fee ?? 0.03; SALES = j.sales || {}; CELLS = j.cells || {};
+  FEE = m.fee ?? 0.03; LAST_N = m.last_n || 1e9; SALES = j.sales || {}; CELLS = j.cells || {};
   const every = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   // only what we trade: copies priced from 3+ identical sales (owner, 2026-11-21: "in the equipments tab i still see some
   // sort of fair from and it include other stuff we don't trade")
   DATA = every.filter(r => r.src === "sales" && r.n >= 3);
   $("meta").innerHTML = `Every equipment copy first seen listed (what we could have bought; <i>All sold</i> under Show: every copy seen sold, most bought before a visit saw them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, of which <b>${fmt(DATA.length)}</b> priced from 3 or more identical sales (the ones we trade) are shown. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +
-    `Left out: ${fmt(m.n_unpriced)} copies with no price yet (the item has too few clean sales)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}.`;
+    `Left out: ${fmt(m.n_unpriced)} copies with fewer than 3 identical sales (not traded)${m.n_timed ? ` and ${fmt(m.n_timed)} time-limited copies` : ""}. Updated ${esc(m.generated)}.`;
   $("spread").innerHTML = "Measured σ % (and the sales it is from): " + Object.entries(m.spread || {}).map(([k, v]) =>
     `<b>${esc(k)}</b> ` + Object.entries(v).map(([s, [p, n]]) => `${s} ${p}% (${fmt(n)})`).join(", ")).join("; ") + ".";
   recompute();

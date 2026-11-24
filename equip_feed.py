@@ -4,9 +4,9 @@ buy and rest we dont"). The same numbers as review/equip_deviation.html, from th
 research/optimize/export_equip_deviation.py writes with the equipment model (equip_feed.json, served at /api/equip-feed):
 
   a copy's group: same item, same stats (the tooltip's, data.py's TIP) and same enhancement slots left (cells.py)
-  n    = earlier sales of its group by other sellers, other copies
+  n    = of its group's last 20 sales (the table holds only those; owner, 2026-11-24), the other sellers', other copies'
   fair = n >= 3: half the weighted median of those sales (each weighing half as much as the one 5 sales newer) and half
-         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs (model.py)
+         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs
   fair used = under 10 identical sales: no higher than the cheapest identical copy another seller lists, else fair
   buy  = n >= 3, fair >= 40,000 and price <= (0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90)) x fair used
 
@@ -115,8 +115,8 @@ def self_check():
     assert copy_key({"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}, "Type": "Bow"}) == \
         key_of({"WATK": 7}, 0)
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0 and percentile([1.0, 2.0, 3.0, 4.0], 10) == 1.3
-    g = {"s": [[100, "a", 1], [200, "b", 2], [300, "c", 3], [400, "x", 4]], "a": []}
-    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", 3) is None
+    g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
+    assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is None
     print("equip_feed self-check ok")
 
 

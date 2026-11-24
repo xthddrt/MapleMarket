@@ -509,9 +509,9 @@ def main(argv=None):
             log(f"=== feed done in {time.time() - t0:.0f} s")
             return 0
         if args.fair:   # the Fair price tab only (the Scalp and Backtest tabs stay as they were)
-            # the equipment model first (owner, 2026-11-17): its factors for the Fair tab's Stat-adjusted switch and the
-            # equipment fair lines, and the Equipment deviation tab; it never stops the Fair tab (without it the Fair
-            # export says so and uses equip_value's factors as before)
+            # the equipment step first (owner, 2026-11-17): its factors and labels for the Fair tab's equipment lines and
+            # Stat-adjusted switch, the Equipment deviation tab and the buyer's table, identical-copy prices only (~1 min,
+            # 0.9 GB since 2026-11-24); it never stops the Fair tab (without it the Fair export draws equipment as read)
             equip = False
             factors = os.path.join(CENTRAL, "equip_fair.pkl")
             age = (time.time() - os.path.getmtime(factors)) / 60 if os.path.exists(factors) else None
