@@ -38,28 +38,30 @@ KIND_LABEL = {"s": "sold", "p": "partial", "f": "first sight"}
 
 PERM = set()   # items the game server's data has shown permanent (H.permanent_items), set by main
 EQUIP_FACTORS = os.path.join(mm_paths.REPO, "central", "equip_fair.pkl")
-FACTORS = None   # the equipment model's (equip_factors), set by main
+FACTORS = None   # the equipment step's (equip_factors), set by main
+LABELS = None    # its labels: ({sale id: (factor, label)}, {listing id: (factor, label)}, {item: its normal copy}), set by main
 
 
 def equip_factors():
-    """The equipment model's copy factors (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
-    equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"): ({sale id: (factor,
-    source)}, {listing id: (factor, source)}), factor = the copy's fair / the item's clean normal price then
-    (research/optimize/export_equip_deviation.py, research/equip_scrolled/model.py). From this snapshot, or from an
-    earlier state of it (the equipment model runs every few hours, refresh_scalp.py --equip-every: the ids it priced
-    are the same rows now; a copy read since has no factor yet and waits out of the line for the next run). None when
-    they are of another snapshot: equip_value's factors as before."""
+    """The equipment step's copy factors and labels (owner, 2026-11-17: "merge this into maplemarket fairpricing model for
+    equipments. so now the stat-adjusted toggle in fair price page accurately reflects that"; 2026-11-24: equip_value's
+    labels removed): (({sale id: (factor, "ident")}, {listing id: (factor, "ident")}), labels), factor = the copy's fair
+    / the item's clean normal price then, for the copies priced from 3+ identical sales (research/optimize/
+    export_equip_deviation.py). From this snapshot, or from an earlier state of it (the equipment step runs every few
+    hours, refresh_scalp.py --equip-every: the ids it priced are the same rows now; a copy read since has no factor yet
+    and waits out of the line for the next run). (None, None) when they are of another snapshot: equipment items are
+    drawn then as read, without copy details."""
     try:
         if not mm_paths.earlier_state(EQUIP_FACTORS, mm_paths.fingerprint()):
-            print("equipment model: no factors for this snapshot (export_equip_deviation.py not run on it): the "
-                  "Stat-adjusted switch uses equip_value's as before", flush=True)
-            return None
+            print("equipment: no factors for this snapshot (export_equip_deviation.py not run on it): equipment items "
+                  "drawn as read", flush=True)
+            return None, None
         with open(EQUIP_FACTORS, "rb") as fh:
             d = pickle.load(fh)
-        return d["sale"], d["listing"]
+        return (d["sale"], d["listing"]), d["labels"]
     except Exception as e:   # noqa: BLE001  (the tab is made either way)
-        print(f"equipment model: factors not read ({type(e).__name__}: {e}): equip_value's as before", flush=True)
-        return None
+        print(f"equipment: factors not read ({type(e).__name__}: {e}): equipment items drawn as read", flush=True)
+        return None, None
 
 
 def clean_equivalent(sales, quotes, q2l, keys):
@@ -205,11 +207,7 @@ def write(tmp, model, step_min, gen, shards):
     """Every item's file and its row of items.json, a group of items at a time (_group_events: each item's events as
     from the whole tables). model: the fair line, every item's worked out (main)."""
     T = H.T_END
-    W.load_equip_labels()
-    if FACTORS and W.EQUIP:   # the equipment model's factor in place of equip_value's, the label kept; a copy the model
-        for mine, labels in zip(FACTORS, W.EQUIP):   # doesn't price keeps equip_value's (unscrolled copies only)
-            for i, (f, _) in mine.items():
-                labels[i] = (f, labels.get(i, (None, None))[1])
+    W.EQUIP = LABELS   # (each copy's factor and stats label: the equipment step's; W.equip_details)
     group = {}   # (the group a worker is on: its ev_all, q2l, unreadable)
 
     def one(key):   # (an item's file, and its row in the table)
@@ -356,10 +354,10 @@ def main(argv=None):
     H.KEEP_SCROLLED = True   # (in the totals and tables; the line and dots: only 3+ copies, clean_equivalent / eq.sp)
     H.KEEP_TIMED = True   # (listed on the tab, flagged; the fair price is from the permanent copies only)
     # (owner, 2026-11-23: the history frozen, only what's new or can still change made again; a group of items at a time)
-    global PERM, FACTORS, LIVE, GROUPS
+    global PERM, FACTORS, LABELS, LIVE, GROUPS
     LIVE = fair_store.update()
     PERM = H.permanent_items()
-    FACTORS = equip_factors()
+    FACTORS, LABELS = equip_factors()
     gc.collect()
     keep_shared([t for t in (FACTORS or ()) if isinstance(t, dict)])
     # Every item by fair_simple (owner, 2026-10-17: "move all items to fair_simple methodology"; until then the items we
