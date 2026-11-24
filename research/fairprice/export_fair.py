@@ -7,7 +7,7 @@ price (fair_v3, the settled model) with its ±1 sigma band over the item's whole
 The fair line is causal (each point uses only what was known before its time), with the model's constants fitted on
 all the data up to the snapshot's end (this tab shows history, it doesn't backtest). Prices are mesos per item, not
 logs. Writes (no seller names) items.json {"meta", "items"} and item/<key>.json in the Backtest/Scalp series format
-(export_web.item_series: q, s, fair; buys / lots / fills empty) plus two tables: every sale ("sales") and every quote
+(export_web.item_series: q, fair; buys / fills empty; the page makes s from "sales", 2026-11-24) plus two tables: every sale ("sales") and every quote
 ("quotes", one row per offer: first and last seen), with channel and room. Written to a temporary folder, checked,
 then swapped in (export_web.publish).
 """
@@ -238,8 +238,6 @@ def write(tmp, model, step_min, gen, shards):
         series = {
             "generated_ms": gen, "key": key, "name": info["item_name"], "fair_src": src,
             "q": [[W.ms(t), W.rnd(pe, 6), int(n)] for t, pe, n in zip(q.t, q.price_each, q.qty)],
-            "s": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, W.rnd(pe, 6), int(n), kd, W.rnd(fv, 10), fl, 0, 0]
-                  for t, sa, pe, n, kd, fv, fl in zip(s.t_known, s.t_after, s.price_each, s.quantity, k, sf, flags)],
             "fair": fair, "buys": [], "fills": [],
             # every sale: [seen, sold after, kind, price each, quantity, bundle, channel, room, fair then, flags]
             "sales": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, kd, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm), W.rnd(fv, 6), fl]
