@@ -742,6 +742,17 @@ def _last_restart():
 SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
 OWNER_SIGNIN_WAIT_S = 2 * 3600
 OWNER_SIGNIN_ALERT_S = 10 * 60
+RETURN_STUCK_S = 30    # the browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back
+RETURN_REDO_MAX = 3
+
+
+def _browser_says_returning():
+    """Nexon's "Returning to the Launcher" page in the sign-in browser (the owner's sign-in went through)."""
+    wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
+    if not wins:
+        return False
+    img, _, _ = _grab(wins[:1])
+    return "returning" in " ".join(w for w, _, _ in _words(img)).lower()
 
 
 def current_exit():
@@ -817,10 +828,26 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     except Stuck as e:   # (OwnersTurn: Google's verification, the owner's to do; anything else: the owner can still)
         log(f"  account fix: {e}; waiting for the owner")
     end, next_alert = time.time() + wait_s, time.time() + alert_s
+    returning_since, redone = None, 0
     while time.time() < end:
         if _launcher_shows_play():
             log("  account fix: signed in on the new exit (the launcher shows PLAY)")
             return
+        # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
+        #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
+        if _browser_says_returning():
+            returning_since = returning_since or time.time()
+            if time.time() - returning_since >= RETURN_STUCK_S and redone < RETURN_REDO_MAX:
+                log("  account fix: the browser handed back but the launcher still waits: CANCEL, Continue with Google "
+                    "again")
+                redone, returning_since = redone + 1, None
+                try:
+                    _find_and_click(_launcher_windows, lambda w: w.strip() == "cancel", "CANCEL", log, timeout=15)
+                    sign_in_with_google(account, log)
+                except Stuck as e:
+                    log(f"  account fix: {e}; waiting for the owner")
+        else:
+            returning_since = None
         if time.time() >= next_alert:
             alerts.record("new_vpn_exit", msg + " (still waiting)")
             next_alert = time.time() + alert_s
