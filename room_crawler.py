@@ -2119,6 +2119,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # (with the pause: without it, 15:19-15:30 on 2026-11-23, Up at the exit portal missed the first time and leaving
     #  took 3.4-3.7 s a room instead of 1.8 s; the game needs the cursor settled off the sign)
     park_for_room_shot(hwnd)
+    # (the Up that leaves the room is ignored while the game still closes the last shop: parked early at the last
+    #  shop, Up came ~0.05 s after the Esc and every room's first Up missed, 3 s each (2026-11-23 21:18-21:25). The
+    #  server's close of it is waited for, 0.18-0.91 s after the leave, then Up at once; room_mover presses again if missed)
+    if LAST_LEAVE[0] and packet_shop.FEED is not None and time.time() - LAST_LEAVE[0] < 2:
+        packet_shop.FEED.closed_since(int(LAST_LEAVE[0] * 1e9), max(0.0, 1.0 - (time.time() - LAST_LEAVE[0])))
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
           + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
           + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
