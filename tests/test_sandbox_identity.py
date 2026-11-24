@@ -33,7 +33,7 @@ REG = r"""WINE REGISTRY Version 2
 "ComputerName"="MAPLE"
 """
 
-RELEASE = re.compile(r'"(ProductName|ReleaseId|DisplayVersion|BuildLab|BuildLabEx)"=')
+RELEASE = re.compile(r'"(ProductName|ReleaseId|DisplayVersion|BuildLab|BuildLabEx|InstallDate|InstallTime)"=')
 no_release = lambda text: "".join(ln for ln in text.splitlines(True) if not RELEASE.match(ln))   # (put there by put_values: checked below)
 
 checks = []
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("its files for sandbox.sh", [open(os.path.join(a, f)).read().strip() for f in ("machine-id", "mac", "hostname")],
                    ["ab" * 16, "02:aa:bb:cc:dd:ee", "maple"]))
     checks.append(("the registry unchanged for it (its own values), apart from the Windows release values",
-                   no_release(open(reg).read()), REG))
+                   no_release(open(reg).read()), no_release(REG)))
     checks.append(("a Windows 10 Pro 21H1's release values in both CurrentVersion keys (the game's C 0x229 release id was -1)",
                    [open(reg).read().count(f'"{n}"="{v}"\n') for n, v in si.WINDOWS_VALUES.items()], [2] * 5))
 
@@ -96,18 +96,47 @@ with tempfile.TemporaryDirectory() as t:
                    (True, True)))
     other = lambda s: [ln for ln in s.splitlines() if not re.match(r'"(MachineGuid|ComputerName)"=', ln)]
     checks.append(("every other line as it was (ProductId and InstallDate: Wine's defaults, not per account)",
-                   other(no_release(text)), other(REG)))
+                   other(no_release(text)), other(no_release(REG))))
 
     si.ensure(state, "physics11rz@gmail.com", prefix)
-    checks.append(("back to the first account: its values in the registry again", no_release(open(reg).read()), REG))
+    checks.append(("back to the first account: its values in the registry again", no_release(open(reg).read()), no_release(REG)))
     one = os.path.join(t, "one.reg")
     open(one, "w").write(REG.replace('"RegisteredOwner"=""', '"RegisteredOwner"=""\n"ProductName"="Microsoft Windows 10"\n"ReleaseId"="2004"'))
     n1 = si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES)
     text1 = open(one).read()
     checks.append(("release values: a wrong one is replaced, the missing ones added where the key's values end, a second run changes nothing",
                    (n1, si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES), text1.count('"ProductName"="Windows 10 Pro"'), text1.count('"ReleaseId"="2009"'),
-                    "2004" in text1, no_release(text1).replace('"RegisteredOwner"=""\n', '"RegisteredOwner"=""\n') == REG),
+                    "2004" in text1, no_release(text1) == no_release(REG)),
                    (10 - 0, 0, 2, 2, False, True)))
+
+
+    # the install date: each account its own, kept, in both CurrentVersion keys with InstallTime agreeing (owner, 2026-11-24: "Yes, do it")
+    import struct
+    def dates(text):
+        d = [int(m, 16) for m in re.findall(r'"InstallDate"=dword:([0-9a-f]{8})', text)]
+        q = [struct.unpack("<Q", bytes.fromhex(m.replace(",", "")))[0] for m in re.findall(r'"InstallTime"=hex\(b\):([0-9a-f,]+)', text)]
+        return d, q
+    ida = json.load(open(os.path.join(a, "identity.json")))["install_date"]
+    idb = json.load(open(os.path.join(b, "identity.json")))["install_date"]
+    checks.append(("install date: each account has its own, in the range of a Windows 10 21H1 install, not Wine's 2010 default",
+                   (ida != idb, all(si.INSTALL_DATES[0] <= x < si.INSTALL_DATES[1] for x in (ida, idb)), 1273299354 in (ida, idb)),
+                   (True, True, False)))
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    d, q = dates(open(reg).read())
+    checks.append(("install date: the registry has the account's InstallDate and an InstallTime of the same second in both keys",
+                   (d, [x // 10**7 - si.FILETIME_EPOCH for x in q]), ([idb, idb], [idb, idb])))
+    si.ensure(state, "physics11rz@gmail.com", prefix)
+    d, q = dates(open(reg).read())
+    checks.append(("install date: the other account starts, its own date is in the registry, the same as before", (d, json.load(open(os.path.join(a, "identity.json")))["install_date"] == ida),
+                   ([ida, ida], True)))
+    old = json.load(open(os.path.join(b, "identity.json"))); del old["install_date"]
+    json.dump(old, open(os.path.join(b, "identity.json"), "w"))
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    got = json.load(open(os.path.join(b, "identity.json")))["install_date"]
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    checks.append(("install date: an identity from before it gets one once, then keeps it",
+                   (si.INSTALL_DATES[0] <= got < si.INSTALL_DATES[1], json.load(open(os.path.join(b, "identity.json")))["install_date"] == got), (True, True)))
+    si.ensure(state, "physics11rz@gmail.com", prefix)
 
     # where the sandbox says it is: the live exit's province / state -> zone, country -> Wine's Geo (owner, 2026-11-22: "follow the live exit")
     zf = si.zone_for

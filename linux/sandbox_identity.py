@@ -6,8 +6,9 @@ STATE/id/<account>/; never shared between accounts, never new per login.
     python3 linux/sandbox_identity.py STATE_DIR ACCOUNT PREFIX     prints the account's identity folder
 
 Before Wine starts (no wineserver of the prefix running), the account's MachineGuid and ComputerName are written into
-the prefix's system.reg. ProductId, DigitalProductId and InstallDate stay as they are: Wine's defaults, the same on
-every Wine install (wine.inf: InstallDate 1273299354, 2010-05-08), so not identifying; a random one would stand out.
+the prefix's system.reg, with the account's own install date (InstallDate and InstallTime; Wine's default was 2010-05-08, the same on every
+Wine install and older than Windows 10) and a Windows 10 Pro 21H1's release values. ProductId and DigitalProductId stay as they are: Wine's
+defaults, the same on every Wine install (wine.inf), so not identifying; a random one would stand out.
 The game's own marks in user.reg (maple_ur, maple_hf2 = the device stamp, maple_hf, maple_te) are the account's too: kept in its folder and
 put back when it starts (switch_markers). The user name isn't part of it yet (the protocol's status).
 
@@ -15,6 +16,7 @@ Migration: the identity in use before this protocol (STATE/machine-id and STATE/
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
 first time this runs, so that account doesn't look like a new device.
 """
+import hashlib
 import json
 import os
 import re
@@ -75,6 +77,7 @@ def new_identity():
         "dmi": new_dmi(),
         "gateway_mac": new_gateway_mac(),
         "hw": new_hw(),
+        "install_date": new_install_date(),
     }
 
 
@@ -149,17 +152,42 @@ def write_reg(path, ident):
 # What a Windows 10 21H1 Pro (build 19043) has under CurrentVersion and this prefix lacked: the game reads `ReleaseId` into C 0x229 (-1 "none" in the
 # 11-23 recording, 2026-11-24; Windows has "2009"), and the prefix's ProductName was "Microsoft Windows 10" (Windows' is "Windows 10 Pro"; "Microsoft "
 # is WMI's prefix). The same for every account, like the build: nothing here identifies an account. Not touched: the build number and UBR.
+# The install date, one per account (owner, 2026-11-24: "Yes, do it"): the game reads `FirstInstallDateTime|InstallDate|InstallTime|` from the same
+# key into C 0x96 and got `-|1273299354|0|`: Wine's default install date (2010-05-08, the same on every Wine install, long before Windows 10 build
+# 19043 existed) and no InstallTime (a Windows 10 has both). Now each account has its own date, made once and kept in identity.json, between
+# 2021-09-01 and 2024-11-01 (an install after that build shipped), with InstallTime (a FILETIME) agreeing with it, as Windows writes them.
+INSTALL_DATES = (1630454400, 1730419200)
+FILETIME_EPOCH = 11644473600   # (seconds from 1601 to 1970)
+
+
+def new_install_date():
+    return INSTALL_DATES[0] + secrets.randbelow(INSTALL_DATES[1] - INSTALL_DATES[0])
+
+
+def install_values(ident):
+    """InstallDate (a DWORD of Unix seconds) and InstallTime (a QWORD FILETIME, the same moment, with the sub-second part Windows has)."""
+    unix = ident["install_date"]
+    frac = int(hashlib.sha256(ident["machine_id"].encode()).hexdigest()[:8], 16) % 10**7
+    return {"InstallDate": unix, "InstallTime": ("qword", (unix + FILETIME_EPOCH) * 10**7 + frac)}
+
+
 WINDOWS_KEYS = ("Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion", "Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion")
 WINDOWS_VALUES = {"ProductName": "Windows 10 Pro", "ReleaseId": "2009", "DisplayVersion": "21H1",
                   "BuildLab": "19041.vb_release.191206-1406", "BuildLabEx": "19041.1.amd64fre.vb_release.191206-1406"}
 
 
 def put_values(path, keys, values):
-    """The string values into each of `keys` in a registry file (a value already there is replaced, a missing one added at the end of the key's values,
+    """The values (strings, DWORDs, QWORDs) into each of `keys` in a registry file (a value already there is replaced, a missing one added at the end of the key's values,
     a key that isn't there is left alone); a new file swapped in only when something changed. Returns the number of lines changed or added."""
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
         lines = f.readlines()
-    want = {name: f'"{name}"="{value}"\n' for name, value in values.items()}
+    def text(v):   # a str is a REG_SZ, an int a DWORD, ("qword", n) a REG_QWORD
+        if isinstance(v, int):
+            return f"dword:{v:08x}"
+        if isinstance(v, tuple):
+            return "hex(b):" + ",".join(f"{b:02x}" for b in v[1].to_bytes(8, "little"))
+        return f'"{v}"'
+    want = {name: f'"{name}"={text(value)}\n' for name, value in values.items()}
     out, i, changed = [], 0, 0
     while i < len(lines):
         line = lines[i]
@@ -295,6 +323,7 @@ def ensure(state, account, prefix):
         ident.setdefault("dmi", new_dmi())   # (an identity from before 2026-11-21 / 22: added once, then kept)
         ident.setdefault("gateway_mac", new_gateway_mac())
         ident.setdefault("hw", new_hw())
+        ident.setdefault("install_date", new_install_date())   # (an identity from before 2026-11-24: given one once, then kept)
         if ident["hw"].get("cpu") in MADE_UP_CPUS:   # (the made-up CPU name of before 2026-11-22: cleared once; the real one is shown)
             ident["hw"]["cpu"] = ""
         if json.dumps(ident) != before:
@@ -314,6 +343,7 @@ def ensure(state, account, prefix):
                 "dmi": new_dmi(),
                 "gateway_mac": new_gateway_mac(),
                 "hw": new_hw(),
+                "install_date": new_install_date(),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:
@@ -336,7 +366,7 @@ def ensure(state, account, prefix):
             out.write(value + "\n")
     if os.path.exists(reg):
         write_reg(reg, ident)
-        put_values(reg, WINDOWS_KEYS, WINDOWS_VALUES)
+        put_values(reg, WINDOWS_KEYS, {**WINDOWS_VALUES, **install_values(ident)})
     switch_markers(state, account, prefix)
     return d
 

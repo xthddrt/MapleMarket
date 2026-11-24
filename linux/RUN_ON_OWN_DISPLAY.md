@@ -354,7 +354,7 @@ Reports in the 11-23 and 11-24 recordings that say "Wine on Linux" rather than "
 "Sandbox tells"). Fixed at the next sandbox start: DirectSound had no device and the game sent `Sound_DX8: DirectX 8.1 initialization failed` (C 0x194) in
 every run, so `sandbox.sh` binds an ALSA config whose default is a null sink at `~/.asoundrc` inside; the registry had no `ReleaseId` (C 0x229 sent -1)
 and called itself `Microsoft Windows 10`, so `sandbox_identity.put_values` sets a Windows 10 Pro 21H1's `ProductName`, `ReleaseId`, `DisplayVersion`,
-`BuildLab`, `BuildLabEx` in both CurrentVersion keys. Check after a restart: no C 0x194 in the first minute, and `release_id` 2009 in the exit report.
+`BuildLab`, `BuildLabEx` in both CurrentVersion keys; and the install date above (C 0x96 sent Wine's 2010 default and no InstallTime). Check after a restart: no C 0x194 in the first minute, `release_id` 2009 in the exit report, and C 0x96's `InstallDate|InstallTime` the account's own (not `1273299354|0`).
 Not fixable here: the anti-cheat's `system_obj` `Wine `/`11.0.wine-11.0` (ntdll exports other Wine DLLs import by name), Wine's own file names, sizes
 and hashes in its module list, Wine's GnuTLS fingerprint, and the counters Wine lacks (system CPU 0 %).
 
@@ -374,9 +374,12 @@ please record that as the protocol"):
   were the prefix's, so shared (the 11-23 and 11-24 recordings: the same `maple_ur` from two accounts, and one account's
   first C 0xb9 carried a stamp issued to the other's account number).
 - **Not a new identity per login**: every login would look like a new device and wait for a code.
-- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
-  `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
-  one would stand out).
+- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId` and
+  `DigitalProductId`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up one would stand out).
+  **The install date is part of it since 2026-11-24** (owner: "Yes, do it"): Wine's default, 2010-05-08, is the same on every Wine
+  install and older than Windows 10, and the game sends it in C 0x96. Each account has its own `install_date` in identity.json (made
+  once, between 2021-09-01 and 2024-11-01, kept), written as `InstallDate` (DWORD) and an agreeing `InstallTime` (QWORD, which Wine lacks) in both
+  CurrentVersion keys at each start; an account that existed before gets one the first time it starts after the change.
 - **What can't be per account** (the same real values for every account): the kernel version, the PCI ids, the CPU model and family, the
   public IP (the VPN exit's, per display).
 
