@@ -139,19 +139,20 @@ LIVE = None     # fair_store.update()'s live rows and keys, set by main
 GROUPS = None   # every item's group (fair_simple), set by main
 
 
-def _group_events(g, line=True):
+def _group_events(g, line=True, table=True):
     """Group g's events as main and write made them from the whole tables until 2026-11-23, each item's the same:
     (ev_all: every sale and reading; ev: the fair line's (permanent copies; equipment as its clean normal copy), None
     without line; q2l: each quote's last listing; unreadable: the (quote, time) of readings whose shop couldn't be read
-    next)."""
+    next). table=False: no ev_all nor unreadable (the line reads neither)."""
     sales, quotes = fair_store.group(LIVE, g)
     keys = LIVE.keys[fair_store._shard(LIVE.keys.item_id.values) == g].reset_index(drop=True)
-    unreadable = {(a, round(float(b), 7)) for a, b in quotes.loc[quotes.unread.values.astype(bool), ["quote_id", "t"]].values}
+    unreadable = ({(a, round(float(b), 7)) for a, b in quotes.loc[quotes.unread.values.astype(bool), ["quote_id", "t"]].values}
+                  if table else None)
     # (a quote's listing: its copy's stats; its last reading's, over every reading of it)
     q2l = LIVE.q2l(pd.unique(quotes.quote_id.values))
     quotes = quotes.drop(columns=["unread", "scan_id"])
     import types
-    ev_all = fair_v3.item_events(types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys), equip_stats=False)
+    ev_all = fair_v3.item_events(types.SimpleNamespace(sales=sales, quotes=quotes, keys=keys), equip_stats=False) if table else None
     ev = None
     if line:
         perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, PERM)], quotes=quotes[~H.timed_apart(quotes, PERM)],
@@ -168,7 +169,7 @@ CORE = ("ts", "miss", "mesos", "ticks", "L", "T")   # (what the fair line keeps 
 
 def _cores(g):
     """{item key: fair_simple's _core} of group g's items (no sales: None)."""
-    _, ev, _, _ = _group_events(g)
+    _, ev, _, _ = _group_events(g, table=False)
     m = fair_simple.FairModel(GROUPS, None).prepare(ev)
     out = {}
     for key in sorted({str(i) for i in LIVE.keys.item_id[fair_store._shard(LIVE.keys.item_id.values) == g]}):
@@ -239,7 +240,7 @@ def write(tmp, model, step_min, gen, shards):
             "q": [[W.ms(t), W.rnd(pe, 6), int(n)] for t, pe, n in zip(q.t, q.price_each, q.qty)],
             "s": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, W.rnd(pe, 6), int(n), kd, W.rnd(fv, 10), fl, 0, 0]
                   for t, sa, pe, n, kd, fv, fl in zip(s.t_known, s.t_after, s.price_each, s.quantity, k, sf, flags)],
-            "fair": fair, "buys": [], "lots": [], "fills": [],
+            "fair": fair, "buys": [], "fills": [],
             # every sale: [seen, sold after, kind, price each, quantity, bundle, channel, room, fair then, flags]
             "sales": [[W.ms(t), W.ms(sa) if pd.notna(sa) else None, kd, W.rnd(pe, 6), int(n), int(b), int(ch), int(rm), W.rnd(fv, 6), fl]
                       for t, sa, kd, pe, n, b, ch, rm, fv, fl in zip(s.t_known, s.t_after, k, s.price_each, s.quantity, s.bundle_size,
@@ -269,7 +270,7 @@ def write(tmp, model, step_min, gen, shards):
                                   for t, pe, n, x, ch, rm in zip(st.t_known, st.price_each, st.quantity, st.expires_at, st.channel, st.room)]
                                  + [[W.ms(t), "offer", W.rnd(pe, 6), int(n), str(x), int(ch), int(rm)]
                                     for t, pe, n, x, ch, rm in zip(qt1.t, qt1.price_each, qt1.qty, qt1.expires_at, qt1.channel, qt1.room)])
-        eq = W.equip_details(key, q, s)
+        eq = W.equip_details(key, q, s) if kind_of(info) == "equipment" else None   # (only equipment has copy details)
         if eq is not None:   # each copy's stats and factor: the chart's points, the sales table (same order as s) and offers
             series["eq"] = eq
             if FACTORS:   # each point priced from 3+ identical sales (1) or not (0): only those are drawn (owner, 2026-11-21)
@@ -308,7 +309,7 @@ def write(tmp, model, step_min, gen, shards):
             "hi": W.rnd(f_now * 10 ** sg_now, 6) if fair else None,
             "sigma_pct": W.rnd(100 * (10 ** sg_now - 1), 3) if fair else None,
             "chg_24h": W.rnd(100 * (f_now / f_24 - 1), 3) if fair and np.isfinite(f_24) and f_24 > 0 else None,
-            "sales": int(len(s)), "units": int(s.quantity.sum()),
+            "sales": int(len(s)),
             "sales_24h": int(len(d1)), "units_24h": int(d1.quantity.sum()),
             "mesos_24h": int((d1.price_each * d1.quantity).sum()),
             "med_24h": W.rnd(float(np.median(d1.price_each)), 6) if len(d1) else None,
@@ -316,12 +317,12 @@ def write(tmp, model, step_min, gen, shards):
             "last_price": W.rnd(s.price_each.iloc[-1], 6) if len(s) else None,
             "offers_now": int(live.quote_id.nunique()) if len(live) else 0,
             "ask_now": ask_now,
-            "listed_now": listed, "units_day": W.rnd(per_day, 4),
+            "listed_now": listed,
             "listed_days": W.rnd(listed / per_day, 4) if per_day > 0 else None,
             "first_seen": W.ms(t_first),
             "timed": len(series["timed"]),   # time-limited copies' sales and offers, not in the fair price
         }
-    shared = keep_shared([t for t in (*(FACTORS or ()), *(W.EQUIP[:2] if W.EQUIP else ())) if isinstance(t, dict)])
+    shared = keep_shared([t for t in (W.EQUIP[:2] if W.EQUIP else ()) if isinstance(t, dict)])   # (FACTORS: main's)
     global WORKERS
     if not shared:
         WORKERS = min(WORKERS, 2)   # (each copies ~1 GB then: 2 workers 5.5 GB, 5 over 8 GB, 2026-11-22)
@@ -333,7 +334,6 @@ def write(tmp, model, step_min, gen, shards):
     # (each group's rows; items.json in key order, as the whole tables' keys)
     rows = sorted((r for part in _map(rows_of, shards, chunk=1, fresh=True) for r in part), key=lambda r: r["key"])
     meta = {"generated_ms": gen, "snapshot_ms": W.ms(T), "fair_model": "simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)",
-            "step_min": step_min, "sigma_group": (getattr(model, "fit_info", None) or {}).get("sigma_group"),
             "first_ms": min((r["first_seen"] for r in rows), default=W.ms(T)),
             "n_priced": sum(r["fair"] is not None for r in rows)}
     W.write_json(os.path.join(tmp, "items.json"), {"meta": meta, "items": rows})
@@ -356,7 +356,7 @@ def main(argv=None):
     # (owner, 2026-11-23: the history frozen, only what's new or can still change made again; a group of items at a time)
     global PERM, FACTORS, LABELS, LIVE, GROUPS
     LIVE = fair_store.update()
-    PERM = H.permanent_items()
+    PERM = LIVE.perm
     FACTORS, LABELS = equip_factors()
     gc.collect()
     keep_shared([t for t in (FACTORS or ()) if isinstance(t, dict)])

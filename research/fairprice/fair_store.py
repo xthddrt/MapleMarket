@@ -40,9 +40,9 @@ import mm_paths  # noqa: E402
 import data as H  # noqa: E402
 import quote_book  # noqa: E402
 
-VERSION = 2
+VERSION = 3   # (3: the UNREAD columns not stored, 2026-11-24)
 N_SHARDS = 64            # groups of items (item_id % N_SHARDS): ~1/64 of the history in memory per worker
-SALES_OVERLAP_H = 24.0   # the sales of the last 24 h are made again at each export (owner, 2026-11-23: "at most say 24h")
+SALES_OVERLAP_H = 12.0   # the sales of the last 12 h are made again at each export (owner, 2026-11-24; 24 h from 11-23; quote_book.OVERLAP_H)
 MERGE_PIECES = 16        # a group's files merged into one when it has more (one more file per export)
 DIR = os.path.join(os.path.dirname(H.CACHE), "fair_store")
 INDEX = os.path.join(DIR, "index.pkl")
@@ -176,10 +176,15 @@ class _Keys:
         return H._keys_frame(k1)
 
 
+# (columns the harness's tables carry that export_fair.py never reads: not stored, owner 2026-11-24 "remove all the excess")
+UNREAD = ["seen", "category", "is_cash", "segment", "main_delta", "qty_bundles", "shop_session", "liftable"]
+
+
 def _write_pieces(df, what, tag, pieces, sub=""):
-    """df's rows, by group, as new files [<sub>/]<group>-<tag>-<what>.pkl."""
+    """df's rows, by group, as new files [<sub>/]<group>-<tag>-<what>.pkl (without the UNREAD columns)."""
     if not len(df):
         return
+    df = df.drop(columns=UNREAD, errors="ignore")
     sh = _shard(df.item_id.values)
     for g in np.unique(sh).tolist():
         name = os.path.join(sub, f"{g:02d}-{tag}-{what}.pkl")
@@ -236,8 +241,8 @@ class Live:
     2026-11-23); the quote store's index (its drops, read with the frozen rows); each quote's last reading's listing,
     over every reading of it (q2l)."""
 
-    def __init__(self, keys, qs, pieces, last, n_sales, n_quotes, empty):
-        self.keys, self.qs, self.pieces, self.last = keys, qs, pieces, last
+    def __init__(self, keys, qs, pieces, last, n_sales, n_quotes, empty, perm):
+        self.keys, self.qs, self.pieces, self.last, self.perm = keys, qs, pieces, last, perm   # (perm: H.permanent_items)
         self.n_sales, self.n_quotes, self.empty = n_sales, n_quotes, empty   # (empty: the two tables' columns)
 
     def q2l(self, quote_ids):
@@ -258,7 +263,7 @@ def update(log=print):
     qs = quote_book._read_store()
     db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
     try:
-        perm = H.permanent_items()
+        perm = H.permanent_items()   # (export_fair.py reads it back: Live.perm)
         ids = H.same_item_ids(counts=H.name_id_counts(db))
         dup = sorted(int(i) for i in mm_paths.duplicate_sales(mm_paths.DB))
         if len(dup) != H.N_DOUBLE_COUNT:
@@ -335,11 +340,12 @@ def update(log=print):
             os.remove(os.path.join(DIR, "live", name))
         _write_pieces(ls, "sales", "live", pieces, sub="live")
         _write_pieces(lq.assign(_c=np.int32(-1)), "quotes", "live", pieces, sub="live")
-        n_ls, n_lq, empty = len(ls), len(lq), (ls.iloc[:0], lq.iloc[:0].assign(_c=np.int32(-1)))
+        n_ls, n_lq, empty = len(ls), len(lq), (ls.iloc[:0].drop(columns=UNREAD, errors="ignore"),
+                                               lq.iloc[:0].drop(columns=UNREAD, errors="ignore").assign(_c=np.int32(-1)))
         del ls, lq
         log(f"fair store: {n_q:,} readings and {n_s:,} sales frozen now; live {n_lq:,} readings, {n_ls:,} sales "
             f"({time.time() - t0:.0f} s)")
-        return Live(kf, qs, pieces, last, n_ls, n_lq, empty)
+        return Live(kf, qs, pieces, last, n_ls, n_lq, empty, perm)
     finally:
         db.close()
 

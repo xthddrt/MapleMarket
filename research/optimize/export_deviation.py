@@ -2,7 +2,7 @@
 offer of the items we buy, the rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
 stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
 discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
-if bought and sold at our list price, and the live buy rule's limit and discount. Run by refresh_scalp.py --fair right
+if bought and sold at our list price. Run by refresh_scalp.py --fair right
 after the Fair export (its fair and sigma lines: central/fair_web; no feed needed since 2026-11-19, the refresh as fast as
 possible); deploy/push_backtest.py deviation copies it to the server.
 
@@ -42,8 +42,9 @@ EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
-COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "roi_slot", "limit", "disc",
-        "buys", "s24", "units", "lesser"]   # (lesser: 1 a Lesser stat scroll, its own slot charge: OWNER_DECISIONS 46)
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units"]
+# (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess"; the old rule's roi_slot, limit, disc,
+#  buys and lesser went: the page works out its S-curve and live bids itself)
 # kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS
 
 
@@ -66,13 +67,10 @@ def stackable(db):
 
 
 def items(db, buy):
-    """{item_id: {fair, sigma_log10, n_sales, sales_24h, kind, stack}} of the items shown, from the Fair tab's items.json:
-    the items we buy (S / N), every star and bullet (R) and EXTRA_IDS (O)."""
+    """{item_id: {fair, sigma_log10, sales_24h, kind}} of the items shown, from the Fair tab's items.json: the items we
+    buy (S / N), every star and bullet (R) and EXTRA_IDS (O)."""
     fw = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))["items"]
     stack_ids = stackable(db)
-    have = {c[1] for c in db.execute("PRAGMA table_info(game_items)")}
-    stack = (dict(db.execute("SELECT item_id, COALESCE(stack_limit, max_stack, 1) FROM game_items"))
-             if {"stack_limit", "max_stack"} <= have else {})
     out = {}
     for r in fw:
         k = str(r.get("key", ""))
@@ -82,8 +80,8 @@ def items(db, buy):
         kind = ("R" if iid // 10000 in RECHARGE else "O" if iid in EXTRA_IDS
                 else ("S" if iid in stack_ids else "N") if iid in buy else None)
         if kind:
-            out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100), "n_sales": r.get("sales"),
-                        "sales_24h": r.get("sales_24h"), "kind": kind, "stack": (stack.get(iid) or 1) > 1}
+            out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
+                        "sales_24h": r.get("sales_24h"), "kind": kind}
     return out
 
 
@@ -92,8 +90,7 @@ def build(db_path, hours=WINDOW_H):
     buy = {int(i) for i in trade_items.buy_ids(db)}
     fi = items(db, buy)
     untr = {r[0] for r in db.execute("SELECT item_id FROM nx_trade_reads GROUP BY item_id HAVING max(untradable) = 1")}
-    gname = dict(db.execute("SELECT item_id, name FROM game_items"))   # (the full game name: a listing's can be cut short)
-    mf, M = dict(BR.SAVED), BR.SAVED["trading_mesos"]   # (the live rule: buyer.rule_params / trading_mesos)
+    mf = dict(BR.SAVED)   # (the live rule's list price and fee: buyer.rule_params)
     last = db.execute("SELECT max(scanned_at) FROM scans").fetchone()[0]
     since = (datetime.fromisoformat(last) - timedelta(hours=hours)).isoformat()[:16]
     have = {r[1] for r in db.execute("PRAGMA table_info(listings)")}   # (a copy from before listings had expires_at)
@@ -130,18 +127,16 @@ def build(db_path, hours=WINDOW_H):
             sold.setdefault(iid, []).append(iso_ms(at))
     for v in sold.values():
         v.sort()
-    lines, young = {}, 0
+    lines = {}
     for (seller, iid, each), (_, t, m, name, expires, units) in offers.items():
         if bisect.bisect_left(sold.get(iid, []), iso_ms(t)) < BR.MIN_SALES:
-            young += 1
             continue
         r = fi[iid]
         sig = r["sigma_log10"]
         if expires and iid in perm:
             timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
-        kind = r["kind"]
-        F, st = float(r["fair"]), kind == "S" or (kind == "O" and r.get("stack"))   # (st: a unit's slot charge, not a piece's)
+        kind, F = r["kind"], float(r["fair"])
         # the fair and sigma when the offer was seen (the Fair tab's line), not the feed's latest: 2026-11-18, Pink Rabbit
         # Puppet rose 540k -> 704k in a day and yesterday's 550k asks all showed as -3.9 sigma (feed's: no line)
         if iid not in lines:
@@ -151,35 +146,16 @@ def build(db_path, hours=WINDOW_H):
         if k:
             _, F, sig = L[k - 1]
         sell = BR.store_price(F, mf["loc"])
-        nm = gname.get(iid, name)
-        lim = BR.limit_price(mf, st, F, M, nm)
-        a = BR.slot_charge(st, M, F, nm)
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
-                    round(100 * (0.97 * sell - each) / each, 1), round(100 * (0.97 * sell - each - a) / each, 1),
-                    round(lim), round(100 * (1 - lim / F), 1),
-                    1 if iid in buy and BR.units_trigger(mf, st, units, F, each, M, float(sig), nm) > 0 else 0,
-                    r.get("sales_24h") or 0, units, 1 if kind == "S" and BR.is_lesser(nm) else 0])
+                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units])
     out.sort(key=lambda x: x[6])
-    meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out), "n_timed": len(timed), "n_young": young,
-            "min_sales": BR.MIN_SALES,
+    meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "rule": BR.s_describe() if getattr(BR, "USE_S_CURVE", False) else
-                    f"{BR.A_SCROLL_UNIT:,} a scroll unit ({BR.A_SCROLL_LESSER:,} a Lesser scroll's) / {BR.A_PIECE:,} an "
-                    f"NX piece slot charge, cushion "
-                    f"{BR.K_REF:.0%}, cap {BR.CAP:.2f} x fair, list at {mf['loc']:.2f} x fair rounded down to 3 digits then 9s"
-                    + (f"; any offer at or below {BR.SIGMA_BUY:g} sd under fair"
-                       + (f" and at or under {BR.SIGMA_BUY_MAX_RATIO:g} x fair"
-                          if getattr(BR, "SIGMA_BUY_MAX_RATIO", None) is not None else "")
-                       if BR.SIGMA_BUY is not None else "")
-                    + (f"; any offer at or under {BR.RATIO_BUY:g} x fair" if getattr(BR, "RATIO_BUY", None) is not None else ""),
-            "slot_charge": {"scroll": BR.A_SCROLL_UNIT, "lesser": BR.A_SCROLL_LESSER, "nx": BR.A_PIECE},
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
             "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])) for k, st in (("S", True), ("N", False))}}
                            if getattr(BR, "USE_S_CURVE", False) else None),
-            "cushion": BR.K_REF, "cap": BR.CAP,
-            "fee": mf["fee"], "sigma_buy": BR.SIGMA_BUY, "sigma_buy_max_ratio": getattr(BR, "SIGMA_BUY_MAX_RATIO", None),
-            "ratio_buy": getattr(BR, "RATIO_BUY", None)}   # (the page's what-if controls start from these)
+            "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 
 
