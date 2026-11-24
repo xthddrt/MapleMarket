@@ -35,7 +35,8 @@ while os.getppid() == PARENT:
         while os.getppid() == PARENT:
             while d.pending_events():
                 e = d.next_event()
-                if e.type == X.CreateNotify:
+                # (Wine sets its own NotUseful after creating a window: again when it is shown or moved)
+                if e.type in (X.CreateNotify, X.MapNotify, X.ConfigureNotify):
                     keep(e.window)
             d.flush()
             time.sleep(0.05)
