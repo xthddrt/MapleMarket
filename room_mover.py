@@ -12,6 +12,7 @@ Entering a room puts the character on that room's exit portal, and crawling does
 Up again leads back to the Entrance.
 """
 import json
+import concurrent.futures
 import os
 import random
 import re
@@ -2065,7 +2066,7 @@ def recently_crawled(db, ch, minutes, log=print):
     try:
         import sync_client
         if sync_client.configured():
-            cov = sync_client.get(sync_client.load_config(), "/api/coverage", timeout=15)
+            cov = coverage(sync_client.load_config())
             since = time.time() - minutes * 60
             for c, room, at, _machine in cov.get("rooms", []):
                 t = _jd(at)
@@ -2101,6 +2102,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     import buyer
     while queue:
         room = queue.pop(0)
+        if not queue and LAST_ROOM_HOOK[0]:
+            LAST_ROOM_HOOK[0]()
         room_crawler.login.check_connected()   # (cut off since the last room: log back in now, not after this one fails)
         stop_now = os.path.join(sr.ROOT, "stop_now.txt")   # (a stop between rooms, keys let go: a runner ended from
         if os.path.exists(stop_now):                       #  outside mid-walk kept Left held, 2026-10-15 08:46)
@@ -2267,6 +2270,18 @@ def rotated(channels, k):
     return channels[k:] + channels[:k]
 
 
+COVERAGE_REUSE_S = 60   # /api/coverage asked again only after this: the next channel's pick and its room memory ask
+_COVERAGE = [0.0, None]  # seconds apart (a server round trip each, ~0.35 s through the VPN; owner, 2026-11-24)
+
+
+def coverage(cfg):
+    import sync_client
+    if _COVERAGE[1] is None or time.time() - _COVERAGE[0] > COVERAGE_REUSE_S:
+        _COVERAGE[1] = sync_client.get(cfg, "/api/coverage", timeout=15)
+        _COVERAGE[0] = time.time()
+    return _COVERAGE[1]
+
+
 BUSY_S = 10 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked
 
 
@@ -2296,7 +2311,7 @@ def channel_ages(channels, rooms, db=None, log=print):
             except SystemExit as e:   # (config.local.json incomplete: load_config exits; not a reason to stop scraping)
                 raise RuntimeError(f"config.local.json: {e}") from None
             me = cfg.get("machine")
-            cov = sync_client.get(cfg, "/api/coverage", timeout=15)
+            cov = coverage(cfg)
             for ch, room, at, _machine in cov.get("rooms", []):
                 t = _jd(at)
                 if t is not None:
@@ -2383,7 +2398,7 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     return pick
 
 
-def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
+def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     """--next oldest, after each channel: change to the first channel of `order` (stalest first) that lets us in, the
     stalest tried TRIES_BY_RANK[0] times, the next TRIES_BY_RANK[1], every other once; a channel another PC holds
     (claim_channel) is passed over. The game must be in the Entrance. Returns (channel or None, stuck,
@@ -2391,7 +2406,7 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
     import channel
     rank, warned = 0, False
     for i, cand in enumerate(order):
-        claimed, why = claim_channel(order[i:])
+        claimed, why = first_claim if i == 0 and first_claim else claim_channel(order[i:])
         if claimed is None and why.startswith("every channel is taken"):
             log(f"  {why}")
             return None, False, failed_in_a_row
@@ -2419,6 +2434,20 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
 
 
 CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed
+
+
+LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
+
+
+def _pick_next(channels, rooms, skip):
+    """channel_order and the first claim, for a thread (its own database connection): (order, (claimed, why), the
+    lines it logged)."""
+    lines = []
+    order = channel_order(channels, rooms, skip=skip, db=None, log=lines.append)
+    return order, (claim_channel(order) if order else None), lines
+
+
+_PICKER = concurrent.futures.ThreadPoolExecutor(1)
 
 
 def claim_channel(order):
@@ -2534,6 +2563,7 @@ def _main(argv=None):
     if oldest:
         queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
     n = 0
+    nxt = [None]   # the next channel's pick being made in the background (LAST_ROOM_HOOK)
     while queue:
         ch = queue.pop(0)
         if oldest and ch == "pick":
@@ -2541,7 +2571,22 @@ def _main(argv=None):
             # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
             # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. A refused channel is
             # tried again after the very next channel: enter_stalest, TRIES_BY_RANK; owner, 2026-11-15.)
-            order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
+            order, first_claim = None, None
+            if nxt[0] is not None:   # (picked and claimed while the last channel's last room was crawled: ~0.7 s of
+                # server round trips off the switch; owner, 2026-11-24: "the switch take slightly longer than needed")
+                try:
+                    order, first_claim, lines = nxt[0].result()
+                    for line in lines:
+                        print(line)
+                    order = [c for c in order if c not in refused] or None
+                    if order is None or (first_claim and first_claim[0] is not None and first_claim[0] not in order):
+                        first_claim = None
+                except Exception as e:   # noqa: BLE001  (asked again here, as before)
+                    print(f"  the next channel's pick in the background failed ({type(e).__name__}: {e})")
+                    order, first_claim = None, None
+                nxt[0] = None
+            if order is None:
+                order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
             if not order:
                 continue   # (every channel had no room to enter this pass)
             n += 1
@@ -2553,7 +2598,7 @@ def _main(argv=None):
                 import login   # (stuck: the client restarted, owner 2026-10-14; GameRestarted ends the pass)
                 login.restart_or_stop("couldn't get to the Entrance", print)
                 break
-            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row)
+            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row, first_claim=first_claim)
             if channel.MISMATCHES:
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
@@ -2650,7 +2695,11 @@ def _main(argv=None):
                 print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {window:.0f} min: not again"
                       + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
+        if oldest:
+            LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(
+                _pick_next, channels, rooms, set(refused)))
         skipped = sweep(hwnd, todo, crawl)
+        LAST_ROOM_HOOK[0] = None
         swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
         if oldest and skipped is not None and todo and set(todo) <= set(skipped):
             # (no room of it could be entered: its rooms stay the stalest, so without this it's picked again and again;
