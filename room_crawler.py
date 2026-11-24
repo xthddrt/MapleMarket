@@ -799,6 +799,7 @@ PACKET_SERVER_CLOSE_WAIT_S = 1.5   # the server's close follows the leave in 0.1
 # adds PRESS_STEP_UP_S, every PRESS_EASE_EVERY clicks that do take off PRESS_STEP_DOWN_S, within PRESS_AFTER_LEAVE_RANGE.
 PRESS_AFTER_LEAVE = [0.20]          # (mutable: learnt over the run; 0.20: a visit at ~0.38 s, under the 0.57 s before)
 PRESS_AFTER_LEAVE_RANGE = (0.05, 0.45)
+UP_AFTER_LEAVE_S = 0.40   # the room's exit Up after the last shop's leave: the game ignores it before (see the room's end)
 PRESS_STEP_UP_S, PRESS_STEP_DOWN_S, PRESS_EASE_EVERY = 0.05, 0.01, 20
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
@@ -2122,10 +2123,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # (the Up that leaves the room is ignored for a moment after the last shop's window closes, as a click is: parked
     #  early at the last shop, Up came ~0.05 s after the Esc and every room's first Up missed, 3 s each (2026-11-23
     #  21:18-21:25). Not the server's close: through :7's VPN it came 0.8-1.0 s after the leave, and an Up 0.42-0.64 s
-    #  after it went through. The same wait as the next shop's press, PRESS_AFTER_LEAVE; room_mover presses again
-    #  after 0.3 s if missed)
+    #  after it went through; at PRESS_AFTER_LEAVE (0.20 s) every first Up missed (21:31-21:35, the retry 0.3 s later
+    #  took it: 0.63-0.68 s). UP_AFTER_LEAVE_S, then room_mover presses again every 0.15 s until the fade starts)
     if LAST_LEAVE[0] and time.time() - LAST_LEAVE[0] < 2:
-        time.sleep(max(0.0, LAST_LEAVE[0] + PRESS_AFTER_LEAVE[0] - time.time()))
+        time.sleep(max(0.0, LAST_LEAVE[0] + UP_AFTER_LEAVE_S - time.time()))
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
           + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
           + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
