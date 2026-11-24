@@ -1304,6 +1304,8 @@ def listen_for_f10():
 
 INTERRUPT = None          # the money account (room_mover): a function, True when a buy order waits: leave the room now
 LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
+LATE_SHOPS = [0]   # shops the server listed only after the last crawl_room's list was read (room_mover crawls the
+                   # room once more for them before leaving)
 SPACE_CHECK = None        # the pre-shop (room_mover; money_swap.space_check): called with (hwnd, db, room, look) right after
                           # the room is looked at, before any shop: may open our store there (money_swap.ShopTime) or try
                           # its spots and come back to the entrance (SpaceTried); None: nothing
@@ -1454,6 +1456,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     sign points or with their titles are opened (the crawl is saved as not complete); without, the crawl stops between
     two shops when INTERRUPT says an order waits."""
     global LAST_INTERRUPTED
+    LATE_SHOPS[0] = 0
     LAST_INTERRUPTED = False
     t_look = time.time()
     import packet_shop
@@ -2097,6 +2100,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # the next visit). The list now has owners the one used lacked (or they opened since): not complete.
             late = packet_shop.room_shops(room) if finished_all and listed is not None else None
             missed = [o for o in late or {} if o not in listed]
+            LATE_SHOPS[0] = len(missed)
             if missed:
                 finished_all = False
                 print(f"  note: the server lists {len(missed)} shops now that its list lacked when the room was "

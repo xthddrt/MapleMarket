@@ -2189,6 +2189,13 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 room_crawler.SPACE_CHECK = money_swap.space_check if money and swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
+                    if room_crawler.LATE_SHOPS[0] and not room_crawler.LAST_INTERRUPTED:
+                        # (the server listed shops only after the room's list was read, its players coming in
+                        #  batches: once more for them before leaving, the shops just read skipped as read before;
+                        #  owner, 2026-11-23 22:10, room 4: 8 listed on entering, 13 more after, 1 shop opened)
+                        log(f"  the server listed {room_crawler.LATE_SHOPS[0]} more shops after the room's list was "
+                            "read: crawling the room once more for them")
+                        crawl(room)
                 except (money_swap.ShopTime, money_swap.Stop, room_crawler.login.Disconnected):
                     raise   # (our store opened in this room: the shop from now; the owner's needed; or disconnected)
                 except room_crawler.SpaceTried:
