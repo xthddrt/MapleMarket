@@ -37,9 +37,13 @@ faster packet path comes back, and before trusting anything client-server report
     .venv/bin/python tools/remap_packets.py before.jsonl -- AFTER.jsonl \
         --md tools/packet_numbers_<date>.md \
         --renumbering ~/client-server/traffic/renumbering/<date>.json \
-        --from <date>T00:00:00-06:00 --build 0x<new build> \
+        --from <end of the last old-build session> --build 0x<new build> \
         [--confirm S:0xOLD=0xNEW:"why" ...]
 
+- `--from` is when the new numbering starts for recordings that don't name their build (client-server's): the end of the
+  last session that ran the old build, not the update day's midnight. 2026-11-24: the old build ran until 01:32:47 (a
+  session started the evening before), so `2026-11-24T01:33:00-06:00`; with 00:00 its last 90 minutes, exit reports
+  included, were read with the new numbers. The same time goes in the new set's `from_ns` (step 4).
 - The first table is the shift per run (2026-11-24: `S 0x0..0x398 +0`, `S 0x44e..0x62c -1`, `C 0x70..0x2d8 +0`,
   `C 0x406..0x429 -1`); the rest says how each message was placed: `matched` (by content) or `run ...` (by its
   neighbours only). **A message placed by its run only is a guess until step 3 checks its body.**
@@ -82,7 +86,7 @@ a test pins its Feed (`feed.numbers = packet_numbers.for_build(0x6AFD0604)`), as
 ## 4. Add the set and its test
 
 - `packet_numbers.py`: a new first entry in `SETS`: `name` (the date), `builds` (the new PE stamp:
-  `packet_numbers.game_build()`), `from_ns` (the update day 00:00 CST, for recordings without a build record), the
+  `packet_numbers.game_build()`), `from_ns` (the `--from` time of step 2, for recordings without a build record), the
   numbers, `client_table_base`, `layout` (unchanged unless `check_shop_layout.py` says otherwise).
 - `tests/test_opcodes_<date>.py` and `tests/fixtures/opcodes_<date>.json`: one recorded visit (the room's set field, the
   owner's sign, the client's visit, header, list, the server's close, the client's leave), read by the parsers and the

@@ -33,7 +33,7 @@ LAYOUT_2026_11_15 = {"enter_account_at": 2, "enter_character_at": 6, "leave_char
 SETS = [
     {"name": "2026-11-24",   # tests/test_opcodes_20261124.py: remap_packets on 11-23 -> 11-24 (S 0x44e..0x62c all -1, the
      "builds": (0x6B04BC71,),   # rest +0), the shop messages checked on 16 visits (ch1, 11:29) against the screen's read
-     "from_ns": 1795500000 * 10**9,   # (2026-11-24 00:00 CST)
+     "from_ns": 1795505580 * 10**9,   # (2026-11-24 01:33 CST: the old build ran until 01:32:47 here, past midnight)
      "server": {"set_field": 0x1A5, "user_enter_field": 0x229, "user_leave_field": 0x22A,
                 "change_channel_refused": 0x1B4,   # (not seen yet: its run 0x1a4..0x1c6 is +0)
                 "shop_header": 0x577, "shop_item_list": 0x578, "opcode_table": 0x32},
