@@ -26,7 +26,7 @@ checks = [
      {op(b) for b in B.values()} <= set(packet_numbers.for_build(0x6AFD0604)["server"].values()), True),
     ("set field: room 17, ch15", (ps.map_id(B["set_field"]) - ps.FM_MAP, ps.channel_of(B["set_field"])), (17, 15)),
     ("the shop owner's sign", ps.parse_shop(B["shop_owner"]), {"title": "chillin", "shop_id": 45, "users": 2, "x": 652,
-                                                              "y": -86}),
+                                                              "y": -86, "permit": 5140000}),
     ("the shop's header", ps.parse_header(B["shop_header"]), {"object_id": 45, "title": "chillin", "seller": "Byung2",
                                                               "seller_id": 95211080}),
     ("the shop's list: 3 slots, the first 2043102 at 499,999", (len(ps.parse_items(B["shop_list"])),

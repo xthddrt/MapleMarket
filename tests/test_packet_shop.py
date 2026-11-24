@@ -283,6 +283,15 @@ try:
     check("scan: every slot", [i["position"] for i in got["items"]], [0, 1, 2, 3, 4])
     check("scan: the buy check sees the whole list once (dry run), with this shop's title", list(hooked),
           [(5, 0, "NotAmy", "NX")])
+    grabs, n_hooked = [], len(hooked)
+    sr.grab = lambda hwnd: grabs.append(1) or FRAME
+    sr._LAST_ANCHOR[0] = (100, 100)
+    got = ps.scan(None, 17, since, log=logs.append, shot=False)
+    check("scan shot=False (the crawl's packet-driven visits): the server's data, no screenshot, no images, the buy "
+          "check run", (got["seller"], got["title"], len(got["items"]), got["rows_img"], got["title_img"], len(grabs),
+                        len(hooked) - n_hooked), ("NotAmy", "NX", 5, None, None, 0, 1))
+    del hooked[n_hooked:]
+    sr.grab = lambda hwnd: FRAME
     screen["seller"] = ("NotAmi", True)
     check("scan: another seller on screen (read exactly): the server's data all the same (packets win, 2026-11-17)",
           (ps.scan(None, 17, since, log=logs.append)["seller"], "the server's data is used" in logs[-1]), ("NotAmy", True))

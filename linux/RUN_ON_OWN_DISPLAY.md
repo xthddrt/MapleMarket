@@ -160,6 +160,17 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
       sudo linux/vpn_netns.sh status 5              # the IP seen from inside
       sudo linux/vpn_netns.sh history 5             # the exit IPs this display's sandbox has run under, newest first
 
+  **A new exit IP means the owner signs in** (owner, 2026-11-23: "with each new vpn ip address used per account i need to fully
+  sign in for the account. so you need to flag it and prompt me to sign in wait for that then restart scraper"): Google asks to
+  verify the account on an address it hasn't seen. `account_recover_mac` keeps each account's signed-in exits in
+  `logs/signed_in_exits.json` (the exit as the internet sees it: `vpn_netns.sh status`, "seen from inside"). When the game has to
+  be started on an exit not in it, the runner opens the launcher once, goes as far as it can by itself (Continue with Google, the
+  account), raises the alert `new_vpn_exit` (the log and a desktop notification, again every 10 minutes) and waits up to 2 hours
+  for the launcher's PLAY without quitting the launcher under the owner; then it plays, records the exit and scrapes. An exit can
+  change by itself: on 2026-11-23 at 15:52 mm5's residential exit went from 68.147.125.83 to 24.64.249.97 with the tunnel up
+  (mystvpn kept saying the old one), the game's connection died, and the runner restarted it; mystvpn can't ask for an IP (its
+  0.3.2 API takes only country, city, IP type and reset_connection).
+
   **Restarting the display, the sandbox or the game keeps the tunnel and its IP**; only `connect` (after a reboot, a
   Wi-Fi change or by hand) asks Mysterium for a new exit, and `mystvpn` cannot ask for a particular IP (only country and
   city; `refresh` went to Germany). So each sandbox start (`check`) notes its exit IP in `/root/mystvpn-mm<display>/exit-history`,

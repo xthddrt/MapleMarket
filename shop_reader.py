@@ -488,20 +488,35 @@ def press():
 _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
 
 
-def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN):
+PLACED_PX = 3              # (placed) the cursor this close to the point already: no glide
+PLACED_HOVER_S = (0.005, 0.015)   # ... and this short a pause before pressing: it has rested there while the last shop
+                                 # opened, was read and closed (~0.5 s; owner, 2026-11-23: "minimum wait time between shop
+                                 # close confirmation and next shop open click")
+
+
+def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False):
     """Glide to client coordinates (x, y), give or take a couple of pixels (jitter_x sideways,
     jitter_y up and down), and
-    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel)."""
+    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel).
+    placed: (x, y) is the exact point (its wobble chosen already, room_crawler's pre-move to the next shop while the
+    last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
-    tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
-    move_mouse(tx, ty, margin=margin)
+    if placed:
+        tx, ty = left + x, top + y
+        cx, cy = gio.cursor_pos()
+        there = abs(cx - tx) <= PLACED_PX and abs(cy - ty) <= PLACED_PX
+    else:
+        tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
+        there = False
+    if not there:
+        move_mouse(tx, ty, margin=margin)
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
+    time.sleep(random.uniform(*PLACED_HOVER_S) if there else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
@@ -524,9 +539,10 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN)
 _LAST_ANCHOR = [None]   # where the shop window was found last (it opens in the same place every time)
 
 
-def find_anchor(frame):
+def find_anchor(frame, local_only=False):
     """Top-left of the shop window's buttons, or None. Looks where it was last time first (a small
-    area: ~1 ms instead of ~50 ms for the whole screen), then everywhere."""
+    area: ~1 ms instead of ~170 ms for the whole screen on the Linux PC), then everywhere; local_only (and a place
+    known): only there (room_crawler's quick checks, which search the whole screen now and then)."""
     th, tw = TEMPLATE.shape[:2]
     last = _LAST_ANCHOR[0]
     if last is not None:
@@ -536,6 +552,8 @@ def find_anchor(frame):
             _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, TEMPLATE, cv2.TM_CCOEFF_NORMED))
             if score >= ANCHOR_MIN_SCORE:
                 return x0 + loc[0], y0 + loc[1]
+        if local_only:
+            return None
     _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, TEMPLATE, cv2.TM_CCOEFF_NORMED))
     if score >= ANCHOR_MIN_SCORE:
         _LAST_ANCHOR[0] = loc
@@ -2882,10 +2900,13 @@ def save_scan(db, scan):
     title, seller, room, items = scan["title"], scan["seller"], scan["room"], scan["items"]
     for it in items:
         sales.one_set(it)   # (a star or bullet set: one item at its price, owner 2026-11-19)
-    image_path = capture_path("rows", room, seller)
-    cv2.imwrite(image_path, scan["rows_img"])
-    title_path = capture_path("title", room, seller)
-    cv2.imwrite(title_path, scan["title_img"])
+    image_path = title_path = None   # (none from the crawl's packet-driven visits: no screenshot, packet_shop.scan)
+    if scan.get("rows_img") is not None:
+        image_path = capture_path("rows", room, seller)
+        cv2.imwrite(image_path, scan["rows_img"])
+    if scan.get("title_img") is not None:
+        title_path = capture_path("title", room, seller)
+        cv2.imwrite(title_path, scan["title_img"])
     seller_path = None
     if scan.get("seller_img") is not None:
         seller_path = capture_path("seller", room, seller)
