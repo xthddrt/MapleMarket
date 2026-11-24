@@ -1830,7 +1830,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             if visits_known and opened is None:
                 visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
             via_packets = False
-            if opened is None and visited and PACKET_DRIVEN and PREMOVE and queue:
+            if opened is None and visited and PACKET_DRIVEN and PREMOVE:
                 # (the visit went out: while the server answers, the cursor goes to the next shop's point; owner,
                 #  2026-11-23: "pre-move the mouse to the next shop's box ... when you click esc ... immediately open
                 #  the next shop")
@@ -1838,7 +1838,14 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 #  sign for nothing; owner, 2026-11-23: "you are still hovering over a shop with a red circle")
                 nxt = next((q for q in queue if ((view or {}).get(ids.get(q[1])) or {}).get("users") != 1), None)
                 ni, (nx, ny), nretry = nxt or (None, (None, None), None)
-                if nxt and outcome[(nx, ny)][0] != "logged":
+                if nxt is None:
+                    # (the room's last shop: to the park spot over the character's name now, so the end of the room
+                    #  finds the cursor parked and settled; owner, 2026-11-23: "pre-hover to the name tag right after
+                    #  clicking last shop and that went through")
+                    left, top, _, _ = sr.client_rect(hwnd)
+                    px0, py0, px1, py1 = ROOM_PARK
+                    sr.move_mouse(left + random.randint(px0, px1), top + random.randint(py0, py1), duration=PREMOVE_GLIDE_S)
+                elif outcome[(nx, ny)][0] != "logged":
                     nb = board_clicks.get((nx, ny))
                     ncx, ncy = click_spot((nx, ny), nb, frame.shape[1], again=bool(nretry or misclicked.get(ni)))
                     if not on_minimap_bar(ncx, ncy):
