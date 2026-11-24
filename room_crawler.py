@@ -1829,8 +1829,11 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 # (the visit went out: while the server answers, the cursor goes to the next shop's point; owner,
                 #  2026-11-23: "pre-move the mouse to the next shop's box ... when you click esc ... immediately open
                 #  the next shop")
-                ni, (nx, ny), nretry = queue[0]
-                if outcome[(nx, ny)][0] != "logged":
+                # (not to a shop the server lists as being set up: its turn skips it, and the cursor rested on its red
+                #  sign for nothing; owner, 2026-11-23: "you are still hovering over a shop with a red circle")
+                nxt = next((q for q in queue if ((view or {}).get(ids.get(q[1])) or {}).get("users") != 1), None)
+                ni, (nx, ny), nretry = nxt or (None, (None, None), None)
+                if nxt and outcome[(nx, ny)][0] != "logged":
                     nb = board_clicks.get((nx, ny))
                     ncx, ncy = click_spot((nx, ny), nb, frame.shape[1], again=bool(nretry or misclicked.get(ni)))
                     if not on_minimap_bar(ncx, ncy):
