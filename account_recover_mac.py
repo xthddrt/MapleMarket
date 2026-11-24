@@ -567,17 +567,30 @@ def sign_in_with_google(account, log):
     _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
                     # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
                     stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
-    end = time.time() + 20
+    signin_page = lambda: _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))  # noqa: E731
+    end, address_given = time.time() + 20, False
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
-        wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
+        wins = signin_page()
         if not wins:
             break
         img, _, _ = _grab(wins[:1])
         joined = " ".join(w for w, _, _ in _words(img)).lower()
+        if "email or phone" in joined and not address_given:
+            # (Google forgot the account after its choice and asked for the address again: the address from Chrome's
+            #  own suggestion under the field, then Next; the password after it stays the owner's. Owner, 2026-11-23,
+            #  :7: "you need to enter the gmail login and then the passcode")
+            _find_and_click(signin_page, lambda w: w.strip() == "email", "the address field", log)
+            _find_and_click(signin_page, lambda w: is_account(w, account), f"the suggested address {account}", log,
+                            timeout=10)
+            _find_and_click(signin_page, lambda w: w.strip() == "next", "Next", log, timeout=10)
+            address_given, end = True, time.time() + 20
+            continue
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
-        if "returning" in joined or "launcher" in joined or "nexon" in wins[0]["title"].lower():
+        # (not "nexon" in the title: Google's own "Sign in to continue to Nexon account" has it, and was taken for the
+        #  hand-back, 2026-11-23 20:46 on :7)
+        if "returning" in joined or "launcher" in joined or "returning" in wins[0]["title"].lower():
             log("  account fix: the browser says it's returning to the launcher")
             break
         time.sleep(1)
