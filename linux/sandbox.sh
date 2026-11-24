@@ -209,6 +209,14 @@ if ! up; then
     # region. Not determinable (no exit IP; or no region and a new IP): no start, never UTC (linux/sandbox_exit.py; the audit's `exit`)
     exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
     tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
+    # A tunnel that mystvpn calls connected but that reaches nothing is connected again, once per start (2026-11-23
+    # 09:00: :6's exit went dead, `check` kept passing, and every start was refused for 40 minutes)
+    if [ $rc != 0 ] && grep -q "exit IP of mm$N can't be read" "$STATE/exit.err"; then
+        echo "$(date '+%F %T') :$N's VPN exit reaches nothing: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
+        sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1
+        exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
+        tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
+    fi
     [ $rc = 0 ] && read -r TZN EXIT_REGION <<< "$exitout" || {
         cat "$STATE/exit.err" >&2
         echo "sandbox.sh: no sandbox for :$N: the location of its VPN exit can't be determined (above; logs/sandbox-$N.log). Check the tunnel: sudo linux/vpn_netns.sh status $N" >&2
