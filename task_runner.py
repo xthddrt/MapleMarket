@@ -557,6 +557,11 @@ try:
                         continue
                     if login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
+                        try:   # (what pays more at an NPC sold there first, when it's worth the trip: 20,000+)
+                            import npc_trip
+                            npc_trip.sell_held(hwnd, print)
+                        except Exception:   # noqa: BLE001  (never in the way of the store)
+                            traceback.print_exc()
                         store_since = time.time()
                         own_store = store.open_own(hwnd, print)
                         print("=== our store stands: waiting for buy orders in it" if own_store else

@@ -49,10 +49,10 @@ _inv = {"use": inventory["use"][:1],
                   {"slot": 1, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "odd"}}]}
 chosen, notes = store.plan(_inv, {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
 checks.append(("an equipment piece: listed at its copy's fair rounded down (not the feed's 5), one unit; a copy the "
-               "equipment table can't price: not listed",
+               "equipment table can't price: to the NPC (owner, 2026-11-25: where it pays more)",
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
-               ([("Red Hat", "equip", 1, 86_999)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
+               ([("Red Hat", "equip", 1, 86_999)], ["Red Hat: to the NPC (the equipment table can't price this copy)"])))
 chosen, _ = store.plan({"use": inventory["use"][:2], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
                        {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
 checks.append(("store order: equipment, then NX, then scrolls, each the dearest first (owner, 2026-11-25: \"equip first, "

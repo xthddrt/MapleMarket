@@ -95,6 +95,14 @@ _equip = {"table": None, "pulled": 0.0}
 # considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
 PIECE_MIN_FAIR = equip_feed.MIN_FAIR
 _held = {}                # item_id -> units that would have been bought this run (dry run)
+# Bought to sell to an NPC (owner, 2026-11-25: "lets do worth 2k+ and every item 25%+ under NPC"): an offer of an item we
+# don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices from 3+ identical sales)
+# at NPC_UNDER of its NPC price or less is noted; at the room's end (send_npc_room) the room's noted offers go as
+# orders ("purpose": "npc", served after every other order) when together they'd bring NPC_ROOM_MIN or more there.
+NPC_UNDER = 0.75
+NPC_ROOM_MIN = 2000
+NPC_ROOM = {"at": None, "orders": []}   # the room being read: (channel, room) and its noted offers
+_npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
 _refused = {"cost": None}  # the least the game refused for "not enough mesos" while our mesos couldn't be read
@@ -196,6 +204,11 @@ def order_units(order):
     sending PC decided at any stack the money account might hold (units_any_stack); 2026-10-12 08:00: two orders
     travelled to (25-30 s each, a room interrupted) were left by the rule with our stack of 0 and reported "not seen".
     None when the rule can't be applied here (no fresh feed, not the rule by trading mesos, an unknown item): go."""
+    if order.get("purpose") == "npc":   # (bought to sell to an NPC: still at NPC_UNDER of its NPC price or less)
+        npc, each = npc_price(order.get("item_id")), order["price"] / order["bundle_size"]
+        if npc > 1 and each <= NPC_UNDER * npc:
+            return int(order.get("units") or order["bundle_size"]), "for the NPC"
+        return 0, f"not {1 - NPC_UNDER:.0%} under its NPC price ({npc:,}) at {each:,.0f}"
     if order.get("item_id") is not None and is_equip(order["item_id"]):
         return (None, "equipment: the Equipment tab's rule decided it on the sending PC") if EQUIP_LIVE else \
             (0, "equipment buying is off (buyer.EQUIP_LIVE)")
@@ -387,6 +400,51 @@ def nx_ready(hwnd, anchor, row, item_id, name):
     return True, None
 
 
+def npc_price(item_id):
+    """The game's NPC price each for this item (0 when it has none: NX, a scroll's 1 is kept as 1)."""
+    if not _npc:
+        import sqlite3
+        db = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
+        _npc.update((i, p or 0) for i, p in db.execute("SELECT item_id, npc_price FROM game_items"))
+        _npc.setdefault(None, 0)
+    return _npc.get(item_id, 0)
+
+
+def npc_offer(it, each, slot, room, seller):
+    """Note an offer of an item we don't trade for an NPC order when it's at NPC_UNDER of its NPC price or less (a PC
+    that sends orders, a shop the crawler opened). The room's notes go at its end: send_npc_room."""
+    import orders
+    npc = npc_price(it["item_id"])
+    if npc <= 1 or each > NPC_UNDER * npc or sr.CURRENT_SIGN is None or not orders.sends_orders():
+        return
+    at = (sr.CHANNEL, room)
+    if NPC_ROOM["at"] != at:
+        NPC_ROOM.update(at=at, orders=[])
+    units = int((it.get("quantity") or 0) or it["bundle_size"])
+    sign = sr.CURRENT_SIGN
+    NPC_ROOM["orders"].append({
+        "machine": sync_client.load_config().get("machine"), "purpose": "npc",
+        "seen_at": datetime.now().astimezone().isoformat(timespec="milliseconds"), "channel": sr.CHANNEL, "room": room,
+        "seller": seller, "title": sr.CURRENT_TITLE, "sign_x": sign[0], "sign_y": sign[1], "slot": slot,
+        "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
+        "units": units, "buy_limit": NPC_UNDER * npc, "fair": npc, "expected_profit": round((npc - each) * units)})
+
+
+def send_npc_room(log=print):
+    """The room's end: its noted NPC offers sent as orders when together they bring NPC_ROOM_MIN or more at the NPC."""
+    import orders
+    batch, NPC_ROOM["orders"] = NPC_ROOM["orders"], []
+    gain = sum(o["expected_profit"] for o in batch)
+    if batch and gain >= NPC_ROOM_MIN:
+        for o in batch:
+            orders.send(o)
+        log(f"      NPC ORDERS sent: {len(batch)} offers in this room, {gain:,} more at the NPC than they cost: "
+            + ", ".join(f"{o['units']} x {o['item_name']} at {o['price'] / o['bundle_size']:,.0f} (NPC {o['fair']:,})"
+                        for o in batch))
+    elif batch:
+        log(f"      NPC offers here bring {gain:,} at the NPC, under {NPC_ROOM_MIN:,}: not sent")
+
+
 def traded(item_id):
     """True if we buy this item (trade_items.buy_ids: NX items and the stat scrolls we buy, owner 2026-10-11 / 12)."""
     if not _trade:
@@ -496,6 +554,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             if tab is None or it.get("expires_at") or not it.get("stats_checked"):
                 continue
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
+            if not ok and eq is None:   # (a copy the Equipment tab doesn't price: one we don't trade)
+                npc_offer(it, each, first_slot + it["position"] + 1, room, seller)
             if not ok:
                 if eq and each <= NEAR_MISS * eq["bid"]:
                     print(f"      near miss (equipment): {it['item_name']} slot {first_slot + it['position'] + 1} at "
@@ -514,6 +574,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                    "sigma_log10": None, "stock_cap": None, "n_sales": None}
         else:
             if not traded(it["item_id"]):
+                npc_offer(it, each, first_slot + it["position"] + 1, room, seller)
                 continue   # only NX items and the stat scrolls we buy (trade_items.buy_ids, owner 2026-10-11 / 12)
             row = items.get(it["item_id"])
             if row is None:

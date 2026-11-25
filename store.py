@@ -546,6 +546,40 @@ def server_tab(tab):
             for pos, v in sorted(inv[tab].items()) if v[0] not in PERMIT_IDS and pos < 0x8000]
 
 
+NPC_TRIP_MIN = 20_000   # what we hold for an NPC is sold there (npc_trip.sell_held) just before the store opens, once
+                        # it would bring this much there (owner, 2026-11-25)
+
+
+def to_npc(item_id, store_each):
+    """True when an NPC pays more for this item than our store would (its price there less the fee), or the store
+    can't price it and an NPC can (owner, 2026-11-25: "as simple decisions as possible": each item goes where it pays
+    more; nothing remembers why it was bought). A scroll's NPC price is 1, NX has none: never."""
+    import buyer
+    npc = buyer.npc_price(item_id)
+    return npc > 1 and (store_each is None or npc >= store_each * (1 - FEE))
+
+
+def npc_bound(inventory, feed):
+    """[(tab, name, units, NPC price each)] of what we hold that goes to an NPC (to_npc), from plan()'s inventory:
+    the Equip, Use, Setup and Etc tabs (never NX, nor a star or bullet set: a set's NPC price isn't its price)."""
+    import buyer
+    out = []
+    for tab in ("equip", "use", "setup", "etc"):
+        for s in inventory.get(tab) or []:
+            iid = s.get("item_id")
+            if iid is None or iid // 10000 in trade_items.RECHARGE or iid in trade_items.HOLD_IDS:
+                continue
+            if tab == "equip":
+                fair = equip_fair(iid, s.get("copy"))
+                each = None if fair is None else sell_price(fair, kind="equip")
+            else:
+                row = feed.get(iid)
+                each = None if row is None else sell_price(row["fair"], kind="scroll")
+            if to_npc(iid, each):
+                out.append((tab, s["name"], s.get("count") or 1, buyer.npc_price(iid)))
+    return out
+
+
 def equip_fair(item_id, copy):
     """The fair price of an equipment copy we hold, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
@@ -869,13 +903,16 @@ def plan(inventory, feed, buys, listed=(), split=()):
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 fair_copy = equip_fair(iid, s.get("copy"))
                 if fair_copy is None:
-                    notes.append(f"{s['name']}: no price for this copy in the equipment table: not listed")
+                    notes.append(f"{s['name']}: " + ("to the NPC (the equipment table can't price this copy)"
+                                                     if to_npc(iid, None) else
+                                                     "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
             else:
                 row = feed.get(iid)
             if row is None:
-                notes.append(f"{s['name']}: no fair price in the feed: not listed")
+                notes.append(f"{s['name']}: " + ("to the NPC (no fair price in the feed)" if to_npc(iid, None) else
+                                                 "no fair price in the feed: not listed"))
                 continue
             # (owner, 2026-11-25: "list all the item of value we have for up to 18 slots. so that include all scrolls
             #  and all the other stuff": every unit held of anything with a fair price, bought by the buyer or not, cost
@@ -887,6 +924,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
+            if kind != "NX" and to_npc(iid, price):   # (an NPC pays more: sold there, npc_trip.sell_held)
+                import buyer
+                notes.append(f"{s['name']}: to the NPC ({buyer.npc_price(iid):,} each there, "
+                             f"{price * (1 - FEE):,.0f} in the store after the fee)")
+                continue
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),

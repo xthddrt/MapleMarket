@@ -13,8 +13,11 @@ places are the owner's clicks, in the game window (its client area at (4, 30) on
     python tests/npc_trip_live.py [item_id ...]    the trip on this display, selling those items (all their units)
 """
 import difflib
+import json
+import os
 import re
 import time
+from datetime import datetime
 
 import room_mover as rm
 import shop_reader as sr
@@ -144,4 +147,54 @@ def trip(hwnd, items, log=print):
     got = sum(sell(hwnd, *it, log=log) for it in items)
     back_to_market(hwnd, log)
     log(f"  NPC trip: {len(items)} items, +{got:,} mesos, {time.time() - t0:.0f}s")
+    return got
+
+
+SALES_LOG = os.path.join(sr.ROOT, "logs", "npc_sales.jsonl")
+
+
+def _recover(hwnd, log):
+    """After a trip that stopped: the shop closed, out of the store, back into the Free Market when we're outside it."""
+    import packet_shop
+    sr.press_key("esc")
+    time.sleep(0.4)
+    if packet_shop.map_now() == WEAPON_STORE:
+        t0 = time.time()
+        sr.press_key("up")
+        _map_after(t0)
+    m = packet_shop.map_now()
+    if m is not None and not 0 <= m - packet_shop.FM_MAP < 100:
+        rm.back_into_market(hwnd, log)
+
+
+def sell_held(hwnd, log=print):
+    """Just before the store opens (owner, 2026-11-25): what we hold that pays more at an NPC (store.npc_bound) sold
+    there, when it would bring store.NPC_TRIP_MIN or more. The mesos it brought (0: no trip)."""
+    import store
+    import sync_client
+    inv = {tab: store.server_tab(tab) for tab in ("use", "setup", "etc")}
+    if any(v is None for v in inv.values()):
+        return 0   # (not the game server's data: no trip on a screen read)
+    inv["equip"] = store.server_tab("equip") or []
+    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+    items = store.npc_bound(inv, feed)
+    value = sum(units * npc for _, _, units, npc in items)
+    if value < store.NPC_TRIP_MIN:
+        if items:
+            log(f"  for the NPC: {len(items)} items, {value:,} there (a trip from {store.NPC_TRIP_MIN:,})")
+        return 0
+    log(f"=== to the NPC first: {len(items)} items, {value:,} there: " + ", ".join(f"{u} x {n}" for _, n, u, _ in items))
+    try:
+        got = trip(hwnd, items, log)
+    except Failed as e:
+        log(f"  the NPC trip stopped: {e}")
+        _recover(hwnd, log)
+        return 0
+    try:
+        os.makedirs(os.path.dirname(SALES_LOG), exist_ok=True)
+        with open(SALES_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now().astimezone().isoformat(timespec="seconds"), "mesos": got,
+                                "items": [{"tab": t, "name": n, "units": u, "npc_each": p} for t, n, u, p in items]}) + "\n")
+    except OSError:
+        pass
     return got
