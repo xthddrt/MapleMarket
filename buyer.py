@@ -206,12 +206,14 @@ def order_units(order):
         return None, "the rule can't be applied here"
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
-    want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), row["fair"], each,
+    fair = buy_rule.trigger_fair(row)   # (a new NX item's is cut: buy_rule.NEW_NX_CUT)
+    want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
                                                                                        order.get("item_name")))
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
-                   f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f})")
+                   f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
+                   + (f", {fair:,.0f} for the trigger: a new NX item" if fair != row["fair"] else "") + ")")
     return want, "the rule buys it"
 
 
@@ -522,7 +524,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             # (A stat scroll as if buy_rule.STACK_HELD were held, on every PC: owner, 2026-10-12.)
             M = trading_mesos(mf)
             stackable = row["kind"] == "stackable"
-            want = buy_rule.units_trigger(mf, stackable, int(available), row["fair"], each, M, row.get("sigma_log10"),
+            want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
                                           game_name(it["item_id"], it["item_name"]))
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 near_miss(it, first_slot, row, mf, stackable, each, M)
@@ -563,7 +565,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             rec.update(rule="mesos", rule_M=M, rule_k=round(buy_rule.k_of(M), 4),
                        rule_A=round(buy_rule.slot_charge(row["kind"] == "stackable", M, row["fair"],
                                                          game_name(it["item_id"], it["item_name"]))),
-                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", row["fair"], M,
+                       rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
                                                              game_name(it["item_id"], it["item_name"])), 1),
                        rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
                        expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
@@ -715,7 +717,7 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
     "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
     so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
     try:
-        lim = buy_rule.limit_price(mf, stackable, row["fair"], M, game_name(it["item_id"], it["item_name"]))
+        lim = buy_rule.limit_price(mf, stackable, buy_rule.trigger_fair(row), M, game_name(it["item_id"], it["item_name"]))
         if not lim or each > NEAR_MISS * lim:
             return
         age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000

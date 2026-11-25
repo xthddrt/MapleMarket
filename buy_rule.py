@@ -222,6 +222,29 @@ def s_share(stackable, fair):
     return lo + (S_CEILING - lo) / (1 + (mid / fair) ** g)
 
 
+# A NEW NX ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25: "new nx items tend to have fair prices that start high
+# right when everyone wants them and drift lower within 12 hours to 24 hours drastically"; "any nx item never seen sold
+# before should be considered this way with how we have discount them for buy trigger"): the trigger decides an NX item
+# first seen h hours ago by fair x (1 - NEW_NX_CUT x 0.5 ^ (h / NEW_NX_HALF_H)): half the fair at first sight, 75% of
+# it at 12 h, 87.5% at 24 h, 97% at 48 h. The fair is right for the item's next sale; it is the price a day later,
+# when we sell, that it overstates (by 29% in an item's first 3 hours, 10% at 12-24 h, nothing after 96 h: the release
+# of 2026-11-18, whose 99 triggers in its first 96 h were 44% still a buy by the fair a day later; 68% with this cut,
+# the older items' 69%). The trigger only: what we list at and the logs' fair are the feed's; stat scrolls as before.
+NEW_NX_CUT = 0.5       # the share taken off at first sight
+NEW_NX_HALF_H = 12.0   # hours in which the cut halves
+
+
+def trigger_fair(row, now_ms=None):
+    """The fair the trigger decides a feed row by: the row's, cut for an NX item first seen lately (the feed's
+    first_seen_ms; none: an item we have known all along, or a feed made before 2026-11-25)."""
+    import time
+    seen = row.get("first_seen_ms")
+    if row.get("kind") != "NX piece" or not seen or not row.get("fair"):
+        return row.get("fair")
+    hours = max(0.0, ((now_ms or time.time() * 1000) - seen) / 3_600_000)
+    return row["fair"] * (1 - NEW_NX_CUT * 0.5 ** (hours / NEW_NX_HALF_H))
+
+
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
     """True if one unit at this price is a buy: at or under the S-curve's bid (USE_S_CURVE). Without it: the factors when
     the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
