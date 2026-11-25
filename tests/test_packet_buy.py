@@ -91,6 +91,12 @@ try:
     slots[5] = dict(slots[5], bundles=0)
     checks.append(("every such slot sold: the order's own slot, 0 left", ps.order_slot(t0, order), (4, 0)))
     checks.append(("another price: not here", ps.order_slot(t0, dict(order, price=49)), False))
+    slots[:] = [dict(REST, kind=1, item_id=1302010, price=50, per=1, bundles=1, stats={}, slots_left=0)] * 4 + [
+        dict(REST, kind=1, item_id=4000001, price=50, per=1, bundles=0, stats={}, slots_left=0),
+        dict(REST, kind=1, item_id=4000001, price=50, per=1, bundles=1, stats={}, slots_left=0)]
+    feed.opens[:] = [(time.time_ns(), b"", b"")]
+    checks.append(("equipment: the order's copy sold, another copy of it at that price in the next slot: not that one",
+                   ps.order_slot(t0, order), (4, 0)))
     feed.opens[:] = []
     checks.append(("no shop opened since the click: the screen decides", ps.order_slot(time.time(), order), None))
 finally:

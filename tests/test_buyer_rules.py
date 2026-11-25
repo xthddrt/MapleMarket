@@ -188,6 +188,29 @@ checks.append(("rush: the row read as another offer, even after a try: not click
                ("row isn't the offer read (changed, or not readable now)", 0)))
 sr.grab, sr.click, rc.popup_ok_button, buyer.POPUP_WAIT_S = real
 
+# Equipment in the buy triggers (owner, 2026-11-25: "i want to be buying equipments as well that hit buy trigger"; "make
+# sure equipments are now in the buy triggers when a good deal comes"): a copy the Equipment tab's rule buys (its table:
+# 3 sales of copies with its stats) is decided for one unit and sent as a buy order by a PC that doesn't buy, with its
+# copy's fair; one over the bid isn't; and the buyer takes such an order as sent.
+import equip_feed  # noqa: E402
+_group = {"s": [[200_000, "a", "01"], [210_000, "b", "02"], [190_000, "c", "03"]], "a": []}
+_table = {"items": {str(CUTLUS): {equip_feed.copy_key(cutlus(1, 30)["stats"]): _group}}}
+_saved = buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref
+sent = []
+buyer.equip_table = lambda: _table
+orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
+try:
+    got = decide([cutlus(40_000, 30), cutlus(190_000, 30)], feed=TF)
+finally:
+    buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = _saved
+_fair = round(equip_feed.price(_group, "Tester", None)["fair"])
+checks.append(("equipment: a copy at 40,000 under the Equipment tab's bid: one unit, sent as a buy order with its copy's "
+               "fair; the same copy at 190,000: nothing",
+               (buyer.EQUIP_LIVE, got, [(o["item_id"], o["price"], o["units"], round(o["fair"])) for o in sent]),
+               (True, [(0, 1, None)], [(CUTLUS, 40_000, 1, _fair)])))
+checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
+               buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

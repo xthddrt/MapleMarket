@@ -862,7 +862,7 @@ def store_list(since):
 def order_slot(since, order):
     """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
     (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that
-    does, else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
+    does (never for equipment: another slot is another copy), else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
     fresh recording, no single shop opened, an item not known): the screen decides."""
     if FEED is None or not FEED.fresh():
         return None
@@ -878,6 +878,10 @@ def order_slot(since, order):
     except (OSError, Unknown, *BAD_LINE):
         return None
     its = [it for it in its if it["bundle_size"] == order["bundle_size"]]
+    if any(slots[it["position"]]["kind"] == 1 for it in its):
+        # (equipment: each copy has its own stats, and the order is for the one in its slot: never another copy of the
+        #  item at that price; owner, 2026-11-25: equipment bought)
+        its = [it for it in its if it["position"] == order["slot"] - 1]
     if not its:
         return False
     it = next((i for i in its if not i["sold"]), its[0])
