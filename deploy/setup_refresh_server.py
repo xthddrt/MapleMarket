@@ -5,14 +5,18 @@ pricing feed which is so stale").
 
     python deploy/setup_refresh_server.py            install or update (this checkout's committed code), enable the timers
     python deploy/setup_refresh_server.py --status   the timers, the last runs and their logs' last lines
+    python deploy/setup_refresh_server.py --seed STATE OUT   what a lean refresh on this PC kept (STATE/state.db) and wrote
+                                                     (OUT/fair_web) put on the server, so its first run goes on from
+                                                     there instead of building it all (minutes, and the server's memory)
 
-It runs the same code a PC runs (research/optimize/refresh_scalp.py --fair --push / --feed --push), pointed at the
-server itself: MM_SERVER_HOST=localhost and a key of its own for ubuntu@localhost, so the fetch (a consistent copy of
-central.db) and the push (rsync into /srv/market/data) are the tested paths. The server has 2 CPUs and 1.9 GB of
-RAM, so each run is capped: at most 850 MB of RAM (it swaps its own pages past that, into a 4 GB swapfile made here;
-the first run builds the frozen stores whole: 3.1 GB on a PC), one CPU and the lowest CPU and I/O priority, so the
-central server keeps answering. The two never run at once (one lock). Code: `git archive HEAD` into
-/srv/market/refresh (commit first); its central/ folder (the frozen copies and stores) stays between updates.
+The three tabs: the lean refresh (research/lean/refresh.py; owner, 2026-11-24: "froze every fair from when we last did it
+and only update with new data ... literally minimize all calculations and memory usage and time it takes"), as the
+central server's own user on the database itself: no copy of it, no upload; what it keeps between runs is in
+/srv/market/lean. The feed: the same code a PC runs (research/optimize/refresh_scalp.py --feed --push), pointed at the
+server itself (MM_SERVER_HOST=localhost and a key of its own for ubuntu@localhost). The server has 2 CPUs and 1.9 GB of
+RAM, so each run is capped: at most 850 MB of RAM (it swaps its own pages past that, into a 4 GB swapfile made here), one
+CPU and the lowest CPU and I/O priority, so the central server keeps answering. The two never run at once (one lock).
+Code: `git archive HEAD` into /srv/market/refresh (commit first); its central/ folder stays between updates.
 """
 import argparse
 import os
@@ -34,10 +38,10 @@ After=market.service
 
 [Service]
 Type=oneshot
-User=ubuntu
+User={user}
 WorkingDirectory={app}
-Environment=MM_SERVER_HOST=localhost MM_SSH_KEY={key} PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/flock -w {wait} /tmp/mm-refresh.lock {py} research/optimize/refresh_scalp.py {args}
+Environment={env}PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/flock -w {wait} {lock} {py} {args}
 Nice=15
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
@@ -57,10 +61,13 @@ RandomizedDelaySec=120
 [Install]
 WantedBy=timers.target
 """
-JOBS = {   # name: (what, refresh_scalp arguments, how long to wait for the other job, when)
-    "mm-refresh-fair": ("Fair price, Deviation and Equipment deviation tabs", "--fair --push --equip-every 0", 7200,
-                        "*-*-* 00/6:20:00"),
-    "mm-refresh-feed": ("pricing feed", "--feed --push", 1500, "*-*-* *:05:00"),
+LEAN, LOCK = "/srv/market/lean", "/srv/market/refresh.lock"
+JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the other job, when)
+    "mm-refresh-fair": ("Fair price, Deviation and Equipment deviation tabs",
+                        f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data",
+                        "market", "", 7200, "*-*-* 00/6:20:00"),
+    "mm-refresh-feed": ("pricing feed", "research/optimize/refresh_scalp.py --feed --push", "ubuntu",
+                        f"MM_SERVER_HOST=localhost MM_SSH_KEY={LOCAL_KEY} ", 1500, "*-*-* *:05:00"),
 }
 
 SETUP = f"""set -e
@@ -70,6 +77,8 @@ if [ -z "$(swapon --show --noheadings)" ]; then
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 fi
 sudo mkdir -p {APP} && sudo chown ubuntu:ubuntu {APP}
+sudo mkdir -p {LEAN} && sudo chown market:market {LEAN}
+sudo touch {LOCK} && sudo chmod 666 {LOCK}
 tar -xzf /tmp/mm_refresh_code.tar.gz -C {APP} && rm -f /tmp/mm_refresh_code.tar.gz
 [ -x {PY} ] || python3 -m venv {APP}/.venv-research
 {PY} -m pip install -q --only-binary=:all: -r {APP}/research/requirements.txt
@@ -88,25 +97,46 @@ def install():
     subprocess.run(["git", "-C", ROOT, "archive", "--format=tar.gz", "-o", tar, "HEAD"], check=True)
     subprocess.run(["scp", "-q", "-i", KEY, tar, f"ubuntu@{HOST}:/tmp/mm_refresh_code.tar.gz"], check=True)
     sh(SETUP)
-    for name, (what, args, wait, when) in JOBS.items():
-        unit = UNIT.format(what=what, app=APP, key=LOCAL_KEY, wait=wait, py=PY, args=args)
+    for name, (what, args, user, env, wait, when) in JOBS.items():
+        unit = UNIT.format(what=what, app=APP, user=user, env=env, wait=wait, lock=LOCK, py=PY, args=args)
         timer = TIMER.format(what=what, when=when)
         for suffix, text in ((".service", unit), (".timer", timer)):
             subprocess.run(SSH + [f"sudo tee /etc/systemd/system/{name}{suffix} >/dev/null"], input=text.encode(),
                            check=True)
     sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(f"{n}.timer" for n in JOBS))
-    print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][3]} UTC)" for n in JOBS))
+    print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][5]} UTC)" for n in JOBS))
+
+
+def seed(state, out):
+    """A lean refresh's kept state and Fair tab files, made on this PC, put on the server (the timer's job not running
+    meanwhile): /srv/market/lean/state.db and /srv/market/data/fair_web, switched in whole."""
+    for p in (os.path.join(state, "state.db"), os.path.join(out, "fair_web", "items.json"), os.path.join(out, "fair_web", "hist")):
+        if not os.path.exists(p):
+            sys.exit(f"{p}: not there")
+    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service; rm -f /tmp/mm_lean_seed.tar.gz")
+    tar = subprocess.Popen(["tar", "-C", state, "-czf", "-", "state.db", "-C", os.path.abspath(out), "fair_web"], stdout=subprocess.PIPE)
+    subprocess.run(SSH + ["cat > /tmp/mm_lean_seed.tar.gz"], stdin=tar.stdout, check=True)
+    if tar.wait():
+        sys.exit("tar failed")
+    d = "/srv/market/data/fair_web"
+    sh(f"set -e; sudo rm -rf /tmp/mm_lean_seed {d}.new {d}.old; mkdir /tmp/mm_lean_seed; tar -C /tmp/mm_lean_seed -xzf /tmp/mm_lean_seed.tar.gz; "
+       f"sudo mkdir -p {LEAN}; sudo rm -f {LEAN}/state.db-wal {LEAN}/state.db-shm; sudo mv /tmp/mm_lean_seed/state.db {LEAN}/state.db; "
+       f"sudo mv /tmp/mm_lean_seed/fair_web {d}.new; sudo chown -R market:market {LEAN} {d}.new; "
+       f"if [ -e {d} ]; then sudo mv {d} {d}.old; fi; sudo mv {d}.new {d}; sudo rm -rf {d}.old /tmp/mm_lean_seed /tmp/mm_lean_seed.tar.gz; "
+       "sudo systemctl start mm-refresh-fair.timer")
+    print(f"seeded: {LEAN}/state.db and {d}; start a run now: sudo systemctl start --no-block mm-refresh-fair.service")
 
 
 def status():
     sh("systemctl list-timers " + " ".join(f"{n}.timer" for n in JOBS) + " --no-pager; "
        + "; ".join(f"echo '== {n}'; systemctl show {n}.service -p ActiveState -p Result -p ExecMainExitTimestamp; "
                    f"journalctl -u {n}.service -n 4 --no-pager -o cat" for n in JOBS)
-       + f"; echo '== log'; tail -5 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
+       + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--seed", nargs=2, metavar=("STATE", "OUT"))
     a = ap.parse_args()
-    sys.exit(status() if a.status else install())
+    sys.exit(status() if a.status else seed(*a.seed) if a.seed else install())

@@ -288,6 +288,14 @@ def _session_latest(db, c, at):
                      f"ORDER BY {VISIT_ORDER_DESC} LIMIT 1", dict(at, sid=sid)) or c
 
 
+def _alike(a, b, least):
+    """difflib's ratio of a and b is at least `least`: its two quick upper bounds first (the same answer; a seller new to
+    a room is compared with every other seller there, and the full ratio was half the time of chaining a scan: 611,000
+    of them for 14,600 scans, 2026-11-24)."""
+    m = difflib.SequenceMatcher(None, a, b)
+    return m.real_quick_ratio() >= least and m.quick_ratio() >= least and m.ratio() >= least
+
+
 def _newer_misread_visit(db, scan, prev, at):
     """A visit of this same shop after prev and before this scan under a nearly identical seller name (one PC misread
     it: 2026-10-11, the Mac read a name one letter short; desk2's next visit, read right, was compared with desk1's
@@ -310,7 +318,7 @@ def _newer_misread_visit(db, scan, prev, at):
         return None
     cur_rows = _rows(db, scan["id"])
     for c in later:
-        if (difflib.SequenceMatcher(None, c["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
+        if (_alike(c["seller"].lower(), scan["seller"].lower(), SIMILAR_SELLER)
                 and same_session(c, _rows(db, c["id"]), scan, cur_rows)[0]):
             return _session_latest(db, c, at)
     return None
@@ -362,7 +370,7 @@ def previous_scan(db, scan):
         db.row_factory = None
     cur_rows = _rows(db, scan["id"])
     for other in others:
-        if (difflib.SequenceMatcher(None, other["seller"].lower(), scan["seller"].lower()).ratio() >= SIMILAR_SELLER
+        if (_alike(other["seller"].lower(), scan["seller"].lower(), SIMILAR_SELLER)
                 and same_session(other, _rows(db, other["id"]), scan, cur_rows)[0]):
             other = _session_latest(db, other, at)
             return other, f"seller read as {scan['seller']!r}, same shop as {other['seller']!r}"
