@@ -1,0 +1,89 @@
+"""An item's whole series on the Fair price tab, put together from the files the lean refresh keeps
+(research/lean/fair.py: its recent file, written again at every run, and its history file, only ever added to), as
+research/fairprice/export_fair.py's item/<key>.json. The central server answers /api/fair/item with it (review_server.py):
+standard library only.
+"""
+import json
+import os
+
+
+def assemble(out, key):
+    """export_fair.py's item/<key>.json from the item's history lines and its recent file; None: no such item."""
+    try:
+        with open(os.path.join(out, "item", f"{key}.json"), encoding="utf-8") as fh:
+            recent = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    parts = []
+    try:
+        with open(os.path.join(out, "hist", f"{key}.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                if line.endswith("\n"):          # (a line still being written has no end yet)
+                    d = json.loads(line)
+                    if d["r"] <= recent["r"]:    # (a later run's line: its recent file isn't in yet)
+                        parts.append(d)
+    except OSError:
+        pass
+    parts.append(recent)
+    has_eq = bool(recent.get("has_eq"))
+    q, fair, sales, timed, offers, tq = [], [], [], [], {}, {}
+    eqq, eqs = [], []
+    none = (None, None, 0)
+    for p in parts:
+        q += p.get("q", ())
+        fair += p.get("f", ())
+        sales += p.get("s", ())
+        timed += p.get("ts", ())
+        if has_eq:
+            eqq += p.get("eq") or [none] * len(p.get("q", ()))
+            eqs += p.get("es") or [none] * len(p.get("s", ()))
+        eo = p.get("eo")
+        for i, row in enumerate(p.get("o", ())):
+            cur = offers.get(row[0])
+            if cur is None:
+                offers[row[0]] = [row[1], row, eo[i] if eo else none]
+            else:
+                cur[0] = min(cur[0], row[1])
+                if row[1] >= cur[1][1]:   # (the offer's latest reading: when it was last seen, its price and quantity then)
+                    cur[1], cur[2] = row, eo[i] if eo else none
+        for row in p.get("tq", ()):
+            if row[0] not in tq or row[1] >= tq[row[0]][1]:
+                tq[row[0]] = row
+    order = sorted(offers, key=lambda c: (offers[c][0], c))
+    out_d = {"generated_ms": recent["generated_ms"], "key": recent["key"], "name": recent["name"], "fair_src": recent.get("fair_src"),
+             "q": q, "fair": fair, "buys": [], "fills": [], "sales": sales,
+             "quotes": [[offers[c][0]] + offers[c][1][2:] for c in order],
+             "timed": sorted(timed + [[r[1], "offer"] + r[2:] for r in tq.values()])}
+    if has_eq:
+        out_d["eq"] = {"typical": recent.get("typical"), "qf": [x[0] for x in eqq], "qd": [x[1] for x in eqq],
+                       "sf": [x[0] for x in eqs], "sd": [x[1] for x in eqs], "sp": [x[2] for x in eqs], "qp": [x[2] for x in eqq]}
+        if q:
+            out_d["eq"]["of"] = [offers[c][2][0] for c in order]
+            out_d["eq"]["od"] = [offers[c][2][1] for c in order]
+    return out_d
+
+
+def line_since(out, key, since_ms):
+    """The item's fair line points [t ms, fair, low, high] from the last one at or before since_ms on (the Deviation tab:
+    the fair when an offer was seen), read from the end of its files."""
+    try:
+        with open(os.path.join(out, "item", f"{key}.json"), encoding="utf-8") as fh:
+            recent = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    pts = recent.get("f", [])
+    if pts and pts[0][0] <= since_ms:
+        return pts
+    try:
+        with open(os.path.join(out, "hist", f"{key}.jsonl"), "rb") as fh:
+            lines = fh.read().split(b"\n")
+    except OSError:
+        return pts
+    for line in reversed(lines):
+        if line:
+            d = json.loads(line)
+            if d["r"] <= recent["r"]:
+                pts = d.get("f", []) + pts
+                if pts and pts[0][0] <= since_ms:
+                    break
+    return pts

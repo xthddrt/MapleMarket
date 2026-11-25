@@ -21,7 +21,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = os.path.expanduser(os.path.join("~", ".ssh", "maple-lightsail.pem"))
 SECRETS = os.path.expanduser(os.path.join("~", ".maple-market-secrets.json"))
-FILES = ["central_server.py", "review_server.py", "sales.py", "schema.py", "review/review.html", "review/market.html",
+FILES = ["central_server.py", "review_server.py", "sales.py", "schema.py", "fair_item.py", "review/review.html", "review/market.html",
          "review/backtest.html", "review/scalp.html", "review/chart.js", "review/fair.html", "review/colfilter.js",
          "review/spots.html", "review/deviation.html", "review/equip_deviation.html"]
 # The Backtest and Scalp tabs' data isn't code: research/optimize/refresh_scalp.py runs research/optimize/export_scalp.py

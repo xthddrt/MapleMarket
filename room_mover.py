@@ -2461,7 +2461,7 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
     # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
     claimed, why = claim_channel(order)
-    pick = order[0] if claimed is None else claimed
+    pick = unclaimed_order(order)[0] if claimed is None else claimed
     log(f"  next: channel {pick}" + (" (claimed on the server)" if claimed is not None
                                      else f" (NOT claimed on the server: {why}; another PC may take it too)"))
     return pick
@@ -2474,6 +2474,7 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     failed_in_a_row): stuck when STUCK_CHANNELS changes in a row failed other than by the server's refusal."""
     import channel
     rank, warned = 0, False
+    order = list(order)   # (reordered in place below when unclaimed: the loop reads the new order)
     for i, cand in enumerate(order):
         claimed, why = first_claim if i == 0 and first_claim else claim_channel(order[i:])
         if claimed is None and why.startswith("every channel is taken"):
@@ -2483,7 +2484,11 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
             continue   # (another PC holds it now: the server handed out a later one, tried in its turn)
         if claimed is None and not warned:
             warned = True
-            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one)")
+            if i == 0:
+                order[:] = unclaimed_order(order)
+                cand = order[0]
+            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one; channel {cand} of "
+                f"the {UNCLAIMED_SPREAD} stalest at random)")
         tries = TRIES_BY_RANK[rank] if rank < len(TRIES_BY_RANK) else 1
         rank += 1
         log(f"  channel {cand}: up to {tries} {'try' if tries == 1 else 'tries'}")
@@ -2502,7 +2507,17 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     return None, False, failed_in_a_row
 
 
-CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed
+CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed (twice: claim_channel)
+UNCLAIMED_SPREAD = 5   # unclaimed, a channel of this many stalest at random (owner, 2026-11-24: physics11rz (linux2) and
+                       # remathrepa (richard-linux) in one channel: linux2's claim timed out on the overloaded server, which
+                       # had handed it 32, and it took the stalest, 3, which richard-linux had claimed the same second)
+
+
+def unclaimed_order(order):
+    """`order` with its UNCLAIMED_SPREAD stalest shuffled: a PC whose claim failed rarely takes the channel another PC
+    just claimed (the same stalest: every PC sees the same coverage)."""
+    head = list(order[:UNCLAIMED_SPREAD])
+    return random.sample(head, len(head)) + list(order[UNCLAIMED_SPREAD:])
 
 
 LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
@@ -2530,8 +2545,11 @@ def claim_channel(order):
         # catch-up. Up to CLAIM_WAIT_S, then on unclaimed (owner, 2026-10-15: AMWF stood still 90 s at a channel's
         # start, "somethings wrong here. fix it"; was 60 s + 30 s): an overlap with another PC costs less, and the
         # coverage's busy channels are left out of the pick anyway)
-        r = sync_client.post(cfg, "/api/channels/claim", {"machine": cfg.get("machine"), "candidates": list(order)},
-                             timeout=CLAIM_WAIT_S)
+        body = {"machine": cfg.get("machine"), "candidates": list(order)}
+        try:
+            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=CLAIM_WAIT_S)
+        except Exception:   # (a slow server may have made the claim all the same: asked again, it answers with it)
+            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=CLAIM_WAIT_S)
     except SystemExit as e:
         return None, f"config.local.json: {e}"
     except Exception as e:   # (an older server without the endpoint, or no network)

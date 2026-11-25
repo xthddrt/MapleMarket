@@ -97,14 +97,41 @@ checks.append(("channel ages: ch1 one room 8 h behind the rest -> that room's (0
                {c: round(a[0], 4) for c, a in ages.items()}, {1: round(jd(2), 4), 2: round(jd(6), 4), 3: round(jd(10), 4)}))
 checks.append(("...ch1's pass skips the rooms as fresh as its 3rd-stalest (only room 5 crawled); ch2/ch3 no window",
                (1 in rm.LAGGING, 2 in rm.LAGGING, 3 in rm.LAGGING), (True, False, False)))
+saved = (sync_client.configured, sync_client.load_config, sync_client.post)
+calls = []
+def slow_once(cfg, path, body, timeout=None):   # (the server made the claim but answered too late, then answers)
+    calls.append(body["candidates"])
+    if len(calls) == 1:
+        raise TimeoutError("The read operation timed out")
+    return {"channel": 32}
+sync_client.configured, sync_client.load_config, sync_client.post = (lambda: True), (lambda: {"machine": "linux2"}), slow_once
+checks.append(("a claim timed out is asked again (the server had made it: 32), the same candidates",
+               (rm.claim_channel([3, 32, 5]), calls), ((32, None), [[3, 32, 5], [3, 32, 5]])))
+sync_client.post = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
+checks.append(("...twice timed out: unclaimed, with why", rm.claim_channel([3]), (None, "TimeoutError: timed out")))
+sync_client.configured, sync_client.load_config, sync_client.post = saved
 rm.channel_ages =lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
 logs = []
 rm.claim_channel = lambda order: (2, None) if order[:1] == [3] else (None, "?")
 checks.append(("the mover takes the server's channel (2, though 3 is stalest: 3 is another PC's)",
                rm.pick_oldest([1, 2, 3], [1], log=logs.append), 2))
 rm.claim_channel = lambda order: (None, "URLError: down")
-checks.append(("the server can't answer: the mover's own pick (the stalest, 3), with a warning",
-               (rm.pick_oldest([1, 2, 3], [1], log=logs.append), "NOT claimed" in logs[-1]), (3, True)))
+checks.append(("the server can't answer: the mover's own pick, one of the stalest at random, with a warning",
+               (rm.pick_oldest([1, 2, 3], [1], log=logs.append) in (1, 2, 3), "NOT claimed" in logs[-1]), (True, True)))
+import channel  # noqa: E402
+saved = (channel.change_channel, rm.to_entrance)
+went = []
+channel.change_channel, rm.to_entrance = (lambda hwnd, ch: went.append(ch) or True), (lambda hwnd: True)
+for first in ((None, "TimeoutError: timed out"), None):   # (the background pick's failed claim, or the loop's own)
+    for _ in range(100):
+        got = rm.enter_stalest(0, list(range(1, 41)), log=lambda *a: None, first_claim=first)
+channel.change_channel, rm.to_entrance = saved
+checks.append(("enter_stalest unclaimed: goes to one of the 5 stalest at random, each of them over 200 tries",
+               (sorted(set(went)), got[0] == went[-1]), ([1, 2, 3, 4, 5], True)))
+picks = {rm.unclaimed_order(list(range(1, 41)))[0] for _ in range(300)}
+checks.append(("...over 300 such picks of 40 channels: each of the 5 stalest, never a later one (2026-11-24: two PCs "
+               "whose claims failed or one that failed both took the stalest)", sorted(picks), [1, 2, 3, 4, 5]))
+checks.append(("...the rest of the order kept", rm.unclaimed_order(list(range(1, 41)))[5:], list(range(6, 41))))
 
 bad = 0
 for name, got, want in checks:
