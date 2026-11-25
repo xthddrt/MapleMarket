@@ -84,6 +84,8 @@ state = {"rebuild": True, "last_rebuild": 0.0,   # rebuild: work every sale out 
 def open_db():
     db = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
     db.execute("PRAGMA journal_mode=WAL")
+    # (the write-ahead log is cut back to 64 MB each time it starts over: it had stayed at its 1.1 GB high-water mark)
+    db.execute("PRAGMA journal_size_limit=67108864")
     schema.ensure(db)
     db.executescript("""
         CREATE TABLE IF NOT EXISTS channel_log (
@@ -563,7 +565,7 @@ def worker():
 
 def cleanup_images():
     """Screenshots older than IMAGE_DAYS (none new arrive since 2026-11-24), PC failure shots older than PC_SHOT_DAYS, and
-    central.db's write-ahead log folded back and truncated (it had grown to 1.1 GB: nothing checkpointed it fully)."""
+    central.db's write-ahead log folded back without holding up uploads (open_db's journal_size_limit cuts its size)."""
     cutoff = time.time() - PC_SHOT_DAYS * 86400
     for machine in os.listdir(PC_SHOTS) if os.path.isdir(PC_SHOTS) else []:
         d = os.path.join(PC_SHOTS, machine)
@@ -571,8 +573,16 @@ def cleanup_images():
             path = os.path.join(d, name)
             if os.path.isfile(path) and os.path.getmtime(path) < cutoff:
                 os.remove(path)
-    with write_lock:
-        DB.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    # A PASSIVE checkpoint on a connection of its own, no lock: it never waits for readers or the writer. (A TRUNCATE
+    # one under write_lock waited ~14 min for the website's readers on 2026-11-25 12:03-12:17 CST, every upload behind it.)
+    try:
+        c = sqlite3.connect(DB_PATH, timeout=1)
+        try:
+            c.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        finally:
+            c.close()
+    except sqlite3.Error as e:   # (busy: the next hour's try, and SQLite's own checkpoints meanwhile)
+        print(f"checkpoint: {e}", flush=True)
     with ops_lock:
         db = ops()
         try:
