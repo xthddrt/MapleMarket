@@ -155,7 +155,9 @@ def main(argv=None):
           f'min {np.nanmin(s.ours / s.fair):.3f}')
 
     # ------------------------------------------------------------------ quotes
-    q = pd.read_pickle(QUOTE_EVENTS)
+    sys.path.insert(0, os.path.join(REPO, 'research', 'deepdive', 'quotes'))
+    import quote_book
+    q = quote_book.read_events()
     q = q[(q.item_id >= LO) & (q.item_id <= HI) & (q.liftable == 1) & (q.price_bundle < 10_000_000)]
     q = q[['item_id', 't', 'valid_until', 'price_each', 'qty_items', 'lineage_id', 'who', 'outcome', 'next_t',
            'next_qty_items']].sort_values('t').copy()

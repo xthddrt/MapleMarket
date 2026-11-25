@@ -33,6 +33,9 @@ REG = r"""WINE REGISTRY Version 2
 "ComputerName"="MAPLE"
 """
 
+RELEASE = re.compile(r'"(ProductName|ReleaseId|DisplayVersion|BuildLab|BuildLabEx|InstallDate|InstallTime)"=')
+no_release = lambda text: "".join(ln for ln in text.splitlines(True) if not RELEASE.match(ln))   # (put there by put_values: checked below)
+
 checks = []
 with tempfile.TemporaryDirectory() as t:
     state, prefix = os.path.join(t, "state"), os.path.join(t, "prefix")
@@ -53,7 +56,10 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("its folder is the account in lower case", os.path.basename(a), "physics11rz@gmail.com"))
     checks.append(("its files for sandbox.sh", [open(os.path.join(a, f)).read().strip() for f in ("machine-id", "mac", "hostname")],
                    ["ab" * 16, "02:aa:bb:cc:dd:ee", "maple"]))
-    checks.append(("the registry unchanged for it (its own values)", open(reg).read(), REG))
+    checks.append(("the registry unchanged for it (its own values), apart from the Windows release values",
+                   no_release(open(reg).read()), no_release(REG)))
+    checks.append(("a Windows 10 Pro 21H1's release values in both CurrentVersion keys (the game's C 0x229 release id was -1)",
+                   [open(reg).read().count(f'"{n}"="{v}"\n') for n, v in si.WINDOWS_VALUES.items()], [2] * 5))
 
     checks.append(("the same account: the same identity", si.ensure(state, "physics11rz@gmail.com", prefix), a))
 
@@ -90,10 +96,47 @@ with tempfile.TemporaryDirectory() as t:
                    (True, True)))
     other = lambda s: [ln for ln in s.splitlines() if not re.match(r'"(MachineGuid|ComputerName)"=', ln)]
     checks.append(("every other line as it was (ProductId and InstallDate: Wine's defaults, not per account)",
-                   other(text), other(REG)))
+                   other(no_release(text)), other(no_release(REG))))
 
     si.ensure(state, "physics11rz@gmail.com", prefix)
-    checks.append(("back to the first account: its values in the registry again", open(reg).read(), REG))
+    checks.append(("back to the first account: its values in the registry again", no_release(open(reg).read()), no_release(REG)))
+    one = os.path.join(t, "one.reg")
+    open(one, "w").write(REG.replace('"RegisteredOwner"=""', '"RegisteredOwner"=""\n"ProductName"="Microsoft Windows 10"\n"ReleaseId"="2004"'))
+    n1 = si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES)
+    text1 = open(one).read()
+    checks.append(("release values: a wrong one is replaced, the missing ones added where the key's values end, a second run changes nothing",
+                   (n1, si.put_values(one, si.WINDOWS_KEYS, si.WINDOWS_VALUES), text1.count('"ProductName"="Windows 10 Pro"'), text1.count('"ReleaseId"="2009"'),
+                    "2004" in text1, no_release(text1) == no_release(REG)),
+                   (10 - 0, 0, 2, 2, False, True)))
+
+
+    # the install date: each account its own, kept, in both CurrentVersion keys with InstallTime agreeing (owner, 2026-11-24: "Yes, do it")
+    import struct
+    def dates(text):
+        d = [int(m, 16) for m in re.findall(r'"InstallDate"=dword:([0-9a-f]{8})', text)]
+        q = [struct.unpack("<Q", bytes.fromhex(m.replace(",", "")))[0] for m in re.findall(r'"InstallTime"=hex\(b\):([0-9a-f,]+)', text)]
+        return d, q
+    ida = json.load(open(os.path.join(a, "identity.json")))["install_date"]
+    idb = json.load(open(os.path.join(b, "identity.json")))["install_date"]
+    checks.append(("install date: each account has its own, in the range of a Windows 10 21H1 install, not Wine's 2010 default",
+                   (ida != idb, all(si.INSTALL_DATES[0] <= x < si.INSTALL_DATES[1] for x in (ida, idb)), 1273299354 in (ida, idb)),
+                   (True, True, False)))
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    d, q = dates(open(reg).read())
+    checks.append(("install date: the registry has the account's InstallDate and an InstallTime of the same second in both keys",
+                   (d, [x // 10**7 - si.FILETIME_EPOCH for x in q]), ([idb, idb], [idb, idb])))
+    si.ensure(state, "physics11rz@gmail.com", prefix)
+    d, q = dates(open(reg).read())
+    checks.append(("install date: the other account starts, its own date is in the registry, the same as before", (d, json.load(open(os.path.join(a, "identity.json")))["install_date"] == ida),
+                   ([ida, ida], True)))
+    old = json.load(open(os.path.join(b, "identity.json"))); del old["install_date"]
+    json.dump(old, open(os.path.join(b, "identity.json"), "w"))
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    got = json.load(open(os.path.join(b, "identity.json")))["install_date"]
+    si.ensure(state, "remathrepa@gmail.com", prefix)
+    checks.append(("install date: an identity from before it gets one once, then keeps it",
+                   (si.INSTALL_DATES[0] <= got < si.INSTALL_DATES[1], json.load(open(os.path.join(b, "identity.json")))["install_date"] == got), (True, True)))
+    si.ensure(state, "physics11rz@gmail.com", prefix)
 
     # where the sandbox says it is: the live exit's province / state -> zone, country -> Wine's Geo (owner, 2026-11-22: "follow the live exit")
     zf = si.zone_for
@@ -126,6 +169,66 @@ with tempfile.TemporaryDirectory() as t:
         checks.append(("region: another country is an error too", "no error", "error"))
     except ValueError:
         checks.append(("region: another country is an error too", "error", "error"))
+
+    # the game's own marks (maple_ur, the device stamp maple_hf2, ...) are each account's: not shared through the one prefix
+    # (owner, 2026-11-24: "Yes, fix it", after the 11-23 and 11-24 recordings showed two accounts sending the same maple_ur)
+    UR = '''WINE REGISTRY Version 2
+;; All keys relative to \\\\User\\\\S-1-5-21-0-0-0-1000
+
+[Software\\\\Wizet\\\\MapleStoryClassic] 1795555508
+#time=1dc0000000000000
+"LCWN"="Windia"
+"maple_hf"=hex:00
+"maple_hf2"=hex:f8,68,8a,64,6c,8a,64,5a,86,72,70,6c,88,6e,5a,70,66,86,62,60,8a,5a,60,\\
+  64,f8,60,70,6c,6a,66,72,6e,72,62,f8,70,60,6a,64,62,64,5e,68,64,62,62,6c,64,\\
+  60,64
+"maple_te"=hex:79,d5,6a,d0,c9,60,8e,bf,2b,13
+"maple_ur"=hex:28,48,56,56,47,57,2b,4c,53,53,70
+"MapleLab_HybridCpu_Active"=dword:00000000
+
+[Software\\\\Wizet\\\\MapleStoryClassic\\\\g0_80_0008D195] 1795555231
+"maple_ur"="a sub key's own value, not a mark of the install"
+
+[Software\\\\Wizet\\\\Other] 1
+"maple_x"="not in the game's key"
+'''
+    state2, prefix2 = os.path.join(t, "state2"), os.path.join(t, "prefix2")
+    os.makedirs(state2)
+    os.makedirs(prefix2)
+    ureg = os.path.join(prefix2, "user.reg")
+    open(ureg, "w").write(UR)
+    open(os.path.join(prefix2, "system.reg"), "w").write(REG)
+    mine = lambda acct: os.path.join(state2, "id", acct, "markers.json")
+    names = lambda: sorted(si.read_markers(ureg))
+    checks.append(("marks: read as the values of the game's key only (continuation lines with them, sub keys and other keys not)",
+                   (names(), len(si.read_markers(ureg)["maple_hf2"])), (["maple_hf", "maple_hf2", "maple_te", "maple_ur"], 3)))
+    marks = ["maple_hf", "maple_hf2", "maple_te", "maple_ur"]
+    others = ['"maple_ur"="a sub key\'s own value, not a mark of the install"', '"maple_x"="not in the game\'s key"']
+    own_lines = lambda text: [ln for ln in text.splitlines() if ln.startswith('"maple_') and ln not in others]
+    si.ensure(state2, "first@gmail.com", prefix2)
+    checks.append(("marks: the first account to start keeps the set the prefix has, saved in its folder, registry untouched",
+                   (open(ureg).read() == UR, sorted(json.load(open(mine("first@gmail.com")))), open(os.path.join(state2, "marker-owner")).read().strip()),
+                   (True, marks, "first@gmail.com")))
+    si.ensure(state2, "second@gmail.com", prefix2)
+    left = open(ureg).read()
+    checks.append(("marks: another account starts with none (a fresh install); the sub key's and other keys' values and everything else stay",
+                   (names(), [ln for ln in left.splitlines() if "maple_" in ln and "Hybrid" not in ln],
+                    all(x in left for x in ('"LCWN"="Windia"', "MapleLab_HybridCpu_Active", "#time=1dc0000000000000", "[Software\\\\Wizet\\\\Other] 1")),
+                    open(ureg + ".before-marker-split").read() == UR),
+                   ([], others, True, True)))
+    # (the game writes the second account's own marks while it runs)
+    open(ureg, "w").write(left.replace('"LCWN"="Windia"\n', '"LCWN"="Windia"\n"maple_hf2"=hex:11,22\n"maple_ur"=hex:99\n'))
+    si.ensure(state2, "first@gmail.com", prefix2)
+    checks.append(("marks: back to the first account: its own set as it was, the second's saved in its folder",
+                   (names(), own_lines(open(ureg).read()), json.load(open(mine("second@gmail.com")))["maple_ur"]),
+                   (marks, own_lines(UR), ['"maple_ur"=hex:99\n'])))
+    si.ensure(state2, "second@gmail.com", prefix2)
+    checks.append(("marks: and the second again: its own set back, the first's gone from the registry",
+                   (names(), [ln.strip() for ln in open(ureg).read().splitlines() if ln.startswith('"maple_hf2"') or ln.startswith('"maple_ur"=hex')]),
+                   (["maple_hf2", "maple_ur"], ['"maple_hf2"=hex:11,22', '"maple_ur"=hex:99'])))
+    os.remove(ureg)
+    si.ensure(state2, "second@gmail.com", prefix2)
+    checks.append(("marks: a prefix without user.reg (nothing run yet) is no error and makes none", os.path.exists(ureg), False))
 
 bad = 0
 for name, got, want in checks:

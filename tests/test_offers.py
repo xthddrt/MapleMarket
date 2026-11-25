@@ -348,6 +348,37 @@ spot(db, c2, 300, 200, "full")
 checks.append(("full spot, occupant's reading without a sign: not kept", (current(db), previous(db)),
                ({}, {(1, 1, "Ben"): (b1, NOT_IN)})))
 
+# 22b. The game server's list of the room's shops (crawls.server_shops, 2026-11-15) decides where a crawl has one:
+#      a shop read before that the list still has isn't opened again ('known') and stays current, whatever a shorter
+#      crawl in between found; one the list no longer has is gone, though a full shop stands at its spot (2026-11-22).
+def served(db, crawl_id, at, seller, seller_id, shop_id, x, y):
+    """A shop read from the server's data in this crawl."""
+    sid = scan(db, crawl_id, at, seller, x, y)
+    db.execute("UPDATE scans SET source = 'server', seller_id = ?, shop_id = ? WHERE id = ?", (seller_id, shop_id, sid))
+    return sid
+
+
+def listing(db, crawl_id, shops):
+    db.execute("UPDATE crawls SET server_shops = ? WHERE id = ?", (__import__("json").dumps(
+        [{"owner_id": a, "title": "t", "shop_id": b} for a, b in shops]), crawl_id))
+
+
+db = fresh()
+c1 = crawl(db, "2026-11-20T10:00:00-06:00")
+a1 = served(db, c1, "2026-11-20T10:01:00-06:00", "Ann", 7, 70, 100, 200)
+b1 = served(db, c1, "2026-11-20T10:02:00-06:00", "Bob", 8, 80, 300, 200)
+listing(db, c1, [(7, 70), (8, 80)])
+c2 = crawl(db, "2026-11-20T12:00:00-06:00")      # a short crawl: Ann's spot not seen at all
+spot(db, c2, 300, 200, "known")
+listing(db, c2, [(8, 80)])
+c3 = crawl(db, "2026-11-20T14:00:00-06:00")      # Ann still listed (not opened again); Bob gone, a full shop at his spot
+spot(db, c3, 100, 200, "known")
+spot(db, c3, 300, 200, "full")
+listing(db, c3, [(7, 70), (9, 90)])
+checks.append(("the game's list: a listed shop not opened again stays current after a shorter crawl; a full shop's spot "
+               "doesn't keep the seller who left", (current(db), previous(db)),
+               ({(1, 1, "Ann"): (a1, 1, "known", 1)}, {(1, 1, "Bob"): (b1, NOT_IN)})))
+
 # 23. Feedback migration: keys a run on the other PC moved to legacy_<this PC>_* are re-keyed here with
 #     --this-machine (when what was saved matches); others stay there.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "review"))

@@ -117,6 +117,10 @@ if READ_AS == "mac":
     # Throwing Stars" in ch12 rooms 1-2); spaces there are 4-5 wide after every letter.
     FONT[font_reader.SPACE_AFTER_KEY] = {**FONT.get(font_reader.SPACE_AFTER_KEY, {}), "M": 4}
 LEARN_TOOLTIPS = False   # set by room_crawler --learn-tooltips: hover every item (saves whole tooltips)
+# Screenshots of what was read (room shots, a screen-read shop's rows/title/seller crops, hovered tooltips) are no longer
+# written (owner, 2026-11-24: "don't have it screenshot anything that isn't going to be saved in server"; the server keeps
+# none, packet data checks the rows). Failure shots (captures/<day>/failed/) still are: the server keeps them a week.
+SAVE_SHOP_IMAGES = False
 # Equipment isn't hovered (owner, 2026-10-11: equipment isn't traded, only stat scrolls and NX items; scrape faster):
 # it's saved without its stats (not read: stats and stats_checked NULL), and a cut-off name that several equipment
 # names fit stays cut off, unverified. True: hovered for its stats as before.
@@ -375,13 +379,15 @@ FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to hu
                # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
 FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
                       # a double-click on a shop's row opened no box, 2026-10-12 test order 218)
-FAST_PRESS_S, FAST_GAP_S = 0.06, 0.09   # (FAST) a press held, and the gap between a double-click's two presses
+FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
+                                              # (random within: owner, 2026-11-23, "slightly random. not always the same")
 
 
-def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN):
+def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     """Glide the cursor from where it is to screen point (x, y) along a slightly curved path,
     speeding up then slowing down, with a randomized duration and bend. The point is kept inside
-    the game window (a few pixels in from its edges): outside it, clicks and hovers go nowhere."""
+    the game window (a few pixels in from its edges): outside it, clicks and hovers go nowhere. duration: the glide's
+    own length in seconds (randomized the same way) instead of the one from its distance."""
     if keep_inside and GAME_HWND:
         left, top, w, h = client_rect(GAME_HWND)
         x = min(max(x, left + margin), left + w - 1 - margin)
@@ -394,7 +400,7 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN):
     dist = math.hypot(dx, dy)
     if dist < 1:
         return
-    duration = min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S) * random.uniform(0.85, 1.15)
+    duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15)
     # Bend the path by pushing a control point off to one side of the straight line.
     bend = random.uniform(0.08, 0.2) * dist * random.choice((-1, 1))
     cx = sx + dx / 2 - dy / dist * bend
@@ -488,20 +494,35 @@ def press():
 _last_click = (0.0, -1000, -1000)   # time and screen position of the last press
 
 
-def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN):
+PLACED_PX = 3              # (placed) the cursor this close to the point already: no glide
+PLACED_HOVER_S = (0.005, 0.015)   # ... and this short a pause before pressing: it has rested there while the last shop
+                                 # opened, was read and closed (~0.5 s; owner, 2026-11-23: "minimum wait time between shop
+                                 # close confirmation and next shop open click")
+
+
+def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN, placed=False):
     """Glide to client coordinates (x, y), give or take a couple of pixels (jitter_x sideways,
     jitter_y up and down), and
-    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel)."""
+    left-click (or double-click: two presses a random 70-160 ms apart, sometimes drifting a pixel).
+    placed: (x, y) is the exact point (its wobble chosen already, room_crawler's pre-move to the next shop while the
+    last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
-    tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
-    move_mouse(tx, ty, margin=margin)
+    if placed:
+        tx, ty = left + x, top + y
+        cx, cy = gio.cursor_pos()
+        there = abs(cx - tx) <= PLACED_PX and abs(cy - ty) <= PLACED_PX
+    else:
+        tx, ty = left + x + random.randint(-jitter_x, jitter_x), top + y + random.randint(-jitter_y, jitter_y)
+        there = False
+    if not there:
+        move_mouse(tx, ty, margin=margin)
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
+    time.sleep(random.uniform(*PLACED_HOVER_S) if there else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
@@ -511,10 +532,12 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN)
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(FAST_GAP_S if FAST else random.uniform(0.06, 0.1))
+        time.sleep(random.uniform(*FAST_GAP_S) if FAST else random.uniform(0.06, 0.1))
         if not FAST and random.random() < 0.4:
+            # (a pixel's drift between the presses, at once: as a glide it added ~0.08 s to 40% of double-clicks;
+            #  owner, 2026-11-23: "i want fast ones. so don't make it slow at all")
             drift = random.choice((-1, 1)) if jitter_x else 0
-            move_mouse(tx + drift, ty + random.choice((-1, 0, 1)), margin=margin)   # (stays inside the window)
+            gio.set_cursor_pos(tx + drift, ty + random.choice((-1, 0, 1)))
         press()
     _last_click = (time.time(), tx, ty)
 
@@ -524,9 +547,10 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN)
 _LAST_ANCHOR = [None]   # where the shop window was found last (it opens in the same place every time)
 
 
-def find_anchor(frame):
+def find_anchor(frame, local_only=False):
     """Top-left of the shop window's buttons, or None. Looks where it was last time first (a small
-    area: ~1 ms instead of ~50 ms for the whole screen), then everywhere."""
+    area: ~1 ms instead of ~170 ms for the whole screen on the Linux PC), then everywhere; local_only (and a place
+    known): only there (room_crawler's quick checks, which search the whole screen now and then)."""
     th, tw = TEMPLATE.shape[:2]
     last = _LAST_ANCHOR[0]
     if last is not None:
@@ -536,6 +560,8 @@ def find_anchor(frame):
             _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, TEMPLATE, cv2.TM_CCOEFF_NORMED))
             if score >= ANCHOR_MIN_SCORE:
                 return x0 + loc[0], y0 + loc[1]
+        if local_only:
+            return None
     _, score, _, loc = cv2.minMaxLoc(cv2.matchTemplate(frame, TEMPLATE, cv2.TM_CCOEFF_NORMED))
     if score >= ANCHOR_MIN_SCORE:
         _LAST_ANCHOR[0] = loc
@@ -1472,6 +1498,8 @@ def save_tooltip_image(box, room, seller, name, slot):
     """Keep a whole hover tooltip (name, stats, description), as evidence for what was read. slot:
     the listing's position in the shop. Never overwrites a file (a re-hover of the same listing in
     the same millisecond gets a "-2" name). Returns the path."""
+    if not (SAVE_SHOP_IMAGES or LEARN_TOOLTIPS):
+        return None
     path = capture_path("tooltip", room, seller, item=name, slot=slot)
     k = 1
     while os.path.exists(path):
@@ -2882,12 +2910,15 @@ def save_scan(db, scan):
     title, seller, room, items = scan["title"], scan["seller"], scan["room"], scan["items"]
     for it in items:
         sales.one_set(it)   # (a star or bullet set: one item at its price, owner 2026-11-19)
-    image_path = capture_path("rows", room, seller)
-    cv2.imwrite(image_path, scan["rows_img"])
-    title_path = capture_path("title", room, seller)
-    cv2.imwrite(title_path, scan["title_img"])
+    image_path = title_path = None   # (none from the crawl's packet-driven visits: no screenshot, packet_shop.scan)
+    if scan.get("rows_img") is not None and SAVE_SHOP_IMAGES:
+        image_path = capture_path("rows", room, seller)
+        cv2.imwrite(image_path, scan["rows_img"])
+    if scan.get("title_img") is not None and SAVE_SHOP_IMAGES:
+        title_path = capture_path("title", room, seller)
+        cv2.imwrite(title_path, scan["title_img"])
     seller_path = None
-    if scan.get("seller_img") is not None:
+    if scan.get("seller_img") is not None and SAVE_SHOP_IMAGES:
         seller_path = capture_path("seller", room, seller)
         cv2.imwrite(seller_path, scan["seller_img"])
         if scan.get("seller_box_img") is not None:

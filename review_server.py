@@ -17,7 +17,9 @@ import base64
 import glob
 import gzip
 import io
+import heapq
 import json
+import math
 import os
 import re
 import sqlite3
@@ -360,59 +362,130 @@ def quotes_rows(db, previous=False):
 # The Sales and Quotes tabs' lists, made ahead and kept gzipped (owner, 2026-11-17: "taking a while to load"). Made
 # on each request they took 11 s (sales), 38 s (quotes) and 55 s (previously quoted, which also ran the server out of
 # its 2 GB and got it killed). Now a background thread remakes each list every LIST_REFRESH_S while it's in use, and a
-# request gets the ready copy at once.
+# request gets the ready copy at once. Each list also has a head: the rows its tab shows first, a few hundred, so a tab
+# opens at once; the whole list is fetched when the page needs more (owner, 2026-11-23: "i mainly care about seeing the
+# latest sales or highest sales when i go in ... when i click see more it takes longer"). The whole Sales list as
+# objects was 585 MB of JSON, over the 537 MB a string can be in Chrome: rows go as lists of values, under "cols".
 LIST_REFRESH_S = 300      # a list in use is remade this often (so it's at most ~5 min plus its build time old)
 LIST_MAX_AGE_S = 1800     # older than this, or none yet: the request waits for a new one
 LIST_IDLE_S = 6 * 3600    # not asked for in this long: not remade any more (until asked again)
-_lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "at", "asked"}
+LIST_WARM_S = 1200        # ... except the warm lists (Sales, Quotes), remade this often: a visit never waits for one
+HEAD_ROWS = 200           # = market.html's PAGE_ROWS
+# The Sales orders a head answers exactly (the page's own order: the column, then cheapest each, then the list's order):
+# when you come in (latest first) and the highest prices first
+HEAD_SORTS = ("seen_at", "price_each", "unit_price")
+_lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "head", "at", "asked"}
 _lists_lock = threading.Lock()   # one build at a time: each takes up to a minute of the server's 2 CPUs
 
 
+def _ms(iso):
+    """A time as the page's Date.parse sees it (NaN for none: never earlier or later, as in the page)."""
+    return datetime.fromisoformat(iso).timestamp() if iso else math.nan
+
+
+class _Head:
+    """The rows a tab shows first, gathered while the whole list is written. Sales: the first HEAD_ROWS in each of
+    HEAD_SORTS, high to low. Quotes: every item's cheapest offer (the tab's "Cheapest per item", in any order), with
+    how many offers the item has. In the list's own order, which the page's sort keeps for ties."""
+
+    def __init__(self, key):
+        self.sales = key == "sales"
+        self.tops = {k: [] for k in HEAD_SORTS} if self.sales else None
+        self.best, self.offers, self.cats = {}, {}, set()
+
+    def add(self, i, r, v):
+        self.cats.add(r["category"])
+        pe = r["price_each"]
+        if self.sales:
+            for k, top in self.tops.items():
+                x = _ms(r[k]) if k == "seen_at" else r[k]
+                blank = x is None or x != x
+                # the page's order is (blank last, x high to low, cheapest each, the list's order): kept negated, so
+                # the heap's top is the row that would leave first
+                neg = (-blank, 0 if blank else x, -(pe or 0), -i)
+                if len(top) < HEAD_ROWS:
+                    heapq.heappush(top, (neg, i, v))
+                elif neg > top[0][0]:
+                    heapq.heapreplace(top, (neg, i, v))
+            return
+        # as the page: the lowest price each; of the offers at it, the first checked most recently. A row without a
+        # price makes the page's lowest 0, which no offer has: its item has no cheapest
+        name = r["item_name"]
+        self.offers[name] = self.offers.get(name, 0) + 1
+        b = self.best.get(name)
+        if pe is None or (b is not None and b[0] is None):
+            self.best[name] = (None, 0, 0, None)
+        elif b is None or pe < b[0]:
+            self.best[name] = (pe, _ms(r["last_checked"]), i, v)   # (i: where the page first meets this price)
+        elif pe == b[0] and _ms(r["last_checked"]) > b[1]:
+            self.best[name] = (pe, _ms(r["last_checked"]), b[2], v)
+
+    def json(self, cols, total):
+        if self.sales:
+            rows = [v for _, v in sorted({i: v for top in self.tops.values() for _, i, v in top}.items())]
+        else:
+            rows = [v + [self.offers[n]] for n, (pe, _, _, v) in sorted(self.best.items(), key=lambda x: x[1][2])
+                    if pe is not None]
+            cols = cols + ["n_offers"]
+        cats = sorted(self.cats, key=lambda c: (c is None, str(c)))
+        return json.dumps({"cols": cols, "rows": rows, "total": total, "cats": cats, "head": True}).encode()
+
+
 def list_gz(db, key):
-    """A tab's list as gzipped JSON, written row by row (only the compressed copy is held: 33 MB for the 415 MB of
-    previously quoted)."""
+    """A tab's list as gzipped JSON {"cols", "rows": [[values], ...], "total"}, written row by row (only the compressed
+    copy is held: 33 MB for the 415 MB of previously quoted), and its head (_Head), gzipped."""
     rows = sales_rows(db) if key == "sales" else quotes_rows(db, key == "previous")
+    head, cols, n = _Head(key), None, 0
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=5, mtime=0) as gz:
-        gz.write(b"[")
-        for i, r in enumerate(rows):
-            gz.write((b"," if i else b"") + json.dumps(r).encode())
-        gz.write(b"]")
-    return buf.getvalue()
+        for n, r in enumerate(rows, 1):
+            if cols is None:
+                cols = list(r)
+                gz.write(b'{"cols": ' + json.dumps(cols).encode() + b', "rows": [')
+            v = [r[c] for c in cols]
+            gz.write((b"," if n > 1 else b"") + json.dumps(v).encode())
+            head.add(n, r, v)
+        if cols is None:
+            cols = []
+            gz.write(b'{"cols": [], "rows": [')
+        gz.write(b'], "total": %d}' % n)
+    return buf.getvalue(), gzip.compress(head.json(cols, n), 5, mtime=0)
 
 
 def refresh_list(key, max_age):
     """Remake a list unless it's at most max_age seconds old (another request or the thread may just have made it)."""
     with _lists_lock:
-        c = _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+        c = _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
         if c["gz"] is not None and time.monotonic() - c["at"] <= max_age:
             return
         start = time.monotonic()
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
         db.row_factory = sqlite3.Row
         try:
-            c["gz"], c["at"] = list_gz(db, key), start
+            (c["gz"], c["head"]), c["at"] = list_gz(db, key), start
         finally:
             db.close()
 
 
-def cached_list(key):
-    c = _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+def cached_list(key, head=False):
+    c = _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
     c["asked"] = time.monotonic()
     if c["gz"] is None or time.monotonic() - c["at"] > LIST_MAX_AGE_S:
         refresh_list(key, LIST_MAX_AGE_S)
-    return c["gz"]
+    return c["head" if head else "gz"]
 
 
 def keep_lists_fresh(warm=("sales", "quotes")):
-    """The background thread: makes the warm lists at start, then remakes every list asked for lately."""
+    """The background thread: makes the warm lists at start, then remakes every list asked for lately, and the warm
+    ones every LIST_WARM_S when nobody asks."""
     for key in warm:
-        _lists.setdefault(key, {"gz": None, "at": None, "asked": time.monotonic()})
+        _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
     while True:
         for key, c in list(_lists.items()):
-            if time.monotonic() - c["asked"] < LIST_IDLE_S:
+            in_use = time.monotonic() - c["asked"] < LIST_IDLE_S
+            if in_use or key in warm:
                 try:
-                    refresh_list(key, LIST_REFRESH_S)
+                    refresh_list(key, LIST_REFRESH_S if in_use else LIST_WARM_S)
                 except Exception as e:   # (a bad moment in the database: tried again next round; a request still works)
                     print(f"list {key}: {type(e).__name__}: {e}", flush=True)
         time.sleep(30)
@@ -471,9 +544,10 @@ class Handler(BaseHTTPRequestHandler):
             channels = [c for (c,) in db.execute("SELECT DISTINCT channel FROM crawls WHERE channel IS NOT NULL ORDER BY channel")]
             self.send({"channel": ch, "channels": channels, "rooms": rooms(db, ch), "shops": shops(db, ch)})
         elif url.path == "/api/sales":
-            self.send(cached_list("sales"), gzipped=True)
+            self.send(cached_list("sales", "head" in query), gzipped=True)   # ?head=1: the rows shown first
         elif url.path == "/api/quotes":   # ?set=previous: previously quoted
-            self.send(cached_list("previous" if query.get("set", [""])[0] == "previous" else "quotes"), gzipped=True)
+            self.send(cached_list("previous" if query.get("set", [""])[0] == "previous" else "quotes", "head" in query),
+                      gzipped=True)
         elif url.path == "/api/scan":
             d = scan_detail(db, int(query.get("id", ["0"])[0]), offers=None if SCAN_OFFERS else {})
             if d and "item" in query:

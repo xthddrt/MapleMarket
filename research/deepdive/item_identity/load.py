@@ -34,6 +34,11 @@ def connect():
     return sqlite3.connect(DB, uri=True)
 
 
+def _sql_text(text):
+    """text as an SQL string literal."""
+    return "'" + text.replace("'", "''") + "'"
+
+
 def read_sql(sql, db):
     """pd.read_sql_query(sql, db) with equal texts kept as one shared string (memory: e.g. 300,000 listing rows
     carry ~5,000 distinct stats texts and a handful of categories). The same frame: pandas' own conversion."""
@@ -131,7 +136,9 @@ def server_columns(db, alias="l."):
     return ", ".join(f"{alias}{c}" if c in have else f"NULL AS {c}" for c in ("upgrades", "expires_at"))
 
 
-def sales_df(db=None, quality=True):
+def sales_df(db=None, quality=True, since=None, until=None):
+    """since (julian day): only the sales seen from then on (harness/data.py keeps the earlier ones between builds);
+    until: only those seen before then (research/fairprice/fair_store.py)."""
     db = db or connect()
     # (the sale's own listing: the copy seen sold; sales of the older layout don't carry these)
     extra = server_columns(db, "")
@@ -142,7 +149,8 @@ def sales_df(db=None, quality=True):
                item_type, is_cash, nx_period_days, req_level, stats, stats_checked, name_verified, price_verified,
                item_id_verified, seller, channel, room, session_id, scan_id, listing_id,
                julianday(sold_after) AS t_after, julianday(seen_at) AS t_seen, {extra}
-        FROM sales""", db)
+        FROM sales WHERE 1{"" if since is None else f" AND julianday(seen_at) >= {float(since)!r}"}{
+            "" if until is None else f" AND julianday(seen_at) < {float(until)!r}"}""", db)
     s["price_each"] = s["unit_price"] / s["bundle_size"]
     s["in_test"] = s["t_seen"] >= T_TEST
     if quality:
@@ -150,17 +158,22 @@ def sales_df(db=None, quality=True):
     return s
 
 
-def quotes_df(db=None, quality=False, lean=False):
+def quotes_df(db=None, quality=False, lean=False, since=None, ids=None):
     """Unsold listing rows on usable scans; channel_confirmed=0 crawls flagged. lean: only the columns
-    item_key.keyed(lean=True) needs for the key (the same rows, less memory)."""
+    item_key.keyed(lean=True) needs for the key (the same rows, less memory). since (julian day): only the rows of
+    scans from then on. ids: only these listings (research/fairprice/fair_store.py)."""
     db = db or connect()
+    recent = "" if since is None else f" AND julianday(s.scanned_at) >= {float(since)!r}"
+    if ids is not None:   # (a JSON array read by json_each: any number of them, on a read-only connection)
+        import json
+        recent += " AND l.id IN (SELECT value FROM json_each(%s))" % _sql_text(json.dumps([int(i) for i in ids]))
     if lean:
         l = read_sql(f"""
         SELECT l.id AS listing_id, l.item_id, l.bundle_size, l.price, l.stats, g.category, g.is_cash, {server_columns(db)}
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
-        WHERE l.sold = 0 AND {USABLE}""", db)
+        WHERE l.sold = 0 AND {USABLE}{recent}""", db)
         return _add_quality(l, db) if quality else l
     l = read_sql(f"""
         SELECT l.id AS listing_id, l.scan_id, l.position, l.item_name, l.item_id, l.quantity, l.bundle_size, l.price,
@@ -170,7 +183,7 @@ def quotes_df(db=None, quality=False, lean=False):
         FROM listings l JOIN scans s ON s.id = l.scan_id
         LEFT JOIN crawls c ON c.id = s.crawl_id
         LEFT JOIN game_items g ON g.item_id = +l.item_id
-        WHERE l.sold = 0 AND {USABLE}""", db)
+        WHERE l.sold = 0 AND {USABLE}{recent}""", db)
     l["price_each"] = l["price"] / l["bundle_size"]
     l["in_test"] = l["t"] >= T_TEST
     l["quote_key"] = l["session_id"].astype("Int64").astype(str) + ":" + l["position"].astype(str)

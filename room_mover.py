@@ -12,9 +12,11 @@ Entering a room puts the character on that room's exit portal, and crawling does
 Up again leads back to the Entrance.
 """
 import json
+import concurrent.futures
 import os
 import random
 import re
+import sqlite3
 import time
 
 import cv2
@@ -30,6 +32,19 @@ ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (1028, 3), 5: (118
 FLOORS = (3, -237, -477, -717)                   # ground, 1st, 2nd, 3rd floor (their y)
 UP_PORTALS = {3: 415, -237: 416, -477: 596}      # a floor's up portal (its left end): Up leads to the next floor up
 DOWN_PORTALS = {-237: 1475, -477: 1294, -717: 1295}   # a floor's down portal (its right end): to the next floor down
+# The Entrance's exit (out00, a script portal, 'market00', on the ground floor): Up on it leaves the Free Market for the map
+# we came from (2026-11-24 15:16, ch1: a rush to up0 read our dot at 57.5 25 times while we ran on left, Up on every look,
+# and went out at 39.5; restarting the game logged back in out there). A ground-floor rush to the left stops holding
+# the arrow before we could reach EXIT_CLEAR from it, whatever the dot reads.
+EXIT_PORTAL_X = 157
+EXIT_CLEAR = 6.0       # minimap pixels right of the exit's spot (its zone is ~1-2 px wide; the nearest door, room 1's, 23 px)
+RUSH_SPEED_MARGIN = 1.2   # the cap assumes this much faster than WALK_SPEED
+# Outside the Free Market: the way back in from the map the exit led to (owner, 2026-11-24, Henesys roads: "the way to
+# get back is to go right a little then go in the portal"): the arrow to hold while pressing Up on the map's market portal
+MARKET_WAY_BACK = {10001040: "right"}   # (map data: 'market00' at x 838; the next portal right, h_west, at 1338)
+WAY_BACK_S = 1.8       # the arrow held at most this long: ~290 map px at WALK_SPEED, short of h_west from anywhere left of
+                       # the market portal's 838 + 200
+WAY_BACK_UP_S = 0.15   # Up pressed every this long while walking
 # The route through the rooms (owner, 2026-11-09, recorded: "up portal 3 times. then left to right. then drop down ...
 # then right to left, then down shift left to right, down shift right to left"): up the up portals to the 3rd floor,
 # 17-20, a drop (Down + Shift) to the 2nd, 16-13, a drop, 7-12, a drop, 6-1, ending by the ground floor's up portal
@@ -39,6 +54,7 @@ GROUND_Y, UPPER_Y = FLOORS[0], FLOORS[1]
 UP_PORTAL, DOWN_PORTAL = UP_PORTALS[GROUND_Y], DOWN_PORTALS[UPPER_Y]   # (the ground <-> 1st floor pair: store.py)
 MINIMAP_CENTER = (478, 1076)  # the entrance's miniMap centerX / centerY
 MINIMAP_SCALE = 16            # miniMap mag 4: one minimap pixel = 16 map pixels
+EXIT_DOT = (EXIT_PORTAL_X + MINIMAP_CENTER[0]) / MINIMAP_SCALE   # the exit on the minimap: 39.7
 MINIMAP_SIZE = (133, 81)      # the entrance's miniMap width / height (2126 x 1300) at that scale
 DOT_ABOVE_FLOOR = 110         # map pixels: the minimap draws a dot ~7 px above its floor's line (measured 2026-11-09: our
                               # dot read y -107 on the ground floor, y 3); with floors 240 apart it must be allowed for
@@ -69,6 +85,8 @@ if sr.gio.WINE:   # each PC learns its own (one shared file would get conflictin
                                                                                              #  the shared one)
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
 JUMP_SETTLE_S = 0.9   # after the jump on arrival, the camera's rise: the room isn't looked at before this
+LATE_PASSES = 3   # at most this many more passes through a room for shops the server listed late (batches 0.5 s
+                  # apart, up to 4 seen; each pass reads the list again when it starts)
 JUMPED = {}   # room -> whether its last entry jumped (an upstairs room without a shop on its top row isn't jumped in)
 JUMP_ROOMS = set(range(7, 13)) | set(range(17, 21))   # the rock layout's rooms (map data, 2026-11): jump (Shift) on
                                                      # arrival to see the top row of shops; 1-6, 13-16: the ground layout
@@ -401,6 +419,8 @@ def go_through_portal(hwnd, key, went_through, log=print):
     """Stand on this portal's learned dot position and press Up (went_through() presses it and says
     whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
     for dot in portal_dots(key)[:3]:
+        if back_into_market(hwnd, log):
+            return False   # (a missed rush took the exit: back in the Entrance, this step given up; no restart)
         if not walk_to_dot(hwnd, dot, log):
             continue   # (that spot not reached: the next one, not the room given up)
         entered = went_through()
@@ -527,13 +547,17 @@ def known_location():
     return where if pauses == sr.PAUSES else None
 
 
-def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None):
+def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
     """Press Up and wait for a new map. A map change fades the screen to black for a moment, which
     walking or other players never do, so watch for that (no need to touch the minimap). True if
     the map changed. again_s: Up pressed again every again_s until the screen starts to darken (a room left the moment
     it was entered: the game ignores a portal's Up just after arriving; 2026-11-15, room 20: the one Up missed and
-    leaving took 6.2 s)."""
+    leaving took 6.2 s). by_server: once the new map shows, no 0.4 s for its fade-in when the game server's set field
+    for it is in (a room's exit: the caller looks for the minimap as it shows; owner, 2026-11-24: "see from packets if
+    you immediately can go to next step". Not at the set field alone: the next steps read the screen, dark till then)."""
+    import packet_shop
     set_location(None)   # wherever this leads, it's to be confirmed
+    t_up = time.time()
     sr.press_key("up")
     deadline, darkest, last_up = time.time() + wait, 255.0, time.time()
     while time.time() < deadline:
@@ -544,7 +568,8 @@ def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None):
             sr.press_key("up")   # (not once it has started to darken: that Up could take the next map's portal)
             last_up = time.time()
         if darkest < FADE_DARK and level > FADE_DARK * 2:   # went dark, and the new map is showing
-            time.sleep(0.4)   # let it finish fading in
+            if not (by_server and packet_shop.map_now(since=t_up) is not None):
+                time.sleep(0.4)   # let it finish fading in
             return True
         time.sleep(0.03)
     return darkest < FADE_DARK   # went dark and is still loading, or never changed
@@ -654,7 +679,7 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if not _rush_into_room(hwnd, room, floor, log):
         return False
     t_in = time.time()
-    record_entrance(hwnd, room, log)   # where we arrive = the exit portal (for walking back here later)
+    arrived = find_room_dot(hwnd, tries=4)   # where we arrive = the exit portal (for walking back here later)
     # No shop listed by the game server (packet_shop: True the moment one is, False once the room's list has settled
     # with none): leave at once: no jump, no minimap, no name read (the server's map is this room), no look (owner,
     # 2026-11-15: "if no shops immediately leave. no wasting time"; an empty room took ~6 s, 1-2 s of it in the room)
@@ -662,13 +687,16 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if packet_shop.FEED is None:
         packet_shop.start(log=lambda *a: None)   # (a run's first room comes before its first crawl)
     state = None if keep_minimap else packet_shop.room_list_state(
-        room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None)
+        room, packet_shop.TOP_ROW_Y if room in JUMP_ROOMS else None,
+        needs=top_row_needs_jump() if room in JUMP_ROOMS else None)
+    if state is not None:   # (the server's map is this room)
+        record_entrance(room, arrived, log)
     if leave_if_empty and state == "empty":
         set_location(room)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s; the server lists no shops here "
             f"({time.time() - t_in:.1f}s): leaving at once")
         return "empty"
-    JUMPED[room] = room in JUMP_ROOMS and state != "shops"
+    JUMPED[room] = room in JUMP_ROOMS and state not in ("shops", "empty")
     t_jump = None
     if JUMPED[room]:
         # Upstairs rooms are tall and we arrive at the bottom: a jump brings the top row of shops
@@ -676,10 +704,14 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
         sr.press_key("shift")
         t_jump = time.time()
     elif room in JUMP_ROOMS:
-        # (no shop on the top row by the server's list: no jump, the rows below are in view; owner, 2026-11-15)
-        log("  no shop on the top row (the server's list): no jump")
+        # (no shop on the top row by the server's list, or none there that needs it: no jump, the rows below are in
+        #  view; owner, 2026-11-15, and 2026-11-23: "only jump if there are stores in the top row AND atleast 1 store we
+        #  didn't scrape yet that is a balloon")
+        log("  no unread balloon on the top row (the server's list): no jump")
     if keep_minimap:
         set_location(room)
+        if state is None:   # (the map change through the portal is the confirmation here)
+            record_entrance(room, arrived, log)
         log(f"  entering: walking to the portal and through {t_in - t0:.1f}s (minimap kept open)")
         return True
     if not set_minimap(hwnd, "collapsed"):
@@ -699,10 +731,32 @@ def enter_room(hwnd, room, log=print, keep_minimap=False, leave_if_empty=True):
     if where != room:
         log(f"  expected room {room}, but the map reads {where!r}")
         return False
+    record_entrance(room, arrived, log)
     set_location(room)
     log(f"  entering: walking to the portal and through {t_in - t0:.1f}s, collapsing the minimap "
         f"{t_collapsed - t_in:.1f}s, checking the room's name {time.time() - t_collapsed:.1f}s")
     return True
+
+
+def top_row_needs_jump():
+    """For room_list_state: whether the top row's listed shops need the jump. Only a balloon there not read before does
+    (owner, 2026-11-23: "only jump if there are stores in the top row AND atleast 1 store we didn't scrape yet that is
+    a balloon. because if its not a balloon then you also don't need to jump to see it"): a booth shows from below; a
+    shop read before isn't opened again (room_crawler.known_shops, this PC's and the server's). A sign of a permit
+    not known yet counts as a balloon. Each shop asked once per entry."""
+    import packet_shop
+    import room_crawler
+    asked, db = {}, []
+
+    def needs(top):
+        new = {o: s for o, s in top.items() if o not in asked and packet_shop.sign_kind(s) != "booth"}
+        if new:
+            if not db:
+                db.append(sqlite3.connect(sr.DB_PATH))
+            known = room_crawler.known_shops(db[0], sr.CHANNEL, new, log=lambda *a: None)
+            asked.update({o: o not in known for o in new})
+        return any(asked.get(o) for o in top)
+    return needs
 
 
 def _rush_into_room(hwnd, room, floor, log=print):
@@ -784,6 +838,10 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     direction = "right" if target > pos[0] else "left"
     sign = 1 if direction == "right" else -1
     end = time.time() + abs(target - pos[0]) * MINIMAP_SCALE / WALK_SPEED + 2.0
+    if dot_of is my_dot and direction == "left" and (floor if floor is not None else pos[1]) == GROUND_Y:
+        # (toward the Entrance's exit: by the clock, not the dot, which can read another player's; see EXIT_PORTAL_X)
+        end = min(end, time.time() + max(0.0, pos[0] - EXIT_DOT - EXIT_CLEAR) * MINIMAP_SCALE
+                  / (WALK_SPEED * RUSH_SPEED_MARGIN))
     ups, why, last, past = [], "out of time", None, 0
     sr.key_down(direction)
     try:
@@ -998,7 +1056,7 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
     the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
     t_up = time.time()
-    if not up_into_new_map(hwnd, log=log, again_s=again_s):
+    if not up_into_new_map(hwnd, log=log, again_s=again_s, by_server=not keep_minimap):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
@@ -1018,6 +1076,11 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
         if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_up) else 0.3) \
                 == packet_shop.FM_MAP:
             set_location("entrance")
+            # (up_into_new_map didn't wait out the fade-in: the minimap looked for as it shows, up to that 0.4 s, before
+            # set_minimap would press M on a frame still fading)
+            want, end = ("full" if PINNED else "compact"), time.time() + 0.4
+            while time.time() < end and minimap_state(sr.grab(hwnd), ocr=False) != want:
+                time.sleep(0.03)
             return set_minimap(hwnd, "compact")
     where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
@@ -1123,9 +1186,10 @@ def room_dots():
         return {}
 
 
-def record_entrance(hwnd, room, log=print):
-    """Note where we arrived in the room (its entrance), right after coming in: the minimap is still open."""
-    pos = find_room_dot(hwnd, tries=4)
+def record_entrance(room, pos, log=print):
+    """Note where we arrived in the room (its entrance): pos read right after coming in (the minimap still open), saved
+    only once the room is confirmed (2026-11-23 00:38: the Entrance's own spot was saved as room 9's after a missed
+    entry, and every way back to room 9's entrance failed for 3.5 h)."""
     if pos is None:
         return
     dots = room_dots()
@@ -1660,6 +1724,43 @@ def server_location():
     return m - packet_shop.FM_MAP if 0 < m - packet_shop.FM_MAP < 100 else None
 
 
+def back_into_market(hwnd, log=print):
+    """Outside the Free Market by the game server's map (the Entrance's exit, EXIT_PORTAL_X): back into the Entrance by
+    MARKET_WAY_BACK, the arrow held and Up pressed on the way until the server's map changes. True if now in the
+    Entrance; False if not outside (or not known), a map without a known way back, or it didn't work."""
+    import packet_shop
+    m = packet_shop.map_now()
+    if m is None or 0 <= m - packet_shop.FM_MAP < 100:
+        return False
+    way = MARKET_WAY_BACK.get(m)
+    if way is None:
+        log(f"  outside the Free Market (map {m}); no way back known")
+        return False
+    log(f"  outside the Free Market (map {m}): {way} and Up onto its market portal")
+    set_location(None)
+    t0, last_up = time.time(), 0.0
+    sr.key_down(way)
+    try:
+        while time.time() < t0 + WAY_BACK_S:
+            # (stop at the new map: an Up as we arrive could take the Entrance's exit again)
+            if packet_shop.map_now(since=t0) is not None or _went_dark(sr.grab(hwnd)):
+                break
+            if time.time() - last_up >= WAY_BACK_UP_S:
+                sr.press_key("up")
+                last_up = time.time()
+            time.sleep(0.03)
+    finally:
+        sr.key_up(way)
+        sr.key_up("up")
+    m = packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
+    if m == packet_shop.FM_MAP:
+        log("  back in the Free Market Entrance")
+        time.sleep(0.4)   # (its fade-in)
+        return True
+    log(f"  didn't get back into the Free Market (map {m})")
+    return False
+
+
 def clear_leftovers(hwnd, log=print):
     """Close what a stopped run can leave open: while a shop window, a message box or the Change Channel
     window is open, M and Up go to it (2026-10-10 21:34: a run stopped while opening a shop left its
@@ -1683,6 +1784,8 @@ def to_entrance(hwnd, log=print):
     nothing is pressed (Up there could lead anywhere)."""
     clear_leftovers(hwnd, log)
     where = where_am_i(hwnd, log=log)
+    if where is None and back_into_market(hwnd, log):   # (the exit taken, or a login out there)
+        where = where_am_i(hwnd, fresh=True, log=log)
     if where == "entrance":
         return True
     if where in ROOMS:
@@ -2017,7 +2120,7 @@ LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) + COALESCE(shops_known, 0) >= {FRESH_SHARE} * (shops_found - "
-             "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome = 'full')))")
+             "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome IN ('full', 'being_set_up'))))")
 ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 30))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
 
 
@@ -2032,7 +2135,7 @@ def recently_crawled(db, ch, minutes, log=print):
     try:
         import sync_client
         if sync_client.configured():
-            cov = sync_client.get(sync_client.load_config(), "/api/coverage", timeout=15)
+            cov = coverage(sync_client.load_config())
             since = time.time() - minutes * 60
             for c, room, at, _machine in cov.get("rooms", []):
                 t = _jd(at)
@@ -2068,6 +2171,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
     import buyer
     while queue:
         room = queue.pop(0)
+        if not queue and LAST_ROOM_HOOK[0]:
+            LAST_ROOM_HOOK[0]()
         room_crawler.login.check_connected()   # (cut off since the last room: log back in now, not after this one fails)
         stop_now = os.path.join(sr.ROOT, "stop_now.txt")   # (a stop between rooms, keys let go: a runner ended from
         if os.path.exists(stop_now):                       #  outside mid-walk kept Left held, 2026-10-15 08:46)
@@ -2158,6 +2263,16 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                 room_crawler.SPACE_CHECK = money_swap.space_check if money and swap_on and money_swap.preshop_me() else None
                 try:
                     crawl(room)
+                    for _ in range(LATE_PASSES):
+                        if not room_crawler.LATE_SHOPS[0] or room_crawler.LAST_INTERRUPTED:
+                            break
+                        # (the server listed shops only after the room's list was read, its players coming in
+                        #  batches: through the room again for them before leaving, the shops just read skipped as
+                        #  read before, until a pass ends with none new; owner, 2026-11-23 22:10, room 4: 8 listed
+                        #  on entering, 13 more in 4 batches 0.5 s apart while its one shop was open)
+                        log(f"  the server listed {room_crawler.LATE_SHOPS[0]} more shops after the room's list was "
+                            "read: through the room again for them")
+                        crawl(room)
                 except (money_swap.ShopTime, money_swap.Stop, room_crawler.login.Disconnected):
                     raise   # (our store opened in this room: the shop from now; the owner's needed; or disconnected)
                 except room_crawler.SpaceTried:
@@ -2184,7 +2299,9 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         if problem is None:
             if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED
                     else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED,   # (still open)
-                                    again_s=0.4 if entered == "empty" else None)):
+                                    # (crawled: Up again after 0.15 s if the game ignored it, not after the 3 s wait;
+                                    #  2026-11-23 21:18-21:25 every first Up missed and cost 3.2 s)
+                                    again_s=0.4 if entered == "empty" else 0.15)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
                 continue
@@ -2222,6 +2339,18 @@ def rotated(channels, k):
     return channels[k:] + channels[:k]
 
 
+COVERAGE_REUSE_S = 60   # /api/coverage asked again only after this: the next channel's pick and its room memory ask
+_COVERAGE = [0.0, None]  # seconds apart (a server round trip each, ~0.35 s through the VPN; owner, 2026-11-24)
+
+
+def coverage(cfg):
+    import sync_client
+    if _COVERAGE[1] is None or time.time() - _COVERAGE[0] > COVERAGE_REUSE_S:
+        _COVERAGE[1] = sync_client.get(cfg, "/api/coverage", timeout=15)
+        _COVERAGE[0] = time.time()
+    return _COVERAGE[1]
+
+
 BUSY_S = 10 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked
 
 
@@ -2251,7 +2380,7 @@ def channel_ages(channels, rooms, db=None, log=print):
             except SystemExit as e:   # (config.local.json incomplete: load_config exits; not a reason to stop scraping)
                 raise RuntimeError(f"config.local.json: {e}") from None
             me = cfg.get("machine")
-            cov = sync_client.get(cfg, "/api/coverage", timeout=15)
+            cov = coverage(cfg)
             for ch, room, at, _machine in cov.get("rooms", []):
                 t = _jd(at)
                 if t is not None:
@@ -2338,7 +2467,7 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     return pick
 
 
-def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
+def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     """--next oldest, after each channel: change to the first channel of `order` (stalest first) that lets us in, the
     stalest tried TRIES_BY_RANK[0] times, the next TRIES_BY_RANK[1], every other once; a channel another PC holds
     (claim_channel) is passed over. The game must be in the Entrance. Returns (channel or None, stuck,
@@ -2346,7 +2475,7 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
     import channel
     rank, warned = 0, False
     for i, cand in enumerate(order):
-        claimed, why = claim_channel(order[i:])
+        claimed, why = first_claim if i == 0 and first_claim else claim_channel(order[i:])
         if claimed is None and why.startswith("every channel is taken"):
             log(f"  {why}")
             return None, False, failed_in_a_row
@@ -2374,6 +2503,20 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print):
 
 
 CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed
+
+
+LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
+
+
+def _pick_next(channels, rooms, skip):
+    """channel_order and the first claim, for a thread (its own database connection): (order, (claimed, why), the
+    lines it logged)."""
+    lines = []
+    order = channel_order(channels, rooms, skip=skip, db=None, log=lines.append)
+    return order, (claim_channel(order) if order else None), lines
+
+
+_PICKER = concurrent.futures.ThreadPoolExecutor(1)
 
 
 def claim_channel(order):
@@ -2489,6 +2632,7 @@ def _main(argv=None):
     if oldest:
         queue = ["pick"] * len(channels)   # each: the stalest channel at that moment (pick_oldest)
     n = 0
+    nxt = [None]   # the next channel's pick being made in the background (LAST_ROOM_HOOK)
     while queue:
         ch = queue.pop(0)
         if oldest and ch == "pick":
@@ -2496,7 +2640,22 @@ def _main(argv=None):
             # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
             # found 8 picks 1 h+ fresher than the stalest channel, skipped as already swept this pass. A refused channel is
             # tried again after the very next channel: enter_stalest, TRIES_BY_RANK; owner, 2026-11-15.)
-            order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
+            order, first_claim = None, None
+            if nxt[0] is not None:   # (picked and claimed while the last channel's last room was crawled: ~0.7 s of
+                # server round trips off the switch; owner, 2026-11-24: "the switch take slightly longer than needed")
+                try:
+                    order, first_claim, lines = nxt[0].result()
+                    for line in lines:
+                        print(line)
+                    order = [c for c in order if c not in refused] or None
+                    if order is None or (first_claim and first_claim[0] is not None and first_claim[0] not in order):
+                        first_claim = None
+                except Exception as e:   # noqa: BLE001  (asked again here, as before)
+                    print(f"  the next channel's pick in the background failed ({type(e).__name__}: {e})")
+                    order, first_claim = None, None
+                nxt[0] = None
+            if order is None:
+                order = channel_order(channels, rooms, skip=refused, db=db if crawl is not None else None)
             if not order:
                 continue   # (every channel had no room to enter this pass)
             n += 1
@@ -2508,7 +2667,7 @@ def _main(argv=None):
                 import login   # (stuck: the client restarted, owner 2026-10-14; GameRestarted ends the pass)
                 login.restart_or_stop("couldn't get to the Entrance", print)
                 break
-            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row)
+            ch, stuck, failed_in_a_row = enter_stalest(hwnd, order, failed_in_a_row, first_claim=first_claim)
             if channel.MISMATCHES:
                 print("A channel read didn't match what the data was labelled with; stopping")
                 problems.append("channel mismatch: see the channel_log table")
@@ -2605,7 +2764,11 @@ def _main(argv=None):
                 print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {window:.0f} min: not again"
                       + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
+        if oldest:
+            LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(
+                _pick_next, channels, rooms, set(refused)))
         skipped = sweep(hwnd, todo, crawl)
+        LAST_ROOM_HOOK[0] = None
         swept.update({on, ch} - {None})   # (for the log only: a swept channel can be picked again when it's the stalest)
         if oldest and skipped is not None and todo and set(todo) <= set(skipped):
             # (no room of it could be entered: its rooms stay the stalest, so without this it's picked again and again;

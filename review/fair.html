@@ -245,11 +245,15 @@ function timedTable(d) {
       <td class="flag">${esc(String(x).slice(0, 10))}</td><td class="num">${ch}</td><td class="num">${rm}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 let seq = 0;
+// The chart's sale points (d.s, chart.js's [seen, sold after, price each, quantity, kind, fair then, flags]) from the
+// sales table, in its order (the export wrote the same list twice until 2026-11-24, 44 MB of the tab's 480)
+const salesDots = d => { if (!d.s) d.s = (d.sales || []).map(r => [r[0], r[1], r[3], r[4], r[2], r[8], r[9], 0, 0]); return d; };
+
 async function showItem(key) {
   const n = ++seq;
   if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading ${esc(key)} …</span>`; }
   let d;
-  try { d = S.cache[key] || (S.cache[key] = await fetchItem(API, key)); }
+  try { d = S.cache[key] || (S.cache[key] = salesDots(await fetchItem(API, key))); }
   catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
   if (n !== seq) return;
   const r = S.items.find(x => x.key === key);

@@ -445,6 +445,7 @@ try:
     get = lambda path, auth=False: json.loads(urllib.request.urlopen(urllib.request.Request(
         url + path, headers={"Authorization": "Bearer t"} if auth else {}), timeout=30).read())
     sl, qu, scan1, status = get("/api/sales"), get("/api/quotes"), get("/api/scan?id=1"), get("/api/status", auth=True)
+    sl, qu = ([dict(zip(d["cols"], v)) for v in d["rows"]] for d in (sl, qu))   # (rows as lists of values under "cols")
     coverage = get("/api/coverage", auth=True)
     try:
         get("/api/coverage")

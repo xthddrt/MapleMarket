@@ -12,9 +12,11 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
           "see if the ideal half life should be adjusted for items with different daily volumes"): each sale counted
           once, whatever its quantity, weighing half as much as the sale H sales newer, H = max(5, a tenth of the
           item's sales in the 24 h before t); its last max(6 H, 20) sales (fat fingers included)
-  A     = 10th percentile of the live asks: each listing's latest reading, read under 6 h before t and not seen gone
-          by t; each listing once
-  raw   = 0.8 S + 0.2 A  when >= 3 asks are live,  else  S + log10(1.05);  A's weight 0.2 for every item (owner,
+  A     = 10th percentile of the live asks, interpolated between the two offers around it (2026-11-22): each
+          listing's latest reading, read under 6 h before t and not seen gone by t; each listing once
+  raw   = 0.8 S + 0.2 A  when >= 3 asks are live,  else  S + log10(1.05), or S itself for a stat scroll or equipment
+          (THIN_GROUP); an equipment item's H is twice the above (HL_SCALE_GROUP); both from the fit by kind of item of
+          2026-11-22, below at the constants;  A's weight 0.2 for every item (owner,
           2026-11-19; was 0.5 stat scrolls, 0.8 NX, 0.6 other items: owner, 2026-11-15: "for scrolls and nx you split the formulation up. see what
           percent of S or A is best for each ... lets keep 20 sales", then "NX 80% A, scrolls 50%". On the last 3
           days' sales, weights 0-1 by 0.1, research/fairprice/fair_simple.py as is: NX typical miss mesos-weighted
@@ -96,8 +98,25 @@ ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
 ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
                       # the rest from 2026-11-15, 0.6 from 2026-10-16, 0.4 until then)
 ASK_W_GROUP = {}      # A's weight by group, none now (was {'stat scroll': 0.5, 'NX': 0.8}, owner 2026-11-15)
-MIN_ASKS = 3          # fewer live asks: fair = S x 1.05
+MIN_ASKS = 3          # fewer live asks: fair = S x 1.05 (THIN_GROUP: x 1 for stat scrolls and equipment)
 THIN_BOOK = np.log10(1.05)
+# By kind of item, fitted again on 2026-11-22 after the data fixes of that day (owner: "re-assess with our improved data
+# what fair formulation is most optimal ... split it by scrolls, nx, stars and clean equipments and all others ... if
+# you settle on say 10% ask then just interpolate between the offers ... test what is the best fit for the items
+# first"). research/fairprice/refit_groups.py: every sale since 11-17 against the fair just before it, the asks' weight
+# 0-0.5, their percentile, the half-life x0.5-2, the thin rule, the smoothing; chosen on the first 70% of the sales,
+# checked on the last 30% (miss: mean |fair / sale - 1|):
+#   today's weights, percentile and smoothing are within 0.06 points of the best in every group (scrolls 13.56%, NX
+#   7.15%, stars 11.74%, others 11.01%, clean equipment 25.60%); no asks at all (w 0) fits as well within 0.05.
+#   What did differ, in both periods:
+#   - under 3 live asks, S x 1.05 sat over the sales for stat scrolls (median +3.8% / +3.9%; without it -0.1% / -0.4%,
+#     miss 26.2 -> 24.9% and 23.5 -> 22.7%, 421 sales) and equipment (+3.1% / +5.4% -> -0.6% / +0.3%, 21.6 -> 21.2% and
+#     20.5 -> 19.1%, 1,127 sales); for NX it is right (-1.1% / -2.7% with it, -5.2% / -6.4% without); others mixed: kept
+#   - equipment: twice the half-life fits better on each of the 7 days (25.60 -> 25.48%, +-0.03); NX worse on each
+#   - the 10th percentile interpolated between the offers: the same or better in every group (at most 0.02)
+EQUIPMENT = 'other equipment'    # (export_fair.py's group of an equipment item: its clean normal copy's line)
+THIN_GROUP = {'stat scroll': 0.0, EQUIPMENT: 0.0}   # what is added to S under MIN_ASKS live asks; others THIN_BOOK
+HL_SCALE_GROUP = {EQUIPMENT: 2.0}                   # the sales' half-life as a multiple of H; others 1
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
 N_MISS = 50           # sales in sigma_item
 MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a sigma-trigger buy)
@@ -275,7 +294,8 @@ class FairModel:
             end = max(st['ts'][-1], st['qt'][-1] if len(st['qt']) else st['ts'][-1],
                       self.events.t_known_max or T_END) + TICK
             ticks = np.arange(np.floor(st['ts'][0] / TICK) + 1, np.floor(end / TICK) + 2) * TICK
-            raw = self._fair(st, ticks, ASK_W_GROUP.get(self.groups.get(key), ASK_W))
+            g = self.groups.get(key)
+            raw = self._fair(st, ticks, ASK_W_GROUP.get(g, ASK_W), THIN_GROUP.get(g, THIN_BOOK), HL_SCALE_GROUP.get(g, 1.0))
             L, T = np.empty(len(raw)), np.empty(len(raw))
             lv, tr = raw[0], 0.0
             for i, x in enumerate(raw):
@@ -297,9 +317,11 @@ class FairModel:
         jj = np.maximum(j, 0)
         return np.where(ok, st['L'][jj] + st['T'][jj] * (times - ticks[jj]) / TICK, np.nan)
 
-    def _fair(self, st, times, w=None):
-        """The raw fair (1 - w) S + w A at times (w: A's weight, ASK_W if None), from the data strictly before each."""
+    def _fair(self, st, times, w=None, thin=None, hl=1.0):
+        """The raw fair (1 - w) S + w A at times (w: A's weight, ASK_W if None), from the data strictly before each; under
+        MIN_ASKS live asks S + thin (THIN_BOOK if None); hl: the sales' half-life as a multiple of H."""
         w = ASK_W if w is None else w
+        thin = THIN_BOOK if thin is None else thin
         ts, lp, u = st['ts'], st['lp'], st['u']
         qt, qlp, qvu, qlin = st['qt'], st['qlp'], st['qvu'], st['qlin']
         out = np.full(len(times), np.nan)
@@ -307,7 +329,7 @@ class FairModel:
             k = np.searchsorted(ts, t, side='left')                    # sales known strictly before t
             if k == 0:
                 continue
-            H = max(HALF_LIFE_MIN, HALF_LIFE_SHARE * (k - np.searchsorted(ts, t - S_DAY, side='left')))
+            H = hl * max(HALF_LIFE_MIN, HALF_LIFE_SHARE * (k - np.searchsorted(ts, t - S_DAY, side='left')))
             n = int(min(k, max(6 * H, N_SALES)))
             S = _wmed(lp[k - n:k], 0.5 ** (np.arange(n)[::-1] / H))   # (each sale once: u unused here, owner 2026-11-19)
             lo, hi = np.searchsorted(qt, t - AGE_CAP, side='right'), np.searchsorted(qt, t, side='left')
@@ -317,9 +339,11 @@ class FairModel:
                 _, first = np.unique(lin, return_index=True)          # each listing's latest reading
                 idx = lo + (hi - lo - 1 - first)
                 x = np.sort(qlp[idx[qvu[idx] > t]])
-                if len(x) >= MIN_ASKS:
-                    A = x[min(int(ASK_Q * len(x)), len(x) - 1)]
-            out[i] = (1 - w) * S + w * A if A is not None else S + THIN_BOOK
+                if len(x) >= MIN_ASKS:   # (the percentile between the two offers around it: under 10 asks
+                    pos = ASK_Q * (len(x) - 1)   #  x[int(ASK_Q n)] was the cheapest ask itself, until 2026-11-22)
+                    lo = int(pos)
+                    A = x[lo] + (x[min(lo + 1, len(x) - 1)] - x[lo]) * (pos - lo)
+            out[i] = (1 - w) * S + w * A if A is not None else S + thin
         return out
 
     def _sigma(self, st, g, times):

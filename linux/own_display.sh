@@ -41,7 +41,10 @@ display_up
       DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 || { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; }
   done ) &
 KEEPER=$!
-trap 'kill $KEEPER 2>/dev/null' EXIT
+# (Wine's windows keep their contents while covered: the launcher came back white and redrew slowly, 2026-11-23)
+"$MM/.venv/bin/python" linux/backing_store.py "$NESTED" &
+BSTORE=$!
+trap 'kill $KEEPER $BSTORE 2>/dev/null' EXIT
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 # (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
 #  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)

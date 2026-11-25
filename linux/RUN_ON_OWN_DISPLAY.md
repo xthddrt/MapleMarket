@@ -160,6 +160,31 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
       sudo linux/vpn_netns.sh status 5              # the IP seen from inside
       sudo linux/vpn_netns.sh history 5             # the exit IPs this display's sandbox has run under, newest first
 
+  **A new exit IP means the owner signs in** (owner, 2026-11-23: "with each new vpn ip address used per account i need to fully
+  sign in for the account. so you need to flag it and prompt me to sign in wait for that then restart scraper"): Google asks to
+  verify the account on an address it hasn't seen. `account_recover_mac` keeps each account's signed-in exits in
+  `logs/signed_in_exits.json` (the exit as the internet sees it: `vpn_netns.sh status`, "seen from inside"). When the game has to
+  be started on an exit not in it, the runner opens the launcher once, goes as far as it can by itself (Continue with Google, the
+  account), raises the alert `new_vpn_exit` (the log and a desktop notification, again every 10 minutes) and waits up to 2 hours
+  for the launcher's PLAY without quitting the launcher under the owner; then it plays, records the exit and scrapes. An exit can
+  change by itself: on 2026-11-23 at 15:52 mm5's residential exit went from 68.147.125.83 to 24.64.249.97 with the tunnel up
+  (mystvpn kept saying the old one), the game's connection died, and the runner restarted it; mystvpn can't ask for an IP (its
+  0.3.2 API takes only country, city, IP type and reset_connection).
+
+  **What Google asks on a new exit, and who does each step** (recorded on :5, :6 and :7 on 2026-11-23,
+  `captures/verify/` in each checkout). Only some accounts are asked; `ewfcweaf@gmail.com` (:7) on new exits in Montreal
+  and Ottawa was asked only for the address and password:
+  1. Launcher, **Continue with Google**; Chrome's **Choose an account**, the account: the runner.
+  2. **Sign in / Email or phone** (Google forgot the account): the field, the address in Chrome's suggestion under it,
+     **Next**: the runner (`sign_in_with_google`, `tests/test_google_address_page.py`).
+  3. **Welcome / Enter your password**: the owner types it. Agents never type a password.
+  4. Any **Verify it's you** (a phone prompt with a number to tap, a code to a recovery phone): the owner, within
+     minutes. A prompt left unanswered turned into **Add 2-Step Verification** and then **We couldn't verify it's you**
+     for remathrepa on every new exit (2026-11-23 20:19-20:21): after that, only an exit Google already knows works, so
+     stop retrying and go back to one.
+  5. Nexon's **Returning to the Launcher**, the launcher's **PLAY**: the runner (it waits up to 2 h for PLAY, then
+     records the exit in `logs/signed_in_exits.json`).
+
   **Restarting the display, the sandbox or the game keeps the tunnel and its IP**; only `connect` (after a reboot, a
   Wi-Fi change or by hand) asks Mysterium for a new exit, and `mystvpn` cannot ask for a particular IP (only country and
   city; `refresh` went to Germany). So each sandbox start (`check`) notes its exit IP in `/root/mystvpn-mm<display>/exit-history`,
@@ -323,6 +348,16 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   `:5` for its clipboard).
 - `:6`'s sandbox is `~/MapleMarket-2`'s copy of `linux/sandbox.sh`: it gets all of this when `scraper-2` has this branch.
 
+### Sandbox tells (owner, 2026-11-24: "see what we can do to fix that")
+
+Reports in the 11-23 and 11-24 recordings that say "Wine on Linux" rather than "a Windows PC" (the full table: `client-server/docs/CATEGORIES.md`,
+"Sandbox tells"). Fixed at the next sandbox start: DirectSound had no device and the game sent `Sound_DX8: DirectX 8.1 initialization failed` (C 0x194) in
+every run, so `sandbox.sh` binds an ALSA config whose default is a null sink at `~/.asoundrc` inside; the registry had no `ReleaseId` (C 0x229 sent -1)
+and called itself `Microsoft Windows 10`, so `sandbox_identity.put_values` sets a Windows 10 Pro 21H1's `ProductName`, `ReleaseId`, `DisplayVersion`,
+`BuildLab`, `BuildLabEx` in both CurrentVersion keys; and the install date above (C 0x96 sent Wine's 2010 default and no InstallTime). Check after a restart: no C 0x194 in the first minute, `release_id` 2009 in the exit report, and C 0x96's `InstallDate|InstallTime` the account's own (not `1273299354|0`).
+Not fixable here: the anti-cheat's `system_obj` `Wine `/`11.0.wine-11.0` (ntdll exports other Wine DLLs import by name), Wine's own file names, sizes
+and hashes in its module list, Wine's GnuTLS fingerprint, and the counters Wine lacks (system CPU 0 %).
+
 ### Identity protocol: one identity per account (owner, 2026-11-16)
 
 The rule for every made-up identifier the sandbox shows the game (owner: "one identity per account is the best.
@@ -334,11 +369,17 @@ please record that as the protocol"):
   signs in with.
 - **The same account always shows the same identity**, every login and every restart, so Nexon's "new device" check
   (an emailed code the scraper can't type) doesn't fire again.
-- **Two accounts never share an identity**, so these identifiers can't link them.
+- **Two accounts never share an identity**, so these identifiers can't link them. That includes the game's own marks in
+  the prefix's `user.reg` (`maple_ur`, the device stamp `maple_hf2`, `maple_hf`, `maple_te`): until 2026-11-24 they
+  were the prefix's, so shared (the 11-23 and 11-24 recordings: the same `maple_ur` from two accounts, and one account's
+  first C 0xb9 carried a stamp issued to the other's account number).
 - **Not a new identity per login**: every login would look like a new device and wait for a code.
-- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
-  `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
-  one would stand out).
+- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId` and
+  `DigitalProductId`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up one would stand out).
+  **The install date is part of it since 2026-11-24** (owner: "Yes, do it"): Wine's default, 2010-05-08, is the same on every Wine
+  install and older than Windows 10, and the game sends it in C 0x96. Each account has its own `install_date` in identity.json (made
+  once, between 2021-09-01 and 2024-11-01, kept), written as `InstallDate` (DWORD) and an agreeing `InstallTime` (QWORD, which Wine lacks) in both
+  CurrentVersion keys at each start; an account that existed before gets one the first time it starts after the change.
 - **What can't be per account** (the same real values for every account): the kernel version, the PCI ids, the CPU model and family, the
   public IP (the VPN exit's, per display).
 
@@ -349,6 +390,15 @@ prefix's `system.reg` before Wine starts. The identity in use before the protoco
 `maple`), the only account that had used the sandbox, so it didn't look like a new device (checked: logged in with no
 verification). Switching accounts: change `google_account`, then `DISPLAY=:5 linux/sandbox.sh --stop`.
 `tests/test_sandbox_identity.py`.
+
+**The game's marks (2026-11-24, owner: "Yes, fix it").** At each start `sandbox_identity.switch_markers` saves the `maple_*`
+values of `[Software\\Wizet\\MapleStoryClassic]` to the folder of the account that ran last (`id/<account>/markers.json`;
+`~/.config/maple-sandbox-5/marker-owner` says who that is) and, when a different account starts, puts that account's saved set
+in `user.reg`, or none: a new account starts like a fresh install and the game makes its own. The prefix's set at the time
+of the change went to the account that was running (remathrepa); `user.reg.before-marker-split` is the registry as the
+accounts shared it. The other accounts' earlier shared marks stay in Nexon's records: this stops new links, it can't remove old
+ones. Check after a restart with an account switch: C 0x71's marker and the first C 0xb9's account number in the new
+recording (`client-server/docs/CATEGORIES.md` A4).
 
 **Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
 drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process
@@ -365,6 +415,14 @@ cd ~/MapleMarket-2 && MM_DISPLAY=:6 linux/own_display.sh .venv/bin/python task_r
 Its Chrome folder is `~/.config/google-chrome-maple-6`, which needs its own one-time sign-in. `linux/xdg-open` and
 `linux/nexon-launcher` tell `:5`-`:9` apart by `DISPLAY` alone, because the launcher runs under `sudo`, which drops
 other variables.
+
+**`:7` (set up 2026-11-23, account `ewfcweaf@gmail.com`):** `~/MapleMarket-3` (branch `scraper-3`), `config.local.json`
+copied from `:6`'s with `google_account` that account, `wine_prefix` `~/.wine-nexon-3` (a copy of `~/.wine-nexon-2` with
+`AppData/Roaming/NexonLauncher`'s cookies, storage and caches removed: the launcher starts signed out), `machine`
+`linux3`; Chrome `~/.config/google-chrome-maple-7` (signed in by the owner); VPN namespace `mm7` (`sudo
+linux/vpn_netns.sh up 7`, then `auth 7`: the owner approves the link it prints, then `connect 7 CA <city>`). Its device
+identity is `~/.config/maple-sandbox-7/id/ewfcweaf@gmail.com/`. A new account's sign-in, Google's page included, is the
+owner's: a fresh Chrome first shows Chrome's terms, then the email and password page.
 
 ## Keeping a runner alive: `linux/keep_runner.sh`
 

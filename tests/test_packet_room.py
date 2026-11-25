@@ -40,13 +40,18 @@ def player(char_id, x, y, title, shop_id, users=0, pet=None):
 
 s = ps.parse_shop(player(77, -120, -416, "Stuff", 23456, 1))
 checks.append(("a shop, no pet: title, shop number, visitors, owner's place", s,
-               {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416}))
+               {"title": "Stuff", "shop_id": 23456, "users": 1, "x": -120, "y": -416, "permit": 0x4E6E00}))
 s = ps.parse_shop(player(78, 1500, 1188, "cheap scrolls", 23457, pet="Brown Puppy"))
 checks.append(("a pet out: the owner's place, not the pet's", (s["x"], s["y"], s["shop_id"]), (1500, 1188, 23457)))
 chair = player(80, 300, -200, "chair", 23458).replace(b"\x01\x01\x00\x00\x00\x01", b"\x01\x01\x01\x00\x00\x01")
 checks.append(("sitting on a chair (a flag 01): the owner's place", (ps.parse_shop(chair)["x"], ps.parse_shop(chair)["y"]),
                (300, -200)))
 checks.append(("no shop sign: None", ps.parse_shop(player(79, 0, 0, "x", 1)[:-43] + bytes(43)), None))
+booth = player(81, 10, 20, "booth", 23459).replace(b"\x00nN\x00", b"\x25nN\x00")   # (5140005 = 0x4E6E25)
+checks.append(("the store permit after the title: a booth's (Special), a balloon's (Regular), one not seen yet",
+               (ps.parse_shop(booth)["permit"], ps.sign_kind(ps.parse_shop(booth)),
+                ps.sign_kind({"permit": 5140000}), ps.sign_kind({"permit": 5140001})),
+               (5140005, "booth", "balloon", None)))
 setfield = bytearray(103)
 setfield[0:2] = struct.pack("<H", 0x1A5)
 struct.pack_into("<I", setfield, 36, ps.FM_MAP + 7)
@@ -222,23 +227,57 @@ try:
                    (why, look is not None and 9 not in look["ids"].values()), (None, True)))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "top", "shop_id": 9, "users": 0,
                                                      "x": 300 + OFF[0], "y": 5 + OFF[1]}}, {4: (None, None, "x")})
-    checks.append(("... a sign to open at the top edge: the screen look", (look, why), (None, "'top' is at the screen's edge")))
+    checks.append(("... a top-row sign with nothing of it showing: the screen look", (look, why),
+                   (None, "'top' is at the screen's edge (top row, not seen)")))
+    # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 42 px right of its point
+    tailed = frame.copy()
+    tailed[0:rc.BALLOON_TAIL.shape[0], 320:320 + rc.BALLOON_TAIL.shape[1]] = rc.BALLOON_TAIL   # tip (342, 8)
+    sr.grab = lambda hwnd: tailed
+    top9 = {"title": "top", "shop_id": 9, "users": 0, "x": 300 + OFF[0], "y": -1 + OFF[1], "permit": 5140000}
+    look, why = rc.packet_look(None, 7, {**view2, 9: top9}, {4: (None, None, "x")})
+    checks.append(("packet_look: a top-row balloon found by its tail: clicked on the tail, standing for its sign",
+                   (why, look["ids"].get((342, 8)) if look else None, look["tail_clicks"].get((342, 8)) if look else None,
+                    look["location"].get((342, 8)) if look else None), (None, 9, (342, 1), (300, 3))))
+    look, why = rc.packet_look(None, 7, {**view2, 9: dict(top9, permit=5140005)}, {4: (None, None, "x")})
+    checks.append(("... the same tail for a booth's shop (Special Store Permit): not taken, the screen look",
+                   (look, why), (None, "'top' is at the screen's edge (top row, not seen)")))
+    sr.grab = lambda hwnd: shots.append(1) or frame
+    # a sign at the right edge whose coins show (2026-11-19: 54 rooms, coins at x 1314-1349): found by its coins
+    right = frame.copy()
+    put_coin(right, (1340, 540))
+    sr.grab = lambda hwnd: right
+    look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "right", "shop_id": 9, "users": 0, "x": 1340 + OFF[0],
+                                                     "y": 544 + OFF[1], "permit": 5140000}}, {4: (None, None, "x")})
+    checks.append(("packet_look: a sign at the right edge, its coins showing: found, clicked on its coins (board off screen)",
+                   (why, look["ids"].get((1340, 540)) if look else None,
+                    rc.click_spot((1340, 540), look["board_clicks"].get((1340, 540)), 1366) if look else None),
+                   (None, 9, (1340, 540))))
+    sr.grab = lambda hwnd: shots.append(1) or frame
+    checks.append(("at_top / coins_in_view: the top row across the width; the right edge's coins",
+                   (rc.at_top((300, -1), frame.shape), rc.at_top((5, -1), frame.shape), rc.at_top((300, 40), frame.shape),
+                    rc.coins_in_view((1340, 540), frame.shape), rc.coins_in_view((1360, 540), frame.shape),
+                    rc.in_plain_view((1340, 540), frame.shape)), (True, False, False, True, False, False)))
     warm = frame.copy()
     warm[440:460, 0:4] = (0, 200, 240)   # (a yellow roof's tip)
     checks.append(("edge_click past a balloon's reach: only where a booth's roof shows (warm pixels)",
                    (rc.edge_click((-106, 484), frame.shape, frame), rc.edge_click((-106, 484), frame.shape, warm),
-                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 445))))
+                    rc.edge_click((-90, 482), frame.shape, frame)), (None, (1, 447), (1, 465))))
     # a sign cut off at the left edge (ch35 FM2 'cheap slop', click point (-90, 482), its roof's corner at x 0-25)
     checks.append(("edge_click: x 1, its board's height; none when it doesn't reach in or is off the playfield",
                    (rc.edge_click((-90, 482), frame.shape), rc.edge_click((-200, 482), frame.shape),
                     rc.edge_click((-50, 30), frame.shape), rc.edge_click((40, 482), frame.shape),
                     rc.edge_click((-106, 484), frame.shape)),
-                   ((1, 445), None, None, None, (1, 447))))
+                   ((1, 465), None, None, None, (1, 447))))
     look, why = rc.packet_look(None, 7, {**view2, 9: {"title": "cheap slop", "shop_id": 9, "users": 0,
                                                      "x": -90 + OFF[0], "y": 482 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("packet_look: a shop cut off at the left edge is kept, clicked on the part that shows",
                    (why, look["board_clicks"].get((-90, 482)) if look else None, (-90, 482) in look["ids"] if look else None),
-                   (None, (1, 445), True)))
+                   (None, (1, 465), True)))
+    checks.append(("edge_click by the sign's kind (2026-11-23): a balloon at its board's middle (y - 17), a booth at its roof "
+                   "(y - 37); a balloon past a balloon's reach shows nothing",
+                   (rc.edge_click((-78, 482), frame.shape, frame, "balloon"), rc.edge_click((-78, 482), frame.shape, frame, "booth"),
+                    rc.edge_click((-100, 484), frame.shape, warm, "balloon"), rc.edge_click((-106, 484), frame.shape, warm, "booth")),
+                   ((1, 465), (1, 445), None, (1, 447))))
     # not_found_on_screen: the shops the server lists that no sign found on screen is
     O = (-591, 974)
     own = {13: (742 + O[0], 453 + O[1]), 15: (-49 + O[0], 540 + O[1]), 16: (-90 + O[0], 300 + O[1]),
@@ -246,7 +285,7 @@ try:
     got = rc.not_found_on_screen(own, O, set(), [(742, 437), (9, 549)], frame)
     checks.append(("not_found_on_screen: not a sign found 16 px above (ch8 FM8), nor an edge sign found at its height "
                    "(FM11: (-49, 540) vs (9, 549)); a corner off the left edge and a hidden one are",
-                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 263), 16), ((900, 300), (940, 278), 17)]))
+                   [(q, c, o) for q, c, o in got], [((-90, 300), (1, 283), 16), ((900, 300), (940, 278), 17)]))
     own2 = {21: (-18 + O[0], 540 + O[1]), 22: (4 + O[0], 543 + O[1]), 23: (300 + O[0], 540 + O[1])}
     checks.append(("... an edge sign found 58 px right of where the server puts it (ch8 FM17 (-18, 540) vs (40, 549), FM11 "
                    "(4, 543) vs (62, 535)): not added again; a shop 120 px from the nearest sign is",
@@ -292,6 +331,10 @@ checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3
                "of 3 with 1 full is; 2 + 2 of 6 with 2 full is; 2 + 1 of 6 with 1 full and 1 not opened isn't; "
                "a room whose only shop is full is",
                [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
+db.execute("INSERT INTO crawls VALUES (8, 'x', 6, 3, 1)")   # (2 of its 6 being set up: 3 + 1 of 4)
+db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)", [(8, "being_set_up"), (8, "being_set_up")])
+checks.append(("... shops being set up (not open yet, not clicked; 2026-11-23) are left out of the count like full ones",
+               db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id = 8").fetchone()[0], 1))
 
 # an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
 db.execute("DROP TABLE crawls")

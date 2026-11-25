@@ -223,14 +223,60 @@ def find_shops(frame):
 
 def in_visit_order(points):
     """Row by row, top to bottom, each row left to right. Signs on the same platform sit a few
-    pixels apart in height (booths vs signs held by characters), so group by nearness."""
+    pixels apart in height (booths vs signs held by characters), so group by nearness: a sign within SAME_ROW_PX of
+    the row's lowest one so far joins it (2026-11-23, FM1's bottom row: a booth at y 440 and balloons at y 475-493
+    were two rows measured from the row's first sign, and the clicks went left to right twice; platforms stand ~200 px
+    apart)."""
     rows = []
     for x, y in sorted(points, key=lambda p: p[1]):
-        if rows and y - rows[-1][0][1] <= SAME_ROW_PX:
+        if rows and y - rows[-1][-1][1] <= SAME_ROW_PX:
             rows[-1].append((x, y))
         else:
             rows.append([(x, y)])
     return [p for row in rows for p in sorted(row)]
+
+
+def in_owner_order(shops, ids, view, off):
+    """The shops row by row, top to bottom, each row left to right, by where each shop's character stands (the server's
+    place for it; a sign the list doesn't name: its point + the room's view offset), not by the click points, which sit
+    at other heights on booths, balloons and cut-off signs (owner, 2026-11-23: "make sure the store open path is by
+    character's x.y location not where you exactly click to open shop"). Owners on one platform share its height; a
+    row takes owners within SAME_ROW_PX of the row's lowest so far. Unchanged when a place can't be told."""
+    def place(p):
+        s = view.get(ids.get(p))
+        if s is not None and s.get("x") is not None:
+            return s["x"], s["y"]
+        return None if off is None else (p[0] + off[0], p[1] + off[1])
+    at = {p: place(p) for p in shops}
+    if any(v is None for v in at.values()):
+        return shops
+    rows = []
+    for p in sorted(shops, key=lambda q: (at[q][1], at[q][0])):
+        if rows and at[p][1] - at[rows[-1][-1]][1] <= SAME_ROW_PX:
+            rows[-1].append(p)
+        else:
+            rows.append([p])
+    return [p for row in rows for p in sorted(row, key=lambda q: at[q][0])]
+
+
+def other_spots(point, sign, board_click, first, width):
+    """Where else to double-click a sign whose click sent no visit (VISIT_SENT_S), up to 3: on the top row the strip
+    of it showing at the top edge, at y 1, around where its sign stands (sign: its point; a tail's stands for it);
+    elsewhere its board and its coins. Never where it was clicked, off the window or on the minimap's bar."""
+    x, y = point
+    if y < TOP_BAR_H + 7:
+        sx = sign[0]
+        cands = [(x, 1), (sx, 1), (sx + 25, 1), (sx - 25, 1), (sx + 50, 1)]
+    elif x < 10:   # (cut off at the left edge: other heights of what shows, at x 1)
+        cands = [(1, y - EDGE_BALLOON_UP), (1, y - 30), (1, y - 8), (1, y - EDGE_CLICK_UP)]
+    else:
+        cands = [c for c in (board_click, (x, y), (x + 20, y - 10)) if c is not None]
+    out = []
+    for c in cands:
+        if 1 <= c[0] <= width - 6 and c[1] >= 1 and not on_minimap_bar(*c) and abs(c[0] - first[0]) + abs(c[1] - first[1]) > 4 \
+                and all(abs(c[0] - o[0]) + abs(c[1] - o[1]) > 4 for o in out):
+            out.append(c)
+    return out[:3]
 
 
 def popup_ok_button(frame):
@@ -535,21 +581,38 @@ def same_shop(a, b):
     return same_title and same_items
 
 
-def wait_for_shop(hwnd, open_, timeout=3.0):
+# The crawl's quick checks (owner, 2026-11-23: "build all 4 and test it"): on the Linux PC a whole-screen search for the
+# shop window takes ~170 ms and one for a game message box ~94 ms, run on every check (py-spy of the live runner: a third
+# of each shop's ~1.7 s). The shop window opens in the same place every time (sr.find_anchor), so the crawl looks there,
+# and over the whole screen once every QUICK_FULL_EVERY_S, and for a message box only after POPUP_AFTER_S.
+QUICK_FULL_EVERY_S = 0.35   # a shop opens ~0.18 s after the double-click: most opens are seen before the first whole look
+POPUP_AFTER_S = 0.25        # "The room is full." comes with the server's answer, ~0.2 s after the click
+QUICK_POLL_S = 0.02         # between quick checks (each a screenshot, ~30 ms, and a ~1 ms match)
+CHAR_INFO_EVERY = 5         # the crawl looks for a Character Info box before every this-many-th click, as well
+
+
+def wait_for_shop(hwnd, open_, timeout=3.0, quick=False):
     """Wait until a shop window is open (open_=True) or closed (open_=False). While waiting for one
-    to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once."""
-    end = time.time() + timeout
+    to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once.
+    quick (the crawl's own opens and closes, once the window's place is known): the window looked for only where it
+    opens (a window gone from there is closed), the whole screen every QUICK_FULL_EVERY_S, a message box after
+    POPUP_AFTER_S."""
+    start = time.time()
+    end, full_due = start + timeout, start + QUICK_FULL_EVERY_S
     while time.time() < end:
         frame = sr.grab(hwnd)
         if sr.is_blank(frame):   # the game drew nothing: no telling whether a shop is open
             time.sleep(0.05)
             continue
-        anchor = sr.find_anchor(frame)
+        local = quick and sr._LAST_ANCHOR[0] is not None and time.time() < full_due
+        anchor = sr.find_anchor(frame, local_only=local)
+        if not local:
+            full_due = time.time() + QUICK_FULL_EVERY_S
         if (anchor is not None) == open_:
             return anchor if open_ else True
-        if open_ and popup_ok_button(frame) is not None:
+        if open_ and (not quick or time.time() - start >= POPUP_AFTER_S) and popup_ok_button(frame) is not None:
             return "popup"
-        time.sleep(0.05)
+        time.sleep(QUICK_POLL_S if quick else 0.05)
     return None
 
 
@@ -620,11 +683,30 @@ def _leave_by_middle(hwnd, anchor):
     return False
 
 
-def leave_shop(hwnd):
+LAST_LEAVE = [None]   # (time.time() of the client's last leave, from the recording: close_by_packet)
+
+
+def close_by_packet(hwnd, t_opened):
+    """Close the shop just read from the server's messages: Esc once the window has surely opened, the client's leave
+    (C 0x181 action 3) confirming it. False when no leave came (the caller closes it the screen way, leave_shop)."""
+    import packet_shop
+    time.sleep(max(0.0, PACKET_CLOSE_SETTLE_S - (time.time() - t_opened)))
+    t_esc = time.time()
+    sr.press_key("esc")
+    left = packet_shop.FEED.left_since(int(t_esc * 1e9), PACKET_LEAVE_WAIT_S) if packet_shop.FEED is not None else []
+    if left:
+        LAST_LEAVE[0] = left[0] / 1e9   # (the next click is timed from it: PRESS_AFTER_LEAVE)
+        return True
+    print("      note: no leave from the client after Esc: closing the screen way")
+    return False
+
+
+def leave_shop(hwnd, quick=False):
     """Close the open shop: press Esc (no mouse movement needed); if the shop is still open after
     about a second, click LEAVE STORE instead. Twice, before giving up. A black screenshot says
     nothing about whether a shop is open, so it never counts as closed. After a buy attempt
-    (AFTER_BUY) LEAVE STORE's middle is clicked first (owner, 2026-10-11)."""
+    (AFTER_BUY) LEAVE STORE's middle is clicked first (owner, 2026-10-11). quick (the crawl): after Esc, the window
+    gone from where it was is closed (wait_for_shop's quick)."""
     global AFTER_BUY
     after_buy, AFTER_BUY = AFTER_BUY, False
     frame = sr.grab(hwnd)
@@ -640,7 +722,7 @@ def leave_shop(hwnd):
         print("      the shop is still open after LEAVE STORE's middle (3 tries, after a buy)")
     for attempt in range(2):
         sr.press_key("esc")
-        if wait_for_shop(hwnd, open_=False, timeout=1.2) is not None:
+        if wait_for_shop(hwnd, open_=False, timeout=1.2, quick=quick and not attempt) is not None:
             return True
         frame = sr.grab(hwnd)
         anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
@@ -652,16 +734,19 @@ def leave_shop(hwnd):
     return not after_buy and _leave_by_middle(hwnd, anchor)
 
 
-def park_for_room_shot(hwnd):
+def park_for_room_shot(hwnd, settle=True):
     """Glide the cursor to the bottom status bar (over the level and character name: part of the
-    game's interface in every room, so no shop can be under it, and nothing pops up there)."""
+    game's interface in every room, so no shop can be under it, and nothing pops up there). settle False: no pause
+    after the glide (the end of a room, before leaving: no screenshot follows; owner, 2026-11-23: "see where that
+    delays the process"; the pause cost ~0.13 s a room)."""
     left, top, _, _ = sr.client_rect(hwnd)
     x0, y0, x1, y1 = ROOM_PARK
     cx, cy = sr.gio.cursor_pos()
     if x0 <= cx - left <= x1 and y0 <= cy - top <= y1:
         return   # (already there: parked when the last room was done; owner, 2026-11-15: one glide, not two)
     sr.move_mouse(left + random.randint(x0, x1), top + random.randint(y0, y1))
-    time.sleep(random.uniform(0.15, 0.25))
+    if settle:
+        time.sleep(random.uniform(0.15, 0.25))
 
 
 # ---------- looking at the room ----------
@@ -675,6 +760,47 @@ LATE_SHOP_WAIT_S = 0.7    # after wait_for_shop gave up: a shop window that open
 # (owner, 2026-11-15: "you take too long after each attempt to open shop and it doesn't open ... that time should be
 # reduced": ~4.5 s each); one it has opened gets its window waited for a little longer
 SHOP_OPEN_WAIT_FAST_S, LATE_SHOP_WAIT_FAST_S, OPENED_WINDOW_WAIT_S = 0.8, 0.25, 1.0
+# ... but not always: the server can answer later (2026-11-23 13:54:29, FM1's first click: oorg's shop opened ~1.5 s after
+# the press, was taken as not opened, left open, closed unread before the next click and read again at the end; owner:
+# "it wasn't full i saw the shop open"). So with the server's messages, its answer is awaited up to this long after the
+# click (the press done) before the click counts as not opened (the window then as above). 1.8 s, 1.0 s past
+# SHOP_OPEN_WAIT_FAST_S (owner: "lets give it the extra time as you originally planned. but can you check how long is
+# the shortest extra time"): of 2,757 visits on 2026-11-23 (each tied to its click by the seller), the server answered
+# later than 0.8 s 2.7%, 1.3 s 0.8%, 1.5 s 0.5%, 1.8 s 0.22%, and past that only 6 at 2.5-3.25 s; 10 clicks sent no
+# visit at all (they wait the whole 1.8 s).
+SERVER_ANSWER_S = 1.8
+# With the client's visits recorded (packet_shop.visit_since; owner, 2026-11-23: "we need to fix all misses ... fix all
+# the issues outstanding"): a click that sent no visit within VISIT_SENT_S missed the sign (2026-11-23: top-row signs
+# with a 2-3 px strip showing, missed twice each, every try waiting the whole grace): other spots are tried at once
+# (other_spots); a click that sent one is answered, up to SERVER_ANSWER_VISITED_S (3,300 of 3,300 visits that day,
+# the slowest 3.25 s).
+VISIT_SENT_S = 0.3
+SERVER_ANSWER_VISITED_S = 3.5
+# Packet-driven visits (owner, 2026-11-23: "packet driven open and close ... of course i want a fall back to non-packet
+# version"; "minimize that to zero if possible"): with the client's visits recorded, a shop counts as open when the
+# server's header and item list are in (no screenshots while waiting), is read from them with no screenshot
+# (packet_shop.scan shot=False), and is closed with Esc, the client's own leave (C 0x181 action 3) confirming it. Any
+# step that doesn't come: the screen way, as before. False: the screen way throughout.
+PACKET_DRIVEN = True
+PREMOVE = True   # (packet-driven) the cursor moved to the next shop while the server answers this one (False: as before)
+# The pre-move glide's length: as slow as it can be and still rest on the point before the server's answer (owner,
+# 2026-11-23: "slow it down just to the point where all shops never wait"). 5 min on :7, 114 shops: the glide took
+# 0.13 s and ended 0.63 s before the item list; from its start to the list at least 0.35 s, 0.41 s for 99% of shops.
+# 0.30 s x 0.85-1.15 = 0.26-0.35 s. (The glide runs before the answer is waited for: a longer one would delay the read.)
+PREMOVE_GLIDE_S = 0.30
+PACKET_CLOSE_SETTLE_S = 0.08   # after the item list is in, before Esc (the client opens the window as it reads them)
+PACKET_LEAVE_WAIT_S = 0.4      # the client's leave follows Esc within a frame or two
+PACKET_SERVER_CLOSE_WAIT_S = 1.5   # the server's close follows the leave in 0.18-0.91 s (2026-11-23, 39 closes)
+# The next click after a close, timed from the client's own leave (owner, 2026-11-23: "minimum wait time between shop
+# close confirmation and next shop open click"; "based on packet information so its not an arbitary wait"). The
+# server's close isn't what the game waits for (a visit sent before it opened the shop 282 of 282 times that day); the
+# game ignores a click for a moment after its window closes (pressed ~0.05 s after the leave: 16 of 47 sent no visit).
+# So the first press waits PRESS_AFTER_LEAVE[0] after the leave, learnt as it goes: a click there that sends no visit
+# adds PRESS_STEP_UP_S, every PRESS_EASE_EVERY clicks that do take off PRESS_STEP_DOWN_S, within PRESS_AFTER_LEAVE_RANGE.
+PRESS_AFTER_LEAVE = [0.20]          # (mutable: learnt over the run; 0.20: a visit at ~0.38 s, under the 0.57 s before)
+PRESS_AFTER_LEAVE_RANGE = (0.05, 0.45)
+UP_AFTER_LEAVE_S = 0.40   # the room's exit Up after the last shop's leave: the game ignores it before (see the room's end)
+PRESS_STEP_UP_S, PRESS_STEP_DOWN_S, PRESS_EASE_EVERY = 0.05, 0.01, 20
 SHOP_OPEN_WAIT_S = 2.0    # a shop opens 0.18 s after the double-click (median; p90 0.20 s, slowest 1.41 s of 72, desk2
                           # 2026-10-11): a click that opened nothing waited 3 + 1.5 s before going on
 
@@ -892,16 +1018,26 @@ EDGE_WARM_MIN = 8      # ... and is seen: warm pixels (red over blue by 40+: a y
                        # clicked twice for nothing, 2026-11-15)
 
 
-def edge_click(point, shape, frame=None):
+EDGE_BALLOON_UP = 17   # a balloon cut off at the left edge is double-clicked this far above its point: its board's middle
+                       # (owner, 2026-11-23: "the click on pixel that show on cut off shops shouldn't miss"; at y-37 the
+                       # click landed 0-5 px under a balloon's top border, or on it: 36 of 311 such clicks missed past x -60;
+                       # the failed ones' boards spanned 41-44 above their point to 6-20 below)
+
+
+def edge_click(point, shape, frame=None, kind=None):
     """Where to double-click a sign whose click point is off the screen's left edge but whose board reaches into it:
     x 1, its board's height. None when it doesn't reach in, that height is off the playfield, or (frame given) it is
     further out than a balloon reaches and no booth's roof shows there."""
     x, y = point
     if not -EDGE_SIGN_REACH + 3 <= x < 10:
         return None
-    cy = y - EDGE_CLICK_UP
+    # (a balloon, by its store permit, or any sign whose balloon would reach in: its board's middle; past a balloon's
+    #  reach only a booth's roof can show, at its tip)
+    cy = y - (EDGE_BALLOON_UP if kind == "balloon" or (kind is None and x >= -BALLOON_REACH) else EDGE_CLICK_UP)
     if not TOP_BAR_H + 3 <= cy <= shape[0] - 50 or on_minimap_bar(1, cy):
         return None
+    if x < -BALLOON_REACH and kind == "balloon":
+        return None   # (nothing of a balloon reaches in from there)
     if x < -BALLOON_REACH and frame is not None:
         a = frame[max(0, cy - 10):cy + 11, 0:4].astype(int)
         if int(((a[..., 2] - a[..., 0]) > 40).sum()) < EDGE_WARM_MIN:
@@ -941,7 +1077,7 @@ def server_verdict(ids, view, clicked, got, outcome):
     return ("own", None) if ids.get(clicked) is None else ("elsewhere", None)
 
 
-def not_found_on_screen(owners, off, matched, found_at, frame):
+def not_found_on_screen(owners, off, matched, found_at, frame, kinds=None):
     """[(click point, where to double-click, owner id)] for the shops the server lists ({owner: its place}) that no sign
     found on screen (found_at: their points and stand-in points) is: by where the server puts them (a sign hidden in
     every look, or cut off at the left edge with a corner showing; 2026-11-15, ch35 FM2 'cheap slop'). Never where a
@@ -957,7 +1093,7 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
             q = coin_near(frame, q) or q
             click = (q[0] - 10 + BOARD_FROM_COINS[0], q[1] - 7 + BOARD_FROM_COINS[1])
         else:
-            click = edge_click(q, frame.shape, frame)
+            click = edge_click(q, frame.shape, frame, (kinds or {}).get(oid))
             if click is None:
                 continue
         if any(_inside(a, q[0]) and abs(q[1] - b) <= SAME_COLUMN[1] for a, b in found_at):
@@ -966,10 +1102,54 @@ def not_found_on_screen(owners, off, matched, found_at, frame):
     return out
 
 
+# The packet path's signs at the top and right edges (owner, 2026-11-23: "Yes, build it"). On 2026-11-19, 754 of 1,966
+# rooms were looked at on screen for a sign at the screen's edge: 688 the top row of the upstairs rooms (its balloons
+# above the screen, only a tail or the coins' last rows showing; booths by their counter) and 54 at the right edge
+# (coins at x 1314-1349 showing, the board cut off).
+TOP_STRIP_H = 120   # a top-row sign's parts that show lie in this strip (tails at y 0-34, booth counters at y 50-90)
+RIGHT_COINS_X = 12  # a sign point at least this far from the right edge: its coins show, though its board is cut off
+
+
+def at_top(point, shape):
+    """A sign point under the top bar or above the screen, across the screen's width (the top row of the upstairs
+    rooms: only parts of its signs show)."""
+    return 10 <= point[0] <= shape[1] - RIGHT_COINS_X and point[1] < TOP_BAR_H + 7
+
+
+def coins_in_view(point, shape):
+    """in_plain_view, or a sign at the right edge whose coins still show (it is clicked on its coins: click_spot)."""
+    x, y = point
+    return 10 <= x <= shape[1] - RIGHT_COINS_X and TOP_BAR_H + 7 <= y <= shape[0] - 50 and not on_minimap_bar(x, y)
+
+
+def top_signs(frame):
+    """The signs find_shops sees in the frame's top strip: [(point to double-click, its sign's point, board click, tail
+    click, found by)] (a balloon found by its "tail", or a booth by its "counter", stands for its sign: STANDS_FOR;
+    else its "coins")."""
+    points = find_shops(frame[:TOP_STRIP_H])
+    return [(p, STANDS_FOR.get(p, p), BOARD_CLICKS.get(p), TAIL_CLICKS.get(p),
+             "tail" if p in TAIL_CLICKS else "counter" if p in STANDS_FOR else "coins") for p in points]
+
+
+TOP_FOUND_BY = {"balloon": ("tail", "coins"), "booth": ("counter", "coins"), None: ("tail", "counter", "coins")}
+
+
+def top_match(signs, point, taken, kind=None):
+    """The top_signs entry whose sign stands where the server puts `point` (SAME_COLUMN; a point above the screen
+    counts as at y 3, where find_shops puts a cut-off sign), found the way its kind shows (packet_shop.sign_kind: a
+    balloon by its tail or coins, a booth by its counter or coins), nearest first; None if none is free."""
+    x, y = point[0], max(3, point[1])
+    cands = [(abs(s[1][0] - x) + abs(s[1][1] - y), s) for s in signs if s[0] not in taken and s[4] in TOP_FOUND_BY[kind]
+             and abs(s[1][0] - x) <= SAME_COLUMN[0] and abs(s[1][1] - y) <= SAME_COLUMN[1]]
+    return min(cands)[1] if cands else None
+
+
 def packet_look(hwnd, room, view, known):
     """The room's shops from the server's list and one screenshot (look_round's dict, plus "ids": {point: owner id}),
     or (None, why) when the screen has to be looked at instead: the room's view not learned, a shop to open without a
-    place or at the screen's edge, or its coins not where expected after PACKET_FRAMES screenshots."""
+    place or at the screen's edge (left, bottom, or a top-row sign whose tail, coins or counter isn't seen), or its
+    coins not where expected after PACKET_FRAMES screenshots."""
+    import packet_shop
     off = view_offset(room)
     if off is None:
         return None, "this room's view isn't learned yet"
@@ -981,6 +1161,7 @@ def packet_look(hwnd, room, view, known):
     if len(set(expect.values())) < len(expect):
         return None, "two shops at one point"
     frame, found, edge = None, {}, {}
+    top, top_seen = {}, {}   # a top-row shop: its top_signs entry, and the frame it was seen in
     todo = [oid for oid in expect if oid not in known]
     for n in range(PACKET_FRAMES):
         if n:
@@ -989,13 +1170,22 @@ def packet_look(hwnd, room, view, known):
         if sr.is_blank(shot):
             continue
         frame = shot
+        strip = None
         for oid in todo:
-            if oid in edge:
+            if oid in edge or oid in top:
                 continue
-            if not in_plain_view(expect[oid], frame.shape):
+            if at_top(expect[oid], frame.shape):
+                # (its tail, its coins' last rows or its booth's counter, as the screen look finds them; not seen in
+                #  any screenshot: the screen look, below)
+                strip = top_signs(frame) if strip is None else strip
+                m = top_match(strip, expect[oid], {t[0] for t in top.values()}, packet_shop.sign_kind(view[oid]))
+                if m is not None:
+                    top[oid], top_seen[oid] = m, frame
+                continue
+            if not coins_in_view(expect[oid], frame.shape):
                 # (cut off at the left edge: clicked on the part that shows, by where the server puts it; a sign off
                 #  the left edge with nothing showing can't be clicked, from here or by the screen look: left out)
-                e = edge_click(expect[oid], frame.shape, frame)
+                e = edge_click(expect[oid], frame.shape, frame, packet_shop.sign_kind(view[oid]))
                 if e is None and expect[oid][0] < 10 and TOP_BAR_H + 3 <= expect[oid][1] - EDGE_CLICK_UP <= frame.shape[0] - 50:
                     edge[oid] = None
                     continue
@@ -1007,11 +1197,14 @@ def packet_look(hwnd, room, view, known):
                 q = coin_near(frame, expect[oid])
                 if q is not None:
                     found[oid] = q
-        if len(found) + len(edge) == len(todo):
+        if len(found) + len(edge) + len(top) == len(todo):
             break
     if frame is None:
         return None, "every screenshot came out black"
-    todo = [oid for oid in todo if oid not in edge]
+    unseen_top = [oid for oid in todo if at_top(expect[oid], frame.shape) and oid not in top]
+    if unseen_top:
+        return None, f"{view[unseen_top[0]]['title']!r} is at the screen's edge (top row, not seen)"
+    todo = [oid for oid in todo if oid not in edge and oid not in top]
     if 2 * len(found) < len(todo):
         # (most coins where expected: the view is right, and a sign hidden a moment, by a player in front, an effect
         #  or a chat bubble, is clicked where it stands; the shop that opens is checked by its owner's id)
@@ -1023,15 +1216,26 @@ def packet_look(hwnd, room, view, known):
     if unseen:
         print(f"  note: {len(unseen)} shop(s) off the left edge with nothing showing: not clickable from here "
               f"({', '.join(repr(view[o]['title']) for o in unseen)})")
+    if top:
+        print(f"  note: {len(top)} top-row sign(s) found at the top edge by their tail, coins or counter")
     edge = {oid: e for oid, e in edge.items() if e is not None}
-    points = {oid: found.get(oid, p) for oid, p in expect.items() if oid not in unseen}
+    points = {oid: top[oid][0] if oid in top else found.get(oid, p) for oid, p in expect.items() if oid not in unseen}
     shops = in_visit_order(list(points.values()))
     clicks = {p: (p[0] - 10 + BOARD_FROM_COINS[0], p[1] - 7 + BOARD_FROM_COINS[1]) for p in shops
               if p[1] - 7 + BOARD_FROM_COINS[1] >= 3}
     clicks.update({points[oid]: e for oid, e in edge.items()})
-    return {"shops": shops, "location": {p: p for p in shops}, "board_clicks": clicks,
-            "tail_clicks": {}, "seen_in": {p: frame for p in shops}, "frame": frame,
-            "ids": {p: oid for oid, p in points.items()}}, None
+    # (a top-row sign is clicked as the screen look would: its board, else its coins or tail tip, or its booth's counter)
+    for oid, (p, _, board, _, _) in top.items():
+        clicks.pop(p, None)
+        if board is not None:
+            clicks[p] = board
+    location = {p: p for p in shops}
+    location.update({p: sign for p, sign, _, _, _ in top.values()})
+    seen_in = {p: frame for p in shops}
+    seen_in.update({top[oid][0]: f for oid, f in top_seen.items()})
+    return {"shops": shops, "location": location, "board_clicks": clicks,
+            "tail_clicks": {p: tail for p, _, _, tail, _ in top.values() if tail is not None}, "seen_in": seen_in,
+            "frame": frame, "ids": {p: oid for oid, p in points.items()}}, None
 
 
 def relook_needed(found, previous):
@@ -1100,6 +1304,8 @@ def listen_for_f10():
 
 INTERRUPT = None          # the money account (room_mover): a function, True when a buy order waits: leave the room now
 LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
+LATE_SHOPS = [0]   # shops the server listed only after the last crawl_room's list was read (room_mover crawls the
+                   # room once more for them before leaving)
 SPACE_CHECK = None        # the pre-shop (room_mover; money_swap.space_check): called with (hwnd, db, room, look) right after
                           # the room is looked at, before any shop: may open our store there (money_swap.ShopTime) or try
                           # its spots and come back to the entrance (SpaceTried); None: nothing
@@ -1250,6 +1456,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     sign points or with their titles are opened (the crawl is saved as not complete); without, the crawl stops between
     two shops when INTERRUPT says an order waits."""
     global LAST_INTERRUPTED
+    LATE_SHOPS[0] = 0
     LAST_INTERRUPTED = False
     t_look = time.time()
     import packet_shop
@@ -1360,7 +1567,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         added = []
         for q, click, oid in [] if off is None else not_found_on_screen(owners, off, set(ids.values()),
                                                                          [location.get(p, p) for p in shops] + shops,
-                                                                         frame):
+                                                                         frame,
+                                                                         {o: packet_shop.sign_kind(v) for o, v in view.items()}):
             shops.append(q)
             location[q], seen_in[q], board_clicks[q], ids[q] = q, frame, click, oid
             added.append(view[oid]["title"])
@@ -1368,6 +1576,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             shops[:] = in_visit_order(shops)
             print(f"  added from the server's list ({len(added)} not found on screen): {', '.join(map(repr, added))}")
     ids = ids or {}
+    if view is not None:   # (owner, 2026-11-23: the order by where each shop's character stands, not the click point)
+        shops[:] = in_owner_order(shops, ids, view, view_offset(room))
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
         SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
@@ -1385,9 +1595,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     for i, (x, y) in enumerate(shops, 1):
         cv2.circle(marked, (x, y), 12, (0, 0, 255), 2)
         cv2.putText(marked, str(i), (x + 8, y - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
-    room_path = sr.capture_path("room", room)
-    cv2.imwrite(room_path, marked)
-    cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
+    if sr.SAVE_SHOP_IMAGES:   # (off since 2026-11-24: the server keeps no screenshots; sr.SAVE_SHOP_IMAGES)
+        room_path = sr.capture_path("room", room)
+        cv2.imwrite(room_path, marked)
+        cv2.imwrite(room_path.replace("_room.png", "_room_raw.png"), frame)   # unmarked, to re-check detection later
 
     listen_for_f10()
     print("Press F10 to stop after the current shop.")
@@ -1419,6 +1630,29 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             v = view[skip[p]]
             print(f"  [{i}/{len(shops)}] skipped, read before: {v['title']!r} (channel {sr.CHANNEL}, seller "
                   f"{skip[p]}, shop {v['shop_id']}; read {known[skip[p]][2][11:19]})")
+
+    def aim(x, y, cx, cy, board_click):
+        """The exact point the sign at (x, y) is double-clicked at, its wobble chosen: (x, y, margin, drift)."""
+        if (x, y) in tail_clicks:
+            # Only the bottom of a balloon and its tail show (its sign above the screen): click
+            # the balloon's message box, a few rows at the top edge, without up/down wobble
+            # (it could leave the game's window there).
+            tx, ty = tail_clicks[(x, y)]
+            return tx + random.randint(-6, 6), ty, sr.MOUSE_MARGIN, 1
+        if x < 10:
+            # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
+            # wobble; on its board if known (its slot icons are buttons that don't open the shop).
+            # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
+            #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
+            edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
+            return 1, edge_y + random.randint(-2, 2), 1, 0
+        if (cx, cy) == (x, y) and y <= TIP_Y:
+            # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
+            # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
+            # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
+            # the usual wobble, kept 3 px off the edge, missed it twice)
+            return tip_x(frame, x), 1, 1, 0
+        return cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), sr.MOUSE_MARGIN, 2
 
     def set_outcome(p, what, scan_id=None):
         outcome[p] = (what, scan_id)
@@ -1472,6 +1706,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
+        clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
+        left_by_packet = False   # (the last shop's close confirmed by the client's leave: no window can be open)
+        preplaced = None   # ((number, is a retry), aim()) of the next shop: the cursor moved there while the last opened
+        eased = [0]        # (clicks after a close that took since PRESS_AFTER_LEAVE last eased)
         while queue:
             i, (x, y), retry = queue.pop(0)
             if _F10:
@@ -1510,14 +1748,35 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                     set_outcome((x, y), "full")
                     continue
+            st = (view or {}).get(ids.get((x, y))) or {}
+            if st.get("users") == 1:
+                # (the sign's state, which parse_shop calls "users": 1 = being set up, 2 = open (client-server
+                #  docs/reference/fields/s-shops.md). A shop being set up ignores clicks: no visit, no box (2026-11-23
+                #  15:29, 'MEEPO' at the left edge, four heights on its board, twice; 141 of 5,130 signs that day): not
+                #  clicked, read on the next visit)
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is being set up (the server's list): not open yet; "
+                      "not clicked")
+                set_outcome((x, y), "being_set_up")
+                continue
             login.check_connected()   # (the game cut off: log back in now, not after each shop "didn't open")
-            close_character_info(hwnd)   # it blocks clicks on the shops behind it
-            # A shop window still open (one that didn't close) would be read as this shop: close it first.
-            if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
+            # (Character Info, which blocks clicks on the shops behind it, comes only from a click on a player: looked
+            #  for before the room's first click, after a click that opened no shop and every CHAR_INFO_EVERY-th click,
+            #  not before each, ~0.17 s; the quick checks above wait_for_shop)
+            # (with the client's visits recorded, a click on a player sends no visit and that path closes Character
+            #  Info itself: no look every CHAR_INFO_EVERY-th click, ~0.17 s right after the server's close; owner,
+            #  2026-11-23: "open the next shop as soon as possible once close confirmation gets there")
+            tracked = packet_shop.FEED is not None and packet_shop.FEED.fresh() and packet_shop.FEED.visits_seen
+            if char_check_due or (not tracked and clicks % CHAR_INFO_EVERY == 0):
+                close_character_info(hwnd)
+                char_check_due = False
+            # A shop window still open (one that didn't close) would be read as this shop: close it first. (Where it
+            # opens; the whole screen before the room's first click.)
+            if not left_by_packet and sr.find_anchor(sr.grab(hwnd), local_only=clicks > 0) is not None \
+                    and not leave_shop(hwnd):
                 print("  a shop window is still open and won't close; stopping")
                 break
             print(f"  [{i}/{len(shops)}] {time.strftime('%H:%M:%S')} opening shop at ({x}, {y})"
-                  + (" (retry: it was full)" if retry else ""))
+                  + ((" (retry: it was full)" if i in full else " (retry: it didn't open)") if retry else ""))
             # A little variation in where on the sign it clicks, like a person would.
             # The middle of the sign board when it's safely clickable (on screen, below the top bar
             # where the minimap title and the announcement banner sit); else its coins. A retry
@@ -1533,39 +1792,102 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     set_outcome((x, y), "under_minimap")
                     continue
             t_before_click = time.time()   # (the server's answer can come before the click call returns: packet_shop)
-            if (x, y) in tail_clicks:
-                # Only the bottom of a balloon and its tail show (its sign above the screen): click
-                # the balloon's message box, a few rows at the top edge, without up/down wobble
-                # (it could leave the game's window there).
-                tx, ty = tail_clicks[(x, y)]
-                sr.click(hwnd, tx + random.randint(-6, 6), ty, double=True, jitter_x=1, jitter_y=0)
-            elif x < 10:
-                # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
-                # wobble; on its board if known (its slot icons are buttons that don't open the shop).
-                # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
-                #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
-                edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
-                sr.click(hwnd, 1, edge_y + random.randint(-2, 2), double=True, jitter_x=0, margin=1)
-            elif (cx, cy) == (x, y) and y <= TIP_Y:
-                # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
-                # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
-                # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
-                # the usual wobble, kept 3 px off the edge, missed it twice)
-                sr.click(hwnd, tip_x(frame, x), 1, double=True, jitter_x=0, jitter_y=0, margin=1)
-            else:
-                sr.click(hwnd, cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), double=True)
+            # (pre-moved there while the last shop opened: that very point, else aimed now; glided only if not there)
+            pt = preplaced[1] if preplaced and preplaced[0] == (i, retry) else aim(x, y, cx, cy, board_click)
+            preplaced = None
+            after_close = left_by_packet and LAST_LEAVE[0] is not None
+            if after_close:
+                time.sleep(max(0.0, LAST_LEAVE[0] + PRESS_AFTER_LEAVE[0] - time.time()))
+            sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0, margin=pt[2], placed=True)
             t_click = time.time()
+            t_first = t_before_click   # (this sign's first click: any visit since then is this sign's)
             fast = packet_shop.FEED is not None and packet_shop.FEED.fresh()
-            opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S)
-            if opened is None and fast and packet_shop.FEED.opened_since(int(t_before_click * 1e9), 0):
+            visits_known = fast and packet_shop.FEED.visits_seen
+            opened, visited = None, None
+            took = packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S) if visits_known else None
+            if visits_known and after_close:
+                if took:
+                    eased[0] += 1
+                    if eased[0] >= PRESS_EASE_EVERY:
+                        eased[0] = 0
+                        PRESS_AFTER_LEAVE[0] = max(PRESS_AFTER_LEAVE_RANGE[0], PRESS_AFTER_LEAVE[0] - PRESS_STEP_DOWN_S)
+                else:
+                    eased[0] = 0
+                    PRESS_AFTER_LEAVE[0] = min(PRESS_AFTER_LEAVE_RANGE[1], PRESS_AFTER_LEAVE[0] + PRESS_STEP_UP_S)
+                    print(f"      note: pressed too soon after the last close: the press now waits "
+                          f"{PRESS_AFTER_LEAVE[0]:.2f} s after a close")
+            if visits_known and not took:
+                # The click sent no visit: it missed the sign. A full shop's box comes at once (the game's own); else
+                # its other spots, each checked the same way.
+                shot = sr.grab(hwnd)
+                if not sr.is_blank(shot) and popup_ok_button(shot) is not None:
+                    opened = "popup"
+                else:
+                    close_character_info(hwnd)   # (a click on its owner opens that)
+                    first = (cx, cy) if (x, y) not in tail_clicks else tail_clicks[(x, y)]
+                    for ax, ay in other_spots((x, y), location.get((x, y), (x, y)), board_click, first, frame.shape[1]):
+                        print(f"      note: the click sent no visit to the game (missed the sign): clicking ({ax}, {ay})")
+                        t_before_click = time.time()
+                        sr.click(hwnd, ax, ay, double=True, jitter_x=0, jitter_y=0, margin=1)
+                        t_click = time.time()
+                        if packet_shop.FEED.visit_since(int(t_before_click * 1e9), VISIT_SENT_S):
+                            break
+            if visits_known and opened is None:
+                visited = bool(packet_shop.FEED.visit_since(int(t_first * 1e9), 0))
+            via_packets = False
+            if opened is None and visited and PACKET_DRIVEN and PREMOVE:
+                # (the visit went out: while the server answers, the cursor goes to the next shop's point; owner,
+                #  2026-11-23: "pre-move the mouse to the next shop's box ... when you click esc ... immediately open
+                #  the next shop")
+                # (not to a shop the server lists as being set up: its turn skips it, and the cursor rested on its red
+                #  sign for nothing; owner, 2026-11-23: "you are still hovering over a shop with a red circle")
+                nxt = next((q for q in queue if ((view or {}).get(ids.get(q[1])) or {}).get("users") != 1), None)
+                ni, (nx, ny), nretry = nxt or (None, (None, None), None)
+                if nxt is None:
+                    # (the room's last shop: to the park spot over the character's name now, so the end of the room
+                    #  finds the cursor parked and settled; owner, 2026-11-23: "pre-hover to the name tag right after
+                    #  clicking last shop and that went through")
+                    left, top, _, _ = sr.client_rect(hwnd)
+                    px0, py0, px1, py1 = ROOM_PARK
+                    sr.move_mouse(left + random.randint(px0, px1), top + random.randint(py0, py1), duration=PREMOVE_GLIDE_S)
+                elif outcome[(nx, ny)][0] != "logged":
+                    nb = board_clicks.get((nx, ny))
+                    ncx, ncy = click_spot((nx, ny), nb, frame.shape[1], again=bool(nretry or misclicked.get(ni)))
+                    if not on_minimap_bar(ncx, ncy):
+                        npt = aim(nx, ny, ncx, ncy, nb)
+                        left, top, _, _ = sr.client_rect(hwnd)
+                        sr.move_mouse(left + npt[0], top + npt[1], margin=npt[2], duration=PREMOVE_GLIDE_S)
+                        preplaced = ((ni, nretry), npt)
+            if opened is None and visited and PACKET_DRIVEN:
+                # (packet-driven: the server's header and item list, no screenshots)
+                if packet_shop.FEED.opened_since(int(t_first * 1e9), max(0.0, SERVER_ANSWER_VISITED_S - (time.time() - t_click))):
+                    opened, via_packets, t_opened = "server", True, time.time()
+            elif opened is None and visited is not False:
+                opened = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_FAST_S if fast else SHOP_OPEN_WAIT_S,
+                                       quick=True)
+            clicks += 1
+            left_by_packet = False
+            answer_s = SERVER_ANSWER_VISITED_S if visited else SERVER_ANSWER_S
+            if opened is None and fast and visited is not False and packet_shop.FEED.opened_since(
+                    int(t_first * 1e9), max(0.0, answer_s - (time.time() - t_click))):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
+            if opened is None or opened == "popup":
+                char_check_due = True
             t_waited = time.time() - t_click
-            if opened is None:
+            if opened is None and visited is not False:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
                 # more and close any that appears (unread: it's tried again at the end like any other).
                 time.sleep(LATE_SHOP_WAIT_FAST_S if fast else LATE_SHOP_WAIT_S)
                 late = sr.grab(hwnd)
-                if not sr.is_blank(late) and sr.find_anchor(late) is not None:
+                anchor = None if sr.is_blank(late) else sr.find_anchor(late)
+                if anchor is not None and fast and packet_shop.FEED.opened_since(int(t_first * 1e9), 0):
+                    # (the server opened it after the wait, 2026-11-23 14:20:21: Sniffleheim's shop 2.06 s after the
+                    #  visit, closed unread and clicked again at the end; owner: "clicked, waited extra long, then
+                    #  clicked it again". Its messages are this click's (packet_shop.scan checks): read now)
+                    t_waited = time.time() - t_click
+                    print(f"      note: the shop opened late ({t_waited:.2f}s, the server's answer after the wait): read")
+                    opened = anchor
+                elif anchor is not None:
                     print("      note: a shop window opened late; closing it unread")
                     if not leave_shop(hwnd):
                         print("  LEAVE STORE didn't close the shop; stopping")
@@ -1604,8 +1926,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     print("The first 3 shops all failed to open; stopping so it doesn't click through the whole room")
                     break
                 if not retry:
-                    # Maybe full without saying so (its slot icons off-screen), or the click missed:
-                    # one more try at the end.
+                    # Not full (that shows its red icon or the game's box, above): the click opened nothing (on a
+                    # top-row sign with only a strip showing, the game got no visit at all, 2026-11-23); one more try
+                    # at the end. (owner, 2026-11-23: "you have incorrectly labeled it as a full shop")
                     print("      will try again at the end")
                     queue.append((i, (x, y), True))
                     continue
@@ -1615,7 +1938,14 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
             try:
                 # The game server's own data for this shop (packet_shop), else the screen as before.
-                scan = packet_shop.scan(hwnd, room, t_before_click) or sr.scan_live(hwnd, room, db)
+                if via_packets:
+                    scan = packet_shop.scan(hwnd, room, t_first, shot=False)
+                    if scan is None:   # (not read from the server's data: the window, on screen, as before)
+                        via_packets = False
+                        wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)
+                        scan = sr.scan_live(hwnd, room, db)
+                else:
+                    scan = packet_shop.scan(hwnd, room, t_first) or sr.scan_live(hwnd, room, db)
             except sr.ScanInterrupted:
                 print(f"  {time.strftime('%H:%M:%S')} a buy order is waiting{_noticed()}: leaving this shop mid-list and the room now (not saved; the room is "
                       "done again after)")
@@ -1748,7 +2078,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.remove(other)
             else:
                 set_outcome((x, y), "logged", save(scan, (x, y)))
-            if not leave_shop(hwnd):
+            if via_packets and close_by_packet(hwnd, t_opened):
+                left_by_packet = True
+            elif not leave_shop(hwnd, quick=True):
                 print("  LEAVE STORE didn't close the shop; stopping")
                 break
             if verdict == "other":
@@ -1769,6 +2101,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # the next visit). The list now has owners the one used lacked (or they opened since): not complete.
             late = packet_shop.room_shops(room) if finished_all and listed is not None else None
             missed = [o for o in late or {} if o not in listed]
+            LATE_SHOPS[0] = len(missed)
             if missed:
                 finished_all = False
                 print(f"  note: the server lists {len(missed)} shops now that its list lacked when the room was "
@@ -1789,9 +2122,19 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     # The cursor off the signs before the room is left: left on the last sign double-clicked (packet_shop no longer
     # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
+    # (with the pause: without it, 15:19-15:30 on 2026-11-23, Up at the exit portal missed the first time and leaving
+    #  took 3.4-3.7 s a room instead of 1.8 s; the game needs the cursor settled off the sign)
     park_for_room_shot(hwnd)
+    # (the Up that leaves the room is ignored for a moment after the last shop's window closes, as a click is: parked
+    #  early at the last shop, Up came ~0.05 s after the Esc and every room's first Up missed, 3 s each (2026-11-23
+    #  21:18-21:25). Not the server's close: through :7's VPN it came 0.8-1.0 s after the leave, and an Up 0.42-0.64 s
+    #  after it went through; at PRESS_AFTER_LEAVE (0.20 s) every first Up missed (21:31-21:35, the retry 0.3 s later
+    #  took it: 0.63-0.68 s). UP_AFTER_LEAVE_S, then room_mover presses again every 0.15 s until the fade starts)
+    if LAST_LEAVE[0] and time.time() - LAST_LEAVE[0] < 2:
+        time.sleep(max(0.0, LAST_LEAVE[0] + UP_AFTER_LEAVE_S - time.time()))
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
-          + f", {len(failed)} didn't open"
+          + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
+          + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
           + (f" ({len(full)} were full at first and retried at the end)" if full else ""))
 
 

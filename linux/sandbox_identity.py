@@ -6,18 +6,22 @@ STATE/id/<account>/; never shared between accounts, never new per login.
     python3 linux/sandbox_identity.py STATE_DIR ACCOUNT PREFIX     prints the account's identity folder
 
 Before Wine starts (no wineserver of the prefix running), the account's MachineGuid and ComputerName are written into
-the prefix's system.reg. ProductId, DigitalProductId and InstallDate stay as they are: Wine's defaults, the same on
-every Wine install (wine.inf: InstallDate 1273299354, 2010-05-08), so not identifying; a random one would stand out.
-The user name isn't part of it yet (the protocol's status).
+the prefix's system.reg, with the account's own install date (InstallDate and InstallTime; Wine's default was 2010-05-08, the same on every
+Wine install and older than Windows 10) and a Windows 10 Pro 21H1's release values. ProductId and DigitalProductId stay as they are: Wine's
+defaults, the same on every Wine install (wine.inf), so not identifying; a random one would stand out.
+The game's own marks in user.reg (maple_ur, maple_hf2 = the device stamp, maple_hf, maple_te) are the account's too: kept in its folder and
+put back when it starts (switch_markers). The user name isn't part of it yet (the protocol's status).
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
 first time this runs, so that account doesn't look like a new device.
 """
+import hashlib
 import json
 import os
 import re
 import secrets
+import shutil
 import string
 import sys
 import uuid
@@ -73,6 +77,7 @@ def new_identity():
         "dmi": new_dmi(),
         "gateway_mac": new_gateway_mac(),
         "hw": new_hw(),
+        "install_date": new_install_date(),
     }
 
 
@@ -144,6 +149,167 @@ def write_reg(path, ident):
     return done
 
 
+# What a Windows 10 21H1 Pro (build 19043) has under CurrentVersion and this prefix lacked: the game reads `ReleaseId` into C 0x229 (-1 "none" in the
+# 11-23 recording, 2026-11-24; Windows has "2009"), and the prefix's ProductName was "Microsoft Windows 10" (Windows' is "Windows 10 Pro"; "Microsoft "
+# is WMI's prefix). The same for every account, like the build: nothing here identifies an account. Not touched: the build number and UBR.
+# The install date, one per account (owner, 2026-11-24: "Yes, do it"): the game reads `FirstInstallDateTime|InstallDate|InstallTime|` from the same
+# key into C 0x96 and got `-|1273299354|0|`: Wine's default install date (2010-05-08, the same on every Wine install, long before Windows 10 build
+# 19043 existed) and no InstallTime (a Windows 10 has both). Now each account has its own date, made once and kept in identity.json, between
+# 2021-09-01 and 2024-11-01 (an install after that build shipped), with InstallTime (a FILETIME) agreeing with it, as Windows writes them.
+INSTALL_DATES = (1630454400, 1730419200)
+FILETIME_EPOCH = 11644473600   # (seconds from 1601 to 1970)
+
+
+def new_install_date():
+    return INSTALL_DATES[0] + secrets.randbelow(INSTALL_DATES[1] - INSTALL_DATES[0])
+
+
+def install_values(ident):
+    """InstallDate (a DWORD of Unix seconds) and InstallTime (a QWORD FILETIME, the same moment, with the sub-second part Windows has)."""
+    unix = ident["install_date"]
+    frac = int(hashlib.sha256(ident["machine_id"].encode()).hexdigest()[:8], 16) % 10**7
+    return {"InstallDate": unix, "InstallTime": ("qword", (unix + FILETIME_EPOCH) * 10**7 + frac)}
+
+
+WINDOWS_KEYS = ("Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion", "Software\\\\Wow6432Node\\\\Microsoft\\\\Windows NT\\\\CurrentVersion")
+WINDOWS_VALUES = {"ProductName": "Windows 10 Pro", "ReleaseId": "2009", "DisplayVersion": "21H1",
+                  "BuildLab": "19041.vb_release.191206-1406", "BuildLabEx": "19041.1.amd64fre.vb_release.191206-1406"}
+
+
+def put_values(path, keys, values):
+    """The values (strings, DWORDs, QWORDs) into each of `keys` in a registry file (a value already there is replaced, a missing one added at the end of the key's values,
+    a key that isn't there is left alone); a new file swapped in only when something changed. Returns the number of lines changed or added."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    def text(v):   # a str is a REG_SZ, an int a DWORD, ("qword", n) a REG_QWORD
+        if isinstance(v, int):
+            return f"dword:{v:08x}"
+        if isinstance(v, tuple):
+            return "hex(b):" + ",".join(f"{b:02x}" for b in v[1].to_bytes(8, "little"))
+        return f'"{v}"'
+    want = {name: f'"{name}"={text(value)}\n' for name, value in values.items()}
+    out, i, changed = [], 0, 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        if line.startswith("[") and line[1:].startswith(tuple(k + "]" for k in keys)):
+            body = []
+            while i < len(lines) and not lines[i].startswith("["):
+                body.append(lines[i])
+                i += 1
+            done = set()
+            for j, b in enumerate(body):
+                m = re.match(r'"([^"]+)"=', b)
+                if m and m.group(1) in want:
+                    done.add(m.group(1))
+                    if b != want[m.group(1)]:
+                        body[j], changed = want[m.group(1)], changed + 1
+            at = len(body)
+            while at > 0 and not body[at - 1].strip():
+                at -= 1
+            body[at:at] = [want[n] for n in want if n not in done]
+            changed += len(want) - len(done)
+            out.extend(body)
+    if changed:
+        with open(path + ".release-tmp", "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.writelines(out)
+        os.replace(path + ".release-tmp", path)
+    return changed
+
+
+# The game's own marks on the install, in the prefix's user.reg: `maple_ur` (replayed in C 0x71 and C 0x7d), `maple_hf2` (the device stamp
+# the server issues and the game sends back in C 0xb9 on the next connection), `maple_hf`, `maple_te`. The prefix is shared by every account of
+# a display, so they were shared: two accounts sent the same maple_ur, and one account's first C 0xb9 carried a stamp issued to the other's
+# account number (checked in the 11-23 and 11-24 recordings, 2026-11-24; owner: "Yes, fix it"). Now each account keeps its own set in its
+# identity folder (markers.json): when a different account starts, the one that ran last has its set saved, and the new one's set is put in
+# the registry, or none at all (a new account starts like a fresh install; the game makes its own). STATE/marker-owner says whose set the
+# prefix holds. An account that already shared them before this keeps the set the prefix had (the account that ran last, then).
+MARKER_KEY = "Software\\\\Wizet\\\\MapleStoryClassic"   # (as user.reg spells it)
+MARKER_RE = re.compile(r'"(maple_[^"]*)"=')
+
+
+def _marker_span(lines):
+    """(first, end) line numbers of the values directly in MARKER_KEY (its sub keys are another section), or None."""
+    start = None
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            if start is not None:
+                return start, i
+            start = i + 1 if line[1:].startswith(MARKER_KEY + "]") else None
+    return (start, len(lines)) if start is not None else None
+
+
+def read_markers(path):
+    """{name: its lines, continuation lines included} of the maple_* values in user.reg."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    span = _marker_span(lines)
+    got = {}
+    if span:
+        i = span[0]
+        while i < span[1]:
+            m = MARKER_RE.match(lines[i])
+            if m:
+                j = i
+                while lines[j].rstrip("\n").endswith("\\") and j + 1 < span[1]:
+                    j += 1
+                got[m.group(1)] = lines[i:j + 1]
+                i = j
+            i += 1
+    return got
+
+
+def write_markers(path, markers):
+    """user.reg with exactly these maple_* values in MARKER_KEY (the others, and every other key, as they were); False when the key isn't there."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.readlines()
+    span = _marker_span(lines)
+    if not span:
+        return False
+    body, kept, i, at = lines[span[0]:span[1]], [], 0, None
+    while i < len(body):
+        if MARKER_RE.match(body[i]):
+            at = len(kept) if at is None else at   # (put back where the first one was: the same file when the set is the same)
+            while body[i].rstrip("\n").endswith("\\") and i + 1 < len(body):
+                i += 1
+        else:
+            kept.append(body[i])
+        i += 1
+    if at is None:
+        at = len(kept)
+        while at > 0 and not kept[at - 1].strip():
+            at -= 1
+    lines[span[0]:span[1]] = kept[:at] + [ln for name in sorted(markers) for ln in markers[name]] + kept[at:]
+    with open(path + ".markers-tmp", "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.writelines(lines)
+    os.replace(path + ".markers-tmp", path)
+    return True
+
+
+def switch_markers(state, account, prefix):
+    """The registry's maple_* values for the account that starts now (no wineserver of the prefix running): the account that ran last
+    has the prefix's set saved to its folder; a different one gets its own saved set, or none."""
+    path = os.path.join(prefix, "user.reg")
+    if not os.path.exists(path):
+        return
+    me, owner_file = slug(account), os.path.join(state, "marker-owner")
+    owner = open(owner_file).read().strip() if os.path.exists(owner_file) else me
+    mine = lambda a: os.path.join(state, "id", a, "markers.json")
+    have = read_markers(path)
+    if have:
+        os.makedirs(os.path.dirname(mine(owner)), mode=0o700, exist_ok=True)
+        with open(mine(owner) + ".tmp", "w") as out:
+            json.dump(have, out, indent=1)
+        os.replace(mine(owner) + ".tmp", mine(owner))
+    if owner != me:
+        if not os.path.exists(path + ".before-marker-split"):
+            shutil.copy2(path, path + ".before-marker-split")   # (once: the registry as the accounts shared it)
+        write_markers(path, json.load(open(mine(me))) if os.path.exists(mine(me)) else {})
+    with open(owner_file, "w") as out:
+        out.write(me + "\n")
+
+
 def ensure(state, account, prefix):
     """The account's identity folder (made, or taken over from the identity in use before, the first time), its values
     written into the prefix's registry."""
@@ -157,6 +323,7 @@ def ensure(state, account, prefix):
         ident.setdefault("dmi", new_dmi())   # (an identity from before 2026-11-21 / 22: added once, then kept)
         ident.setdefault("gateway_mac", new_gateway_mac())
         ident.setdefault("hw", new_hw())
+        ident.setdefault("install_date", new_install_date())   # (an identity from before 2026-11-24: given one once, then kept)
         if ident["hw"].get("cpu") in MADE_UP_CPUS:   # (the made-up CPU name of before 2026-11-22: cleared once; the real one is shown)
             ident["hw"]["cpu"] = ""
         if json.dumps(ident) != before:
@@ -176,6 +343,7 @@ def ensure(state, account, prefix):
                 "dmi": new_dmi(),
                 "gateway_mac": new_gateway_mac(),
                 "hw": new_hw(),
+                "install_date": new_install_date(),
                 "migrated": "the identity in use before the protocol (2026-11-16)",
             }
         else:
@@ -198,6 +366,8 @@ def ensure(state, account, prefix):
             out.write(value + "\n")
     if os.path.exists(reg):
         write_reg(reg, ident)
+        put_values(reg, WINDOWS_KEYS, {**WINDOWS_VALUES, **install_values(ident)})
+    switch_markers(state, account, prefix)
     return d
 
 

@@ -10,7 +10,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import room_mover as rm
+import room_crawler
 import shop_reader as sr
+
+room_crawler.dismiss_popup = lambda h: False   # (after a missed rush: looks at the game's window)
 
 checks = []
 
@@ -61,14 +64,15 @@ time_sleep = time.sleep
 time.sleep = lambda s: None
 
 
-def run_enter(rush_ok, where=None, room=2):
+def run_enter(rush_ok, where=None, room=2, keep=True, map_reads=None):
     importlib.reload(rm)
-    calls = {"careful": 0, "rush": []}
+    calls = {"careful": 0, "rush": [], "saved": []}
     rm.set_minimap = lambda h, want: True
     floor = rm.entrance_floor(room)
     rm.find_dot = lambda h, tries=12: (60.0, floor)
-    rm.record_entrance = lambda h, r, log=print: None
-    rm.map_name_now = lambda h, expect=None, log=print: room
+    rm.find_room_dot = lambda h, tries=4: (70.5, 72.5)
+    rm.record_entrance = lambda r, pos, log=print: calls["saved"].append(r)
+    rm.map_name_now = lambda h, expect=None, log=print: room if map_reads is None else map_reads
     rm.sr.grab = lambda h: None
     rm._went_dark = lambda f: False
     rm.where_am_i = lambda h, fresh=False, log=print: where
@@ -79,7 +83,7 @@ def run_enter(rush_ok, where=None, room=2):
         return True
     rm.go_through_portal = careful
     lines = []
-    return rm.enter_room(None, room, log=lines.append, keep_minimap=True), calls, lines
+    return rm.enter_room(None, room, log=lines.append, keep_minimap=keep), calls, lines
 
 
 ok, calls, _ = run_enter(True)
@@ -90,6 +94,13 @@ ok, calls, _ = run_enter(False, where=2)
 check("enter_room: rush's fade missed but in the room -> on, no Up", (ok, calls["careful"]), (True, 0))
 ok, calls, _ = run_enter(False, where=5)
 check("enter_room: another room -> not entered, no Up", (ok, calls["careful"]), (False, 0))
+import packet_shop  # noqa: E402
+packet_shop.FEED = type("F", (), {"fresh": lambda s: False})()
+packet_shop.room_list_state = lambda *a: None   # (no server list: the map's name decides)
+ok, calls, _ = run_enter(False, where=2, keep=False)
+check("enter_room: the name confirms the room -> its arrival spot saved", (ok, calls["saved"]), (True, [2]))
+ok, calls, _ = run_enter(False, where=2, keep=False, map_reads="entrance")
+check("enter_room: the name reads the Entrance -> no spot saved (2026-11-23 room 9)", (ok, calls["saved"]), (False, []))
 
 importlib.reload(rm)
 got = {"careful": 0, "keys": [], "drops": 0}

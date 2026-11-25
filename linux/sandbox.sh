@@ -129,6 +129,12 @@ if ! up; then
         [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
     done
     : > "$STATE/empty"   # (an empty file, not /dev/null, which reads as "permission denied" on a read-only mount)
+    # Sound: no sound device goes inside, so DirectSound found none and the game sent "Sound_DX8: DirectX 8.1 initialization failed" (C 0x194,
+    # 0x88780078) in every run, next to the analytics' sound device "Realtek(R) Audio" (client-server docs/CATEGORIES.md, "Sandbox tells";
+    # owner, 2026-11-24: "see what we can do to fix that"). ALSA's default is a null sink, in the home that exists only inside: Wine's ALSA
+    # driver then has a default device to open (it opens with the null PCM; checked with libasound in a bubblewrap without /dev/snd).
+    printf 'pcm.!default {\n  type null\n}\n' > "$STATE/asoundrc"
+    extra+=(--ro-bind "$STATE/asoundrc" "$HOME/.asoundrc")
     # (disk UUIDs, host keys: monitor-filter saw fstab read; passwd-: the user list's backup, real names and all)
     for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub /etc/passwd-; do
         [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")

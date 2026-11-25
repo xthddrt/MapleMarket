@@ -51,6 +51,54 @@ def _server_down(e):
     time.sleep(60)
 
 
+STUCK_WAIT_S = 15 * 60   # stuck and the client couldn't be restarted: this wait, then again (owner, 2026-11-23: "restart
+                         # every 15 min instead of 30"; the 03:05-04:12 room 9 loop waited 30 min each time)
+DIAGNOSE_AFTER = 3       # stuck rounds in a row (no pass of 2 min+ in between) before Claude is asked to diagnose
+CLAUDE_TOOLS = ("Read", "Grep", "Glob", "Bash(tail:*)", "Bash(head:*)", "Bash(grep:*)", "Bash(ls:*)", "Bash(wc:*)",
+                "Bash(git log:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git show:*)")   # (read only: it
+                                                                                                # diagnoses, the owner decides)
+
+
+def ask_claude(why, run_log_path, log=print):
+    """Stuck DIAGNOSE_AFTER rounds in a row (owner, 2026-11-23: "after 3 restarts the maple runner should somehow prompt
+    claude if possible to diagnose. instead of just wait for me"): a headless `claude -p` started in the background (its
+    own systemd scope where there is one: an out-of-memory in the runner's scope must not take it along), read-only
+    tools, its report to logs/claude_diagnosis_<time>.md, an alert saying so. The runner goes on waiting and retrying.
+    The report's path, or None if claude isn't installed."""
+    import shutil
+    import subprocess
+    exe = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+    if not os.path.exists(exe):
+        log("  claude isn't installed: no diagnosis asked for")
+        return None
+    out = os.path.join(ROOT, "logs", f"claude_diagnosis_{datetime.now():%Y-%m-%d_%H%M%S}.md")
+    prompt = (
+        f"The MapleMarket scraper runner on display {os.environ.get('MM_DISPLAY') or os.environ.get('DISPLAY', '?')} "
+        f"(checkout {ROOT}) is stuck: {why}. It has restarted or tried to restart the game {DIAGNOSE_AFTER} times in a "
+        f"row without a good pass; it keeps waiting {STUCK_WAIT_S // 60} min and retrying. Diagnose why. Read the run's "
+        f"log {run_log_path} (the end first, then back to where it first went wrong), the failure screenshots under "
+        f"captures/<today>/failed/, templates/*_dots_linux.json (learned spots: a wrong saved spot caused the 2026-11-23 "
+        f"room 9 loop) and the code the log lines come from. Change nothing: you only diagnose. Answer in plain short "
+        f"English: what is wrong, the evidence (log lines, file:line), when it started, and the fix you suggest.")
+    cmd = [exe, "-p", prompt, "--allowedTools", *CLAUDE_TOOLS, "-n", f"MapleMarket stuck: {why}"[:80]]
+    if shutil.which("systemd-run"):
+        cmd = ["systemd-run", "--user", "--scope", "--quiet", f"--unit=mm-diagnose-{int(time.time())}",
+               "-p", "MemoryMax=3G", *cmd]
+    try:
+        subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=open(out, "w", encoding="utf-8"),
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as e:
+        log(f"  couldn't start claude ({e}): no diagnosis")
+        return None
+    log(f"=== stuck {DIAGNOSE_AFTER} rounds in a row: Claude asked to diagnose; its report: {out}")
+    try:
+        import alerts
+        alerts.record("claude_diagnosing", f"stuck ({why}): Claude is diagnosing, report in {out}")
+    except Exception:   # noqa: BLE001
+        pass
+    return out
+
+
 HANG_S = 60   # nothing written for this long: every thread's stack goes to the log (once per quiet spell)
 _last_write = [time.time(), False]
 
@@ -151,6 +199,7 @@ try:
         # (removed when seen) or passes keep failing straight away.
         stop_file = os.path.join(ROOT, "stop_after_pass.txt")
         quick_failures, n, stop_file_seen, server_down = 0, 0, False, None
+        stuck_rounds = 0   # quick_failures reaching 3, in a row with no pass of 2 min+ between (ask_claude)
         import login
         import orders
         import money_swap
@@ -327,7 +376,13 @@ try:
                 server_down = None
                 continue
             quick_failures = quick_failures + 1 if time.time() - started < 120 else 0
+            if time.time() - started >= 120:
+                stuck_rounds = 0
             if quick_failures >= 3:
+                stuck_rounds += 1
+                if stuck_rounds == DIAGNOSE_AFTER:
+                    ask_claude("three passes in a row ended within 2 minutes, "
+                               f"{DIAGNOSE_AFTER} rounds of that in a row", run_log.name)
                 # (stuck: the client restarted first, owner 2026-10-14: "run this protocol anytime you just get stuck
                 # and nothing is fixing it"; stopped only if that can't be done)
                 try:
@@ -338,8 +393,8 @@ try:
                 # (never stopping for it: a maintenance can last hours; owner, 2026-10-15: "after 5 tries ... try again
                 # in half hour another 5 tries")
                 print(f"three passes in a row ended within 2 minutes and the client couldn't be restarted (see above): "
-                      f"waiting {login.WAIT_AFTER_TRIES_S // 60} min, then trying again", flush=True)
-                time.sleep(login.WAIT_AFTER_TRIES_S)
+                      f"waiting {STUCK_WAIT_S // 60} min, then trying again", flush=True)
+                time.sleep(STUCK_WAIT_S)
                 quick_failures, hwnd = 0, None
                 continue
             print(f"=== pass {n} done ({(time.time() - started) / 60:.0f} min); starting pass {n + 1}", flush=True)

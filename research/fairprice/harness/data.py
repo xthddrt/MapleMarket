@@ -29,8 +29,8 @@ QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable 
     obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
     reading was superseded: the shop's next look, or the complete room crawl that found the shop
     gone; NaN = never superseded within the snapshot), lp, price_each, bundle_size, qty (items
-    available), qty_bundles, quote_id (= session_id:position, stable inside one shop listing),
-    lineage_id (carries the quote across relists/reprices), shop_session, channel, room, liftable,
+    available), quote_id (= session_id:position, stable inside one shop listing),
+    lineage_id (carries the quote across relists/reprices), shop_session, channel, room,
     segment, main_delta.
     IMPORTANT: valid_until is itself information that only becomes known AT valid_until. At time t
     a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
@@ -70,8 +70,8 @@ import mm_paths  # noqa: E402  (REPO, the snapshot, MM_WORK / MM_DB / MM_TAG)
 REPO = mm_paths.REPO
 _TAG = mm_paths.TAG
 CACHE = os.path.join(mm_paths.work_dir(HERE, 'harness'), 'cache' + ('_' + _TAG if _TAG else ''), 'events.pkl')   # MM_TAG
-QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),
-                            'quote_events.pkl' + ('.' + _TAG if _TAG else ''))
+QUOTE_EVENTS = os.path.join(mm_paths.work_dir(os.path.join(RESEARCH, 'deepdive', 'quotes'), 'quotes'),   # (= quote_book.
+                            'quote_events.store.pkl' + ('.' + _TAG if _TAG else ''))                  #  store_path())
 T_END = mm_paths.last_scan_jd()      # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 T_START = T_END - 0.5                # test window [T_START, T_END]
 T_CUTOFF = T_START                   # hyperparameters may only use what is known before this
@@ -173,7 +173,7 @@ def cached(path, what, build, rebuild=False, load=pd.read_pickle, dump=None):
 
 
 def _quote_events_id():
-    """Which quote_events.pkl the events are built from (size, mtime_ns; None when missing): part of events.pkl's
+    """Which quote events' store the events are built from (size, mtime_ns; None when missing): part of events.pkl's
     stamp, so a later quote_book.py rebuild (e.g. after an in-place correction) also makes events.pkl stale."""
     if not os.path.exists(QUOTE_EVENTS):
         return None
@@ -182,12 +182,12 @@ def _quote_events_id():
 
 
 def events_what():
-    """What events.pkl's stamp records besides the snapshot: EVENTS_VERSION and the quote_events.pkl it is from."""
+    """What events.pkl's stamp records besides the snapshot: EVENTS_VERSION and the quote events' store it is from."""
     return {'version': EVENTS_VERSION, 'quote_events': _quote_events_id()}
 
 
 def check_quote_events():
-    """quote_events.pkl must carry this snapshot's stamp (quote_book.py --pkl-only writes it), as the engine checks
+    """The quote events' store must carry this snapshot's stamp (quote_book.py --pkl-only writes it), as the engine checks
     (engine._check_quote_events_stamp). Raise, not assert: holds under -O."""
     fp = mm_paths.fingerprint(mm_paths.DB)
     if not mm_paths.check_stamp(QUOTE_EVENTS, fp):
@@ -233,7 +233,15 @@ def timed_apart(df, perm):
 MIN_SERVER_READINGS = 20   # same_item_ids: a name the server's data showed at least this often
 
 
-def same_item_ids(db_path=None):
+def name_id_counts(db, after=0, upto=None):
+    """{(item name, item id, read from the server's data): listings} of the listings with after < id <= upto (all of
+    them by default). They add up: the counts to one listing plus those after it are the whole table's."""
+    return {(name, iid, server): n for name, iid, server, n in db.execute(
+        "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
+        "AND id > ?" + ("" if upto is None else f" AND id <= {int(upto)}") + " GROUP BY 1, 2, 3", (after,))}
+
+
+def same_item_ids(db_path=None, counts=None):
     """{screen-era id: the server's id} (owner, 2026-11-19: "White Label Ring 1112100 ... no more sales and quotes data
     since nov 15 ... that looks like a bug"): a name several game items share, read from the screen before the server's
     data (2026-11-15), was given the first id that fit (shop_reader.set_game_item: "which of the same-named items it is
@@ -245,9 +253,7 @@ def same_item_ids(db_path=None):
     try:
         shared = {r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1")}
         seen, n_srv = {}, {}      # name -> ({server ids}, {screen ids}); name -> the server's readings of it
-        for name, iid, server, n in db.execute(
-                "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
-                "GROUP BY 1, 2, 3"):
+        for (name, iid, server), n in (name_id_counts(db) if counts is None else counts).items():
             if name in shared:
                 seen.setdefault(name, (set(), set()))[0 if server else 1].add(iid)
                 n_srv[name] = n_srv.get(name, 0) + (n if server else 0)
@@ -290,13 +296,112 @@ def recharge_unit(df, price, qty):
     return df
 
 
+KEYED_VERSION = 1
+KEYED_SETTLED_H = 6.0     # the last hours are keyed again at each build (a scan can still be left out, a late upload land)
+QK = ['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type', 'expires_at']
+KEYED = os.path.join(os.path.dirname(CACHE), 'keyed.pkl')
+LISTINGS_AGAIN = 50_000   # same_item_ids' counts are kept to this many listings before the last
+
+
+def _keyed_check(db, cut):
+    """What the kept rows rest on, read from the snapshot as it is now: the usable scans and the sales before cut, the
+    game's items. Equal to what it was when they were kept = they are the rows a whole build would make."""
+    import hashlib
+    import load
+    h = hashlib.sha256()
+    for row in db.execute("SELECT * FROM game_items ORDER BY item_id, name"):
+        h.update(repr(row).encode())
+    return {"scans": list(db.execute(f"SELECT COUNT(*), TOTAL(s.id), TOTAL(julianday(s.scanned_at)) FROM scans s WHERE {load.USABLE} "
+                                     "AND julianday(s.scanned_at) < ?", (cut,)).fetchone()),
+            "sales": list(db.execute("SELECT COUNT(*), TOTAL(id), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id) FROM sales "
+                                     "WHERE julianday(seen_at) < ?", (cut,)).fetchone()),
+            "game_items": h.hexdigest()}
+
+
+def _keyed():
+    """(item_key.keyed's sales, its quotes' key columns QK, same_item_ids): each row's key is its own (the listing, the
+    game's item), so the rows of scans and sales from before the last build's cut are kept (KEYED) and only the later
+    ones are read and keyed again: 6 h of them, not 13 days (37 + 10 + 7 of the build's 54 s were reading every row
+    again, 2026-11-22). Kept only while _keyed_check says they are what a whole build would make, and not across a
+    whole copy of the database (deploy/fetch_central.py: rows changed in place)."""
+    import sqlite3
+    import eligibility
+    import item_key
+    import load
+    if mm_paths.LEAN:   # (the server's lean build, 2 GB of memory: nothing kept, as before)
+        s, q = item_key.keyed(lean=True)
+        return s, q[QK], same_item_ids()
+    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)
+    try:
+        sig = {"version": KEYED_VERSION, "lean": bool(mm_paths.LEAN), "db": os.path.realpath(mm_paths.DB)}
+        old, why = None, "no rows kept yet"
+        whole = os.path.join(mm_paths.REPO, "central", "central.db.whole")
+        if os.path.exists(KEYED):
+            if os.path.exists(whole) and os.path.getmtime(whole) > os.path.getmtime(KEYED):
+                why = "the database was copied whole since"
+            else:
+                try:
+                    old = pd.read_pickle(KEYED)
+                except Exception as e:   # noqa: BLE001  (a file cut short: the whole build)
+                    old, why = None, f"{type(e).__name__}: {e}"
+                if old is not None and (old.get("sig") != sig or not old["cut"] <= T_END
+                                        or _keyed_check(db, old["cut"]) != old["check"]):
+                    old, why = None, "the rows before the cut are not what they were"
+        if old is not None:
+            try:
+                s2, q2 = item_key.keyed(lean=False, since=old["cut"], flags=False)
+                s, qk = pd.concat([old["s"], s2], ignore_index=True), pd.concat([old["qk"], q2[QK + ["t"]]], ignore_index=True)
+                for df, was in ((s, old["s"]), (qk, old["qk"])):   # (a column's type as the whole table's: a part's own can differ)
+                    for c in was.columns:
+                        if df[c].dtype != was[c].dtype:
+                            df[c] = df[c].astype(was[c].dtype)
+                s = s.sort_values("id", kind="stable").reset_index(drop=True)   # (the order a whole read has: by sale id)
+                print(f"keyed rows: {len(old['s']):,} sales and {len(old['qk']):,} readings kept, {len(s2):,} and {len(q2):,} keyed "
+                      f"again (from {(T_END - old['cut']) * 24:.1f} h before the end)", file=sys.stderr)
+                counts_to, counts = old["counts_to"], old["counts"]
+                del s2, q2
+            except Exception as e:   # noqa: BLE001  (the two parts don't fit together: the whole build)
+                old, why = None, f"{type(e).__name__}: {e}"
+        if old is None:
+            print(f"keyed rows: all read again ({why})", file=sys.stderr)
+            s, q = item_key.keyed(lean=False, flags=False)
+            qk = q[QK + ["t"]]
+            del q                     # (memory: the rest of it isn't used)
+            top = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
+            counts_to, counts = max(top - LISTINGS_AGAIN, 0), None
+        counts_kept = name_id_counts(db, upto=counts_to) if counts is None else counts
+        counts_all = dict(counts_kept)
+        for k, n in name_id_counts(db, after=counts_to).items():
+            counts_all[k] = counts_all.get(k, 0) + n
+        ids = same_item_ids(counts=counts_all)
+        cut = T_END - KEYED_SETTLED_H / 24
+        top = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
+        new_to = max(top - LISTINGS_AGAIN, counts_to)
+        if new_to > counts_to:
+            for k, n in name_id_counts(db, after=counts_to, upto=new_to).items():
+                counts_kept[k] = counts_kept.get(k, 0) + n
+        keep = {"sig": sig, "cut": cut, "check": _keyed_check(db, cut), "s": s[s.t_seen < cut].reset_index(drop=True),
+                "qk": qk[qk.t < cut].reset_index(drop=True), "counts": counts_kept, "counts_to": new_to}
+    finally:
+        db.close()
+    os.makedirs(os.path.dirname(KEYED), exist_ok=True)
+    tmp = f"{KEYED}.tmp{os.getpid()}"
+    try:
+        pd.to_pickle(keep, tmp)
+        os.replace(tmp, KEYED)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    s = eligibility.running_median_flags(s)
+    s["in_test"] = s["t_seen"] >= load.T_TEST
+    return s, qk[QK], ids
+
+
 def _build():
-    import item_key           # research/deepdive/item_identity (read-only on research.db)
     check_quote_events()      # before anything is built from it (verifier follow-up to review 2.3)
-    s, q = item_key.keyed(lean=mm_paths.LEAN)
+    s, qk, ids = _keyed()
     perm = permanent_items()
-    qk = q[['listing_id', 'key', 'main_delta', 'recharge', 'equip_nostats', 'scrolled', 'item_type', 'expires_at']]
-    del q                     # (memory: the rest of it isn't used)
 
     # ---------------- sales (the double count by content: sale ids are renumbered between snapshots)
     # (owner, 2026-10-12: an unexpected double count stopped the feed for 1.5 h. A twin that matches its kept sale is
@@ -306,8 +411,34 @@ def _build():
     if len(dup) != N_DOUBLE_COUNT:
         _alert('double_count', f'{len(dup)} sale(s) counted twice (expected {N_DOUBLE_COUNT}): {dup}; dropped, the feed '
                                'carries on. sales.py needs a fix (the pairs: research/mm_paths.duplicate_sales).')
-    ids = same_item_ids()
     print(f'screen-era ids onto the server\'s: {ids}', file=sys.stderr)
+    sales, s_k = _sales_frame(s, ids, perm, dup)
+    del s
+
+    # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
+    sys.path.insert(0, os.path.join(RESEARCH, 'deepdive', 'quotes'))
+    import quote_book
+    ev = quote_book.read_events(QE_COLS)      # (memory: the columns used)
+    if abs(ev.t.max() - T_END) > ONE_SECOND:
+        raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
+    quotes, q_k = _quote_frame(ev, qk, ids, perm)
+    del ev
+    keys = _keys_frame(pd.concat([s_k, q_k]))
+    if mm_paths.LEAN:         # the server's refresh: only what fair_v3 reads (and the summary below)
+        sales = sales[['key', 'item_id', 't_known', 'lp', 'kind', 'segment', 'fat_finger']]
+        quotes = quotes[['key', 'item_id', 't', 'valid_until', 'lp', 'lineage_id']]
+    return sales, quotes, keys
+
+
+QE_COLS = ['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items',
+           'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'item_id', 'category', 'is_cash']   # (qty_bundles,
+#   liftable: not in the quote store since 2026-11-24, owner: nothing for tabs not shown)
+
+
+def _sales_frame(s, ids, perm, dup):
+    """_build's sales table from item_key.keyed's sales s, and each kept row's (key, item_id, category, is_cash) in s's
+    order (for the keys). Each row is made from itself alone (with FAT_FINGER off): any part of the sales gives its part
+    of the table (research/fairprice/fair_store.py builds it a part at a time)."""
     s = onto_server_ids(recharge_unit(s, "price_raw", "quantity"), ids)
     s = s[~s.id.isin(dup) & (KEEP_NOSTATS | ~s.equip_nostats) & (KEEP_SCROLLED | ~s.scrolled)
           & (KEEP_TIMED | ~timed_apart(s, perm)) & s.item_id.notna() & (s.price_each > 0) & s.t_seen.notna()].copy()
@@ -324,19 +455,18 @@ def _build():
         'category': s.category.values, 'is_cash': s.is_cash.values, 'segment': s.segment.values,
         'main_delta': s.main_delta.values, 'fat_finger': s.fat_finger.values, 'expires_at': s.expires_at.values,
     }).sort_values(['t_known', 'sale_id']).reset_index(drop=True)
+    return sales, s[['key', 'item_id', 'category', 'is_cash']].assign(key=s.key.astype(str))
 
-    # ---------------- quotes: quote_book observations + the stat-bucket key of item_key
-    ev = pd.read_pickle(QUOTE_EVENTS)
-    ev = ev[['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items', 'qty_bundles',
-             'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'liftable', 'item_id', 'category',
-             'is_cash']]      # (memory: the columns used below)
+
+def _quote_frame(ev, qk, ids, perm, extra=()):
+    """_build's quotes table from quote_book's readings ev (QE_COLS, and `extra` columns carried along) and item_key's
+    key columns qk of their listings, and each kept row's (key, item_id, category, is_cash) in ev's order (for the keys).
+    Each row from itself alone, as _sales_frame's."""
     n_ev = len(ev)
     ev = ev.merge(qk, on='listing_id', how='inner')
-    if len(ev) != n_ev:       # quote_events.pkl from another snapshot (raise, not assert: holds under -O)
+    if len(ev) != n_ev:       # the quote events of another snapshot (raise, not assert: holds under -O)
         raise AssertionError(f'{n_ev - len(ev)} of {n_ev} readings of {QUOTE_EVENTS} are not listings of '
                              f'{mm_paths.DB}: rebuild it (research/deepdive/quotes/quote_book.py)')
-    if abs(ev.t.max() - T_END) > ONE_SECOND:
-        raise AssertionError(f'{QUOTE_EVENTS} ends at {ev.t.max():.6f}, the snapshot at {T_END:.6f}')
     ev = onto_server_ids(recharge_unit(ev, "price_bundle", "qty_items"), ids)
     ev = ev[(KEEP_NOSTATS | ~ev.equip_nostats)
             & (KEEP_SCROLLED | ~ev.scrolled) & (KEEP_TIMED | ~timed_apart(ev, perm)) & ev.item_id.notna() & (ev.price_each > 0)].copy()
@@ -345,22 +475,31 @@ def _build():
         'obs_id': ev.listing_id.astype(int).values, 'key': ev.key.astype(str).values,
         'item_id': ev.item_id.astype(int).values, 't': ev.t.values, 'valid_until': ev.valid_until.values,
         'lp': np.log10(ev.price_each.values.astype(float)), 'price_each': ev.price_each.values.astype(float),
-        'bundle_size': ev.bundle_size.values, 'qty': ev.qty_items.values, 'qty_bundles': ev.qty_bundles.values,
+        'bundle_size': ev.bundle_size.values, 'qty': ev.qty_items.values,
         'quote_id': ev.quote_id.values, 'lineage_id': ev.lineage_id.values,
         'shop_session': ev.session_id.values, 'channel': ev.channel.values, 'room': ev.room.values,
-        'liftable': ev.liftable.values, 'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
-        'expires_at': ev.expires_at.values,
+        'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
+        'expires_at': ev.expires_at.values, **{c: ev[c].values for c in extra},
     }).sort_values(['t', 'obs_id']).reset_index(drop=True)
+    return quotes, ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))
 
-    # ---------------- keys (static attributes)
+
+def game_names(db=None):
+    """{item_id: (name, item_type)} of the game's items, as _keys_frame reads them."""
     import sqlite3
-    db = sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
+    own = db is None
+    db = db or sqlite3.connect(mm_paths.ro_uri(), uri=True)   # (MM_DB: the same snapshot as everything else)
     gi = pd.read_sql('SELECT item_id, name, item_type FROM game_items', db)
-    db.close()
+    if own:
+        db.close()
     gi['item_id'] = pd.to_numeric(gi.item_id, errors='coerce')
-    gi = gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
-    k1 = pd.concat([s[['key', 'item_id', 'category', 'is_cash']].assign(key=s.key.astype(str)),
-                    ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))])
+    return gi.dropna(subset=['item_id']).drop_duplicates('item_id').set_index('item_id')
+
+
+def _keys_frame(k1, gi=None):
+    """The keys table (static attributes) from the rows' (key, item_id, category, is_cash), sales first: each key's
+    first row."""
+    gi = game_names() if gi is None else gi
     keys = k1.drop_duplicates('key').copy()
     keys['item_id'] = keys.item_id.astype(int)
     keys['item_name'] = keys.item_id.map(gi.name)
@@ -368,10 +507,7 @@ def _build():
     keys['segment'] = _segment(keys.category, keys.is_cash)
     keys['bucket'] = [k.split('|')[1] if '|' in k else '' for k in keys.key]
     keys = keys[['key', 'item_id', 'item_name', 'category', 'is_cash', 'item_type', 'segment', 'bucket']]
-    if mm_paths.LEAN:         # the server's refresh: only what fair_v3 reads (and the summary below)
-        sales = sales[['key', 'item_id', 't_known', 'lp', 'kind', 'segment', 'fat_finger']]
-        quotes = quotes[['key', 'item_id', 't', 'valid_until', 'lp', 'lineage_id']]
-    return sales, quotes, keys.sort_values('key').reset_index(drop=True)
+    return keys.sort_values('key').reset_index(drop=True)
 
 
 class Events:

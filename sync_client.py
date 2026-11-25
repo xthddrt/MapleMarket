@@ -636,13 +636,10 @@ def prune(st, now=None, free=None):
                 elif not image or (image not in ROOM_SHOTS and (screen is None or rel[:-len(image)] in screen)):
                     if d < day(SMALL_KEEP_DAYS):
                         rm(path, stat.st_size)
-                elif sent.get(rel) == (stat.st_size, stat.st_mtime):
-                    if d < day(ROOM_KEEP_DAYS):
-                        rm(path, stat.st_size)
-                    else:
-                        spare["shots"].append((stat.st_mtime, path, stat.st_size))
-                elif d < day(IMAGE_DAYS):
-                    rm(path, stat.st_size)   # (never uploaded, and the server wouldn't take it now)
+                elif d < day(ROOM_KEEP_DAYS):   # (room shots: no longer uploaded, so kept ROOM_KEEP_DAYS whether sent or not)
+                    rm(path, stat.st_size)
+                else:
+                    spare["shots"].append((stat.st_mtime, path, stat.st_size))
     for folder, prefix, keep, kind in ((os.path.join(captures, "packets"), "proxy-", PACKET_KEEP_DAYS, None),
                                        (CS_CAPTURES, "sandbox-", RECORDING_KEEP_DAYS, "recordings")):
         for path, stat in list(files(folder, prefix, (".jsonl", ".jsonl.gz"))):
@@ -812,7 +809,7 @@ def sync_once(cfg, accept_deletions=False):
             refs, rows, deleted = sync_db(cfg, db, st, accept_deletions)
         finally:
             db.close()
-        files = send_screenshots(cfg, st)
+        files = 0   # (screenshots aren't sent: the server doesn't keep them since 2026-11-24, owner; send_screenshots kept for reference)
     finally:
         st.close()
     say(f"sync: {rows} rows, {deleted} deleted, {files} screenshots, {refs} reference tables ({time.time() - t:.1f}s; "

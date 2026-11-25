@@ -237,6 +237,14 @@ def _same_text(a, b, both_checked):
     return not both_checked and difflib.SequenceMatcher(None, _norm(a), _norm(b)).ratio() >= SIMILAR
 
 
+def another_shop(prev_scan, cur_scan):
+    """True when the game server says the two scans are of different shops: both read from its data, and the channel,
+    seller id or shop number differ (a seller gets a new shop number each time they open a shop; of 207,735 sold copies
+    with a serial, 67 showed sold in two shops of one seller, 2026-11-22). False when either scan doesn't say."""
+    a, b = [(_get(s, "channel"), _get(s, "seller_id"), _get(s, "shop_id")) for s in (prev_scan, cur_scan)]
+    return None not in a[1:] and None not in b[1:] and a != b
+
+
 def same_session(prev_scan, prev_rows, cur_scan, cur_rows):
     """(True, "") if cur_scan is the same shop listing as prev_scan, else (False, why not)."""
     if not _same_text(prev_scan["shop_title"], cur_scan["shop_title"],
@@ -526,12 +534,21 @@ def record_for_scan(db, scan_id):
         return []
     cur_rows = _rows(db, scan_id)
     prev_scan, seller_note = previous_scan(db, cur_scan)
+    # (a shop is read once: the seller's previous scan is of their previous shop. It started with no sold rows and its
+    #  own stock, so nothing of the earlier shop's is taken off what it sold: a restocked stack of 100 with 80 left sold
+    #  20, whatever the last shop had left. Until 2026-11-22 the slots were paired: 1.1% of the sale events lost, 3.8%
+    #  of the items, Orange Potion 7.9%.)
+    new_shop = prev_scan is not None and another_shop(prev_scan, cur_scan)
     if prev_scan is None:
         same, note = False, "first visit"
+    elif new_shop:
+        same, note = False, f"another shop (shop {_get(prev_scan, 'shop_id')} -> {_get(cur_scan, 'shop_id')})"
     else:
         same, note = same_session(prev_scan, _rows(db, prev_scan["id"]), cur_scan, cur_rows)
         prev_note = prev_scan["session_note"] or ""
-        if not same and prev_note.startswith("new session") and not prev_note.endswith("first visit"):
+        # (the game server's data is never misread: a scan that differs from its neighbours is another shop)
+        if (not same and prev_note.startswith("new session") and not prev_note.endswith("first visit")
+                and _get(prev_scan, "source") != "server"):
             # The previous scan broke from the one before it. If this scan matches that earlier
             # one, the previous scan was the odd one out: misread, not a relisted shop.
             before, _ = previous_scan(db, prev_scan)
@@ -568,7 +585,7 @@ def record_for_scan(db, scan_id):
         # is compared as same_session compares names: a greyed row is fainter, and one reading a
         # letter off ('Red Hwarang Shirl') was counted again when names had to be equal (2026-10-09).
         session_id, session_first_seen = scan_id, cur_scan["scanned_at"]
-        prev_rows = _rows(db, prev_scan["id"]) if prev_scan is not None else []
+        prev_rows = _rows(db, prev_scan["id"]) if prev_scan is not None and not new_shop else []
         # The game server's data says how many each slot was put up with (listed_quantity): what has sold of it is
         # exact. A slot the seller's previous scan had too (same_slots) sold what it had then minus what's left now,
         # between the two visits (sold / partial); one not seen before sold it all since it was put up

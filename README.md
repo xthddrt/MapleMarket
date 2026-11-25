@@ -17,6 +17,8 @@ You were probably given only this repository's link. Do this, in order:
    **Picking up the trading/research work?** Read [research/HANDOFF.md](research/HANDOFF.md) first: what is
    settled, what is next (the 3-account trader), and which questions are still open for the owner.
    If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
+   **The game was just updated (a patch)?** Follow [PATCH_UPDATE.md](PATCH_UPDATE.md).
+   **The central server and the website refresh (2026-11-24): what was done and what's left:** [HANDOFF_2026-11-24_SERVER.md](HANDOFF_2026-11-24_SERVER.md).
 1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
    **website PC** (builds the website and the central server). Don't guess.
 2. Follow that section below step by step: [Scraping PC](#scraping-pc) or [Website PC](#website-pc).
@@ -51,7 +53,7 @@ website PC:     builds the website and the server code; deploys with deploy/push
 | `sync_client.py` | Uploads new and changed rows and screenshots to the server every minute |
 | `schema.py` | Every table and view (scans, listings, crawls, crawl_shops, sales, current_offers, previous_offers...); shared by scraper and server |
 | `sales.py` | How sales are worked out from successive scans of a shop (sold, partial, sold on first sight) |
-| `build_game_items.py`, `wz_reader.py` | The `game_items` table (every item's game data) from the game client's data files; run after a game patch. `stack_limit` / `stack_limit_source`: how many fit in one slot (slotMax; 100 when the data sets none; equipment and pets 1), checked against every shop stack by `tools/check_stack_limits.py` |
+| `build_game_items.py`, `wz_reader.py` | The `game_items` table (every item's game data) from the game client's data files; run after a game patch ([PATCH_UPDATE.md](PATCH_UPDATE.md) step 6). `stack_limit` / `stack_limit_source`: how many fit in one slot (slotMax; 100 when the data sets none; equipment and pets 1), checked against every shop stack by `tools/check_stack_limits.py` |
 | `review_server.py`, `review/review.html` | The review page (internal checking tool: screenshots, verified flags) |
 | `central_server.py` | The server: review page + token-protected uploads (`/api/ingest`, `/api/files`, `/api/reference`, `/api/status`); standard library only |
 | `reverify.py`, `regress.py`, `tests/` | Re-checking stored readings against saved screenshots; regression checks |
@@ -181,11 +183,9 @@ In short:
   knew and the runner took the login with no map for a cut connection every 11 s). `packet_numbers.py` has the numbers
   per game build (MapleStory.exe's PE stamp); the proxy records each connection's build. An unknown build, or a channel
   connection that brings no known set field in 400 messages, turns packet reading off: shops, rooms and channels are read
-  from the screen and the alert `packet_numbers` says so. To catch up: `tools/remap_packets.py BEFORE.jsonl --
-  AFTER.jsonl` (client-server recordings from before and after: every message's old -> new number by shape, runs and
-  content; `tools/packet_numbers_2026-11-18.md` is that day's), check the messages read here on their bodies
-  (`tests/test_opcodes_20261118.py`), add a set to `packet_numbers.py`, and restart the sandbox (the proxy starts with
-  it). `--renumbering` writes client-server's `traffic/renumbering/<date>.json` for its names.
+  from the screen and the alert `packet_numbers` says so. **After every game update follow
+  [PATCH_UPDATE.md](PATCH_UPDATE.md)**: the remap, the checks on real bodies, the new set and its test, the restart, the
+  item data, and client-server's part (its renumbering, build profile and TLS checks).
 
 ---
 

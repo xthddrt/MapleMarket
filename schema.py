@@ -152,6 +152,11 @@ def ensure_views(db):
         --   sign is at the same point on every visit), flagged last_visit_unopened. Not when that seller
         --   has been seen since somewhere else, or when a complete crawl since tried every shop it found,
         --   didn't scan them and found no shop it couldn't open or read at their spot (closed).
+        --   Where that crawl has the game server's list of the room's shops (crawls.server_shops, 2026-11-15) and
+        --   the reading its seller id and shop number, the list decides instead: a shop in it is still there (a
+        --   shop read before isn't opened again: outcome 'known'), whatever a shorter crawl in between found;
+        --   one not in it has closed, whoever now stands at its spot. (Until 2026-11-22 a full shop's spot kept
+        --   the last seller's listing, 233 of 14,378 shops, and one short crawl hid a shop that was still listed.)
         -- - At each spot only the newest reading stands: a shop where a later usable reading found
         --   another seller's shop (even an interrupted crawl's) is gone.
         -- - Crawls from before shop spots were recorded (no crawl_shops rows): only the shops they read
@@ -172,15 +177,15 @@ def ensure_views(db):
             WITH good AS (     -- newest = 1: the seller's latest reading anywhere (usable or not)
                 SELECT s.id, s.channel, s.room, s.seller, lower(s.seller) AS who, s.sign_x, s.sign_y,
                        julianday(s.scanned_at) AS t, s.excluded IS NULL AND s.complete IS NOT 0 AS usable,
-                       c.id AS crawl,
+                       c.id AS crawl, s.seller_id, s.shop_id,
                        ROW_NUMBER() OVER (PARTITION BY lower(s.seller)
                                           ORDER BY julianday(s.scanned_at) DESC, s.id DESC) AS newest
                 FROM scans s LEFT JOIN crawls c ON c.id = s.crawl_id
                 WHERE s.channel IS NOT NULL AND s.room IS NOT NULL AND s.seller IS NOT NULL AND s.seller != ''
                   AND c.channel_confirmed IS NOT 0
             ), visit AS (      -- each room's latest complete crawl
-                SELECT id, channel, room, started_at, t FROM (
-                    SELECT id, channel, room, started_at, julianday(started_at) AS t,
+                SELECT id, channel, room, started_at, t, server_shops FROM (
+                    SELECT id, channel, room, started_at, julianday(started_at) AS t, server_shops,
                            ROW_NUMBER() OVER (PARTITION BY channel, room ORDER BY julianday(started_at) DESC, id DESC) AS n
                     FROM crawls WHERE finished_all = 1 AND channel_confirmed IS NOT 0)
                 WHERE n = 1
@@ -202,18 +207,25 @@ def ensure_views(db):
                 SELECT id, MIN(outcome) AS outcome FROM (
                     SELECT x.id, x.newest_here, x.moved, x.who, x.t, x.channel, x.room, x.sign_x, x.sign_y,
                            CASE WHEN cs.outcome = 'logged' THEN 'left_out' ELSE cs.outcome END AS outcome,
-                           ROW_NUMBER() OVER (PARTITION BY cs.rowid ORDER BY x.t DESC, x.id DESC) AS n
+                           ROW_NUMBER() OVER (PARTITION BY cs.rowid ORDER BY x.t DESC, x.id DESC) AS n,
+                           v.server_shops IS NOT NULL AND x.seller_id IS NOT NULL AND x.shop_id IS NOT NULL AS listed   -- (0 can't be: left out below)
                     FROM visit v JOIN crawl_shops cs ON cs.crawl_id = v.id
                     LEFT JOIN scans ks ON ks.id = cs.scan_id
                     JOIN ranked x ON x.channel = v.channel AND x.room = v.room
                                  AND abs(x.sign_x - cs.x) <= 30 AND abs(x.sign_y - cs.y) <= 30
-                    WHERE cs.outcome != 'logged'
+                    WHERE (cs.outcome != 'logged'
                        OR (NOT (ks.id IS NOT NULL AND ks.excluded IS NULL AND ks.complete IS NOT 0)   -- left out, and whoever was read
                            AND NOT EXISTS (SELECT 1 FROM fresh f JOIN ranked r ON r.id = f.id   -- isn't current anyway
-                                           WHERE r.channel = v.channel AND r.room = v.room AND r.who = lower(ks.seller)))) z
+                                           WHERE r.channel = v.channel AND r.room = v.room AND r.who = lower(ks.seller))))
+                      -- (the game's list of the room's shops, where the crawl has one: a reading of a shop not in it
+                      --  is not this spot's shop any more)
+                      AND (v.server_shops IS NULL OR x.seller_id IS NULL OR x.shop_id IS NULL OR EXISTS (
+                               SELECT 1 FROM json_each(v.server_shops) j
+                               WHERE json_extract(j.value, '$.owner_id') = x.seller_id
+                                 AND coalesce(json_extract(j.value, '$.shop_id'), x.shop_id) = x.shop_id))) z
                 WHERE n = 1 AND newest_here = 1 AND NOT moved
                   AND id NOT IN (SELECT id FROM fresh)
-                  AND NOT EXISTS (
+                  AND (listed OR NOT EXISTS (
                       SELECT 1 FROM crawls c
                       WHERE c.channel = z.channel AND c.room = z.room AND c.finished_all = 1
                         AND c.channel_confirmed IS NOT 0 AND julianday(c.started_at) > z.t
@@ -224,7 +236,7 @@ def ensure_views(db):
                                                        SELECT 1 FROM scans u WHERE u.id = j.scan_id
                                                        AND u.excluded IS NULL AND u.complete IS NOT 0))
                                                   AND abs(j.x - z.sign_x) <= 30 AND abs(j.y - z.sign_y) <= 30)
-                                 ELSE c.shops_failed = 0 END)
+                                 ELSE c.shops_failed = 0 END))
                 GROUP BY id
             ), cur AS (        -- those whose spot no later usable reading found another seller at
                 SELECT c.* FROM (SELECT id, stale AS unopened, CASE WHEN stale THEN 'left_out' END AS outcome FROM fresh

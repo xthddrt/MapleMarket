@@ -28,17 +28,20 @@ import load          # noqa: E402
 import eligibility   # noqa: E402
 
 
-def keyed(db=None, lean=False):
+def keyed(db=None, lean=False, since=None, flags=True):
     """lean: quotes with only listing_id, price_raw and the key columns (for harness/data.py and the backtest
-    engine under MM_LEAN; the same rows and keys)."""
+    engine under MM_LEAN; the same rows and keys). since (julian day): only the sales and the scans from then on;
+    flags=False: without the sales' fat_finger (it reads the key's earlier sales: the caller adds it over them all,
+    eligibility.running_median_flags)."""
     db = db or load.connect()
-    s = load.sales_df(db).rename(columns={'unit_price': 'price_raw'})
-    q = load.quotes_df(db, quality=True, lean=lean).rename(columns={'price': 'price_raw'})
+    s = load.sales_df(db, since=since).rename(columns={'unit_price': 'price_raw'})
+    q = load.quotes_df(db, quality=True, lean=lean, since=since).rename(columns={'price': 'price_raw'})
     gt = pd.read_sql_query("SELECT item_id, item_type FROM game_items", db)
     gt['item_id'] = pd.to_numeric(gt.item_id)
     q['item_type'] = q.item_id.map(gt.drop_duplicates('item_id').set_index('item_id').item_type)
     s, q = eligibility.add_key(s), eligibility.add_key(q)
-    s = eligibility.running_median_flags(s)
+    if flags:
+        s = eligibility.running_median_flags(s)
     s['exact_qty'] = s.kind.isin(['sold', 'partial'])
     return s, q
 

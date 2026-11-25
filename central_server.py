@@ -58,6 +58,9 @@ DB_PATH = os.environ["MARKET_DB"]
 IMAGES = os.path.join(ROOT, "images")
 TOKEN = os.environ.get("INGEST_TOKEN")
 IMAGE_DAYS = 14
+PC_SHOT_DAYS = 7   # (PC failure screenshots: kept a week, were kept for ever)
+REF_IMAGE_DAYS = 3   # (a buy order's row image: the order is stale after an hour; kept 3 days to look back)
+REF_IMAGE_MAX = 64 * 1024
 REBUILD_EVERY_S = 600
 REDO_NOW = 2000   # scans already recorded that are worked out again at once after a late one (0.4 s on desk2)
 MAX_BODY = 200 * 1024 * 1024
@@ -436,18 +439,11 @@ def correct(body):
 
 
 def store_files(machine, data):
-    """A zip of screenshots: saved under images/<machine>/ (only captures/... paths)."""
-    n = 0
+    """A zip of screenshots from a PC that still sends them: counted and dropped, not saved (owner, 2026-11-24: "the
+    screenshots should just not be saved"; packet data checks the scraped rows now, and they filled the disk at ~3 GB a
+    day). Answered as stored, so the PC marks them sent and its own prune takes them."""
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        for name in z.namelist():
-            clean = os.path.normpath(name.replace("\\", "/"))
-            if not clean.startswith("captures" + os.sep) or ".." in clean.split(os.sep) or not clean.endswith((".png", ".jpg")):
-                continue
-            dest = os.path.join(IMAGES, machine, clean)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(dest, "wb") as f:
-                f.write(z.read(name))
-            n += 1
+        n = sum(1 for name in z.namelist() if name.endswith((".png", ".jpg")))
     with write_lock:
         DB.execute("INSERT INTO uploads (machine, last_at, files) VALUES (?, datetime('now'), ?) "
                    "ON CONFLICT(machine) DO UPDATE SET last_at = excluded.last_at, files = files + excluded.files", (machine, n))
@@ -566,6 +562,25 @@ def worker():
 
 
 def cleanup_images():
+    """Screenshots older than IMAGE_DAYS (none new arrive since 2026-11-24), PC failure shots older than PC_SHOT_DAYS, and
+    central.db's write-ahead log folded back and truncated (it had grown to 1.1 GB: nothing checkpointed it fully)."""
+    cutoff = time.time() - PC_SHOT_DAYS * 86400
+    for machine in os.listdir(PC_SHOTS) if os.path.isdir(PC_SHOTS) else []:
+        d = os.path.join(PC_SHOTS, machine)
+        for name in os.listdir(d) if os.path.isdir(d) else []:
+            path = os.path.join(d, name)
+            if os.path.isfile(path) and os.path.getmtime(path) < cutoff:
+                os.remove(path)
+    with write_lock:
+        DB.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with ops_lock:
+        db = ops()
+        try:
+            db.execute("UPDATE buy_orders SET ref_image = NULL WHERE ref_image IS NOT NULL AND julianday(created_at) < "
+                       "julianday('now') - ?", (REF_IMAGE_DAYS,))
+            db.commit()
+        except sqlite3.Error as e:   # (the shared ops connection stays open)
+            print(f"ref image cleanup: {e}", flush=True)
     cutoff = time.time() - IMAGE_DAYS * 86400
     for machine in os.listdir(IMAGES) if os.path.isdir(IMAGES) else []:
         days = os.path.join(IMAGES, machine, "captures")
@@ -609,6 +624,10 @@ def open_ops_db(main=None):
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ops_copied (tbl TEXT PRIMARY KEY, at TEXT NOT NULL);   -- each table copied once
     """)
+    # A buy order's reference image (owner, 2026-11-24: the only picture the server keeps): the offer's row as the PC saw
+    # it, a ~200x38 crop as base64 WebP, a few KB; emptied after REF_IMAGE_DAYS (cleanup_images)
+    if "ref_image" not in [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]:
+        db.execute("ALTER TABLE buy_orders ADD COLUMN ref_image TEXT")
     copied = {t for (t,) in db.execute("SELECT tbl FROM ops_copied")}
     for t in OPS_TABLES:   # (each table copied from the main database once, when ops.db first has it and it's empty)
         if t in copied:
@@ -645,7 +664,7 @@ def _central_ro():
 
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
-              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account")
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image")
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
 ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
@@ -663,6 +682,8 @@ def post_orders(body):
         try:
             for o in body["orders"]:
                 row = {c: o.get(c) for c in ORDER_COLS}
+                if row["ref_image"] is not None and (not isinstance(row["ref_image"], str) or len(row["ref_image"]) > REF_IMAGE_MAX):
+                    row["ref_image"] = None   # (a picture is a reference only: never a reason to refuse the order)
                 if row["channel"] is None or row["room"] is None:
                     raise ValueError("an order needs its channel and room")
                 # (only an order for the same offer still OPEN or CLAIMED is reused: that one is still going to be checked.

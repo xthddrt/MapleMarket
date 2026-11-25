@@ -26,6 +26,7 @@ MOZ_ENABLE_WAYLAND=0, or an Xorg session); a sign-in page that can't be seen is 
 """
 import difflib
 import json
+import re
 import os
 import shlex
 import subprocess
@@ -66,6 +67,12 @@ class Stuck(Exception):
 
 class OwnersTurn(Stuck):
     """Something only the owner may answer (a password, a code): stopped at once, alerted."""
+
+
+class LauncherPageError(Stuck):
+    """The launcher's page didn't load (its window titled "Error 404": 2026-11-24 02:15, :7's VPN exit passed no
+    traffic): no more tries, everything restarted at once (owner: "when you see launcher can't open error message you
+    should automatically restart the entire wayland"; the sandbox's start connects a dead exit again)."""
 
 
 class Maintenance(OwnersTurn):
@@ -515,6 +522,11 @@ def open_launcher(log):
     while time.time() < end:
         if _launcher_windows():
             return
+        if LINUX:
+            err = next((w["title"] for w in gio.list_windows(False) if w["title"].startswith("Error ")
+                        and any(p in w["owner"].lower() for p in LAUNCHER_PROCESSES)), None)
+            if err:
+                raise LauncherPageError(f"the launcher's page didn't load ({err!r})")
         time.sleep(POLL_S)
     raise Stuck(f"the launcher's window didn't show in {LAUNCHER_WAIT_S} s")
 
@@ -566,17 +578,30 @@ def sign_in_with_google(account, log):
     _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
                     # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
                     stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
-    end = time.time() + 20
+    signin_page = lambda: _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))  # noqa: E731
+    end, address_given = time.time() + 20, False
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
-        wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
+        wins = signin_page()
         if not wins:
             break
         img, _, _ = _grab(wins[:1])
         joined = " ".join(w for w, _, _ in _words(img)).lower()
+        if "email or phone" in joined and not address_given:
+            # (Google forgot the account after its choice and asked for the address again: the address from Chrome's
+            #  own suggestion under the field, then Next; the password after it stays the owner's. Owner, 2026-11-23,
+            #  :7: "you need to enter the gmail login and then the passcode")
+            _find_and_click(signin_page, lambda w: w.strip() == "email", "the address field", log)
+            _find_and_click(signin_page, lambda w: is_account(w, account), f"the suggested address {account}", log,
+                            timeout=10)
+            _find_and_click(signin_page, lambda w: w.strip() == "next", "Next", log, timeout=10)
+            address_given, end = True, time.time() + 20
+            continue
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
-        if "returning" in joined or "launcher" in joined or "nexon" in wins[0]["title"].lower():
+        # (not "nexon" in the title: Google's own "Sign in to continue to Nexon account" has it, and was taken for the
+        #  hand-back, 2026-11-23 20:46 on :7)
+        if "returning" in joined or "launcher" in joined or "returning" in wins[0]["title"].lower():
             log("  account fix: the browser says it's returning to the launcher")
             break
         time.sleep(1)
@@ -708,16 +733,148 @@ def _last_restart():
         return 0.0
 
 
+# A new VPN exit needs the owner's own sign-in (owner, 2026-11-23: "with each new vpn ip address used per account i need
+# to fully sign in for the account. so you need to flag it and prompt me to sign in wait for that then restart
+# scraper"): Google asks to verify on an address it hasn't seen for the account. Each account's signed-in exits are
+# kept in SIGNED_EXITS_FILE; on a new one the launcher is opened once, the owner alerted (alerts.py: the log and a
+# desktop notification, again every OWNER_SIGNIN_ALERT_S), and the runner waits for PLAY, up to OWNER_SIGNIN_WAIT_S,
+# without quitting the launcher under the owner.
+SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
+OWNER_SIGNIN_WAIT_S = 2 * 3600
+OWNER_SIGNIN_ALERT_S = 10 * 60
+RETURN_STUCK_S = 30    # the browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back
+RETURN_REDO_MAX = 3
+
+
+def _browser_says_returning():
+    """Nexon's "Returning to the Launcher" page in the sign-in browser (the owner's sign-in went through)."""
+    wins = _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))
+    if not wins:
+        return False
+    img, _, _ = _grab(wins[:1])
+    return "returning" in " ".join(w for w, _, _ in _words(img)).lower()
+
+
+def current_exit():
+    """The VPN exit IP this display's sandbox goes out by (Linux, a display of its own), or None: as the internet sees it
+    (linux/vpn_netns.sh status, "seen from inside"; the IP mystvpn says can be stale, 2026-11-23 15:52), else the record
+    linux/sandbox_exit.py wrote at the sandbox's start."""
+    disp = os.environ.get("DISPLAY", "")
+    if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
+        return None
+    try:
+        out = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "status", disp[1:]],
+                             capture_output=True, text=True, timeout=30).stdout
+        m = re.search(r"seen from inside.*?ip=([0-9a-fA-F:.]+)", out)
+        if m:
+            return m.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        with open(os.path.expanduser(f"~/.config/maple-sandbox-{disp[1:]}/exit-region.json"), encoding="utf-8") as f:
+            return json.load(f).get("ip")
+    except (OSError, ValueError):
+        return None
+
+
+def _signed_exits():
+    try:
+        with open(SIGNED_EXITS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def new_exit(account, ip=None):
+    """The exit IP if the account has never signed in on it, else None (none known, or no account)."""
+    ip = ip or current_exit()
+    return ip if ip and account and ip not in _signed_exits().get(account, {}) else None
+
+
+def note_signed_in(account, ip=None):
+    """The account is signed in on this exit (the launcher showed PLAY on it)."""
+    ip = ip or current_exit()
+    if not (ip and account):
+        return
+    data = _signed_exits()
+    if ip in data.get(account, {}):
+        return
+    data.setdefault(account, {})[ip] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    os.makedirs(os.path.dirname(SIGNED_EXITS_FILE), exist_ok=True)
+    tmp = SIGNED_EXITS_FILE + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, SIGNED_EXITS_FILE)
+
+
+def _masked(ip):
+    return ".".join(ip.split(".")[:2] + ["x", "x"]) if ip and ip.count(".") == 3 else ip
+
+
+def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
+    """A new exit: the launcher opened and taken as far as it goes by itself (Continue with Google, the account), the
+    owner alerted, and PLAY waited for while the owner signs in (Google's verification); OwnersTurn if it never comes."""
+    wait_s = OWNER_SIGNIN_WAIT_S if wait_s is None else wait_s
+    alert_s = OWNER_SIGNIN_ALERT_S if alert_s is None else alert_s
+    msg = (f"{account} is on a new VPN exit ({_masked(ip)}): sign in on the game's display "
+           f"{os.environ.get('DISPLAY', '')} (Google, and any check it asks for); the runner waits, then plays")
+    log(f"=== new VPN exit for {account}: waiting for the owner to sign in")
+    import alerts
+    alerts.record("new_vpn_exit", msg)
+    log(f"ALERT new_vpn_exit: {msg}")
+    open_launcher(log)
+    try:
+        sign_in_with_google(account, log)
+    except Stuck as e:   # (OwnersTurn: Google's verification, the owner's to do; anything else: the owner can still)
+        log(f"  account fix: {e}; waiting for the owner")
+    end, next_alert = time.time() + wait_s, time.time() + alert_s
+    returning_since, redone = None, 0
+    while time.time() < end:
+        if _launcher_shows_play():
+            log("  account fix: signed in on the new exit (the launcher shows PLAY)")
+            return
+        # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
+        #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
+        if _browser_says_returning():
+            returning_since = returning_since or time.time()
+            if time.time() - returning_since >= RETURN_STUCK_S and redone < RETURN_REDO_MAX:
+                log("  account fix: the browser handed back but the launcher still waits: CANCEL, Continue with Google "
+                    "again")
+                redone, returning_since = redone + 1, None
+                try:
+                    _find_and_click(_launcher_windows, lambda w: w.strip() == "cancel", "CANCEL", log, timeout=15)
+                    sign_in_with_google(account, log)
+                except Stuck as e:
+                    log(f"  account fix: {e}; waiting for the owner")
+        else:
+            returning_since = None
+        if time.time() >= next_alert:
+            alerts.record("new_vpn_exit", msg + " (still waiting)")
+            next_alert = time.time() + alert_s
+        time.sleep(5)
+    raise OwnersTurn(f"a new VPN exit ({_masked(ip)}): no sign-in within {wait_s / 3600:g} h")
+
+
 def _launch(account, log):
     """The launcher opened, Google's sign-in, PLAY: the new game window; up to LAUNCH_TRIES, the launcher quit and
     opened again each time, then Stuck."""
+    ip = new_exit(account)
+    if ip:
+        wait_for_owner_signin(account, ip, log)
+        hwnd = play(log)
+        note_signed_in(account, ip)
+        return hwnd
     for attempt in range(1, LAUNCH_TRIES + 1):
         try:
             open_launcher(log)
             sign_in_with_google(account, log)
-            return play(log)
+            hwnd = play(log)
+            note_signed_in(account)   # (signed in by itself on this exit: kept as signed in)
+            return hwnd
         except OwnersTurn:
             raise
+        except LauncherPageError:
+            raise   # (run: everything restarted at once)
         except Stuck as e:
             if attempt == LAUNCH_TRIES:
                 raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")

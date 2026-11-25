@@ -251,7 +251,8 @@ PET_IDS = (5000000, 5001000)   # pets' item ids (a pet out sits in a 0x229 betwe
 
 def parse_shop(b):
     """A shop owner's 0x229: {"title", "shop_id" (the shop's own number: a relisted shop gets a new one), "users"
-    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known)}, else
+    (visitors in it), "x", "y" (where its owner stands in the room; None when the message's layout isn't known),
+    "permit" (its store permit's item id: sign_kind)}, else
     None (no shop). Checked on 2026-11-15's recording against 363 signs found on screen: the owner's x is the sign's
     click point + the room view's offset, within 1 px; y within 8 px (the screen finder's own steps)."""
     if len(b) < 70 or b[-42:-39] != b"nN\x00":
@@ -264,8 +265,21 @@ def parse_shop(b):
             if kind in (3, 4) and users < 10:
                 xy = _owner_xy(b, s - 14)
                 return {"title": b[s:end].decode("latin1"), "shop_id": obj, "users": users,
-                        "x": xy[0] if xy else None, "y": xy[1] if xy else None}
+                        "x": xy[0] if xy else None, "y": xy[1] if xy else None,
+                        "permit": struct.unpack_from("<I", b, end)[0]}
     return None
+
+
+# The store permit (the item id right after the sign's title) decides how the shop looks (2026-11-23's 862 signs found
+# on screen, a booth's counter seen under 11 of 608 Regular ones and 223 of 254 of the others, the rest hidden):
+BALLOON_PERMITS = (5140000, 5140006)            # Regular Store Permit: a speech balloon over its owner
+BOOTH_PERMITS = (5140002, 5140003, 5140005)     # Pink, Fall, Special: a booth (pink, wooden, yellow) with a counter
+
+
+def sign_kind(shop):
+    """"balloon", "booth", or None (a permit not seen yet: Summer 5140001, Spring 5140004) for a parse_shop."""
+    p = shop.get("permit")
+    return "balloon" if p in BALLOON_PERMITS else "booth" if p in BOOTH_PERMITS else None
 
 
 def _owner_xy(b, sign_at):
@@ -331,6 +345,11 @@ class Feed:
         self.refused_at = None     # the last "can't change channel now" (0x1b4, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
+        self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
+        self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
+        self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
+        self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
+                                   # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -415,7 +434,18 @@ class Feed:
         t = r["time_ns"]
         server_names, client_names = _MSG_NAMES[(self.numbers or packet_numbers.for_time(t))["name"]]
         if r.get("direction") == "client_to_server":
-            if client_names.get(int(r["opcode"], 16)) == "enter_portal":
+            cname = client_names.get(int(r["opcode"], 16))
+            if cname == "mini_room_action":
+                b = bytes.fromhex(r["body_hex"])   # (the wire opcode, u32 action, u32 the shop's object id)
+                if len(b) >= 10 and struct.unpack_from("<I", b, 2)[0] == 2:
+                    self.visits.append((t, struct.unpack_from("<I", b, 6)[0]))
+                    del self.visits[:-50]
+                    self.visits_seen = True
+                elif len(b) >= 6 and struct.unpack_from("<I", b, 2)[0] == 3:
+                    self.leaves.append(t)
+                    del self.leaves[:-50]
+                return
+            if cname == "enter_portal":
                 name = portal_name(bytes.fromhex(r["body_hex"]))
                 if name is not None and t > (self.portal_at or 0):
                     self.portal_at, self.portal = t, name
@@ -450,11 +480,47 @@ class Feed:
             self.refused_at = max(t, self.refused_at or 0)
         elif op == "shop_header":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
+            if len(body) > 2 and body[2] == 3:   # (the server's close of the shop the client left: action 3)
+                self.closes.append(t)
+                del self.closes[:-50]
         elif op == "shop_item_list" and self.pending.get(conn):
             self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
             self.pending[conn] = None
             self.opens.sort(key=lambda o: o[0])
             del self.opens[:-20]
+
+    def visit_since(self, since_ns, wait_s):
+        """The client's shop visits (C 0x181 action 2) sent after since_ns: waits up to wait_s for the first. A double-click
+        that reaches a shop's sign sends one within a frame; none means the click missed it (2026-11-23: top-row signs
+        with a 2-3 px strip showing)."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [v for v in self.visits if v[0] >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.02)
+
+    def left_since(self, since_ns, wait_s):
+        """The client's leaving a shop (C 0x181 action 3) after since_ns: waits up to wait_s. The client sends it as the
+        shop's window closes (Esc), so it confirms the close without a screenshot."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [t for t in self.leaves if t >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.01)
+
+    def closed_since(self, since_ns, wait_s):
+        """The server's closing of a shop (the mini-room result, action 3) after since_ns: waits up to wait_s."""
+        deadline = time.time() + wait_s
+        while True:
+            self.poll()
+            found = [t for t in self.closes if t >= since_ns]
+            if found or time.time() >= deadline:
+                return found
+            time.sleep(0.01)
 
     def opened_since(self, since_ns, wait_s):
         """The shops opened after since_ns: waits up to wait_s for the first."""
@@ -667,11 +733,12 @@ TOP_ROW_Y = 1100   # the rock layout's rooms (7-12, 17-20): shop owners stand at
                    # jump), 1180-1200, 1420-1440 and 1500-1520 (2026-11-15's recording)
 
 
-def room_list_state(room, top_y=None, wait_s=2.5):
+def room_list_state(room, top_y=None, wait_s=2.5, needs=None):
     """On entering Free Market room `room`: "top" the moment the server lists a shop on its top row (an owner above
-    top_y; with top_y None, any shop), "shops" once the list has settled with shops but none there, "empty" once it has
-    settled with none, None when not known (no fresh recording, or the latest map isn't this room's). (owner,
-    2026-11-15: "if there is no shops in the top most row, don't jump. just scrape. or exit if empty")"""
+    top_y; with top_y None, any shop) that needs(owner id, shop) accepts (all, without needs), "shops" once the list has
+    settled with shops but none such there, "empty" once it has settled with none, None when not known (no fresh
+    recording, or the latest map isn't this room's). (owner, 2026-11-15: "if there is no shops in the top most row,
+    don't jump. just scrape. or exit if empty")"""
     deadline = time.time() + wait_s
     while True:
         try:
@@ -681,7 +748,8 @@ def room_list_state(room, top_y=None, wait_s=2.5):
         except OSError:
             return None
         if _here(room):
-            if any(top_y is None or (s.get("y") is not None and s["y"] < top_y) for s in FEED.signs.values()):
+            top = {o: s for o, s in FEED.signs.items() if top_y is None or (s.get("y") is not None and s["y"] < top_y)}
+            if top and (needs is None or needs(top)):
                 return "top"
             if _settled():
                 return "shops" if FEED.signs else "empty"
@@ -839,17 +907,20 @@ def same_shop(header, title, seller, title_checked, seller_checked):
     return False, f"the screen shows {seller!r}'s shop {title!r}"
 
 
-def scan(hwnd, room, since, log=print):
+def scan(hwnd, room, since, log=print, shot=True):
     """The open shop from the server's messages (since: time.time() just before the click that opened it), as scan_live
-    returns it; None when it has to be read from the screen (the reason is printed)."""
+    returns it; None when it has to be read from the screen (the reason is printed). shot False (the crawl's packet-
+    driven visits, owner 2026-11-23: "minimize that to zero if possible"): no screenshot of the window, so no images
+    and no on-screen header check (the server's data wins anyway, owner 2026-11-17), unless the shop opened before the
+    click (late), which is checked on screen as before."""
     try:
-        return _scan(hwnd, room, since, log)
+        return _scan(hwnd, room, since, log, shot)
     except (OSError, *BAD_LINE) as e:   # (the recording gone, a message cut short: the screen, never a stopped crawl)
         log(f"      server data not usable ({type(e).__name__}: {e}); reading the screen")
         return None
 
 
-def _scan(hwnd, room, since, log):
+def _scan(hwnd, room, since, log, shot=True):
     if FEED is None or not FEED.fresh():
         return None
     import buyer
@@ -878,6 +949,24 @@ def _scan(hwnd, room, since, log):
         except Unknown as e:
             log(f"      server data not understood ({e}); reading the screen")
             return None
+    if not shot and not late:
+        FEED.used.add(_t_ns)
+        sr.CURRENT_TITLE = header["title"]
+        if sr.BUY_HOOK is not None:
+            # (a dry run: the buy check uses the window only for an offer that qualifies; the window opens where it
+            #  always does, else one screenshot finds it)
+            anchor = sr._LAST_ANCHOR[0]
+            if anchor is None:
+                anchor = sr.find_anchor(sr.grab(hwnd))
+            try:
+                sr.BUY_HOOK(items, 0, hwnd, anchor, header["seller"], room)
+            except Exception as e:   # a failed check never stops the shop being saved
+                log(f"  warning: buy check failed: {type(e).__name__}: {e}")
+        return {"title": header["title"], "title_checked": True, "title_img": None, "seller": header["seller"],
+                "seller_checked": True, "seller_img": None, "seller_box_img": None, "room": room, "items": items,
+                "rows_img": None, "complete": True, "source": "server", "seller_id": header["seller_id"],
+                "shop_id": header["object_id"], "started_at": datetime.fromtimestamp(since).astimezone().isoformat(
+                    timespec="seconds"), "list_at_ns": _t_ns}
     anchor = None
     for _ in range(45):   # (the window is open: wait_for_shop saw it)
         frame = sr.grab(hwnd)

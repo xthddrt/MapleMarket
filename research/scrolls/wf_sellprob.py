@@ -40,7 +40,7 @@ pd.set_option('display.width', 220)
 pd.set_option('display.max_columns', 40)
 pd.set_option('display.max_rows', 200)
 
-QE = os.path.join(REPO, 'research', 'deepdive', 'quotes', 'quote_events.pkl')
+QE = os.path.join(REPO, 'research', 'deepdive', 'quotes', 'quote_events.store.pkl')   # (quote_book.store_path())
 SALE = ('sold', 'partial', 'relisted_then_sold')
 BINS = [0, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, np.inf]
 LABELS = ['<0.5', '0.5-0.6', '0.6-0.7', '0.7-0.8', '0.8-0.9', '0.9-1.0', '1.0-1.1', '1.1-1.25', '1.25-1.5', '>1.5']
@@ -105,7 +105,9 @@ def load():
     if not mm_paths.check_stamp(QE, fp):
         raise SystemExit(f'{QE} is not stamped for {mm_paths.DB}')
     groups = FS.traded_groups()
-    q = pd.read_pickle(QE)
+    sys.path.insert(0, os.path.join(REPO, 'research', 'deepdive', 'quotes'))
+    import quote_book
+    q = quote_book.read_events()
     # the shop chain (all items): scan -> its previous look, from every row's next look across a session break
     br = q[(q.next_same_session == 0) & q.next_scan_id.notna()]
     pred = dict(zip(br.next_scan_id.astype(int), br.scan_id.astype(int)))
