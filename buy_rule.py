@@ -22,6 +22,11 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
+LIST_AT = 0.98   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-11-25: "lets do 2% under fair
+                 # and lets do rounded down to 9s with 3 leading digits"; research/sell_price/README.md: sale speed is flat
+                 # under fair and falls off a cliff above it, and a price right at fair is over the going price half the time)
+
+
 def store_price(fair, loc):
     """Our store's price for an item at fair: loc x fair ROUNDED DOWN to 3 leading digits followed by 9s (owner,
     2026-11-16: "sold at fair rounded down to the 999 ending logic"; 2026-10-17: "3 digits in front and rest are 9s",

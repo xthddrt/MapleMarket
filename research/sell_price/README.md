@@ -6,7 +6,7 @@ principles and the existing data we have ... a simple formulation". Nothing here
 
 ## Result
 
-**List at 2% under fair. No extra discount for an item's type, value or turnover.**
+**List at 2% under fair. No extra discount for an item's type, value or turnover.** In the store since 2026-11-25: `store.sell_price` = `buy_rule.store_price(fair, buy_rule.LIST_AT)`, three leading digits then 9s.
 
     price = 0.98 x fair, rounded down to a price ending in 9s
 

@@ -20,6 +20,7 @@ import time
 import cv2
 import numpy as np
 
+import buy_rule
 import shop_reader as sr
 import trade_items
 import spot_model
@@ -112,18 +113,14 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: the highest price at or under fair whose digits after its first two are all 9s (owner,
-    2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its 32392993 fair
-    the listed price is 31999999"): 2,903 -> 2,899; 2,039 -> 1,999; 32,392,993 -> 31,999,999; 47,682 -> 46,999;
-    1,500 -> 1,499; under 100, the whole mesos. Was (2026-11-25 morning) "rounded down to the nearest 999s" (2,903 ->
-    1,999); before that buy_rule.store_price(fair, 1.0): 3 leading digits then 9s (OWNER_DECISIONS 52), which
-    buy_rule.margin still counts; before that fair x the room's location factor x (1 - LIST_EXTRA).
-    where / item_id / kind: don't change it."""
-    p = int(fair)
-    if p < 100:
-        return max(1, p)
-    unit = 10 ** (len(str(p + 1)) - 2)
-    return (p + 1) // unit * unit - 1
+    """Our store's price: 2% under fair, rounded down to three leading digits followed by 9s (owner, 2026-11-25: "lets do
+    2% under fair and lets do rounded down to 9s with 3 leading digits"): buy_rule.store_price(fair, buy_rule.LIST_AT).
+    44,444 -> 43,499; 2,903 -> 2,839; 32,392,993 -> 31,699,999; 18,186 -> 17,799; under 1,000 the whole mesos (999 ->
+    979). Why 2%, for every kind of item: research/sell_price/README.md (sale speed is flat under fair and collapses over
+    it; a price right at fair sits on the edge). Was (2026-11-25, earlier) the first two digits of fair then 9s; before
+    that fair rounded down to the nearest ...999, three leading digits at fair (OWNER_DECISIONS 52), fair x the room's
+    location factor x (1 - LIST_EXTRA). where / item_id / kind: don't change it."""
+    return buy_rule.store_price(fair, buy_rule.LIST_AT)
 
 
 def find_inventory(frame):
