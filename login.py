@@ -245,8 +245,14 @@ def logout(hwnd, log=print):
     seen (only a box that says logout, or return to the login screen, gets its OK)."""
     import channel
     import room_crawler
+    import store
     channel.cursor_off_menu(hwnd)
     frame = sr.grab(hwnd)
+    a = sr.find_anchor(frame)
+    if a is not None and store.is_own_store(frame, a):
+        # (Esc on our own store asks "close your store?", which no step here answers: :8, 2026-11-25 11:03)
+        log("  logout: our store is open: not logging out (store.close_store closes it)")
+        return False
     for _ in range(3):
         if channel.menu_open(frame):
             break

@@ -76,6 +76,15 @@ try:
         checks.append((f"the login's channel, {what}", len(picks) == 1 and picks[0] in want, True))
     login.TARGET_CHANNEL[0] = None
     chat_box.keep_minimized = saved_chat
+
+    # -- logout with our own store open: no Esc (Esc there asks to close the store; :8, 2026-11-25 11:03)
+    import channel, store  # noqa: E401,E402
+    keys, saved_k = [], (channel._key, channel.cursor_off_menu, sr.find_anchor, store.is_own_store)
+    channel._key, channel.cursor_off_menu = keys.append, (lambda h: None)
+    sr.grab, sr.find_anchor, store.is_own_store = (lambda h: "frame"), (lambda f: (100, 100)), (lambda f, a: True)
+    checks.append(("logout: our store open: not logged out, no Esc pressed", (login.logout(0, log=lambda *a: None), keys),
+                   (False, [])))
+    channel._key, channel.cursor_off_menu, sr.find_anchor, store.is_own_store = saved_k
 finally:
     packet_shop.FEED = saved_feed
     (sr.grab, sr.click, login.words, login.in_game, login._forget_place, login.time.sleep, login._at_login_server) = saved
