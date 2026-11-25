@@ -617,6 +617,11 @@ def play(log):
     """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window."""
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
     while time.time() < end:
+        hwnd = gio.find_window(GAME_TITLE)
+        if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
+            log("  account fix: the game is open already")
+            gio.activate(hwnd)
+            return hwnd
         wins = _launcher_windows()
         if not wins:
             if LINUX and not reopened and not _launcher_running():
@@ -830,6 +835,11 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     end, next_alert = time.time() + wait_s, time.time() + alert_s
     returning_since, redone = None, 0
     while time.time() < end:
+        # (2026-11-25 on :6: the owner signed in and the game opened; the launcher's PLAY then only spins, and this
+        #  waited for it: owner, "when its stuck get it up and running asap")
+        if gio.find_window(GAME_TITLE):
+            log("  account fix: signed in on the new exit (the game is open)")
+            return
         if _launcher_shows_play():
             log("  account fix: signed in on the new exit (the launcher shows PLAY)")
             return

@@ -28,7 +28,9 @@ ar.current_exit = _cur
 events, plays = [], iter([False, False, True])
 recorded = []
 saved = (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
-         ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S)
+         ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate)
+ar.gio.find_window = lambda title: None
+ar.gio.activate = lambda hwnd: None
 ar._browser_says_returning = lambda: False
 ar.open_launcher = lambda log: events.append("open")
 
@@ -67,7 +69,17 @@ try:
     ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, wait_s=60, alert_s=3600)
     checks.append(("... the launcher missed the hand-back: CANCEL and Continue with Google again, then PLAY",
                    list(events), ["open", "google again", "CANCEL", "google again", "CANCEL", "google again"]))
+    # the owner signed in and PLAY started the game: the launcher's PLAY only spins now, so the open game ends the wait
+    # (2026-11-25 on :6: it waited for PLAY with the game open)
     ar._browser_says_returning = lambda: False
+    ar._launcher_shows_play = lambda: False
+    ar.gio.find_window = lambda title: 55
+    logs.clear()
+    ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, wait_s=60, alert_s=3600)
+    real_play = saved[5]
+    checks.append(("... the game opened (PLAY spinning): the wait ends, and play takes the open game",
+                   ("the game is open" in logs[-1], real_play(logs.append)), (True, 55)))
+    ar.gio.find_window = lambda title: None
     ar.sign_in_with_google = verify
     # _launch on a new exit: waits for the owner, plays, records the exit
     ar.SIGNED_EXITS_FILE = os.path.join(tempfile.mkdtemp(), "signed_in_exits.json")
@@ -79,7 +91,7 @@ try:
                    (got, list(events), ar.new_exit("a@x")), (77, ["open", "google", "play"], None)))
 finally:
     (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
-     ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S) = saved
+     ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate) = saved
 
 bad = 0
 for name, got, want in checks:
