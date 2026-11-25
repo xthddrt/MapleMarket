@@ -32,16 +32,21 @@ def check(name, cfg, want):
 
 
 money = {"money_account": True, "buy_live": True, "send_buy_orders": True, "account": "Thrifty"}
-check("the money account as before", money,
+check("the money account outside a buy-order runner: never live (owner, 2026-11-24)", money,
+      {"money": True, "sends": False, "live": False, "account": "Thrifty", "dual": True, "scrape_only": False})
+buyer.ORDERS_RUNNER = True
+check("the money account in a buy-order runner (--orders-only)", money,
       {"money": True, "sends": False, "live": True, "account": "Thrifty", "dual": True, "scrape_only": False})
+check("scrape_only in a buy-order runner: still never live", dict(money, scrape_only=True), {"live": False})
+buyer.ORDERS_RUNNER = False
 check("scrape_only on the money account's config", dict(money, scrape_only=True),
       {"money": False, "sends": True, "live": False, "account": None, "dual": False, "scrape_only": True})
 check("scrape_only alone", {"scrape_only": True},
       {"money": False, "sends": True, "live": False, "account": None, "dual": False})
 check("the old sending PC as before", {"send_buy_orders": True},
       {"money": False, "sends": True, "live": False, "account": None, "dual": False})
-check("scrape_only false changes nothing", dict(money, scrape_only=False),
-      {"money": True, "sends": False, "live": True, "account": "Thrifty", "dual": True})
+check("scrape_only false changes nothing (outside a buy-order runner: not live)", dict(money, scrape_only=False),
+      {"money": True, "sends": False, "live": False, "account": "Thrifty", "dual": True})
 
 fails = 0
 for name, got, want in checks:

@@ -130,13 +130,19 @@ def trading_mesos(mf):
     return float(mf["trading_mesos"])
 
 
+ORDERS_RUNNER = False   # True only in a buy-order runner (task_runner.py --orders-only, the order scripts in tests/): the one
+                        # process that may buy (owner, 2026-11-24: "buys must happen only on buy-order runners, and plain
+                        # data scrapers must never buy"; the buyer "does absolutely nothing except execute on buy orders")
+
+
 def settings():
-    """(live, keep trying after "not enough mesos") from config.local.json."""
+    """(live, keep trying after "not enough mesos") from config.local.json; never live outside a buy-order runner
+    (ORDERS_RUNNER), whatever the config says."""
     try:
         cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return False, False
-    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only"), bool(cfg.get("buy_keep_trying"))
+    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only") and ORDERS_RUNNER, bool(cfg.get("buy_keep_trying"))
 
 
 def held_recent(item_id):
@@ -449,7 +455,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             return tried   # (the page changed: shop_reader looks again and calls this with the new page)
     if own_store(seller):
         return 0   # (our other money account's store: never bought from, nor sent as an order)
-    live, keep_trying = settings()
+    # (an offer this PC sees is never bought here, only sent as an order or logged: buys come from orders alone, owner
+    #  2026-11-24; a buy-order runner that opens a shop for its order buys only that order's offer: _test_orders, buy_order_now)
+    live, keep_trying = False, settings()[1]
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     if live and not mesos_confirmed():
         # (no confirmed reading yet, e.g. a fresh start: read on every page until two agree, so a low balance starts a
