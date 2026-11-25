@@ -626,6 +626,7 @@ def open_ops_db(main=None):
             claimed_by TEXT, claimed_at TEXT, result TEXT, done_at TEXT, raced_by TEXT, passed_by TEXT, for_account TEXT);
         CREATE INDEX IF NOT EXISTS idx_buy_orders_status ON buy_orders(status, id);
         CREATE TABLE IF NOT EXISTS channel_claims (machine TEXT PRIMARY KEY, channel INTEGER NOT NULL, claimed_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS channel_left (machine TEXT NOT NULL, channel INTEGER NOT NULL, left_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS inventory (
             id INTEGER PRIMARY KEY, machine TEXT NOT NULL, taken_at TEXT NOT NULL, reason TEXT,
             mesos INTEGER, items TEXT NOT NULL, received_at TEXT NOT NULL);
@@ -826,6 +827,9 @@ CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~
 ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
 CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
                          # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
+LEFT_S = 30 * 60         # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
+LEFT_MIN_S = 3 * 60      # not be in the coverage yet (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
+                         # were each scraped twice, by linux3 and richard-linux-6). Held under LEFT_MIN_S: not scraped there.
 # (a claim still in force: young, or its PC crawling there since: live_claims)
 def _ops_ro():
     """A read-only connection to the ops database (for the readers; created first if it isn't there yet)."""
@@ -890,7 +894,7 @@ def known_shops(db, channel, pairs, hours):
 def claim_channel(body):
     """--next oldest (room_mover.pick_oldest; owner, 2026-10-11: two PCs must never scrape one channel at once):
     {"machine": name, "candidates": [channels, stalest first]} -> {"channel": the first candidate no other PC holds
-    (claimed within CLAIM_S, or a room crawl started there within ACTIVE_S), now this PC's claim; None if all are
+    (claimed within CLAIM_S, a room crawl started there within ACTIVE_S, or left within LEFT_S), now this PC's claim; None if all are
     taken, "taken": [...]}. One request at a time (write_lock): two PCs asking at the same moment get different
     channels."""
     machine = str(body.get("machine") or "")
@@ -901,6 +905,8 @@ def claim_channel(body):
         db = ops()
         db.execute("DELETE FROM channel_claims WHERE julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_S,))
         taken = {ch for ch, m, _ in live_claims(db) if m != machine}
+        db.execute("DELETE FROM channel_left WHERE julianday(left_at) < julianday('now') - ? / 86400.0", (LEFT_S,))
+        taken |= {r[0] for r in db.execute("SELECT channel FROM channel_left WHERE machine != ?", (machine,))}
         central = _central_ro()
         try:
             taken |= {r[0] for r in central.execute(
@@ -911,6 +917,9 @@ def claim_channel(body):
             central.close()
         pick = next((c for c in cands if c not in taken), None)
         if pick is not None:
+            db.execute("INSERT INTO channel_left (machine, channel, left_at) SELECT machine, channel, "
+                       "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM channel_claims WHERE machine = ? AND channel != ? AND "
+                       "(julianday('now') - julianday(claimed_at)) * 86400.0 >= ?", (machine, pick, LEFT_MIN_S))
             db.execute("INSERT OR REPLACE INTO channel_claims (machine, channel, claimed_at) VALUES "
                        "(?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))", (machine, pick))
         db.commit()
