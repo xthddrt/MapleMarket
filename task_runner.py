@@ -439,9 +439,15 @@ try:
         if not money_swap.dual():
             store.STOP_SEARCH, store.SEARCH_ROOMS = orders.pending, 5
 
-        def end_pass_when_held():   # (room_mover.ROOM_HOOK while the buyer scrapes: its first buy ends the pass)
-            if not store.holds_nothing():
-                raise room_mover.EndPass()
+        def log_back_in(wanted=None):   # (room_mover.LOG_IN: before the trip of an order that came while logged out)
+            login.TARGET_CHANNEL[0] = wanted
+            try:
+                login.ensure_in_game(hwnd, print)
+            finally:
+                login.TARGET_CHANNEL[0] = None
+            room_mover.LOGGED_OUT[0] = False
+        if not money_swap.dual():
+            room_mover.LOG_IN[0] = log_back_in
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
                 if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
@@ -455,7 +461,8 @@ try:
                     # (in the Free Market by the game server's own messages: the trip starts at once; the look at the
                     #  screen for a login reads the whole frame, ~0.8 s on :8, 2026-11-25, and stays for when the
                     #  recording can't tell. Owner: "there should be minimum delays. as minimum as possible")
-                    if room_mover.server_location() is None and not login.ensure_in_game(hwnd, print):
+                    if (not room_mover.LOGGED_OUT[0] and room_mover.server_location() is None   # (logged out on
+                            and not login.ensure_in_game(hwnd, print)):   # purpose: an order's trip logs in, log_back_in)
                         print("=== not in the game: waiting a minute", flush=True)
                         time.sleep(60)
                         continue
@@ -468,23 +475,19 @@ try:
                     print("=== back to waiting for buy orders", flush=True)
                     next_store = 0.0   # (what was bought goes into the store at once)
                 elif not money_swap.dual() and not own_store and time.time() >= next_store:
+                    if room_mover.LOGGED_OUT[0]:
+                        time.sleep(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
+                        continue
                     if login.ensure_in_game(hwnd, print) and store.holds_nothing():
-                        # (owner, 2026-11-25: "if there isn't any items at all the buyer trigger runner also scrapes
-                        #  until the first buy at which point they open shop": a scraper's pass, room after room, buy
-                        #  orders served between two shops as on any money account, and a deal it sees itself bought
-                        #  on the spot (it is the buy-order runner); the first thing it holds ends the pass)
-                        print("=== nothing to sell: scraping until the first buy (buy orders served as they come)",
-                              flush=True)
-                        room_mover.ROOM_HOOK[0], began = end_pass_when_held, time.time()
-                        try:
-                            room_mover.main(["--channel", "1-40", "--next", "oldest"])
-                        except room_mover.EndPass:
-                            print("=== something to sell: the scraping stops here", flush=True)
-                        else:
-                            if time.time() - began < 60:   # (a pass that ended at once, e.g. not in the game: not in a loop)
-                                next_store = time.time() + 60
-                        finally:
-                            room_mover.ROOM_HOOK[0] = None
+                        # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets
+                        #  log out of that account but have it ready to be logged in when a buy order comes", "at the
+                        #  login on the client step while idling"; it scraped while it held nothing for a morning
+                        #  before that. An order's trip logs back in first, into the order's channel (log_back_in,
+                        #  ~11 s); one it can't afford, or the rule declines, costs no login.)
+                        print("=== nothing to sell: logging out until a buy order comes", flush=True)
+                        room_mover.LOGGED_OUT[0] = login.logout(hwnd, print)
+                        if not room_mover.LOGGED_OUT[0]:
+                            next_store = time.time() + STORE_RETRY_S   # (tried again then; in the game meanwhile)
                         continue
                     if login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
@@ -505,6 +508,7 @@ try:
                 hwnd = login._game_window()
                 sr.GAME_HWND = hwnd
                 own_store = False   # (a game started again has no store)
+                room_mover.LOGGED_OUT[0] = False   # (... and is in the game)
             except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
                 print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)
                 time.sleep(5)

@@ -57,6 +57,24 @@ try:
         got = login._login_try(1, log=lambda m: None, may_restart=False)
         checks.append((f"at the login server {known}: the status bar looked for on {want}", (got, list(status_looks)),
                        (True, want)))
+    # -- the channel a login picks: LOGIN_CHANNEL, or TARGET_CHANNEL (owner, 2026-11-25, the buyer logging in for a buy
+    #    order: "directly choose the channel you are suppose to instead of just channel 18. and if you can't get into
+    #    that channel you just pick a random channel")
+    W["channels"] = [("CH.5", 100, 300), ("CH.18", 400, 300), ("CH.23", 700, 300)]
+    picks = []
+    sr.click = lambda hwnd, x, y, **k: picks.append(x) if k.get("double") else None
+    login._at_login_server = lambda: None
+    for target, lit, want, what in ((None, {100, 400, 700}, {400}, "no order: channel 18"),
+                                    (23, {100, 400, 700}, {700}, "an order in channel 23: channel 23"),
+                                    (23, {100, 400}, {100, 400}, "channel 23 can't be picked: another one that can")):
+        frames = iter(["login", "world", "channels", "character", "game"])
+        sr.grab = lambda hwnd: next(frames)
+        picks.clear()
+        login.TARGET_CHANNEL[0] = target
+        login.channel_lit = lambda frame, x, y, lit=lit: x in lit
+        login._login_try(1, log=lambda m: None, may_restart=False)
+        checks.append((f"the login's channel, {what}", len(picks) == 1 and picks[0] in want, True))
+    login.TARGET_CHANNEL[0] = None
     chat_box.keep_minimized = saved_chat
 finally:
     packet_shop.FEED = saved_feed

@@ -5,6 +5,7 @@ played). That lands in a Free Market room or the Entrance, where the mover carri
 
 Every button is found by reading its text on the screen (OCR), not by fixed positions.
 """
+import random
 import time
 
 import cv2
@@ -227,6 +228,70 @@ def ensure_in_game(hwnd, log=print):
         hwnd = _game_window() or hwnd
 
 
+TARGET_CHANNEL = [None]        # the channel the next login picks instead of LOGIN_CHANNEL (the lone buyer logging in for
+                               # a buy order; owner, 2026-11-25: "you just directly choose the channel you are suppose
+                               # to instead of just channel 18. and if you can't get into that channel you just pick a
+                               # random channel then when in the maps you try to switch to that channel")
+LOGOUT_BELOW_CHANGE = 4 * 26   # the game menu's LOGOUT, its fifth item, under CHANGE CHANNEL (channel.CHANGE_ITEM)
+BACK_BUTTON = (250, 610)       # the character and the world screens' Back, the same place on both
+
+
+def logout(hwnd, log=print):
+    """Out of the game to its first login page (owner, 2026-11-25, the lone buyer holding nothing: "at the login on the
+    client step while idling. so just right after you press play on launcher and it loads to the login page"): the game
+    menu's LOGOUT and the OK of "Are you sure you want to logout?" (the character screen ~3 s later), its Back (the
+    world screen), Back again and the OK of "Return to the login screen?". ensure_in_game goes back in from there
+    (:8 that day: 11 s, the passport still good, no launcher). True once the login page shows; False with a step not
+    seen (only a box that says logout, or return to the login screen, gets its OK)."""
+    import channel
+    import room_crawler
+    channel.cursor_off_menu(hwnd)
+    frame = sr.grab(hwnd)
+    for _ in range(3):
+        if channel.menu_open(frame):
+            break
+        channel._key("esc")
+        frame = channel._wait_for(hwnd, channel.menu_open, 3.0)[1]
+    at = channel._find(frame, channel.MENU_TITLE)
+    if at is None:
+        log("  logout: Esc didn't open the game menu")
+        return False
+    sr.click(hwnd, at[0] + channel.CHANGE_ITEM[0], at[1] + channel.CHANGE_ITEM[1] + LOGOUT_BELOW_CHANGE,
+             jitter_x=8, jitter_y=3)
+    ok = None
+    for _ in range(30):
+        time.sleep(0.1)
+        frame = sr.grab(hwnd)
+        ok = room_crawler.popup_ok_button(frame)
+        if ok is not None:
+            break
+    if ok is None or "logout" not in (room_crawler.popup_text(frame, ok) or "").lower().replace(" ", ""):
+        log("  logout: the game didn't ask about logging out" + ("" if ok is None else ": that box left alone"))
+        return False
+    sr.click(hwnd, *ok)
+    deadline, clicked = time.time() + 45, 0.0
+    left, top, _, _ = sr.client_rect(hwnd)
+    while time.time() < deadline:
+        time.sleep(0.4)
+        ws = words(sr.grab(hwnd))
+        if "returntotheloginscreen" in "".join(w for w, _, _ in ws).replace(" ", "").lower():
+            w = find(ws, lambda t: t == "ok")
+            if w and time.time() - clicked > 1.5:
+                sr.click(hwnd, w[1], w[2])
+                clicked = time.time()
+            continue
+        now = screen(ws)
+        if now == "login":
+            log(f"  logout: out of the game, on its login page ({_hms()})")
+            return True
+        if now is not None and time.time() - clicked > 2.0:   # (the character screen, then the world's)
+            sr.click(hwnd, *BACK_BUTTON, jitter_x=12, jitter_y=4)
+            sr.move_mouse(left + 683, top + 300)   # (off the button: the next look reads the screen's words)
+            clicked = time.time()
+    log("  logout: the login page didn't show in 45 s")
+    return False
+
+
 def _game_window():
     """The game's window, or None (sr.find_game_window raises when there's none)."""
     try:
@@ -372,6 +437,8 @@ def _login_try(hwnd, log=print, may_restart=True):
                 if t.startswith("CH.") and t[3:].isdigit():
                     tiles[int(t[3:])] = (x, y)
             order = [LOGIN_CHANNEL] + sorted(c for c in tiles if c != LOGIN_CHANNEL)
+            if TARGET_CHANNEL[0] is not None:   # (a buy order's channel; one that can't be picked: any other, at random)
+                order = [TARGET_CHANNEL[0]] + random.sample(sorted(tiles), len(tiles))
             pick = next((c for c in order if c in tiles and channel_lit(frame, *tiles[c])), None)
             if pick is None:
                 log("  login: no channel can be picked right now; waiting")
