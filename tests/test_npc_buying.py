@@ -47,6 +47,17 @@ buyer.npc_offer(offer(2040502, 0.5), 0.5, 1, 5, "Cy")   # (a scroll: NPC price 1
 buyer.npc_offer(offer(5000000, 1), 1, 1, 5, "Cy")       # (NX: none)
 checks.append(("a scroll (NPC 1) and NX (no NPC price): never noted", buyer.NPC_ROOM["orders"], []))
 
+# the same through the scraper's page check (buyer.on_page): an ore we don't trade, at half its NPC price
+buyer.feed = lambda: {}
+buyer.verified = lambda it: True
+buyer.NPC_ROOM.update(at=None, orders=[])
+page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 40, "position": 2}]
+buyer.on_page(page, 0, None, None, "Di", 6)
+checks.append(("on_page: an ore at 50 (NPC 100) noted for the room, slot 3, 40 units",
+               [(o["item_id"], o["slot"], o["units"], o["expected_profit"]) for o in buyer.NPC_ROOM["orders"]],
+               [(4010005, 3, 40, 2000)]))
+buyer.NPC_ROOM.update(at=None, orders=[])
+
 # the buyer: an NPC order still 25%+ under, else declined
 o = {"purpose": "npc", "item_id": 4010005, "price": 75, "bundle_size": 1, "units": 40}
 checks.append(("order_units: an NPC order at 75%: all its units", buyer.order_units(o), (40, "for the NPC")))
