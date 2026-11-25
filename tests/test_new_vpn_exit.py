@@ -27,7 +27,9 @@ ar.current_exit = _cur
 # wait_for_owner_signin: the launcher opened, Google's verification left to the owner, PLAY waited for
 events, plays = [], iter([False, False, True])
 recorded = []
-saved = (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play)
+saved = (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
+         ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S)
+ar._browser_says_returning = lambda: False
 ar.open_launcher = lambda log: events.append("open")
 
 
@@ -54,6 +56,19 @@ try:
     except ar.OwnersTurn as e:
         got = "OwnersTurn" if "no sign-in" in str(e) else str(e)
     checks.append(("... no sign-in in time: OwnersTurn (the login loop's wait, alerted)", got, "OwnersTurn"))
+    # the browser handed back ("Returning to the Launcher") but the launcher missed it: CANCEL, Continue with Google again
+    events.clear()
+    ar.RETURN_STUCK_S = 0
+    ar._browser_says_returning = lambda: True
+    ar._find_and_click = lambda get, test, what, log, **kw: events.append(what)
+    ar.sign_in_with_google = lambda account, log: events.append("google again")
+    plays = iter([False, False, True])
+    ar._launcher_shows_play = lambda: next(plays)
+    ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, wait_s=60, alert_s=3600)
+    checks.append(("... the launcher missed the hand-back: CANCEL and Continue with Google again, then PLAY",
+                   list(events), ["open", "google again", "CANCEL", "google again", "CANCEL", "google again"]))
+    ar._browser_says_returning = lambda: False
+    ar.sign_in_with_google = verify
     # _launch on a new exit: waits for the owner, plays, records the exit
     ar.SIGNED_EXITS_FILE = os.path.join(tempfile.mkdtemp(), "signed_in_exits.json")
     events.clear()
@@ -63,7 +78,8 @@ try:
     checks.append(("_launch on a new exit: the owner's sign-in waited for, PLAY, the exit kept as signed in",
                    (got, list(events), ar.new_exit("a@x")), (77, ["open", "google", "play"], None)))
 finally:
-    ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play = saved
+    (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
+     ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S) = saved
 
 bad = 0
 for name, got, want in checks:

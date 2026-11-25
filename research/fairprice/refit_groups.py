@@ -135,7 +135,7 @@ def load():
     sales, quotes, keys = H._timed_build()
     perm_items = H.permanent_items()
     perm = types.SimpleNamespace(sales=sales[~H.timed_apart(sales, perm_items)], quotes=quotes[~H.timed_apart(quotes, perm_items)], keys=keys)
-    E.FACTORS = E.equip_factors()
+    E.FACTORS = E.equip_factors()[0]   # (the copy factors; [1] the labels)
     if not E.FACTORS:
         raise SystemExit("no equipment factors for this snapshot: run research/optimize/export_equip_deviation.py on it first")
     sys.path.insert(0, R + "/deepdive/quotes")

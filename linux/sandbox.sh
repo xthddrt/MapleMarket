@@ -30,6 +30,11 @@
 # process can't join a sandbox's namespaces later (nsenter, pasta PID: EPERM), so a loop inside runs what it's sent
 # through a FIFO. linux/own_display.sh sets MM_SANDBOX to this script; linux/nexon-launcher and the scraper's sign-in
 # Chrome come here when it's set. Process numbers inside are the sandbox's own: game_io/linux.py maps windows' back.
+#
+# No VPN: only a checkout whose config.local.json says "vpn_netns": false (owner, 2026-11-24, the buyer's display: "keep
+# the usual sandbox logic for everything except the ip address. so it uses our real ip address"): pasta runs in this
+# PC's own network, everything else as above (the fence, the redirect, the zone and region following the exit, now
+# this PC's own). Anything else, a missing key included, is the VPN: a display never falls back to the real IP.
 set -u
 N=${DISPLAY:-}; N=${N#:}; N=${N%%.*}
 case "$N" in [5-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:9)" >&2; exit 1 ;; esac
@@ -66,7 +71,7 @@ if ! up; then
     for _ in $(seq 30); do [ -S "$XSOCK" ] && break; sleep 0.5; done   # (the display's keeper opens it again within 5 s)
     [ -S "$XSOCK" ] || { echo "sandbox.sh: $XSOCK isn't there: the display :$N isn't up (linux/own_display.sh opens it)" >&2; exit 1; }
     command -v pasta >/dev/null || { echo "sandbox.sh: pasta is missing: sudo apt install passt" >&2; exit 1; }
-    read -r PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
+    read -r VPN PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(0 if c.get('vpn_netns', True) is False else 1,os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
     CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
     # Chrome's profile lock names the host that took it: one left by another account's identity (its own host name)
@@ -129,6 +134,12 @@ if ! up; then
         [ -e "$f" ] && extra+=(--ro-bind /dev/null "$(readlink -f "$f")")
     done
     : > "$STATE/empty"   # (an empty file, not /dev/null, which reads as "permission denied" on a read-only mount)
+    # Sound: no sound device goes inside, so DirectSound found none and the game sent "Sound_DX8: DirectX 8.1 initialization failed" (C 0x194,
+    # 0x88780078) in every run, next to the analytics' sound device "Realtek(R) Audio" (client-server docs/CATEGORIES.md, "Sandbox tells";
+    # owner, 2026-11-24: "see what we can do to fix that"). ALSA's default is a null sink, in the home that exists only inside: Wine's ALSA
+    # driver then has a default device to open (it opens with the null PCM; checked with libasound in a bubblewrap without /dev/snd).
+    printf 'pcm.!default {\n  type null\n}\n' > "$STATE/asoundrc"
+    extra+=(--ro-bind "$STATE/asoundrc" "$HOME/.asoundrc")
     # (disk UUIDs, host keys: monitor-filter saw fstab read; passwd-: the user list's backup, real names and all)
     for f in /etc/fstab /etc/crypttab /etc/ssh/ssh_host_*_key.pub /etc/passwd-; do
         [ -e "$f" ] && extra+=(--ro-bind "$STATE/empty" "$f")
@@ -195,11 +206,11 @@ if ! up; then
     # send only through that tunnel; DNS to 1.1.1.1 through it (ip netns exec's /etc/netns/mm$N/resolv.conf: pasta's
     # -D 1.1.1.1 forwarded nothing, 2026-11-21). No tunnel, no sandbox (never this PC's own address).
     # A dropped tunnel (or a reboot) is connected again where it was, preferring its last IP (owner, 2026-11-22)
-    sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
+    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
         echo "$(date '+%F %T') :$N's VPN (mm$N) isn't connected: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
         sudo -n "$MM/linux/vpn_netns.sh" up "$N" >> "$MM/logs/sandbox-$N.log" 2>&1 &&
             sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
-    sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
+    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
         exit 1; }
@@ -207,11 +218,12 @@ if ! up; then
     # mm$N as this user, the way pasta reaches it (the history line is what mystvpn says, not the address the internet sees: it was a
     # day stale). The time zone (TZ, /etc/timezone) and Wine's country (user.reg Geo, NGS geo_id) follow it, and so does the cookie cleaner's
     # region. Not determinable (no exit IP; or no region and a new IP): no start, never UTC (linux/sandbox_exit.py; the audit's `exit`)
+    [ "$VPN" = 0 ] && export MM_NO_VPN=1   # (sandbox_exit.py asks from this PC's own network)
     exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
     tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
     # A tunnel that mystvpn calls connected but that reaches nothing is connected again, once per start (2026-11-23
     # 09:00: :6's exit went dead, `check` kept passing, and every start was refused for 40 minutes)
-    if [ $rc != 0 ] && grep -q "exit IP of mm$N can't be read" "$STATE/exit.err"; then
+    if [ $rc != 0 ] && [ "$VPN" = 1 ] && grep -q "exit IP of mm$N can't be read" "$STATE/exit.err"; then
         echo "$(date '+%F %T') :$N's VPN exit reaches nothing: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
         sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1
         exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
@@ -239,7 +251,8 @@ if ! up; then
     mapfile -d '' envv < <(env -0)   # (sudo clears the environment; packet_redirect.sh and the proxies need it)
     innet=(sudo -n ip netns exec "mm$N" setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups
            env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")
-    echo "$(date '+%F %T') sandbox for :$N in mm$N (its own VPN)" >> "$MM/logs/sandbox-$N.log"
+    [ "$VPN" = 0 ] && innet=(env -i "${envv[@]}" MM_BOOT_OFFSET="$boot_offset")   # (this PC's own network, as this user)
+    echo "$(date '+%F %T') sandbox for :$N $([ "$VPN" = 0 ] && echo "on this PC's own network (no VPN: vpn_netns false)" || echo "in mm$N (its own VPN)")" >> "$MM/logs/sandbox-$N.log"
     # (env -i bwrap: --clearenv below cleans what bwrap starts, not bwrap itself, the first process inside, and anything
     #  inside reads /proc/1/environ: it held all 104 variables of this script's starter, the real host name
     #  (SESSION_MANAGER) among them, the same in every sandbox of this PC; code review, 2026-11-22; the audit's `env`)

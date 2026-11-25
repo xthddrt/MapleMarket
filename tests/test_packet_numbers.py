@@ -35,7 +35,7 @@ checks += [
     ("for_time: before and after 2026-11-18 00:00 CST", (pn.for_time(1794981599 * 10**9)["name"],
                                                           pn.for_time(1794981600 * 10**9)["name"]),
      ("2026-11-15", "2026-11-18")),
-    ("numbers: every set's shop header", pn.numbers("shop_header"), {0x57A, 0x578}),
+    ("numbers: every set's shop header", pn.numbers("shop_header"), {0x57A, 0x578, 0x577}),
 ]
 
 # -- the Feed on a live recording

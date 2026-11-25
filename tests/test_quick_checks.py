@@ -150,6 +150,7 @@ checks.append(("... no offset known for an unnamed sign: unchanged", rc.in_owner
 import json, struct, tempfile  # noqa: E401,E402
 import packet_shop as ps  # noqa: E402
 feed = ps.Feed(tempfile.mkdtemp())
+feed.numbers = ps.packet_numbers.for_build(0x6AFD0604)   # (these bodies carry 2026-11-18's numbers; by today's time they'd be read as 2026-11-24's)
 t0 = time.time_ns()
 visit = struct.pack("<HII", 0xCD20, 2, 11768).hex()
 feed._take({"kind": "message", "direction": "client_to_server", "conn": 1, "time_ns": t0, "opcode": "0x181",

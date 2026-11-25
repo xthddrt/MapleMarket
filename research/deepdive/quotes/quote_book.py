@@ -3,11 +3,8 @@
 Read-only on the research snapshot. Builds, from the scans and their listing rows:
 
   quote_events(db)  one row per OBSERVATION of an unsold listing row (a "quote observation"):
-                    when, where, who, what, price each, items available, whether it is liftable at
-                    that instant, and what the NEXT look at the same shop showed for it (outcome).
-  quotes(events)    one row per QUOTE: a (shop session, slot) pair = one listing row of one shop
-                    listing; first seen, last seen unsold, number of looks, terminal outcome.
-  book_at(events, item_key, t)   the order book for an item as KNOWN at time t (no look-ahead).
+                    when, where, what, price each, items available, and what the NEXT look at the
+                    same shop showed for it (outcome).
   link_sales(db, events)         each recorded sale -> the quote observation it consumed (if any).
 
 Identity of a quote across scans
@@ -55,15 +52,8 @@ skipped shop counted as "not opened" and its readings ended at the room's next c
 day's readings, the live book 45,680 asks instead of ~97,000), and any later look at the seller,
 in whatever room, days later, moved that end to the look.
 
-Liftable at the observation instant (liftable = 1)
---------------------------------------------------
-The scraper is standing in the shop at scanned_at: a buyer there could buy the row at that
-moment. Required: usable scan (excluded IS NULL AND complete IS NOT 0, crawl channel not shown
-wrong), unsold row with >= 1 bundle, name read exactly (name_checked = 1), price read exactly
-(price_checked = 1), game item known (item_id not NULL, item_id_checked = 1), price each below
-the game's meso cap. Equipment carries stats: flagged (equip_with_stats), since one name covers
-copies of very different value. Carried-forward readings (current_offers' last_visit_unopened)
-are never observations here: only the scan itself is.
+Carried-forward readings (current_offers' last_visit_unopened) are never observations here: only
+the scan itself is.
 
 Times are julian days (julianday() of the ISO text, which carries its UTC offset).
 """
@@ -108,7 +98,6 @@ import sales  # noqa: E402  (stdlib only; we call its read-only previous_scan / 
 
 T_END = mm_paths.last_scan_jd()     # last scan of the snapshot, read from it (was 2461324.2639930556 for the 2026-10-10 12:20 snapshot)
 TEST_START = T_END - 0.5            # last 12 h
-MESO_CAP = 2_147_483_647            # the game's int32 meso limit: a price above it can't be paid
 USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
 # MM_LEAN=1 (the server's refresh): quote_events keeps only the columns harness/data.py and backtest/engine.py read
 LEAN_COLS = ("listing_id", "scan_id", "t", "channel", "room", "who", "session_id", "position", "item_name", "item_id",
@@ -405,7 +394,6 @@ def _events_of(ids, by_scan, S, succ, unusable, rooms, failed_spots):
                         no_next_outcome = "shop_not_opened"
             else:
                 no_next_outcome = "unreadable_next" if len(bad) else "censored"
-        unsold_in_scan = sum(1 for r in srows if not r["sold"])
         for r in srows:
             if r["sold"]:
                 continue
@@ -432,39 +420,21 @@ def _events_of(ids, by_scan, S, succ, unusable, rooms, failed_spots):
                         nlid, out = m
                         n = next(x for x in nrows if x["listing_id"] == nlid)
                         nqty = 0 if n["sold"] else n["quantity"]
-            reasons = []
-            if r["name_checked"] != 1:
-                reasons.append("name_unverified")
-            if r["price_checked"] != 1:
-                reasons.append("price_unverified")
-            if r["item_id"] is None or pd.isna(r["item_id"]) or r["item_id_checked"] != 1:
-                reasons.append("item_id_unsure")
-            if r["quantity"] < bundle:
-                reasons.append("no_full_bundle")
-            if r["price"] > MESO_CAP:
-                reasons.append("over_meso_cap")
-            if sc.channel_confirmed == 0:
-                reasons.append("channel_wrong")
+            # Only the columns the shown tabs' steps read (owner, 2026-11-24: "remove all the excess", then "any
+            # calculation work or memory for refresh for any other tabs other than the ones displayed is also not
+            # run"): scanned_at, machine, seller, sign_x/y, item_key, equip_with_stats, stats, stats_checked,
+            # unsold_rows_in_shop, not_liftable_why, next_scan_id and next_moved were read by none (45% of the store);
+            # who, item_name, qty_bundles, liftable (its checks), next_t, next_same_session and next_qty_items only by
+            # the pricing feed and the backtests (backtest/engine.py, fill_check.py, mesos_filter.py), not run since
+            # 2026-11-19. read_events adds the seller from the scans.
             rec = {
-                "listing_id": r["listing_id"], "scan_id": sid, "t": sc.t, "scanned_at": sc.scanned_at,
-                "machine": sc.machine, "channel": sc.channel, "room": sc.room, "seller": sc.seller, "who": sc.who,
-                "sign_x": sc.sign_x, "sign_y": sc.sign_y,
+                "listing_id": r["listing_id"], "scan_id": sid, "t": sc.t,
+                "channel": sc.channel, "room": sc.room,
                 "session_id": int(sc.session_id) if not pd.isna(sc.session_id) else sid,
-                "position": r["position"],
-                "item_key": item_key(r["item_id"], r["item_id_checked"], r["name_checked"], r["item_name"]),
-                "item_name": r["item_name"], "item_id": r["item_id"], "category": r["category"],
+                "position": r["position"], "item_id": r["item_id"], "category": r["category"],
                 "is_cash": r["is_cash"],
-                "equip_with_stats": int(r["category"] == "Equip" and bool(r["stats"])),
-                "stats": r["stats"], "stats_checked": r["stats_checked"],
-                "bundle_size": bundle, "price_bundle": r["price"], "price_each": pe,
-                "qty_items": r["quantity"], "qty_bundles": r["quantity"] // bundle,
-                "unsold_rows_in_shop": unsold_in_scan,
-                "liftable": int(not reasons), "not_liftable_why": ",".join(reasons) or None,
-                "next_scan_id": nxt, "next_t": nsc.t if nsc is not None else np.nan,
-                "valid_until": valid_until,
-                "next_same_session": int(bool(same_session)) if nsc is not None else None,
-                "next_moved": int(nsc is not None and (nsc.channel, nsc.room) != (sc.channel, sc.room)),
-                "outcome": out, "next_listing_id": nlid, "next_qty_items": nqty,
+                "bundle_size": bundle, "price_bundle": r["price"], "price_each": pe, "qty_items": r["quantity"],
+                "valid_until": valid_until, "outcome": out, "next_listing_id": nlid,
             }
             if not recs:
                 recs = {k: [] for k in rec if not mm_paths.LEAN or k in LEAN_COLS}
@@ -644,9 +614,11 @@ def _derived(ev):
 # together: the table a whole build makes, row for row (checked on the 2026-11-22 and -23 snapshots, every column).
 # (The scans from before the game's shop lists with no next look stay live: their "shop_not_opened" reads every later
 # crawl of the room, 239,832 readings, as before.)
-OVERLAP_H = 24.0     # (owner, 2026-11-23; 4 h until then: no scan arrived more than 2 h after newer ones on 10-13..15)
-INC_VERSION = 3      # (3: the frozen store, crawls in the checksum, 2026-11-23; a build of another version is built whole)
-STORE_VERSION = 2
+OVERLAP_H = 12.0     # (owner, 2026-11-24 "can we shorten it to 12h or 6h"; 24 h from 11-23, 4 h before. In the 14 days to 11-24 three
+                     #  late uploads were 5.4-6.8 h behind the newest scan (6 h would have built it all twice), one 78 h (it all, at any); nothing
+                     #  older than 3 h changed between the 11-22 22:50 and 11-24 02:30 snapshots)
+INC_VERSION = 5      # (4, 5: only the columns read, 2026-11-24) (3: the frozen store, crawls in the checksum, 2026-11-23; a build of another version is built whole)
+STORE_VERSION = 4    # (3, 4: only the columns read, 2026-11-24)
 CHUNK_ROWS = 500_000  # (a frozen chunk is written this many readings at a time: the whole build's copy of them, memory)
 _SCAN_FP_SKIP = ("image_path", "title_image", "seller_image",   # (where its screenshots are: not read here)
                  "session_note")   # (the server's sales redo writes it on old scans, 13 in 15 min on 10-15; read only by
@@ -1013,41 +985,6 @@ def _pred_parallel(ids, workers):
     return {sid: got[sid] for sid in ids}
 
 
-def quotes(ev):
-    """One row per quote (session, slot): its life as seen."""
-    g = ev.sort_values("t").groupby("quote_id")
-    q = g.agg(item_key=("item_key", "first"), item_name=("item_name", "first"), seller=("seller", "first"),
-              channel=("channel", "first"), room=("room", "first"), lineage_id=("lineage_id", "first"),
-              price_each=("price_each", "first"), bundle_size=("bundle_size", "first"),
-              first_seen=("t", "min"), last_seen=("t", "max"), n_obs=("t", "size"),
-              qty_first=("qty_items", "first"), qty_last=("qty_items", "last"),
-              liftable_any=("liftable", "max"), equip_with_stats=("equip_with_stats", "max"),
-              terminal=("outcome", "last"), terminal_next_t=("next_t", "last"))
-    q["seen_h"] = (q.last_seen - q.first_seen) * 24
-    q["sold_some"] = g.outcome.apply(lambda o: o.isin(["partial", "sold", "relisted_then_sold"]).any())
-    return q.reset_index()
-
-
-def book_at(ev, t, item_key=None, max_age_h=3.0, liftable_only=False, exclude_quotes=()):
-    """The book as known at time t: for each shop, the latest usable look at or before t that was
-    not superseded by t (valid_until > t: its next look, or the complete room crawl that found
-    the shop gone, is later than t); its unsold rows. No look-ahead: valid_until is only used to
-    drop readings already superseded AT t. max_age_h drops readings older than that (stale; a room
-    is revisited every ~2.5 h, so 3 h keeps about one visit). exclude_quotes: quote_ids or
-    lineage_ids we already bought (they are not in anyone's book any more)."""
-    e = ev[(ev.t <= t) & ~(ev.valid_until <= t)]
-    if item_key is not None:
-        e = e[e.item_key == item_key]
-    if max_age_h is not None:
-        e = e[(t - e.t) * 24 <= max_age_h]
-    if liftable_only:
-        e = e[e.liftable == 1]
-    if len(exclude_quotes):
-        ex = set(exclude_quotes)
-        e = e[~e.quote_id.isin(ex) & ~e.lineage_id.isin(ex)]
-    return e.assign(age_h=(t - e.t) * 24).sort_values("price_each")
-
-
 def link_sales(db, ev):
     """Each sale -> the quote observation it consumed: sold/partial via prev_listing_id (the
     previous look's row); sold_on_first_sight via a relisted_then_sold match (next_listing_id)."""
@@ -1103,8 +1040,7 @@ def _check():
 if __name__ == "__main__":
     import time
     _check()
-    out_dir = OUT_DIR
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
     t0 = time.time()
     fp = mm_paths.fingerprint(mm_paths.DB)      # the snapshot this table is built from (MM_LEAN included)
     db = connect()
@@ -1131,13 +1067,3 @@ if __name__ == "__main__":
     _cleanup(st)
     print(f"saved {store_path()} (stamped): {st['n_frozen']:,} readings frozen in {len(st['chunks'])} chunks, "
           f"{st['n_live']:,} live")
-    if "--pkl-only" not in sys.argv:   # (the server's refresh: the csv exports are for reading by eye only)
-        # (for reading by eye; no seller names in them; MM_TAG: <name>_<tag>.csv.gz, not the current snapshot's)
-        sfx = "_" + mm_paths.TAG if mm_paths.TAG else ""
-        names = ["seller", "who"]
-        ev = read_events()
-        for name, frame in (("quote_events", ev.drop(columns=["stats"])), ("quotes", quotes(ev)),
-                            ("sales_linked", link_sales(db, ev))):
-            frame.drop(columns=[c for c in names if c in frame.columns]).to_csv(
-                os.path.join(out_dir, f"{name}{sfx}.csv.gz"), index=False)
-    print("saved", out_dir)

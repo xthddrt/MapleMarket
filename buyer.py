@@ -130,13 +130,19 @@ def trading_mesos(mf):
     return float(mf["trading_mesos"])
 
 
+ORDERS_RUNNER = False   # True only in a buy-order runner (task_runner.py --orders-only, the order scripts in tests/): the one
+                        # process that may buy (owner, 2026-11-24: "buys must happen only on buy-order runners, and plain
+                        # data scrapers must never buy"; the buyer "does absolutely nothing except execute on buy orders")
+
+
 def settings():
-    """(live, keep trying after "not enough mesos") from config.local.json."""
+    """(live, keep trying after "not enough mesos") from config.local.json; never live outside a buy-order runner
+    (ORDERS_RUNNER), whatever the config says."""
     try:
         cfg = json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
     except (OSError, ValueError):
         return False, False
-    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only"), bool(cfg.get("buy_keep_trying"))
+    return bool(cfg.get("buy_live")) and not cfg.get("scrape_only") and ORDERS_RUNNER, bool(cfg.get("buy_keep_trying"))
 
 
 def held_recent(item_id):
@@ -449,7 +455,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             return tried   # (the page changed: shop_reader looks again and calls this with the new page)
     if own_store(seller):
         return 0   # (our other money account's store: never bought from, nor sent as an order)
-    live, keep_trying = settings()
+    # (an offer this PC sees is never bought here, only sent as an order or logged: buys come from orders alone, owner
+    #  2026-11-24; a buy-order runner that opens a shop for its order buys only that order's offer: _test_orders, buy_order_now)
+    live, keep_trying = False, settings()[1]
     mesos, mesos_read = None, False   # (read when an offer first qualifies; None: unknown, the game's message decides)
     if live and not mesos_confirmed():
         # (no confirmed reading yet, e.g. a fresh start: read on every page until two agree, so a low balance starts a
@@ -627,7 +635,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
                                  "units": units, "buy_limit": row["buy_limit"], "fair": row["fair"],
-                                 "expected_profit": rec["expected_profit"]})
+                                 "expected_profit": rec["expected_profit"],
+                                 "ref_image": _row_ref(hwnd, anchor, it["position"])})
                     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
                   f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f}, {rec['below_fair_pct']}% below fair)"
@@ -640,7 +649,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             _log(BUY_LOG, rec)
             print(f"      buy skipped: {it['item_name']} slot {rec['slot']}: {rec['skipped']}", flush=True)
             if live and short and rec["skipped"] == short:   # (we can't pay for it: the shop may; owner, 2026-10-14)
-                for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"])
+                for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"],
+                         ref=lambda it=it: _row_ref(hwnd, anchor, it["position"]))
             continue
         if _stopped():   # (stopped by a box earlier on this page: nothing more is bought)
             rec["outcome"] = f"buying stopped: {_stopped()}"
@@ -685,7 +695,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         elif out_of_mesos(rec["outcome"]):
             # (we couldn't pay rec["cost"]: if the reading said we could, it was wrong; from now on the refusals decide,
             # until the next page's reading)
-            for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"])
+            for_shop(rec, it, row, room, seller, (fits if row["kind"] == "stackable" else 1) * it["bundle_size"],
+                         ref=lambda it=it: _row_ref(hwnd, anchor, it["position"]))
             mesos = None
             _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
             if rec["cost"] <= STORE_AT_MESOS:   # (we have less than that: low)
@@ -714,7 +725,7 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
         pass
 
 
-def for_shop(rec, it, row, room, seller, units):
+def for_shop(rec, it, row, room, seller, units, ref=None):
     """A deal this buyer can't pay for: a buy order for the other money account only, shop or not (owner, 2026-10-14:
     "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop closes
     the store and buys it if its mesos cover it. 2026-10-15: also when the other is a buyer too, no shop: on 10-14 12:56
@@ -741,7 +752,8 @@ def for_shop(rec, it, row, room, seller, units):
                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": row["buy_limit"], "fair": row["fair"],
-                 "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop})
+                 "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop,
+                 "ref_image": ref() if ref else None})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
     try:   # (OWNER_DECISIONS 31: a deal we couldn't pay for makes us the shop when there's none)
@@ -960,6 +972,22 @@ def _shot(hwnd, tag, frames):
         return None
 
 
+def _row_ref(hwnd, anchor, position):
+    """The offer's row as the screen shows it now (icon, name, price: ~204x38 px), as base64 WebP (~2-5 KB), for its buy
+    order: the one picture the server keeps (owner, 2026-11-24: "for reference for buy trigger see what is the minimal
+    storage we need"). None when the row isn't on screen (past the first page) or anything fails: never in a buy's way."""
+    try:
+        import base64
+        import cv2
+        if anchor is None or position is None or not 0 <= int(position) < sr.VISIBLE_ROWS:
+            return None
+        row = sr.row_images(sr.grab(hwnd), anchor)[int(position)]
+        ok, buf = cv2.imencode(".webp", row, [cv2.IMWRITE_WEBP_QUALITY, 80])
+        return base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
+    except Exception:   # noqa: BLE001
+        return None
+
+
 # ---------- every buy trigger recorded (owner, 2026-10-17: "fully record each buy trigger and screenshot and log every
 # action we do with a corresponding screenshot ... we need to have a very accurate way of knowing exactly why we missed
 # what we missed") ----------
@@ -999,7 +1027,7 @@ class Trace:
     def step(self, what, frame=None, **info):
         self.n += 1
         png = None
-        if frame is not None:
+        if frame is not None and sr.SAVE_SHOP_IMAGES:   # (no screenshots kept since 2026-11-24: the steps' text only)
             png = f"{self.n:02d}_{re.sub(r'[^A-Za-z0-9]+', '_', what)[:40].strip('_')}.png"
             _SAVE_Q.put((os.path.join(self.dir, png), frame))
         rec = {"n": self.n, "at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
@@ -1026,7 +1054,7 @@ def _new_trace(kind, info, hwnd=None, what="trigger: the page as read"):
     """A new trigger record, its first picture the screen now (the page just read); None if it can't be made."""
     try:
         t = Trace(kind, info)
-        t.step(what, sr.grab(hwnd) if hwnd is not None else None)
+        t.step(what, sr.grab(hwnd) if hwnd is not None and sr.SAVE_SHOP_IMAGES else None)
         return t
     except Exception:   # noqa: BLE001
         return None
@@ -1037,7 +1065,7 @@ def _end_trace(t, outcome, hwnd=None, **info):
     if t is None:
         return
     try:
-        t.step(f"OUTCOME: {outcome}", sr.grab(hwnd) if hwnd is not None else None, outcome=outcome, **info)
+        t.step(f"OUTCOME: {outcome}", sr.grab(hwnd) if hwnd is not None and sr.SAVE_SHOP_IMAGES else None, outcome=outcome, **info)
     except Exception:   # noqa: BLE001
         pass
 

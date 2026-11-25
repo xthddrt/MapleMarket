@@ -29,8 +29,8 @@ QUOTES (ev.quotes, one row per OBSERVATION of an unsold listing row at a usable 
     obs_id (= listing_id), key, item_id, t (scan time: known from then on), valid_until (when this
     reading was superseded: the shop's next look, or the complete room crawl that found the shop
     gone; NaN = never superseded within the snapshot), lp, price_each, bundle_size, qty (items
-    available), qty_bundles, quote_id (= session_id:position, stable inside one shop listing),
-    lineage_id (carries the quote across relists/reprices), shop_session, channel, room, liftable,
+    available), quote_id (= session_id:position, stable inside one shop listing),
+    lineage_id (carries the quote across relists/reprices), shop_session, channel, room,
     segment, main_delta.
     IMPORTANT: valid_until is itself information that only becomes known AT valid_until. At time t
     a reading is in the book iff t_obs < t and not (valid_until < t). Never use valid_until > t to
@@ -430,8 +430,9 @@ def _build():
     return sales, quotes, keys
 
 
-QE_COLS = ['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items', 'qty_bundles',
-           'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'liftable', 'item_id', 'category', 'is_cash']
+QE_COLS = ['listing_id', 't', 'valid_until', 'price_bundle', 'price_each', 'bundle_size', 'qty_items',
+           'quote_id', 'lineage_id', 'session_id', 'channel', 'room', 'item_id', 'category', 'is_cash']   # (qty_bundles,
+#   liftable: not in the quote store since 2026-11-24, owner: nothing for tabs not shown)
 
 
 def _sales_frame(s, ids, perm, dup):
@@ -474,10 +475,10 @@ def _quote_frame(ev, qk, ids, perm, extra=()):
         'obs_id': ev.listing_id.astype(int).values, 'key': ev.key.astype(str).values,
         'item_id': ev.item_id.astype(int).values, 't': ev.t.values, 'valid_until': ev.valid_until.values,
         'lp': np.log10(ev.price_each.values.astype(float)), 'price_each': ev.price_each.values.astype(float),
-        'bundle_size': ev.bundle_size.values, 'qty': ev.qty_items.values, 'qty_bundles': ev.qty_bundles.values,
+        'bundle_size': ev.bundle_size.values, 'qty': ev.qty_items.values,
         'quote_id': ev.quote_id.values, 'lineage_id': ev.lineage_id.values,
         'shop_session': ev.session_id.values, 'channel': ev.channel.values, 'room': ev.room.values,
-        'liftable': ev.liftable.values, 'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
+        'segment': ev.segment.values, 'main_delta': ev.main_delta.values,
         'expires_at': ev.expires_at.values, **{c: ev[c].values for c in extra},
     }).sort_values(['t', 'obs_id']).reset_index(drop=True)
     return quotes, ev[['key', 'item_id', 'category', 'is_cash']].assign(key=ev.key.astype(str))

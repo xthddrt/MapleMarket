@@ -83,8 +83,8 @@ out, cl, steps, t = run(rows, 5)
 check("gone: refused", out, "row isn't the offer read (changed, or not readable now): not clicked")
 check("gone: nothing clicked", cl, [])
 ref = [s for s in steps if s["step"].startswith("row isn't the offer read: refused")]
-check("gone: the refusal recorded with the reads and a picture", bool(ref) and len(ref[0]["reads"]) == 6
-      and ref[0]["png"] is not None and ref[0]["expect"]["price"] == 44444, True)
+check("gone: the refusal recorded with the reads, no picture (none kept since 2026-11-24)", bool(ref) and len(ref[0]["reads"]) == 6
+      and ref[0]["png"] is None and ref[0]["expect"]["price"] == 44444, True)
 
 # 3. the row still shows it -> clicked on it, no search
 rows = ["Lionheart", "Mokbi", "Cape LUK", "Sap", "Dankke", WAND["item_name"]]

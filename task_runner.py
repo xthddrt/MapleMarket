@@ -409,15 +409,26 @@ try:
         import room_mover
         import shop_reader as sr
         money_swap.NO_SWAPS = True
-        hwnd = sr.find_game_window()
+        import buyer
+        buyer.ORDERS_RUNNER = True   # (the one process that may buy: buy orders only)
+        try:
+            hwnd = sr.find_game_window()
+        except RuntimeError:   # (no game open yet, e.g. a display just started: the login loop starts it, as --mover's)
+            print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
+            try:
+                login.ensure_in_game(None, print)
+            except login.GameRestarted:
+                pass
+            hwnd = sr.find_game_window()
         sr.GAME_HWND = hwnd
-        money_swap.start_heartbeat()
+        if money_swap.dual():   # (the heartbeat is the two-account setup's: a lone buyer has no account name to send, a 400)
+            money_swap.start_heartbeat()
         orders.start_polling()
         print("=== buy orders only (no scraping): waiting in the Entrance", flush=True)
         last_beat = 0.0
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
-                if time.time() - last_beat >= money_swap.BEAT_EVERY_S:
+                if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
                     import buyer
                     last_beat = time.time()
                     try:

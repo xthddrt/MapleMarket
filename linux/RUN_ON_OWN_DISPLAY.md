@@ -348,6 +348,16 @@ inside one bubblewrap sandbox per display (started on first use, kept up like th
   `:5` for its clipboard).
 - `:6`'s sandbox is `~/MapleMarket-2`'s copy of `linux/sandbox.sh`: it gets all of this when `scraper-2` has this branch.
 
+### Sandbox tells (owner, 2026-11-24: "see what we can do to fix that")
+
+Reports in the 11-23 and 11-24 recordings that say "Wine on Linux" rather than "a Windows PC" (the full table: `client-server/docs/CATEGORIES.md`,
+"Sandbox tells"). Fixed at the next sandbox start: DirectSound had no device and the game sent `Sound_DX8: DirectX 8.1 initialization failed` (C 0x194) in
+every run, so `sandbox.sh` binds an ALSA config whose default is a null sink at `~/.asoundrc` inside; the registry had no `ReleaseId` (C 0x229 sent -1)
+and called itself `Microsoft Windows 10`, so `sandbox_identity.put_values` sets a Windows 10 Pro 21H1's `ProductName`, `ReleaseId`, `DisplayVersion`,
+`BuildLab`, `BuildLabEx` in both CurrentVersion keys; and the install date above (C 0x96 sent Wine's 2010 default and no InstallTime). Check after a restart: no C 0x194 in the first minute, `release_id` 2009 in the exit report, and C 0x96's `InstallDate|InstallTime` the account's own (not `1273299354|0`).
+Not fixable here: the anti-cheat's `system_obj` `Wine `/`11.0.wine-11.0` (ntdll exports other Wine DLLs import by name), Wine's own file names, sizes
+and hashes in its module list, Wine's GnuTLS fingerprint, and the counters Wine lacks (system CPU 0 %).
+
 ### Identity protocol: one identity per account (owner, 2026-11-16)
 
 The rule for every made-up identifier the sandbox shows the game (owner: "one identity per account is the best.
@@ -359,11 +369,17 @@ please record that as the protocol"):
   signs in with.
 - **The same account always shows the same identity**, every login and every restart, so Nexon's "new device" check
   (an emailed code the scraper can't type) doesn't fire again.
-- **Two accounts never share an identity**, so these identifiers can't link them.
+- **Two accounts never share an identity**, so these identifiers can't link them. That includes the game's own marks in
+  the prefix's `user.reg` (`maple_ur`, the device stamp `maple_hf2`, `maple_hf`, `maple_te`): until 2026-11-24 they
+  were the prefix's, so shared (the 11-23 and 11-24 recordings: the same `maple_ur` from two accounts, and one account's
+  first C 0xb9 carried a stamp issued to the other's account number).
 - **Not a new identity per login**: every login would look like a new device and wait for a code.
-- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId`,
-  `DigitalProductId` and `InstallDate`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up
-  one would stand out).
+- **Not part of an identity**: uptime (1 hour at every sandbox start, whatever the account), and Windows' `ProductId` and
+  `DigitalProductId`, which stay Wine's defaults (the same on every Wine install, `wine.inf`; a made-up one would stand out).
+  **The install date is part of it since 2026-11-24** (owner: "Yes, do it"): Wine's default, 2010-05-08, is the same on every Wine
+  install and older than Windows 10, and the game sends it in C 0x96. Each account has its own `install_date` in identity.json (made
+  once, between 2021-09-01 and 2024-11-01, kept), written as `InstallDate` (DWORD) and an agreeing `InstallTime` (QWORD, which Wine lacks) in both
+  CurrentVersion keys at each start; an account that existed before gets one the first time it starts after the change.
 - **What can't be per account** (the same real values for every account): the kernel version, the PCI ids, the CPU model and family, the
   public IP (the VPN exit's, per display).
 
@@ -374,6 +390,15 @@ prefix's `system.reg` before Wine starts. The identity in use before the protoco
 `maple`), the only account that had used the sandbox, so it didn't look like a new device (checked: logged in with no
 verification). Switching accounts: change `google_account`, then `DISPLAY=:5 linux/sandbox.sh --stop`.
 `tests/test_sandbox_identity.py`.
+
+**The game's marks (2026-11-24, owner: "Yes, fix it").** At each start `sandbox_identity.switch_markers` saves the `maple_*`
+values of `[Software\\Wizet\\MapleStoryClassic]` to the folder of the account that ran last (`id/<account>/markers.json`;
+`~/.config/maple-sandbox-5/marker-owner` says who that is) and, when a different account starts, puts that account's saved set
+in `user.reg`, or none: a new account starts like a fresh install and the game makes its own. The prefix's set at the time
+of the change went to the account that was running (remathrepa); `user.reg.before-marker-split` is the registry as the
+accounts shared it. The other accounts' earlier shared marks stay in Nexon's records: this stops new links, it can't remove old
+ones. Check after a restart with an account switch: C 0x71's marker and the first C 0xb9's account number in the new
+recording (`client-server/docs/CATEGORIES.md` A4).
 
 **Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
 drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process

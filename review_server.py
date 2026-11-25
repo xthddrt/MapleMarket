@@ -29,6 +29,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import fair_item
 import schema
 
 CODE = os.path.dirname(os.path.abspath(__file__))
@@ -571,7 +572,12 @@ class Handler(BaseHTTPRequestHandler):
             folder = FAIR
             path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
             data = None
-            if path:
+            if path and url.path.endswith("item") and os.path.isdir(os.path.join(folder, "hist")):
+                # (the lean refresh's files, research/lean/fair.py: an item's history file and its recent rows, put
+                #  together here as the one file export_fair.py wrote)
+                got = fair_item.assemble(folder, os.path.basename(path)[:-5])
+                data = json.dumps(got, separators=(",", ":"), ensure_ascii=False).encode() if got is not None else None
+            elif path:
                 try:   # (a refresh can switch or remove the folder while this reads: then 404, not an error)
                     with open(path, "rb") as fh:
                         data = fh.read()

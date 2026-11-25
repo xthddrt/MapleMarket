@@ -175,9 +175,12 @@ def check_net(pid, host_macs):
     return (not leaked and ifaces <= {"eth0"}), (f"interfaces {sorted(ifaces)}, gateway MAC " + ("this PC's own (an adapter's or the router's)" if leaked else "its own"))
 
 
-def check_tz(root, host_zone):
-    """The time zone the sandbox shows is not this PC's (the launcher's web beacon and Chrome send it)."""
+def check_tz(root, host_zone, exit_zone=None):
+    """The time zone the sandbox shows is not this PC's (the launcher's web beacon and Chrome send it). exit_zone: a no-VPN
+    sandbox's ("vpn_netns": false: this PC's own address), whose zone must be its real exit's, most likely this PC's own."""
     zone = (read(root + "/etc/timezone", 64) or b"").decode().strip()
+    if exit_zone is not None:
+        return bool(zone) and zone == exit_zone, f"time zone {zone or 'unset'} (no VPN: the real exit's is {exit_zone})"
     return bool(zone) and zone != host_zone, (f"time zone {zone}" if zone and zone != host_zone else f"time zone is this PC's ({zone or 'unset'})")
 
 
@@ -343,6 +346,11 @@ def main(argv):
         print(f"no sandbox running for :{disp} ({run}/pid)")
         return 2
     root, user = f"/proc/{init}/root", os.environ.get("USER", "")
+    host_zone = (read("/etc/timezone") or b"").decode().strip()
+    st = read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json"))
+    no_vpn = bool(st and st.get("no_vpn"))   # (sandbox_exit.py notes it: this PC's own address, its own zone expected)
+    if no_vpn:
+        os.environ["MM_NO_VPN"] = "1"        # (live_exit asks from this PC's own network)
     results = [
         ("x11", check_x11(root, disp)),
         ("run", check_run(root)),
@@ -354,10 +362,10 @@ def main(argv):
         ("ids", check_ids(root, (read("/etc/machine-id") or b"").decode().strip(), socket.gethostname())),
         ("home", check_home(root, user, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
         ("net", check_net(init, host_macs())),
-        ("tz", check_tz(root, (read("/etc/timezone") or b"").decode().strip())),
+        ("tz", check_tz(root, host_zone, st.get("zone") if no_vpn else None)),
         ("chrome", check_chrome(root, os.path.expanduser("~/.config/google-chrome-maple" + ("" if disp == "5" else f"-{disp}")))),
-        ("cookies", check_cookies(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), (read("/etc/timezone") or b"").decode().strip())),
-        ("exit", check_exit(read_json(os.path.expanduser(f"~/.config/maple-sandbox-{disp}/exit-region.json")), live_exit(disp), disp)),
+        ("cookies", check_cookies(st, "" if no_vpn else host_zone)),
+        ("exit", check_exit(st, live_exit(disp), disp)),
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
     rules = fence_rules(init)

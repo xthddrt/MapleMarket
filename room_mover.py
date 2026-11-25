@@ -32,6 +32,19 @@ ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (1028, 3), 5: (118
 FLOORS = (3, -237, -477, -717)                   # ground, 1st, 2nd, 3rd floor (their y)
 UP_PORTALS = {3: 415, -237: 416, -477: 596}      # a floor's up portal (its left end): Up leads to the next floor up
 DOWN_PORTALS = {-237: 1475, -477: 1294, -717: 1295}   # a floor's down portal (its right end): to the next floor down
+# The Entrance's exit (out00, a script portal, 'market00', on the ground floor): Up on it leaves the Free Market for the map
+# we came from (2026-11-24 15:16, ch1: a rush to up0 read our dot at 57.5 25 times while we ran on left, Up on every look,
+# and went out at 39.5; restarting the game logged back in out there). A ground-floor rush to the left stops holding
+# the arrow before we could reach EXIT_CLEAR from it, whatever the dot reads.
+EXIT_PORTAL_X = 157
+EXIT_CLEAR = 6.0       # minimap pixels right of the exit's spot (its zone is ~1-2 px wide; the nearest door, room 1's, 23 px)
+RUSH_SPEED_MARGIN = 1.2   # the cap assumes this much faster than WALK_SPEED
+# Outside the Free Market: the way back in from the map the exit led to (owner, 2026-11-24, Henesys roads: "the way to
+# get back is to go right a little then go in the portal"): the arrow to hold while pressing Up on the map's market portal
+MARKET_WAY_BACK = {10001040: "right"}   # (map data: 'market00' at x 838; the next portal right, h_west, at 1338)
+WAY_BACK_S = 1.8       # the arrow held at most this long: ~290 map px at WALK_SPEED, short of h_west from anywhere left of
+                       # the market portal's 838 + 200
+WAY_BACK_UP_S = 0.15   # Up pressed every this long while walking
 # The route through the rooms (owner, 2026-11-09, recorded: "up portal 3 times. then left to right. then drop down ...
 # then right to left, then down shift left to right, down shift right to left"): up the up portals to the 3rd floor,
 # 17-20, a drop (Down + Shift) to the 2nd, 16-13, a drop, 7-12, a drop, 6-1, ending by the ground floor's up portal
@@ -41,6 +54,7 @@ GROUND_Y, UPPER_Y = FLOORS[0], FLOORS[1]
 UP_PORTAL, DOWN_PORTAL = UP_PORTALS[GROUND_Y], DOWN_PORTALS[UPPER_Y]   # (the ground <-> 1st floor pair: store.py)
 MINIMAP_CENTER = (478, 1076)  # the entrance's miniMap centerX / centerY
 MINIMAP_SCALE = 16            # miniMap mag 4: one minimap pixel = 16 map pixels
+EXIT_DOT = (EXIT_PORTAL_X + MINIMAP_CENTER[0]) / MINIMAP_SCALE   # the exit on the minimap: 39.7
 MINIMAP_SIZE = (133, 81)      # the entrance's miniMap width / height (2126 x 1300) at that scale
 DOT_ABOVE_FLOOR = 110         # map pixels: the minimap draws a dot ~7 px above its floor's line (measured 2026-11-09: our
                               # dot read y -107 on the ground floor, y 3); with floors 240 apart it must be allowed for
@@ -405,6 +419,8 @@ def go_through_portal(hwnd, key, went_through, log=print):
     """Stand on this portal's learned dot position and press Up (went_through() presses it and says
     whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
     for dot in portal_dots(key)[:3]:
+        if back_into_market(hwnd, log):
+            return False   # (a missed rush took the exit: back in the Entrance, this step given up; no restart)
         if not walk_to_dot(hwnd, dot, log):
             continue   # (that spot not reached: the next one, not the room given up)
         entered = went_through()
@@ -822,6 +838,10 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     direction = "right" if target > pos[0] else "left"
     sign = 1 if direction == "right" else -1
     end = time.time() + abs(target - pos[0]) * MINIMAP_SCALE / WALK_SPEED + 2.0
+    if dot_of is my_dot and direction == "left" and (floor if floor is not None else pos[1]) == GROUND_Y:
+        # (toward the Entrance's exit: by the clock, not the dot, which can read another player's; see EXIT_PORTAL_X)
+        end = min(end, time.time() + max(0.0, pos[0] - EXIT_DOT - EXIT_CLEAR) * MINIMAP_SCALE
+                  / (WALK_SPEED * RUSH_SPEED_MARGIN))
     ups, why, last, past = [], "out of time", None, 0
     sr.key_down(direction)
     try:
@@ -1704,6 +1724,43 @@ def server_location():
     return m - packet_shop.FM_MAP if 0 < m - packet_shop.FM_MAP < 100 else None
 
 
+def back_into_market(hwnd, log=print):
+    """Outside the Free Market by the game server's map (the Entrance's exit, EXIT_PORTAL_X): back into the Entrance by
+    MARKET_WAY_BACK, the arrow held and Up pressed on the way until the server's map changes. True if now in the
+    Entrance; False if not outside (or not known), a map without a known way back, or it didn't work."""
+    import packet_shop
+    m = packet_shop.map_now()
+    if m is None or 0 <= m - packet_shop.FM_MAP < 100:
+        return False
+    way = MARKET_WAY_BACK.get(m)
+    if way is None:
+        log(f"  outside the Free Market (map {m}); no way back known")
+        return False
+    log(f"  outside the Free Market (map {m}): {way} and Up onto its market portal")
+    set_location(None)
+    t0, last_up = time.time(), 0.0
+    sr.key_down(way)
+    try:
+        while time.time() < t0 + WAY_BACK_S:
+            # (stop at the new map: an Up as we arrive could take the Entrance's exit again)
+            if packet_shop.map_now(since=t0) is not None or _went_dark(sr.grab(hwnd)):
+                break
+            if time.time() - last_up >= WAY_BACK_UP_S:
+                sr.press_key("up")
+                last_up = time.time()
+            time.sleep(0.03)
+    finally:
+        sr.key_up(way)
+        sr.key_up("up")
+    m = packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S)
+    if m == packet_shop.FM_MAP:
+        log("  back in the Free Market Entrance")
+        time.sleep(0.4)   # (its fade-in)
+        return True
+    log(f"  didn't get back into the Free Market (map {m})")
+    return False
+
+
 def clear_leftovers(hwnd, log=print):
     """Close what a stopped run can leave open: while a shop window, a message box or the Change Channel
     window is open, M and Up go to it (2026-10-10 21:34: a run stopped while opening a shop left its
@@ -1727,6 +1784,8 @@ def to_entrance(hwnd, log=print):
     nothing is pressed (Up there could lead anywhere)."""
     clear_leftovers(hwnd, log)
     where = where_am_i(hwnd, log=log)
+    if where is None and back_into_market(hwnd, log):   # (the exit taken, or a login out there)
+        where = where_am_i(hwnd, fresh=True, log=log)
     if where == "entrance":
         return True
     if where in ROOMS:
@@ -2402,7 +2461,7 @@ def pick_oldest(channels, rooms, skip=(), current=None, db=None, log=print):
     # it sees every PC's claim the moment it's made, where the coverage above sees another PC's channel only after its
     # next upload (15-80 s): two PCs finishing a channel in that window both took the same stalest one.
     claimed, why = claim_channel(order)
-    pick = order[0] if claimed is None else claimed
+    pick = unclaimed_order(order)[0] if claimed is None else claimed
     log(f"  next: channel {pick}" + (" (claimed on the server)" if claimed is not None
                                      else f" (NOT claimed on the server: {why}; another PC may take it too)"))
     return pick
@@ -2415,6 +2474,7 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     failed_in_a_row): stuck when STUCK_CHANNELS changes in a row failed other than by the server's refusal."""
     import channel
     rank, warned = 0, False
+    order = list(order)   # (reordered in place below when unclaimed: the loop reads the new order)
     for i, cand in enumerate(order):
         claimed, why = first_claim if i == 0 and first_claim else claim_channel(order[i:])
         if claimed is None and why.startswith("every channel is taken"):
@@ -2424,7 +2484,11 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
             continue   # (another PC holds it now: the server handed out a later one, tried in its turn)
         if claimed is None and not warned:
             warned = True
-            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one)")
+            if i == 0:
+                order[:] = unclaimed_order(order)
+                cand = order[0]
+            log(f"  (channels NOT claimed on the server: {why}; another PC may take the same one; channel {cand} of "
+                f"the {UNCLAIMED_SPREAD} stalest at random)")
         tries = TRIES_BY_RANK[rank] if rank < len(TRIES_BY_RANK) else 1
         rank += 1
         log(f"  channel {cand}: up to {tries} {'try' if tries == 1 else 'tries'}")
@@ -2443,7 +2507,17 @@ def enter_stalest(hwnd, order, failed_in_a_row=0, log=print, first_claim=None):
     return None, False, failed_in_a_row
 
 
-CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed
+CLAIM_WAIT_S = 10   # the longest a channel claim waits for the server before scraping on unclaimed (twice: claim_channel)
+UNCLAIMED_SPREAD = 5   # unclaimed, a channel of this many stalest at random (owner, 2026-11-24: physics11rz (linux2) and
+                       # remathrepa (richard-linux) in one channel: linux2's claim timed out on the overloaded server, which
+                       # had handed it 32, and it took the stalest, 3, which richard-linux had claimed the same second)
+
+
+def unclaimed_order(order):
+    """`order` with its UNCLAIMED_SPREAD stalest shuffled: a PC whose claim failed rarely takes the channel another PC
+    just claimed (the same stalest: every PC sees the same coverage)."""
+    head = list(order[:UNCLAIMED_SPREAD])
+    return random.sample(head, len(head)) + list(order[UNCLAIMED_SPREAD:])
 
 
 LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
@@ -2471,8 +2545,11 @@ def claim_channel(order):
         # catch-up. Up to CLAIM_WAIT_S, then on unclaimed (owner, 2026-10-15: AMWF stood still 90 s at a channel's
         # start, "somethings wrong here. fix it"; was 60 s + 30 s): an overlap with another PC costs less, and the
         # coverage's busy channels are left out of the pick anyway)
-        r = sync_client.post(cfg, "/api/channels/claim", {"machine": cfg.get("machine"), "candidates": list(order)},
-                             timeout=CLAIM_WAIT_S)
+        body = {"machine": cfg.get("machine"), "candidates": list(order)}
+        try:
+            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=CLAIM_WAIT_S)
+        except Exception:   # (a slow server may have made the claim all the same: asked again, it answers with it)
+            r = sync_client.post(cfg, "/api/channels/claim", body, timeout=CLAIM_WAIT_S)
     except SystemExit as e:
         return None, f"config.local.json: {e}"
     except Exception as e:   # (an older server without the endpoint, or no network)
