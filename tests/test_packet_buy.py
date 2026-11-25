@@ -54,6 +54,23 @@ checks.append(("its slot emptied in the inventory (change type 3)",
                (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 2, 3)), inv["use"]),
                (True, {4: [2040002, 5]})))
 checks.append(("no item list from the server since: our store's list isn't known this way", ps.store_list(time.time()), None))
+# equipment (owner, 2026-11-25: bought, so listed): a piece into the Equip tab keeps its record (its stats price it)
+_real_item = ps._item
+ps._item = lambda b, off, strict=True: ({"item_id": 1302000, "qty": None, "stats": {"x": 7}}, off + 3)
+try:
+    inv = {"equip": {}, "use": {}, "setup": {}, "etc": {}, "cash": {}, "other": 0}
+    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 0, 1, 2) + bytes(3))
+    checks.append(("a piece bought: in the Equip tab at its position, its record kept",
+                   (ok, dict(inv["equip"])), (True, {2: [1302000, 1, {"item_id": 1302000, "qty": None, "stats": {"x": 7}}]})))
+    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 1, 2))
+    checks.append(("... and gone from it when listed or sold", (ok, inv["equip"]), (True, {})))
+finally:
+    ps._item = _real_item
+worn, piece = {5: {"item_id": 1040002}}, {2: {"item_id": 1302000}}
+lists = [worn, {}, {}, piece, {}, {}, {}, {}, {}, {}, {}, {}, {}]
+checks.append(("the Equip tab's list found by a piece we were sent (the 4th here), never what's worn; none: not known",
+               (ps.learn_equip_list(lists, {2: [1302000, 1]}), ps.learn_equip_list(lists, {5: [1040002, 1]}),
+                ps.learn_equip_list(lists, {})), (3, None, None)))
 checks.append(("... not for a later double-click", ps.bought_since(time.time() + 1, ITEM), None))
 
 # order_slot: the list's slots as parse_items gives them (the bodies themselves: tests/test_packet_shop*.py)
@@ -74,6 +91,12 @@ try:
     slots[5] = dict(slots[5], bundles=0)
     checks.append(("every such slot sold: the order's own slot, 0 left", ps.order_slot(t0, order), (4, 0)))
     checks.append(("another price: not here", ps.order_slot(t0, dict(order, price=49)), False))
+    slots[:] = [dict(REST, kind=1, item_id=1302010, price=50, per=1, bundles=1, stats={}, slots_left=0)] * 4 + [
+        dict(REST, kind=1, item_id=4000001, price=50, per=1, bundles=0, stats={}, slots_left=0),
+        dict(REST, kind=1, item_id=4000001, price=50, per=1, bundles=1, stats={}, slots_left=0)]
+    feed.opens[:] = [(time.time_ns(), b"", b"")]
+    checks.append(("equipment: the order's copy sold, another copy of it at that price in the next slot: not that one",
+                   ps.order_slot(t0, order), (4, 0)))
     feed.opens[:] = []
     checks.append(("no shop opened since the click: the screen decides", ps.order_slot(time.time(), order), None))
 finally:

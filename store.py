@@ -166,14 +166,14 @@ def _to_home(hwnd, a):
         left, top, _, _ = sr.client_rect(hwnd)
         gx, gy = a[0] + 70, a[1] + 7   # (on the title's text, off its buttons)
         sr.move_mouse(left + gx, top + gy)
-        time.sleep(0.25)
+        time.sleep(random.uniform(0.2, 0.35))   # (the drag's waits: the same four times every drag until 2026-11-25)
         sr.require_game_in_front()
         sr.gio.mouse_down()
-        time.sleep(0.15)
+        time.sleep(random.uniform(0.12, 0.22))
         sr.move_mouse(left + gx + INVENTORY_HOME[0] - a[0], top + gy + INVENTORY_HOME[1] - a[1])
-        time.sleep(0.2)
+        time.sleep(random.uniform(0.17, 0.3))
         sr.gio.mouse_up()
-        time.sleep(0.3)
+        time.sleep(random.uniform(0.25, 0.4))
         park(hwnd)
         time.sleep(0.2)
         b = find_inventory(sr.grab(hwnd))
@@ -539,10 +539,25 @@ def server_tab(tab):
     if inv is None:
         return None
     if tab not in inv:
-        return [] if tab in ("equip", "deco") and not inv["other"] else None
-    return [{"slot": pos - 1, "count": qty, "name": packet_shop.item_name(iid), "item_id": iid, "title_ocr": None,
-             "why": "the game server's data"}
-            for pos, (iid, qty) in sorted(inv[tab].items()) if iid not in PERMIT_IDS]
+        return [] if tab == "deco" and not inv["other"] else None
+    # (an Equip tab's item: its record too, "copy": its stats price it, equip_fair; what's worn has no slot there)
+    return [dict({"slot": pos - 1, "count": v[1], "name": packet_shop.item_name(v[0]), "item_id": v[0], "title_ocr": None,
+                  "why": "the game server's data"}, **({"copy": v[2]} if len(v) > 2 else {}))
+            for pos, v in sorted(inv[tab].items()) if v[0] not in PERMIT_IDS and pos < 0x8000]
+
+
+def equip_fair(item_id, copy):
+    """The fair price of an equipment copy we hold, by the Equipment tab's table (buyer.equip_table; equip_feed.price
+    on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
+    its serial): what the buy trigger priced it by. None: no table, or under 3 such sales."""
+    import buyer
+    import equip_feed
+    import packet_shop
+    table = buyer.equip_table()
+    key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
+    group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
+    p = equip_feed.price(group, None, copy.get("serial")) if group else None
+    return p["fair"] if p else None
 
 
 def server_permit_slot():
@@ -569,6 +584,12 @@ def _server_units(tab, slot, item_id):
         return None
     got = inv[tab].get(slot + 1)
     return got[1] if got and got[0] == item_id else 0
+
+
+def holds_nothing():
+    """True when the game server's data says we hold nothing a store could list: every stock tab and the Equip tab
+    empty (the store permit aside). False when something is held, or it isn't known this way."""
+    return all(rows is not None and not rows for rows in (server_tab(tab) for tab in STOCK_TABS + ("equip",)))
 
 
 def is_permit(frame, anchor, i):
@@ -631,7 +652,8 @@ def record_inventory(inventory, reason, listed=(), feed=None, log=print):
     INVENTORY_FILE and the server (POST /api/inventory). Returns the record."""
     import sync_client
     names = traded_names()
-    items = [{"where": tab, "slot": s["slot"], "name": s["name"], "item_id": names.get(s["name"]) if s["name"] else None,
+    items = [{"where": tab, "slot": s["slot"], "name": s["name"],
+              "item_id": s.get("item_id") or (names.get(s["name"]) if s["name"] else None),   # (the server's data has it)
               "units": s["count"], "read": s["why"]} for tab, slots in inventory.items() for s in slots]
     for i in items:   # (a star or bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
         if i["item_id"] is not None and i["item_id"] // 10000 in trade_items.RECHARGE:
@@ -782,7 +804,8 @@ def partner_held_ids():
 def plan(inventory, feed, buys, listed=(), split=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
-    the buyer's average cost where it bought it; the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
+    the buyer's average cost where it bought it; an Equip tab's piece by its own copy's fair (equip_fair; owner,
+    2026-11-25: equipment bought, so listed); the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
     what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS
     that bring the most mesos back if all sell (count x price less the fee; owner, 2026-10-13: "what maximizes liquidity
     at sale first ... that way we can use meso to buy more items. profit is good but not the best"; was: the most
@@ -843,7 +866,14 @@ def plan(inventory, feed, buys, listed=(), split=()):
             # (a scroll the other money account holds some of too (split) is listed like any other: owner, 2026-10-16
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
-            row = feed.get(iid)
+            if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
+                fair_copy = equip_fair(iid, s.get("copy"))
+                if fair_copy is None:
+                    notes.append(f"{s['name']}: no price for this copy in the equipment table: not listed")
+                    continue
+                row = {"fair": fair_copy}
+            else:
+                row = feed.get(iid)
             if row is None:
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
@@ -853,7 +883,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
             units_bought, cost = bought.get(iid) or (0, 0.0)
             count = one(iid, s)
             cost_each = lot.get(iid) or (cost / units_bought if units_bought > 0 else 0)   # (the held units' own buys)
-            kind = ("NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
+            kind = ("equip" if tab == "equip" else
+                    "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
@@ -952,7 +983,9 @@ LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed fo
 
 
 def type_text(text, pace=1.0):
-    """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.03 s after it, both times pace."""
+    """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.02-0.06 s after it, both times pace. No two
+    gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
+    Shift went down and up in the same instant as its letter)."""
     def tap(key):
         sr.key_down(key)
         time.sleep(random.uniform(0.04, 0.08) * pace)
@@ -962,11 +995,13 @@ def type_text(text, pace=1.0):
             tap("space")
         elif ch.isupper():
             sr.key_down("shift")
+            time.sleep(random.uniform(0.02, 0.05) * pace)
             tap(ch.lower())
+            time.sleep(random.uniform(0.01, 0.03) * pace)
             sr.key_up("shift")
         else:
             tap(ch)
-        time.sleep(0.03 * pace)
+        time.sleep(random.uniform(0.02, 0.06) * pace)
 
 
 def set_field(hwnd, x, y, value, width=12):
@@ -974,6 +1009,7 @@ def set_field(hwnd, x, y, value, width=12):
     sr.click(hwnd, x + 30, y, jitter_x=2, jitter_y=1)
     for _ in range(width):
         sr.press_key("backspace")
+        time.sleep(random.uniform(0.02, 0.05))   # (was nothing between two presses: not a person's)
     type_text(str(value))
 
 
@@ -1214,7 +1250,7 @@ def add_listing(hwnd, e):
         MISS_MOVED[0] = _miss_moved(f0, sr.grab(hwnd), inv, e["slot"])
         return False, "the TO SELL box didn't open" + (f" (the game: {said!r})" if said else "")
     # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
-    if e["kind"] != "NX" or e["count"] != 1:
+    if e["kind"] not in ("NX", "equip") or e["count"] != 1:   # (a piece: the count stays 1)
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
     set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"], width=2)
     # (the hand left on the price field covers its last digits: "11999" read "119", 00:21: moved on to OK, where it
@@ -2349,6 +2385,10 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
     if not targets:
         return "full"
     for k, (x, fy, target) in enumerate(targets):
+        if STOP_SEARCH is not None and STOP_SEARCH():   # (a buy order: no further spot walked to; was: every spot of
+            log("  the search stopped: a buy order came")   # the room first, up to 4, then the walk back out)
+            close_inventory(hwnd)
+            return "error"
         where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
         floor = FLOOR_NAME[fy]
         if not SPACE_ONLY and _still_ready(hwnd, ready) is None:   # (owner, 2026-10-16: "TOO FUCKING SLOW": the
@@ -2784,7 +2824,7 @@ def try_last_spot(hwnd, ch, log=print):
         if here != "entrance" and not rm.back_to_entrance(hwnd, log):
             return "skip", ch, None
         if ch != lc:
-            if not rm.change_channel_persistently(hwnd, lc, log):
+            if not rm.change_channel_persistently(hwnd, lc, log, stop=STOP_SEARCH):
                 return "skip", ch, None
             import channel as chan
             ch = sr.CHANNEL = chan.STATE.get("channel") or lc
@@ -3107,7 +3147,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
             log(f"Ch {nch} room {room}" + (f": {chances[(nch, room)]:.0%} chance of space" if chances else "")
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:
-                if not rm.change_channel_persistently(hwnd, nch, log):
+                if not rm.change_channel_persistently(hwnd, nch, log, stop=STOP_SEARCH):
                     log(f"  couldn't change to channel {nch}")
                     left = {p for p in left if p[0] != nch}
                     here = rm.where_am_i(hwnd, fresh=True, log=log)

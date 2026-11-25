@@ -377,37 +377,49 @@ def _position_list(b, off):
 
 
 def field_inventory(b):
-    """Our inventory in a set field that carries the character: {"use" | "setup" | "etc" | "cash": {position (1 the
-    first slot): [item_id, quantity]}, "other": the number of items in the lists before those four (the Equip and Deco
-    tabs' among them: which list is which isn't known yet, 2026-11-25, :8 holds none)}; without what's worn (the
-    first list). None when the lists don't parse."""
+    """Our inventory in a set field that carries the character: {"equip" | "use" | "setup" | "etc" | "cash": {position
+    (1 the first slot): [item_id, quantity]}, an Equip tab's item with its record as a third (its stats, for its price),
+    "other": the number of items in the lists that are none of these (the Deco tab's among them: which list isn't
+    known)}; without what's worn (the first list). The Equip tab's list: EQUIP_LIST, else EQUIP_GUESS. None when the
+    lists don't parse."""
     lists = field_lists(b)
     if lists is None or len(lists) < 6:
         return None
+    k = EQUIP_LIST[0] if EQUIP_LIST[0] is not None else EQUIP_GUESS[0]
     out = {tab: {pos: [it["item_id"], it["qty"] or 1] for pos, it in one.items()}
            for tab, one in zip(INVENTORY_TABS[1:], lists[-4:])}
-    out["other"] = sum(len(one) for one in lists[1:-4])
+    out["equip"] = {pos: [it["item_id"], 1, it] for pos, it in lists[k].items()} if 1 <= k < len(lists) - 4 else {}
+    out["other"] = sum(len(one) for i, one in enumerate(lists[:-4]) if i not in (0, k))
     return out
+
+
+def copy_stats(it):
+    """An equipment item's record (an inventory's or a shop's) as the stats the shop reader keeps for a listing
+    (listing's: what equip_feed.copy_key reads), or None."""
+    try:
+        return listing(dict(it, bundles=1, per=1, price=0), 0)["stats"]
+    except (UnknownItem, KeyError, TypeError):
+        return None
 
 
 def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
     count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash), u16 position, then: type 0 (a
     new slot) the item's record; type 1 (a stack's new count) u16; type 3 (the slot emptied) nothing. Seen 2026-11-24/25:
-    12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. True when every change
-    was understood and made; False (another type, the Equip tab, bytes left over): the inventory isn't known until the
-    next set field with the character."""
+    12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. The Equip tab (tab 1) is
+    read the same; none seen yet (equipment bought since 2026-11-25). True when every change was understood and made;
+    False (another type, bytes left over): the inventory isn't known until the next set field with the character."""
     try:
         n, off = struct.unpack_from("<i", b, 4)[0], 9
         for _ in range(n):
             kind, tab, pos = b[off], b[off + 1], struct.unpack_from("<H", b, off + 2)[0]
             off += 4
-            if not 2 <= tab <= 5:
+            if not 1 <= tab <= 5:
                 return False
             slots = inv[INVENTORY_TABS[tab - 1]]
             if kind == 0:
                 it, off = _item(b, off, strict=False)
-                slots[pos] = [it["item_id"], it["qty"] or 1]
+                slots[pos] = [it["item_id"], it["qty"] or 1] + ([it] if tab == 1 else [])   # (equipment: its record too)
             elif kind == 1:
                 slots[pos][1] = struct.unpack_from("<H", b, off)[0]
                 off += 2
@@ -435,6 +447,8 @@ def field_lists(b):
         for more in (3, 2):
             flag = b[off]
             off += 1
+            if not lists:
+                EQUIP_GUESS[0] = 1 + (not flag)   # (the list after what's worn and, with the flag 0, one more)
             for _ in range(1 + (not flag) + more):
                 one, off = _position_list(b, off)
                 lists.append(one)
@@ -444,6 +458,22 @@ def field_lists(b):
     except (Unknown, struct.error, IndexError):
         return None
     return lists
+
+
+EQUIP_GUESS = [2]     # where the Equip tab's list should be among field_lists' (set by its last call)
+EQUIP_LIST = [None]   # ... where it was found instead, once an equipment item we were sent showed up in another list
+                      # (Feed._take; None: the guess). Not seen on real data as of 2026-11-25: no account held any
+                      # equipment unworn; the first list is what's worn on :7 and :8 (positions 5, 6, 7, 11).
+
+
+def learn_equip_list(lists, held):
+    """The index of the list (after what's worn, before the Use tab's) holding every equipment item of held
+    ({position: [item_id, ...]}: what the inventory's own messages put in the Equip tab) at its position; None when no
+    list does, or held is empty."""
+    for k in range(1, len(lists) - 4):
+        if held and all(pos in lists[k] and lists[k][pos]["item_id"] == v[0] for pos, v in held.items()):
+            return k
+    return None
 
 
 def stat_mesos(b):
@@ -616,7 +646,16 @@ class Feed:
             self.channel = channel_of(body)
             self._mesos(t, field_mesos(body))
             if len(body) >= 1000:   # (the character's data: the inventory whole, as it stands now)
+                held = (self.inventory or {}).get("equip") or {}
                 self.inventory = field_inventory(body)
+                # (the Equip tab's list is a guess until an equipment item we hold, known from the inventory's own
+                #  messages, is found in the character's data: in another list, that list from then on)
+                if held and self.inventory is not None and any(
+                        (self.inventory["equip"].get(pos) or [None])[0] != v[0] for pos, v in held.items()):
+                    k = learn_equip_list(field_lists(body), held)
+                    if k is not None and k != (EQUIP_LIST[0] if EQUIP_LIST[0] is not None else EQUIP_GUESS[0]):
+                        EQUIP_LIST[0] = k
+                        self.inventory = field_inventory(body)
         elif op in ("user_enter_field", "user_leave_field") and self.room_at is not None and t < self.room_at:
             return   # (a player of a room left before)
         elif op == "user_enter_field":
@@ -823,7 +862,7 @@ def store_list(since):
 def order_slot(since, order):
     """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
     (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that
-    does, else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
+    does (never for equipment: another slot is another copy), else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
     fresh recording, no single shop opened, an item not known): the screen decides."""
     if FEED is None or not FEED.fresh():
         return None
@@ -839,6 +878,10 @@ def order_slot(since, order):
     except (OSError, Unknown, *BAD_LINE):
         return None
     its = [it for it in its if it["bundle_size"] == order["bundle_size"]]
+    if any(slots[it["position"]]["kind"] == 1 for it in its):
+        # (equipment: each copy has its own stats, and the order is for the one in its slot: never another copy of the
+        #  item at that price; owner, 2026-11-25: equipment bought)
+        its = [it for it in its if it["position"] == order["slot"] - 1]
     if not its:
         return False
     it = next((i for i in its if not i["sold"]), its[0])
@@ -1225,8 +1268,9 @@ def _scan(hwnd, room, since, log, shot=True):
     if FEED is None or not FEED.fresh():
         return None
     import buyer
-    if sr.BUY_HOOK is not None and (buyer.settings()[0] or getattr(buyer, "TEST_ORDERS", None)):
-        return None   # (live buying, or its test: the buyer clicks rows on the screen as it reads them)
+    if sr.BUY_HOOK is not None and getattr(buyer, "TEST_ORDERS", None):
+        return None   # (a test order's trip: the buyer clicks rows on the screen as it reads them. A scrape never buys since
+        #  9400317, so a buy-order runner's scraping reads the server's data too; owner, 2026-11-25: ":8 packet style")
     sr._check_interrupt()
     opens = FEED.opened_since(int(since * 1e9), WAIT_S)
     late = False

@@ -322,8 +322,12 @@ try:
           ps.scan(None, 17, since, log=logs.append)["title"], "NX")
     screen["title"] = ("NX", True)
     buyer.settings = lambda: (True, False)
-    check("scan: live buying: the screen is read", ps.scan(None, 17, since, log=logs.append), None)
+    check("scan: a buy-order runner (live) scraping: the server's data (a scrape never buys)",
+          ps.scan(None, 17, since, log=logs.append)["title"], "NX")
     buyer.settings = lambda: (False, False)
+    buyer.TEST_ORDERS[:] = [{"id": 1}]
+    check("scan: a test order's trip: the screen is read (the buyer clicks its row)", ps.scan(None, 17, since, log=logs.append), None)
+    buyer.TEST_ORDERS.clear()
     check("scan: nothing opened since the click: the screen is read",
           ps.scan(None, 17, (t0 + 12 * MS) / 1e9 + 1, log=logs.append), None)   # (the shop before it: taken by a scan)
     ps.FEED.used.clear()                       # (as if the shop that opened 1 s before the click was never read)

@@ -115,6 +115,7 @@ elif not plan_only:
     #  in, is the plan's, and nothing to list is known before any walking)
     _pre = {tab: store.server_tab(tab) for tab in store.STOCK_TABS}
     if all(v is not None for v in _pre.values()):
+        _pre["equip"] = store.server_tab("equip") or []   # (equipment: by the server's data only, see below)
         import store_policy
         _feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
         _planned = store.plan(_pre, _feed, store_policy._buys(), split=store.partner_held_ids())[0]
@@ -153,6 +154,11 @@ if not already_open:
             continue
         inventory[tab] = store.read_tab(hwnd, tab)
         lap(f"inventory {tab} tab read ({len(inventory[tab])} items)")
+    # (the Equip tab: by the game server's data only (each copy's stats price it, store.equip_fair; a copy read on the
+    #  screen has none); owner, 2026-11-25: equipment bought, so listed)
+    if "equip" not in inventory and store.server_tab("equip"):
+        inventory["equip"] = store.server_tab("equip")
+        lap(f"inventory equip tab read ({len(inventory['equip'])} items)")
     feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
     import store_policy
     buys = store_policy._buys()
