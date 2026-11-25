@@ -23,6 +23,7 @@ this tab shows follows from the scan: when it ends, and whether its seller's lat
 If anything before C changed (a late upload, a correction: _frozen_fp), it is all built again from the start, a
 stretch of days at a time (the same code, the same memory).
 """
+import difflib
 import json
 import math
 import os
@@ -170,6 +171,26 @@ def groups_of(db):
 
 
 # ---------------------------------------------------------------- the scans' chain and the rooms' crawls
+class _QuickMatcher(difflib.SequenceMatcher):
+    """ratio(), but difflib's two quick upper bounds first: one under LEAST is returned as it is. sales.previous_scan only
+    asks whether two names' ratio reaches SIMILAR or SIMILAR_SELLER (both at least LEAST), so its answers are the same; a
+    seller new to a room is compared with every other seller there, and the full ratio was half the time of chaining a
+    scan (611,000 of them for 14,600 scans, 2026-11-24). Not changed in sales.py itself: the central server works every
+    sale out again when that file changes at all."""
+    LEAST = 0.8
+
+    def ratio(self):
+        for bound in (self.real_quick_ratio, self.quick_ratio):
+            r = bound()
+            if r < self.LEAST:
+                return r
+        return difflib.SequenceMatcher.ratio(self)
+
+
+class _QuickDifflib:
+    SequenceMatcher = _QuickMatcher
+
+
 def update_pred(db, st, since, log):
     """pred: every usable scan after `since` (julian day; None: all) chained again (sales.previous_scan); the rows of
     scans after it that are gone or not usable any more taken out."""
@@ -180,11 +201,16 @@ def update_pred(db, st, since, log):
     st.execute("BEGIN")
     st.execute("DELETE FROM pred WHERE t > ?", (lo,))
     n = 0
-    for sid, t, usable in rows:
-        if usable:
-            prev, _ = SALES.previous_scan(db, SALES._scan(db, "id = ?", (sid,)))
-            st.execute("INSERT OR REPLACE INTO pred VALUES (?, ?, ?)", (sid, prev["id"] if prev is not None else None, t))
-            n += 1
+    assert min(SALES.SIMILAR, SALES.SIMILAR_SELLER) >= _QuickMatcher.LEAST
+    real, SALES.difflib = SALES.difflib, _QuickDifflib
+    try:
+        for sid, t, usable in rows:
+            if usable:
+                prev, _ = SALES.previous_scan(db, SALES._scan(db, "id = ?", (sid,)))
+                st.execute("INSERT OR REPLACE INTO pred VALUES (?, ?, ?)", (sid, prev["id"] if prev is not None else None, t))
+                n += 1
+    finally:
+        SALES.difflib = real
     st.execute("COMMIT")
     db.row_factory = None
     log(f"  chained {n:,} scans to their previous look ({time.time() - t0:.1f} s)")
@@ -843,11 +869,13 @@ def _switch(st, out):
 def _frozen_fp(db, cut):
     """What a late upload or a correction before `cut` changes (deploy/fetch_central.py's rule: the tables only grow; a
     scan left out or put in another session, a sale worked out again, a crawl finished later all show in these sums;
-    a listing changes after its scan only by a correction or a removal, and those are written down in their own tables)."""
+    a listing changes after its scan only by a correction or a removal, and those are written down in their own tables).
+    The sales' ids too: the server takes a sale out and works it out again under a new id, and the equipment model's kept
+    rows are by sale id."""
     one = lambda q, *a: list(db.execute(q, a).fetchone())   # noqa: E731
     return [one("SELECT COUNT(*), COUNT(excluded), TOTAL(complete), TOTAL(session_id), TOTAL(crawl_id), TOTAL(room) "
                 "FROM scans WHERE julianday(scanned_at) <= ?", cut),
-            one("SELECT COUNT(*), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id) FROM sales WHERE julianday(seen_at) <= ?", cut),
+            one("SELECT COUNT(*), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id), TOTAL(id) FROM sales WHERE julianday(seen_at) <= ?", cut),
             one("SELECT COUNT(*), TOTAL(finished_all), TOTAL(channel_confirmed IS 0), TOTAL(server_shop_count), TOTAL(room) "
                 "FROM crawls WHERE julianday(started_at) <= ?", cut),
             one("SELECT COUNT(*), TOTAL(is_cash), TOTAL(item_id), TOTAL(length(category)), TOTAL(length(name)) FROM game_items"),

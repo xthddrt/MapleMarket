@@ -201,9 +201,9 @@ def main():
     checks.append(("the middle copy from counts is ED._middle", bad, 0))
     names = ["".join(r.choice("abcdefgKLM01 ") for _ in range(r.randint(1, 12))) for _ in range(120)]
     names += [n[:-1] for n in names[:40]] + [n + "x" for n in names[:40]]
-    bad = sum(sales._alike(a.lower(), b.lower(), 0.8) != (difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.8)
-              for a in names for b in names)
-    checks.append(("sales._alike is difflib's ratio at the threshold", bad, 0))
+    bad = sum((fair._QuickMatcher(None, a.lower(), b.lower()).ratio() >= least) != (difflib.SequenceMatcher(None, a.lower(), b.lower()).ratio() >= least)
+              for a in names for b in names for least in (sales.SIMILAR_SELLER, sales.SIMILAR))
+    checks.append(("the quick name match answers as difflib's ratio at sales.py's thresholds", bad, 0))
     # the model's constants are fair_simple's (read from its source: it loads the research database when imported)
     src = ast.parse(open(os.path.join(ROOT, "research", "fairprice", "fair_simple.py"), encoding="utf-8").read())
     want = {}
