@@ -204,6 +204,18 @@ checks.append(("rounding: always DOWN (owner, 2026-11-16; was the closest, up as
                [buy_rule.store_price(f, 1.0) for f in (188_600, 188_400, 5_996, 1_880_000, 6_377, 800)],
                [187_999, 187_999, 5_989, 1_879_999, 6_369, 800]))
 
+# the store's name from what it lists (owner, 2026-11-25: "Eq Nx Scroll if it has any of those. if not just items. and
+# if just one then just that. so in this case right now it will be Eq Scroll")
+_L = lambda kind, iid: {"kind": kind, "item_id": iid}
+_names = []
+for _listings in ([_L("equip", 1060063), _L("equip", 1040067), _L("scroll", 2040502)],   # (Brahma's store, 2026-11-25)
+                  [_L("equip", 1060063), _L("NX", 5000000), _L("scroll", 2040502), _L("scroll", 2000000)],
+                  [_L("NX", 5000000)], [_L("scroll", 2040502)], [_L("scroll", 2000000), _L("scroll", 4000036)], []):
+    store.note_plan(_listings)
+    _names.append(store.store_name())
+checks.append(("the store's name: Eq, Nx, Scroll for what it lists, in that order; none of them, or not known: Items",
+               _names, ["Eq Scroll", "Eq Nx Scroll", "Nx", "Scroll", "Items", "Items"]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

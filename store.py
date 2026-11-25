@@ -725,24 +725,24 @@ LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price),
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
-STORE_NAME = "NX and Scrolls"   # (owner, 2026-10-11 night): the name when what it will list isn't known
-PLANNED_KINDS = [None]   # the kinds ("NX", "scroll") of the last plan made in this runner: the store's name from them
+STORE_NAME = "Items"   # the name when what it will list isn't known, or none of it is equipment, NX or a scroll
+PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "other") of the last plan made in this runner: the name
 
 
 def store_name():
-    """The name typed for our store (owner, 2026-10-16): "Scrolls" when all it lists is scrolls, "NX" when just NX,
-    "NX and Scrolls" when both, or when the plan isn't known yet (the name is typed before the items are listed: the
-    last plan made, by count_listable before a search or by the last opening, a reprice's)."""
-    kinds = frozenset(PLANNED_KINDS[0] or ())
-    if "other" in kinds:   # (other stock than NX and stat scrolls, listed since 2026-11-25: the names are Claude's pick)
-        return "Scrolls and more" if "scroll" in kinds else "Items"
-    return {frozenset({"scroll"}): "Scrolls", frozenset({"NX"}): "NX"}.get(kinds, STORE_NAME)
+    """The name typed for our store (owner, 2026-11-25: "Eq Nx Scroll if it has any of those. if not just items. and if
+    just one then just that"): "Eq", "Nx" and "Scroll" for the kinds it lists, in that order ("Eq Scroll", "Nx", ...),
+    else "Items". The name is typed before the items are listed: the last plan made, by count_listable before a search
+    or by the last opening, a reprice's. (Was 2026-10-16: "Scrolls", "NX", "NX and Scrolls"; "Scrolls and more", "Items".)"""
+    kinds = PLANNED_KINDS[0] or ()
+    return " ".join(w for k, w in (("equip", "Eq"), ("NX", "Nx"), ("scroll", "Scroll")) if k in kinds) or STORE_NAME
 
 
 def note_plan(listings):
-    """The plan's kinds kept for store_name: "NX", "scroll" (a stat scroll) or "other"."""
+    """The plan's kinds kept for store_name: "equip", "NX", "scroll" (a scroll: STAT_SCROLL_IDS) or "other"."""
     lo, hi = trade_items.STAT_SCROLL_IDS
-    PLANNED_KINDS[0] = {e["kind"] if e["kind"] == "NX" or lo <= e["item_id"] <= hi else "other" for e in listings} or None
+    PLANNED_KINDS[0] = {e["kind"] if e["kind"] in ("equip", "NX") else "scroll" if lo <= e["item_id"] <= hi else "other"
+                        for e in listings} or None
 
 
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
