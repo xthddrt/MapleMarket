@@ -922,10 +922,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
         if e["kind"] == "NX":
             nx_listed.add(e["item_id"])
         chosen.append(e)
-    # (the store's order: NX first, then the scrolls by their price each, the dearest first (owner, 2026-10-14: "you
-    # list it in the order of most expensive per scroll cost. so highest unit cost. this is for buyers to easily go
-    # through the scroll list"); the choice of the slots above is unchanged)
-    chosen.sort(key=lambda e: (e["kind"] != "NX", -e["price"], -e["proceeds"]))
+    # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
+    # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
+    # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
+    # the slots above is unchanged)
+    chosen.sort(key=lambda e: ({"equip": 0, "NX": 1}.get(e["kind"], 2), -e["price"], -e["proceeds"]))
     return chosen, notes
 
 

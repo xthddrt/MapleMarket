@@ -37,7 +37,7 @@ checks.append(("3 slots: then the big margin (29k back) over the NX hat (19k bac
                sorted(e["name"] for e in chosen), ["Big Margin", "Cheap Bulk", "Dear Single"]))
 store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
-checks.append(("store order: NX first, then the scrolls by price each, the dearest first (owner, 2026-10-14)",
+checks.append(("store order: NX before the scrolls, each by price each, the dearest first (owner, 2026-10-14)",
                [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
 chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != 1])
 checks.append(("held but never bought by the buyer (owner, 2026-11-25: \"list all the item of value we have\"): every unit "
@@ -53,6 +53,11 @@ checks.append(("an equipment piece: listed at its copy's fair rounded down (not 
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
                ([("Red Hat", "equip", 1, 86_999)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
+chosen, _ = store.plan({"use": inventory["use"][:2], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
+                       {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
+checks.append(("store order: equipment, then NX, then scrolls, each the dearest first (owner, 2026-11-25: \"equip first, "
+               "then nx then scroll. and in order of expensive to cheap\")", [e["name"] for e in chosen],
+               ["Red Hat", "Hat NX", "Dear Single", "Cheap Bulk"]))
 import buyer as _buyer  # noqa: E402
 import packet_shop as _ps  # noqa: E402
 _tab, _stats = _buyer.equip_table, _ps.copy_stats
