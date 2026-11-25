@@ -1,7 +1,9 @@
-"""Buying to sell to an NPC (owner, 2026-11-25: "lets do worth 2k+ and every item 25%+ under NPC ... i want as simple
-decisions as possible"). Offline: the scraper's room rule (buyer.npc_offer / send_npc_room), the buyer's check of an
-NPC order (order_units), NPC orders claimed after the others (central_server), each item where it pays more
-(store.to_npc / plan) and the trip before the store at 20,000+ (npc_trip.sell_held).
+"""Buying to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
+trigger if its a good enough order ... have all those items classified as npc sell. so anytime before a shop is open
+you go to npc to sell them if theres atleast 25k of liquidation value or more ... some sort of discount factor based
+on total fair price (in this case npc price)"). Offline: the NPC S-curve (buyer.npc_share / npc_buy), the scraper's
+order (buyer.on_page -> npc_offer), the buyer's check of it (order_units), the items we sell to an NPC
+(store.npc_sell / plan) and the trip before a store at 25,000+ (npc_trip.sell_held).
 
     python tests/test_npc_buying.py      ends with FAILURES: n
 """
@@ -10,11 +12,8 @@ import sys
 import tempfile
 
 TMP = tempfile.mkdtemp()
-os.environ["MARKET_ROOT"] = TMP
-os.environ["MARKET_DB"] = os.path.join(TMP, "central.db")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import buyer  # noqa: E402
-import central_server as cs  # noqa: E402
 import npc_trip  # noqa: E402
 import orders  # noqa: E402
 import shop_reader as sr  # noqa: E402
@@ -23,79 +22,64 @@ import store  # noqa: E402
 checks = []
 NPC = {4010005: 100, 2000005: 2500, 2040502: 1, 5000000: 0, 1050028: 19800}   # (game_items' npc_price)
 buyer.npc_price = lambda iid: NPC.get(iid, 0)
+TRADED = {2040502, 5000000}
+buyer.traded = lambda iid: iid in TRADED
 
-# the scraper: offers noted at 75% of the NPC price or less, sent at the room's end when they bring 2,000+
+# the curve: more edge for a smaller total NPC value, never less than 25% under
+share = {v: round(buyer.npc_share(v), 2) for v in (1000, 3000, 5000, 8000, 20000, 100000)}
+checks.append(("npc_share by the offer's total NPC value", share,
+               {1000: 0.0, 3000: 0.29, 5000: 0.63, 8000: 0.73, 20000: 0.75, 100000: 0.75}))
+checks.append(("npc_buy: 100 ores (10,000 at the NPC) at 74 each: a buy; at 76: not", (
+    buyer.npc_buy(4010005, 74, 100), buyer.npc_buy(4010005, 76, 100)), (True, False)))
+checks.append(("... 20 ores (2,000) at 10 each: not (too little to be worth a trip)", buyer.npc_buy(4010005, 10, 20), False))
+checks.append(("... a scroll (NPC 1) or NX (none): never", (buyer.npc_buy(2040502, 0.1, 999), buyer.npc_buy(5000000, 1, 9)),
+               (False, False)))
+buyer.USE_NPC_CURVE = False
+checks.append(("USE_NPC_CURVE off: the flat 25% (20 ores at 75 each: a buy)", buyer.npc_buy(4010005, 75, 20), True))
+buyer.USE_NPC_CURVE = True
+
+# the scraper: a normal order, sent at once from its page check
 sent = []
 orders.sends_orders = lambda: True
 orders.send = lambda o: sent.append(o)
 buyer.sync_client.load_config = lambda: {"machine": "pc6"}
-sr.CURRENT_SIGN, sr.CURRENT_TITLE, sr.CHANNEL = (100, 200), "ores", 7
-offer = lambda iid, price, qty=1: {"item_id": iid, "item_name": f"item {iid}", "price": price, "bundle_size": 1,
-                                   "quantity": qty}
-for it in (offer(4010005, 75, 20), offer(4010005, 76, 50), offer(2000005, 1875, 1)):   # (75 ok, 76 not, 1,875 = 75%)
-    buyer.npc_offer(it, it["price"], 1, 3, "Bo")
-buyer.send_npc_room(log=lambda m: None)
-checks.append(("a room bringing 500 + 625 = 1,125 at the NPC: not sent", sent, []))
-for it in (offer(4010005, 50, 30), offer(2000005, 1000, 1)):   # (1,500 + 1,500)
-    buyer.npc_offer(it, it["price"], 1, 4, "Al")
-buyer.send_npc_room(log=lambda m: None)
-checks.append(("a room bringing 3,000: both sent as NPC orders", [(o["item_id"], o["units"], o["purpose"],
-                                                                    o["expected_profit"]) for o in sent],
-               [(4010005, 30, "npc", 1500), (2000005, 1, "npc", 1500)]))
-sent.clear()
-buyer.npc_offer(offer(2040502, 0.5), 0.5, 1, 5, "Cy")   # (a scroll: NPC price 1)
-buyer.npc_offer(offer(5000000, 1), 1, 1, 5, "Cy")       # (NX: none)
-checks.append(("a scroll (NPC 1) and NX (no NPC price): never noted", buyer.NPC_ROOM["orders"], []))
-
-# the same through the scraper's page check (buyer.on_page): an ore we don't trade, at half its NPC price
 buyer.feed = lambda: {}
 buyer.verified = lambda it: True
-buyer.NPC_ROOM.update(at=None, orders=[])
-page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 40, "position": 2}]
+sr.CURRENT_SIGN, sr.CURRENT_TITLE, sr.CHANNEL = (100, 200), "ores", 7
+page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 100, "position": 2},
+        {"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 20, "position": 3}]
 buyer.on_page(page, 0, None, None, "Di", 6)
-checks.append(("on_page: an ore at 50 (NPC 100) noted for the room, slot 3, 40 units",
-               [(o["item_id"], o["slot"], o["units"], o["expected_profit"]) for o in buyer.NPC_ROOM["orders"]],
-               [(4010005, 3, 40, 2000)]))
-buyer.NPC_ROOM.update(at=None, orders=[])
+checks.append(("on_page: 100 ores at 50 (5,000 more at the NPC): an order, slot 3; 20 at 50 (1,000 more): none",
+               [(o["item_id"], o["slot"], o["units"], o["expected_profit"], "purpose" in o) for o in sent],
+               [(4010005, 3, 100, 5000, False)]))
 
-# the buyer: an NPC order still 25%+ under, else declined
-o = {"purpose": "npc", "item_id": 4010005, "price": 75, "bundle_size": 1, "units": 40}
-checks.append(("order_units: an NPC order at 75%: all its units", buyer.order_units(o), (40, "for the NPC")))
-checks.append(("... at 80% (the NPC price misread, or changed): declined",
-               buyer.order_units(dict(o, price=80))[0], 0))
+# the buyer: the same rule on the order
+o = {"item_id": 4010005, "price": 50, "bundle_size": 1, "units": 100}
+checks.append(("order_units: the order still a buy: all its units", buyer.order_units(o),
+               (100, "a buy to sell to an NPC")))
+checks.append(("... at 80 each: declined", buyer.order_units(dict(o, price=80))[0], 0))
 
-# the server: an NPC order waits for the others
-cs.DB = cs.open_db()
-order = lambda **k: dict({"machine": "pc6", "channel": 1, "room": 1, "seller": "x", "slot": 1, "item_id": 4010005,
-                          "item_name": "ore", "price": 50, "bundle_size": 1, "units": 10}, **k)
-cs.post_orders({"orders": [order(purpose="npc", channel=9, room=9)]})
-cs.post_orders({"orders": [order(item_id=2043101, item_name="scroll", price=5000, seller="y")]})
-got = cs.claim_orders({"machine": "linux4"})["orders"]
-checks.append(("claim: the usual order first, though the NPC one is older", [r["purpose"] for r in got], [None]))
-got = cs.claim_orders({"machine": "linux4"})["orders"]
-checks.append(("... then the NPC order", [r["purpose"] for r in got], ["npc"]))
+# the store: what we don't trade is sold to an NPC, never listed
+checks.append(("npc_sell: an ore, a Power Elixir (not traded, an NPC price): yes",
+               (store.npc_sell("etc", 4010005), store.npc_sell("use", 2000005)), (True, True)))
+checks.append(("... a stat scroll (traded), NX (cash tab): no", (store.npc_sell("use", 2040502),
+                                                                store.npc_sell("cash", 5000000)), (False, False)))
+store.equip_fair = lambda iid, copy: {"good": 90_000.0}.get((copy or {}).get("is"))
+checks.append(("... an equipment copy the table prices: no; one it can't: yes",
+               (store.npc_sell("equip", 1050028, {"is": "good"}), store.npc_sell("equip", 1050028, {"is": "odd"})),
+               (False, True)))
 
-# the store: each item where it pays more
-checks.append(("to_npc: ore NPC 100 vs the store's 95 less 3%: the NPC", store.to_npc(4010005, 95), True))
-checks.append(("... Power Elixir NPC 2,500 vs the store's 2,999 less 3% (2,909): the store",
-               store.to_npc(2000005, 2999), False))
-checks.append(("... nothing the store can price, an NPC price: the NPC", store.to_npc(1050028, None), True))
-checks.append(("... a scroll (NPC 1): never", store.to_npc(2040502, None), False))
-
-# the trip before the store: from 20,000 at the NPC
+# the trip before a store: from 25,000 at the NPC
 trips = []
-store.server_tab = lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": 199, "item_id": 4010005}]}.get(
-    tab, [])
-npc_trip.sync_client = buyer.sync_client
-buyer.sync_client.get = lambda cfg, path, timeout=0: {"items": [{"item_id": 4010005, "fair": 95}]}
-npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 19900
-checks.append(("199 ores (19,900 at the NPC): no trip", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
-               (0, [])))
-store.server_tab = lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": 200, "item_id": 4010005}]}.get(
-    tab, [])
+inv = lambda n: (lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": n, "item_id": 4010005}]}.get(tab, []))
+npc_trip.trip = lambda hwnd, items, log: trips.append(items) or 24900
 npc_trip.SALES_LOG = os.path.join(TMP, "npc_sales.jsonl")
-checks.append(("200 ores (20,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), trips),
-               (19900, [[("etc", "Orihalcon Ore", 200, 100)]])))
+store.server_tab = inv(249)
+checks.append(("249 ores (24,900 at the NPC): no trip", (npc_trip.sell_held(None, log=lambda m: None), list(trips)),
+               (0, [])))
+store.server_tab = inv(250)
+checks.append(("250 ores (25,000): the trip, every unit", (npc_trip.sell_held(None, log=lambda m: None), trips),
+               (24900, [[("etc", "Orihalcon Ore", 250, 100)]])))
 
 bad = 0
 for name, g, want in checks:

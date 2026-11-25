@@ -643,8 +643,7 @@ def open_ops_db(main=None):
     cols = [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]
     if "ref_image" not in cols:
         db.execute("ALTER TABLE buy_orders ADD COLUMN ref_image TEXT")
-    if "purpose" not in cols:
-        db.execute("ALTER TABLE buy_orders ADD COLUMN purpose TEXT")
+
     copied = {t for (t,) in db.execute("SELECT tbl FROM ops_copied")}
     for t in OPS_TABLES:   # (each table copied from the main database once, when ops.db first has it and it's empty)
         if t in copied:
@@ -681,10 +680,7 @@ def _central_ro():
 
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
-              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image",
-              "purpose")
-# purpose: "npc" for an offer bought to sell to an NPC (owner, 2026-11-25: every item 25%+ under its NPC price, 2,000+ a
-# room); claimed only when no other order waits (claim_orders); None for the usual buy
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image")
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
 ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:
@@ -776,7 +772,7 @@ def claim_orders(body):
                 rows = [r for r in open_ if (r["channel"], r["room"]) == (open_[0]["channel"], open_[0]["room"])]
             else:
                 first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
-                                   "OR for_account = ?) ORDER BY purpose IS 'npc', id LIMIT 1", (account,)).fetchone()
+                                   "OR for_account = ?) ORDER BY id LIMIT 1", (account,)).fetchone()
                 if first is None:
                     return {"orders": []}
                 rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "

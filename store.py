@@ -551,38 +551,31 @@ def server_tab(tab):
             for pos, v in sorted(inv[tab].items()) if v[0] not in PERMIT_IDS and pos < 0x8000]
 
 
-NPC_TRIP_MIN = 20_000   # what we hold for an NPC is sold there (npc_trip.sell_held) just before the store opens, once
-                        # it would bring this much there (owner, 2026-11-25)
+NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before a store opens, once it brings this much
+                        # there (owner, 2026-11-25: "anytime before a shop is open you go to npc to sell them if theres
+                        # atleast 25k of liquidation value or more"; open_own -> npc_trip.sell_held)
 
 
-def to_npc(item_id, store_each):
-    """True when an NPC pays more for this item than our store would (its price there less the fee), or the store
-    can't price it and an NPC can (owner, 2026-11-25: "as simple decisions as possible": each item goes where it pays
-    more; nothing remembers why it was bought). A scroll's NPC price is 1, NX has none: never."""
+def npc_sell(tab, item_id, copy=None):
+    """True for an item we sell to an NPC, never list (owner, 2026-11-25: "you should just have all those items
+    classified as npc sell"): one we don't trade (not NX, a stat scroll or stars: buyer.traded; not an equipment copy
+    the Equipment tab prices: equip_fair) that has an NPC price (more than 1)."""
     import buyer
-    npc = buyer.npc_price(item_id)
-    return npc > 1 and (store_each is None or npc >= store_each * (1 - FEE))
+    if tab in ("deco", "cash") or buyer.npc_price(item_id) <= 1:
+        return False
+    if tab == "equip":
+        return equip_fair(item_id, copy) is None
+    return not buyer.traded(item_id)
 
 
-def npc_bound(inventory, feed):
-    """[(tab, name, units, NPC price each)] of what we hold that goes to an NPC (to_npc), from plan()'s inventory:
-    the Equip, Use, Setup and Etc tabs (never NX, nor a star or bullet set: a set's NPC price isn't its price)."""
+def npc_bound(inventory):
+    """[(tab, name, units, NPC price each)] of what we hold that we sell to an NPC (npc_sell), from plan()'s inventory:
+    the Equip, Use, Setup and Etc tabs."""
     import buyer
-    out = []
-    for tab in ("equip", "use", "setup", "etc"):
-        for s in inventory.get(tab) or []:
-            iid = s.get("item_id")
-            if iid is None or iid // 10000 in trade_items.RECHARGE or iid in trade_items.HOLD_IDS:
-                continue
-            if tab == "equip":
-                fair = equip_fair(iid, s.get("copy"))
-                each = None if fair is None else sell_price(fair, kind="equip")
-            else:
-                row = feed.get(iid)
-                each = None if row is None else sell_price(row["fair"], kind="scroll")
-            if to_npc(iid, each):
-                out.append((tab, s["name"], s.get("count") or 1, buyer.npc_price(iid)))
-    return out
+    return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]))
+            for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
+            if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
+            and npc_sell(tab, s["item_id"], s.get("copy"))]
 
 
 def equip_fair(item_id, copy):
@@ -908,16 +901,19 @@ def plan(inventory, feed, buys, listed=(), split=()):
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 fair_copy = equip_fair(iid, s.get("copy"))
                 if fair_copy is None:
-                    notes.append(f"{s['name']}: " + ("to the NPC (the equipment table can't price this copy)"
-                                                     if to_npc(iid, None) else
+                    notes.append(f"{s['name']}: " + ("sold to an NPC (the equipment table can't price this copy)"
+                                                     if npc_sell(tab, iid, s.get("copy")) else
                                                      "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
             else:
+                if npc_sell(tab, iid):   # (an item we don't trade: sold to an NPC, never listed)
+                    import buyer
+                    notes.append(f"{s['name']}: sold to an NPC ({buyer.npc_price(iid):,} each)")
+                    continue
                 row = feed.get(iid)
             if row is None:
-                notes.append(f"{s['name']}: " + ("to the NPC (no fair price in the feed)" if to_npc(iid, None) else
-                                                 "no fair price in the feed: not listed"))
+                notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
             # (owner, 2026-11-25: "list all the item of value we have for up to 18 slots. so that include all scrolls
             #  and all the other stuff": every unit held of anything with a fair price, bought by the buyer or not, cost
@@ -929,11 +925,6 @@ def plan(inventory, feed, buys, listed=(), split=()):
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
-            if kind != "NX" and to_npc(iid, price):   # (an NPC pays more: sold there, npc_trip.sell_held)
-                import buyer
-                notes.append(f"{s['name']}: to the NPC ({buyer.npc_price(iid):,} each there, "
-                             f"{price * (1 - FEE):,.0f} in the store after the fee)")
-                continue
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
@@ -3191,6 +3182,11 @@ def open_own(hwnd, log=print):
     buy orders (owner, 2026-11-25: "set up shop whenever you can between buy orders. then get the buy orders and set up
     shop again")."""
     import runpy
+    try:   # (what we sell to an NPC sold there first, when it brings NPC_TRIP_MIN: npc_trip.sell_held)
+        import npc_trip
+        npc_trip.sell_held(hwnd, log)
+    except Exception as e:   # noqa: BLE001  (never in the way of the store)
+        log(f"  the NPC sale didn't run: {type(e).__name__}: {e}")
     try:
         return bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"))
     except SystemExit as e:

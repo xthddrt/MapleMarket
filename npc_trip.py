@@ -168,20 +168,18 @@ def _recover(hwnd, log):
 
 
 def sell_held(hwnd, log=print):
-    """Just before the store opens (owner, 2026-11-25): what we hold that pays more at an NPC (store.npc_bound) sold
-    there, when it would bring store.NPC_TRIP_MIN or more. The mesos it brought (0: no trip)."""
+    """Before a store opens (store.open_own; owner, 2026-11-25): what we sell to an NPC (store.npc_bound) sold there
+    when it brings store.NPC_TRIP_MIN or more. The mesos it brought (0: no trip)."""
     import store
-    import sync_client
     inv = {tab: store.server_tab(tab) for tab in ("use", "setup", "etc")}
     if any(v is None for v in inv.values()):
         return 0   # (not the game server's data: no trip on a screen read)
     inv["equip"] = store.server_tab("equip") or []
-    feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
-    items = store.npc_bound(inv, feed)
+    items = store.npc_bound(inv)
     value = sum(units * npc for _, _, units, npc in items)
     if value < store.NPC_TRIP_MIN:
         if items:
-            log(f"  for the NPC: {len(items)} items, {value:,} there (a trip from {store.NPC_TRIP_MIN:,})")
+            log(f"  to sell to an NPC: {len(items)} items, {value:,} there (a trip from {store.NPC_TRIP_MIN:,})")
         return 0
     log(f"=== to the NPC first: {len(items)} items, {value:,} there: " + ", ".join(f"{u} x {n}" for _, n, u, _ in items))
     try:

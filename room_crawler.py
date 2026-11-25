@@ -2214,11 +2214,6 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     #  took it: 0.63-0.68 s). UP_AFTER_LEAVE_S, then room_mover presses again every 0.15 s until the fade starts)
     if LAST_LEAVE[0] and time.time() - LAST_LEAVE[0] < 2:
         time.sleep(max(0.0, LAST_LEAVE[0] + UP_AFTER_LEAVE_S - time.time()))
-    try:   # (the room's offers to sell to an NPC, as orders when they're worth it: buyer.send_npc_room)
-        import buyer
-        buyer.send_npc_room()
-    except Exception as e:   # noqa: BLE001  (never in the way of the crawl)
-        print(f"      NPC orders not sent: {type(e).__name__}: {e}", flush=True)
     print(f"Done: {done} of {len(shops)} shops logged" + (f", {len(skip)} read before (skipped)" if skip else "")
           + f", {sum(1 for p in failed if outcome[p][0] != 'full')} didn't open"
           + f", {sum(1 for p in failed if outcome[p][0] == 'full')} full"
