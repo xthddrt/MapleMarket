@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The website's Fair price, Deviation and Equipment deviation tabs refreshed from this PC with the lean refresh
+# The website's Fair price, Deviation and Equipment deviation tabs and the PCs' pricing feed (a fresh one lets their buy
+# checks run) refreshed from this PC with the lean refresh
 # (research/lean/refresh.py: only the rows since the last run are worked out) and put on the website:
 #   1. the server's new rows fetched (deploy/fetch_central.py --delta)
 #   2. the refresh, from what central/lean keeps, into central/lean_out
@@ -11,6 +12,6 @@ PY=.venv-research/bin/python
 step() { local t=$SECONDS; echo "== $1"; shift; "$@" || { echo "FAILED: $*"; exit 1; }; echo "   ($((SECONDS - t)) s)"; }
 t0=$SECONDS
 step "fetch the server's new rows" $PY deploy/fetch_central.py --delta
-step "refresh" systemd-run --user --scope --quiet -p MemoryMax=1500M $PY research/lean/refresh.py --db central/central.db --state central/lean --out central/lean_out
+step "refresh" systemd-run --user --scope --quiet -p MemoryMax=1500M $PY research/lean/refresh.py --db central/central.db --state central/lean --out central/lean_out --feed
 step "publish" python3 deploy/setup_refresh_server.py --publish central/lean central/lean_out
 echo "Done in $((SECONDS - t0)) s: the three tabs on maplestory-market.com show the newest data."
