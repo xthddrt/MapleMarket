@@ -2084,6 +2084,10 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
             tests = [o for o in batch if buyer.is_test_order(o)]
             go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
             batch = go + tests
+        if batch and LOGGED_OUT[0] and LOG_IN[0] is not None:
+            # (back into the game only for a trip, straight into the order's channel: an order declined, or one we
+            #  can't afford, costs no login)
+            LOG_IN[0](batch[0]["channel"])
         results = order_trip(hwnd, batch, log, db) if batch else {}
         if money_swap.dual():   # (the game said "not enough mesos": that order to the swap too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
@@ -2113,6 +2117,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
             orders.report(cant, {o["id"]: "not bought: the money account can't afford it" for o in cant})
             for o in cant:
                 log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it")
+    if LOGGED_OUT[0]:
+        return True   # (no trip was made: still out of the game)
     if not back_to_entrance(hwnd, log):
         return False
     if not stay and home is not None and channel.STATE["channel"] != home:
@@ -2200,8 +2206,6 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
-        if ROOM_HOOK[0] is not None:
-            ROOM_HOOK[0]()   # (may raise EndPass: the pass ends here, between two rooms, in the Entrance)
         import client_refresh
         _in_swap = False
         if money:   # (OWNER_DECISIONS 28: no restart while a swap names us)
@@ -2539,12 +2543,8 @@ def unclaimed_order(order):
 
 
 LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
-ROOM_HOOK = [None]        # called before each room of a sweep, after any buy order was served; it may raise EndPass
-
-
-class EndPass(Exception):
-    """Raised by ROOM_HOOK to end a pass between two rooms (task_runner's lone buyer, scraping while it holds nothing
-    to sell: once it bought something, its store comes first)."""
+LOGGED_OUT = [False]      # the lone buyer waits for buy orders out of the game, on its login page (task_runner,
+LOG_IN = [None]           # login.logout): LOG_IN[0](channel) brings it back in, only once an order needs its trip
 
 
 def _pick_next(channels, rooms, skip):

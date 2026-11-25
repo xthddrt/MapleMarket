@@ -447,8 +447,6 @@ def field_lists(b):
         for more in (3, 2):
             flag = b[off]
             off += 1
-            if not lists:
-                EQUIP_GUESS[0] = 1 + (not flag)   # (the list after what's worn and, with the flag 0, one more)
             for _ in range(1 + (not flag) + more):
                 one, off = _position_list(b, off)
                 lists.append(one)
@@ -460,10 +458,11 @@ def field_lists(b):
     return lists
 
 
-EQUIP_GUESS = [2]     # where the Equip tab's list should be among field_lists' (set by its last call)
-EQUIP_LIST = [None]   # ... where it was found instead, once an equipment item we were sent showed up in another list
-                      # (Feed._take; None: the guess). Not seen on real data as of 2026-11-25: no account held any
-                      # equipment unworn; the first list is what's worn on :7 and :8 (positions 5, 6, 7, 11).
+EQUIP_GUESS = [1]     # the Equip tab's list among field_lists': the one after what's worn (:8, 2026-11-25 10:53: its
+                      # first piece bought, Red China Pants, into the Equip tab's first slot, was in that list at the
+                      # next channel change; the first list is what's worn: positions 5, 6, 7, 11 on :7 and :8)
+EQUIP_LIST = [None]   # ... where it was found instead, should a piece we were sent show up in another list
+                      # (Feed._take; None: EQUIP_GUESS. It found the list above from a first guess of the third.)
 
 
 def learn_equip_list(lists, held):

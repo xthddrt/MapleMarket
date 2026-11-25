@@ -1672,6 +1672,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
     if view is not None:   # (owner, 2026-11-23: the order by where each shop's character stands, not the click point)
         shops[:] = in_owner_order(shops, ids, view, view_offset(room))
     print(f"Found {len(shops)} shops in Free Market {room} ({time.time() - t_look:.1f}s looking at the room)")
+    if targets is None:
+        # (the room's free store spots to the server's table, store.report_room_spots: from the game server's own list
+        #  of the room's shops when there is one, else the signs this look found; owner, 2026-11-25)
+        try:
+            import store
+            signs = store._server_signs(room) if view is not None else None
+            store.report_room_spots(sr.CHANNEL, room, signs if signs is not None else [location.get(p, p) for p in shops])
+        except Exception as e:   # noqa: BLE001  (never the crawl's problem)
+            print(f"  (the room's free spots weren't counted: {type(e).__name__}: {e})")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;
         SPACE_CHECK(hwnd, db, room, look)              #  OWNER_DECISIONS 43)
     listed = view if view is not None else packet_shop.room_shops()

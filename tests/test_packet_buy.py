@@ -162,12 +162,28 @@ buyer.order_units = lambda o: (None, "")
 money_swap.dual = lambda: False
 ps.mesos_now = lambda: (time.time_ns(), 100)
 room_mover.order_trip = lambda hwnd, batch, log, db: trips.append([o["id"] for o in batch]) or {o["id"]: "bought" for o in batch}
-room_mover.back_to_entrance = lambda hwnd, log=print: True
+backs, logins = [], []
+room_mover.back_to_entrance = lambda hwnd, log=print: backs.append(1) or True
 try:
     room_mover._serve_orders(None, log=lambda *a: None)
+    # logged out while it holds nothing (owner, 2026-11-25: "log out of that account but have it ready to be logged in
+    # when a buy order comes"): an order it can't afford costs no login; one it can logs in, into the order's channel
+    first_run = (list(trips), list(reported), len(backs))
+    room_mover.LOGGED_OUT[0] = True
+    room_mover.LOG_IN[0] = lambda ch: logins.append(ch) or room_mover.LOGGED_OUT.__setitem__(0, False)
+    claims[:] = [[dict(O, id=11)], []]
+    room_mover._serve_orders(None, log=lambda *a: None)
+    out_still = (list(logins), len(trips), len(backs), room_mover.LOGGED_OUT[0])
+    claims[:] = [[dict(O, id=12, price=90, channel=23)], []]
+    room_mover._serve_orders(None, log=lambda *a: None)
+    back_in = (list(logins), trips[-1], len(backs), room_mover.LOGGED_OUT[0])
+    del trips[1:], reported[2:]
 finally:
+    room_mover.LOGGED_OUT[0], room_mover.LOG_IN[0] = False, None
     (orders.claim, orders.report, buyer.order_units, money_swap.dual, ps.mesos_now, room_mover.order_trip,
      room_mover.back_to_entrance, buyer.LAST_MESOS[0], buyer._MESOS_OK[0]) = saved
+checks.append(("logged out: an order we can't afford: no login, no trip, no walk back; one we can: a login into its "
+               "channel, then the trip", (out_still, back_in), (([], 1, 1, True), ([23], [12], 2, False))))
 checks.append(("100 mesos by the server: no trip for a 400 order, a trip for a 90 one", (trips, reported),
                ([[10]], [{9: "not bought: the money account can't afford it"}, {10: "bought"}])))
 

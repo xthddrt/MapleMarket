@@ -623,6 +623,9 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS notes (
             id INTEGER PRIMARY KEY, at TEXT NOT NULL, sender TEXT, recipient TEXT, text TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS ops_copied (tbl TEXT PRIMARY KEY, at TEXT NOT NULL);   -- each table copied once
+        CREATE TABLE IF NOT EXISTS room_spots (   -- a Free Market room's free store spots, as last counted (put_room_spots)
+            channel INTEGER NOT NULL, room INTEGER NOT NULL, free INTEGER NOT NULL, shops INTEGER, at TEXT NOT NULL,
+            machine TEXT, PRIMARY KEY (channel, room));
     """)
     # A buy order's reference image (owner, 2026-11-24: the only picture the server keeps): the offer's row as the PC saw
     # it, a ~200x38 crop as base64 WebP, a few KB; emptied after REF_IMAGE_DAYS (cleanup_images)
@@ -906,6 +909,38 @@ def claim_channel(body):
 
 # ---------- the money accounts' shop swap (owner, 2026-10-12; money_swap.py) ----------
 UTC_NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+
+
+# ---------- the rooms' free store spots (owner, 2026-11-25: "we should have some sort of room data in the server where
+# it just tracks the 40 channels 20 rooms and each has some sort of how many spots is free for a new shop value ...
+# you can then choose the rooms with 2 to 4 free spots to go check and set up shop") ----------
+def put_room_spots(body):
+    """{"machine": name, "rooms": [{"channel", "room", "free", "shops"}]}: each room's free store spots as that PC
+    just counted them on entering it (store.count_free on the game server's own list of the room's shops), kept as
+    the room's latest, timed by this server's clock."""
+    machine = str(body.get("machine") or "")
+    rows = [(int(r["channel"]), int(r["room"]), int(r["free"]), None if r.get("shops") is None else int(r["shops"]), machine)
+            for r in body.get("rooms") or []]
+    if not rows:
+        raise ValueError("needs rooms: [{channel, room, free}]")
+    with ops_lock:
+        db = ops()
+        db.executemany("INSERT OR REPLACE INTO room_spots (channel, room, free, shops, at, machine) "
+                       f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?)", rows)
+        db.commit()
+    return {"ok": True, "rooms": len(rows)}
+
+
+def room_spots():
+    """{"rooms": [{channel, room, free, shops, at, age_min, machine}]}: every room counted so far, its latest count."""
+    db = _ops_ro()
+    try:
+        cols = ("channel", "room", "free", "shops", "at", "age_min", "machine")
+        return {"rooms": [dict(zip(cols, r)) for r in db.execute(
+            "SELECT channel, room, free, shops, at, ROUND((julianday('now') - julianday(at)) * 1440, 1), machine "
+            "FROM room_spots ORDER BY channel, room")]}
+    finally:
+        db.close()
 SWAP_COLS = ("id", "created_at", "receiver", "giver", "reason", "order_json", "status", "receiver_step", "receiver_at",
              "giver_step", "giver_at", "info", "result", "done_at", "both_shops")
 
@@ -2098,6 +2133,7 @@ class Handler(review_server.Handler):
         path = urlparse(self.path).path
         if path not in ("/api/ingest", "/api/files", "/api/reference", "/api/delete", "/api/correct", "/api/orders",
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
+                        "/api/rooms/spots",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
                         "/api/pcshot", "/api/notes", "/api/nx_trade"):
             return super().do_POST()
@@ -2129,6 +2165,8 @@ class Handler(review_server.Handler):
                 self.send(claim_channel(json.loads(data)))
             elif path == "/api/inventory":
                 self.send(post_inventory(json.loads(data)))
+            elif path == "/api/rooms/spots":
+                self.send(put_room_spots(json.loads(data)))
             elif path == "/api/money/beat":
                 self.send(money_beat(json.loads(data)))
             elif path == "/api/money/swap":
@@ -2205,6 +2243,10 @@ class Handler(review_server.Handler):
                 return self.send({"known": known_shops(db, ch, pairs, hours)})
             finally:
                 db.close()
+        if url.path == "/api/rooms/spots":   # for the PCs: each room's free store spots, as last counted (room_spots)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            return self.send(room_spots())
         if url.path == "/api/coverage":   # for the PCs: when each channel's rooms were last crawled, by any PC
             # (room_mover --next oldest picks the channel whose stalest room is oldest; owner, 2026-10-11)
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":

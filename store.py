@@ -2552,14 +2552,78 @@ def crawl_db(central=True):
     return sr.open_db()
 
 
-ROOMY = (1, 3)      # a room with this many free store spots at its last look is tried first (roomy_places)
+ROOMY = (2, 4)      # a room with this many free store spots at its last look is tried first (roomy_places; owner,
+                    # 2026-11-25 11:00: "choose the rooms with 2 to 4 free spots to go check and set up shop"; 1-3 before)
 ROOMY_FULL = 0.70   # ... when it is busy: its shops / (its shops + its free spots) at least this
 ROOMY_FRESH_H = 4   # ... and that look is this fresh (a room that barely has room fills)
 ROOMY_HISTORY_H = 12   # ... and the look before it, within these hours, had a free spot too (a spot that stays)
 
 
+NO_SPOT = {}          # {(channel, room): when} a store search looked into it and found no spot (open_somewhere)
+NO_SPOT_S = 60 * 60   # ... not tried first again for this long (a search 10 minutes later walked the same 5 rooms)
+
+
+def crawl_dbs():
+    """Every scraper's database of config.local.json's "crawl_db" that is there (a list or one path), else crawl_db's
+    one: for what reads the rooms' looks across scrapers (roomy_places)."""
+    import sqlite3
+    import sync_client
+    try:
+        p = sync_client.load_config().get("crawl_db")
+    except Exception:   # noqa: BLE001
+        p = None
+    paths = [os.path.expanduser(x) for x in (p if isinstance(p, list) else [p] if p else [])]
+    return [sqlite3.connect(f"file:{x}?mode=ro", uri=True) for x in paths if os.path.exists(x)] or [crawl_db(central=False)]
+
+
+def count_free(room, signs):
+    """The free store spots of a room whose stores' sign points (as its entrance view shows them) are signs: NARROW_PX
+    wide or more, on every floor the opener tries (spot_model.free_spots: what look_for_space counts in the room, the
+    places refused to one PC aside). None for a room the spot model doesn't know (12-20)."""
+    if room not in ARRIVAL_SIGN_Y:
+        return None
+    return sum(w >= NARROW_PX for k, fy in enumerate(floors(room))
+               for _, _, w in spot_model.free_spots(room, fy, signs, CLIMB_SLACK if k else 0, [], SPOT_BIN))
+
+
+def report_room_spots(channel, room, signs, wait=False):
+    """A room's free store spots, counted now from its stores' sign points, to the server's table of every channel's
+    rooms (POST /api/rooms/spots; owner, 2026-11-25: "room data in the server ... how many spots is free for a new
+    shop"), in the background: a crawl never waits for it (wait: for a test). The count sent, or None (not sent)."""
+    import sync_client
+    try:
+        free = count_free(room, signs) if channel is not None else None
+    except Exception:   # noqa: BLE001  (a count that fails never stops a crawl)
+        free = None
+    if free is None or not sync_client.configured():
+        return None
+
+    def send():
+        try:
+            cfg = sync_client.load_config()
+            sync_client.post(cfg, "/api/rooms/spots", {"machine": cfg.get("machine"), "rooms": [
+                {"channel": int(channel), "room": int(room), "free": free, "shops": len(signs)}]}, timeout=10)
+        except Exception:   # noqa: BLE001  (the next visit sends the room's count again)
+            pass
+    t = threading.Thread(target=send, daemon=True)
+    t.start()
+    if wait:
+        t.join()
+    return free
+
+
+def server_rooms():
+    """The server's table of the rooms' free store spots (GET /api/rooms/spots): [{channel, room, free, shops, age_min}],
+    or None (no answer in 5 s, or nothing counted yet)."""
+    import sync_client
+    try:
+        return sync_client.get(sync_client.load_config(), "/api/rooms/spots", timeout=5).get("rooms") or None
+    except Exception:   # noqa: BLE001  (this PC's own crawls then: roomy_places)
+        return None
+
+
 def roomy_places(db=None, rooms=None):
-    """The channel-room pairs to try first for a store, the fullest first: ROOMY free spots at the room's last complete
+    """The channel-room pairs to try first for a store, the newest look first: ROOMY free spots at the room's last complete
     crawl (under ROOMY_FRESH_H hours old) and one or more at the crawl before it, ROOMY_FULL of its shops and free
     spots together taken. A free spot: spot_model.free_spots on the signs the crawl saw (what look_for_space counts in
     the room), NARROW_PX wide or more (a 9 px one was walked to and not taken). rooms: only these (default: the rooms
@@ -2575,20 +2639,32 @@ def roomy_places(db=None, rooms=None):
     spot must have stayed from one look to the next: at 55% and over, a spot within 3 rooms 9 times in 10. What was
     tried before: shop counts against the most ever seen (rooms 70-90% "full" had no spot at all), the older
     free_spots (it counted spots the room's own look doesn't), the newest look first (a room of 7 shops)."""
+    table = server_rooms() if db is None else None
+    if table is not None:
+        # (the server's table first: every scraper's latest count of each room, from the game server's own list of its
+        #  shops; ROOMY free spots, counted under ROOMY_FRESH_H hours ago, the newest count first)
+        want = set(ARRIVAL_SIGN_Y if rooms is None else rooms)
+        return [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
+                                     if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1]
+                                     and r["age_min"] <= ROOMY_FRESH_H * 60
+                                     and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_HISTORY_H * 3600))
     fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_FRESH_H * 3600))
     looks = {}
     try:
-        db = db or crawl_db(central=False)
         for room in sorted(ARRIVAL_SIGN_Y if rooms is None else rooms):
             tried = [(fy, CLIMB_SLACK if k else 0, [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)])
                      for k, fy in enumerate(floors(room))]
-            for cid, ch, at in db.execute("SELECT id, channel, started_at FROM crawls WHERE room = ? AND finished_all = 1 "
-                                          "AND channel IS NOT NULL AND started_at >= ?", (room, since)).fetchall():
-                signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
-                looks.setdefault((ch, room), []).append(
-                    (at, sum(w >= NARROW_PX for fy, slack, bad in tried
-                             for _, _, w in spot_model.free_spots(room, fy, signs, slack, bad, SPOT_BIN)), len(signs)))
+            # (every scraper's crawls together: a room's last look by the display scraping now, the one before it by
+            #  the display that scraped until this morning; with one database the looks were 2 h old and 5 rooms in a
+            #  row had no spot, 2026-11-25 10:54)
+            for one in ([db] if db is not None else crawl_dbs()):
+                for cid, ch, at in one.execute("SELECT id, channel, started_at FROM crawls WHERE room = ? AND finished_all = 1"
+                                               " AND channel IS NOT NULL AND started_at >= ?", (room, since)).fetchall():
+                    signs = one.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
+                    looks.setdefault((ch, room), []).append(
+                        (at, sum(w >= NARROW_PX for fy, slack, bad in tried
+                                 for _, _, w in spot_model.free_spots(room, fy, signs, slack, bad, SPOT_BIN)), len(signs)))
     except Exception:   # noqa: BLE001  (no crawls here: the usual search order)
         return []
     fits = []
@@ -2596,8 +2672,11 @@ def roomy_places(db=None, rooms=None):
         v.sort()
         at, free, shops = v[-1]
         if (len(v) > 1 and v[-2][1] >= 1 and at >= fresh and ROOMY[0] <= free <= ROOMY[1]
-                and shops / (shops + free) >= ROOMY_FULL):
-            fits.append((shops / (shops + free), at, p))
+                and shops / (shops + free) >= ROOMY_FULL
+                and time.time() - NO_SPOT.get(p, 0.0) > NO_SPOT_S):   # (not one we just looked into for nothing)
+            fits.append((at, shops / (shops + free), p))
+    # (the newest look first, then the fullest: every one of these barely has room, and it is the look's age that
+    #  loses the spot: 5 rooms last seen 2-3 h before had none, 2026-11-25 10:54)
     return [p for _, _, p in sorted(fits, reverse=True)]
 
 
@@ -3096,7 +3175,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     roomy = [p for p in roomy_places() if p not in skip]   # (tried first, then the usual order)
     if roomy:
         log(f"  {len(roomy)} channel-room pairs had {ROOMY[0]}-{ROOMY[1]} free spots when seen in the last {ROOMY_FRESH_H} h "
-            f"and a free spot at the look before, {ROOMY_FULL:.0%}+ full: tried first, the fullest first: "
+            f"and a free spot at the look before, {ROOMY_FULL:.0%}+ full: tried first, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
     left = ({(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
     if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
@@ -3164,6 +3243,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
         left.discard((ch, room))
         looked += 1
         got = open_at_free_spot(hwnd, room, db, log)
+        if got != "named":
+            NO_SPOT[(ch, room)] = time.time()
         if got == "space test":
             return False
         if got == "named":

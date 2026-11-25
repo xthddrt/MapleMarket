@@ -95,10 +95,10 @@ _saved = store.bad_places, store.floors, store.spot_model.free_spots
 store.bad_places = lambda *a: []
 store.floors = lambda room: [490]
 store.spot_model.free_spots = lambda room, fy, signs, *a: [(0, 1.0, 50)] * signs[0][0]
-checks.append(("store rooms tried first: 1-3 free spots at a look under 4 h old and a spot at the look before, 70%+ full, "
-               "the fullest first (channel 4, 1 free, before 1, 3 free; not 2, full at the look before; nor 3, 9 free "
-               "now; nor 5, 2 shops and 3 free: 40% full; nor 6, last seen 6 h ago)",
-               store.roomy_places(_db, rooms={1}), [(4, 1), (1, 1)]))
+checks.append(("store rooms from this PC's own crawls (no table from the server): 2-4 free spots at a look under 4 h old "
+               "and a spot at the look before, 70%+ full (channel 1; not 2, full at the look before; nor 3, 9 free now; "
+               "nor 4, 1 free now; nor 5, 2 shops and 3 free: 40% full; nor 6, last seen 6 h ago)",
+               store.roomy_places(_db, rooms={1}), [(1, 1)]))
 store.bad_places, store.floors, store.spot_model.free_spots = _saved
 store.SELL_NX = False
 chosen, notes = store.plan(inventory, feed, buys)
