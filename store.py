@@ -2482,19 +2482,32 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
 
 def crawl_db(central=True):
     """Where the crawls come from: config.local.json's "crawl_db" (a buyer's checkout crawls nothing: a scraper's
-    database on the same PC), else the central snapshot (every PC's crawls; refresh_scalp.py) when under a day old
-    (central), else this PC's own database."""
+    database on the same PC; a list of them: the one with the most complete crawls in the last 12 hours, as the
+    scraping moves from one display's account to another's, :6 to :7 on 2026-11-25), else the central snapshot (every
+    PC's crawls; refresh_scalp.py) when under a day old (central), else this PC's own database."""
     import sqlite3
     import sync_client
     try:
         p = sync_client.load_config().get("crawl_db")
     except Exception:   # noqa: BLE001
         p = None
-    if p and os.path.exists(os.path.expanduser(p)):
-        return sqlite3.connect(f"file:{os.path.expanduser(p)}?mode=ro", uri=True)
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 12 * 3600))
+    best = None
+    for path in (p if isinstance(p, list) else [p] if p else []):
+        path = os.path.expanduser(path)
+        if not os.path.exists(path):
+            continue
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            n = db.execute("SELECT COUNT(*) FROM crawls WHERE finished_all = 1 AND started_at >= ?", (since,)).fetchone()[0]
+        except sqlite3.Error:
+            n = -1
+        if best is None or n > best[0]:
+            best = (n, db)
+    if best is not None:
+        return best[1]
     p = os.path.join(sr.ROOT, "central", "research.db")
     if central and os.path.exists(p) and time.time() - os.path.getmtime(p) < 24 * 3600:
-        import sqlite3
         return sqlite3.connect(f"file:{p}?mode=ro", uri=True)
     return sr.open_db()
 
