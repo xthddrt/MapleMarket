@@ -39,6 +39,7 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
   fair  smoothed with a trend (owner, 2026-10-11 night: "a function of last price as well as trend"), on 15-minute
           ticks (fixed clock), from the first tick after the item's first sale; at tick i (raw from data before it):
               e = raw_i - (L + T);   L <- L + T + ALPHA x e;   T <- T + BETA x ALPHA x e      (first tick: L = raw, T = 0)
+          but when |e| > log10(1.5) (raw 50%+ from where the smoother expected it): L = raw, T = 0 (SNAP, 2026-11-24)
           fair at t = L + T x (t - tick) / 15 min, from the last tick strictly before t. ALPHA 0.25 / BETA 0.05
           (owner, 2026-11-19; ALPHA 0.10 until then), no damping (BETA chosen on the latest data, train first 60% / test last 40%, mesos-weighted: test error scrolls
           20.6% -> 20.5%, NX 16.6% -> 16.3%; fair moves ~2.7%/h instead of ~5.6%/h; without the trend smoothing lags
@@ -131,6 +132,11 @@ SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
 ALPHA = 0.25          # level: share of a tick's surprise taken (0.10 until 2026-11-19)
 BETA = 0.05           # trend: share of the level's move
+SNAP = np.log10(1.5)  # raw this far from the fair the smoother expected: fair = raw, trend 0 (owner, 2026-11-24, Tania Cloak
+                      # after maintenance: 50k -> 850k in an hour, the trend carried the fair to 1.19M with no sale or raw over
+                      # 1.0M / 887k; this cut its peak to 874k. Every sale 11-17 to 11-24 22:11, fair just before it, mean miss:
+                      # NX on 11-24 8.45% -> 8.02% (by mesos 11.64 -> 9.13%), every other group and day within 0.01; a cap
+                      # on the trend, or no push past raw, did less. research/fairprice/smooth_fixes.py)
 SIG_ALPHA = 0.10      # sigma: share of a tick's raw sigma taken
 SG_STEP = 1.0 / 24    # sigma_group's clock (days): at each hour, from the GROUP_DAYS of sales before it (causal; owner,
                       # 2026-10-17: was one value from the GROUP_DAYS before t_fit, refitted every refresh, which moved
@@ -301,7 +307,7 @@ class FairModel:
             for i, x in enumerate(raw):
                 if i:
                     e = x - (lv + tr)
-                    lv, tr = lv + tr + ALPHA * e, tr + BETA * ALPHA * e
+                    lv, tr = (x, 0.0) if abs(e) > SNAP else (lv + tr + ALPHA * e, tr + BETA * ALPHA * e)
                 L[i], T[i] = lv, tr
             st['ticks'], st['L'], st['T'] = ticks, L, T
             st['miss'] = self._smoothed(st, st['ts']) - st['lp']      # fair just before each sale - the sale

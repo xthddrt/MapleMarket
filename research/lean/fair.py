@@ -42,7 +42,7 @@ import fairmodel as M  # noqa: E402
 import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visits)
 import trade_items  # noqa: E402
 
-VERSION = 1
+VERSION = 2   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24: every line drawn again)
 OVERLAP_H = 12.0      # (quote_book.OVERLAP_H: late uploads were 5.4-6.8 h behind in the 14 days to 2026-11-24)
 STEP_MIN = 10.0       # minutes between points of the fair line (export_fair.py --step-min)
 SLICE_DAYS = 1.0      # a build from the start works through the history this many days at a time (memory)
@@ -52,7 +52,7 @@ DAY_MS = 86_400_000
 USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
 RECHARGE = (207, 233)
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
-FAIR_MODEL = ("simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)")
+FAIR_MODEL = ("simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item; smoothed with ALPHA 0.25 (owner 2026-11-19), jumping straight to raw when raw is 50%+ from the expected fair (owner 2026-11-24); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)")
 
 
 def _rss():

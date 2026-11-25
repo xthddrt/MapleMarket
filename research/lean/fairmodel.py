@@ -29,6 +29,7 @@ SIGMA_MIN = 0.005
 TICK = 15.0 / 1440
 ALPHA = 0.25
 BETA = 0.05
+SNAP = np.log10(1.5)
 SIG_ALPHA = 0.10
 SG_STEP = 1.0 / 24
 ONE_SECOND = 1.0 / 86400
@@ -96,7 +97,7 @@ def smooth(raw, lv=None, tr=0.0):
             lv, tr = x, 0.0
         else:
             e = x - (lv + tr)
-            lv, tr = lv + tr + ALPHA * e, tr + BETA * ALPHA * e
+            lv, tr = (x, 0.0) if abs(e) > SNAP else (lv + tr + ALPHA * e, tr + BETA * ALPHA * e)
         L[i], T[i] = lv, tr
     return L, T
 
