@@ -2192,6 +2192,8 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             if not serve_orders(hwnd, log):
                 log("  couldn't get back to this channel's Entrance after the buy orders; stopping this channel")
                 return None
+        if ROOM_HOOK[0] is not None:
+            ROOM_HOOK[0]()   # (may raise EndPass: the pass ends here, between two rooms, in the Entrance)
         import client_refresh
         _in_swap = False
         if money:   # (OWNER_DECISIONS 28: no restart while a swap names us)
@@ -2529,6 +2531,12 @@ def unclaimed_order(order):
 
 
 LAST_ROOM_HOOK = [None]   # called as a sweep starts its last room (the next channel's pick, in the background)
+ROOM_HOOK = [None]        # called before each room of a sweep, after any buy order was served; it may raise EndPass
+
+
+class EndPass(Exception):
+    """Raised by ROOM_HOOK to end a pass between two rooms (task_runner's lone buyer, scraping while it holds nothing
+    to sell: once it bought something, its store comes first)."""
 
 
 def _pick_next(channels, rooms, skip):

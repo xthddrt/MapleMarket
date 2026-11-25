@@ -65,6 +65,20 @@ _got = _fair_of(1002000, _copy)
 checks.append(("a copy's fair: the table's sales of copies with its stats, our own buy of it (its serial) left out",
                (round(_got) if _got else _got, _fair_of(1002001, _copy), _fair_of(1002000, None)), (100_000, None, None)))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
+# The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
+# trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"
+_tab_of = store.server_tab
+_held = {}
+store.server_tab = lambda tab: _held.get(tab, [])
+_got = [store.holds_nothing()]
+_held["equip"] = [{"slot": 0}]
+_got.append(store.holds_nothing())
+_held.clear()
+_held["deco"] = None
+_got.append(store.holds_nothing())
+store.server_tab = _tab_of
+checks.append(("holds nothing: every tab empty; not with a piece in the Equip tab; not when a tab isn't known",
+               _got, [True, False, False]))
 import sqlite3  # noqa: E402
 import time  # noqa: E402
 _db = sqlite3.connect(":memory:")

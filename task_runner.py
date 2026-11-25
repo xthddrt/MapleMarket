@@ -438,6 +438,10 @@ try:
         STORE_RETRY_S = 10 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms)
         if not money_swap.dual():
             store.STOP_SEARCH, store.SEARCH_ROOMS = orders.pending, 5
+
+        def end_pass_when_held():   # (room_mover.ROOM_HOOK while the buyer scrapes: its first buy ends the pass)
+            if not store.holds_nothing():
+                raise room_mover.EndPass()
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
                 if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
@@ -461,6 +465,24 @@ try:
                     print("=== back to waiting for buy orders", flush=True)
                     next_store = 0.0   # (what was bought goes into the store at once)
                 elif not money_swap.dual() and not own_store and time.time() >= next_store:
+                    if login.ensure_in_game(hwnd, print) and store.holds_nothing():
+                        # (owner, 2026-11-25: "if there isn't any items at all the buyer trigger runner also scrapes
+                        #  until the first buy at which point they open shop": a scraper's pass, room after room, buy
+                        #  orders served between two shops as on any money account, and a deal it sees itself bought
+                        #  on the spot (it is the buy-order runner); the first thing it holds ends the pass)
+                        print("=== nothing to sell: scraping until the first buy (buy orders served as they come)",
+                              flush=True)
+                        room_mover.ROOM_HOOK[0], began = end_pass_when_held, time.time()
+                        try:
+                            room_mover.main(["--channel", "1-40", "--next", "oldest"])
+                        except room_mover.EndPass:
+                            print("=== something to sell: the scraping stops here", flush=True)
+                        else:
+                            if time.time() - began < 60:   # (a pass that ended at once, e.g. not in the game: not in a loop)
+                                next_store = time.time() + 60
+                        finally:
+                            room_mover.ROOM_HOOK[0] = None
+                        continue
                     if login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
                         own_store = store.open_own(hwnd, print)

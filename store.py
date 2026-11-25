@@ -586,6 +586,12 @@ def _server_units(tab, slot, item_id):
     return got[1] if got and got[0] == item_id else 0
 
 
+def holds_nothing():
+    """True when the game server's data says we hold nothing a store could list: every stock tab and the Equip tab
+    empty (the store permit aside). False when something is held, or it isn't known this way."""
+    return all(rows is not None and not rows for rows in (server_tab(tab) for tab in STOCK_TABS + ("equip",)))
+
+
 def is_permit(frame, anchor, i):
     """True if Cash tab slot i shows the store permit (by its icon)."""
     x, y = slot_xy(anchor, i)
