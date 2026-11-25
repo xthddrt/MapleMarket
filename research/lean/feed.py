@@ -63,7 +63,8 @@ def build(db, st, fair_out):
             "sell_at": fair.rnd(f * R["SELL_LOC"] if R["SELL_LOC"] else f * 10 ** (R["B_KIND"][kind] * R["SELL_FRAC"] * sg), 6),
             "stock_cap": None, "slot_units": (slot.get(iid) or None) if kind == "stackable" else 1,
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
-            "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None})
+            "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
+            "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",
             "rule": "buy_rule.py's S-curve on fair (buy_limit and sell_at here: logged only)",
