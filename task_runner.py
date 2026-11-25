@@ -51,6 +51,33 @@ def _server_down(e):
     time.sleep(60)
 
 
+OFFLINE_FILE = os.path.join(ROOT, "logs", "offline_until")   # (epoch seconds: linux/keep_runner.sh reads it)
+
+
+def close_client_for_limit():
+    """The buy-order runner logged out for the login limit (online.py): the whole client closed (owner, 2026-11-25:
+    "when the buyer runner is logged out. you should actually exit the entire client. so close the entire wayland"):
+    the game and the launcher closed here; OFFLINE_FILE tells linux/keep_runner.sh when to come back (an hour in the
+    game free, online.BACK_S), and the keeper stops the sandbox and the display and starts this runner again then (it
+    starts the client and logs in as at any start). True: the runner ends now. Linux only (the keeper's); elsewhere
+    False: it stays on the login page, as before."""
+    if not sys.platform.startswith("linux"):
+        return False
+    import account_recover_mac as ar
+    import online
+    for close in (ar.close_game, ar.close_launcher):
+        try:
+            close(print)
+        except Exception as e:   # noqa: BLE001  (the keeper's sandbox stop ends what's left)
+            print(f"  closing: {type(e).__name__}: {e}", flush=True)
+    until = online.back_at(online.BACK_S)
+    with open(OFFLINE_FILE, "w", encoding="utf-8") as f:
+        f.write(str(int(until)))
+    print(f"=== the client closed for the login limit: the keeper closes the display and starts this runner again at "
+          f"{time.strftime('%H:%M', time.localtime(until))}", flush=True)
+    return True
+
+
 STUCK_WAIT_S = 15 * 60   # stuck and the client couldn't be restarted: this wait, then again (owner, 2026-11-23: "restart
                          # every 15 min instead of 30"; the 03:05-04:12 room 9 loop waited 30 min each time)
 DIAGNOSE_AFTER = 3       # stuck rounds in a row (no pass of 2 min+ in between) before Claude is asked to diagnose
@@ -444,6 +471,7 @@ try:
         import store_policy
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
         last_online, capped = 0.0, None   # (capped: logged out at the login limit, True holding something to sell)
+        offline = False   # (the client closed for the login limit: the runner ends, the keeper brings it back)
         if not money_swap.dual():
             # (started on the game's login screens, e.g. after a logout at the limit: out, not counted in the game; back
             #  in for an order, or for our store once BACK_S of the limit is free. The game's messages first, else its
@@ -494,6 +522,9 @@ try:
                         if login.logout(hwnd, print):
                             room_mover.LOGGED_OUT[0], capped = True, held
                             online.note(False)
+                            if close_client_for_limit():
+                                offline = True
+                                break
                         else:
                             next_store = time.time() + 60   # (no store meanwhile: the logout tried again in 30 s)
                         continue
@@ -590,7 +621,8 @@ try:
                     if orders.pending():
                         break
                     time.sleep(0.3)
-        print("stop_after_pass.txt found: stopping", flush=True)
+        if not offline:
+            print("stop_after_pass.txt found: stopping", flush=True)
         try:
             os.remove(os.path.join(ROOT, "stop_after_pass.txt"))
         except OSError:

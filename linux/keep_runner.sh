@@ -37,6 +37,21 @@ while [ "$(date +%s)" -lt "$END" ]; do
   why=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
   if ! runner_up; then
+    # (the buy-order runner ended for the login limit, task_runner.close_client_for_limit: the game and launcher closed;
+    #  the sandbox and this display closed here too, owner 2026-11-25: "exit the entire client. so close the entire
+    #  wayland"; the runner started again at the time it wrote, not counted as a restart)
+    off=$(cat logs/offline_until 2>/dev/null)
+    if [ -n "$off" ] && [ "$off" -gt "$(date +%s)" ]; then
+      say "the runner logged out for the login limit: the sandbox and $D closed until $(date -d "@$off" '+%F %T')"
+      DISPLAY=$D linux/sandbox.sh --stop >> "$LOG" 2>&1
+      pkill -TERM -u "$(id -u)" -f "^Xwayland $D( |\$)"
+      while [ "$(date +%s)" -lt "$off" ] && [ ! -f stop_now.txt ]; do sleep 30; done
+      rm -f logs/offline_until
+      [ -f stop_now.txt ] && { say "stop_now.txt found while out: not started again; the keeper ends"; exit 0; }
+      say "the login limit has room again: starting the runner"
+      start; last=$(date +%s)
+      continue
+    fi
     asked=$(tail -n 5 "$crawl" 2>/dev/null | grep -m1 -o -E 'stop_(now|after_pass)\.txt found')
     if [ -n "$asked" ]; then say "the runner stopped on purpose ($asked): not started again; the keeper ends"; exit 0; fi
     why="runner not running"
