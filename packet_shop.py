@@ -1268,8 +1268,9 @@ def _scan(hwnd, room, since, log, shot=True):
     if FEED is None or not FEED.fresh():
         return None
     import buyer
-    if sr.BUY_HOOK is not None and (buyer.settings()[0] or getattr(buyer, "TEST_ORDERS", None)):
-        return None   # (live buying, or its test: the buyer clicks rows on the screen as it reads them)
+    if sr.BUY_HOOK is not None and getattr(buyer, "TEST_ORDERS", None):
+        return None   # (a test order's trip: the buyer clicks rows on the screen as it reads them. A scrape never buys since
+        #  9400317, so a buy-order runner's scraping reads the server's data too; owner, 2026-11-25: ":8 packet style")
     sr._check_interrupt()
     opens = FEED.opened_since(int(since * 1e9), WAIT_S)
     late = False
