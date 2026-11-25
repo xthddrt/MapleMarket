@@ -100,6 +100,8 @@ def on_channel(frame, anchor):
 
 def _key(vk):
     """Press a key held ~0.15 s: shorter taps were sometimes missed right after the game came to the front."""
+    if sr.human():
+        time.sleep(random.uniform(*sr.HUMAN_LOOK_S))
     sr.key_down(vk)
     time.sleep(random.uniform(0.13, 0.2))
     sr.key_up(vk)

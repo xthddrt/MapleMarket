@@ -1,0 +1,86 @@
+"""The buy-order runner's pace (shop_reader.HUMAN; owner, 2026-11-25: "slow it down ... the only faster actions i want
+are when you go and actually execute the buy order"): glides, clicks, keys and typing at a person's times, the
+scraper's on the way to a purchase (RUSH). Input and sleeps stubbed, no game. Ends with "FAILURES: n"."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import shop_reader as sr  # noqa: E402
+import store  # noqa: E402
+
+slept, pos = [], [0, 0]
+sr.time.sleep = slept.append
+sr.gio.set_cursor_pos = lambda x, y: pos.__setitem__(slice(None), [x, y])
+sr.gio.cursor_pos = lambda: tuple(pos)
+sr.gio.mouse_down = sr.gio.mouse_up = lambda: None
+sr.gio.key_down = sr.gio.key_up = lambda k: None
+sr.require_game_in_front = lambda: None
+sr.client_rect = lambda h: (0, 0, 1366, 768)
+sr._game_is_in_front = lambda h: True
+sr.GAME_HWND = None
+checks = []
+
+
+def glide(dist):
+    pos[:] = [100, 100]
+    slept.clear()
+    sr.move_mouse(100 + dist, 100)
+    return sum(slept)
+
+
+def click_waits():
+    sr._last_click = (0.0, -1000, -1000)   # (no click just before on the same spot)
+    pos[:] = [100, 100]
+    slept.clear()
+    sr.click(0, 600, 400)
+    return sum(slept)
+
+
+scraper = (glide(500), glide(100))
+sr.HUMAN = True
+human = (glide(500), glide(100))
+checks.append(("a 500 px glide: the scraper's ~0.15-0.21 s, a person's ~0.44-0.6 s",
+               (0.15 <= scraper[0] <= 0.21, 0.44 <= human[0] <= 0.6), (True, True)))
+checks.append(("a 100 px glide: the scraper's ~0.09-0.12 s, a person's ~0.28-0.38 s",
+               (0.08 <= scraper[1] <= 0.12, 0.28 <= human[1] <= 0.38), (True, True)))
+c = click_waits()
+checks.append(("a click at a person's pace: look + glide + rest on it, ~0.8-1.3 s", 0.75 <= c <= 1.35, True))
+sr.RUSH = True
+r = click_waits()
+checks.append(("...on the way to a purchase (RUSH): the scraper's, under 0.5 s", r < 0.5, True))
+sr.RUSH = False
+sr._last_key[:] = [None, 0.0]
+slept.clear()
+sr.press_key("esc")
+first = sum(slept)
+slept.clear()
+sr.press_key("backspace")
+sr._last_key[1] = sr.time.time()
+slept.clear()
+sr.press_key("backspace")
+again = sum(slept)
+checks.append(("a key at a person's pace: a look first (0.25-0.52 s with the hold); the same key again: no look",
+               (0.25 <= first <= 0.52, again <= 0.27), (True, True)))
+store.time.sleep = slept.append
+slept.clear()
+store.type_text("12345")
+typed = sum(slept)
+sr.HUMAN = False
+slept.clear()
+store.type_text("12345")
+fast = sum(slept)
+checks.append(("typing 5 digits: a person's twice the scraper's", (0.5 <= typed <= 1.4, abs(typed / fast - 2) < 0.9),
+               (True, True)))
+import buyer  # noqa: E402
+sr.HUMAN, sr.RUSH = True, True
+buyer.time.sleep = lambda s: None
+buyer.after_buy_pause()
+checks.append(("after the buy (buyer.after_buy_pause): a person's pace again", sr.human(), True))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got} want {want}")
+print("FAILURES:", bad)
+sys.exit(1 if bad else 0)

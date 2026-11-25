@@ -1396,6 +1396,7 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
 
 
 def after_buy_pause():
+    sr.RUSH = False   # (the buying done: a person's pace from here, shop_reader.human)
     time.sleep(random.uniform(*AFTER_BUY_PAUSE_S))
 
 

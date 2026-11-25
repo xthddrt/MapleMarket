@@ -2055,6 +2055,15 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
         batch = queue.pop(0) if queue else orders.claim()
         if not batch:
             break
+        import money_swap
+        import online   # (the lone buyer's login limit, 16 h in any 24 h: no order once under NEED_S of it is left)
+        if not money_swap.dual():
+            if online.available() < online.NEED_S:
+                why = online.why()
+                orders.report(batch, {o["id"]: f"not bought: {why}" for o in batch})
+                for o in batch:
+                    log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): not bought: {why}")
+                continue
         # The buy rule with our own stack first: an order it leaves isn't worth the trip (reported why)
         declined = {}
         for o in batch:
@@ -2084,6 +2093,7 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
             tests = [o for o in batch if buyer.is_test_order(o)]
             go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
             batch = go + tests
+        sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
         if batch and LOGGED_OUT[0] and LOG_IN[0] is not None:
             # (back into the game only for a trip, straight into the order's channel: an order declined, or one we
             #  can't afford, costs no login)

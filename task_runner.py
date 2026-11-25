@@ -411,10 +411,18 @@ try:
         money_swap.NO_SWAPS = True
         import buyer
         buyer.ORDERS_RUNNER = True   # (the one process that may buy: buy orders only)
+        sr.HUMAN = True   # (a person's pace for every input but the way to a purchase: shop_reader.human)
+        import online   # (the lone buyer's login limit, 16 h in any 24 h: online.py)
         try:
             hwnd = sr.find_game_window()
         except RuntimeError:   # (no game open yet, e.g. a display just started: the login loop starts it, as --mover's)
+            while not money_swap.dual() and online.available() < online.NEED_S:
+                print(f"=== {online.why()}: the game not started before "
+                      f"{time.strftime('%H:%M', time.localtime(online.back_at()))}", flush=True)
+                time.sleep(max(60.0, online.back_at() - time.time()))
             print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
+            if not money_swap.dual():
+                online.note(True)
             try:
                 login.ensure_in_game(None, print)
             except login.GameRestarted:
@@ -435,12 +443,27 @@ try:
         import store
         import store_policy
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
+        last_online, capped = 0.0, None   # (capped: logged out at the login limit, True holding something to sell)
+        if not money_swap.dual():
+            # (started on the game's login screens, e.g. after a logout at the limit: out, not counted in the game; back
+            #  in for an order, or for our store once BACK_S of the limit is free. The game's messages first, else its
+            #  screen: a login screen named, no status bar and no shop window)
+            import packet_shop
+            out = packet_shop.at_login_server()
+            if out is None:
+                f = sr.grab(hwnd)
+                out = not login.in_game(f) and sr.find_anchor(f) is None and login.screen(login.words(f)) is not None
+            if out:
+                room_mover.LOGGED_OUT[0], capped = True, True
+                online.note(False)
+                print("=== on the game's login screens: out of the game", flush=True)
         STORE_RETRY_S = 10 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms)
         if not money_swap.dual():
             store.STOP_SEARCH, store.SEARCH_ROOMS = orders.pending, 5
 
         def log_back_in(wanted=None):   # (room_mover.LOG_IN: before the trip of an order that came while logged out)
             login.TARGET_CHANNEL[0] = wanted
+            online.note(True)
             try:
                 login.ensure_in_game(hwnd, print)
             finally:
@@ -450,6 +473,35 @@ try:
             room_mover.LOG_IN[0] = log_back_in
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
+                if not money_swap.dual() and time.time() - last_online >= 30:
+                    # The login limit (owner, 2026-11-25: "a buy order runner can't be active in terms of log in time more
+                    # than 16 hours in any 24 hour period"): in the game, noted every 30 s; out (the store closed first)
+                    # with under online.NEED_S of it left; back in for a store that had something to sell once an hour
+                    # is free again (an order logs in itself, online.NEED_S free: room_mover._serve_orders)
+                    last_online = time.time()
+                    inside = not room_mover.LOGGED_OUT[0]
+                    online.note(inside)
+                    if inside and online.available() < online.NEED_S:
+                        sr.RUSH = False
+                        print(f"=== {online.why()}: logging out, in again from "
+                              f"{time.strftime('%H:%M', time.localtime(online.back_at()))}", flush=True)
+                        held = own_store or not store.holds_nothing()
+                        if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
+                            print("  our store closed first" + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"),
+                                  flush=True)
+                            store.close_inventory(hwnd)
+                            own_store = False
+                        if login.logout(hwnd, print):
+                            room_mover.LOGGED_OUT[0], capped = True, held
+                            online.note(False)
+                        else:
+                            next_store = time.time() + 60   # (no store meanwhile: the logout tried again in 30 s)
+                        continue
+                    if not inside and capped and online.available() >= online.BACK_S:
+                        print(f"=== {online.why()}: back in for our store", flush=True)
+                        room_mover.LOGGED_OUT[0], capped, next_store = False, None, 0.0
+                        online.note(True)
+                        continue
                 if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
                     import buyer
                     last_beat = time.time()
@@ -466,12 +518,16 @@ try:
                         print("=== not in the game: waiting a minute", flush=True)
                         time.sleep(60)
                         continue
-                    if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
-                        print("=== a buy order: our store closed first"
-                              + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
-                        store.close_inventory(hwnd)
-                        own_store = False
-                    room_mover.serve_orders(hwnd, print, stay=True)   # (no trip back to the channel it stood in)
+                    sr.RUSH = True   # (the store's close, the login and the way to the purchase at the scraper's speeds)
+                    try:
+                        if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
+                            print("=== a buy order: our store closed first"
+                                  + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
+                            store.close_inventory(hwnd)
+                            own_store = False
+                        room_mover.serve_orders(hwnd, print, stay=True)   # (no trip back to the channel it stood in)
+                    finally:
+                        sr.RUSH = False
                     print("=== back to waiting for buy orders", flush=True)
                     next_store = 0.0   # (what was bought goes into the store at once)
                 elif not money_swap.dual() and not own_store and time.time() >= next_store:
@@ -489,6 +545,7 @@ try:
                         #  ~11 s); one it can't afford, or the rule declines, costs no login.)
                         print("=== nothing to sell: logging out until a buy order comes", flush=True)
                         room_mover.LOGGED_OUT[0] = login.logout(hwnd, print)
+                        online.note(not room_mover.LOGGED_OUT[0])
                         if not room_mover.LOGGED_OUT[0]:
                             next_store = time.time() + STORE_RETRY_S   # (tried again then; in the game meanwhile)
                         continue

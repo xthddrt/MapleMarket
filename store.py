@@ -985,7 +985,10 @@ LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed fo
 def type_text(text, pace=1.0):
     """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.02-0.06 s after it, both times pace. No two
     gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
-    Shift went down and up in the same instant as its letter)."""
+    Shift went down and up in the same instant as its letter). At a person's pace (shop_reader.human): twice as slow, a
+    key ~0.08-0.16 s and ~0.12-0.28 s from one to the next, as a typist's."""
+    pace *= 2 if sr.human() else 1
+
     def tap(key):
         sr.key_down(key)
         time.sleep(random.uniform(0.04, 0.08) * pace)
