@@ -18,6 +18,7 @@ You were probably given only this repository's link. Do this, in order:
    settled, what is next (the 3-account trader), and which questions are still open for the owner.
    If this PC was already set up before 2026-10-09 evening, follow [UPDATE_2026-10-09.md](UPDATE_2026-10-09.md).
    **The game was just updated (a patch)?** Follow [PATCH_UPDATE.md](PATCH_UPDATE.md).
+   **The central server and the website refresh (2026-11-24): what was done and what's left:** [HANDOFF_2026-11-24_SERVER.md](HANDOFF_2026-11-24_SERVER.md).
 1. **Ask the owner which job this PC has**: the **scraping PC** (runs the game and the scraper) or the
    **website PC** (builds the website and the central server). Don't guess.
 2. Follow that section below step by step: [Scraping PC](#scraping-pc) or [Website PC](#website-pc).
