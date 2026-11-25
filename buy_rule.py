@@ -232,17 +232,31 @@ def s_share(stackable, fair):
 # the older items' 69%). The trigger only: what we list at and the logs' fair are the feed's; stat scrolls as before.
 NEW_NX_CUT = 0.5       # the share taken off at first sight
 NEW_NX_HALF_H = 12.0   # hours in which the cut halves
+NEW_NX_DATA_DAYS = 3   # an item first seen in our data's first days was traded all along (we had no data yet): not new
+
+
+def first_seen_new(first_seen_ms, data_first_ms):
+    """When a new item was first seen (ms), or None for one that isn't new as far as our data tells: first seen in
+    the data's first NEW_NX_DATA_DAYS days (the pricing feed's first_seen_ms, the Deviation tab's cut)."""
+    if not first_seen_ms or data_first_ms is None or first_seen_ms <= data_first_ms + NEW_NX_DATA_DAYS * 86_400_000:
+        return None
+    return first_seen_ms
+
+
+def new_nx_share(first_seen_ms, at_ms):
+    """The share of a new NX item's fair the trigger decides by at at_ms (1.0: not a new item)."""
+    if not first_seen_ms:
+        return 1.0
+    return 1 - NEW_NX_CUT * 0.5 ** (max(0.0, (at_ms - first_seen_ms) / 3_600_000) / NEW_NX_HALF_H)
 
 
 def trigger_fair(row, now_ms=None):
     """The fair the trigger decides a feed row by: the row's, cut for an NX item first seen lately (the feed's
     first_seen_ms; none: an item we have known all along, or a feed made before 2026-11-25)."""
     import time
-    seen = row.get("first_seen_ms")
-    if row.get("kind") != "NX piece" or not seen or not row.get("fair"):
+    if row.get("kind") != "NX piece" or not row.get("fair"):
         return row.get("fair")
-    hours = max(0.0, ((now_ms or time.time() * 1000) - seen) / 3_600_000)
-    return row["fair"] * (1 - NEW_NX_CUT * 0.5 ** (hours / NEW_NX_HALF_H))
+    return row["fair"] * new_nx_share(row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):

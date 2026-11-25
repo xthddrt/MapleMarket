@@ -107,7 +107,8 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
         sell = BR.store_price(F, mf["loc"])
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
-                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units])
+                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
+                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3)])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),

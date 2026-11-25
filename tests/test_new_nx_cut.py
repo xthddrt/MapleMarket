@@ -26,6 +26,12 @@ checks = [("first sight: half the fair", tf(nx(0)), 100_000),
               {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 124_000, None), False),
           ("... a deep enough offer still is", buy_rule.is_buy(None, False, buy_rule.trigger_fair(
               {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 60_000, None), True)]
+D0 = NOW - 20 * 24 * H   # our data's first scan
+checks += [("new: first seen after the data's first 3 days", buy_rule.first_seen_new(D0 + 4 * 24 * H, D0), D0 + 4 * 24 * H),
+           ("first seen while our data was starting: traded all along, not new", buy_rule.first_seen_new(D0 + 2 * 24 * H, D0), None),
+           ("no first sight, or no data start: not new", (buy_rule.first_seen_new(None, D0), buy_rule.first_seen_new(NOW, None)), (None, None)),
+           ("the Deviation tab's share for an offer seen 12 h after the item's first sight", buy_rule.new_nx_share(NOW - 12 * H, NOW), 0.75),
+           ("... for an item that isn't new", buy_rule.new_nx_share(None, NOW), 1.0)]
 bad = [(n, got, want) for n, got, want in checks if got != want]
 for n, got, want in checks:
     print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))

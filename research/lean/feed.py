@@ -49,8 +49,7 @@ def build(db, st, fair_out):
     slot = dict(db.execute("SELECT item_id, stack_limit FROM game_items")) \
         if "stack_limit" in {r[1] for r in db.execute("PRAGMA table_info(game_items)")} else {}
     rows = []
-    new_from = table["meta"]["first_ms"] + 3 * 86_400_000   # (an item first seen in our data's first 3 days was traded all
-    for r in table["items"]:                                #  along: we had no data yet. Not new: no first_seen_ms)
+    for r in table["items"]:
         if not r.get("fair") or not r.get("sigma_pct") or not str(r["key"]).isdigit():
             continue   # (no fair price: nothing to buy by)
         iid, f = int(r["key"]), float(r["fair"])
@@ -65,7 +64,7 @@ def build(db, st, fair_out):
             "stock_cap": None, "slot_units": (slot.get(iid) or None) if kind == "stackable" else 1,
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
             "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
-            "first_seen_ms": r["first_seen"] if r["first_seen"] > new_from else None})   # (buy_rule.trigger_fair)
+            "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",
             "rule": "buy_rule.py's S-curve on fair (buy_limit and sell_at here: logged only)",
