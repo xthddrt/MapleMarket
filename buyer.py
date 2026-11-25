@@ -45,6 +45,7 @@ PC bought of it in the last 12 h (logs/buys.jsonl); a dry run counts its would-b
 import json
 import os
 import queue
+import random
 import re
 import threading
 import time
@@ -785,13 +786,14 @@ def clear_box(hwnd):
     return rc.popup_ok_button(sr.grab(hwnd)) is None
 
 
-def buy_order_now(hwnd, anchor, order, row, quantity, room):
+def buy_order_now(hwnd, anchor, order, row, quantity, room, checked=False):
     """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
     order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
     order_units), from the row shown now. Not re-decided and no mesos read first (the game says if they're short);
     still buy_row's own checks before its click: the row is the order's offer (same bundle, price and name, row_matches)
     and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
-    ledger, the order's outcome). Returns the outcome."""
+    ledger, the order's outcome). checked: the server's list says this row is the offer (packet_shop.order_slot): the
+    screen's reading refuses it only when it reads another offer there (buy_row_rush). Returns the outcome."""
     live, _ = settings()
     if own_store(order.get("seller")):
         return "not bought: our own money account's store"
@@ -811,7 +813,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
            "below_fair_pct": round(100 * (1 - each / order["fair"]), 1) if order.get("fair") else None,
            "held_before": stock_held(order["item_id"]) if live else None, "units": units, "cost": round(units * each),
            "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),
-           "mesos_before": None, "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
+           "mesos_before": LAST_MESOS[0], "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
            "rule": "order (bought as sent)"}
     if test:
         rec.update(kind="test order", test_order=order["id"])
@@ -835,11 +837,12 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
         _end_trace(trace, f"skipped: {rec['skipped']}", hwnd)
         _log(BUY_LOG, rec)
         return f"not bought: {rec['skipped']}"
-    expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle}
+    expect = {"item_name": order["item_name"], "price": order["price"], "bundle_size": bundle,
+              "item_id": order["item_id"]}
     _TRACE[0] = trace
     try:
-        rec["outcome"] = (buy_row_rush if sr.FAST else buy_row)(hwnd, anchor, row, bundles, order["price"],
-                                                                available - units, expect=expect)
+        rec["outcome"] = buy_row_rush(hwnd, anchor, row, bundles, order["price"], available - units, expect=expect,
+                                      checked=checked)
     except Exception as e:   # a box may be left open: closed
         _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
         _cancel(hwnd)
@@ -859,8 +862,9 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room):
             known = LAST_MESOS[0]
             if one is not None and not (known and abs(one * 10 - known) <= max(5_000, 0.03 * known)):
                 set_mesos(one, "read")
-        import threading
-        threading.Thread(target=read_left, daemon=True).start()
+        if not mesos_from_server():   # (the server's own number when its messages are recorded: nothing to read)
+            import threading
+            threading.Thread(target=read_left, daemon=True).start()
     elif out_of_mesos(rec["outcome"]):
         _refused["cost"] = min(_refused["cost"] or rec["cost"], rec["cost"])
         if rec["cost"] <= STORE_AT_MESOS:
@@ -897,6 +901,27 @@ def set_mesos(value, how):
     else:
         raise ValueError(f"how {how!r}")
     LAST_MESOS[0], _MESOS_OK[0] = value, ok
+
+
+_SERVER_MESOS_AT = [0]   # (time_ns of the server's reading LAST_MESOS last took: mesos_from_server)
+
+
+def mesos_from_server():
+    """LAST_MESOS from the game's own messages when they hold a newer value than the one taken (packet_shop.mesos_now;
+    owner, 2026-11-25: "it should be in packet data. so just have that number because you need to only follow a buy
+    trigger if you have enough mesos for it"). True if the messages tell our mesos at all (then nothing is read off
+    the screen for them). Never stops a buy: guarded."""
+    try:
+        import packet_shop
+        got = packet_shop.mesos_now()
+    except Exception:   # noqa: BLE001
+        got = None
+    if got is None:
+        return False
+    if got[0] > _SERVER_MESOS_AT[0]:
+        _SERVER_MESOS_AT[0] = got[0]
+        set_mesos(got[1], "confirmed")
+    return True
 
 
 def mesos_confirmed():
@@ -1213,12 +1238,9 @@ def _confirm_bought(hwnd, anchor, before):
 def _buy_fast(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     """A buy trigger's purchase at exactly a buy order's speed (owner, 2026-10-16: "when we have a buy trigger, the
     speed of the inputs should be exactly as fast as the speed of purchase inputs as the buy order itself"):
-    buy_row_rush with shop_reader.FAST on (no humanized mouse or key gaps), FAST put back after."""
-    fast, sr.FAST = sr.FAST, True
-    try:
-        return buy_row_rush(hwnd, anchor, row, bundles, price, left, expect=expect)
-    finally:
-        sr.FAST = fast
+    buy_row_rush, with the scraper's own mouse and key speeds as a buy order's (owner, 2026-11-24: "the entire buy
+    process is too fast. i want it humanized in terms of input speed")."""
+    return buy_row_rush(hwnd, anchor, row, bundles, price, left, expect=expect)
 
 
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
@@ -1358,15 +1380,32 @@ def buy_row_once(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
 RUSH_TRIES = 3          # a buy order's buy tried up to this often while the offer is still there and not confirmed bought
 RUSH_SETTLE_S = 0.08   # after a box is fully drawn, before its Enter
 RUSH_REPRESS_S = 0.5   # an Enter whose box is still there this long after: pressed again (it was lost)
-RUSH_KEY_S = 0.04   # a key held / the gap after it, in the rush (0.015 was a little too fast for the game, owner
-                    # 2026-10-12)
 
 
 def _rush_key(key):
-    sr.key_down(key)
-    time.sleep(RUSH_KEY_S)
-    sr.key_up(key)
-    time.sleep(RUSH_KEY_S)
+    """A key as the scraper presses one (shop_reader.press_key: held 40-80 ms) and as long a gap after (owner,
+    2026-11-24: the buy's inputs at the scraper's speeds; was 40 ms and 40 ms, fixed)."""
+    sr.press_key(key)
+    time.sleep(random.uniform(0.04, 0.08))
+
+
+AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before leaving the room, once a trip's buying is
+                                 # done (owner, 2026-11-24: "its the speed to buy that matters the most ... once bought
+                                 # everything you need from store exit speed can be slower")
+
+
+def after_buy_pause():
+    time.sleep(random.uniform(*AFTER_BUY_PAUSE_S))
+
+
+def _server_bought(since, expect, wait_s=0.0):
+    """True if the game's own messages show our buy of the offer (expect, with its item_id) since
+    (packet_shop.bought_since). Never stops a buy: guarded."""
+    try:
+        import packet_shop
+        return packet_shop.bought_since(since, (expect or {}).get("item_id"), wait_s) is not None
+    except Exception:   # noqa: BLE001
+        return False
 
 
 def _box_crop(frame, ok):
@@ -1374,19 +1413,23 @@ def _box_crop(frame, ok):
     return frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70].astype(int)
 
 
-def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
+def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False):
     """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
-    sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*)."""
-    outcome, checked = None, False
+    sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*). A buy is
+    confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
+    outcome = None
     for attempt in range(RUSH_TRIES):
-        frames = []
+        frames, t_try = [], time.time()
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         _tr(f"try {attempt + 1}: start", f0, row=row, bundles=bundles, price=price, checked=checked)
         outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked)
         checked = checked or any(name == "before" for name, _ in frames)
         _tr(f"try {attempt + 1}: {outcome}", None, steps=steps_text())
-        if outcome == "bought":   # (only if our mesos changed: _confirm_bought)
+        if outcome == "bought" and _server_bought(t_try, expect, 0.3):
+            _tr("bought: the game's messages have our buy and the item in our inventory", None)
+            return outcome
+        if outcome == "bought":   # (no such messages: only if our mesos changed, _confirm_bought)
             outcome = _confirm_bought(hwnd, anchor, before)
             _tr(f"mesos check: {outcome}", sr.grab(hwnd))
             if outcome != "bought":
@@ -1488,6 +1531,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     frames.append(("before", f))
     STEPS.append(("checked", time.time()))
     _tr("row checked: the offer, not sold", f, row=row)
+    t_click = time.time()
     sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
     rc.AFTER_BUY = True
     STEPS.append(("clicked", time.time()))
@@ -1507,6 +1551,8 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         return None, None, None
 
     def bought_now():
+        if _server_bought(t_click, expect):   # (the game's messages first; without them the row: sold, or its units left)
+            return True
         f = sr.grab(hwnd)
         rs = sr.row_images(f, sr.find_anchor(f) or a)
         return row < len(rs) and (sr.row_is_sold(rs[row]) or (left and sr.read_quantity(rs[row]) == left))

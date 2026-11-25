@@ -30,6 +30,7 @@ its own (bring it to the front by hand); a warning says so.
 """
 import json
 import os
+import random
 import re
 import subprocess
 import threading
@@ -573,21 +574,28 @@ _last_wheel = [0.0]     # notch 0.2-0.9 s after the last). shortcut: copied from
                         # it if page turns here never need a retry with less
 
 
-def _wheel(button):
+WHEEL_BURST_GAP_S = (0.05, 0.09)   # between the notches of one call: the game takes them all (2026-11-24, test order
+                                   # 80: 3 notches 0.23 s in all turned 3 pages; one a call was 1.2 s a page)
+
+
+def _wheel(button, notches=1):
     wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
     if wait > 0:
         time.sleep(wait)
-    _fake(X.ButtonPress, button)
-    _fake(X.ButtonRelease, button)
+    for n in range(notches):
+        if n:
+            time.sleep(random.uniform(*WHEEL_BURST_GAP_S))
+        _fake(X.ButtonPress, button)
+        _fake(X.ButtonRelease, button)
     _last_wheel[0] = time.monotonic()
 
 
-def wheel_down():
-    _wheel(5)
+def wheel_down(notches=1):
+    _wheel(5, notches)
 
 
-def wheel_up():
-    _wheel(4)
+def wheel_up(notches=1):
+    _wheel(4, notches)
 
 
 def double_click_seconds():

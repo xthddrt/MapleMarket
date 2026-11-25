@@ -19,7 +19,7 @@ def check(name, got, want):
 
 
 saved = {n: getattr(sr, n) for n in ("grab", "find_anchor", "row_images", "row_is_sold", "read_quantity", "click",
-                                      "park_cursor")}
+                                      "park_cursor", "parked_screen")}
 saved_rc = {n: getattr(rc, n) for n in ("wait_for_shop", "leave_shop", "close_character_info", "on_minimap_bar",
                                          "dismiss_popup")}
 saved_b = {n: getattr(buyer, n) for n in ("row_matches", "buy_order_now", "clear_box", "is_test_order")}
@@ -31,6 +31,7 @@ sr.row_is_sold = lambda row: False
 sr.read_quantity = lambda row: 2
 sr.click = lambda *a, **k: None
 sr.park_cursor = lambda *a, **k: None
+sr.parked_screen = lambda hwnd, a: ("frame", a, True)
 rc.wait_for_shop = lambda hwnd, open_=True, timeout=3.0: (10, 10)
 rc.leave_shop = lambda hwnd: True
 rc.close_character_info = lambda hwnd: None
@@ -42,7 +43,7 @@ buyer.clear_box = lambda hwnd: clears.append(1) or True
 script, bought = {}, []
 
 
-def buy(hwnd, anchor, o, r, q, room):
+def buy(hwnd, anchor, o, r, q, room, checked=False):
     outs = script[o["id"]]
     out = outs.pop(0) if outs else "bought"
     if out == "CLOSE":

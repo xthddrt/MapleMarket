@@ -1,0 +1,155 @@
+"""A buy order served by the game's own messages (owner, 2026-11-24: "make the process more packet driven. but have a
+fall back for the ocr version"): packet_shop.order_slot finds the order's offer in the server's list of the shop
+opened, packet_shop.bought_since tells our buy from the client's buy request and the item into our inventory; both
+answer None without a recording (the screen then decides, as before).
+Run: python tests/test_packet_buy.py"""
+import json
+import os
+import struct
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import packet_numbers  # noqa: E402
+import packet_shop as ps  # noqa: E402
+
+checks = []
+order = {"seller": "Seller", "slot": 5, "item_id": 4000001, "price": 50, "bundle_size": 1}
+ps.FEED = None
+ITEM = order["item_id"]
+checks.append(("no recording: the screen decides", (ps.order_slot(time.time(), order), ps.bought_since(time.time(), ITEM)),
+               (None, None)))
+
+folder = tempfile.mkdtemp()
+path = os.path.join(folder, "proxy-test.jsonl")
+NUM = packet_numbers.for_time(time.time_ns())
+
+
+def write(direction, name, body=b"", t=None):
+    side = "client" if direction == "client_to_server" else "server"
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"kind": "message", "direction": direction, "conn": 1, "time_ns": t or time.time_ns(),
+                             "opcode": hex(NUM[side][name]), "body_hex": body.hex()}) + "\n")
+
+
+open(path, "w").close()
+feed = ps.FEED = ps.Feed(folder)
+t0 = time.time()
+checks.append(("a recording, no buy yet", ps.bought_since(t0, ITEM), None))
+write("client_to_server", "shop_buy", b"\xa3\x73" + struct.pack("<IBHqI", 3, 4, 1, 50, 7))
+checks.append(("the buy request alone isn't a buy", ps.bought_since(t0, ITEM), None))
+write("server_to_client", "inventory_operation", bytes(9))
+checks.append(("... nor with the minute's empty inventory message", ps.bought_since(t0, ITEM), None))
+write("server_to_client", "inventory_operation", bytes(12) + struct.pack("<I", ITEM) + bytes(38))
+checks.append(("request, then the item into our inventory: bought", ps.bought_since(t0, ITEM),
+               {"slot": 4, "quantity": 1, "price": 50}))
+checks.append(("... not another item", ps.bought_since(t0, ITEM + 1), None))
+# our own store (:8, 2026-11-25): an item put in is the same client message with u32 2, never a buy; its slot emptied
+write("client_to_server", "shop_buy", b"\xa3\x73" + struct.pack("<IBHHHq", 2, 2, 3, 1, 1, 28_999))
+feed.poll()
+checks.append(("an item put into our own store isn't a buy", len(feed.buys), 1))
+inv = {"use": {3: [2040001, 1], 4: [2040002, 5]}, "setup": {}, "etc": {}, "cash": {}, "other": 0}
+checks.append(("its slot emptied in the inventory (change type 3)",
+               (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 2, 3)), inv["use"]),
+               (True, {4: [2040002, 5]})))
+checks.append(("no item list from the server since: our store's list isn't known this way", ps.store_list(time.time()), None))
+checks.append(("... not for a later double-click", ps.bought_since(time.time() + 1, ITEM), None))
+
+# order_slot: the list's slots as parse_items gives them (the bodies themselves: tests/test_packet_shop*.py)
+REST = dict.fromkeys(("qty", "stats", "slots_left", "upgrades", "serial", "expires_at", "tag", "pet_name", "pet_level"),
+                     None)
+slots = [dict(REST, kind=2, item_id=4000000, price=9, per=1, bundles=3)] * 4 + [
+    dict(REST, kind=2, item_id=4000001, price=50, per=1, bundles=0),
+    dict(REST, kind=2, item_id=4000001, price=50, per=1, bundles=20)]
+saved = ps.parse_header, ps.parse_items, ps.item_name
+ps.parse_items, ps.item_name = (lambda b: slots), (lambda i: "Item")
+try:
+    for seller, want, what in (("Seller", (5, 20), "the order's slot sold: the same offer on the next slot"),
+                               ("Other", False, "another seller's shop: not here")):
+        ps.parse_header = lambda b, s=seller: {"seller": s}
+        feed.opens[:] = [(time.time_ns(), b"", b"")]
+        checks.append((what, ps.order_slot(t0, order), want))
+    ps.parse_header = lambda b: {"seller": "Seller"}
+    slots[5] = dict(slots[5], bundles=0)
+    checks.append(("every such slot sold: the order's own slot, 0 left", ps.order_slot(t0, order), (4, 0)))
+    checks.append(("another price: not here", ps.order_slot(t0, dict(order, price=49)), False))
+    feed.opens[:] = []
+    checks.append(("no shop opened since the click: the screen decides", ps.order_slot(time.time(), order), None))
+finally:
+    ps.parse_header, ps.parse_items, ps.item_name = saved
+    ps.FEED = None
+
+# our mesos, as the server tells them: in the character's data (a login or channel change) and in an own stat change
+def field(mesos, text=b""):
+    b = bytearray(1200)
+    off = 273 + (2 + len(text) if text else 0)
+    b[272] = 1 if text else 0
+    if text:
+        b[273:275], b[275:275 + len(text)] = struct.pack("<H", len(text)), text
+    b[off + 60:off + 68], b[off + 68:off + 76] = ps.NO_DATE, struct.pack("<q", mesos)
+    return bytes(b)
+
+
+stat = b"\x7e\x00" + bytes([0, 0, 1]) + struct.pack("<Iq", 0x40000, 51_234) + b"\x00\x00"
+checks += [("mesos in the character's data, no text before", ps.field_mesos(field(51_234)), 51_234),
+           ("... with a text before", ps.field_mesos(field(51_234, b"Adds")), 51_234),
+           ("... a room's set field has none", ps.field_mesos(bytes(103)), None),
+           ("... bytes that don't fit: not known", ps.field_mesos(bytes(1200)), None),
+           ("mesos in an own stat change", ps.stat_mesos(stat), 51_234),
+           ("... another stat's change: none", ps.stat_mesos(b"\x7e\x00" + bytes([0, 0, 1, 0, 0, 0, 0, 1, 2, 0])), None)]
+open(path, "w").close()
+feed = ps.FEED = ps.Feed(folder)
+write("server_to_client", "set_field", field(51_234))
+write("server_to_client", "own_stat_changed", stat[:9] + struct.pack("<q", 51_200) + b"\x00\x00")
+checks.append(("the latest the server told: the stat change after the load", (ps.mesos_now() or (0, None))[1], 51_200))
+ps.FEED = None
+
+# our own store's sales, from its SOLD ITEMS list (:8's first sale, 2026-11-25: 5 scrolls at 1,999, fee 299)
+import store_policy  # noqa: E402
+sale = lambda buyer, item, n, paid: (struct.pack("<H", len(buyer)) + buyer + struct.pack("<HIHqq", 1, item, n, paid, paid * 3 // 100))
+sold = lambda *rows: b"\x78\x05" + struct.pack("<IqqH", 1, 0, 0, len(rows)) + b"".join(rows)
+first, second = sale(b"Bo", 2040002, 5, 9995), sale(b"Al", 2040001, 1, 28999)
+checks.append(("the sold list read", ps.parse_sold(sold(first)),
+               [{"buyer": "Bo", "slot": 1, "item_id": 2040002, "units": 5, "paid": 9995, "fee": 299}]))
+store_policy.STORE_SALES = os.path.join(folder, "store_sales.jsonl")
+saved_sold, added = ps.store_sold, []
+try:
+    for body in (sold(), sold(first), sold(first), sold(first, second), sold(second)):   # (the last: a new store's list)
+        ps.store_sold = lambda b=body: (time.time_ns(), ps.parse_sold(b))
+        added.append([(r["row"], r["buyer"], r["net"]) for r in store_policy.record_packet_sales(log=lambda m: None)])
+finally:
+    ps.store_sold = saved_sold
+checks.append(("sales logged once each, a new store's list from its first row",
+               added, [[], [(0, "Bo", 9696)], [], [(1, "Al", 28130)], [(0, "Al", 28130)]]))
+
+# one money account: an order it can't afford gets no trip, by the server's own number (room_mover._serve_orders)
+import buyer  # noqa: E402
+import money_swap  # noqa: E402
+import orders  # noqa: E402
+import room_mover  # noqa: E402
+O = {"id": 9, "machine": "pc", "seen_at": "2026-11-25T00:00:00-06:00", "channel": 5, "room": 2, "seller": "Bo", "slot": 1,
+     "item_id": ITEM, "item_name": "Item", "price": 400, "bundle_size": 1, "units": 1, "sign_x": 1, "sign_y": 2}
+claims, reported, trips = [[O], [dict(O, id=10, price=90)], []], [], []
+saved = (orders.claim, orders.report, buyer.order_units, money_swap.dual, ps.mesos_now, room_mover.order_trip,
+         room_mover.back_to_entrance, buyer.LAST_MESOS[0], buyer._MESOS_OK[0])
+orders.claim = lambda: claims.pop(0) if claims else []
+orders.report = lambda batch, results, **k: reported.append(dict(results)) or {}
+buyer.order_units = lambda o: (None, "")
+money_swap.dual = lambda: False
+ps.mesos_now = lambda: (time.time_ns(), 100)
+room_mover.order_trip = lambda hwnd, batch, log, db: trips.append([o["id"] for o in batch]) or {o["id"]: "bought" for o in batch}
+room_mover.back_to_entrance = lambda hwnd, log=print: True
+try:
+    room_mover._serve_orders(None, log=lambda *a: None)
+finally:
+    (orders.claim, orders.report, buyer.order_units, money_swap.dual, ps.mesos_now, room_mover.order_trip,
+     room_mover.back_to_entrance, buyer.LAST_MESOS[0], buyer._MESOS_OK[0]) = saved
+checks.append(("100 mesos by the server: no trip for a 400 order, a trip for a 90 one", (trips, reported),
+               ([[10]], [{9: "not bought: the money account can't afford it"}, {10: "bought"}])))
+
+bad = [(n, got, want) for n, got, want in checks if got != want]
+for n, got, want in checks:
+    print(("ok   " if got == want else "FAIL ") + n + ("" if got == want else f": got {got!r}, want {want!r}"))
+print(f"FAILURES: {len(bad)}")
+sys.exit(1 if bad else 0)

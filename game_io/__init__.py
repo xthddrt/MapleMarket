@@ -24,7 +24,7 @@ Every backend provides:
     title_bar_point(hwnd)              a screen point on the window's own title bar (clicking it activates it)
     cursor_pos() / set_cursor_pos(x, y)
     mouse_down() / mouse_up()          left button, where the cursor is
-    wheel_down()                       one notch of the mouse wheel towards the user (a list scrolls down)
+    wheel_down(notches=1)              notches of the mouse wheel towards the user (a list scrolls down a page each)
     wheel_up()                         one notch away from the user (a list scrolls up)
     key_down(key) / key_up(key)        key: a name from KEY_NAMES (Windows also still takes a VK code)
     double_click_seconds()             the game's double-click time

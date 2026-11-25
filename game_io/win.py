@@ -141,8 +141,9 @@ def mouse_up():
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
 
 
-def wheel_down():
-    win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, -win32con.WHEEL_DELTA, 0)
+def wheel_down(notches=1):
+    for _ in range(notches):
+        win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, -win32con.WHEEL_DELTA, 0)
 
 
 def wheel_up():
