@@ -166,14 +166,14 @@ def _to_home(hwnd, a):
         left, top, _, _ = sr.client_rect(hwnd)
         gx, gy = a[0] + 70, a[1] + 7   # (on the title's text, off its buttons)
         sr.move_mouse(left + gx, top + gy)
-        time.sleep(0.25)
+        time.sleep(random.uniform(0.2, 0.35))   # (the drag's waits: the same four times every drag until 2026-11-25)
         sr.require_game_in_front()
         sr.gio.mouse_down()
-        time.sleep(0.15)
+        time.sleep(random.uniform(0.12, 0.22))
         sr.move_mouse(left + gx + INVENTORY_HOME[0] - a[0], top + gy + INVENTORY_HOME[1] - a[1])
-        time.sleep(0.2)
+        time.sleep(random.uniform(0.17, 0.3))
         sr.gio.mouse_up()
-        time.sleep(0.3)
+        time.sleep(random.uniform(0.25, 0.4))
         park(hwnd)
         time.sleep(0.2)
         b = find_inventory(sr.grab(hwnd))
@@ -983,7 +983,9 @@ LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed fo
 
 
 def type_text(text, pace=1.0):
-    """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.03 s after it, both times pace."""
+    """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.02-0.06 s after it, both times pace. No two
+    gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
+    Shift went down and up in the same instant as its letter)."""
     def tap(key):
         sr.key_down(key)
         time.sleep(random.uniform(0.04, 0.08) * pace)
@@ -993,11 +995,13 @@ def type_text(text, pace=1.0):
             tap("space")
         elif ch.isupper():
             sr.key_down("shift")
+            time.sleep(random.uniform(0.02, 0.05) * pace)
             tap(ch.lower())
+            time.sleep(random.uniform(0.01, 0.03) * pace)
             sr.key_up("shift")
         else:
             tap(ch)
-        time.sleep(0.03 * pace)
+        time.sleep(random.uniform(0.02, 0.06) * pace)
 
 
 def set_field(hwnd, x, y, value, width=12):
@@ -1005,6 +1009,7 @@ def set_field(hwnd, x, y, value, width=12):
     sr.click(hwnd, x + 30, y, jitter_x=2, jitter_y=1)
     for _ in range(width):
         sr.press_key("backspace")
+        time.sleep(random.uniform(0.02, 0.05))   # (was nothing between two presses: not a person's)
     type_text(str(value))
 
 
@@ -2380,6 +2385,10 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
     if not targets:
         return "full"
     for k, (x, fy, target) in enumerate(targets):
+        if STOP_SEARCH is not None and STOP_SEARCH():   # (a buy order: no further spot walked to; was: every spot of
+            log("  the search stopped: a buy order came")   # the room first, up to 4, then the walk back out)
+            close_inventory(hwnd)
+            return "error"
         where = f"spot {k + 1} (sign x {x}, y {fy}, minimap {target:.1f})"
         floor = FLOOR_NAME[fy]
         if not SPACE_ONLY and _still_ready(hwnd, ready) is None:   # (owner, 2026-10-16: "TOO FUCKING SLOW": the
@@ -2815,7 +2824,7 @@ def try_last_spot(hwnd, ch, log=print):
         if here != "entrance" and not rm.back_to_entrance(hwnd, log):
             return "skip", ch, None
         if ch != lc:
-            if not rm.change_channel_persistently(hwnd, lc, log):
+            if not rm.change_channel_persistently(hwnd, lc, log, stop=STOP_SEARCH):
                 return "skip", ch, None
             import channel as chan
             ch = sr.CHANNEL = chan.STATE.get("channel") or lc
@@ -3138,7 +3147,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
             log(f"Ch {nch} room {room}" + (f": {chances[(nch, room)]:.0%} chance of space" if chances else "")
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:
-                if not rm.change_channel_persistently(hwnd, nch, log):
+                if not rm.change_channel_persistently(hwnd, nch, log, stop=STOP_SEARCH):
                     log(f"  couldn't change to channel {nch}")
                     left = {p for p in left if p[0] != nch}
                     here = rm.where_am_i(hwnd, fresh=True, log=log)

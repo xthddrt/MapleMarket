@@ -359,9 +359,9 @@ def _click_rel(hwnd, a, off, jitter_x=2, jitter_y=1):
     # the trade button for it to register better")
     sr.require_game_in_front()
     sr.gio.mouse_down()
-    time.sleep(BUTTON_HOLD_S)
+    time.sleep(BUTTON_HOLD_S * random.uniform(0.9, 1.3))   # (not the same hold every press)
     sr.gio.mouse_up()
-    time.sleep(0.1)
+    time.sleep(random.uniform(0.08, 0.15))
 
 
 def cancel(hwnd, log=print):

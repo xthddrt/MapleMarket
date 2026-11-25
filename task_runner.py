@@ -452,7 +452,10 @@ try:
                     except Exception as e:   # noqa: BLE001  (the next beat in BEAT_EVERY_S)
                         print(f"(heartbeat not sent: {type(e).__name__}: {e})", flush=True)
                 if orders.pending():
-                    if not login.ensure_in_game(hwnd, print):
+                    # (in the Free Market by the game server's own messages: the trip starts at once; the look at the
+                    #  screen for a login reads the whole frame, ~0.8 s on :8, 2026-11-25, and stays for when the
+                    #  recording can't tell. Owner: "there should be minimum delays. as minimum as possible")
+                    if room_mover.server_location() is None and not login.ensure_in_game(hwnd, print):
                         print("=== not in the game: waiting a minute", flush=True)
                         time.sleep(60)
                         continue
@@ -461,7 +464,7 @@ try:
                               + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
                         store.close_inventory(hwnd)
                         own_store = False
-                    room_mover.serve_orders(hwnd, print)
+                    room_mover.serve_orders(hwnd, print, stay=True)   # (no trip back to the channel it stood in)
                     print("=== back to waiting for buy orders", flush=True)
                     next_store = 0.0   # (what was bought goes into the store at once)
                 elif not money_swap.dual() and not own_store and time.time() >= next_store:
@@ -507,7 +510,11 @@ try:
                 time.sleep(5)
             except Exception:   # (the server out of reach, an error on a trip: logged, waiting on)
                 traceback.print_exc()
-                time.sleep(30)
+                time.sleep(3)
+                for _ in range(90):   # (27 s more, or until a buy order waits: it isn't held up by this wait)
+                    if orders.pending():
+                        break
+                    time.sleep(0.3)
         print("stop_after_pass.txt found: stopping", flush=True)
         try:
             os.remove(os.path.join(ROOT, "stop_after_pass.txt"))

@@ -869,7 +869,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
             if to_go <= RUSH_UP_WITHIN:
                 ups.append(d[0])
                 sr.key_down("up")
-                time.sleep(0.03)
+                time.sleep(random.uniform(0.03, 0.06))   # (was 0.03 s every tap: the same hold dozens of times a rush)
                 sr.key_up("up")
     finally:
         sr.key_up(direction)
@@ -1811,13 +1811,18 @@ def back_to_entrance(hwnd, log=print):
     return False
 
 
-def change_channel_persistently(hwnd, ch, log=print, confirm=True):
+def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None):
     """The money account going to a buy order (owner, 2026-10-11: "keeps trying that channel"): change to channel ch,
-    trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(). True if there."""
+    trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(). True if there.
+    stop: a callable asked before every try; True gives the change up (the store search's: a buy order came, and a
+    full channel was tried for up to 30 minutes with the order waiting)."""
     import channel
     import orders
     end, tries = time.time() + orders.channel_retry_s(), 0
     while True:
+        if stop is not None and stop():
+            log(f"  channel {ch} not tried: a buy order came")
+            return False
         if not to_entrance(hwnd, log):
             return False
         if channel.change_channel(hwnd, ch, confirm=confirm):
@@ -1957,15 +1962,18 @@ def order_trip(hwnd, batch, log=print, db=None):
     return results
 
 
-def serve_orders(hwnd, log=print, first=None):
+def serve_orders(hwnd, log=print, first=None, stay=False):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
     and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
     read; what that can't get to, the old way: the room looked at and the shop read, buyer.py deciding), report, and back
     to the channel it was scraping, in the Entrance. False if it couldn't get back there. No channel read after the
     change to the order's channel (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
     notice to the buy"); the mouse and keys at the scraper's own speeds (owner, 2026-11-24: "the entire buy process
-    is too fast. i want it humanized in terms of input speed"; the trip ran in shop_reader.FAST until then)."""
-    return _serve_orders(hwnd, log, first)
+    is too fast. i want it humanized in terms of input speed"; the trip ran in shop_reader.FAST until then).
+    stay: no trip back to the channel it came from (the lone buyer between its stores, a pass about to change channel:
+    nothing there to go back to, and the next order would wait for that change; owner, 2026-11-25: "when a buy order
+    comes it drops everything and gets that buy order done")."""
+    return _serve_orders(hwnd, log, first, stay)
 
 
 def _hand_on_three(batch, said, none_said, log, units=None):
@@ -2033,7 +2041,7 @@ def pass_on(hwnd, cant, log=print):
     #     raise
 
 
-def _serve_orders(hwnd, log=print, first=None):
+def _serve_orders(hwnd, log=print, first=None, stay=False):
     import channel
     import orders
     import room_crawler
@@ -2107,7 +2115,7 @@ def _serve_orders(hwnd, log=print, first=None):
                 log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it")
     if not back_to_entrance(hwnd, log):
         return False
-    if home is not None and channel.STATE["channel"] != home:
+    if not stay and home is not None and channel.STATE["channel"] != home:
         log(f"  back to channel {home}")
         if not change_channel_persistently(hwnd, home, log):
             return False
@@ -2669,6 +2677,11 @@ def _main(argv=None):
     nxt = [None]   # the next channel's pick being made in the background (LAST_ROOM_HOOK)
     while queue:
         ch = queue.pop(0)
+        import orders
+        if crawl is not None and orders.is_money() and orders.pending():
+            # (a buy order between two channels: served now, not after the next channel's pick, change and first
+            #  room's entry, ~6 s and minutes when channels are full; no trip back: the pass changes channel anyway)
+            serve_orders(hwnd, stay=True)
         if oldest and ch == "pick":
             # (no repeat restriction: the stalest unclaimed channel every time, even one this PC swept earlier in the
             # pass; owner, 2026-10-17: "i think we should just remove channel repeat restriction": an audit of 12 h
