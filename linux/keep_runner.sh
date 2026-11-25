@@ -13,17 +13,20 @@
 #  30-minute limit was the runner's own longest wait, login.WAIT_AFTER_TRIES_S: 40 now.)
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 D=${MM_DISPLAY:-:5}; N=${D#:}
+# (MM_RUNNER_ARGS: the runner's mode; the buyer's display: "--orders-only", whose log is quiet while no order comes, so
+#  only a runner that is gone is started again, never a quiet one)
+ARGS=${MM_RUNNER_ARGS:---mover --channel 1-40 --next oldest --repeat}
 END=$(( $(date +%s) + ${1:-12} * 3600 )); STALL_MIN=40; MAX_RESTARTS=6; n=0; last=0
 LOG=logs/keep_runner_$N.log
 say() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 runner_up() {   # this folder's runner only (another display's runs from another folder)
-  for p in $(pgrep -f "bin/python task_runner.py --mover"); do
+  for p in $(pgrep -f "bin/python task_runner.py ${ARGS%% *}"); do
     [ "$(ps -o comm= -p "$p")" = python ] && [ "$(readlink "/proc/$p/cwd")" = "$PWD" ] && return 0
   done
   return 1
 }
 start() {
-  local cmd="MM_DISPLAY=$D setsid nohup linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat >> logs/own_display_run.log 2>&1 < /dev/null & disown"
+  local cmd="MM_DISPLAY=$D setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $ARGS >> logs/own_display_run.log 2>&1 < /dev/null & disown"
   echo "=== $(date '+%F %T') keeper: start the runner on $D" >> logs/own_display_run.log
   systemd-run --user --scope -q --unit="mm$N-runner-k$(date +%H%M%S)" bash -c "$cmd" ||
     { say "systemd-run failed: the runner starts in the keeper's own scope"; bash -c "$cmd"; }
@@ -37,7 +40,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
     asked=$(tail -n 5 "$crawl" 2>/dev/null | grep -m1 -o -E 'stop_(now|after_pass)\.txt found')
     if [ -n "$asked" ]; then say "the runner stopped on purpose ($asked): not started again; the keeper ends"; exit 0; fi
     why="runner not running"
-  else
+  elif [ "${ARGS%% *}" = --mover ]; then
     age=$(( $(date +%s) - $(stat -c %Y "$crawl" 2>/dev/null || date +%s) ))
     [ "$age" -gt $(( STALL_MIN * 60 )) ] && why="crawl log $crawl quiet for $(( age / 60 )) min"
   fi

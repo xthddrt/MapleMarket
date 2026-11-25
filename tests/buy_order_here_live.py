@@ -15,6 +15,8 @@ import orders
 import room_crawler as rc
 import room_mover as rm
 import shop_reader as sr
+import buyer  # noqa: E402
+buyer.ORDERS_RUNNER = True   # (a buy-order runner: buyer.settings may be live)
 
 oid = int(sys.argv[1])
 import sqlite3

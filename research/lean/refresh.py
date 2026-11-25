@@ -22,9 +22,10 @@ if HERE not in sys.path:
 import deviation  # noqa: E402
 import equip  # noqa: E402
 import fair  # noqa: E402
+import feed  # noqa: E402
 
 
-def refresh(db_path, state, out, log=print, whole=False, pred_seed=None):
+def refresh(db_path, state, out, log=print, whole=False, pred_seed=None, with_feed=False):
     t0 = time.time()
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, isolation_level=None)
     st = fair.open_state(state)
@@ -37,6 +38,10 @@ def refresh(db_path, state, out, log=print, whole=False, pred_seed=None):
         t1 = time.time()
         m = deviation.write(db, st, os.path.join(out, "fair_web"), os.path.join(out, "deviation_web"))
         log(f"deviation: {m['n']:,} offers ({m['since']} - {m['until']}) in {time.time() - t1:.1f} s")
+        if with_feed:   # the PCs' pricing feed: the Fair tab's table again, in the buyers' shape (a fresh one lets them buy)
+            t1 = time.time()
+            m = feed.write(db, st, os.path.join(out, "fair_web"), os.path.join(out, "feed_web"))
+            log(f"pricing feed: {m['n_items']:,} items in {time.time() - t1:.2f} s")
         log(f"=== done in {time.time() - t0:.0f} s; peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024:.0f} MB")
         return r
     finally:
@@ -50,6 +55,7 @@ if __name__ == "__main__":
     ap.add_argument("--state", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--whole", action="store_true", help="from the start, whatever is kept")
+    ap.add_argument("--feed", action="store_true", help="also the PCs' pricing feed, <out>/feed_web (a fresh one lets them buy)")
     a = ap.parse_args()
     stamp = lambda m: print(time.strftime("%Y-%m-%d %H:%M:%S"), m, flush=True)   # noqa: E731
-    refresh(a.db, a.state, a.out, stamp, a.whole)
+    refresh(a.db, a.state, a.out, stamp, a.whole, with_feed=a.feed)

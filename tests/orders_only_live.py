@@ -20,6 +20,8 @@ import orders  # noqa: E402
 import room_crawler  # noqa: E402
 import room_mover as rm  # noqa: E402
 import shop_reader as sr  # noqa: E402
+import buyer  # noqa: E402
+buyer.ORDERS_RUNNER = True   # (a buy-order runner: buyer.settings may be live)
 
 STOP = os.path.join(ROOT, "orders_only_stop.txt")
 money_swap.dual = lambda: False   # (this run: the single-account way, whatever config.local.json's "account" says)

@@ -1,22 +1,25 @@
-"""The website's Fair price, Deviation and Equipment deviation tabs (every 6 hours) and the pricing feed (every hour)
-refreshed ON the central server, so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to
-automatically update deviations and equipments and fair price tabs as well? say auto-update every 6 hours. and the
-pricing feed which is so stale").
+"""The website's Fair price, Deviation and Equipment deviation tabs and the PCs' pricing feed refreshed ON the central
+server every hour, so no PC has to (owner, 2026-11-24: "can you see if you can just add in there to automatically update
+deviations and equipments and fair price tabs as well? ... and the pricing feed which is so stale"; "why can't we just
+update fair price tab and immediately just use that for substitute for fair price feed").
 
-    python deploy/setup_refresh_server.py            install or update (this checkout's committed code), enable the timers
-    python deploy/setup_refresh_server.py --status   the timers, the last runs and their logs' last lines
+    python deploy/setup_refresh_server.py            install or update (this checkout's committed code), enable the timer
+    python deploy/setup_refresh_server.py --status   the timer, the last run and its log's last lines
     python deploy/setup_refresh_server.py --seed STATE OUT   what a lean refresh on this PC kept (STATE/state.db) and wrote
                                                      (OUT/fair_web) put on the server, so its first run goes on from
                                                      there instead of building it all (minutes, and the server's memory)
+    python deploy/setup_refresh_server.py --publish STATE OUT   a lean refresh made on this PC (refresh_lean.sh) put on the
+                                                     website: the tabs' folders and the feed (only what changed is sent)
+                                                     and what it kept, so the server's own runs go on from it
 
-The three tabs: the lean refresh (research/lean/refresh.py; owner, 2026-11-24: "froze every fair from when we last did it
+One job: the lean refresh (research/lean/refresh.py --feed; owner, 2026-11-24: "froze every fair from when we last did it
 and only update with new data ... literally minimize all calculations and memory usage and time it takes"), as the
 central server's own user on the database itself: no copy of it, no upload; what it keeps between runs is in
-/srv/market/lean. The feed: the same code a PC runs (research/optimize/refresh_scalp.py --feed --push), pointed at the
-server itself (MM_SERVER_HOST=localhost and a key of its own for ubuntu@localhost). The server has 2 CPUs and 1.9 GB of
-RAM, so each run is capped: at most 850 MB of RAM (it swaps its own pages past that, into a 4 GB swapfile made here), one
-CPU and the lowest CPU and I/O priority, so the central server keeps answering. The two never run at once (one lock).
-Code: `git archive HEAD` into /srv/market/refresh (commit first); its central/ folder stays between updates.
+/srv/market/lean. The feed is the Fair tab's table again in the buyers' shape (research/lean/feed.py): a fresh one lets
+the PCs' buy checks run (buyer.py: none on a feed over 240 min old). The server has 2 CPUs and 1.9 GB of RAM, so the run
+is capped: at most 850 MB of RAM, one CPU and the lowest CPU and I/O priority, so the central server keeps answering.
+The job it replaces (mm-refresh-feed: research/optimize/refresh_scalp.py --feed --push, the whole pipeline) never
+finished a run there and is taken out. Code: `git archive HEAD` into /srv/market/refresh (commit first).
 """
 import argparse
 import os
@@ -62,13 +65,12 @@ RandomizedDelaySec=120
 WantedBy=timers.target
 """
 LEAN, LOCK = "/srv/market/lean", "/srv/market/refresh.lock"
-JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the other job, when)
-    "mm-refresh-fair": ("Fair price, Deviation and Equipment deviation tabs",
-                        f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data",
-                        "market", "", 7200, "*-*-* 00/6:20:00"),
-    "mm-refresh-feed": ("pricing feed", "research/optimize/refresh_scalp.py --feed --push", "ubuntu",
-                        f"MM_SERVER_HOST=localhost MM_SSH_KEY={LOCAL_KEY} ", 1500, "*-*-* *:05:00"),
+JOBS = {   # name: (what, the command's arguments, its user, its environment, how long to wait for the lock, when)
+    "mm-refresh-fair": ("Fair price, Deviation and Equipment deviation tabs, and the pricing feed",
+                        f"research/lean/refresh.py --db /srv/market/data/central.db --state {LEAN} --out /srv/market/data --feed",
+                        "market", "", 1800, "*-*-* *:20:00"),
 }
+RETIRED = ("mm-refresh-feed",)   # (the old pipeline's feed job: stopped and switched off at each install)
 
 SETUP = f"""set -e
 if ! dpkg -s python3.12-venv >/dev/null 2>&1; then sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3.12-venv rsync >/dev/null; fi
@@ -103,7 +105,9 @@ def install():
         for suffix, text in ((".service", unit), (".timer", timer)):
             subprocess.run(SSH + [f"sudo tee /etc/systemd/system/{name}{suffix} >/dev/null"], input=text.encode(),
                            check=True)
-    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(f"{n}.timer" for n in JOBS))
+    sh("sudo systemctl daemon-reload && sudo systemctl enable --now " + " ".join(f"{n}.timer" for n in JOBS)
+       + "; " + "; ".join(f"sudo systemctl disable --now {n}.timer 2>/dev/null; sudo systemctl stop {n}.service 2>/dev/null" for n in RETIRED)
+       + "; true")
     print("installed: " + ", ".join(f"{n} ({JOBS[n][0]}, {JOBS[n][5]} UTC)" for n in JOBS))
 
 
@@ -134,9 +138,29 @@ def status():
        + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
 
 
+def publish(state, out):
+    """A lean refresh made on this PC put on the website: its three folders by rsync (push_backtest's: a hard-linked copy
+    on the server, only what changed sent, switched in whole) and its kept state, with the server's own job stopped
+    meanwhile (its next run goes on from this state: the history files and the state are one refresh's)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import push_backtest as P
+    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service")
+    for name in ("fair_web", "equip_deviation_web", "deviation_web", "feed_web"):
+        src = os.path.join(os.path.abspath(out), name)
+        if name == "feed_web" and not os.path.isfile(os.path.join(src, "items.json")):
+            continue   # (a refresh made without --feed)
+        if P._rsync(src, f"{P.DATA}/{name}", True):
+            sys.exit(f"push of {name} failed")
+    subprocess.run(["rsync", "-az", "--chown=market:market", "--rsync-path=sudo rsync", "-e", " ".join(SSH[:-1]),
+                    os.path.join(state, "state.db"), f"ubuntu@{HOST}:{LEAN}/state.db"], check=True)
+    sh(f"sudo rm -f {LEAN}/state.db-wal {LEAN}/state.db-shm; sudo systemctl start mm-refresh-fair.timer")
+    print("published: the Fair price, Deviation and Equipment deviation tabs, the pricing feed if made, and the kept state")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--seed", nargs=2, metavar=("STATE", "OUT"))
+    ap.add_argument("--publish", nargs=2, metavar=("STATE", "OUT"))
     a = ap.parse_args()
-    sys.exit(status() if a.status else seed(*a.seed) if a.seed else install())
+    sys.exit(status() if a.status else seed(*a.seed) if a.seed else publish(*a.publish) if a.publish else install())

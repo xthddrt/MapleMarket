@@ -248,6 +248,19 @@ def main():
             eq = [json.load(open(os.path.join(tmp, o, "equip_deviation_web", "quotes.json"))) for o in ("o1", "o2")]
             strip = lambda j: sorted(json.dumps(x[:16] + x[19:]) for x in j["rows"])   # noqa: E731  (less this run's own numbers)
             checks.append((f"{more} h on: the Equipment tab's rows the same either way", strip(eq[0]) == strip(eq[1]), True))
+        # the pricing feed: the Fair tab's table again, a row an item by its id, with the buyers' kinds
+        refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet, with_feed=True)
+        table = {int(r["key"]): r for r in json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["items"]}
+        fd = json.load(open(os.path.join(tmp, "o1", "feed_web", "items.json")))
+        checks.append(("the feed has every item with a fair price", sorted(r["item_id"] for r in fd["items"]),
+                       sorted(i for i, r in table.items() if r["fair"] and r["sigma_pct"])))
+        checks.append(("the feed's fair and sales count are the table's",
+                       [r["item_id"] for r in fd["items"] if (r["fair"], r["n_sales"]) != (table[r["item_id"]]["fair"], table[r["item_id"]]["sales"])], []))
+        checks.append(("the feed's kinds", {r["item_id"]: r["kind"] for r in fd["items"]},
+                       {i: k for i, k in ((2040001, "stackable"), (2040002, "stackable"), (4000001, "stackable"), (5000001, "NX piece"),
+                                          (1002001, "equip piece"), (1002002, "equip piece")) if i in {r["item_id"] for r in fd["items"]}}))
+        checks.append(("the feed is as new as the table", fd["meta"]["snapshot_ms"],
+                       json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["meta"]["snapshot_ms"]))
         n_items = len(json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["items"])
         checks.append(("the made-up market has every item", n_items, len(ITEMS)))
         # a row before the cut changed: built from the start
