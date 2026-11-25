@@ -42,6 +42,43 @@ checks.append(("store order: NX first, then the scrolls by price each, the deare
 chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != 1])
 checks.append(("held but never bought by the buyer (owner, 2026-11-25: \"list all the item of value we have\"): every unit "
                "listed, cost 0", [(e["count"], e["cost_each"]) for e in chosen if e["name"] == "Cheap Bulk"], [(10, 0)]))
+# Equipment (owner, 2026-11-25: bought, so listed): an Equip tab's piece by its own copy's fair, never the feed's
+_fair_of, store.equip_fair = store.equip_fair, lambda item_id, copy: {"good": 87_650.0}.get((copy or {}).get("is"))
+_inv = {"use": inventory["use"][:1],
+        "equip": [{"slot": 0, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "good"}},
+                  {"slot": 1, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "odd"}}]}
+chosen, notes = store.plan(_inv, {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
+checks.append(("an equipment piece: listed at its copy's fair rounded down (not the feed's 5), one unit; a copy the "
+               "equipment table can't price: not listed",
+               ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
+                [n for n in notes if "Red Hat" in n]),
+               ([("Red Hat", "equip", 1, 86_999)], ["Red Hat: no price for this copy in the equipment table: not listed"])))
+import buyer as _buyer  # noqa: E402
+import packet_shop as _ps  # noqa: E402
+_tab, _stats = _buyer.equip_table, _ps.copy_stats
+_copy = {"serial": "aaaaaaaaaa000000", "stats": {}}
+_key = __import__("equip_feed").key_of({"WATK": 7}, 0)
+_buyer.equip_table = lambda: {"items": {"1002000": {_key: {"s": [[90_000, "a", "01"], [100_000, "b", "02"],
+                                                               [110_000, "c", "03"], [1_000, "d", "aaaaaaaaaa"]], "a": []}}}}
+_ps.copy_stats = lambda it: {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
+_got = _fair_of(1002000, _copy)
+checks.append(("a copy's fair: the table's sales of copies with its stats, our own buy of it (its serial) left out",
+               (round(_got) if _got else _got, _fair_of(1002001, _copy), _fair_of(1002000, None)), (100_000, None, None)))
+_buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
+# The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
+# trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"
+_tab_of = store.server_tab
+_held = {}
+store.server_tab = lambda tab: _held.get(tab, [])
+_got = [store.holds_nothing()]
+_held["equip"] = [{"slot": 0}]
+_got.append(store.holds_nothing())
+_held.clear()
+_held["deco"] = None
+_got.append(store.holds_nothing())
+store.server_tab = _tab_of
+checks.append(("holds nothing: every tab empty; not with a piece in the Equip tab; not when a tab isn't known",
+               _got, [True, False, False]))
 import sqlite3  # noqa: E402
 import time  # noqa: E402
 _db = sqlite3.connect(":memory:")

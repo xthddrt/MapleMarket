@@ -299,6 +299,22 @@ def record_packet_sales(log=print):
     return new
 
 
+def store_gone(since, hwnd):
+    """True when our own store, set up since `since`, no longer stands: the game closes a store by itself once every
+    row is sold (owner, 2026-11-25: "when you are sold out the store automatically exits ... so you don't think your in
+    store when you actually arent"; :8 that morning: its one row sold at 09:38:48 and the runner waited "in it" until
+    10:14). Packets first: the server sends our store's list whole at every sale, a sold row with nothing left (that
+    sale: 1 row, 0 left, then our store's sign gone); no list since: nothing sold, it stands. The screen (our store's
+    window, its CLOSE STORE button, 4 looks) only when no fresh recording can tell."""
+    import packet_shop
+    feed = packet_shop.FEED
+    if feed is not None and feed.fresh():
+        rows = packet_shop.store_list(since)
+        return bool(rows) and all(units == 0 for _, units, _ in rows)
+    import store_watch
+    return not store_watch.still_own_store(hwnd, None)
+
+
 def sold_units(opened, current, feed):
     """[{item_id, name, units, price, cost_each, profit}]: what sold since opening, row by row (a stack partly sold
     counts its units: opened with minus left; a sold row, all of it)."""
