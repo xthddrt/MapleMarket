@@ -76,3 +76,32 @@ over 0.99 (on the cliff's edge) and 3% under 0.95 (as low as 0.91).
 
     scp research/sell_price/extract_server.py to the server, run it there, copy /tmp/mm_*.csv.gz into research/sell_price/data/
     .venv-research/bin/python research/sell_price/build.py && ... shape.py && ... age.py && ... classes.py && ... optimum.py && ... checks.py
+
+## Is the equipment buy curve in line with scrolls and NX, once turnover is counted? (`equip_vs_rest.py`)
+
+Owner, 2026-11-25: "if we put our mesos into equipment instead of nx or scrolls by the time it turns over the roi is as good as
+if we just did mesos and scrolls and kept buying and selling them?"
+
+**Yes under 1M of fair, where the equipment curve is stricter than turnover requires. Over 1M it matches NX but not scrolls.**
+
+Single units at 0.90-1.00 of fair, stores up to 9 h old; a Weibull curve fitted to each row's (age, sold):
+
+| Fair | Median hours to sell: equipment / NX / scroll | Sold by 2-4 h: equipment / NX / scroll |
+|---|---|---|
+| 40k-100k | 4.3 / 1.6 / 1.2 | 41% / 59% / 68% |
+| 100k-300k | 7.6 / 2.0 / 1.2 | 30% / 55% / 70% |
+| 300k-1M | 9.7 / 2.9 / 1.3 | 29% / 49% / 68% |
+| 1M+ | 8.5 / 4.4 / 0.8 | 23% / 38% / 80% |
+
+The rate a meso earns per day in a deal bought AT each rule's limit (the rate at which price = 0.97 x 0.98 x fair x
+E[exp(-rate x time to sell)]), and the equipment price that would earn the other kinds' rate:
+
+| Fair | Limit (share of fair): equipment / NX / scroll | Rate per day at the limit: equipment / NX / scroll | Equipment price matching NX / scroll |
+|---|---|---|---|
+| 40k-100k | 0.25 / 0.62 / 0.62 | 17.7 / 4.0 / 5.9 | 0.46 / 0.40 |
+| 100k-300k | 0.27 / 0.66 / 0.69 | 8.2 / 2.4 / 4.2 | 0.45 / 0.36 |
+| 300k-1M | 0.36 / 0.70 / 0.73 | 3.3 / 1.3 / 3.0 | 0.52 / 0.37 |
+| 1M+ | 0.63 / 0.72 / 0.74 | 0.9 / 0.7 / 4.1 | 0.68 / 0.32 |
+
+Limits: the rates assume freed mesos go straight into another deal at the limit; equipment over 1M rests on 1,951 rows; an
+equipment copy's fair (identical copies sold before) is less sure than an item's; nothing here is from our own stores.
