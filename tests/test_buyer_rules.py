@@ -79,6 +79,24 @@ checks.append(("traded list: a typical Cutlus (regular equipment) under its limi
                decide([cutlus(65_000, 30)], feed=TF), []))
 checks.append(("traded list: a stat scroll under its limit: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
+# A piece (not stackable) is a buy only at a fair of 40,000 or more, as equipment (owner, 2026-11-25: "anything that
+# is not a stackable needs fair of 40k or more to be considered a buy trigger")
+STARS = 2070000   # Subi Throwing Stars: an NX piece in the feed (a set)
+_lowF = dict(TF)
+_lowF[STARS] = dict(TF[RING], item_id=STARS, fair=39_999.0, sell_at=39_999.0, buy_limit=10_000.0)
+_lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)
+checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair still is",
+               (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 5_000)], feed=_lowF)), ([], [(0, 1, None)])))
+_saved_feed, _saved_rp = buyer.feed, buyer.rule_params
+buyer.feed = lambda: _lowF
+try:
+    checks.append(("... and the buyer declines such an order sent by a PC on older code",
+                   buyer.order_units({"item_id": STARS, "item_name": "Subi Throwing Stars", "price": 100,
+                                      "bundle_size": 1, "units": 1}),
+                   (0, "a piece with fair 39,999, under 40,000: not worth a trip")))
+finally:
+    buyer.feed = _saved_feed
 # NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
 import nx_trade
 import tempfile

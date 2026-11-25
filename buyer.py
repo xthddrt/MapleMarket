@@ -90,6 +90,10 @@ _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 # PC that sends the order and the buyer need it on. Our own store doesn't list equipment yet (store.STOCK_TABS).
 EQUIP_LIVE = True
 _equip = {"table": None, "pulled": 0.0}
+# Any piece (not stackable: equipment, an NX piece, a set of stars) is a buy only at a fair of this or more, as the
+# Equipment tab's rule has it (owner, 2026-11-25: "anything that is not a stackable needs fair of 40k or more to be
+# considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
+PIECE_MIN_FAIR = equip_feed.MIN_FAIR
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
@@ -206,6 +210,8 @@ def order_units(order):
     row = items.get(order.get("item_id")) if items else None
     if mf is None or row is None or row["kind"] == "equip piece" or not order.get("price") or not order.get("bundle_size"):
         return None, "the rule can't be applied here"
+    if row["kind"] != "stackable" and (row.get("fair") or 0) < PIECE_MIN_FAIR:
+        return 0, f"a piece with fair {row['fair'] or 0:,.0f}, under {PIECE_MIN_FAIR:,}: not worth a trip"
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
     fair = buy_rule.trigger_fair(row)   # (a new NX item's is cut: buy_rule.NEW_NX_CUT)
@@ -514,6 +520,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 continue   # the model can't price this item
             if row["kind"] == "equip piece":
                 continue   # (another piece, e.g. a chair: no rule for it, never bought)
+            if row["kind"] != "stackable" and (row.get("fair") or 0) < PIECE_MIN_FAIR:
+                continue   # (a piece, NX or a set of stars, under 40,000 fair: not worth a trip; PIECE_MIN_FAIR)
         held = stock_held(it["item_id"]) if live else _held.get(it["item_id"], 0)
         available = (it.get("quantity") or 0) or it["bundle_size"]
         mf = rule_params() if row["kind"] != "equip piece" else None
