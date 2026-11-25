@@ -936,9 +936,16 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
         why = "the equipment model came or went"
     elif _frozen_fp(db, cut_old) != meta(st, "fp"):
         why = "the rows before the last cut changed (a late upload or a correction)"
-    elif new_perm and st.execute("SELECT 1 FROM item WHERE key IN (SELECT value FROM json_each(?)) LIMIT 1",
-                                 (json.dumps(sorted(new_perm)),)).fetchone():
-        why = "an item with time-limited copies kept is now also seen permanent"
+    else:
+        # an item seen permanent for the first time: only if its kept rows have time-limited copies (they were its
+        # line until now, and are another product from now on) is anything kept wrong; found by the game's name of it
+        # (the listings' index)
+        for (item,) in st.execute("SELECT key FROM item WHERE key IN (SELECT value FROM json_each(?))", (json.dumps(sorted(new_perm)),)):
+            name = db.execute("SELECT name FROM game_items WHERE item_id = ?", (item,)).fetchone()
+            if name and db.execute("SELECT 1 FROM listings WHERE item_name = ? AND item_id = ? AND expires_at IS NOT NULL "
+                                   "AND id <= ? LIMIT 1", (name[0], item, meta(st, "last_listing", 0))).fetchone():
+                why = f"item {item}, with time-limited copies kept, is now also seen permanent"
+                break
     redraw = set(meta(st, "redraw", []))
     tick = Clock(log)
     tick("checked what is kept")

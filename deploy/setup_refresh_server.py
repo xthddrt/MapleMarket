@@ -8,6 +8,9 @@ pricing feed which is so stale").
     python deploy/setup_refresh_server.py --seed STATE OUT   what a lean refresh on this PC kept (STATE/state.db) and wrote
                                                      (OUT/fair_web) put on the server, so its first run goes on from
                                                      there instead of building it all (minutes, and the server's memory)
+    python deploy/setup_refresh_server.py --publish STATE OUT   a lean refresh made on this PC (refresh_lean.sh) put on the
+                                                     website: the three tabs' folders (only what changed is sent) and
+                                                     what it kept, so the server's own runs go on from it
 
 The three tabs: the lean refresh (research/lean/refresh.py; owner, 2026-11-24: "froze every fair from when we last did it
 and only update with new data ... literally minimize all calculations and memory usage and time it takes"), as the
@@ -134,9 +137,26 @@ def status():
        + f"; echo '== feed log'; tail -3 {APP}/research/optimize/refresh_scalp.log 2>/dev/null")
 
 
+def publish(state, out):
+    """A lean refresh made on this PC put on the website: its three folders by rsync (push_backtest's: a hard-linked copy
+    on the server, only what changed sent, switched in whole) and its kept state, with the server's own job stopped
+    meanwhile (its next run goes on from this state: the history files and the state are one refresh's)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import push_backtest as P
+    sh("sudo systemctl stop mm-refresh-fair.timer mm-refresh-fair.service")
+    for name in ("fair_web", "equip_deviation_web", "deviation_web"):
+        if P._rsync(os.path.join(os.path.abspath(out), name), f"{P.DATA}/{name}", True):
+            sys.exit(f"push of {name} failed")
+    subprocess.run(["rsync", "-az", "--chown=market:market", "--rsync-path=sudo rsync", "-e", " ".join(SSH[:-1]),
+                    os.path.join(state, "state.db"), f"ubuntu@{HOST}:{LEAN}/state.db"], check=True)
+    sh(f"sudo rm -f {LEAN}/state.db-wal {LEAN}/state.db-shm; sudo systemctl start mm-refresh-fair.timer")
+    print("published: the Fair price, Deviation and Equipment deviation tabs, and the kept state")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--seed", nargs=2, metavar=("STATE", "OUT"))
+    ap.add_argument("--publish", nargs=2, metavar=("STATE", "OUT"))
     a = ap.parse_args()
-    sys.exit(status() if a.status else seed(*a.seed) if a.seed else install())
+    sys.exit(status() if a.status else seed(*a.seed) if a.seed else publish(*a.publish) if a.publish else install())
