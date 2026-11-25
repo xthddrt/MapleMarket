@@ -2644,10 +2644,12 @@ def roomy_places(db=None, rooms=None):
         # (the server's table first: every scraper's latest count of each room, from the game server's own list of its
         #  shops; ROOMY free spots, counted under ROOMY_FRESH_H hours ago, the newest count first)
         want = set(ARRIVAL_SIGN_Y if rooms is None else rooms)
-        return [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
-                                     if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1]
-                                     and r["age_min"] <= ROOMY_FRESH_H * 60
-                                     and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
+        picks = [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
+                                      if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1]
+                                      and r["age_min"] <= ROOMY_FRESH_H * 60
+                                      and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
+        if picks:   # (none: a table just begun, 6 rooms an hour after its first count; this PC's crawls then, below)
+            return picks
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_HISTORY_H * 3600))
     fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_FRESH_H * 3600))
     looks = {}

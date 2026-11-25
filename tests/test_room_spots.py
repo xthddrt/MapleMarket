@@ -49,8 +49,13 @@ store.NO_SPOT[(8, 7)] = time.time()
 try:
     checks.append(("rooms with 2-4 free spots, the newest count first (not 1 free, 5 free, 5 h old, room 15, or the one "
                    "just found full)", store.roomy_places(), [(2, 7), (7, 7), (1, 7)]))
+    local = []
+    store.crawl_dbs = lambda: local.append(1) or []
+    store.server_rooms = lambda: [row(3, 7, 1, 1)]
+    checks.append(("a table with no such room yet: this PC's own crawls decide (none here: no rooms)",
+                   (store.roomy_places(), len(local) > 0), ([], True)))
     store.server_rooms = lambda: None
-    checks.append(("no table from the server: this PC's own crawls decide (none here: no rooms)", store.roomy_places(), []))
+    checks.append(("no table from the server: this PC's own crawls decide too", store.roomy_places(), []))
 finally:
     store.server_rooms = saved
     store.NO_SPOT.clear()
