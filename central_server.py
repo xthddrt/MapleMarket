@@ -719,7 +719,19 @@ def post_orders(body):
         except Exception:
             db.rollback()
             raise
+    orders_changed()
     return {"ids": ids}
+
+
+ORDERS_CHANGED = threading.Condition()   # (a held order poll answers the moment this is told: orders_changed)
+ORDERS_GEN = [0]                         # (told how many times: a change between a poll's count and its wait isn't missed)
+
+
+def orders_changed():
+    """Wake every held /api/orders/pending (after a commit: orders new, or open again for another account)."""
+    with ORDERS_CHANGED:
+        ORDERS_GEN[0] += 1
+        ORDERS_CHANGED.notify_all()
 
 
 def _account_machine(account):
@@ -819,6 +831,8 @@ def order_results(body):
         except Exception:
             db.rollback()
             raise
+    if passed:
+        orders_changed()   # (handed on: open again for the other account)
     return {"done": len(body["results"]) - len(passed), "passed": passed}
 
 
@@ -2311,35 +2325,46 @@ class Handler(review_server.Handler):
             # ?account=A: A's own orders (for_account) count too; ?for=A: only those, listed (the shop: money_swap)
             account = (parse_qs(url.query).get("account") or [None])[0]
             only = (parse_qs(url.query).get("for") or [None])[0]
-            db = _ops_ro()   # (the orders live in ops.db)
-            try:
-                if only:
-                    db.row_factory = sqlite3.Row
-                    rows = [dict(r) for r in db.execute(
-                        "SELECT * FROM buy_orders WHERE status = 'open' AND for_account = ? AND julianday(created_at) >= "
-                        "julianday('now') - ? / 86400.0 ORDER BY id", (only, float(max_age or 1800)))]
-                    return self.send({"orders": rows})
-                mine = "(for_account IS NULL OR for_account = ?)"
-                n_all, oldest = db.execute(f"SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open' AND "
-                                           f"{mine}", (account,)).fetchone()
-                n = n_all if max_age is None else db.execute(
-                    f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
-                    "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
-                # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
-                # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
-                # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
-                # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
-                machine = (parse_qs(url.query).get("machine") or [None])[0]
-                if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
-                    n += db.execute(
-                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'claimed' AND {mine} AND julianday(created_at) "
-                        ">= julianday('now') - ? / 86400.0 AND claimed_by != ? AND (raced_by IS NULL OR NOT EXISTS "
-                        "(SELECT 1 FROM json_each(raced_by) WHERE value = ?))",
-                        (account, float(max_age), machine, machine)).fetchone()[0]
-            except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
-                n, n_all, oldest = 0, 0, None
-            finally:
-                db.close()
+            # ?wait=S (orders.py's poll, owner 2026-11-25: "the fastest shortest reaction possible"): none waiting, the
+            # answer is held up to S seconds (at most 25) and given the moment an order comes (orders_changed)
+            hold = min(25.0, max(0.0, float((parse_qs(url.query).get("wait") or [0])[0] or 0)))
+            until = time.time() + hold
+            while True:
+                gen = ORDERS_GEN[0]
+                db = _ops_ro()   # (the orders live in ops.db)
+                try:
+                    if only:
+                        db.row_factory = sqlite3.Row
+                        rows = [dict(r) for r in db.execute(
+                            "SELECT * FROM buy_orders WHERE status = 'open' AND for_account = ? AND julianday(created_at) >= "
+                            "julianday('now') - ? / 86400.0 ORDER BY id", (only, float(max_age or 1800)))]
+                        return self.send({"orders": rows})
+                    mine = "(for_account IS NULL OR for_account = ?)"
+                    n_all, oldest = db.execute(f"SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open' AND "
+                                               f"{mine}", (account,)).fetchone()
+                    n = n_all if max_age is None else db.execute(
+                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
+                        "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
+                    # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
+                    # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
+                    # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
+                    # and it never went (order 334, 2026-10-14 07:34: desk1 left its room for it, then saw nothing)
+                    machine = (parse_qs(url.query).get("machine") or [None])[0]
+                    if (parse_qs(url.query).get("race") or [None])[0] == "1" and machine and max_age is not None:
+                        n += db.execute(
+                            f"SELECT COUNT(*) FROM buy_orders WHERE status = 'claimed' AND {mine} AND julianday(created_at) "
+                            ">= julianday('now') - ? / 86400.0 AND claimed_by != ? AND (raced_by IS NULL OR NOT EXISTS "
+                            "(SELECT 1 FROM json_each(raced_by) WHERE value = ?))",
+                            (account, float(max_age), machine, machine)).fetchone()[0]
+                except sqlite3.OperationalError:   # (no table yet: a server started before orders existed)
+                    n, n_all, oldest = 0, 0, None
+                finally:
+                    db.close()
+                with ORDERS_CHANGED:
+                    if n or time.time() >= until:
+                        break
+                    if ORDERS_GEN[0] == gen:   # (nothing changed since the count: wait for a change)
+                        ORDERS_CHANGED.wait(until - time.time())
             return self.send({"open": n, "open_all": n_all, "oldest": oldest})
         if url.path in ("/api/pclog", "/api/pcshot", "/api/pcshot/file", "/api/notes"):   # pc_share.py
             if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":

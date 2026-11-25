@@ -1692,8 +1692,8 @@ def close_store(hwnd):
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
     stamp = time.strftime("%m%d_%H%M%S")
-    _closed_shot(f, stamp, "open")   # (our store up, at its spot: what a spot that worked looks like)
     sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=4, jitter_y=2)
+    _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while the box comes)
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
         return False
@@ -1710,7 +1710,8 @@ def close_store(hwnd):
                     ON_GONE[0]()
                 except Exception:   # noqa: BLE001  (not told now: the caller tells it after, as before)
                     pass
-            time.sleep(0.4)   # (the booth gone from the view)
+            if not sr.RUSH:   # (a buy order waits: no pause, the picture as it is)
+                time.sleep(0.4)   # (the booth gone from the view)
             _closed_shot(sr.grab(hwnd), stamp, "closed", record=True)
             return True
     return False

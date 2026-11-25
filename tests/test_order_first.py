@@ -46,6 +46,46 @@ try:
         orders.claim = lambda: claims.pop(0) if claims else []
         room_mover._serve_orders(None, log=quiet, stay=stay)
     checks.append(("the lone buyer stays where the order was; a pass goes back to its channel", changes, [3]))
+
+    # before_trip (the lone buyer's store, owner 2026-11-25: "the fastest shortest reaction possible"): the order claimed
+    # and checked first, the store closed only for a trip; declined or not affordable: no close, no walk
+    def run(units, mesos):
+        events, claims = [], [[O], []]
+        buyer.order_units = lambda o: units
+        buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = mesos, mesos is not None
+        orders.claim = lambda: events.append("claim") or (claims.pop(0) if claims else [])
+        room_mover.order_trip = lambda hwnd, batch, log, db: events.append("trip") or {o["id"]: "bought" for o in batch}
+        room_mover.back_to_entrance = lambda hwnd, log=print: events.append("walk") or True
+        room_mover._serve_orders(None, log=quiet, stay=True, before_trip=lambda: events.append("close"))
+        return events
+    checks.append(("an order to buy: claimed, then the store closed, then the trip",
+                   run((None, ""), 1000), ["claim", "close", "trip", "claim", "walk"]))
+    checks.append(("declined by the rule: the store stays up, no walk", run((0, "declined"), 1000), ["claim", "claim"]))
+    checks.append(("not affordable (our tracked mesos): the store stays up, no walk", run((None, ""), 50),
+                   ["claim", "claim"]))
+
+    # the idle loop's pause ends the moment the poll sees an order (orders.wait), and isn't a busy loop otherwise
+    import time
+    saved_pending = orders.pending
+    try:
+        orders.WAKE.clear()
+        t = time.time()
+        orders.wait(0.2)
+        quiet_wait = time.time() - t
+        orders.WAKE.set()
+        orders.pending = lambda: True
+        t = time.time()
+        orders.wait(5)
+        woke = time.time() - t
+        orders.pending = lambda: False
+        t = time.time()
+        orders.wait(0.2)
+        not_ours = time.time() - t
+    finally:
+        orders.pending = saved_pending
+        orders.WAKE.clear()
+    checks.append(("orders.wait: the whole pause with none, at once with one, the whole pause if not ours",
+                   (quiet_wait >= 0.19, woke < 0.05, not_ours >= 0.19), (True, True, True)))
 finally:
     (room_mover.to_entrance, channel.change_channel, orders.claim, orders.report, buyer.order_units, money_swap.dual,
      ps.mesos_now, room_mover.order_trip, room_mover.back_to_entrance, channel.STATE["channel"], buyer.LAST_MESOS[0],

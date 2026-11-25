@@ -30,8 +30,12 @@ POLL_S = 0.5               # the money account asks the server for waiting order
 POLL_TIMEOUT_S = 3        # one poll request's limit (was 10: a hung request held the poll 10 s)
 POLL_TRIES = 4            # a failed poll tried again at once, this many tries in all
 POLL_RETRY_S = 0.5        # the pause between tries (a server restart is back within ~1 s)
+HOLD_S = 20               # while none wait, the server holds the poll up to this long and answers the moment one comes
+                          # (owner, 2026-11-25: "the fastest shortest reaction possible"; was a 0.5 s poll: up to 0.5 s
+                          # late, ~0.25 s on average)
 ORDER_LOG = os.path.join(ROOT, "logs", "orders.jsonl")
 _state = {"open": 0, "polling": False, "warned": None}
+WAKE = threading.Event()  # set while orders wait: the buy-order runner's idle loop wakes on it (wait)
 
 
 def _cfg():
@@ -130,14 +134,15 @@ def start_polling():
     _state["polling"] = True
     cfg = sync_client.load_config()
 
-    def ask():
+    def ask(first=False):
         # (owner, 2026-10-15: "we need order polls to always work": a short timeout and quick tries again, so one slow
         # request or a server restart (a 502 for ~1 s while desk1 deploys) costs a second, not a 10 s poll)
         last = None
+        hold = 0 if first or _state["open"] else HOLD_S   # (orders waiting: asked every POLL_S, to see them go)
         for attempt in range(POLL_TRIES):
             try:
-                n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}" + _for_me(),
-                                        timeout=POLL_TIMEOUT_S).get("open") or 0)   # (fresh ones only; ours too)
+                n = int(sync_client.get(cfg, f"/api/orders/pending?max_age_s={max_age_s():.0f}&wait={hold}" + _for_me(),
+                                        timeout=POLL_TIMEOUT_S + hold).get("open") or 0)   # (fresh ones only; ours too)
             except Exception as e:
                 last = e
                 time.sleep(POLL_RETRY_S)
@@ -145,19 +150,30 @@ def start_polling():
             if n and not _state["open"]:
                 _state["since"] = time.time()   # (when the poll first saw an order: the reaction is measured from it)
             _state["open"] = n
+            (WAKE.set if n else WAKE.clear)()
             if attempt:
                 print(f"      orders: the poll answered on try {attempt + 1} ({type(last).__name__}: {last})", flush=True)
             _state["warned"] = None
             return
         _warn(f"couldn't ask the server for orders, {POLL_TRIES} tries ({type(last).__name__}: {last})")
 
-    ask()   # (the first answer now: the 2026-10-12 test order waited a whole walk to room 1, 59 s, for the thread's)
+    ask(first=True)   # (the first answer now: the 2026-10-12 test order waited a whole walk to room 1, 59 s, for the thread's)
 
     def loop():
         while True:
-            time.sleep(POLL_S)
+            t = time.time()
             ask()
+            if _state["open"] or time.time() - t < POLL_S:   # (orders waiting, or a server that doesn't hold the poll)
+                time.sleep(POLL_S)
     threading.Thread(target=loop, daemon=True).start()
+
+
+def wait(timeout):
+    """The buy-order runner's idle pause: `timeout` seconds, or less the moment the poll sees an order."""
+    if not WAKE.wait(timeout):
+        return
+    if not pending():   # (orders, but not ours to serve now: the whole pause, never a busy loop)
+        time.sleep(timeout)
 
 
 def _for_me():
@@ -210,8 +226,12 @@ def claim():
             return []
         got = r.get("orders") or []
         if not got:
+            _state["open"] = 0   # (none to take: the idle loop waits again, not claiming over and over; the poll
+            WAKE.clear()         #  tells the next one)
             return []
         _state["open"] = max(0, _state["open"] - len(got))
+        if not _state["open"]:
+            WAKE.clear()
         _log({"claimed": got})
         limit = max_age_s()
         age = {o["id"]: age_s(o) for o in got}   # (once: the report below can take minutes)

@@ -519,20 +519,26 @@ try:
                         time.sleep(60)
                         continue
                     sr.RUSH = True   # (the store's close, the login and the way to the purchase at the scraper's speeds)
-                    try:
+                    closed = []
+
+                    def close_ours():   # (just before the trip: the order claimed, the rule and our mesos checked first)
                         if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
                             print("=== a buy order: our store closed first"
                                   + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
                             store.close_inventory(hwnd)
-                            own_store = False
-                        room_mover.serve_orders(hwnd, print, stay=True)   # (no trip back to the channel it stood in)
+                        closed.append(True)
+                    try:
+                        # (stay: no trip back to the channel it stood in)
+                        room_mover.serve_orders(hwnd, print, stay=True, before_trip=close_ours)
                     finally:
                         sr.RUSH = False
-                    print("=== back to waiting for buy orders", flush=True)
-                    next_store = 0.0   # (what was bought goes into the store at once)
+                    if closed:   # (no trip: the store still stands, nothing to do again)
+                        own_store = False
+                        print("=== back to waiting for buy orders", flush=True)
+                        next_store = 0.0   # (what was bought goes into the store at once)
                 elif not money_swap.dual() and not own_store and time.time() >= next_store:
                     if room_mover.LOGGED_OUT[0]:
-                        time.sleep(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
+                        orders.wait(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
                         continue
                     # (a store of ours standing from before this runner started holds what the inventory doesn't: never a
                     #  logout then, the store is taken over below; 2026-11-25 11:04: Esc pressed on an open store)
@@ -563,7 +569,7 @@ try:
                     if store_policy.store_gone(store_since, hwnd):   # (sold out: the game closes the store by itself)
                         print("=== our store is gone (sold out: the game closes it by itself): no store now", flush=True)
                         own_store, next_store = False, 0.0   # (anything else held goes into a new store at once)
-                time.sleep(0.3)
+                orders.wait(0.3)   # (or less: the moment the poll sees an order)
             except login.GameRestarted:
                 hwnd = login._game_window()
                 sr.GAME_HWND = hwnd

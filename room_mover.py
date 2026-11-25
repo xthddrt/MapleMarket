@@ -1962,7 +1962,7 @@ def order_trip(hwnd, batch, log=print, db=None):
     return results
 
 
-def serve_orders(hwnd, log=print, first=None, stay=False):
+def serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
     and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
     read; what that can't get to, the old way: the room looked at and the shop read, buyer.py deciding), report, and back
@@ -1972,8 +1972,11 @@ def serve_orders(hwnd, log=print, first=None, stay=False):
     is too fast. i want it humanized in terms of input speed"; the trip ran in shop_reader.FAST until then).
     stay: no trip back to the channel it came from (the lone buyer between its stores, a pass about to change channel:
     nothing there to go back to, and the next order would wait for that change; owner, 2026-11-25: "when a buy order
-    comes it drops everything and gets that buy order done")."""
-    return _serve_orders(hwnd, log, first, stay)
+    comes it drops everything and gets that buy order done").
+    before_trip: called once just before the first trip (the lone buyer closes its store there, so the order is claimed
+    and checked before the store's ~2 s close, and one declined or not affordable leaves the store standing; owner,
+    2026-11-25: "the fastest shortest reaction possible"); with it, no trip made means no walk either."""
+    return _serve_orders(hwnd, log, first, stay, before_trip)
 
 
 def _hand_on_three(batch, said, none_said, log, units=None):
@@ -2041,7 +2044,7 @@ def pass_on(hwnd, cant, log=print):
     #     raise
 
 
-def _serve_orders(hwnd, log=print, first=None, stay=False):
+def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
     import channel
     import orders
     import room_crawler
@@ -2051,6 +2054,7 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
     served = 0
     import buyer
     queue = [list(first)] if first else []   # (first: a batch claimed already, e.g. by a shop before closing its store)
+    tripped = False
     while True:
         batch = queue.pop(0) if queue else orders.claim()
         if not batch:
@@ -2094,6 +2098,9 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
             go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
             batch = go + tests
         sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
+        if batch and before_trip is not None and not tripped:
+            before_trip()
+        tripped = tripped or bool(batch)
         if batch and LOGGED_OUT[0] and LOG_IN[0] is not None:
             # (back into the game only for a trip, straight into the order's channel: an order declined, or one we
             #  can't afford, costs no login)
@@ -2129,6 +2136,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False):
                 log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): can't afford it")
     if LOGGED_OUT[0]:
         return True   # (no trip was made: still out of the game)
+    if before_trip is not None and not tripped:
+        return True   # (nothing gone for: it stays where it stood, its store still up)
     if not back_to_entrance(hwnd, log):
         return False
     if not stay and home is not None and channel.STATE["channel"] != home:
