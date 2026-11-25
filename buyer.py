@@ -84,10 +84,11 @@ TEST_ORDERS = []          # the money account's test orders of the current trip 
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 # Equipment (owner, 2026-11-21: "whatever those logic would have said to bought we buy and rest we dont"): the Equipment
-# tab's rule (equip_feed.py) on its price table (/api/equip-feed). EQUIP_LIVE False: decided and logged (logs/
-# would_buy.jsonl, "equip") but never bought nor sent as an order: the store doesn't list equipment yet; the owner
-# turns it on.
-EQUIP_LIVE = False
+# tab's rule (equip_feed.py) on its price table (/api/equip-feed). EQUIP_LIVE: on (owner, 2026-11-25: "make sure
+# equipment buying logic is also turned on. i want to be buying equipments as well that hit buy trigger"); False:
+# decided and logged (logs/would_buy.jsonl, "equip") but never bought nor sent as an order, as from 2026-11-21. Both the
+# PC that sends the order and the buyer need it on. Our own store doesn't list equipment yet (store.STOCK_TABS).
+EQUIP_LIVE = True
 _equip = {"table": None, "pulled": 0.0}
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
