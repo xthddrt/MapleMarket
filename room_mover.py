@@ -42,6 +42,9 @@ RUSH_SPEED_MARGIN = 1.2   # the cap assumes this much faster than WALK_SPEED
 # Outside the Free Market: the way back in from the map the exit led to (owner, 2026-11-24, Henesys roads: "the way to
 # get back is to go right a little then go in the portal"): the arrow to hold while pressing Up on the map's market portal
 MARKET_WAY_BACK = {10001040: "right"}   # (map data: 'market00' at x 838; the next portal right, h_west, at 1338)
+MARKET_PORTAL = {10001040: 838}   # ... the market portal's x: walked to by our own position (walk_to_map_x) when the
+                                  # recording has our moves (2026-11-25: from x 1711 "right and Up" climbed the ladder
+                                  # at 1770 and the runner stopped for the owner)
 WAY_BACK_S = 1.8       # the arrow held at most this long: ~290 map px at WALK_SPEED, short of h_west from anywhere left of
                        # the market portal's 838 + 200
 WAY_BACK_UP_S = 0.15   # Up pressed every this long while walking
@@ -1724,6 +1727,48 @@ def server_location():
     return m - packet_shop.FM_MAP if 0 < m - packet_shop.FM_MAP < 100 else None
 
 
+OUT_WALK = 150    # map px per second walking outside the Free Market (the client's own moves: vx 150)
+MAP_X_TOL = 15    # walk_to_map_x: this close is there (a portal is ~60 px wide)
+
+
+def walk_to_map_x(hwnd, target, log=print, tol=MAP_X_TOL):
+    """Walk to map x `target` by our own move messages (packet_shop.position): off a ladder or rope first (Down until a
+    foothold: on one only Up and Down work; owner, 2026-11-25), then holds timed by the distance, each checked on where
+    we are; a hold that didn't move us is done again with jumps (a step up). True when within tol of it; False when
+    our position isn't known (a recording without our moves) or it didn't get there."""
+    import packet_shop
+    last = None
+    for _ in range(14):
+        p = packet_shop.position(wait_s=1.5)
+        if p is None:
+            log("  our position isn't in the recording")
+            return False
+        x, y, fh = p
+        if fh == packet_shop.NO_FOOTHOLD:
+            log(f"  on a ladder at x {x}: Down until off it")
+            sr.hold_key("down", 1.2)
+            time.sleep(0.6)
+            last = None
+            continue
+        if abs(target - x) <= tol:
+            return True
+        key, hold = ("right" if target > x else "left"), max(0.12, abs(target - x) / OUT_WALK - 0.05)
+        if last is not None and abs(x - last) < 10:   # (stuck: a step up; jump while walking)
+            sr.key_down(key)
+            try:
+                for _ in range(3):
+                    sr.press_key("shift")
+                    time.sleep(0.25)
+            finally:
+                sr.key_up(key)
+        else:
+            sr.hold_key(key, hold)
+        last = x
+        time.sleep(0.8)   # (the client sends its path every 0.51 s and once more as it stops)
+    log(f"  couldn't walk to x {target}")
+    return False
+
+
 def back_into_market(hwnd, log=print):
     """Outside the Free Market by the game server's map (the Entrance's exit, EXIT_PORTAL_X): back into the Entrance by
     MARKET_WAY_BACK, the arrow held and Up pressed on the way until the server's map changes. True if now in the
@@ -1736,8 +1781,18 @@ def back_into_market(hwnd, log=print):
     if way is None:
         log(f"  outside the Free Market (map {m}); no way back known")
         return False
-    log(f"  outside the Free Market (map {m}): {way} and Up onto its market portal")
     set_location(None)
+    if m in MARKET_PORTAL and packet_shop.position() is not None:
+        log(f"  outside the Free Market (map {m}): to its market portal (x {MARKET_PORTAL[m]}) and Up")
+        if walk_to_map_x(hwnd, MARKET_PORTAL[m], log):
+            t0 = time.time()
+            sr.press_key("up")
+            if packet_shop.map_now(since=t0, wait_s=PORTAL_MAP_S) == packet_shop.FM_MAP:
+                log("  back in the Free Market Entrance")
+                time.sleep(0.4)   # (its fade-in)
+                return True
+        log("  not back in by our position: the old way")
+    log(f"  outside the Free Market (map {m}): {way} and Up onto its market portal")
     t0, last_up = time.time(), 0.0
     sr.key_down(way)
     try:

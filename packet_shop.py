@@ -507,6 +507,7 @@ class Feed:
         self.refused_at = None     # the last "can't change channel now" (0x1b4, ~5 ms after the request), time_ns
         self.login_at = None       # the last connection to the login server (packet_proxy's "login_server"), time_ns
         self.portal_at, self.portal = None, None   # the client's last "enter portal" (C 0xd3), time_ns, and its name
+        self.moved = None          # (time_ns, x, y, foothold) of our last move message (C 0xdb) on this map: own_move
         self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
         self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
         self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
@@ -625,6 +626,11 @@ class Feed:
                     self.buys.append((t,) + struct.unpack_from("<BHq", b, 6))
                     del self.buys[:-20]
                 return
+            if cname == "move":
+                b = bytes.fromhex(r["body_hex"])
+                if len(b) >= 26 and (self.room_at is None or t > self.room_at):
+                    self.moved = (t,) + own_move(b)
+                return
             if cname == "enter_portal":
                 name = portal_name(bytes.fromhex(r["body_hex"]))
                 if name is not None and t > (self.portal_at or 0):
@@ -637,7 +643,7 @@ class Feed:
         if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
-            self.room_at, self.signs, self.sign_of = t, {}, {}
+            self.room_at, self.signs, self.sign_of, self.moved = t, {}, {}, None
             try:
                 self.map = map_id(body)
             except struct.error:
@@ -1014,6 +1020,45 @@ def at_login_server():
     if not FEED.numbers_ok() or FEED.login_at is None or time.time() - FEED.login_at / 1e9 > LOGIN_RECENT_S:
         return None
     return FEED.room_at is None or FEED.room_at < FEED.login_at
+
+
+NO_FOOTHOLD = 65532   # a move fragment's foothold on a ladder or rope (or in the air): there only Up and Down move us
+
+
+def own_move(b):
+    """(x, y, foothold) where our client's move message (C 0xdb, the wire opcode and all) ends: its last plain fragment
+    (command 0, 21 bytes: x, y, vx, vy, foothold, ...), else where its path starts (foothold None). Layout:
+    client-server docs/reference/fields/c-move.md; the foothold read on the owner's NPC trip, 2026-11-25 (65532 on
+    Henesys' ladder, 107-118 on its ground)."""
+    x, y = struct.unpack_from("<hh", b, 16)
+    fh, off = None, 26
+    for _ in range(struct.unpack_from("<H", b, 24)[0]):
+        if off + 21 > len(b) or b[off] != 0:
+            break
+        x, y, fh = struct.unpack_from("<hh", b, off + 1) + struct.unpack_from("<H", b, off + 9)
+        off += 21
+    return x, y, fh
+
+
+def position(wait_s=0.0):
+    """(x, y, foothold) of our character on this map by its own last move message (the client sends one each ~0.5 s
+    while it moves, and one on entering a map), or None: not moved on this map yet, or the recording doesn't keep
+    them (a recorder started before 2026-11-25's numbers)."""
+    global FEED
+    if FEED is None:
+        start(log=lambda *a: None)
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is not None and FEED.fresh():
+                FEED.poll()
+                if FEED.moved is not None:
+                    return FEED.moved[1:]
+        except OSError:
+            return None
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.05)
 
 
 def map_now(since=0.0, wait_s=0.0):

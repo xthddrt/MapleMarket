@@ -3,10 +3,11 @@ Henesys, into its Weapon Store, the shopkeeper's shop, each item sold by its nam
 
 The route is the owner's own trip on :6 (2026-11-25 14:11:59-14:12:41, 42 s; client-server recording
 sandbox-6-20261125-115420): the Entrance's exit (room_mover.EXIT_PORTAL_X) leads to Henesys (map 10001040) at x ~727;
-right to the Weapon Store's door 'in00' at x 1884 (Up); the store (10001041) leaves us on its door 'out00' at x 244 with
-the shopkeeper (NPC 541) to the left; Esc closes his shop; Up on the door back to Henesys at 1889; left, up the step at
-~1221, to the market portal 'market00' at 838 (room_mover.back_into_market). Outside the Free Market the walking is by
-the clock (WALK px/s, as back_into_market's), each map change checked on the game server's own map messages. The shop's
+right to the Weapon Store's door 'in00' at x 1884 (Up only there: a ladder at ~1770); the store (10001041) leaves us on
+its door 'out00' at x 244 with the shopkeeper (NPC 541) to the left; Esc closes his shop; Up on the door back to
+Henesys at 1889; left, up the step at ~1221, to the market portal 'market00' at 838 (room_mover.back_into_market).
+Outside the Free Market the walking is by our own position (room_mover.walk_to_map_x: our client's move messages,
+off a ladder first), each map change checked on the game server's own map messages. The shop's
 places are the owner's clicks, in the game window (its client area at (4, 30) on :6): it doesn't scroll (760 px wide).
 
     python tests/npc_trip_live.py [item_id ...]    the trip on this display, selling those items (all their units)
@@ -19,14 +20,11 @@ import room_mover as rm
 import shop_reader as sr
 
 HENESYS, WEAPON_STORE = 10001040, 10001041
-WALK = 150                  # map px per second walking (the client's own moves: start_vx 150)
-ARRIVE_X, DOOR_X = 727, 1884   # Henesys: where the Entrance's exit leaves us; the Weapon Store's door
-BACK_TO_X = 720             # ... back from the store (1889): stop left of the market portal (838), for back_into_market
-STEP_X = (1300, 1150)       # ... the step up on the way back (jumped while passing it)
-UP_EVERY_S = 0.15           # Up pressed this often near a door
+DOOR_X = 1884               # Henesys: the Weapon Store's door ('in00'); a ladder stands at ~1770, so Up only here
 SHOPKEEPER = (402, 537)     # the Weapon Store's shopkeeper, double-clicked (window coordinates)
 TABS = {"equip": (709, 302), "use": (754, 302), "setup": (798, 302), "etc": (844, 302)}   # our items' tabs
-LIST = (686, 318, 896, 640)     # our items' list: x0, y0, x1, y1 (6 rows of 40 px: a name over its price)
+LIST = (686, 318, 886, 558)     # our items' list: x0, y0, x1, y1 (6 rows of 40 px: a name over its price; below it
+                                # a player's name tag was read as an item, 2026-11-25 14:49)
 SHOP_TOP = (556, 215, 1036, 300)   # the shop's top: "BUY ITEM" and "SELL ITEM"
 BOX = (556, 330, 860, 470)      # the box after a double-click: "How many are you willing to sell?" (or a yes/no)
 
@@ -59,30 +57,6 @@ def _map_after(t0, wait_s=rm.PORTAL_MAP_S):
     return packet_shop.map_now(since=t0, wait_s=wait_s)
 
 
-def _walk(key, seconds, up_from=None, jump_between=None):
-    """Hold the arrow `seconds`; from up_from seconds on, Up every UP_EVERY_S (a door), stopping at a new map; jump
-    while within jump_between (seconds). The time the map changed, or None."""
-    import packet_shop
-    t0, last_up, last_jump = time.time(), 0.0, 0.0
-    sr.key_down(key)
-    try:
-        while time.time() < t0 + seconds:
-            el = time.time() - t0
-            if packet_shop.map_now(since=t0) is not None:
-                return time.time()
-            if up_from is not None and el >= up_from and time.time() - last_up >= UP_EVERY_S:
-                sr.press_key("up")
-                last_up = time.time()
-            if jump_between and jump_between[0] <= el <= jump_between[1] and time.time() - last_jump >= 0.4:
-                sr.press_key("shift")
-                last_jump = time.time()
-            time.sleep(0.03)
-    finally:
-        sr.key_up(key)
-        sr.key_up("up")
-    return None
-
-
 def to_store(hwnd, log=print):
     """From the Free Market Entrance into the Weapon Store. Raises Failed (outside the market: back in first)."""
     if rm.where_am_i(hwnd, fresh=True, log=log) != "entrance" and not rm.to_entrance(hwnd, log):
@@ -100,9 +74,12 @@ def to_store(hwnd, log=print):
     log(f"  Henesys ({time.time() - t0:.1f}s)")
     time.sleep(0.5)   # (its fade-in: keys before it are lost)
     t1 = time.time()
-    dist = DOOR_X - ARRIVE_X
-    _walk("right", (dist + 150) / WALK, up_from=(dist - 120) / WALK)
-    m = _map_after(t1, wait_s=1.0)
+    # (by our own position, Up only at the door: by the clock, Up started early and climbed the ladder, 2026-11-25 14:37)
+    if not rm.walk_to_map_x(hwnd, DOOR_X, log):
+        raise Failed("couldn't walk to the Weapon Store's door")
+    t2 = time.time()
+    sr.press_key("up")
+    m = _map_after(t2)
     if m != WEAPON_STORE:
         raise Failed(f"didn't get into the Weapon Store (map {m})")
     log(f"  the Weapon Store ({time.time() - t1:.1f}s)")
@@ -155,9 +132,7 @@ def back_to_market(hwnd, log=print):
     if _map_after(t0) != HENESYS:
         raise Failed("didn't get out of the Weapon Store")
     time.sleep(0.5)
-    dist = DOOR_X + 5 - BACK_TO_X
-    _walk("left", dist / WALK, jump_between=((DOOR_X - STEP_X[0]) / WALK, (DOOR_X - STEP_X[1]) / WALK))
-    if not rm.back_into_market(hwnd, log):
+    if not rm.back_into_market(hwnd, log):   # (to the market portal by our position: up the step on the way)
         raise Failed("didn't get back into the Free Market")
 
 
