@@ -409,7 +409,15 @@ try:
         import room_mover
         import shop_reader as sr
         money_swap.NO_SWAPS = True
-        hwnd = sr.find_game_window()
+        try:
+            hwnd = sr.find_game_window()
+        except RuntimeError:   # (no game open yet, e.g. a display just started: the login loop starts it, as --mover's)
+            print("=== no game window: starting the game (login.ensure_in_game)", flush=True)
+            try:
+                login.ensure_in_game(None, print)
+            except login.GameRestarted:
+                pass
+            hwnd = sr.find_game_window()
         sr.GAME_HWND = hwnd
         money_swap.start_heartbeat()
         orders.start_polling()
