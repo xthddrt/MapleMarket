@@ -1782,7 +1782,8 @@ def back_into_market(hwnd, log=print):
         log(f"  outside the Free Market (map {m}); no way back known")
         return False
     set_location(None)
-    if m in MARKET_PORTAL and packet_shop.position() is not None:
+    # (the client's first move on a map comes ~1 s after it: 2026-11-25 14:57, asked at once, the old way was taken)
+    if m in MARKET_PORTAL and packet_shop.position(wait_s=3.0) is not None:
         log(f"  outside the Free Market (map {m}): to its market portal (x {MARKET_PORTAL[m]}) and Up")
         if walk_to_map_x(hwnd, MARKET_PORTAL[m], log):
             t0 = time.time()
