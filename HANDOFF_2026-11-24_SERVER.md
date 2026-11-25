@@ -15,7 +15,7 @@ For the next Claude session (owner continuing at home). Read this, then `git pul
 |---|---|
 | Deleted the server's 47 GB of screenshots and an 833 MB stale snapshot (owner approved). The disk went from 98% to 14% full, 50 GB free. | server `/srv/market/data/images/*/captures`, `/tmp/mm_snap.db` |
 | The server keeps no screenshots. `/api/files` counts and drops whatever an old PC still sends. | `central_server.py` `store_files` |
-| PC failure shots kept 7 days (they were kept forever). central.db's WAL is checkpointed and truncated hourly (it was 1.2 GB). | `central_server.py` `cleanup_images`, `PC_SHOT_DAYS` |
+| PC failure shots kept 7 days (they were kept forever). central.db's WAL (it was 1.2 GB) is size-limited to 64 MB (`journal_size_limit`), with an hourly PASSIVE checkpoint that takes no lock. (2026-11-25: the first version, a TRUNCATE checkpoint under write_lock, held up every upload 12:03-12:17 CST.) | `central_server.py` `open_db`, `cleanup_images`, `PC_SHOT_DAYS` |
 | Each buy order carries `ref_image`: the offer's row, about 204×38 px, base64 WebP, a few KB, at most 64 KB. The server empties it after 3 days. Clients get it in the claimed order (`SELECT *`). | `buyer.py` `_row_ref`; `central_server.py` `ORDER_COLS`, `REF_IMAGE_DAYS`, column added in `open_ops_db` |
 | The scrapers take no room shots, shop crops or tooltips. Failure shots are still taken (the server keeps them a week). `--learn-tooltips` still saves tooltips. | `shop_reader.py` `SAVE_SHOP_IMAGES = False`; `room_crawler.py`; buy trigger traces keep text only (`buyer.py` `Trace`) |
 | The PCs no longer send screenshots, and prune room shots whether sent or not. | `sync_client.py` |
