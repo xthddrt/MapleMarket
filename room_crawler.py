@@ -717,6 +717,9 @@ def leave_shop(hwnd, quick=False):
     if anchor is None:
         return True
     if after_buy:
+        # (not Esc: tried again 2026-11-24, test order 78, owner: "just press esc instead of clicking the leave shop
+        #  button": after a buy's boxes the shop window no longer has the keyboard, Esc left it open and the next
+        #  click on the button was lost too)
         if _leave_by_middle(hwnd, anchor):
             return True
         print("      the shop is still open after LEAVE STORE's middle (3 tries, after a buy)")
@@ -1343,6 +1346,50 @@ def crawl_room(hwnd, db, room=None, targets=None, empty=False):
         sr.SCAN_INTERRUPT = None
 
 
+def aim_at(x, y, cx, cy, board_click, tail_clicks, frame):
+    """The exact point the sign at (x, y) is double-clicked at, its wobble chosen: (x, y, margin, drift)."""
+    if (x, y) in tail_clicks:
+        # Only the bottom of a balloon and its tail show (its sign above the screen): click
+        # the balloon's message box, a few rows at the top edge, without up/down wobble
+        # (it could leave the game's window there).
+        tx, ty = tail_clicks[(x, y)]
+        return tx + random.randint(-6, 6), ty, sr.MOUSE_MARGIN, 1
+    if x < 10:
+        # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
+        # wobble; on its board if known (its slot icons are buttons that don't open the shop).
+        # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
+        #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
+        edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
+        return 1, edge_y + random.randint(-2, 2), 1, 0
+    if (cx, cy) == (x, y) and y <= TIP_Y:
+        # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
+        # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
+        # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
+        # the usual wobble, kept 3 px off the edge, missed it twice)
+        return tip_x(frame, x), 1, 1, 0
+    return cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), sr.MOUSE_MARGIN, 2
+
+
+def order_click(hwnd, room, o):
+    """Where a buy order's shop is double-clicked by the server's list of the room and one screenshot, as the crawl
+    clicks it (packet_look; aim_at's (x, y, margin, drift)): the one shop with the order's title. A sign at the top or
+    left edge is opened by its tail, coins, counter or sliver, not at the place saved with its scan (test order 73,
+    2026-11-24: the sign point (394, 3) opened nothing; owner: "how did you get the data from that shop??"). None: not
+    told (no server data, the room's view not learned here, no shop or several with that title)."""
+    import packet_shop
+    view = packet_shop.room_view(room)
+    look, why = packet_look(hwnd, room, view, {}) if view else (None, "no server list of this room")
+    oids = [oid for oid, v in (view or {}).items() if v["title"] == o.get("title")]
+    p = next((p for p, oid in look["ids"].items() if oids == [oid]), None) if look else None
+    if p is None:
+        print(f"  fast buy: the server's list doesn't place {o.get('title')!r}: "
+              f"{why or f'{len(oids)} shop(s) with that title'}")
+        return None
+    board = look["board_clicks"].get(p)
+    cx, cy = click_spot(p, board, look["frame"].shape[1])
+    return aim_at(p[0], p[1], cx, cy, board, look["tail_clicks"], look["frame"])
+
+
 def retry_worth(outcome):
     """A failed buy worth one more try in the same shop (owner, 2026-10-15): a game message, a box left open, a total
     read wrong, no box, an error. Not: bought, the row sold (greyed: sold out), a skip by the rules ("not bought: ..."),
@@ -1361,6 +1408,8 @@ def fast_order_visit(hwnd, room, batch):
     (buyer.buy_order_now; a row sold since is reported so). Nothing is saved (no scan, no crawl). Returns the orders it
     couldn't get to (the shop didn't open there, or that row isn't the offer): the caller reads the room for those."""
     import buyer
+    import packet_shop
+    packet_shop.start(lambda *_: None)   # (the server's list of the shop opened: packet_shop.order_slot)
     left_over, by_shop = [], {}
     for o in batch:
         if ((buyer.is_test_order(o) and not buyer.accepts_test_orders()) or o.get("sign_x") is None
@@ -1368,35 +1417,70 @@ def fast_order_visit(hwnd, room, batch):
             left_over.append(o)
         else:
             by_shop.setdefault((o["sign_x"], o["sign_y"]), []).append(o)
-    for (x, y), shop_orders in by_shop.items():
+    for (x0, y0), shop_orders in by_shop.items():
+        x, y = x0, y0
         close_character_info(hwnd)
         if sr.find_anchor(sr.grab(hwnd)) is not None and not leave_shop(hwnd):
             return left_over + [o for os_ in by_shop.values() for o in os_ if o not in left_over]
-        t0 = time.time()
-        sr.click(hwnd, x, y, double=True, jitter_x=0, jitter_y=0)
-        anchor = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
-        if anchor is None or anchor == "popup":
+        # The order's sign point; a sign at the top or left edge, or one that didn't open there: where the server's
+        # list of the room puts it (order_click).
+        anchor = None
+        for by_list in (False, True):
+            if not by_list and (y < TOP_BAR_H + 7 or x < 10):
+                continue
+            # (the sign point a couple of pixels off, as any click: the game's own mouse log had orders 69 and 70
+            #  double-click one shop at the very same pixel, 2026-11-24)
+            pt = order_click(hwnd, room, shop_orders[0]) if by_list else (x, y, sr.MOUSE_MARGIN, 2)
+            if pt is None:
+                break
+            t0 = time.time()
+            sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0 if by_list else 2, margin=pt[2])
+            anchor = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
+            if anchor is not None and anchor != "popup":
+                x, y = pt[:2]
+                break
             dismiss_popup(hwnd)
             close_character_info(hwnd)
-            print(f"  fast buy: no shop opened at ({x}, {y}) ({anchor or 'nothing'}); reading the room for it instead")
+            print(f"  fast buy: no shop opened at ({pt[0]}, {pt[1]}) ({anchor or 'nothing'})"
+                  + ("" if by_list else "; where the server's list puts it"))
+        if anchor is None or anchor == "popup":
+            print(f"  fast buy: no shop opened for {shop_orders[0]['seller']!r}; reading the room for it instead")
             left_over += shop_orders
             continue
         print(f"  fast buy: shop at ({x}, {y}) open in {time.time() - t0:.2f}s")
+        # Where each order's offer is, by the server's list of this shop (owner, 2026-11-24: "make the process more
+        # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
+        # shop; None: no server data, the row read on the screen as before.
+        by_server = {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
         sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
-        f = sr.grab(hwnd)
+        # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
+        #  row under the cursor didn't read as the offer, 2026-11-24)
+        f = sr.parked_screen(hwnd, anchor)[0]
         rows = sr.row_images(f, anchor)
         per_page, page = max(1, len(rows)), 0
-        todo = sorted(shop_orders, key=lambda o: o["slot"])
+        marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
+        todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
         for i, o in enumerate(todo):
+            got = by_server[o["id"]]
+            if got is False:
+                print(f"  fast buy: the server's list of this shop has no {o['item_name']} at {o['price']:,}; reading the "
+                      "room for it")
+                left_over.append(o)
+                continue
+            k = got[0] if got else o["slot"] - 1
             buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
             if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
                 print(f"  fast buy: the shop window is gone; reading the room for {len(todo) - i} order(s)", flush=True)
                 left_over += todo[i:]
                 break
-            want = (o["slot"] - 1) // per_page
+            want = k // per_page
             while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
                 before, prev = rows, None
-                sr.scroll_list_down(hwnd, anchor)
+                # (the slot known from the server's list: every notch at once, the list looked at after the last;
+                #  owner, 2026-11-24: "have it packet knowledge of where it is and scroll to that page immediately")
+                notches = want - page if got else 1
+                sr.scroll_list_down(hwnd, anchor, notches)
+                marks.append(("wheel", time.time()))
                 for _ in range(25):
                     time.sleep(0.04)
                     f = sr.grab(hwnd)
@@ -1409,17 +1493,24 @@ def fast_order_visit(hwnd, room, batch):
                     if changed and prev is not None and all(p.shape == q.shape and (p == q).all() for p, q in zip(prev, new)):
                         break
                     prev = new
-                rows, page = sr.row_images(f, anchor), page + 1
-            r = (o["slot"] - 1) % per_page
+                rows, page = sr.row_images(f, anchor), page + notches
+                marks.append(("page", time.time()))
+            r = k % per_page
             expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
-            if r >= len(rows) or not (sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
+            # (by the server's list the row isn't read, unless pages were turned at once and it reads as another offer:
+            #  a notch the game didn't take)
+            if r >= len(rows) or not ((got and (not page or sr.exact_lines(rows[r]) == (None, None)))
+                                      or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
                 print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
                 left_over.append(o)
                 continue
             t_row = time.time()
-            outcome = buyer.buy_order_now(hwnd, anchor, o, r, sr.read_quantity(rows[r]), room)
-            print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']}: {o['units']} x {o['price'] / o['bundle_size']:,.0f} "
-                  f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s; buy steps: "
+            outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room,
+                                          checked=bool(got))
+            print(f"      BUY {outcome}: {o['item_name']} slot {k + 1}{' (server list)' if got else ''}: "
+                  f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} "
+                  f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s"
+                  f"{''.join(f', {n} {t - t0:.2f}s' for n, t in marks)}; buy steps: "
                   f"{buyer.steps_text()})", flush=True)
             if retry_worth(outcome):
                 # (owner, 2026-10-15: a failed buy doesn't end the visit: the shop's list read again; any of the item
@@ -1446,6 +1537,8 @@ def fast_order_visit(hwnd, room, batch):
             f = sr.grab(hwnd)
             anchor = sr.find_anchor(f) or anchor
             rows = sr.row_images(f, anchor)
+        if (x0, y0) == list(by_shop)[-1]:
+            buyer.after_buy_pause()   # (nothing left to buy here: the way out at a person's pace)
         leave_shop(hwnd)
     return left_over
 
@@ -1632,27 +1725,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                   f"{skip[p]}, shop {v['shop_id']}; read {known[skip[p]][2][11:19]})")
 
     def aim(x, y, cx, cy, board_click):
-        """The exact point the sign at (x, y) is double-clicked at, its wobble chosen: (x, y, margin, drift)."""
-        if (x, y) in tail_clicks:
-            # Only the bottom of a balloon and its tail show (its sign above the screen): click
-            # the balloon's message box, a few rows at the top edge, without up/down wobble
-            # (it could leave the game's window there).
-            tx, ty = tail_clicks[(x, y)]
-            return tx + random.randint(-6, 6), ty, sr.MOUSE_MARGIN, 1
-        if x < 10:
-            # A sign cut off at the left edge shows only ~5 pixels: click inside them, no sideways
-            # wobble; on its board if known (its slot icons are buttons that don't open the shop).
-            # (x 1, the cursor let that near the edge: the sliver is x 0-3, and the usual 3-px margin put the click
-            #  at x 3-5, just right of it; owner, 2026-11-15, FM4: "the clicker was just a little too right")
-            edge_y = board_click[1] if board_click is not None and board_click[1] >= 3 else y
-            return 1, edge_y + random.randint(-2, 2), 1, 0
-        if (cx, cy) == (x, y) and y <= TIP_Y:
-            # Only the tip of a balloon's tail shows at the top edge (its balloon above the screen): a few pixels,
-            # narrowing downwards, so clicked in its middle one row from the edge, without wobble (owner,
-            # 2026-11-17, ch39 FM7, a tip at (371, 0-4): "it was reachable you just needed to click near the tip";
-            # the usual wobble, kept 3 px off the edge, missed it twice)
-            return tip_x(frame, x), 1, 1, 0
-        return cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), sr.MOUSE_MARGIN, 2
+        return aim_at(x, y, cx, cy, board_click, tail_clicks, frame)
 
     def set_outcome(p, what, scan_id=None):
         outcome[p] = (what, scan_id)

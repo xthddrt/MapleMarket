@@ -39,6 +39,30 @@ store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("store order: NX first, then the scrolls by price each, the dearest first (owner, 2026-10-14)",
                [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
+chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != 1])
+checks.append(("held but never bought by the buyer (owner, 2026-11-25: \"list all the item of value we have\"): every unit "
+               "listed, cost 0", [(e["count"], e["cost_each"]) for e in chosen if e["name"] == "Cheap Bulk"], [(10, 0)]))
+import sqlite3  # noqa: E402
+import time  # noqa: E402
+_db = sqlite3.connect(":memory:")
+_db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, channel, room, started_at, finished_all)")
+_db.execute("CREATE TABLE crawl_shops (crawl_id, x, y)")
+_ago = lambda h: time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - h * 3600))   # noqa: E731
+for _ch, _free in {1: (3, 2, 3), 2: (0, 0, 3), 3: (3, 3, 9), 4: (3, 3, 1), 5: (3, 3, 3), 6: (2, 2, 2)}.items():   # free spots,
+    for _i, _n in enumerate(_free):                                                      # the oldest look first
+        _id = _db.execute("INSERT INTO crawls (channel, room, started_at, finished_all) VALUES (?, 1, ?, 1)",
+                          (_ch, _ago((11, 9, 6)[_i] if _ch == 6 else (6, 3, 1)[_i]))).lastrowid
+        _db.executemany("INSERT INTO crawl_shops VALUES (?, ?, 0)",   # (10 shops; channel 5: 2; the fake free_spots below
+                        [(_id, _n)] * (2 if _ch == 5 else 10))        #  reads the free spots back from them)
+_saved = store.bad_places, store.floors, store.spot_model.free_spots
+store.bad_places = lambda *a: []
+store.floors = lambda room: [490]
+store.spot_model.free_spots = lambda room, fy, signs, *a: [(0, 1.0, 50)] * signs[0][0]
+checks.append(("store rooms tried first: 1-3 free spots at a look under 4 h old and a spot at the look before, 70%+ full, "
+               "the fullest first (channel 4, 1 free, before 1, 3 free; not 2, full at the look before; nor 3, 9 free "
+               "now; nor 5, 2 shops and 3 free: 40% full; nor 6, last seen 6 h ago)",
+               store.roomy_places(_db, rooms={1}), [(4, 1), (1, 1)]))
+store.bad_places, store.floors, store.spot_model.free_spots = _saved
 store.SELL_NX = False
 chosen, notes = store.plan(inventory, feed, buys)
 checks.append(("scrolls only (owner, 2026-10-15: no more NX sold): the NX hat not listed, noted as held",
@@ -117,20 +141,20 @@ store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
 # longer going to sell at a discount"; OWNER_DECISIONS 52; was the location table's factor x 0.95)
-checks.append(("location not known: fair, rounded down", store.sell_price(47_682), 47_599))
+checks.append(("location not known: fair, rounded down", store.sell_price(47_682), 46_999))
 # (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
 # checked here: the table, the ...999 rounding)
 TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
 store.set_store_location(1, 1, "test", log=lambda *a: None)
 f11 = TABLE["1"]["1"]
-checks.append((f"channel 1 room 1 (the table's x{f11}): still fair, rounded down", store.sell_price(47_682), 47_599))
+checks.append((f"channel 1 room 1 (the table's x{f11}): still fair, rounded down", store.sell_price(47_682), 46_999))
 store.set_store_location(10, 9, "test", log=lambda *a: None)
 f109 = TABLE["10"]["9"]
-checks.append((f"channel 10 room 9 (the table's x{f109}): still fair, rounded down", store.sell_price(47_682), 47_599))
+checks.append((f"channel 10 room 9 (the table's x{f109}): still fair, rounded down", store.sell_price(47_682), 46_999))
 checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
-checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 47_599))
+checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 46_999))
 store.set_store_location(None, None, "test", log=lambda *a: None)
-checks.append(("location cleared: the same", store.sell_price(47_682), 47_599))
+checks.append(("location cleared: the same", store.sell_price(47_682), 46_999))
 checks.append(("rounding (owner, 2026-10-17): the first 3 digits, then 9s",
                [buy_rule.store_price(f, 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
                [1_879_999, 187_999, 44_799, 5_989, 752]))

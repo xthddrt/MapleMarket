@@ -138,6 +138,81 @@ def _text13(raw):
     return raw.decode("ascii") if raw and all(32 <= c < 127 for c in raw) else None
 
 
+def _item(b, off, strict=True):
+    """One item's record at off, as a shop's slot carries it after its price and an inventory after its position: its
+    kind (1 equipment, 2 other, 3 pet), id, and the rest by kind. (The item as parse_items gives it, the offset after
+    it.) strict: the byte before the kind's record must be 1, as in every shop list (an inventory's own items have 0
+    or 1 there). Raises Unknown / struct.error / IndexError on bytes that don't fit."""
+    kind, item_id, cash = b[off], struct.unpack_from("<I", b, off + 1)[0], b[off + 5]
+    off += 6
+    cash_serial = b[off:off + 8].hex() if cash else None   # (an NX item's own serial number)
+    off += 8 if cash else 0
+    expires_at = _expiry(struct.unpack_from("<Q", b, off)[0])
+    off += 8 + 4   # (expiry, -1)
+    it = {"bundles": None, "per": None, "price": None, "item_id": item_id, "kind": kind, "qty": None,
+          "stats": {}, "slots_left": 0, "upgrades": None, "serial": cash_serial, "expires_at": expires_at,
+          "tag": None, "pet_name": None, "pet_level": None}
+    if kind == 1:
+        if strict and b[off] != 1:
+            raise Unknown("equipment record")
+        mask = struct.unpack_from("<I", b, off + 1)[0]
+        off += 5
+        for bit in range(32):
+            if mask >> bit & 1:
+                if bit >= len(EQUIP_STATS) or EQUIP_STATS[bit] is None:
+                    raise Unknown(f"equipment stat bit {bit}")
+                it["stats"][EQUIP_STATS[bit]] = struct.unpack_from("<H", b, off)[0]
+                off += 2
+        extra = struct.unpack_from("<I", b, off)[0]
+        off += 4
+        it["upgrades"] = 0
+        for bit in range(32):
+            if extra >> bit & 1:
+                if bit not in EXTRA_SIZES:
+                    raise Unknown(f"equipment extra bit {bit}")
+                value = int.from_bytes(b[off:off + EXTRA_SIZES[bit]], "little")
+                off += EXTRA_SIZES[bit]
+                if bit == 0:
+                    it["slots_left"] = value
+                elif bit == 1:
+                    it["upgrades"] = value
+        # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip, every
+        # recorded list 2026-11-15..18): a name on the item (13 bytes), u8 u8 7 x u16, on regular equipment the
+        # copy's own serial (NX equipment has it above), u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set),
+        # u32 3 x u16 u8 u8, a second stat block, u8 (+ a third if set).
+        it["tag"] = _text13(b[off:off + 13])
+        off += 13 + 2 + 14
+        if not cash:
+            it["serial"] = b[off:off + 8].hex()
+            off += 8
+        off += 44
+        off += 1 + (4 if b[off] else 0)
+        off += 4 + 6 + 2
+        off = _stat_block(b, off, "second")
+        more = b[off]
+        off += 1
+        if more:
+            off = _stat_block(b, off, "third")
+    elif kind == 2:
+        if strict and b[off] != 1:
+            raise Unknown("item record")
+        # u8 1, u16 quantity, a name (13 bytes), u16 flags, u8, the stack's own serial on stars and bullets, u32
+        it["qty"] = struct.unpack_from("<H", b, off + 1)[0]
+        off += 1 + 2 + 13 + 2 + 1
+        if item_id // 10000 in RECHARGEABLE:
+            it["serial"] = it["serial"] or b[off:off + 8].hex()
+            off += 8
+        off += 4
+    elif kind == 3:
+        if strict and b[off] != 1:
+            raise Unknown("pet record")
+        it["pet_name"], it["pet_level"] = _text13(b[off + 1:off + 14]), b[off + 14]
+        off += 1 + 48
+    else:
+        raise Unknown(f"item kind {kind}")
+    return it, off
+
+
 def parse_items(b):
     """0x579: the slots in order. Each: bundles (0: sold), per (items per bundle), price, item_id, kind (1 equipment,
     2 other, 3 pet), qty (the item's own quantity: the items first put up in the slot), stats {tooltip name: value},
@@ -149,73 +224,8 @@ def parse_items(b):
     try:
         for _ in range(n):
             _tab, _slot, bundles, per, price = struct.unpack_from("<HHIIQ", b, off)
-            kind, item_id, cash = b[off + 21], struct.unpack_from("<I", b, off + 22)[0], b[off + 26]
-            off += 27
-            cash_serial = b[off:off + 8].hex() if cash else None   # (an NX item's own serial number)
-            off += 8 if cash else 0
-            expires_at = _expiry(struct.unpack_from("<Q", b, off)[0])
-            off += 8 + 4   # (expiry, -1)
-            it = {"bundles": bundles, "per": per, "price": price, "item_id": item_id, "kind": kind, "qty": None,
-                  "stats": {}, "slots_left": 0, "upgrades": None, "serial": cash_serial, "expires_at": expires_at,
-                  "tag": None, "pet_name": None, "pet_level": None}
-            if kind == 1:
-                if b[off] != 1:
-                    raise Unknown("equipment record")
-                mask = struct.unpack_from("<I", b, off + 1)[0]
-                off += 5
-                for bit in range(32):
-                    if mask >> bit & 1:
-                        if bit >= len(EQUIP_STATS) or EQUIP_STATS[bit] is None:
-                            raise Unknown(f"equipment stat bit {bit}")
-                        it["stats"][EQUIP_STATS[bit]] = struct.unpack_from("<H", b, off)[0]
-                        off += 2
-                extra = struct.unpack_from("<I", b, off)[0]
-                off += 4
-                it["upgrades"] = 0
-                for bit in range(32):
-                    if extra >> bit & 1:
-                        if bit not in EXTRA_SIZES:
-                            raise Unknown(f"equipment extra bit {bit}")
-                        value = int.from_bytes(b[off:off + EXTRA_SIZES[bit]], "little")
-                        off += EXTRA_SIZES[bit]
-                        if bit == 0:
-                            it["slots_left"] = value
-                        elif bit == 1:
-                            it["upgrades"] = value
-                # The rest of the record, in the client's order (client-server traffic/fields_s_shops.py _equip, every
-                # recorded list 2026-11-15..18): a name on the item (13 bytes), u8 u8 7 x u16, on regular equipment the
-                # copy's own serial (NX equipment has it above), u64 u64 u32 3 x u32 u64 u32, u8 (+ u32 if set),
-                # u32 3 x u16 u8 u8, a second stat block, u8 (+ a third if set).
-                it["tag"] = _text13(b[off:off + 13])
-                off += 13 + 2 + 14
-                if not cash:
-                    it["serial"] = b[off:off + 8].hex()
-                    off += 8
-                off += 44
-                off += 1 + (4 if b[off] else 0)
-                off += 4 + 6 + 2
-                off = _stat_block(b, off, "second")
-                more = b[off]
-                off += 1
-                if more:
-                    off = _stat_block(b, off, "third")
-            elif kind == 2:
-                if b[off] != 1:
-                    raise Unknown("item record")
-                # u8 1, u16 quantity, a name (13 bytes), u16 flags, u8, the stack's own serial on stars and bullets, u32
-                it["qty"] = struct.unpack_from("<H", b, off + 1)[0]
-                off += 1 + 2 + 13 + 2 + 1
-                if item_id // 10000 in RECHARGEABLE:
-                    it["serial"] = it["serial"] or b[off:off + 8].hex()
-                    off += 8
-                off += 4
-            elif kind == 3:
-                if b[off] != 1:
-                    raise Unknown("pet record")
-                it["pet_name"], it["pet_level"] = _text13(b[off + 1:off + 14]), b[off + 14]
-                off += 1 + 48
-            else:
-                raise Unknown(f"item kind {kind}")
+            it, off = _item(b, off + 21)
+            it.update(bundles=bundles, per=per, price=price)
             if off > len(b):
                 raise Unknown("slot past the end")
             slots.append(it)
@@ -321,6 +331,129 @@ def map_id(b):
 
 # ---------- the recording ----------
 
+NO_DATE = bytes.fromhex("0040e0fd3b374f01")   # the game's "no date" (a FILETIME): the 8 bytes before our mesos
+
+
+def _mesos_at(b):
+    """Where our mesos stand in a set field that carries the character (a login or a channel change: over 1,000
+    bytes; a room's is 103), by client-server's layout of the character's data (traffic/fields_s_maps.py): after the
+    stats, at 272, three texts that may be there (each a flag, then u16 length and the text), a u16 and a date, an
+    i32, a list of 16-byte rows and 3 more of them, the last ending in a "no date". None when the bytes don't fit."""
+    if len(b) < 1000:
+        return None
+    try:
+        off = 272
+        for _ in range(3):
+            off += 1 + (2 + struct.unpack_from("<H", b, off + 1)[0] if b[off] else 0)
+        off += 10 + 4
+        off += 4 + 16 * (max(struct.unpack_from("<i", b, off)[0], 0) + 3)
+    except (struct.error, IndexError):
+        return None
+    return off if b[off - 8:off] == NO_DATE and len(b) >= off + 8 else None
+
+
+def field_mesos(b):
+    """Our mesos in a set field that carries the character (_mesos_at), else None: then they aren't known from it.
+    Checked 2026-11-24 on :8's 10 loads against the mesos its buys left (own stat changes), and on :6's 23."""
+    off = _mesos_at(b)
+    if off is None:
+        return None
+    m = struct.unpack_from("<q", b, off)[0]
+    return m if 0 <= m < 10 ** 12 else None
+
+
+INVENTORY_TABS = ("equip", "use", "setup", "etc", "cash")   # (the game's inventory kinds 1-5)
+
+
+def _position_list(b, off):
+    """u16 position then an item, until position 0: ({position: item}, the offset after)."""
+    out = {}
+    while True:
+        pos = struct.unpack_from("<H", b, off)[0]
+        off += 2
+        if not pos:
+            return out, off
+        out[pos], off = _item(b, off, strict=False)
+
+
+def field_inventory(b):
+    """Our inventory in a set field that carries the character: {"use" | "setup" | "etc" | "cash": {position (1 the
+    first slot): [item_id, quantity]}, "other": the number of items in the lists before those four (the Equip and Deco
+    tabs' among them: which list is which isn't known yet, 2026-11-25, :8 holds none)}; without what's worn (the
+    first list). None when the lists don't parse."""
+    lists = field_lists(b)
+    if lists is None or len(lists) < 6:
+        return None
+    out = {tab: {pos: [it["item_id"], it["qty"] or 1] for pos, it in one.items()}
+           for tab, one in zip(INVENTORY_TABS[1:], lists[-4:])}
+    out["other"] = sum(len(one) for one in lists[1:-4])
+    return out
+
+
+def apply_inventory_ops(inv, b):
+    """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
+    count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash), u16 position, then: type 0 (a
+    new slot) the item's record; type 1 (a stack's new count) u16; type 3 (the slot emptied) nothing. Seen 2026-11-24/25:
+    12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. True when every change
+    was understood and made; False (another type, the Equip tab, bytes left over): the inventory isn't known until the
+    next set field with the character."""
+    try:
+        n, off = struct.unpack_from("<i", b, 4)[0], 9
+        for _ in range(n):
+            kind, tab, pos = b[off], b[off + 1], struct.unpack_from("<H", b, off + 2)[0]
+            off += 4
+            if not 2 <= tab <= 5:
+                return False
+            slots = inv[INVENTORY_TABS[tab - 1]]
+            if kind == 0:
+                it, off = _item(b, off, strict=False)
+                slots[pos] = [it["item_id"], it["qty"] or 1]
+            elif kind == 1:
+                slots[pos][1] = struct.unpack_from("<H", b, off)[0]
+                off += 2
+            elif kind == 3:
+                del slots[pos]
+            else:
+                return False
+    except (Unknown, struct.error, IndexError, KeyError):
+        return False
+    return off == len(b)
+
+
+def field_lists(b):
+    """Every item list of the character's data, in the message's order (after the mesos: a list of 20-byte rows, the
+    6 slot limits, 2 bytes; what's worn: a flag, a list, one more when the flag is 0, then 3 lists; the same again
+    with 2 lists; then the Use, Setup, Etc and Cash tabs). None when the bytes don't fit."""
+    off = _mesos_at(b)
+    if off is None:
+        return None
+    try:
+        off += 8
+        off += 4 + 20 * max(struct.unpack_from("<i", b, off)[0], 0)
+        off += 12 + 2
+        lists = []
+        for more in (3, 2):
+            flag = b[off]
+            off += 1
+            for _ in range(1 + (not flag) + more):
+                one, off = _position_list(b, off)
+                lists.append(one)
+        for _ in range(4):
+            one, off = _position_list(b, off)
+            lists.append(one)
+    except (Unknown, struct.error, IndexError):
+        return None
+    return lists
+
+
+def stat_mesos(b):
+    """Our mesos in an own stat change that changes only them (the stats' flags, u32 at 5: 0x40000; then the mesos,
+    i64): the server sends one after every buy, sale, gift or drop. None for any other stat change."""
+    if len(b) >= 17 and struct.unpack_from("<I", b, 5)[0] == 0x40000:
+        return struct.unpack_from("<q", b, 9)[0]
+    return None
+
+
 class Feed:
     """Follows the client-server recordings: shops opened (header, list) and the current room's signs.
 
@@ -348,6 +481,16 @@ class Feed:
         self.visits = []           # the client's shop visits (C 0x181 action 2): (time_ns, object id), oldest first
         self.visits_seen = False   # one recorded: the recording has the client's visits (else no visit says nothing)
         self.leaves = []           # the client's leaving a shop (C 0x181 action 3: sent as its window closes), time_ns
+        self.mesos = None          # (time_ns, our mesos) as the server last told them: field_mesos, stat_mesos
+        self.inventory = None      # our inventory by the server (field_inventory, then every change made to it:
+                                   # apply_inventory_ops); None: not known
+        self.inventory_op_at = None   # the last inventory message of any kind (an empty one comes every minute): while
+                                      # they come, the recording has the changes and the inventory is current
+        self.buys = []             # the client's buys in a shop (C shop_buy): (time_ns, slot index, quantity, price)
+        self.item_list = None      # (time_ns, body) of the newest shop item list (a shop opened, or our own store's)
+        self.sold_list = None      # (time_ns, body) of our own store's newest SOLD ITEMS list
+        self.gains = []            # the server's inventory messages: (time_ns, body); after a buy the item bought is in
+                                   # it (54 bytes, its id inside); an empty one (9 bytes) comes every minute
         self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
                                    # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
@@ -445,6 +588,14 @@ class Feed:
                     self.leaves.append(t)
                     del self.leaves[:-50]
                 return
+            if cname == "shop_buy":
+                b = bytes.fromhex(r["body_hex"])   # (the wire opcode, u32 3, u8 slot index, u16 quantity, i64 price, u32)
+                # (the same message with u32 2 puts an item into our own store: u8 tab, u16 position, u16 bundles, u16
+                #  each, i64 price; with u32 0, 6 bytes, opens it: our store's set-up on :8, 2026-11-25)
+                if len(b) >= 17 and struct.unpack_from("<I", b, 2)[0] == 3:
+                    self.buys.append((t,) + struct.unpack_from("<BHq", b, 6))
+                    del self.buys[:-20]
+                return
             if cname == "enter_portal":
                 name = portal_name(bytes.fromhex(r["body_hex"]))
                 if name is not None and t > (self.portal_at or 0):
@@ -463,6 +614,9 @@ class Feed:
             except struct.error:
                 self.map = None
             self.channel = channel_of(body)
+            self._mesos(t, field_mesos(body))
+            if len(body) >= 1000:   # (the character's data: the inventory whole, as it stands now)
+                self.inventory = field_inventory(body)
         elif op in ("user_enter_field", "user_leave_field") and self.room_at is not None and t < self.room_at:
             return   # (a player of a room left before)
         elif op == "user_enter_field":
@@ -478,16 +632,35 @@ class Feed:
             self.signs.pop(self.sign_of.pop(struct.unpack_from("<I", body, layout["leave_character_at"])[0], None), None)
         elif op == "change_channel_refused":
             self.refused_at = max(t, self.refused_at or 0)
+        elif op == "own_stat_changed":
+            self._mesos(t, stat_mesos(body))
+        elif op == "inventory_operation":
+            self.gains.append((t, body))
+            self.inventory_op_at = t
+            if len(body) > 9 and self.inventory is not None and not apply_inventory_ops(self.inventory, body):
+                self.inventory = None
+            del self.gains[:-20]
         elif op == "shop_header":
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
             if len(body) > 2 and body[2] == 3:   # (the server's close of the shop the client left: action 3)
                 self.closes.append(t)
                 del self.closes[:-50]
-        elif op == "shop_item_list" and self.pending.get(conn):
-            self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
-            self.pending[conn] = None
-            self.opens.sort(key=lambda o: o[0])
-            del self.opens[:-20]
+        elif op == "shop_item_list":
+            # (the newest list, a visited shop's or our own store's: the server sends ours whole again after each item
+            #  put in; u32 0 after the opcode: with u32 1 it is another message, 24 bytes when a store is set up)
+            if len(body) >= 6 and body[2:6] == bytes(4) and t >= (self.item_list or (0,))[0]:
+                self.item_list = (t, body)
+            if len(body) >= 24 and body[2:6] == b"\x01\x00\x00\x00" and t >= (self.sold_list or (0,))[0]:
+                self.sold_list = (t, body)   # (our own store's SOLD ITEMS list: parse_sold)
+            if self.pending.get(conn):
+                self.opens.append((self.pending[conn][0], self.pending[conn][1], body))
+                self.pending[conn] = None
+                self.opens.sort(key=lambda o: o[0])
+                del self.opens[:-20]
+
+    def _mesos(self, t, value):
+        if value is not None and (self.mesos is None or t >= self.mesos[0]):
+            self.mesos = (t, value)
 
     def visit_since(self, since_ns, wait_s):
         """The client's shop visits (C 0x181 action 2) sent after since_ns: waits up to wait_s for the first. A double-click
@@ -563,6 +736,134 @@ def start(log=print):
         return None
     FEED = feed
     return FEED
+
+
+def mesos_now():
+    """(time_ns, our mesos) as the game server last told them (the character's data at a login or channel change, and
+    every change after), or None: no fresh recording, or not told in what it holds."""
+    if FEED is None:
+        start(lambda *_: None)
+    if FEED is None or not FEED.fresh():
+        return None
+    try:
+        FEED.poll()
+    except OSError:
+        return None
+    return FEED.mesos
+
+
+INVENTORY_LIVE_S = 150   # the inventory is current while its messages are recorded: the minute's empty one this recent
+
+
+def inventory_now():
+    """Our inventory as the game server told it (Feed.inventory: the character's data at the last login or channel
+    change and every change since), or None: no fresh recording, not parsed, or the recording doesn't keep the
+    inventory's messages (a proxy started before 2026-11-25's numbers: then it can't be told current)."""
+    if FEED is None:
+        start(lambda *_: None)
+    if FEED is None or not FEED.fresh():
+        return None
+    try:
+        FEED.poll()
+    except OSError:
+        return None
+    if FEED.inventory is None or FEED.inventory_op_at is None or time.time() - FEED.inventory_op_at / 1e9 > INVENTORY_LIVE_S:
+        return None
+    return FEED.inventory
+
+
+def parse_sold(b):
+    """Our own store's SOLD ITEMS list (the item list's message with u32 1 after the opcode; sent when the store is set
+    up, 24 bytes with nothing sold, and whole again at every sale; :8's first store, 2026-11-25, 5 sales):
+    [{buyer, slot, item_id, units, paid, fee}], the oldest sale first. After the opcode and the u32: i64 mesos paid in
+    all, i64 the fee in all, u16 the sales, then a sale: the buyer's name, u16 the listing's place in the store (from
+    0), u32 item id, u16 units, i64 paid, i64 the fee (the seller gets paid less the fee, at once)."""
+    n, off, rows = struct.unpack_from("<H", b, 22)[0], 24, []
+    for _ in range(n):
+        buyer, off = _string(b, off)
+        slot, item_id, units, paid, fee = struct.unpack_from("<HIHqq", b, off)
+        off += 24
+        rows.append({"buyer": buyer, "slot": slot, "item_id": item_id, "units": units, "paid": paid, "fee": fee})
+    if off != len(b):
+        raise Unknown("the sold list's bytes don't fit")
+    return rows
+
+
+def store_sold():
+    """(time_ns, parse_sold's rows) of our own store's newest SOLD ITEMS list in the recording, or None (none recorded,
+    or it doesn't read)."""
+    f = FEED
+    if f is None:
+        return None
+    f.poll()
+    if f.sold_list is None:
+        return None
+    try:
+        return f.sold_list[0], parse_sold(f.sold_list[1])
+    except (Unknown, struct.error, IndexError):
+        return None
+
+
+def store_list(since):
+    """Our own store's listings as the game server last listed them at or after `since` (it sends the whole list again
+    after each item put in): [(item_id, units, price each)], or None (no such message recorded, or it doesn't read:
+    the screen decides)."""
+    f = FEED
+    if f is None:
+        return None
+    f.poll()
+    if f.item_list is None or f.item_list[0] < since * 1e9:
+        return None
+    try:
+        return [(it["item_id"], it["bundles"] * it["per"], it["price"]) for it in parse_items(f.item_list[1])]
+    except (Unknown, struct.error, IndexError):
+        return None
+
+
+def order_slot(since, order):
+    """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
+    (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that
+    does, else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
+    fresh recording, no single shop opened, an item not known): the screen decides."""
+    if FEED is None or not FEED.fresh():
+        return None
+    try:
+        opens = FEED.opened_since(int(since * 1e9), WAIT_S)
+        if len(opens) != 1:
+            return None
+        header, slots = parse_header(opens[0][1]), parse_items(opens[0][2])
+        if header["seller"] != order["seller"]:
+            return False
+        its = [listing(slots[k], k) for k in [order["slot"] - 1] + list(range(len(slots)))
+               if 0 <= k < len(slots) and (slots[k]["item_id"], slots[k]["price"]) == (order["item_id"], order["price"])]
+    except (OSError, Unknown, *BAD_LINE):
+        return None
+    its = [it for it in its if it["bundle_size"] == order["bundle_size"]]
+    if not its:
+        return False
+    it = next((i for i in its if not i["sold"]), its[0])
+    return it["position"], it["quantity"]
+
+
+def bought_since(since, item_id, wait_s=0.0):
+    """Our buy in the open shop by the game's own messages (since: time.time() before the row's double-click): the
+    client's buy request and, after it, the server's inventory message with that item in it (2026-11-24, test orders
+    70 and 71: 50 ms after the request): the request's {"slot": index, "quantity", "price"}. None: not (yet), or
+    nothing recorded (no fresh recording, a build without these two numbers): the screen decides."""
+    if FEED is None or not FEED.fresh() or not item_id:
+        return None
+    end, key = time.time() + wait_s, struct.pack("<I", item_id)
+    while True:
+        try:
+            FEED.poll()
+        except OSError:
+            return None
+        for t, slot, qty, price in reversed(FEED.buys):
+            if t >= since * 1e9 and any(g >= t and key in body for g, body in FEED.gains):
+                return {"slot": slot, "quantity": qty, "price": price}
+        if time.time() >= end:
+            return None
+        time.sleep(0.02)
 
 
 def room_shops(room=None):

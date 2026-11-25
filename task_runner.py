@@ -424,8 +424,20 @@ try:
         if money_swap.dual():   # (the heartbeat is the two-account setup's: a lone buyer has no account name to send, a 400)
             money_swap.start_heartbeat()
         orders.start_polling()
+        buyer.feed()   # (pulled now: a runner's first buy waited ~0.7 s for it inside buy_order_now, 2026-11-25)
         print("=== buy orders only (no scraping): waiting in the Entrance", flush=True)
         last_beat = 0.0
+        # Our own store between buy orders (owner, 2026-11-25: "set up shop whenever you can between buy orders. then get
+        # the buy orders and set up shop again"): set up when no order waits and we hold something with a fair price,
+        # closed the moment an order comes (what it holds back in the inventory), set up again after the trip; its
+        # sales logged from the game's own messages while it stands (store_policy.record_packet_sales). A lone buyer
+        # only: two money accounts hand the store over by their swaps (money_swap).
+        import store
+        import store_policy
+        own_store, next_store, last_sales = False, 0.0, 0.0
+        STORE_RETRY_S = 10 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms)
+        if not money_swap.dual():
+            store.STOP_SEARCH, store.SEARCH_ROOMS = orders.pending, 5
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
                 if money_swap.dual() and time.time() - last_beat >= money_swap.BEAT_EVERY_S:
@@ -440,12 +452,30 @@ try:
                         print("=== not in the game: waiting a minute", flush=True)
                         time.sleep(60)
                         continue
+                    if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
+                        print("=== a buy order: our store closed first"
+                              + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
+                        store.close_inventory(hwnd)
+                        own_store = False
                     room_mover.serve_orders(hwnd, print)
                     print("=== back to waiting for buy orders", flush=True)
+                    next_store = 0.0   # (what was bought goes into the store at once)
+                elif not money_swap.dual() and not own_store and time.time() >= next_store:
+                    if login.ensure_in_game(hwnd, print):
+                        print("=== no buy order waiting: our store", flush=True)
+                        own_store = store.open_own(hwnd, print)
+                        print("=== our store stands: waiting for buy orders in it" if own_store else
+                              f"=== no store now: waiting for buy orders, the store tried again in {STORE_RETRY_S // 60} min",
+                              flush=True)
+                    next_store = time.time() + STORE_RETRY_S
+                elif own_store and time.time() - last_sales >= 10:
+                    last_sales = time.time()
+                    store_policy.record_packet_sales(print)
                 time.sleep(0.3)
             except login.GameRestarted:
                 hwnd = login._game_window()
                 sr.GAME_HWND = hwnd
+                own_store = False   # (a game started again has no store)
             except (money_swap.SwapTime, money_swap.ShopTime) as e:   # (no swaps here: noted, waiting on)
                 print(f"=== {type(e).__name__} ignored in orders-only mode", flush=True)
                 time.sleep(5)

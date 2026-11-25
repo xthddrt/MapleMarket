@@ -165,6 +165,7 @@ checks.append(("test order, live: exactly that offer, one bundle, bought once (n
 
 # Live with no confirmed mesos (a fresh start): read on every page until two readings agree, a deal or not (desk2,
 # 2026-10-13: Thrifty at 102 mesos never had a reading, so never asked for a swap)
+buyer.mesos_from_server = lambda: False   # (the screen's readings: a PC with a display recording has the server's)
 buyer.LAST_MESOS[0], buyer._MESOS_OK[0] = None, False
 reads.clear()
 for _ in range(3):
