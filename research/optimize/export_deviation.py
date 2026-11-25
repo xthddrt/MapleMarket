@@ -42,7 +42,9 @@ EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
-COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units"]
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut"]
+# (cut: the share of fair the buy trigger decides by, under 1 for a new NX item when the offer was seen:
+#  buy_rule.new_nx_share, owner 2026-11-25; the page's bids are on fair x cut)
 # (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess"; the old rule's roi_slot, limit, disc,
 #  buys and lesser went: the page works out its S-curve and live bids itself)
 # kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS
@@ -69,7 +71,8 @@ def stackable(db):
 def items(db, buy):
     """{item_id: {fair, sigma_log10, sales_24h, kind}} of the items shown, from the Fair tab's items.json: the items we
     buy (S / N), every star and bullet (R) and EXTRA_IDS (O)."""
-    fw = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))["items"]
+    table = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))
+    fw, first_ms = table["items"], (table.get("meta") or {}).get("first_ms")
     stack_ids = stackable(db)
     out = {}
     for r in fw:
@@ -81,7 +84,9 @@ def items(db, buy):
                 else ("S" if iid in stack_ids else "N") if iid in buy else None)
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
-                        "sales_24h": r.get("sales_24h"), "kind": kind}
+                        "sales_24h": r.get("sales_24h"), "kind": kind,
+                        # (a new NX piece, stars included: the feed's "NX piece", cut for the trigger)
+                        "new_seen": BR.first_seen_new(r.get("first_seen"), first_ms) if kind in "NR" else None}
     return out
 
 
@@ -148,7 +153,8 @@ def build(db_path, hours=WINDOW_H):
         sell = BR.store_price(F, mf["loc"])
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
-                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units])
+                    round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
+                    round(BR.new_nx_share(r.get("new_seen"), iso_ms(t)), 3)])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),

@@ -120,7 +120,9 @@
   <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
   <p class="muted"><b>σ below fair</b>: log10(price ÷ fair) ÷ the item's σ (σ % is the size of one σ); negative is below fair.
     <b>ROI</b>: (0.97 × our list price − price) ÷ price, selling at our list (the 3% fee taken). <b>S-curve bid</b>: the
-    curve's share of fair × fair; an offer at or under it is a buy (<b>S-curve buys</b>). <b>Live bid</b> and <b>Live
+    curve's share of fair × fair; an offer at or under it is a buy (<b>S-curve buys</b>). <b>New NX cut</b>: an NX item
+    first seen lately has its fair cut for both bids, as the live buyer does: by half at first sight, the cut halving
+    every 12 hours (a new item's fair starts high and falls within a day; owner, 2026-11-25). <b>Live bid</b> and <b>Live
     buys</b>: the live buyer's S-curve (buy_rule.py; its numbers change at the owner's request, not with a refit). Rows: <b>green</b> both buy; <b>amber "ADDS"</b> only
     the S-curve; <b>grey "DROPS"</b> only the live buyer.
     The S-curve (owner, 2026-11-19; the live buyer's rule since, replacing the margin rule and the σ and × fair triggers): the ceiling
@@ -138,7 +140,7 @@
 <script>
 const COLS = [
   ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price each"], ["units", "Qty"], ["fair", "Fair"],
-  ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
+  ["cut", "New NX cut"], ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
   ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"]];
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-19 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
@@ -161,13 +163,15 @@ function curveRule() {   // (a box left empty or out of range: the fitted number
 }
 // the share of fair at this offer's fair: a stackable's (kind S: the stat scrolls) or a non-stackable's (NX pieces, stars
 // / bullets and the owner's items: one to a slot, as the live buyer's slot charge takes them)
-const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : C.N; return p.lo + (C.hi - p.lo) / (1 + Math.pow(p.mid / r.fair, p.g)); };
+// (a new NX item: the trigger's fair is fair x cut, the export's column; buy_rule.new_nx_share, owner 2026-11-25)
+const tfair = r => r.fair * (r.cut ?? 1);
+const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : C.N; return p.lo + (C.hi - p.lo) / (1 + Math.pow(p.mid / tfair(r), p.g)); };
 function recompute() {
   const C = curveRule();
   for (const r of DATA) {
-    r.my_cbid = r.fair > 0 ? curveShare(r, C) * r.fair : null;
+    r.my_cbid = r.fair > 0 ? curveShare(r, C) * tfair(r) : null;
     r.my_buys = r.my_cbid != null && r.price <= r.my_cbid ? 1 : 0;
-    r.live_bid = r.fair > 0 ? curveShare(r, LIVE_CURVE) * r.fair : null;
+    r.live_bid = r.fair > 0 ? curveShare(r, LIVE_CURVE) * tfair(r) : null;
     r.live_buys = r.live_bid != null && r.price <= r.live_bid ? 1 : 0;
   }
   summary(C);
@@ -214,7 +218,7 @@ function draw() {
   const cls = r => r.live_buys && r.my_buys ? "buy" : r.my_buys ? "add" : r.live_buys ? "drop" : "";
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map(r => `<tr class="${cls(r)}"><td class="l">${r.seen}</td><td class="l">${r.pc}</td>
     <td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l">${KIND_LABEL[r.kind] || r.kind}</td><td>${fmt(r.price)}</td><td>${fmt(r.units)}</td>
-    <td>${fmt(r.fair)}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
+    <td>${fmt(r.fair)}</td><td>${(r.cut ?? 1) < 1 ? "−" + Math.round(100 * (1 - r.cut)) + "%" : ""}</td><td>${(r.price / r.fair).toFixed(2)}</td><td class="${r.sd < 0 ? "neg" : ""}">${r.sd.toFixed(2)}</td>
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.my_cbid)}</td><td>${r.my_buys ? `<span class="pill${r.live_buys ? "" : " add"}">${r.live_buys ? "BUY" : "ADDS"}</span>` : ""}</td>
     <td>${fmt(r.live_bid)}</td><td>${r.live_buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>

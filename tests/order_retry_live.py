@@ -16,6 +16,8 @@ import channel
 import orders
 import room_mover as rm
 import shop_reader as sr
+import buyer  # noqa: E402
+buyer.ORDERS_RUNNER = True   # (a buy-order runner: buyer.settings may be live)
 
 ids_file = os.path.join(ROOT, "retry_orders.txt")
 ids = [int(x) for x in open(ids_file, encoding="utf-8").read().split()]

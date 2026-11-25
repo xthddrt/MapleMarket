@@ -1949,6 +1949,7 @@ def order_trip(hwnd, batch, log=print, db=None):
                 for o in batch:
                     if (results.get(o["id"]) or "").startswith("not seen"):
                         results[o["id"]] = f"failed: went into room {wrong}, not room {room}, twice"
+        buyer.after_buy_pause()   # (the buying is done: the way out at a person's pace)
         # (the minimap left open in the room by the rush: the Entrance told by its own picture on the way out)
         if not leave_room(hwnd, log, keep_minimap=minimap_state(sr.grab(hwnd), ocr=False) != "collapsed"):
             room_crawler.dismiss_popup(hwnd)
@@ -1960,14 +1961,11 @@ def serve_orders(hwnd, log=print, first=None):
     """The money account (orders.py): every waiting buy order, now: to the order's channel (trying again until it gets in)
     and room, open its shop(s) and buy (room_crawler.fast_order_visit: straight to the order's sign and slot, nothing
     read; what that can't get to, the old way: the room looked at and the shop read, buyer.py deciding), report, and back
-    to the channel it was scraping, in the Entrance. False if it couldn't get back there. The whole trip in
-    shop_reader.FAST (no humanized mouse) and no channel read after the change to the order's channel (owner,
-    2026-10-12: "speed up every single aspect from the moment we have a buy notice to the buy")."""
-    fast, sr.FAST = sr.FAST, True
-    try:
-        return _serve_orders(hwnd, log, first)
-    finally:
-        sr.FAST = fast
+    to the channel it was scraping, in the Entrance. False if it couldn't get back there. No channel read after the
+    change to the order's channel (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
+    notice to the buy"); the mouse and keys at the scraper's own speeds (owner, 2026-11-24: "the entire buy process
+    is too fast. i want it humanized in terms of input speed"; the trip ran in shop_reader.FAST until then)."""
+    return _serve_orders(hwnd, log, first)
 
 
 def _hand_on_three(batch, said, none_said, log, units=None):
@@ -2065,10 +2063,15 @@ def _serve_orders(hwnd, log=print, first=None):
             batch = [o for o in batch if o["id"] not in declined]
             if not batch:
                 continue
-        # (two money accounts, money_swap.py: an order we can't afford goes to the swap: the shop buys it if still fresh)
+        # (two money accounts, money_swap.py: an order we can't afford goes to the swap: the shop buys it if still fresh;
+        #  one account: no trip for it, reported "can't afford it". Our mesos: the game server's own number when its
+        #  messages are recorded, buyer.mesos_from_server; owner, 2026-11-25: "only follow a buy trigger if you have
+        #  enough mesos for it")
         cant, rest = [], {}
         import money_swap
-        if money_swap.dual() and buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
+        if buyer.mesos_from_server():
+            log(f"  our mesos: {buyer.LAST_MESOS[0]:,} (the game server's)")
+        if buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
             # (owner, 2026-10-15: partial buys: as many whole bundles as our mesos cover, the rest handed on)
             tests = [o for o in batch if buyer.is_test_order(o)]
             go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
@@ -2084,8 +2087,13 @@ def _serve_orders(hwnd, log=print, first=None):
             orders.report(whole, results)
         for o in whole:
             log(f"  order {o['id']}: {results.get(o['id'])}")
-        if part:
+        if part and money_swap.dual():
             hand_rest(part, results, rest, log)
+        elif part:   # (one account: nobody to hand the rest to)
+            orders.report(part, {o["id"]: f"{results.get(o['id'])}; the other {rest[o['id']]}: can't afford them"
+                                 for o in part})
+            for o in part:
+                log(f"  order {o['id']}: {results.get(o['id'])}; the other {rest[o['id']]}: can't afford them")
         served += len(batch)
         if cant and money_swap.dual():
             # (owner, 2026-10-15: every order goes to an account that can buy it: the other account, shop or buyer, gets

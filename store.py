@@ -112,12 +112,13 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: fair, rounded down to 3 leading digits followed by 9s (buy_rule.store_price): 47,682 ->
-    47,599; 6,377 -> 6,369; 800 -> 800 (owner, 2026-11-16: "selling is sold at fair rounded down to the 999 ending logic.
-    for profit. we are no longer going to sell at a discount"; OWNER_DECISIONS 52). Was: fair x the room's location
-    factor x (1 - LIST_EXTRA), or the LP's factors (USE_FACTORS, off). where / item_id / kind: no longer change it."""
-    import buy_rule
-    return buy_rule.store_price(fair, 1.0)
+    """Our store's price: fair rounded down to the nearest price ending in 999 (owner, 2026-11-25: "lets set sell at
+    fair rounded down to the nearest 999s"): 47,682 -> 46,999; 6,377 -> 5,999; 1,500 -> 999; under 999, the whole
+    mesos. Was buy_rule.store_price(fair, 1.0): 3 leading digits then 9s (47,599; owner, 2026-11-16, OWNER_DECISIONS
+    52), which buy_rule.margin still counts; before that fair x the room's location factor x (1 - LIST_EXTRA).
+    where / item_id / kind: don't change it."""
+    p = int(fair)
+    return max(1, p) if p < 999 else (p + 1) // 1000 * 1000 - 1
 
 
 def find_inventory(frame):
@@ -518,8 +519,56 @@ def hover_name(hwnd, anchor, i, ref, save_dir=None):
     return name, title, why
 
 
-STOCK_TABS = ("deco", "use", "cash")   # where our stock is: NX items (Deco), stat scrolls (Use), Cash items (Cash: also
-                                       # bought, listed and traded; the store permit there never: owner, 2026-10-13)
+STOCK_TABS = ("deco", "use", "setup", "etc", "cash")   # where our stock is: NX items (Deco), stat scrolls and other
+                                       # stackables (Use, Setup, Etc: the buy orders' items since 2026-11-24), Cash items
+                                       # (Cash: also bought, listed and traded; the store permit there never: owner,
+                                       # 2026-10-13)
+PERMIT_IDS = range(5140000, 5140010)   # the store permits (packet_shop.BALLOON_PERMITS, BOOTH_PERMITS): never listed
+
+
+def server_tab(tab):
+    """read_tab's rows from the game server's own data, nothing opened or hovered (owner, 2026-11-25: "right now you
+    press i and inventory you hover everything. i feel like packet method would remove all hovering needed"):
+    packet_shop.inventory_now's Use, Setup, Etc and Cash tabs, each row with its item_id; the Equip and Deco tabs
+    only when the server lists nothing there ([]). None: not known this way (read on the screen as before)."""
+    try:
+        import packet_shop
+        inv = packet_shop.inventory_now()
+    except Exception:   # noqa: BLE001  (the screen then)
+        inv = None
+    if inv is None:
+        return None
+    if tab not in inv:
+        return [] if tab in ("equip", "deco") and not inv["other"] else None
+    return [{"slot": pos - 1, "count": qty, "name": packet_shop.item_name(iid), "item_id": iid, "title_ocr": None,
+             "why": "the game server's data"}
+            for pos, (iid, qty) in sorted(inv[tab].items()) if iid not in PERMIT_IDS]
+
+
+def server_permit_slot():
+    """The store permit's Cash tab slot by the game server's data (packet_shop.inventory_now), or None: not known this
+    way, or past the tab's first page (then found by its icon, as before)."""
+    try:
+        import packet_shop
+        cash = (packet_shop.inventory_now() or {}).get("cash", {})
+    except Exception:   # noqa: BLE001  (the screen then)
+        return None
+    slot = next((pos - 1 for pos, (iid, _) in sorted(cash.items()) if iid in PERMIT_IDS), None)
+    return slot if slot is not None and slot < COLS * ROWS else None
+
+
+def _server_units(tab, slot, item_id):
+    """The units of item_id the game server has in this inventory slot (0: the slot empty, or something else in it);
+    None: not known this way (the tab isn't in the server's data, or no item id): the screen then."""
+    try:
+        import packet_shop
+        inv = packet_shop.inventory_now()
+    except Exception:   # noqa: BLE001
+        return None
+    if inv is None or tab not in inv or item_id is None:
+        return None
+    got = inv[tab].get(slot + 1)
+    return got[1] if got and got[0] == item_id else 0
 
 
 def is_permit(frame, anchor, i):
@@ -532,7 +581,11 @@ def is_permit(frame, anchor, i):
 @_gliding
 def read_tab(hwnd, tab, save_dir=None):
     """[{slot, count, name, title_ocr, why}] of a tab's occupied slots (the shown page; on the Cash tab, the store
-    permit left out: it's never listed or traded)."""
+    permit left out: it's never listed or traded). From the game server's data when it has the tab (server_tab: then
+    nothing is opened or hovered, and each row has its item_id)."""
+    rows = server_tab(tab)
+    if rows is not None:
+        return rows
     anchor = ensure_open(hwnd)
     if anchor is None:
         raise RuntimeError("the ITEM INVENTORY didn't open")
@@ -658,13 +711,16 @@ def store_name():
     """The name typed for our store (owner, 2026-10-16): "Scrolls" when all it lists is scrolls, "NX" when just NX,
     "NX and Scrolls" when both, or when the plan isn't known yet (the name is typed before the items are listed: the
     last plan made, by count_listable before a search or by the last opening, a reprice's)."""
-    kinds = PLANNED_KINDS[0]
-    return {frozenset({"scroll"}): "Scrolls", frozenset({"NX"}): "NX"}.get(frozenset(kinds or ()), STORE_NAME)
+    kinds = frozenset(PLANNED_KINDS[0] or ())
+    if "other" in kinds:   # (other stock than NX and stat scrolls, listed since 2026-11-25: the names are Claude's pick)
+        return "Scrolls and more" if "scroll" in kinds else "Items"
+    return {frozenset({"scroll"}): "Scrolls", frozenset({"NX"}): "NX"}.get(kinds, STORE_NAME)
 
 
 def note_plan(listings):
-    """The plan's kinds kept for store_name."""
-    PLANNED_KINDS[0] = {e["kind"] for e in listings} or None
+    """The plan's kinds kept for store_name: "NX", "scroll" (a stat scroll) or "other"."""
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    PLANNED_KINDS[0] = {e["kind"] if e["kind"] == "NX" or lo <= e["item_id"] <= hi else "other" for e in listings} or None
 
 
 MIN_LISTINGS = None   # set by the money accounts' runner (money_swap.MIN_LISTINGS): a store that could list this many
@@ -725,8 +781,8 @@ def partner_held_ids():
 
 def plan(inventory, feed, buys, listed=(), split=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
-    Only what the buyer bought and is still held (owner: "only sell what the buyer bought": at most the units bought,
-    at their average cost); the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
+    Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
+    the buyer's average cost where it bought it; the price is sell_price(the feed's fair), even below cost (owner, 2026-10-12: "you sell at
     what will sell. if it is loss you take it, take the capital and keep going"; was: never below cost / 0.97). The SLOTS
     that bring the most mesos back if all sell (count x price less the fee; owner, 2026-10-13: "what maximizes liquidity
     at sale first ... that way we can use meso to buy more items. profit is good but not the best"; was: the most
@@ -747,8 +803,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}
         if len(ids) > 1:   # a name cut short ("Overall Armor DEF Scroll:..."): the price we'd have listed it at
             ids = {iid for iid in ids if iid in feed and sell_price(feed[iid]["fair"], item_id=iid) == r["price"]}
-        if len(ids) != 1:
+        if len(ids) > 1:
             raise RuntimeError(f"the store's row {r['item_name']!r} isn't one bought item ({len(ids)} fit): check by hand")
+        if not ids:   # (a row of something held but never bought by the buyer: no cost to take off)
+            continue
         b = bought[ids.pop()]
         units = r["quantity"] or 1
         b[1] -= b[1] / b[0] * units   # (the average cost stays)
@@ -759,7 +817,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # bullet set: one item, whatever charge its icon shows; owner 2026-11-19)
     for tab, slots in inventory.items():
         for s in slots:
-            iid = names.get(s["name"]) if s["name"] else None
+            iid = s.get("item_id") or (names.get(s["name"]) if s["name"] else None)
             if iid is not None:
                 held[iid] = held.get(iid, 0) + one(iid, s)
     for r in listed:
@@ -772,7 +830,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     out = []
     for tab, slots in inventory.items():
         for s in slots:
-            iid = names.get(s["name"]) if s["name"] else None
+            iid = s.get("item_id") or (names.get(s["name"]) if s["name"] else None)
             if iid is None:
                 notes.append(f"{tab} slot {s['slot']}: {s['name'] or 'unknown'} ({s['why']}): not listed")
                 continue
@@ -785,17 +843,16 @@ def plan(inventory, feed, buys, listed=(), split=()):
             # (a scroll the other money account holds some of too (split) is listed like any other: owner, 2026-10-16
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
-            if iid not in bought or bought[iid][0] <= 0:
-                notes.append(f"{s['name']}: not bought by the buyer" + (" (or all listed)" if iid in bought else "")
-                             + ": not listed")
-                continue
             row = feed.get(iid)
             if row is None:
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
-            units_bought, cost = bought[iid]
-            count = min(one(iid, s), units_bought)
-            cost_each = lot.get(iid) or cost / units_bought   # (the held units' own buys; owner, 2026-10-14)
+            # (owner, 2026-11-25: "list all the item of value we have for up to 18 slots. so that include all scrolls
+            #  and all the other stuff": every unit held of anything with a fair price, bought by the buyer or not, cost
+            #  0 when no buy of it is known; was 2026-10-12 "only sell what the buyer bought", at most the units bought)
+            units_bought, cost = bought.get(iid) or (0, 0.0)
+            count = one(iid, s)
+            cost_each = lot.get(iid) or (cost / units_bought if units_bought > 0 else 0)   # (the held units' own buys)
             kind = ("NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
@@ -887,9 +944,11 @@ def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
     return None, None
 
 
-NAME_PACE = 0.5    # (0.75 until 2026-10-17: the handover's permit-to-open gap, where the spot can be lost) the store's
-                   # name typed at this share of type_text's usual time a key (owner, 2026-10-16: "type the
-                   # shop name a little faster like 25% faster")
+NAME_PACE = 1.0    # the store's name typed at this share of type_text's usual time a key: the scraper's own key times
+                   # (owner, 2026-11-25: "humanize the speed at which the shop is opened. make it like the buy trigger
+                   # as fast as you can for the opening"; 0.5 from 2026-10-17, keys held 0.02-0.04 s: not a person's)
+LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed for the actual putting in of items and
+                            # prices": this pause before each item after the first (add_listing)
 
 
 def type_text(text, pace=1.0):
@@ -1105,13 +1164,23 @@ def add_listing(hwnd, e):
     # The tab at its top, as when it was read, and the slot holding something (a Use tab found one row down while
     # filling, 2026-10-12 09:23: the 18th item's click hit an empty slot): to the top on a tab change, and again if
     # the slot looks empty
+    # (owner, 2026-11-25: "remove the constant hover of mouse to nametag before hovering to next item": the cursor was
+    #  parked on the status bar before every look at the inventory and at the TO SELL box. With the game server's data
+    #  (held: the slot's units) nothing in the inventory is looked at, and the box is read with the cursor on its OK.)
+    held = _server_units(e["tab"], e["slot"], e.get("item_id"))
+    if LAST_TAB[0] is not None:
+        time.sleep(random.uniform(*LIST_PAUSE_S))
     if LAST_TAB[0] != e["tab"]:
         click_tab(hwnd, inv, e["tab"])
         LAST_TAB[0] = e["tab"]
         tab_to_top(hwnd, inv)
-        park(hwnd)
-        time.sleep(0.2)
-    if not occupied(sr.grab(hwnd), inv, e["slot"]):
+        if held is None:
+            park(hwnd)
+            time.sleep(0.2)
+    if held is not None:
+        if held < e["count"]:
+            return False, f"{e['tab']} slot {e['slot']} holds {held} of it by the game server, not {e['count']}: skipped"
+    elif not occupied(sr.grab(hwnd), inv, e["slot"]):
         tab_to_top(hwnd, inv)
         park(hwnd)
         time.sleep(0.2)
@@ -1121,9 +1190,14 @@ def add_listing(hwnd, e):
     cx, cy = x + SLOT_SIZE // 2, y + SLOT_SIZE // 2
     f0 = sr.grab(hwnd)
     store_anchor = sr.find_anchor(f0)
+    if store_anchor is None and held is not None:   # (the cursor, left where the last box's OK was, may be over it)
+        park(hwnd)
+        time.sleep(0.2)
+        f0 = sr.grab(hwnd)
+        store_anchor = sr.find_anchor(f0)
     if store_anchor is None:
         return False, "the store window isn't open"
-    units_before = slot_count(f0, inv, e["slot"]) or 1   # (after OK the slot must lose them: the real check)
+    units_before = held if held is not None else slot_count(f0, inv, e["slot"]) or 1   # (after OK the slot must lose them)
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
@@ -1143,7 +1217,12 @@ def add_listing(hwnd, e):
     if e["kind"] != "NX" or e["count"] != 1:
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
     set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"], width=2)
-    park(hwnd)   # (the hand left on the price field covers its last digits: "11999" read "119", 00:21)
+    # (the hand left on the price field covers its last digits: "11999" read "119", 00:21: moved on to OK, where it
+    #  goes next and well under the fields; it was parked on the status bar and brought back)
+    ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-3, 3), at[1] + TO_SELL_OK[1] + random.randint(-2, 2))
+    left, top, _, _ = sr.client_rect(hwnd)
+    off_fields = lambda: sr.move_mouse(left + ok_at[0], top + ok_at[1])   # noqa: E731
+    off_fields()
     time.sleep(0.2)
     f = sr.grab(hwnd)
     got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
@@ -1156,7 +1235,7 @@ def add_listing(hwnd, e):
             set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=6)
         if got_price != str(e["price"]):
             set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
-        park(hwnd)
+        off_fields()
         time.sleep(0.2)
         f = sr.grab(hwnd)
         got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
@@ -1164,7 +1243,13 @@ def add_listing(hwnd, e):
         sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=3, jitter_y=2)   # (nothing listed)
         time.sleep(0.3)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
-    sr.click(hwnd, at[0] + TO_SELL_OK[0], at[1] + TO_SELL_OK[1], jitter_x=3, jitter_y=2)
+    sr.click(hwnd, ok_at[0], ok_at[1], placed=True)
+    if held is not None:   # (the game server's answer, ~0.1 s after OK: the slot emptied or its count down)
+        for _ in range(40):
+            time.sleep(0.05)
+            now = _server_units(e["tab"], e["slot"], e["item_id"])
+            if now is not None and now <= units_before - e["count"]:
+                return True, "box read back, OK'd, and the units left the inventory (the game server's data)"
     # Listed only if the units left the inventory slot (09:58: "OK'd" but Bunny Earmuffs never reached the store); a
     # box the game shows instead is read, photographed and closed safely
     for _ in range(20):
@@ -1192,9 +1277,26 @@ def _row_is(r, name, price, count):
     return (r["item_name"] == name or name.startswith(shown)) and r["price"] == price and (r["quantity"] or 1) == count
 
 
-def verify_listings(hwnd, listings, listed=()):
-    """The store's whole list, read once after the last listing: exactly what was there before (listed) and the
-    planned listings, each at its price and count. (ok, problems)."""
+def verify_listings(hwnd, listings, listed=(), since=None):
+    """The store's whole list, checked once after the last listing: exactly what was there before (listed) and the
+    planned listings, each at its price and count. (ok, problems). since (when the filling began; a store empty
+    before it): by the game server's own list of our store when it sent one (packet_shop.store_list: item ids, units
+    and prices, nothing read on the screen; owner, 2026-11-25: "maximally incorporate the packets"), else as read."""
+    got = None
+    if since is not None and not listed:
+        try:
+            import packet_shop
+            got = packet_shop.store_list(since)
+        except Exception:   # noqa: BLE001  (the screen then)
+            got = None
+    if got is not None:
+        want = sorted((e["item_id"], e["count"], e["price"]) for e in listings)
+        for _ in range(20):   # (the list follows the inventory's change by ~0.1 s: checked the moment the last item
+            if sorted(got) == want:   # left the inventory, it was one listing short, 2026-11-25 08:34)
+                return True, []
+            time.sleep(0.1)
+            got = packet_shop.store_list(since) or got
+        return False, [f"the game server lists our store as {sorted(got)}, not the planned {want}"]
     rows, a = store_all_rows(hwnd)
     if a is None:
         return False, ["the store window isn't open"]
@@ -1308,6 +1410,9 @@ def ready_permit(hwnd):
         return None
     click_tab(hwnd, inv, "cash")
     tab_to_top(hwnd, inv)
+    known = server_permit_slot()
+    if known is not None:   # (the game server's data: no look for its icon, the cursor not parked for one)
+        return inv, known
     park(hwnd)
     time.sleep(0.15)
     f = sr.grab(hwnd)
@@ -1380,10 +1485,12 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
             raise RuntimeError("the ITEM INVENTORY didn't open")
         click_tab(hwnd, inv, "cash")
         tab_to_top(hwnd, inv)
-        park(hwnd)
-        time.sleep(0.15)
-        f = sr.grab(hwnd)
-        found = [i for i in range(COLS * ROWS) if is_permit(f, inv, i)]
+        found = [server_permit_slot()]
+        if found[0] is None:   # (not known by the game server's data: its icon looked for)
+            park(hwnd)
+            time.sleep(0.15)
+            f = sr.grab(hwnd)
+            found = [i for i in range(COLS * ROWS) if is_permit(f, inv, i)]
         if found:
             slot = found[0]
         elif slot is None:
@@ -2038,6 +2145,21 @@ def free_spots(signs, spots, sign_y, here_x, bad=(), occ=None, gap=MIN_GAP):
     return sorted((r[len(r) // 2] for r in runs), key=lambda x: abs(x - here_x))
 
 
+def _server_signs(room):
+    """The sign points of the room's stores by the game server's own list (packet_shop.room_view), as the entrance
+    view shows them (room_crawler.view_offset: the points the crawls keep), or None: no fresh list, the room's view
+    not learned, a store without a place."""
+    try:
+        import packet_shop
+        import room_crawler
+        view, off = packet_shop.room_view(room), room_crawler.view_offset(room)
+        if view is None or off is None or any(s.get("x") is None for s in view.values()):
+            return None
+        return [(s["x"] - off[0], s["y"] - off[1]) for s in view.values()]
+    except Exception:   # noqa: BLE001  (the screen's look then)
+        return None
+
+
 def look_for_space(hwnd, room, db, log=print, look=None):
     """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
     on, then in rooms 7-11 the bottom floor, each nearest first with players near last; our tag; the signs seen) or
@@ -2070,6 +2192,17 @@ def look_for_space(hwnd, room, db, log=print, look=None):
     # in, 2026-10-12 00:04: 17 px, and the bottom floor's signs fell out of its band; shifted by our tag's offset.)
     shift = sign_y - ARRIVAL_SIGN_Y[room]
     signs = [(x, y - shift) for x, y in seen]
+    # (owner, 2026-11-25: "make everything that can be packet packet logic": the stores are the game server's list,
+    #  every one of them, hidden or not; the screen's kept when the list doesn't sit on the signs seen)
+    served = _server_signs(room)
+    if served is not None:
+        off = sorted(min(abs(x - a) + abs(y - b) for a, b in served) for x, y in signs) if signs and served else []
+        if off and off[len(off) // 2] > 25:
+            log(f"  space: the game server's list doesn't sit on the signs seen ({off[len(off) // 2]} px off at the "
+                f"median): the screen's {len(signs)} used")
+        else:
+            log(f"  space: {len(served)} stores by the game server's list (the screen look found {len(signs)})")
+            signs = served
     tags = name_tags(look["frame"])
     occ, out, notes = occupancy(db, room), [], []
     for k, fy in enumerate(floors(room)):
@@ -2347,14 +2480,85 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
     return "full"
 
 
-def crawl_db():
-    """Where the crawls come from: the central snapshot (every PC's crawls; refresh_scalp.py) when under a day old, else
-    this PC's own database."""
+def crawl_db(central=True):
+    """Where the crawls come from: config.local.json's "crawl_db" (a buyer's checkout crawls nothing: a scraper's
+    database on the same PC; a list of them: the one with the most complete crawls in the last 12 hours, as the
+    scraping moves from one display's account to another's, :6 to :7 on 2026-11-25), else the central snapshot (every
+    PC's crawls; refresh_scalp.py) when under a day old (central), else this PC's own database."""
+    import sqlite3
+    import sync_client
+    try:
+        p = sync_client.load_config().get("crawl_db")
+    except Exception:   # noqa: BLE001
+        p = None
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 12 * 3600))
+    best = None
+    for path in (p if isinstance(p, list) else [p] if p else []):
+        path = os.path.expanduser(path)
+        if not os.path.exists(path):
+            continue
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            n = db.execute("SELECT COUNT(*) FROM crawls WHERE finished_all = 1 AND started_at >= ?", (since,)).fetchone()[0]
+        except sqlite3.Error:
+            n = -1
+        if best is None or n > best[0]:
+            best = (n, db)
+    if best is not None:
+        return best[1]
     p = os.path.join(sr.ROOT, "central", "research.db")
-    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 24 * 3600:
-        import sqlite3
+    if central and os.path.exists(p) and time.time() - os.path.getmtime(p) < 24 * 3600:
         return sqlite3.connect(f"file:{p}?mode=ro", uri=True)
     return sr.open_db()
+
+
+ROOMY = (1, 3)      # a room with this many free store spots at its last look is tried first (roomy_places)
+ROOMY_FULL = 0.70   # ... when it is busy: its shops / (its shops + its free spots) at least this
+ROOMY_FRESH_H = 4   # ... and that look is this fresh (a room that barely has room fills)
+ROOMY_HISTORY_H = 12   # ... and the look before it, within these hours, had a free spot too (a spot that stays)
+
+
+def roomy_places(db=None, rooms=None):
+    """The channel-room pairs to try first for a store, the fullest first: ROOMY free spots at the room's last complete
+    crawl (under ROOMY_FRESH_H hours old) and one or more at the crawl before it, ROOMY_FULL of its shops and free
+    spots together taken. A free spot: spot_model.free_spots on the signs the crawl saw (what look_for_space counts in
+    the room), NARROW_PX wide or more (a 9 px one was walked to and not taken). rooms: only these (default: the rooms
+    a store is opened in, ARRIVAL_SIGN_Y). [(channel, room)]; [] when the crawls can't be read. ~2 s.
+
+    Owner, 2026-11-25: "a room ... that is not full and historically not full but is mostly full ... a busy one but not
+    have to keep walking to find spot"; "there should be atleast 2 to 4 spots you can open shop without leaving the
+    room"; "you didn't choose the most best room. which is where it barely had spots. so try to aim for 1 to 3 spots";
+    then, after 5 rooms walked before a spot: "there really shouldn't be this much looking for a shop. you should pick
+    rooms that are as full as possible but it should only take maybe 2 or 3 shops or atmost 5 you visit to have a
+    spot". By the crawls since 2026-11-10 (a spot still there at the room's next look, rooms ROOMY_FULL full): 1 free
+    spot 39% (55% when the look before had one too, 30% when it was full), 2 free 53% (64%), 3 free 65% (73%). So the
+    spot must have stayed from one look to the next: at 55% and over, a spot within 3 rooms 9 times in 10. What was
+    tried before: shop counts against the most ever seen (rooms 70-90% "full" had no spot at all), the older
+    free_spots (it counted spots the room's own look doesn't), the newest look first (a room of 7 shops)."""
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_HISTORY_H * 3600))
+    fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_FRESH_H * 3600))
+    looks = {}
+    try:
+        db = db or crawl_db(central=False)
+        for room in sorted(ARRIVAL_SIGN_Y if rooms is None else rooms):
+            tried = [(fy, CLIMB_SLACK if k else 0, [b for b in bad_places(room, fy) if spot_model.allowed(room, fy, b)])
+                     for k, fy in enumerate(floors(room))]
+            for cid, ch, at in db.execute("SELECT id, channel, started_at FROM crawls WHERE room = ? AND finished_all = 1 "
+                                          "AND channel IS NOT NULL AND started_at >= ?", (room, since)).fetchall():
+                signs = db.execute("SELECT x, y FROM crawl_shops WHERE crawl_id = ?", (cid,)).fetchall()
+                looks.setdefault((ch, room), []).append(
+                    (at, sum(w >= NARROW_PX for fy, slack, bad in tried
+                             for _, _, w in spot_model.free_spots(room, fy, signs, slack, bad, SPOT_BIN)), len(signs)))
+    except Exception:   # noqa: BLE001  (no crawls here: the usual search order)
+        return []
+    fits = []
+    for p, v in looks.items():
+        v.sort()
+        at, free, shops = v[-1]
+        if (len(v) > 1 and v[-2][1] >= 1 and at >= fresh and ROOMY[0] <= free <= ROOMY[1]
+                and shops / (shops + free) >= ROOMY_FULL):
+            fits.append((shops / (shops + free), at, p))
+    return [p for _, _, p in sorted(fits, reverse=True)]
 
 
 CHANNEL_RATE = {}   # the channels' chance of a free spot in rooms 7-11 (space_chances fills it)
@@ -2792,7 +2996,7 @@ def open_in_room(hwnd, log=print):
     store named at the first the game takes. True when the store window is up."""
     import channel as chan
     room, look = ROOM_ONLY
-    got = open_at_free_spot(hwnd, room, sr.open_db(), log, look=look)
+    got = open_at_free_spot(hwnd, room, crawl_db(central=False), log, look=look)
     if got == "named":
         ch = chan.STATE.get("channel") or sr.CHANNEL
         log(f"  store up in channel {ch} room {room} (a spot seen while scraping)")
@@ -2801,13 +3005,33 @@ def open_in_room(hwnd, log=print):
     return False
 
 
+STOP_SEARCH = None    # a callable: when it answers True the store search stops before the next room, and the filling
+                      # before the next item (the lone buyer's runner: orders.pending, a buy order comes first)
+SEARCH_ROOMS = None   # the rooms one search may look into before it gives up (None: no limit; the lone buyer's runner:
+                      # 5, owner 2026-11-25: "it should only take maybe 2 or 3 shops or atmost 5 you visit")
+
+
+def open_own(hwnd, log=print):
+    """Our store set up and opened with whatever we hold that has a fair price (tests/store_open_live.py, run as
+    money_swap.open_store runs it; a store already open counts): True when it stands open, False when not (nothing to
+    list, no spot in SEARCH_ROOMS rooms, a buy order came, a listing that didn't check: logged). The lone buyer's, between
+    buy orders (owner, 2026-11-25: "set up shop whenever you can between buy orders. then get the buy orders and set up
+    shop again")."""
+    import runpy
+    try:
+        return bool(runpy.run_path(os.path.join(sr.ROOT, "tests", "store_open_live.py"), run_name="__main__").get("opened"))
+    except SystemExit as e:
+        log(f"  store: {e}")
+        return False
+
+
 def open_somewhere(hwnd, log=print, skip=(), later=None):
     """From anywhere in the Free Market: the room we're in first (no walking), then the channel and room with the most
     next channel and room in order (next_place); in each, from its entrance, the free spots on the arrival
     floor (open_at_free_spot); the store named at the first spot the game takes. True when the store window is up."""
     import channel as chan
     import room_mover as rm
-    db = sr.open_db()
+    db = crawl_db(central=False)   # (where stores stood before: a buyer's own database has no crawls, 2026-11-25)
     gap = learn_rule(log)
     log(f"  spot rule: the v2 model ({os.path.basename(spot_model.MODEL)}: shops {spot_model.exclusion(0):.0f} px aside "
         f"within ~150 px up-down, each room's no-store zones), players {gap} px (from "
@@ -2829,7 +3053,12 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     log(f"  search order: channels {', '.join(map(str, order))}; rooms {', '.join(map(str, rooms_order))} in each")
     # (two shops may share a channel and a room: owner, 2026-10-16 "you don't have to avoid same channel or same room
     #  anymore. just search in the usual way"; was 2026-10-14: they "can't overlap")
-    left = {(c, r) for c in order for r in rooms_order} - set(skip)
+    roomy = [p for p in roomy_places() if p not in skip]   # (tried first, then the usual order)
+    if roomy:
+        log(f"  {len(roomy)} channel-room pairs had {ROOMY[0]}-{ROOMY[1]} free spots when seen in the last {ROOMY_FRESH_H} h "
+            f"and a free spot at the look before, {ROOMY_FULL:.0%}+ full: tried first, the fullest first: "
+            + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
+    left = ({(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
     if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
@@ -2843,8 +3072,14 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
             return True
     sr.CHANNEL = ch
     here = rm.where_am_i(hwnd, fresh=True, log=log)   # (in the last spot's room: its other spots next)
-    at, landed = None, False
+    at, landed, looked = None, False, 0
     while left:
+        if STOP_SEARCH is not None and STOP_SEARCH():
+            log("  the search stopped: a buy order came")
+            return False
+        if SEARCH_ROOMS is not None and looked >= SEARCH_ROOMS:
+            log(f"  the search stopped: no spot in the {looked} rooms looked into")
+            return False
         if isinstance(here, int) and (ch, here) in left:
             room = here
             log(f"Ch {ch} room {room} (we're in it): looking for space")
@@ -2867,7 +3102,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
             if at is None:
                 log("  can't see our dot on the Entrance's minimap")
                 return False
-            nch, room = next_place(at, ch, left, chances, order, rooms_order)
+            nch, room = (next((p for p in roomy if p in left), None)
+                         or next_place(at, ch, left, chances, order, rooms_order))
             log(f"Ch {nch} room {room}" + (f": {chances[(nch, room)]:.0%} chance of space" if chances else "")
                 + (f", from channel {ch}" if nch != ch else f", {travel_s(at, rm.ENTRANCE_PORTALS[room]):.0f} s away"))
             if nch != ch:
@@ -2886,6 +3122,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
                 at, here = None, rm.where_am_i(hwnd, fresh=True, log=log)
                 continue
         left.discard((ch, room))
+        looked += 1
         got = open_at_free_spot(hwnd, room, db, log)
         if got == "space test":
             return False

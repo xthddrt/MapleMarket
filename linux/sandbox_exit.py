@@ -43,6 +43,8 @@ def fetch(n, url):
     """The body of url, asked from inside mm<n> as this user (what pasta can reach); Unavailable on any failure."""
     cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{n}", "setpriv", "--reuid", str(os.getuid()), "--regid", str(os.getgid()),
            "--clear-groups", "curl", "-sS", "--fail", "--max-time", "10", "--retry", "2", "--retry-delay", "1", "--retry-all-errors", url]
+    if os.environ.get("MM_NO_VPN"):   # (a display with "vpn_netns": false: its pasta is in this PC's own network)
+        cmd = cmd[cmd.index("curl"):]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
@@ -122,7 +124,7 @@ def main(argv, get=fetch):
     region = f"{e['country']};{e['state']}"
     with open(path + ".tmp", "w") as f:
         json.dump({**(old or {}), "ip": e["ip"], "country": e["country"], "state": e["state"], "region": region, "zone": zone,
-                   "source": e["source"], "at": int(time.time())}, f)
+                   "source": e["source"], "at": int(time.time()), "no_vpn": bool(os.environ.get("MM_NO_VPN"))}, f)
     os.replace(path + ".tmp", path)
     print(f"sandbox_exit.py: exit of mm{n} is {mask(e['ip'])} {region}, zone {zone} ({e['source']})", file=sys.stderr)
     print(zone, region)

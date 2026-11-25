@@ -424,6 +424,19 @@ linux/vpn_netns.sh up 7`, then `auth 7`: the owner approves the link it prints, 
 identity is `~/.config/maple-sandbox-7/id/ewfcweaf@gmail.com/`. A new account's sign-in, Google's page included, is the
 owner's: a fresh Chrome first shows Chrome's terms, then the email and password page.
 
+**`:8`, the buyer (set up 2026-11-24; owner: "a buy scraper where it does absolutely nothing except execute on buy
+orders", "keep the usual sandbox logic for everything except the ip address"):** `~/MapleMarket-4` (branch `scraper-4`,
+a `git worktree` of `~/MapleMarket`, `.venv` linked to its), `machine` `linux4`, its own Google account (in its
+`config.local.json` only). `wine_prefix` `~/.wine-nexon-4`: a copy of `~/.wine-nexon-3` with `NexonLauncher`'s cookies,
+storage and caches removed and the game's device marks (`maple_ur`, `maple_hf2`, `maple_hf`, `maple_te` in `user.reg`)
+deleted, so nothing of another account comes along. `"vpn_netns": false`: no VPN namespace, this PC's own address (the
+rest of the sandbox as on the other displays; `linux/sandbox.sh`'s header). The buyer's keys: `"scrape_only": false`,
+`"money_account": true`, `"buy_live": true`, `"accept_test_orders": true` (test orders: a machine name ending `-test`,
+under 51 mesos). It runs `task_runner.py --orders-only`, the only mode that may buy (`buyer.ORDERS_RUNNER`), and buys
+only its orders' offers. A new checkout's `market.db` starts empty: copy `game_items` and `item_kinds` from another
+checkout's (or run `build_game_items.py`), or every trip stops at "No game item data", and restart the runner (it
+loads them once). Keeper: `MM_DISPLAY=:8 MM_RUNNER_ARGS=--orders-only linux/keep_runner.sh 24`.
+
 ## Keeping a runner alive: `linux/keep_runner.sh`
 
 One runner per folder (`logs/runner.lock`: a second `task_runner.py` there exits at once). The keeper starts it again

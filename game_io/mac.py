@@ -522,16 +522,18 @@ WHEEL_MIN_GAP_S = 1.2   # between two notches: see wheel_down
 _last_wheel = [0.0]
 
 
-def wheel_down():
+def wheel_down(notches=1):
     """One line (notch) of the wheel towards the user: the list scrolls down. Not sooner than WHEEL_MIN_GAP_S after
     the last notch: the game (under Wine) ignored a notch 0.2-0.9 s after the previous one and took every one 1.8 s
-    or more after (live, 2026-10-11; the crawl's 12% page-turn retries, each one a wasted 1.25 s wait)."""
+    or more after (live, 2026-10-11; the crawl's 12% page-turn retries, each one a wasted 1.25 s wait). notches: that
+    many, each after the gap (Linux sends them in a burst: not tried here)."""
     _require_input_permission()
-    wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
-    _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, -1))
-    _last_wheel[0] = time.monotonic()
+    for _ in range(notches):
+        wait = _last_wheel[0] + WHEEL_MIN_GAP_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _post(Q.CGEventCreateScrollWheelEvent(_SRC, Q.kCGScrollEventUnitLine, 1, -1))
+        _last_wheel[0] = time.monotonic()
 
 
 def wheel_up():

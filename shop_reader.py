@@ -376,7 +376,8 @@ GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_PX_PER_S = 0.081, 0.286, 4900   # a glide's dura
 # (owner, 2026-11-15: "move roughly 35% faster" (0.074, 0.26, 5400: every glide's time / 1.35; was 0.1, 0.35, 4000), then
 #  "roughly 10% slower than what it does now. its moving just a little too fast": x 1.1)
 FAST = False   # a buy order trip (owner, 2026-10-12: "you don't even need to humanize the mouse"): the cursor jumps
-               # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders sets it)
+               # straight to the point, clicks without jitter or random pauses (room_mover.serve_orders set it until
+               # 2026-11-24; owner then: "i want it humanized in terms of input speed": nothing sets it now)
 FAST_HOVER_S = 0.1    # (FAST) the pause on the point before pressing: the game must see the cursor there first (0.05:
                       # a double-click on a shop's row opened no box, 2026-10-12 test order 218)
 FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
@@ -2212,17 +2213,17 @@ def previous_listings(db, seller, channel=None, room=None):
     return slots
 
 
-def scroll_list_down(hwnd, anchor):
+def scroll_list_down(hwnd, anchor, pages=1):
     """One notch of the mouse wheel: moves the list exactly one page (the scroll arrow sometimes
     moved two, so it's never clicked). The cursor stays parked on the scrollbar track, where the
-    wheel works."""
+    wheel works. pages: that many notches at once (a buy order whose slot the server's list gave)."""
     left, top, _, _ = client_rect(hwnd)
     cx, cy = gio.cursor_pos()
     px, py = park_spot(anchor)
     if abs(cx - (left + px)) > 4 or abs(cy - (top + py)) > 4:
         park_cursor(hwnd, anchor)   # (it's normally already there: parked when the shop opened)
     require_game_in_front()
-    gio.wheel_down()
+    gio.wheel_down(pages)
 
 
 class ScanInterrupted(Exception):

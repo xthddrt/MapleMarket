@@ -110,6 +110,19 @@ elif store_window is not None:
         print(f"   listed: {r['item_name']} x{r['quantity'] or 1} at "
               f"{'?' if r['price'] is None else format(r['price'], ',')}", flush=True)
 elif not plan_only:
+    # (owner, 2026-11-25: "make everything that can be packet packet logic": when the stock is the game server's data
+    #  (store.server_tab, nothing opened) the plan is made before the walk: the store's name, typed before the items go
+    #  in, is the plan's, and nothing to list is known before any walking)
+    _pre = {tab: store.server_tab(tab) for tab in store.STOCK_TABS}
+    if all(v is not None for v in _pre.values()):
+        import store_policy
+        _feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+        _planned = store.plan(_pre, _feed, store_policy._buys(), split=store.partner_held_ids())[0]
+        if not _planned:
+            raise SystemExit("STOPPED: nothing to list (the game server's data): no store set up")
+        store.note_plan(_planned)
+        lap(f"planned before the walk, from the game server's data: {len(_planned)} listings, the store's name "
+            f"{store.store_name()!r}")
     # The spot first, the items after (owner, 2026-10-12: "you shouldn't even really assess the selling items ... if you
     # already decided to open shop": the inventory read once, with the store window up)
     store.park(hwnd)
@@ -169,10 +182,15 @@ if not already_open:
         raise SystemExit(f"STOPPED: too few to list: {len(listings) + len(listed)} listings ({store.MIN_LISTINGS} or "
                          f"fewer); the store closed again: {closed}")
     store.LAST_TAB[0] = None
+    t_fill = time.time()
     added = []
     todo = list(listings)
     tries = {}   # name -> failed tries so far
     while todo:
+        if getattr(store, "STOP_SEARCH", None) is not None and store.STOP_SEARCH():   # (the lone buyer: a buy order first)
+            closed = store.close_store(hwnd)
+            store.close_inventory(hwnd)
+            raise SystemExit(f"STOPPED: a buy order came while the store was being filled; the store closed again: {closed}")
         e = todo.pop(0)
         ok, why = store.add_listing(hwnd, e)
         lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
@@ -212,7 +230,7 @@ if not already_open:
             lap(f"inventory read again after the failure: {len(todo)} still to list")
     if not (added or listed):
         raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
-    ok, problems = store.verify_listings(hwnd, added, listed)
+    ok, problems = store.verify_listings(hwnd, added, listed, since=t_fill)
     lap("the store's list checked once: " + ("all right" if ok else "; ".join(problems)))
     if not ok:
         raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")

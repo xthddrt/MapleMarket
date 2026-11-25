@@ -263,6 +263,42 @@ def open_rows(current):
     return (d["rows"], d["opened_at"]) if key(d["rows"]) == key(current) else None
 
 
+STORE_SALES = os.path.join(ROOT, "logs", "store_sales.jsonl")   # our own store's sales, a line a sale (record_packet_sales)
+
+
+def record_packet_sales(log=print):
+    """Our own store's sales as the game server lists them (packet_shop.store_sold: its SOLD ITEMS list, sent whole at
+    every sale; owner, 2026-11-25: "see what in packets that looked like and incorporate it into our logs of sales"):
+    the rows not yet in STORE_SALES added, {at, session, row, buyer, item_id, name, units, each, paid, fee, net}. The
+    list holds every sale since the store was set up: one that doesn't begin with the last session's logged rows is a
+    new store's (session: when its first sale was logged). Nothing read on the screen. Returns the rows added."""
+    import packet_shop
+    got = packet_shop.store_sold()
+    if not got or not got[1]:
+        return []
+    at = datetime.fromtimestamp(got[0] / 1e9).astimezone().isoformat(timespec="seconds")
+    old = []
+    try:
+        with open(STORE_SALES, encoding="utf-8") as f:
+            old = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        pass
+    logged = [r for r in old if r["session"] == old[-1]["session"]] if old else []
+    key = lambda r: (r["buyer"], r["item_id"], r["units"], r["paid"])   # noqa: E731
+    same = bool(logged) and len(got[1]) >= len(logged) and all(key(a) == key(b) for a, b in zip(logged, got[1]))
+    new = [dict(r, at=at, session=logged[0]["session"] if same else at, row=i, name=packet_shop.item_name(r["item_id"]),
+                each=r["paid"] // max(1, r["units"]), net=r["paid"] - r["fee"])
+           for i, r in enumerate(got[1]) if not same or i >= len(logged)]
+    if new:
+        os.makedirs(os.path.dirname(STORE_SALES), exist_ok=True)
+        with open(STORE_SALES, "a", encoding="utf-8") as f:
+            for r in new:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                log(f"  our store sold {r['units']} x {r['name']} at {r['each']:,} to {r['buyer']}: {r['net']:,} mesos after "
+                    f"the fee")
+    return new
+
+
 def sold_units(opened, current, feed):
     """[{item_id, name, units, price, cost_each, profit}]: what sold since opening, row by row (a stack partly sold
     counts its units: opened with minus left; a sold row, all of it)."""
