@@ -45,6 +45,9 @@ check("scrape_only alone", {"scrape_only": True},
       {"money": False, "sends": True, "live": False, "account": None, "dual": False})
 check("the old sending PC as before", {"send_buy_orders": True},
       {"money": False, "sends": True, "live": False, "account": None, "dual": False})
+check("a scraper with no order keys sends orders (the default, owner 2026-11-25)", {},
+      {"money": False, "sends": True, "live": False})
+check("... unless send_buy_orders is false", {"send_buy_orders": False}, {"sends": False})
 check("scrape_only false changes nothing (outside a buy-order runner: not live)", dict(money, scrape_only=False),
       {"money": True, "sends": False, "live": False, "account": "Thrifty", "dual": True})
 
