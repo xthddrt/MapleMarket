@@ -184,6 +184,11 @@ store.traded_names = lambda: NAMES
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
 # longer going to sell at a discount"; OWNER_DECISIONS 52; was the location table's factor x 0.95)
 checks.append(("location not known: fair, rounded down", store.sell_price(47_682), 46_999))
+# (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
+# 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair
+checks.append(("the store's price: the first two digits, then 9s, at or under fair",
+               [store.sell_price(f) for f in (2_903, 2_039, 32_392_993, 1_500, 1_000, 999, 18_186, 95, 0.5)],
+               [2_899, 1_999, 31_999_999, 1_499, 999, 999, 17_999, 95, 1]))
 # (the factors from the table file itself: it's rebuilt as data comes in, 2026-10-14 twice; the prices it gives are
 # checked here: the table, the ...999 rounding)
 TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]

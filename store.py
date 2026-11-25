@@ -112,13 +112,18 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: fair rounded down to the nearest price ending in 999 (owner, 2026-11-25: "lets set sell at
-    fair rounded down to the nearest 999s"): 47,682 -> 46,999; 6,377 -> 5,999; 1,500 -> 999; under 999, the whole
-    mesos. Was buy_rule.store_price(fair, 1.0): 3 leading digits then 9s (47,599; owner, 2026-11-16, OWNER_DECISIONS
-    52), which buy_rule.margin still counts; before that fair x the room's location factor x (1 - LIST_EXTRA).
+    """Our store's price: the highest price at or under fair whose digits after its first two are all 9s (owner,
+    2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its 32392993 fair
+    the listed price is 31999999"): 2,903 -> 2,899; 2,039 -> 1,999; 32,392,993 -> 31,999,999; 47,682 -> 46,999;
+    1,500 -> 1,499; under 100, the whole mesos. Was (2026-11-25 morning) "rounded down to the nearest 999s" (2,903 ->
+    1,999); before that buy_rule.store_price(fair, 1.0): 3 leading digits then 9s (OWNER_DECISIONS 52), which
+    buy_rule.margin still counts; before that fair x the room's location factor x (1 - LIST_EXTRA).
     where / item_id / kind: don't change it."""
     p = int(fair)
-    return max(1, p) if p < 999 else (p + 1) // 1000 * 1000 - 1
+    if p < 100:
+        return max(1, p)
+    unit = 10 ** (len(str(p + 1)) - 2)
+    return (p + 1) // unit * unit - 1
 
 
 def find_inventory(frame):
