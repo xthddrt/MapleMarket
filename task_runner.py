@@ -478,7 +478,10 @@ try:
                     if room_mover.LOGGED_OUT[0]:
                         time.sleep(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
                         continue
-                    if login.ensure_in_game(hwnd, print) and store.holds_nothing():
+                    # (a store of ours standing from before this runner started holds what the inventory doesn't: never a
+                    #  logout then, the store is taken over below; 2026-11-25 11:04: Esc pressed on an open store)
+                    if (login.ensure_in_game(hwnd, print) and sr.find_anchor(sr.grab(hwnd)) is None
+                            and store.holds_nothing()):
                         # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets
                         #  log out of that account but have it ready to be logged in when a buy order comes", "at the
                         #  login on the client step while idling"; it scraped while it held nothing for a morning
