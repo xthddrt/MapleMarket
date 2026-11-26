@@ -18,7 +18,8 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
 THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
-a unit is bought at or under fair x buy_rule.s_share(stackable, fair), the Deviation tab's rule. Until 2026-11-19 (and
+a unit is bought at or under fair x buy_rule.s_share(stackable, fair), the Deviation tab's rule, a stackable only at a
+fair of buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26). Until 2026-11-19 (and
 with USE_S_CURVE off), as follows (owner, 2026-10-14; research/two_accounts/): when the feed's meta mesos_filter
 says rule "mesos", it decides for the traded items instead of the buy limit and the filters below: a unit is bought when
 0.97 x our store price - price >= slot charge + K_REF x price, the slot charge buy_rule.A_PIECE an NX piece /
@@ -94,6 +95,7 @@ _equip = {"table": None, "pulled": 0.0}
 # Any piece (not stackable: equipment, an NX piece, a set of stars) is a buy only at a fair of this or more, as the
 # Equipment tab's rule has it (owner, 2026-11-25: "anything that is not a stackable needs fair of 40k or more to be
 # considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
+# A stackable's minimum is the rule's own: buy_rule.STACK_MIN_FAIR, 10,000 (owner, 2026-11-26).
 PIECE_MIN_FAIR = equip_feed.MIN_FAIR
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 # Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
@@ -231,6 +233,8 @@ def order_units(order):
         return 0, f"a piece with fair {row['fair'] or 0:,.0f}, under {PIECE_MIN_FAIR:,}: not worth a trip"
     each = order["price"] / order["bundle_size"]
     stackable = row["kind"] == "stackable"
+    if stackable and (row.get("fair") or 0) < buy_rule.STACK_MIN_FAIR:   # (said plainly: a PC on older code sent it)
+        return 0, f"a stackable with fair {row['fair'] or 0:,.0f}, under {buy_rule.STACK_MIN_FAIR:,}: not worth a trip"
     fair = buy_rule.trigger_fair(row)   # (a new NX item's is cut: buy_rule.NEW_NX_CUT)
     want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),

@@ -79,7 +79,9 @@
     <h2>S-curve buy rule</h2>
     <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
       of fair that rises with fair, from its kind's floor for cheap items to the ceiling for dear ones, half-way between them
-      at the half-way fair. Stackables (scrolls) and non-stackables (NX, stars) each have their own floor and curve.</p>
+      at the half-way fair. Stackables (scrolls) and non-stackables (NX, stars) each have their own floor and curve.
+      Under its kind's <b>minimum fair</b> (stackable 10,000, non-stackable 40,000) nothing is a buy, whatever the price:
+      not worth a trip.</p>
     <section class="rule" id="rule-curve">
       <div class="rfields">
         <label>Ceiling × fair (both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
@@ -154,6 +156,11 @@ let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same
 // numbers on 2026-11-26). Its numbers change at the owner's request, not with a refit.
 let LIVE_CURVE = BUILTIN;
+// The least fair a kind is bought at, whatever the price (owner, 2026-11-26: "for stackables the minimum is 10k. and
+// nonstackables is 40k which is what it already is"): the export's meta.live_min (buy_rule.STACK_MIN_FAIR, the buyer's
+// PIECE_MIN_FAIR), else these. Both the S-curve's buys and the live buyer's keep to it.
+let LIVE_MIN = {S: 10000, N: 40000};
+const minFair = r => r.kind === "S" ? LIVE_MIN.S : LIVE_MIN.N;
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, LIVE = {fee: 0.03};   // (cheapest against fair first: owner, 2026-11-19)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -175,9 +182,9 @@ function recompute() {
   const C = curveRule();
   for (const r of DATA) {
     r.my_cbid = r.fair > 0 ? curveShare(r, C) * tfair(r) : null;
-    r.my_buys = r.my_cbid != null && r.price <= r.my_cbid ? 1 : 0;
+    r.my_buys = r.my_cbid != null && r.fair >= minFair(r) && r.price <= r.my_cbid ? 1 : 0;
     r.live_bid = r.fair > 0 ? curveShare(r, LIVE_CURVE) * tfair(r) : null;
-    r.live_buys = r.live_bid != null && r.price <= r.live_bid ? 1 : 0;
+    r.live_buys = r.live_bid != null && r.fair >= minFair(r) && r.price <= r.live_bid ? 1 : 0;
   }
   summary(C);
   apply();
@@ -211,7 +218,7 @@ function summary(C) {
     .every(f => f === "hi" ? C.hi === LIVE_CURVE.hi : C[f[0]][f.slice(1)] === LIVE_CURVE[f[0]][f.slice(1)]);
   $("ruletext").textContent = (same ? "These are the live buyer's numbers. " : "The live buyer's numbers differ from these (see Live bid). ") +
     `The S-curve buys an offer at or under: up to ${C.hi.toFixed(2)} × fair; stackable from ${C.S.lo.toFixed(2)}, ` +
-    `half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; non-stackable from ${C.N.lo.toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}.`;
+    `half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; non-stackable from ${C.N.lo.toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}. Only at a fair of ${fmt(LIVE_MIN.S)} or more (stackable), ${fmt(LIVE_MIN.N)} or more (non-stackable).`;
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
@@ -303,6 +310,7 @@ Promise.all([fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(
   const m = j.meta;
   LIVE = {fee: m.fee ?? 0.03};
   if (m.live_curve) LIVE_CURVE = m.live_curve;
+  if (m.live_min) LIVE_MIN = m.live_min;
   setCurve(FITTED);
   $("meta").innerHTML = `<b>${fmt(m.n)}</b> offers of the items we buy, seen ${esc(m.since.replace("T", " "))} to ` +
     `${esc(m.until.replace("T", " "))} (the last ${m.hours} h)` + (m.n_sold != null ? `, and <b>${fmt(m.n_sold)}</b> sales of them seen in those hours ` +

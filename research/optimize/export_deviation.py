@@ -32,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 import buy_rule as BR  # noqa: E402
+import equip_feed  # noqa: E402  (stdlib only)
 import trade_items  # noqa: E402
 
 CENTRAL = os.path.join(REPO, "central")
@@ -41,6 +42,9 @@ RECHARGE = (207, 233)    # item_id // 10000: throwing stars, bullets (kind "R")
 # The owner's own additions (kind "O"): {item_id: name}, e.g. {2000005: "Power Elixir"}; shown with the same rules
 EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
+# the live buyer's minimum fairs (the page's buys; owner, 2026-11-26): a stackable's, buy_rule's; any piece's, the
+# buyer's PIECE_MIN_FAIR (equip_feed.MIN_FAIR; buyer.py itself needs the screen libraries)
+LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": equip_feed.MIN_FAIR}
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold"]
@@ -187,7 +191,7 @@ def build(db_path, hours=WINDOW_H):
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
             "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])) for k, st in (("S", True), ("N", False))}}
                            if getattr(BR, "USE_S_CURVE", False) else None),
-            "fee": mf["fee"]}   # (the page's what-if controls start from these)
+            "live_min": LIVE_MIN, "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 
 

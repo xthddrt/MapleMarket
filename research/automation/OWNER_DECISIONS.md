@@ -735,3 +735,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    a transaction, our mesos); a stat scroll's whole offer, an NX piece one. The tab's Refit changes the website's numbers;
    the buyer's change at the owner's request. Every scraping PC needs `git pull` and a restart. Tests:
    tests/test_buy_s_curve.py (tests/test_buy_rule.py: the old rule, switched off).
+
+57. **A stackable's minimum fair: 10,000 (2026-11-26)**: "i think we should add it in the logic that for stackables the
+   minimum is 10k. and nonstackables is 40k which is what it already is." buy_rule.STACK_MIN_FAIR: a stackable under
+   10,000 fair is never a buy, whatever its price (buy_rule.is_buy, limit_price; the money account declines such an order
+   before the trip). A piece's minimum stays the buyer's 40,000 (buyer.PIECE_MIN_FAIR, 2026-11-25). Why: under 10k the
+   rule made about 19 shop visits a day for 74k at our list, single units all, each visit closing our store for 1.7
+   minutes (research/optimize/stackable_floor/README.md). Items bought to sell to an NPC keep their own rule. The
+   Deviation tab's buys keep to both minimums (meta live_min). Every PC needs `git pull` and a restart. Tests:
+   tests/test_buy_s_curve.py.

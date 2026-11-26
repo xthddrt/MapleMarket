@@ -97,6 +97,22 @@ try:
                    (0, "a piece with fair 39,999, under 40,000: not worth a trip")))
 finally:
     buyer.feed = _saved_feed
+# A stackable is a buy only at a fair of 10,000 or more (owner, 2026-11-26: "for stackables the minimum is 10k";
+# buy_rule.STACK_MIN_FAIR)
+_cheap, _ten = dict(TF), dict(TF)
+_cheap[SCROLL] = dict(TF[SCROLL], fair=9_999.0, sell_at=9_999.0)
+_ten[SCROLL] = dict(TF[SCROLL], fair=10_000.0, sell_at=10_000.0)
+checks.append(("a stackable scroll with fair 9,999, at 100: not a buy; at fair 10,000 it is",
+               (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)], feed=_cheap),
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)], feed=_ten)), ([], [(0, 1, None)])))
+buyer.feed = lambda: _cheap
+try:
+    checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip",
+                   buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
+                                      "bundle_size": 1, "units": 1}),
+                   (0, "a stackable with fair 9,999, under 10,000: not worth a trip")))
+finally:
+    buyer.feed = _saved_feed
 # NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
 import nx_trade
 import tempfile

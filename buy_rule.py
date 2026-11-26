@@ -222,6 +222,13 @@ S_CURVE = {True: (0.20, 21_000, 0.96),     # stackable: floor, half-way fair, st
            False: (0.50, 318_700, 1.35)}   # not stackable
 
 
+# A STACKABLE'S MINIMUM FAIR (owner, 2026-11-26: "for stackables the minimum is 10k. and nonstackables is 40k which is what
+# it already is"; OWNER_DECISIONS 57): a stackable under this fair is never a buy, whatever its price. Under 10k the rule
+# made about 19 shop visits a day for 74k at our list, single units all, each visit closing our store for 1.7 minutes
+# (research/optimize/stackable_floor/README.md). A piece's minimum is the buyer's (buyer.PIECE_MIN_FAIR, 40,000).
+STACK_MIN_FAIR = 10_000
+
+
 def s_share(stackable, fair):
     """The S-curve's bid / fair at this fair (0 with no fair)."""
     if not fair or fair <= 0:
@@ -268,11 +275,13 @@ def trigger_fair(row, now_ms=None):
 
 
 def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
-    """True if one unit at this price is a buy: at or under the S-curve's bid (USE_S_CURVE). Without it: the factors when
+    """True if one unit at this price is a buy: at or under the S-curve's bid, a stackable only at a fair of
+    STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
     the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
     more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
     if USE_S_CURVE:
-        return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair) * fair)
+        return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair) * fair
+                    and (not stackable or fair >= STACK_MIN_FAIR))
     if sigma_buy(fair, price, sigma) or ratio_buy(fair, price):
         return True
     if USE_FACTORS and (mf or {}).get("factors"):
@@ -284,10 +293,11 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None):
 
 
 def limit_price(mf, stackable, fair, M, name=None):
-    """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (USE_S_CURVE); else with the
+    """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid, 0 for a stackable under
+    STACK_MIN_FAIR (USE_S_CURVE); else with the
     factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
     if USE_S_CURVE:
-        return s_share(stackable, fair) * fair if fair and fair > 0 else 0.0
+        return s_share(stackable, fair) * fair if fair and fair > 0 and (not stackable or fair >= STACK_MIN_FAIR) else 0.0
     if USE_FACTORS and (mf or {}).get("factors"):
         b = factor(mf["factors"], "scroll" if stackable else "nx", fair, "b")
         return 0.0 if b is None else b * fair
@@ -323,5 +333,5 @@ def s_describe():
     """The S-curve trigger in one line (logs, the Deviation tab's 'Live buyer's rule')."""
     (sl, sm, sg), (nl, nm, ng) = S_CURVE[True], S_CURVE[False]
     return (f"S-curve: bid / fair = floor + ({S_CEILING:g} - floor) / (1 + (half-way / fair)^steepness); stackable "
-            f"floor {sl:g}, half-way {sm:,.0f}, steepness {sg:g}; non-stackable floor {nl:g}, half-way {nm:,.0f}, "
-            f"steepness {ng:g}")
+            f"floor {sl:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; non-stackable floor "
+            f"{nl:g}, half-way {nm:,.0f}, steepness {ng:g}")

@@ -37,8 +37,10 @@ What decides it:
 
 Under 10k alone the live rule makes about 19 visits a day for 74k: about what those trips cost in store time. So a flat
 10k minimum loses little, and a flat 0.50 floor costs more than it brings; the floor pays only with a minimum per visit
-(C, C2), which also keeps the big cheap lot bought well. The live rule is unchanged: buy_rule.py changes at the owner's
-request.
+(C, C2), which also keeps the big cheap lot bought well.
+
+The owner's decision, the same day: "for stackables the minimum is 10k. and nonstackables is 40k which is what it already
+is" (option A; buy_rule.STACK_MIN_FAIR, OWNER_DECISIONS 57). The floor stays 0.20.
 
 Run again: `pull.py` and `pull_log.py` on the server (read-only; they write under /tmp there), their files copied next to
 these scripts, then `options.py`, `by_fair.py`, `liquidation.py`, `store_slots.py`, `store_time.py`. The pulled files hold

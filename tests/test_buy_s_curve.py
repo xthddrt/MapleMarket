@@ -44,6 +44,13 @@ check("units_trigger: a scroll stack whole, an NX piece 1, over the bid 0",
        BR.units_trigger(MF, True, 7, 166_872, 200_000, 4e6)), (7, 1, 0))
 check("no fair, no price: never a buy", (BR.is_buy(MF, True, 0, 1, 4e6), BR.is_buy(MF, True, 10_000, 0, 4e6),
                                          BR.limit_price(MF, True, 0, 4e6)), (False, False, 0.0))
+# a stackable under 10,000 fair is never a buy (owner, 2026-11-26: "for stackables the minimum is 10k"); a piece's
+# minimum is the buyer's own check (buyer.PIECE_MIN_FAIR), not this rule's
+check("a stackable at fair 9,999: never a buy, no bid, no units; at 10,000 its bid again (0.40 x)",
+      (BR.is_buy(MF, True, 9_999, 1, 4e6), BR.limit_price(MF, True, 9_999, 4e6), BR.units_trigger(MF, True, 50, 9_999, 1, 4e6),
+       BR.is_buy(MF, True, 10_000, 3_900, 4e6), round(BR.limit_price(MF, True, 10_000, 4e6)), BR.units_trigger(MF, True, 50, 10_000, 3_900, 4e6)),
+      (False, 0.0, 0, True, 3_975, 50))
+check("... a non-stackable under it is this rule's as before", BR.is_buy(MF, False, 9_999, 4_000, 4e6), True)
 check("describe() says the S-curve", BR.describe(MF, 4e6).startswith("S-curve: "), True)
 
 bad = 0

@@ -118,7 +118,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[s])) for k, s in (("S", True), ("N", False))}}
                            if getattr(BR, "USE_S_CURVE", False) else None),
-            "fee": mf["fee"]}
+            "live_min": XD.LIVE_MIN, "fee": mf["fee"]}
     return {"meta": meta, "cols": XD.COLS, "rows": out, "timed": timed}
 
 
