@@ -29,7 +29,7 @@ in_ns() {   # a command in the namespace with the no-op resolvconf
     # (mystvpn and wg-quick run with their own PATH: the no-op is bind-mounted over resolvconf's target in a private
     #  mount namespace that only this command sees)
     unshare -m --propagation private sh -c 'mount --bind "$1" "$(readlink -f /usr/sbin/resolvconf)" && shift &&
-        exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" "$@"
+        exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" "$@" 9>&-   # (not connect's lock: nothing it starts keeps it)
 }
 myst() { in_ns env XDG_CONFIG_HOME="$CONF" mystvpn "$@"; }
 others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
@@ -40,6 +40,15 @@ others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
     done
 }
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
+# (a wg-quick that failed half-way leaves its interface and catch-all routes: every request in the namespace, mystvpn's
+#  own too, then times out until it is removed; :6, 2026-11-26 07:43)
+clear_wg() { for w in $(ip -n "$NS" -br link show type wireguard 2>/dev/null | awk '{print $1}'); do ip -n "$NS" link del "$w"; done; }
+# (the tunnel's own UDP still carries the inner socket's uid: marked, it passes the kill switch)
+mark_wg() { for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done; }
+# The tunnel carries the sandbox's traffic out, asked the way pasta sends it (as the user, through the kill switch):
+# mystvpn says "Connected: yes" over an exit that reaches nothing (:6's Calgary exit went dead, 2026-11-26 07:33)
+reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
+                curl -s -o /dev/null --max-time 10 --retry 2 --retry-all-errors https://1.1.1.1/cdn-cgi/trace; }
 # The saved Mysterium connection again, same exit IP (owner, 2026-11-22: "Yes, build it"): mystvpn always asks with
 # reset_connection true, which hands out a new IP every time (4 of 4, mm5 2026-11-22); false gives back the
 # connection Mysterium still holds for this key: the same IP, also after the tunnel was gone 3 min. `disconnect` ends
@@ -48,7 +57,7 @@ tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 
 resume() {
     local d=$CONF/mystvpn ip
     [ -s "$d/session.json" ] || return 1
-    for w in $(ip -n "$NS" -br link show type wireguard 2>/dev/null | awk '{print $1}'); do ip -n "$NS" link del "$w"; done
+    clear_wg
     myst cities --country "$1" >/dev/null 2>&1   # (an API call of its own: renews an expired access token)
     ip=$(ip netns exec "$NS" python3 -I - "$d" "$1" "${2:-}" <<'PY'
 import json, os, sys, urllib.request
@@ -77,7 +86,7 @@ print(r["exit_ip"])
 PY
 ) || return 1
     in_ns wg-quick up "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["config_path"])' "$d/session.json")" >/dev/null 2>&1 || return 1
-    for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done
+    mark_wg
     echo "$ip"
 }
 # The exit IPs this display's sandbox has run under (owner, 2026-11-21: "save what the last residential vpn was for an account
@@ -131,23 +140,37 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # newest is taken at any try, an older one from the 3rd try on; with a history there are 8 tries.
          # No country given: the place of this display's newest exit IP (owner, 2026-11-22: stay in the same city and
          # IP; a reconnect from linux/sandbox.sh passes none).
+         # One connect at a time: the runner's sandbox start and another connect at once broke each other's wg-quick
+         # (2026-11-26 07:40); the one that waited is done when the first left a tunnel that reaches out
+         exec 9>"$CONF/connect.lock"
+         flock -w 900 9 || { echo "$NS: another connect has run for 15 min" >&2; exit 1; }
+         if [ -z "${3:-}" ] && tunnel_up && reaches; then echo "$NS: connected, and it reaches out"; exit 0; fi
          if [ -z "${3:-}" ]; then
              read -r _ _ cc city < <(tail -n1 "$HIST" 2>/dev/null)
              [ -n "${cc:-}" ] || { echo "$NS: no country given and no earlier exit IP on record" >&2; exit 2; }
              set -- "$1" "$2" "$cc" "$( [ "$city" = - ] || echo "$city")"
          fi
          taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=5; [ -n "$mine" ] && tries=8
-         # First the saved connection again (same IP); only if that fails or another tunnel has its IP, the tries
+         # First the saved connection again (same IP); only if that fails, another tunnel has its IP or it reaches
+         # nothing (a dead exit: then not looked for again below, and a fresh connection), the tries
          if ip=$(resume "$3" "${4:-}") && ! grep -qxF "$ip" <<< "$taken"; then
-             echo "$NS: resumed its saved connection: same exit IP $ip"; tries=0
+             if reaches; then echo "$NS: resumed its saved connection: same exit IP $ip"; tries=0
+             else echo "$NS: its saved connection's exit IP $ip reaches nothing: a new one" >&2
+                  taken=$(printf '%s\n%s' "$taken" "$ip"); mine=$(grep -vxF "$ip" <<< "$mine" || true); ip=""; tries=8; fi
          else ip=""; fi
          for try in $(seq 1 $tries); do
              # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
              myst disconnect >/dev/null 2>&1 || true
+             clear_wg
              ip=""
              myst connect --ip-type residential --country "$3" ${4:+--city "$4"} &&
                  ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
              if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then
+                 mark_wg
+                 if ! reaches; then
+                     echo "$NS: exit IP $ip reaches nothing: connecting again ($try/$tries)" >&2
+                     taken=$(printf '%s\n%s' "$taken" "$ip"); mine=$(grep -vxF "$ip" <<< "$mine" || true); ip=""; continue
+                 fi
                  [ -z "$mine" ] && break
                  rank=$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1)
                  [ "$rank" = 1 ] && break
@@ -162,8 +185,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          if [ -z "$mine" ]; then echo "$NS: unique exit IP $ip (no earlier IP on record)"
          elif grep -qxF "$ip" <<< "$mine"; then echo "$NS: unique exit IP $ip (its #$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1) most recent)"
          else echo "$NS: unique exit IP $ip (a new one; earlier: $(tr '\n' ' ' <<< "$mine" | cut -c1-80))"; fi
-         # (the tunnel's own UDP still carries the inner socket's uid: marked, it passes the kill switch)
-         for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done ;;
+         mark_wg ;;
 status) myst status || true
         echo "seen from inside (as uid $USERID): $(ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
             curl -s --max-time 10 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|loc)=' | tr '\n' ' ')" ;;
