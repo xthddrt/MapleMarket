@@ -25,6 +25,22 @@ checks = [
      ((1340, 25), (1340, 25))),
 ]
 
+# a sign under its neighbour's, whose shop its clicks opened: the retry on its part clear of the neighbour's (:6,
+# 2026-11-26 07:24, room 19: 'How did I fall down?' at 789, Taiza's balloon at 747 over its board and coins; 10:11,
+# room 9, top row: Hungry's balloon at 854, both clicks opened NXX's booth at 731)
+checks += [
+    ("Taiza's balloon 42 px left: the right end, x 843-884, at the board's height",
+     rc.clear_spot((789, 450), (747, 450), (829, 428), W, "balloon"), (863, 428)),
+    ("a balloon 42 px right: the left end, x 735-776",
+     rc.clear_spot((747, 450), (789, 450), (787, 428), W, "balloon"), (755, 428)),
+    ("NXX's booth 123 px left of Hungry's top-row balloon: past the booth's 125 px, at the sign's height",
+     rc.clear_spot((854, -4), (731, -4), None, W, "booth"), (903, -4)),
+    ("... a kind not known counts as a booth", rc.clear_spot((854, -4), (731, -4), None, W), (903, -4)),
+    ("a booth 42 px left: too little of this sign past it, none", rc.clear_spot((789, 450), (747, 450), (829, 428), W), None),
+    ("a neighbour on another row: none", rc.clear_spot((789, 450), (747, 210), (829, 428), W, "balloon"), None),
+    ("a neighbour 4 px off: too little shows, none", rc.clear_spot((751, 450), (747, 450), (791, 428), W, "balloon"), None),
+]
+
 # a balloon's tail tip at the top edge (ch39 FM7, 2026-11-17: x 368-374 in row 0, narrowing): its middle
 import numpy as np  # noqa: E402
 sky = np.full((20, 60, 3), 230, np.uint8)

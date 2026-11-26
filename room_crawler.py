@@ -361,6 +361,30 @@ def click_spot(coins, board_click, width, again=False):
     return coins
 
 
+CLEAR_MIN_W = 16   # the least width of a sign's part past a neighbour's drawn over it that is clicked (the click wobbles 4)
+BOOTH_CLICK_REACH = 125   # a booth takes clicks this far right of its point (:6, 2026-11-26 10:11, room 9: a click 123 px
+                          # right of NXX's booth, on Hungry's balloon, opened the booth twice)
+
+
+def clear_spot(own, other, board_click, width, other_kind=None):
+    """Where to double-click the sign at `own` (its point) clear of the sign at `other`, drawn over it at its height, whose
+    shop a click on this sign opened: the part of this sign past the other's (a sign spans from 12 px left of its point
+    to BALLOON_REACH right of it, a booth's clicks BOOTH_CLICK_REACH; other_kind: packet_shop.sign_kind, None counts as
+    a booth), at its board's height. None when they aren't side by side or too little shows. (:6, 2026-11-26 07:24, room
+    19: 'How did I fall down?' 42 px right of Taiza's sign; its board and its coins both opened Taiza's shop, its right
+    end x 843-884 was never clicked)"""
+    (x, y), (ox, oy) = own, other
+    reach = BALLOON_REACH if other_kind == "balloon" else BOOTH_CLICK_REACH
+    if abs(y - oy) > SAME_COLUMN[1] or not -BALLOON_REACH - 12 <= x - ox <= reach:
+        return None
+    lo, hi = (ox + reach + 1, x + BALLOON_REACH) if ox < x else (x - 12, ox - 13)
+    if hi - lo < CLEAR_MIN_W:
+        return None
+    cx = (lo + hi) // 2
+    cy = board_click[1] if board_click is not None and board_click[1] >= TOP_BAR_H else y
+    return (cx, cy) if 1 <= cx <= width - 6 and not on_minimap_bar(cx, cy) else None
+
+
 TIP_Y = 6   # a sign's point this close to the top edge, no board to click: only its balloon's tail tip shows
 
 
@@ -1842,6 +1866,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                  if (wanted is None or p in wanted) and p not in skip]   # (number, click point, is a retry)
         missed = 0   # signs whose double-click opened nothing (first tries and retries)
         misclicked = {}   # signs whose click opened another shop (tried once more, on the other spot)
+        opened_instead = {}   # ... and whose shop it was (its owner's account): the retry clicks clear of its sign
         doubted = {}   # signs whose click opened a shop matching neither their board nor another: that scan
         char_info_retry = {}   # signs whose click opened a player's CHARACTER INFO (tried once more at once)
         clicks, char_check_due = 0, True   # (the quick checks: the room's clicks so far; a Character Info look due)
@@ -1870,6 +1895,24 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     break
                 print("  note: the run was paused during this crawl; the room and its signs are as before")
                 room_mover.set_location(room)
+            # (the sign's state, which parse_shop calls "users": 1 = being set up, 2 = open (client-server
+            #  docs/reference/fields/s-shops.md), as the server last told it, before the "full" icon: the game shows a shop
+            #  being set up with the red full icon too (:6, 2026-11-26: 315 of 318 shops given up as "still full" were
+            #  being set up; the server refused 4 visits as full all day). A shop being set up ignores clicks: no visit,
+            #  no box (2026-11-23 15:29, 'MEEPO' at the left edge, four heights on its board, twice): tried at the end,
+            #  then left for the next visit)
+            oid = ids.get((x, y))
+            st = ((packet_shop.room_shops() or {}).get(oid) if view is not None and oid is not None else None) \
+                or (view or {}).get(oid) or {}
+            if st.get("users") == 1:
+                if not retry:
+                    print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is being set up (the server's list): not open yet; "
+                          "will try at the end")
+                    queue.append((i, (x, y), True))
+                    continue
+                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is still being set up (the server's list); not clicked")
+                set_outcome((x, y), "being_set_up")
+                continue
             if not retry and (sign_is_full(frame, x, y) or sign_is_full(frame, *location.get((x, y), (x, y)))):
                 print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) shows it's full; will try at the end")
                 full.append(i)
@@ -1886,16 +1929,6 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     failed.append((x, y))
                     set_outcome((x, y), "full")
                     continue
-            st = (view or {}).get(ids.get((x, y))) or {}
-            if st.get("users") == 1:
-                # (the sign's state, which parse_shop calls "users": 1 = being set up, 2 = open (client-server
-                #  docs/reference/fields/s-shops.md). A shop being set up ignores clicks: no visit, no box (2026-11-23
-                #  15:29, 'MEEPO' at the left edge, four heights on its board, twice; 141 of 5,130 signs that day): not
-                #  clicked, read on the next visit)
-                print(f"  [{i}/{len(shops)}] shop at ({x}, {y}) is being set up (the server's list): not open yet; "
-                      "not clicked")
-                set_outcome((x, y), "being_set_up")
-                continue
             login.check_connected()   # (the game cut off: log back in now, not after each shop "didn't open")
             # (Character Info, which blocks clicks on the shops behind it, comes only from a click on a player: looked
             #  for before the room's first click, after a click that opened no shop and every CHAR_INFO_EVERY-th click,
@@ -1921,6 +1954,16 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             # (it didn't open, or opened a neighbour) uses the other spot.
             board_click = board_clicks.get((x, y))
             cx, cy = click_spot((x, y), board_click, frame.shape[1], again=bool(retry or misclicked.get(i)))
+            # (a click that opened a listed neighbour's shop: the retry on this sign's part its sign doesn't cover)
+            over = next((q for q, o in ids.items() if o == opened_instead.get(i) and q != (x, y)), None) \
+                if misclicked.get(i) else None
+            clear = None if over is None else clear_spot(location.get((x, y), (x, y)), location.get(over, over),
+                                                         board_click, frame.shape[1],
+                                                         packet_shop.sign_kind((view or {}).get(ids[over]) or {}))
+            if clear is not None:
+                print(f"      note: its board and coins lie under sign {shops.index(over) + 1}'s: clicking its part "
+                      f"clear of it, at {clear}")
+                cx, cy = clear
             if on_minimap_bar(cx, cy):
                 if board_click is not None and not on_minimap_bar(*board_click) and board_click[1] >= 3:
                     cx, cy = board_click
@@ -1931,7 +1974,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     continue
             t_before_click = time.time()   # (the server's answer can come before the click call returns: packet_shop)
             # (pre-moved there while the last shop opened: that very point, else aimed now; glided only if not there)
-            pt = preplaced[1] if preplaced and preplaced[0] == (i, retry) else aim(x, y, cx, cy, board_click)
+            # (the part clear of the neighbour aimed at as it is, not by the tail or edge a top-row or cut-off sign has)
+            pt = (cx + random.randint(-4, 4), max(3, cy + random.randint(-2, 2)), sr.MOUSE_MARGIN, 2) if clear \
+                else preplaced[1] if preplaced and preplaced[0] == (i, retry) else aim(x, y, cx, cy, board_click)
             preplaced = None
             after_close = left_by_packet and LAST_LEAVE[0] is not None
             if after_close:
@@ -2126,6 +2171,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 else:
                     failed.append((x, y))
                 continue
+            if scan.get("seller_id") is not None and ids.get((x, y)) not in (None, scan.get("seller_id")):
+                opened_instead[i] = scan.get("seller_id")
             dup = next((s for s in scanned if same_shop(scan, s)), None)
             if dup is not None and ids.get((x, y)) is not None and ids.get((x, y)) == scan.get("seller_id"):
                 # The server says this sign IS that shop (read already from another point): nothing more to read here
