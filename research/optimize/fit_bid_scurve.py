@@ -6,7 +6,8 @@ Why and how, step by step: research/optimize/DEVIATION_SCURVE.md.
         --fresh   first: the server's data now (deploy/fetch_central.py), frozen as the research snapshot
                   (refresh_scalp.py --freeze-only), and its asks (quote_book.py --pkl-only --incremental: only what's new); without it, the snapshot as is
         --chart   the 1% points, the fitted curves and what they buy, as a picture
-        --ceiling 0.75 --floor-stackable 0.25 --floor-nonstackable 0.50   (the owner's, 2026-11-19; the defaults)
+        --ceiling 0.80 --floor-stackable 0.20 --floor-nonstackable 0.50   (the owner's, 2026-11-26; the defaults)
+        --min-fair-stackable 2500 --min-fair-nonstackable 100000          (fit only right of the divot; the defaults)
         --out     the numbers, the points and the shares bought as JSON
     It ends with the line to put into review/deviation.html (const CURVE = ...).
 
@@ -50,8 +51,11 @@ for p_ in (RESEARCH, os.path.join(RESEARCH, "fairprice"), os.path.join(RESEARCH,
         sys.path.insert(0, p_)
 import mm_paths                 # noqa: E402
 
-CEILING = 0.75                                        # the owner's (2026-11-19), both kinds
-FLOOR = {"stackable": 0.25, "non-stackable": 0.50}    # the owner's (2026-11-19): at or under each kind's lowest 1% point
+CEILING = 0.80                                        # the owner's (2026-11-26; 0.75 on 11-19), both kinds
+FLOOR = {"stackable": 0.20, "non-stackable": 0.50}    # the owner's (2026-11-26; stackable 0.25 on 11-19)
+# fit only on lots at or over this fair: the owner, 2026-11-26, "cut it off at the bottom of the divot so all left of it is
+# just not used as fitting data" (the points left of it are still drawn, and the curve still buys there)
+MIN_FAIR = {"stackable": 2_500, "non-stackable": 100_000}
 SHARE = 0.01                    # the cheapest 1% of the mesos
 OFFER_SHARE = 0.25              # an item's offers below fair: its cheapest quarter (by units)
 RECHARGE = (207, 233)           # stars, bullets: one set a slot (not stackable)
@@ -218,6 +222,9 @@ def main(argv=None):
     ap.add_argument("--ceiling", type=float, default=CEILING)
     ap.add_argument("--floor-stackable", type=float, default=FLOOR["stackable"])
     ap.add_argument("--floor-nonstackable", type=float, default=FLOOR["non-stackable"])
+    ap.add_argument("--min-fair-stackable", type=float, default=MIN_FAIR["stackable"],
+                    help="fit only on lots at or over this fair (0: all)")
+    ap.add_argument("--min-fair-nonstackable", type=float, default=MIN_FAIR["non-stackable"])
     ap.add_argument("--chart", help="draw the points, the curves and what they buy here (PNG)")
     ap.add_argument("--out", help="write the numbers, the points and the shares bought here (JSON)")
     args = ap.parse_args(argv)
@@ -235,7 +242,9 @@ def main(argv=None):
     for k, d in (("stackable", base[base.stk]), ("non-stackable", base[~base.stk])):
         x, r, w = d.x.values, d.r.values, d.w.values
         lo = floors[k]
-        lm, g, loss_ = fit(x, r, w, lo, hi)
+        mf = args.min_fair_stackable if k == "stackable" else args.min_fair_nonstackable
+        m = x >= np.log10(mf) if mf > 0 else np.ones(len(x), bool)   # left of it: not fitting data (still drawn, still bought)
+        lm, g, loss_ = fit(x[m], r[m], w[m], lo, hi)
         f = S(x, lo, hi, lm, g)
         G, Q, mass, lo_b, hi_b = points(d, rng)
         K = np.exp(-0.5 * ((G[:, None] - x[None, :]) / 0.15) ** 2) * w[None, :]
@@ -246,13 +255,13 @@ def main(argv=None):
             if m.sum() and w[m].sum() / w.sum() > 0.001:
                 ranges.append([round(10 ** a_), round(10 ** b_), round(100 * w[m].sum() / w.sum(), 1),
                                round(100 * w[m][r[m] <= f[m]].sum() / w[m].sum(), 2)])
-        res[k] = {"floor": lo, "half_way": round(10 ** lm, -2), "steepness": round(g, 2), "pinball": loss_,
+        res[k] = {"floor": lo, "min_fair": mf, "half_way": round(10 ** lm, -2), "steepness": round(g, 2), "pinball": loss_,
                   "bought": round(100 * w[r <= f].sum() / w.sum(), 2), "items": int(d.key.nunique()),
                   "lowest_point": [round(float(Q.min()), 3), round(float(10 ** G[Q.argmin()]))], "ranges": ranges,
                   "points": {"x": G.tolist(), "q": Q.tolist(), "lo": lo_b.tolist(), "hi": hi_b.tolist()},
                   "bought_around_points": around.round(3).tolist()}
         c = res[k]
-        print(f"== {k}: {c['items']} items; floor {lo:.2f}, ceiling {hi:.2f}: half-way {10 ** lm:,.0f}, steepness {g:.2f}; "
+        print(f"== {k}: {c['items']} items; floor {lo:.2f}, ceiling {hi:.2f}, fitted on fair {mf:,.0f}+: half-way {10 ** lm:,.0f}, steepness {g:.2f}; "
               f"buys {c['bought']:.2f}% of its mesos")
         if lo > Q.min() + 1e-9:
             print(f"   ! the floor {lo:.2f} is over the lowest 1% point ({Q.min():.2f} at fair {10 ** G[Q.argmin()]:,.0f}): "

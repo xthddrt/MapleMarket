@@ -16,16 +16,24 @@ with one ceiling for both kinds and a floor, half-way fair and steepness for eac
 
 | | floor | ceiling | half-way fair | steepness |
 |---|---|---|---|---|
-| stackable (stat scrolls) | 0.25 | 0.75 | 20,000 | 0.93 |
-| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.75 | 78,800 | 0.67 |
+| stackable (stat scrolls) | 0.20 | 0.80 | 21,000 | 0.96 |
+| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 318,700 | 1.35 |
 
-(fit of 2026-11-19 on the data of 2026-11-11 to 11-19.) The bid rises smoothly with fair: deep for cheap items, at most
-75% of fair for dear ones. Bid ÷ fair at some fair prices:
+(refit of 2026-11-26 on the data of 2026-11-11 to 11-26, live in `buy_rule.py` the same day; owner: "yes implement
+these. make these live new buy rules and update the website with its numbers".) The owner's changes from 11-19: the
+ceiling 0.80 (was 0.75), the stackable floor 0.20 (was 0.25), and each kind fitted only right of its divot: stackable
+fair 2,500 and over, non-stackable 100,000 and over ("cut it off at the bottom of the divot so all left of it is just not
+used as fitting data"; `--min-fair-stackable`, `--min-fair-nonstackable`, now the defaults). The points left of the
+cutoff are still drawn and the curve still buys there: non-stackables under 100k sit near the 0.50 floor, well under
+their 1% points (about 0.75 from 10k to 50k), so it buys few of them (0.3% of the 31k-100k band's mesos). It buys 0.93%
+of the stackables' mesos and 0.85% of the non-stackables'. Bid ÷ fair at some fair prices:
 
 | fair | 1k | 3k | 10k | 30k | 100k | 300k | 1m | 3m |
 |---|---|---|---|---|---|---|---|---|
-| stackable | 0.28 | 0.32 | 0.42 | 0.55 | 0.66 | 0.71 | 0.74 | 0.75 |
-| non-stackable | 0.51 | 0.53 | 0.55 | 0.59 | 0.63 | 0.68 | 0.71 | 0.73 |
+| stackable | 0.23 | 0.28 | 0.40 | 0.55 | 0.69 | 0.76 | 0.79 | 0.79 |
+| non-stackable | 0.50 | 0.50 | 0.50 | 0.51 | 0.55 | 0.64 | 0.75 | 0.79 |
+
+(The fit of 2026-11-19, live until 11-26: ceiling 0.75; stackable 0.25, 20,000, 0.93; non-stackable 0.50, 78,800, 0.67.)
 
 The tab always applies it: its seven boxes open with the website's fitted numbers (`/api/deviation/curve`, else the
 fit above, built into the page), the **S-curve bid** and **S-curve buys** columns show each offer's bid and whether it is a

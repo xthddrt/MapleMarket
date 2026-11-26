@@ -214,9 +214,12 @@ def ratio_buy(fair, price):
 # It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
 # The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
 USE_S_CURVE = True
-S_CEILING = 0.75
-S_CURVE = {True: (0.25, 20_000, 0.93),     # stackable: floor, half-way fair, steepness
-           False: (0.50, 78_800, 0.67)}    # not stackable
+# (Refit 2026-11-26 on 2026-11-11 to 11-26, owner: "make these live new buy rules": ceiling 0.80, stackable floor 0.20, fitted
+#  only on fair 2,500+ for stackables and 100,000+ for the rest, left of each kind's divot; was 0.75, (0.25, 20,000, 0.93),
+#  (0.50, 78,800, 0.67).)
+S_CEILING = 0.80
+S_CURVE = {True: (0.20, 21_000, 0.96),     # stackable: floor, half-way fair, steepness
+           False: (0.50, 318_700, 1.35)}   # not stackable
 
 
 def s_share(stackable, fair):
