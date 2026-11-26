@@ -523,6 +523,7 @@ class Feed:
         self.used = set()          # the time_ns of the opens a scan took (a late window is never one of them)
         self.pending = {}          # per (recording, connection): a header waiting for its list
         self.room_at, self.signs = None, {}   # the last "set field" and the shops in it: {owner's account: parse_shop}
+        self.left = (None, {})     # the map before it and its shops up to our leaving it (left_room_shops)
         self.sign_of = {}                     # {owner's character id: account} of those, for the player leaving
         self.map = None            # that set field's map id (None: not read)
         self.channel = None        # ... and the channel it's on (its byte 10: channel - 1)
@@ -671,6 +672,7 @@ class Feed:
         if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
+            self.left = (self.map, self.signs)
             self.room_at, self.signs, self.sign_of, self.moved, self.own_sign = t, {}, {}, None, None
             self.me = own_character(body) or self.me
             try:
@@ -987,6 +989,20 @@ def room_shops(room=None):
     except OSError:
         return None
     return None if FEED.room_at is None or (room is not None and not _here(room)) else dict(FEED.signs)
+
+
+def left_room_shops(room):
+    """The shops the server listed in Free Market room `room` up to our leaving it, when that room is the map just left
+    (the newest map another), else None. (owner, 2026-11-26: shops whose players came while we walked out were missed:
+    "can you just update it as they come")"""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    m, signs = FEED.left
+    return dict(signs) if m == FM_MAP + room and not _here(room) else None
 
 
 def channel_now(since=0.0, wait_s=0.0):

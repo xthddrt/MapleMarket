@@ -2372,6 +2372,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         room_crawler.INTERRUPT = orders.pending
     skipped = []
     entry_failures = 0
+    back_in = {}   # room -> times gone back in for shops listed as we left (shops_left_behind)
     queue = list(rooms)
     import buyer
     while queue:
@@ -2509,6 +2510,13 @@ def sweep(hwnd, rooms, crawl=None, log=print):
                                     again_s=0.4 if entered == "empty" else 0.15)):
                 log(f"  timing: entering {t_entered - t_start:.1f}s, crawling {t_crawled - t_entered:.1f}s, "
                     f"leaving {time.time() - t_crawled:.1f}s")
+                # (shops whose players came while we walked out: back in at once, the ones read skipped; owner,
+                #  2026-11-26: "can you just update it as they come ... as simple as possible")
+                late = room_crawler.shops_left_behind(room) if crawl is not None else 0
+                if late and back_in.get(room, 0) < 2:
+                    back_in[room] = back_in.get(room, 0) + 1
+                    log(f"  the server listed {late} more shops in room {room} as we left: back in for them")
+                    queue.insert(0, room)
                 continue
             problem = "couldn't leave the room"
         log(f"  {problem}; skipping room {room}")

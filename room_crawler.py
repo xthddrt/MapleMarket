@@ -1310,6 +1310,25 @@ INTERRUPT = None          # the money account (room_mover): a function, True whe
 LAST_INTERRUPTED = False  # the last crawl_room was left early for a buy order
 LATE_SHOPS = [0]   # shops the server listed only after the last crawl_room's list was read (room_mover crawls the
                    # room once more for them before leaving)
+LAST_CRAWL = [None]   # (db, crawl id, owners listed) of the last crawl_room saved as complete: shops_left_behind
+
+
+def shops_left_behind(room):
+    """After leaving `room`: the shops the server listed there that the last complete crawl's list lacked, their
+    players come while we walked out (2026-11-26 08:08, :6 channel 38 room 5: 8 listed, 14 more 2 s after entering,
+    the crawl over in 1 s and saved as complete). That crawl is no longer complete (it would count them as closed);
+    returns how many (0: none, or not known)."""
+    last, LAST_CRAWL[0] = LAST_CRAWL[0], None
+    import packet_shop
+    shops = packet_shop.left_room_shops(room) if last is not None else None
+    if not shops:
+        return 0
+    db, crawl_id, listed = last
+    missed = [o for o in shops if o not in listed]
+    if missed:
+        db.execute("UPDATE crawls SET finished_all = 0 WHERE id = ?", (crawl_id,))
+        db.commit()
+    return len(missed)
 SPACE_CHECK = None        # the pre-shop (room_mover; money_swap.space_check): called with (hwnd, db, room, look) right after
                           # the room is looked at, before any shop: may open our store there (money_swap.ShopTime) or try
                           # its spots and come back to the entrance (SpaceTried); None: nothing
@@ -1330,12 +1349,14 @@ def crawl_room(hwnd, db, room=None, targets=None, empty=False):
     """Find every shop in the room and scan it (see _crawl_room). While crawling, all-black
     screenshots are waited out rather than read. targets: buy orders (orders.py): only their shops. empty: the game
     server listed no shop in the room (room_mover.enter_room): only saved, as a complete crawl that found none."""
+    LAST_CRAWL[0] = None
     if empty:
         now = datetime.now().astimezone().isoformat(timespec="seconds")
-        db.execute("INSERT INTO crawls (started_at, finished_at, channel, room, shops_found, shops_logged, shops_failed, "
-                   "finished_all, server_shop_count, server_shops, shops_known) VALUES (?, ?, ?, ?, 0, 0, 0, 1, 0, '[]', 0)",
-                   (now, now, sr.CHANNEL, room))
+        cid = db.execute("INSERT INTO crawls (started_at, finished_at, channel, room, shops_found, shops_logged, "
+                         "shops_failed, finished_all, server_shop_count, server_shops, shops_known) "
+                         "VALUES (?, ?, ?, ?, 0, 0, 0, 1, 0, '[]', 0)", (now, now, sr.CHANNEL, room)).lastrowid
         db.commit()
+        LAST_CRAWL[0] = (db, cid, set())
         return
     sr.SKIP_BLANK = True
     sr.SCAN_INTERRUPT = INTERRUPT if targets is None else None   # (a shop is left mid-list for a buy order)
@@ -2256,6 +2277,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         db.executemany("UPDATE crawl_shops SET outcome = ?, scan_id = ? WHERE rowid = ?",
                        [(what, scan_id, rowid[p]) for p, (what, scan_id) in outcome.items()])
         db.commit()
+        if finished_all and listed is not None:
+            LAST_CRAWL[0] = (db, crawl_id, set(listed))
     # The cursor off the signs before the room is left: left on the last sign double-clicked (packet_shop no longer
     # moves it, owner 2026-11-15), the Up at the exit portal didn't take the first time and leaving took 6.2 s instead
     # of 2.1 s (every room of the 16:40-16:52 runs; 2.2 s all day while the cursor was parked after each shop)
