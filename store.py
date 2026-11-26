@@ -23,6 +23,7 @@ import numpy as np
 import buy_rule
 import shop_reader as sr
 import trade_items
+import room_space
 import spot_model
 
 INVENTORY_TITLE = cv2.imread(os.path.join(sr.ROOT, "templates", "inventory_title.png"))
@@ -2311,8 +2312,12 @@ def look_for_space(hwnd, room, db, log=print, look=None):
             free = [x for x in free if not any(abs(px - (x - SIGN_FROM_TAG[0])) < spot_model.exclusion(0)
                                                for px, _ in people)]
         crowded = lambda x: any(abs(px - (x - SIGN_FROM_TAG[0])) < player_gap() for px, _ in people)
+        # (a door spot first, the nearest first: on the floor we arrive on, within room_space.DOOR_NEAR of where we
+        #  stand, the door; owner, 2026-11-26: "a door spot or within the closest 2 shops")
+        here_x = tag[0] + SIGN_FROM_TAG[0]
+        far = lambda x: k != 0 or abs(x - here_x) > room_space.DOOR_NEAR
         # (stable: most often taken first within each; a stretch narrower than the walk lands (~16 px) after the rest)
-        free.sort(key=lambda x: (crowded(x), width[x] < NARROW_PX))
+        free.sort(key=lambda x: (crowded(x), far(x), width[x] < NARROW_PX, 0 if far(x) else abs(x - here_x)))
         out += [(x, fy) for x in free]
         notes.append(f"{'our floor' if k == 0 else FLOOR_NAME[fy] + ' floor'}: free at sign x "
                      f"{[f'{x} ({rate[x]:.2f}, {width[x]} px)' for x in free]}"
@@ -2637,10 +2642,12 @@ def count_free(room, signs):
                for _, _, w in spot_model.free_spots(room, fy, signs, CLIMB_SLACK if k else 0, [], SPOT_BIN))
 
 
-def report_room_spots(channel, room, signs, wait=False):
+def report_room_spots(channel, room, signs, wait=False, stores=None):
     """A room's free store spots, counted now from its stores' sign points, to the server's table of every channel's
     rooms (POST /api/rooms/spots; owner, 2026-11-25: "room data in the server ... how many spots is free for a new
-    shop"), in the background: a crawl never waits for it (wait: for a test). The count sent, or None (not sent)."""
+    shop"), in the background: a crawl never waits for it (wait: for a test). The count sent, or None (not sent).
+    stores: the owners' places on the map [(x, y)] by the game server's list: with them the room's free door spot goes
+    too ("door": how far from the door it is, px; None: none free, or no list; room_space.door_spot)."""
     import sync_client
     try:
         free = count_free(room, signs) if channel is not None else None
@@ -2648,12 +2655,17 @@ def report_room_spots(channel, room, signs, wait=False):
         free = None
     if free is None or not sync_client.configured():
         return None
+    try:
+        door = room_space.door_spot(room, stores) if stores is not None else None
+    except Exception:   # noqa: BLE001
+        door = None
 
     def send():
         try:
             cfg = sync_client.load_config()
             sync_client.post(cfg, "/api/rooms/spots", {"machine": cfg.get("machine"), "rooms": [
-                {"channel": int(channel), "room": int(room), "free": free, "shops": len(signs)}]}, timeout=10)
+                {"channel": int(channel), "room": int(room), "free": free, "shops": len(signs), "door": door}]},
+                             timeout=10)
         except Exception:   # noqa: BLE001  (the next visit sends the room's count again)
             pass
     t = threading.Thread(target=send, daemon=True)
@@ -2673,8 +2685,27 @@ def server_rooms():
         return None
 
 
+DOOR_ROOMS = range(1, 8)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7")
+DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free at a look, 46% were still free at the
+                           # room's next look 30-90 min later, 15% at 90-180 min (12,588 looks, 2026-11-18..26)
+
+
+def door_places(table, rooms=None):
+    """The channel-room pairs of the server's table whose door spot was free when last counted (room_space.door_spot:
+    on the door's floor, one of the 2 store places nearest the door on either side), in DOOR_ROOMS, counted under
+    DOOR_FRESH_MIN ago, not just looked into for nothing: the best channel first (room_space.CHANNEL_TRAFFIC), then the
+    newest count. Owner, 2026-11-26: "a door spot or within the closest 2 shops ... in rooms 1 to 7 ... in best
+    channels". Rare: free in 2.6% of the looks at rooms 1-7, 0.3% in channels 1-5, 8.5% in room 6."""
+    want = set(DOOR_ROOMS) & set(ARRIVAL_SIGN_Y if rooms is None else rooms)
+    return [p for _, _, p in sorted((-room_space.CHANNEL_TRAFFIC.get(r["channel"], 1.0), r["age_min"], (r["channel"], r["room"]))
+                                    for r in table or ()
+                                    if r.get("door") is not None and r["room"] in want and r["age_min"] <= DOOR_FRESH_MIN
+                                    and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
+
+
 def roomy_places(db=None, rooms=None):
-    """The channel-room pairs to try first for a store, the newest look first: ROOMY free spots at the room's last complete
+    """The channel-room pairs to try first for a store: the rooms with a free door spot (door_places), then, the newest
+    look first: ROOMY free spots at the room's last complete
     crawl (under ROOMY_FRESH_H hours old) and one or more at the crawl before it, ROOMY_FULL of its shops and free
     spots together taken. A free spot: spot_model.free_spots on the signs the crawl saw (what look_for_space counts in
     the room), NARROW_PX wide or more (a 9 px one was walked to and not taken). rooms: only these (default: the rooms
@@ -2702,8 +2733,9 @@ def roomy_places(db=None, rooms=None):
                                       and r.get("shops", 0) >= ROOMY_FULL * (r.get("shops", 0) + r["free"])
                                       and r["age_min"] <= ROOMY_FRESH_H * 60
                                       and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
-        if picks:   # (none: a table just begun, 6 rooms an hour after its first count; this PC's crawls then, below)
-            return picks
+        door = door_places(table, rooms)
+        if door or picks:   # (none: a table just begun, 6 rooms an hour after its first count; this PC's crawls then, below)
+            return door + [p for p in picks if p not in door]
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_HISTORY_H * 3600))
     fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_FRESH_H * 3600))
     looks = {}
@@ -3238,8 +3270,9 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
     #  anymore. just search in the usual way"; was 2026-10-14: they "can't overlap")
     roomy = [p for p in roomy_places() if p not in skip]   # (tried first, then the usual order)
     if roomy:
-        log(f"  {len(roomy)} channel-room pairs had {ROOMY[0]}-{ROOMY[1]} free spots when seen in the last {ROOMY_FRESH_H} h "
-            f"and a free spot at the look before, {ROOMY_FULL:.0%}+ full: tried first, the newest look first: "
+        log(f"  {len(roomy)} channel-room pairs tried first: a free door spot seen in the last {DOOR_FRESH_MIN} min (rooms "
+            f"{DOOR_ROOMS[0]}-{DOOR_ROOMS[-1]}, the best channel first), then {ROOMY[0]}-{ROOMY[1]} free spots seen in the last "
+            f"{ROOMY_FRESH_H} h, {ROOMY_FULL:.0%}+ full, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
     left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
     if not SPACE_ONLY and not ROOMY_ONLY:   # (a space test only tries free spots: these two would open a store for real)

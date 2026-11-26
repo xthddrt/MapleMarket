@@ -1681,7 +1681,9 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         try:
             import store
             signs = store._server_signs(room) if view is not None else None
-            store.report_room_spots(sr.CHANNEL, room, signs if signs is not None else [location.get(p, p) for p in shops])
+            placed = view is not None and all(s.get("x") is not None for s in view.values())   # (every owner's place read)
+            store.report_room_spots(sr.CHANNEL, room, signs if signs is not None else [location.get(p, p) for p in shops],
+                                    stores=[(s["x"], s["y"]) for s in view.values()] if placed else None)
         except Exception as e:   # noqa: BLE001  (never the crawl's problem)
             print(f"  (the room's free spots weren't counted: {type(e).__name__}: {e})")
     if SPACE_CHECK is not None and targets is None:   # (the pre-shop: a free store spot in this look goes first;

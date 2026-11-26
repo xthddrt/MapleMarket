@@ -638,6 +638,9 @@ def open_ops_db(main=None):
             channel INTEGER NOT NULL, room INTEGER NOT NULL, free INTEGER NOT NULL, shops INTEGER, at TEXT NOT NULL,
             machine TEXT, PRIMARY KEY (channel, room));
     """)
+    if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
+        # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
+        db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
     # A buy order's reference image (owner, 2026-11-24: the only picture the server keeps): the offer's row as the PC saw
     # it, a ~200x38 crop as base64 WebP, a few KB; emptied after REF_IMAGE_DAYS (cleanup_images)
     cols = [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]
@@ -950,29 +953,32 @@ UTC_NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 # it just tracks the 40 channels 20 rooms and each has some sort of how many spots is free for a new shop value ...
 # you can then choose the rooms with 2 to 4 free spots to go check and set up shop") ----------
 def put_room_spots(body):
-    """{"machine": name, "rooms": [{"channel", "room", "free", "shops"}]}: each room's free store spots as that PC
-    just counted them on entering it (store.count_free on the game server's own list of the room's shops), kept as
-    the room's latest, timed by this server's clock."""
+    """{"machine": name, "rooms": [{"channel", "room", "free", "shops", "door"}]}: each room's free store spots as that
+    PC just counted them on entering it (store.count_free on the game server's own list of the room's shops) and how
+    far from the door its free door spot is (room_space.door_spot; None: none), kept as the room's latest, timed by
+    this server's clock."""
     machine = str(body.get("machine") or "")
-    rows = [(int(r["channel"]), int(r["room"]), int(r["free"]), None if r.get("shops") is None else int(r["shops"]), machine)
+    num = lambda v: None if v is None else int(v)   # noqa: E731
+    rows = [(int(r["channel"]), int(r["room"]), int(r["free"]), num(r.get("shops")), machine, num(r.get("door")))
             for r in body.get("rooms") or []]
     if not rows:
         raise ValueError("needs rooms: [{channel, room, free}]")
     with ops_lock:
         db = ops()
-        db.executemany("INSERT OR REPLACE INTO room_spots (channel, room, free, shops, at, machine) "
-                       f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?)", rows)
+        db.executemany("INSERT OR REPLACE INTO room_spots (channel, room, free, shops, at, machine, door) "
+                       f"VALUES (?, ?, ?, ?, {UTC_NOW}, ?, ?)", rows)
         db.commit()
     return {"ok": True, "rooms": len(rows)}
 
 
 def room_spots():
-    """{"rooms": [{channel, room, free, shops, at, age_min, machine}]}: every room counted so far, its latest count."""
+    """{"rooms": [{channel, room, free, shops, at, age_min, machine, door}]}: every room counted so far, its latest
+    count."""
     db = _ops_ro()
     try:
-        cols = ("channel", "room", "free", "shops", "at", "age_min", "machine")
+        cols = ("channel", "room", "free", "shops", "at", "age_min", "machine", "door")
         return {"rooms": [dict(zip(cols, r)) for r in db.execute(
-            "SELECT channel, room, free, shops, at, ROUND((julianday('now') - julianday(at)) * 1440, 1), machine "
+            "SELECT channel, room, free, shops, at, ROUND((julianday('now') - julianday(at)) * 1440, 1), machine, door "
             "FROM room_spots ORDER BY channel, room")]}
     finally:
         db.close()

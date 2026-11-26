@@ -22,11 +22,11 @@ checks = []
 cs.DB = cs.open_db()
 cs.put_room_spots({"machine": "linux3", "rooms": [{"channel": 5, "room": 7, "free": 3, "shops": 14},
                                                   {"channel": 5, "room": 8, "free": 0, "shops": 21}]})
-cs.put_room_spots({"machine": "linux2", "rooms": [{"channel": 5, "room": 7, "free": 1, "shops": 16}]})
+cs.put_room_spots({"machine": "linux2", "rooms": [{"channel": 5, "room": 7, "free": 1, "shops": 16, "door": 70}]})
 got = cs.room_spots()["rooms"]
-checks.append(("the server keeps each room's latest count, whoever sent it",
-               [(r["channel"], r["room"], r["free"], r["shops"], r["machine"]) for r in got],
-               [(5, 7, 1, 16, "linux2"), (5, 8, 0, 21, "linux3")]))
+checks.append(("the server keeps each room's latest count and door spot, whoever sent it",
+               [(r["channel"], r["room"], r["free"], r["shops"], r["machine"], r["door"]) for r in got],
+               [(5, 7, 1, 16, "linux2", 70), (5, 8, 0, 21, "linux3", None)]))
 checks.append(("... with its age in minutes", all(0 <= r["age_min"] < 1 for r in got), True))
 try:
     cs.put_room_spots({"machine": "linux3", "rooms": []})
@@ -57,6 +57,13 @@ try:
                    (store.roomy_places(), len(local) > 0), ([], True)))
     store.server_rooms = lambda: None
     checks.append(("no table from the server: this PC's own crawls decide too", store.roomy_places(), []))
+    # rooms 1-7 with a free door spot, counted in the last hour: first, the busiest channel first (channel 2, then 1,
+    # then 30), then the 2-4 free spot rooms; not room 8, not 2 h old, not a room whose door spot is taken
+    door = lambda ch, room, free, age, d: dict(row(ch, room, free, age), door=d)
+    store.server_rooms = lambda: [row(4, 7, 3, 5), door(30, 6, 5, 10, 70), door(1, 4, 1, 50, 190), door(2, 5, 1, 59, 70),
+                                  door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None)]
+    checks.append(("a free door spot in rooms 1-7 first, the best channel first, then the 2-4 free spot rooms",
+                   store.roomy_places(), [(2, 5), (1, 4), (30, 6), (3, 8), (6, 6), (4, 7), (5, 6)]))
 finally:
     store.server_rooms = saved
     store.NO_SPOT.clear()
