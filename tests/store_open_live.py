@@ -137,6 +137,18 @@ elif not plan_only:
     if not (_here() if here_only else store.open_in_room(hwnd) if _room_only else store.open_somewhere(hwnd)):
         raise SystemExit("STOPPED: no store window (see above)" + (" (space test: done)" if store.SPACE_ONLY else ""))
     lap("store window up (spot, permit, name)")
+
+
+def stop_for_order(what):
+    """The lone buyer's runner (store.STOP_SEARCH: orders.pending): a buy order first; the store, set up but not open,
+    closed again at once."""
+    closed = store.close_store(hwnd)
+    store.close_inventory(hwnd)
+    raise SystemExit(f"STOPPED: a buy order came while the store was being {what}; the store closed again: {closed}")
+
+
+if not already_open and store.stop_now():
+    stop_for_order("set up")
 if not already_open:
     inventory = {}
     pre = os.path.join(ROOT, "logs", "store_preread.json")   # (read before the store window came up: a handover reads
@@ -193,12 +205,12 @@ if not already_open:
     todo = list(listings)
     tries = {}   # name -> failed tries so far
     while todo:
-        if getattr(store, "STOP_SEARCH", None) is not None and store.STOP_SEARCH():   # (the lone buyer: a buy order first)
-            closed = store.close_store(hwnd)
-            store.close_inventory(hwnd)
-            raise SystemExit(f"STOPPED: a buy order came while the store was being filled; the store closed again: {closed}")
+        if store.stop_now():   # (the lone buyer: a buy order first)
+            stop_for_order("filled")
         e = todo.pop(0)
         ok, why = store.add_listing(hwnd, e)
+        if not ok and why == store.STOPPED:   # (asked inside the listing too: out in 2-3 s, not after it)
+            stop_for_order("filled")
         lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
         if ok:
             added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)

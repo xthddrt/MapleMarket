@@ -1245,8 +1245,27 @@ def add_listing(hwnd, e):
         sr.HUMAN_PACE[0] = 1.0
 
 
+STOPPED = "a buy order came: stopped"   # (add_listing's why when stop_now() cut it short: nothing listed, no box left)
+
+
+def stop_now():
+    """True when STOP_SEARCH says a buy order waits (the lone buyer's runner: orders.pending). Asked inside each
+    listing too, not only between them (owner, 2026-11-26: a listing takes 6-9 s, and an order that came during one
+    waited for its end and the store's close, 11 s; "it should be atmost 2 or 3")."""
+    return STOP_SEARCH is not None and bool(STOP_SEARCH())
+
+
+def _cancel_to_sell(hwnd, at):
+    """The TO SELL box's CANCEL: nothing listed, the item stays in its slot."""
+    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=3, jitter_y=2)
+    time.sleep(0.3)
+
+
 def _add_listing(hwnd, e):
     MISS_MOVED[0] = True
+    if stop_now():   # (before the item is touched)
+        MISS_MOVED[0] = False
+        return False, STOPPED
     inv = ensure_open(hwnd)
     if inv is None:
         return False, "the inventory didn't open"
@@ -1302,6 +1321,10 @@ def _add_listing(hwnd, e):
         clear_cursor(hwnd, inv)
         MISS_MOVED[0] = _miss_moved(f0, sr.grab(hwnd), inv, e["slot"])
         return False, "the TO SELL box didn't open" + (f" (the game: {said!r})" if said else "")
+    if stop_now():   # (the box up: cancelled, the item back in its slot)
+        _cancel_to_sell(hwnd, at)
+        MISS_MOVED[0] = False
+        return False, STOPPED
     # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
     if e["kind"] not in ("NX", "equip") or e["count"] != 1:   # (a piece: the count stays 1)
         set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
@@ -1329,9 +1352,12 @@ def _add_listing(hwnd, e):
         f = sr.grab(hwnd)
         got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
     if got_count != str(e["count"]) or got_price != str(e["price"]):
-        sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=3, jitter_y=2)   # (nothing listed)
-        time.sleep(0.3)
+        _cancel_to_sell(hwnd, at)   # (nothing listed)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"
+    if stop_now():   # (typed, not OK'd: cancelled; after OK the listing is finished, under 2 s)
+        _cancel_to_sell(hwnd, at)
+        MISS_MOVED[0] = False
+        return False, STOPPED
     sr.click(hwnd, ok_at[0], ok_at[1], placed=True)
     if held is not None:   # (the game server's answer, ~0.1 s after OK: the slot emptied or its count down)
         for _ in range(40):
@@ -2480,6 +2506,10 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
                 f"the floor's end): not tried")
             save_view(hwnd, room, "not_tried_zone", None, log)
             continue
+        if stop_now():   # (a buy order came on the walk: the permit not used, no store to close after)
+            log("  the search stopped: a buy order came")
+            close_inventory(hwnd)
+            return "error"
         here, frame = None, sr.grab(hwnd)
         if not SPACE_ONLY:
             # (owner, 2026-10-16: "the moment you get to the spot you think can work, immediately open inventory and
