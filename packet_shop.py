@@ -352,6 +352,29 @@ def _mesos_at(b):
     return off if b[off - 8:off] == NO_DATE and len(b) >= off + 8 else None
 
 
+def own_character(b):
+    """(character id, name) from a set field that carries the character (over 1,000 bytes), else None: its stats start
+    at 158 (the id twice, the world, the 13-byte name; :7 and :8, 2026-11-26; client-server traffic/fields_s_maps.py
+    character_stat)."""
+    if len(b) < 1000:
+        return None
+    cid, cid2 = struct.unpack_from("<II", b, 158)
+    name = b[170:183].split(b"\0")[0]
+    return (cid, name.decode()) if cid == cid2 and name and name.isascii() and name.isalnum() else None
+
+
+def own_store_sign():
+    """Our own store by its sign in the room (shop_in_field) since the latest map load: "set up", "opened" or "gone";
+    None when not known (no fresh recording, or no sign of ours seen since: the screen decides)."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    return None if FEED.own_sign is None else ("gone", "set up", "opened")[FEED.own_sign[1]]
+
+
 def field_mesos(b):
     """Our mesos in a set field that carries the character (_mesos_at), else None: then they aren't known from it.
     Checked 2026-11-24 on :8's 10 loads against the mesos its buys left (own stat changes), and on :6's 23."""
@@ -523,6 +546,9 @@ class Feed:
                                    # it (54 bytes, its id inside); an empty one (9 bytes) comes every minute
         self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
                                    # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
+        self.me = None             # (character id, name) of ours, from the character's data (own_character)
+        self.own_sign = None       # (time_ns, 0 gone / 1 set up / 2 open) of our own store's sign since the latest map
+                                   # load (shop_in_field); None: none seen since (not known)
         self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
                                    # item list follows): (time_ns, code); FULL is "the room is full"
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
@@ -645,7 +671,8 @@ class Feed:
         if op == "set_field":
             if self.room_at is not None and t < self.room_at:
                 return   # (an older map load, from another recording read after: not the current room)
-            self.room_at, self.signs, self.sign_of, self.moved = t, {}, {}, None
+            self.room_at, self.signs, self.sign_of, self.moved, self.own_sign = t, {}, {}, None, None
+            self.me = own_character(body) or self.me
             try:
                 self.map = map_id(body)
             except struct.error:
@@ -676,6 +703,20 @@ class Feed:
                 self.sign_of[struct.unpack_from("<I", body, layout["enter_character_at"])[0]] = account
         elif op == "user_leave_field":
             self.signs.pop(self.sign_of.pop(struct.unpack_from("<I", body, layout["leave_character_at"])[0], None), None)
+        elif op == "shop_in_field" and len(body) >= 24 and (self.room_at is None or t >= self.room_at):
+            # (a sign set up, opened, changed or gone while we're in the room: u32 character id, room kind 3 or 0 (gone,
+            #  all zero after), the shop's number, its state 1 set up / 2 open; client-server s-shops.md)
+            char, kind, obj, state = struct.unpack_from("<IIII", body, 2)
+            if kind not in (0, 3) or state > 2:
+                return   # (not the layout known: ignored)
+            if self.me and char == self.me[0]:
+                self.own_sign = (t, state if kind else 0)
+            account = self.sign_of.get(char)
+            if account in self.signs:
+                if kind:
+                    self.signs[account] = dict(self.signs[account], shop_id=obj, users=state)
+                else:
+                    self.signs.pop(account)
         elif op == "change_channel_refused":
             self.refused_at = max(t, self.refused_at or 0)
         elif op == "own_stat_changed":
@@ -878,20 +919,28 @@ def store_list(since):
         return None
 
 
-def order_slot(since, order):
+def order_slot(since, order, newest=False):
     """A buy order's offer in the shop opened since (time.time() before the click on its sign), by the server's list:
     (slot index, items left there): the order's slot while it holds the offer with items left, else another slot that
     does (never for equipment: another slot is another copy), else the sold one (0 left); False: another seller's shop, or no such offer in it; None: no server data (no
-    fresh recording, no single shop opened, an item not known): the screen decides."""
+    fresh recording, no single shop opened, an item not known): the screen decides. newest: by the server's newest list
+    of the shop open now, sent at or after since (it sends it whole again after every change, a buy included), no
+    waiting."""
     if FEED is None or not FEED.fresh():
         return None
     try:
-        opens = FEED.opened_since(int(since * 1e9), WAIT_S)
-        if len(opens) != 1:
-            return None
-        header, slots = parse_header(opens[0][1]), parse_items(opens[0][2])
-        if header["seller"] != order["seller"]:
-            return False
+        if newest:
+            FEED.poll()
+            if FEED.item_list is None or FEED.item_list[0] < since * 1e9:
+                return None
+            slots = parse_items(FEED.item_list[1])
+        else:
+            opens = FEED.opened_since(int(since * 1e9), WAIT_S)
+            if len(opens) != 1:
+                return None
+            header, slots = parse_header(opens[0][1]), parse_items(opens[0][2])
+            if header["seller"] != order["seller"]:
+                return False
         its = [listing(slots[k], k) for k in [order["slot"] - 1] + list(range(len(slots)))
                if 0 <= k < len(slots) and (slots[k]["item_id"], slots[k]["price"]) == (order["item_id"], order["price"])]
     except (OSError, Unknown, *BAD_LINE):

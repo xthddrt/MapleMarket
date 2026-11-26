@@ -45,7 +45,13 @@ def screen(ws):
 
 
 def in_game(frame):
-    """The game's own screen: its status bar at the bottom (level, HP/MP/EXP, Cash Shop, Menu)."""
+    """In the game, not on its login screens. The game's own messages first (owner, 2026-11-26: "everything that can be
+    packeted be done as a primary"): a map load since its latest login-server connection (packet_shop.back_at_login);
+    else its status bar at the bottom of the screen (level, HP/MP/EXP, Cash Shop, Menu), read."""
+    import packet_shop
+    back = packet_shop.back_at_login()
+    if back is not None and packet_shop.FEED is not None and packet_shop.FEED.room_at is not None:
+        return not back
     text = sr.ocr_text(frame[frame.shape[0] - 60:, 280:1100]).upper()
     return sum(k in text for k in ("LV", "HP", "MP", "EXP", "CASH", "MENU")) >= 3
 

@@ -1404,6 +1404,28 @@ def retry_worth(outcome):
                 or buyer.out_of_mesos(o))
 
 
+def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
+    """After a double-click on a sign at t0 (time.time()): the shop window's anchor, "popup" (refused: its message box
+    up) or None. The server's answer first (owner, 2026-11-26: "everything that can be packeted be done as a primary"):
+    no visit sent (the click missed the sign): None at once; refused: its box waited for; opened: the window waited
+    for. The screen alone when the recording has no visits."""
+    import packet_shop
+    f = packet_shop.FEED
+    if f is None or not f.fresh() or not f.visits_seen:
+        return wait_for_shop(hwnd, open_=True, timeout=timeout)
+    since = int(t0 * 1e9)
+    if not f.visit_since(since, VISIT_SENT_S):
+        return None
+    if f.opened_since(since, SERVER_ANSWER_VISITED_S):
+        return wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)
+    if f.refused_since(since):
+        end = time.time() + REFUSAL_BOX_WAIT_S
+        while time.time() < end and popup_ok_button(sr.grab(hwnd)) is None:
+            time.sleep(0.03)
+        return "popup"
+    return wait_for_shop(hwnd, open_=True, timeout=QUICK_FULL_EVERY_S)   # (no answer: one last look)
+
+
 def fast_order_visit(hwnd, room, batch):
     """Buy orders' offers the fastest way (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
     notice to the buy"): no look at the room: each order's shop is double-clicked at the sign point it was seen at (every
@@ -1439,7 +1461,7 @@ def fast_order_visit(hwnd, room, batch):
                 break
             t0 = time.time()
             sr.click(hwnd, pt[0], pt[1], double=True, jitter_x=pt[3], jitter_y=0 if by_list else 2, margin=pt[2])
-            anchor = wait_for_shop(hwnd, open_=True, timeout=SHOP_OPEN_WAIT_S)
+            anchor = shop_answer(hwnd, t0)
             if anchor is not None and anchor != "popup":
                 x, y = pt[:2]
                 break
@@ -1523,9 +1545,16 @@ def fast_order_visit(hwnd, room, batch):
                     f = sr.grab(hwnd)
                     a = sr.find_anchor(f)
                     rows = sr.row_images(f, a) if a is not None else []
-                    if a is not None and r < len(rows) and not sr.row_is_sold(rows[r]):
+                    # (what's left by the server's list sent after the try, packet first; the row on the screen when
+                    #  none came: our buy refused changes nothing)
+                    now = packet_shop.order_slot(t_row, o, newest=True) if a is not None else None
+                    if now is not None:
+                        still, q = bool(now) and now[0] == k and now[1] > 0, (now[1] if now else 0)
+                    else:
+                        still = r < len(rows) and not sr.row_is_sold(rows[r])
+                        q = sr.read_quantity(rows[r]) if still else None
+                    if a is not None and still:
                         anchor = a
-                        q = sr.read_quantity(rows[r])
                         print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
                               flush=True)
                         outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room)

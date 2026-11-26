@@ -305,8 +305,11 @@ def store_gone(since, hwnd):
     store when you actually arent"; :8 that morning: its one row sold at 09:38:48 and the runner waited "in it" until
     10:14). Packets first: the server sends our store's list whole at every sale, a sold row with nothing left (that
     sale: 1 row, 0 left, then our store's sign gone); no list since: nothing sold, it stands. The screen (our store's
-    window, its CLOSE STORE button, 4 looks) only when no fresh recording can tell."""
+    window, its CLOSE STORE button, 4 looks) only when no fresh recording can tell. Our store's sign gone from the room
+    (packet_shop.own_store_sign: closed for any reason, not only sold out) says so first."""
     import packet_shop
+    if packet_shop.own_store_sign() == "gone":
+        return True
     feed = packet_shop.FEED
     if feed is not None and feed.fresh():
         rows = packet_shop.store_list(since)

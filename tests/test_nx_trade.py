@@ -69,6 +69,12 @@ N.note_record(1067081, 2, "Hearts Tights")   # (its tooltip read tradable above,
 N.SHARE, N._server["labels"] = False, {}
 checks.append(("the record first: a tooltip read tradable, the record a bundle: not bought (no hover: hwnd None)",
                buyer.nx_ready(None, None, 0, 1067081, "Hearts Tights")[0], False))
+sr.ITEM_IS_CASH[5530000] = True   # (a made-up NX bundle, one we'd trade)
+_traded, buyer.traded = buyer.traded, (lambda i: True)
+checks.append(("the order's first check and nx_blocked: the record too (a bundle: never; equipment: allowed)",
+               ("record" in buyer.order_units({"item_id": 5530000, "price": 1, "bundle_size": 1})[1],
+                buyer.nx_blocked(5530000), buyer.nx_blocked(1057218)), (True, True, False)))
+buyer.traded = _traded
 
 bad = 0
 for name, got, want in checks:

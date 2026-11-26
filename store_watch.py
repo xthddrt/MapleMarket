@@ -16,7 +16,12 @@ import store_policy
 
 def own_store_state():
     """None (no window of our own store), "set up" (our store window up, OPEN STORE not pressed: nothing is for sale) or
-    "opened" (store.store_opened); review H2, 2026-10-12."""
+    "opened" (store.store_opened); review H2, 2026-10-12. Our store's sign in the room first (packet_shop.own_store_sign;
+    owner, 2026-11-26: "everything that can be packeted be done as a primary"), the window on the screen when not known."""
+    import packet_shop
+    st = packet_shop.own_store_sign()
+    if st is not None:
+        return None if st == "gone" else st
     hwnd = sr.find_game_window()
     f = sr.grab(hwnd)
     a = sr.find_anchor(f)
@@ -49,7 +54,11 @@ def opened_since(now_if_unknown=True):
 def still_own_store(hwnd, a, looks=4):
     """Our store's window still up: one look that says so, of up to `looks` ~0.5 s apart (2026-10-12 16:02: a single look
     after reading the list missed the CLOSE button, the cursor or a tooltip over it, and the watch stopped with the store
-    open)."""
+    open). Our store's sign in the room first (packet_shop.own_store_sign), the window when not known."""
+    import packet_shop
+    st = packet_shop.own_store_sign()
+    if st is not None:
+        return st != "gone"
     for k in range(looks):
         if k:
             time.sleep(0.5)

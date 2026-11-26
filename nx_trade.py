@@ -146,6 +146,13 @@ def record_status(item_id):
     return None if r is None else r["untradable"]
 
 
+def untradable(item_id):
+    """status() with the shop packet's record first: True when a tooltip read showed "Untradable" (a veto) or the record
+    says so; False when the record (else a tooltip) says tradable; None when neither is known."""
+    st, rec = status(item_id), record_status(item_id)
+    return True if st is True else (rec if rec is not None else st)
+
+
 def status(item_id):
     """True: untradable after a transaction (never bought); False: its tooltip had no such line; None: not read yet by
     this PC nor any other (the server's labels). Untradable if this PC or any other read it so."""

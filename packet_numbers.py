@@ -38,7 +38,9 @@ SETS = [
                 "change_channel_refused": 0x1B4,   # (not seen yet: its run 0x1a4..0x1c6 is +0)
                 "shop_header": 0x577, "shop_item_list": 0x578, "opcode_table": 0x32,
                 "inventory_operation": 0x72,   # (after a buy in a shop: the item into our inventory, 2 test buys 11-24)
-                "own_stat_changed": 0x7E},     # (our mesos after every change: 11 buys and a gift, 11-24)
+                "own_stat_changed": 0x7E,      # (our mesos after every change: 11 buys and a gift, 11-24)
+                "shop_in_field": 0x239},       # (a sign set up, opened or gone in the room: 11-18's number, +0 below
+                                               #  0x44e to 11-24 like its neighbours 0x229/0x22a; not recorded before)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x181, "shop_buy": 0x182,
                 "move": 0xDB},   # (our position: packet_shop.own_move, 2026-11-25)
      "client_table_base": 0xC7,
@@ -49,7 +51,8 @@ SETS = [
      "server": {"set_field": 0x1A5, "user_enter_field": 0x229, "user_leave_field": 0x22A,
                 "change_channel_refused": 0x1B4,   # (not seen yet: placed by its run, 0x1a8..0x1ca all -4)
                 "shop_header": 0x578, "shop_item_list": 0x579, "opcode_table": 0x32,
-                "inventory_operation": 0x72, "own_stat_changed": 0x7E},   # (not seen in this build: +0 to 11-24's)
+                "inventory_operation": 0x72, "own_stat_changed": 0x7E,   # (not seen in this build: +0 to 11-24's)
+                "shop_in_field": 0x239},   # (client-server docs/reference/fields/s-shops.md: 0x239 in the 11-18 build)
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x181, "shop_buy": 0x182,
                 "move": 0xDB},   # (our position: packet_shop.own_move, 2026-11-25)
      "client_table_base": 0xC7,
@@ -58,7 +61,8 @@ SETS = [
      "builds": (),
      "from_ns": 0,
      "server": {"set_field": 0x1A9, "user_enter_field": 0x22D, "user_leave_field": 0x22E,
-                "change_channel_refused": 0x1B8, "shop_header": 0x57A, "shop_item_list": 0x57B, "opcode_table": 0x32},
+                "change_channel_refused": 0x1B8, "shop_header": 0x57A, "shop_item_list": 0x57B, "opcode_table": 0x32,
+                "shop_in_field": 0x23D},
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x181},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},

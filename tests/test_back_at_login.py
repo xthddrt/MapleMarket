@@ -43,10 +43,12 @@ def cut():
 add(room(1, t))
 ps.FEED = ps.Feed(folder)
 checks.append(("in a room: not cut", (ps.back_at_login(), cut()), (False, False)))
+checks.append(("in a room: in the game by the messages, no screen read (frame None)", login.in_game(None), True))
 add(room(2, t + 10 ** 9))   # (a channel change: a new channel connection's map load)
 checks.append(("a channel change: not cut", ps.back_at_login(), False))
 add({"kind": "login_server", "direction": "server_to_client", "conn": 3, "time_ns": t + 2 * 10 ** 9})
 checks.append(("back at the login server: cut, Disconnected", (ps.back_at_login(), cut()), (True, True)))
+checks.append(("back at the login server: not in the game, no screen read", login.in_game(None), False))
 add(room(4, t + 3 * 10 ** 9))   # (logged back in: the channel's map load)
 checks.append(("logged back in: not cut", ps.back_at_login(), False))
 ps.FEED = None

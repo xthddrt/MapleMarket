@@ -220,8 +220,8 @@ def order_units(order):
                    "not an item we buy (trade_items.buy_ids; the sending PC hasn't pulled the list?)")
     if order.get("item_id") is not None and sr.ITEM_IS_CASH.get(order["item_id"]):
         import nx_trade
-        if nx_trade.status(order["item_id"]):
-            return 0, "an NX item untradable after a transaction (its tooltip): never bought"
+        if nx_trade.untradable(order["item_id"]):
+            return 0, "an NX item untradable after a transaction (its record in the shop's packet, or its tooltip): never bought"
     items = feed()
     mf = rule_params() if items is not None else None
     row = items.get(order.get("item_id")) if items else None
@@ -357,13 +357,13 @@ _trade = {}
 
 
 def nx_blocked(item_id):
-    """True for an NX item we must not buy: untradable after a transaction (its tooltip says so: nx_trade.py), or an NX
-    item whose tooltip this PC hasn't read yet (fail closed: the scan reads it the first time it's seen; owner,
+    """True for an NX item we must not buy: untradable after a transaction (its record in the shop's packet, or its
+    tooltip: nx_trade.untradable), or an NX item neither says yet (fail closed: the scan reads it the first time it's seen; owner,
     2026-10-13: "we can't actually buy any items that is liek that or we won't be able to sell it")."""
     import nx_trade
     if not sr.ITEM_IS_CASH.get(item_id):
         return False
-    return nx_trade.status(item_id) is not False
+    return nx_trade.untradable(item_id) is not False
 
 
 NX_TOOLTIP_TRIES = 4   # hovers at an NX item's row before its tooltip counts as unreadable (two heights, twice)
@@ -1359,16 +1359,18 @@ def _buy_fast(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
 def buy_row(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None):
     """buy_row_once, tried again when it got no confirmation box (2026-10-11: a 34 Garnet Ore stack's quantity box
     wasn't followed by the total-price box within 2.5 s and the buy was missed). Any box left open is closed, and the
-    steps' screenshots are saved, after every try that didn't buy. A buy seen counts only if our mesos changed
-    (_confirm_bought)."""
+    steps' screenshots are saved, after every try that didn't buy. A buy seen counts only if the game's own messages
+    have it (_server_bought), else if our mesos changed (_confirm_bought)."""
     outcome = None
     for attempt in range(BUY_TRIES):
         if _stopped():
             return outcome or f"buying stopped: {_stopped()}"
-        frames = []
+        frames, t_try = [], time.time()
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         outcome = buy_row_once(hwnd, anchor, row, bundles, price, left, expect, frames)
+        if outcome == "bought" and _server_bought(t_try, expect, 0.3):
+            return outcome
         if outcome == "bought":
             outcome = _confirm_bought(hwnd, anchor, before)
             if outcome != "bought":
