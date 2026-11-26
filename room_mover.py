@@ -421,7 +421,10 @@ def walk_to_dot(hwnd, target, log=print):
 def go_through_portal(hwnd, key, went_through, log=print):
     """Stand on this portal's learned dot position and press Up (went_through() presses it and says
     whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
-    for dot in portal_dots(key)[:3]:
+    for k, dot in enumerate(portal_dots(key)[:3]):
+        if k and isinstance(key, int) and server_location() == key:   # (a late answer to the last Up: never Up again
+            log(f"  in room {key} after all (the game server's map)")    #  inside the room, nor a restart for it)
+            return True
         if back_into_market(hwnd, log):
             return False   # (a missed rush took the exit: back in the Entrance, this step given up; no restart)
         if not walk_to_dot(hwnd, dot, log):
@@ -583,6 +586,19 @@ def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
                 time.sleep(0.4)   # let it finish fading in
             return True
         time.sleep(0.03)
+    if darkest >= FADE_DARK and packet_shop.portal_since(t_up) is not None \
+            and packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S) is not None:
+        # (the client went through a portal and the server was slow to send the new map: 2026-11-26 11:40 on :6, room
+        #  13's came 3.9 s after Up, the 4 s wait ran out just before its fade, and the careful way pressed Up twice more
+        #  inside the room, then restarted the game): its fade awaited as a rush's (_new_map_after_rush)
+        end = time.time() + FADE_START_S
+        while time.time() < end and not _went_dark(sr.grab(hwnd)):
+            time.sleep(0.02)
+        end = time.time() + 3.0
+        while time.time() < end and _went_dark(sr.grab(hwnd)):
+            time.sleep(0.02)
+        time.sleep(0.4)
+        return True
     return darkest < FADE_DARK   # went dark and is still loading, or never changed
 
 
