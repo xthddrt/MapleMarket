@@ -39,12 +39,12 @@ def click_waits():
 scraper = (glide(500), glide(100))
 sr.HUMAN = True
 human = (glide(500), glide(100))
-checks.append(("a 500 px glide: the scraper's ~0.15-0.21 s, a person's ~0.44-0.6 s",
-               (0.15 <= scraper[0] <= 0.21, 0.44 <= human[0] <= 0.6), (True, True)))
-checks.append(("a 100 px glide: the scraper's ~0.09-0.12 s, a person's ~0.28-0.38 s",
-               (0.08 <= scraper[1] <= 0.12, 0.28 <= human[1] <= 0.38), (True, True)))
+checks.append(("a 500 px glide: the scraper's ~0.15-0.21 s, a person's ~0.35-0.48 s",
+               (0.15 <= scraper[0] <= 0.21, 0.35 <= human[0] <= 0.48), (True, True)))
+checks.append(("a 100 px glide: the scraper's ~0.09-0.12 s, a person's ~0.21-0.31 s",
+               (0.08 <= scraper[1] <= 0.12, 0.21 <= human[1] <= 0.31), (True, True)))
 c = click_waits()
-checks.append(("a click at a person's pace: look + glide + rest on it, ~0.8-1.3 s", 0.75 <= c <= 1.35, True))
+checks.append(("a click at a person's pace: look + glide + rest on it, ~0.6-1.05 s", 0.55 <= c <= 1.1, True))
 sr.RUSH = True
 r = click_waits()
 checks.append(("...on the way to a purchase (RUSH): the scraper's, under 0.5 s", r < 0.5, True))
@@ -59,8 +59,8 @@ sr._last_key[1] = sr.time.time()
 slept.clear()
 sr.press_key("backspace")
 again = sum(slept)
-checks.append(("a key at a person's pace: a look first (0.25-0.52 s with the hold); the same key again: no look",
-               (0.25 <= first <= 0.52, again <= 0.27), (True, True)))
+checks.append(("a key at a person's pace: a look first (0.18-0.4 s with the hold); the same key again: no look",
+               (0.18 <= first <= 0.4, again <= 0.21), (True, True)))
 store.time.sleep = slept.append
 slept.clear()
 store.type_text("12345")
@@ -69,7 +69,7 @@ sr.HUMAN = False
 slept.clear()
 store.type_text("12345")
 fast = sum(slept)
-checks.append(("typing 5 digits: a person's twice the scraper's", (0.5 <= typed <= 1.4, abs(typed / fast - 2) < 0.9),
+checks.append(("typing 5 digits: a person's 1.5x the scraper's", (0.35 <= typed <= 1.1, abs(typed / fast - 1.5) < 0.7),
                (True, True)))
 import buyer  # noqa: E402
 sr.HUMAN, sr.RUSH = True, True

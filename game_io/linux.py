@@ -544,6 +544,24 @@ def _stuck_button():
     return None
 
 
+def _release_real_buttons():
+    """A real mouse's button held on this display (its release went elsewhere): the X server lets go of every button a
+    device holds when the device is turned off (dix DisableDevice -> ReleaseButtonsAndKeys, in Xwayland 23.2), so each of
+    the display's own pointers, not XTEST (ours), is turned off and on again (owner, 2026-11-25: "the mouse hold thing
+    should be checked automatically and not just wait until i click it to release")."""
+    try:
+        out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return
+    for line in out.splitlines():
+        m = re.search(r"id=(\d+)\s+\[slave\s+pointer", line)
+        if m and "XTEST" not in line:
+            try:
+                subprocess.run(["xinput", "disable", m.group(1)], capture_output=True, timeout=5)
+            finally:
+                subprocess.run(["xinput", "enable", m.group(1)], capture_output=True, timeout=5)
+
+
 def mouse_down():
     stuck = _stuck_button()
     if stuck:
@@ -551,6 +569,11 @@ def mouse_down():
         # game's quit box ignored OK for 2 min; XTest's release let it go at once. A real mouse's stays held: below)
         _fake(X.ButtonRelease, stuck)
         stuck = _stuck_button()
+    if stuck:
+        _release_real_buttons()
+        stuck = _stuck_button()
+        if not stuck:
+            print("  a real mouse's button was held down on the game's display: let go (its pointer off and on)", flush=True)
     if stuck:
         print(f"  mouse button {stuck} is held down on the game's display {os.environ.get('DISPLAY', '')} (a click into its "
               f"window that never let go): every click is ignored until it is released. Click once inside that window "

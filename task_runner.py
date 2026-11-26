@@ -487,7 +487,7 @@ try:
                 print("=== on the game's login screens: out of the game", flush=True)
         STORE_RETRY_S = 10 * 60   # after a store that didn't come up (nothing to list, no spot in 5 rooms)
         if not money_swap.dual():
-            store.STOP_SEARCH, store.SEARCH_ROOMS = orders.pending, 5
+            store.STOP_SEARCH, store.SEARCH_ROOMS, store.ROOMY_ONLY = orders.pending, 5, True
 
         def log_back_in(wanted=None):   # (room_mover.LOG_IN: before the trip of an order that came while logged out)
             login.TARGET_CHANNEL[0] = wanted

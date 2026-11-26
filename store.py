@@ -1021,9 +1021,9 @@ LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed fo
 def type_text(text, pace=1.0):
     """Type text: each key held 0.04-0.08 s (shop_reader.press_key's) and 0.02-0.06 s after it, both times pace. No two
     gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
-    Shift went down and up in the same instant as its letter). At a person's pace (shop_reader.human): twice as slow, a
-    key ~0.08-0.16 s and ~0.12-0.28 s from one to the next, as a typist's."""
-    pace *= 2 if sr.human() else 1
+    Shift went down and up in the same instant as its letter). At a person's pace (shop_reader.human): 1.5x as slow
+    (2x until the owner's "a little faster", 2026-11-25), a key ~0.06-0.12 s and ~0.09-0.21 s from one to the next."""
+    pace *= 1.5 if sr.human() else 1
 
     def tap(key):
         sr.key_down(key)
@@ -3170,6 +3170,9 @@ STOP_SEARCH = None    # a callable: when it answers True the store search stops 
                       # before the next item (the lone buyer's runner: orders.pending, a buy order comes first)
 SEARCH_ROOMS = None   # the rooms one search may look into before it gives up (None: no limit; the lone buyer's runner:
                       # 5, owner 2026-11-25: "it should only take maybe 2 or 3 shops or atmost 5 you visit")
+ROOMY_ONLY = False    # only roomy_places (ROOMY free spots), no "where we stand" or "the last spot" first, no other room
+                      # (the lone buyer's runner; owner 2026-11-25: "always choose a just barely not full room ... remove
+                      # the step of your last spot. and just choose one from almost full like 2-4 shop space open")
 
 
 def open_own(hwnd, log=print):
@@ -3224,8 +3227,8 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
         log(f"  {len(roomy)} channel-room pairs had {ROOMY[0]}-{ROOMY[1]} free spots when seen in the last {ROOMY_FRESH_H} h "
             f"and a free spot at the look before, {ROOMY_FULL:.0%}+ full: tried first, the newest look first: "
             + ", ".join(f"ch {c} room {r}" for c, r in roomy[:8]) + (" ..." if len(roomy) > 8 else ""))
-    left = ({(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
-    if not SPACE_ONLY:   # (a space test only tries free spots: these two would open a store for real)
+    left = (set(roomy) if ROOMY_ONLY else {(c, r) for c in order for r in rooms_order} | set(roomy)) - set(skip)
+    if not SPACE_ONLY and not ROOMY_ONLY:   # (a space test only tries free spots: these two would open a store for real)
         got, here_room = try_here(hwnd, ch, log)
         if got == "named":
             log(f"  store up in channel {ch} room {here_room}, where we stood")

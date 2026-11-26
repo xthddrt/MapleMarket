@@ -384,13 +384,15 @@ HUMAN = False   # the buy-order runner (task_runner --orders-only): a person's t
 # (owner, 2026-11-25: "i still feel like your inputs in the buy order shop runner to be too fast ... the only faster
 #  actions i want are when you go and actually execute the buy order, nothing else"), except while RUSH
 RUSH = False    # on the way to a buy order's purchase (room_mover._serve_orders, until buyer.after_buy_pause): the scraper's
-HUMAN_GLIDE = (0.1, 0.09, 0.8)   # a person's glide (Fitts): 0.1 s + 0.09 s per bit of log2(distance / 20 px + 1), capped:
-                                 # 100 px ~0.33 s, 500 px ~0.52 s (the scraper's: 0.10 and 0.18 s)
-HUMAN_LOOK_S = (0.18, 0.4)       # before a click or a new key: seeing and deciding (the scraper: none)
-HUMAN_HOVER_S = (0.12, 0.25)     # the cursor resting on its point before the press (the scraper: 0.10-0.14, placed 0.01)
-HUMAN_KEY_S = (0.07, 0.12)       # a key held (the scraper: 0.04-0.08)
-HUMAN_REPEAT_S = (0.07, 0.15)    # between taps of the same key (backspaces), no look
-HUMAN_DOUBLE_S = (0.08, 0.15)    # between a double-click's presses (the scraper: 0.06-0.10)
+# (owner, 2026-11-25 later: "make the humanized speed a little faster ... faster for just everything else not the buy
+#  process": every HUMAN_ time ~25% shorter than ced167c's, the buy's RUSH as it was)
+HUMAN_GLIDE = (0.08, 0.07, 0.6)  # a person's glide (Fitts): 0.08 s + 0.07 s per bit of log2(distance / 20 px + 1), capped:
+                                 # 100 px ~0.26 s, 500 px ~0.41 s (the scraper's: 0.10 and 0.18 s)
+HUMAN_LOOK_S = (0.12, 0.3)       # before a click or a new key: seeing and deciding (the scraper: none)
+HUMAN_HOVER_S = (0.09, 0.18)     # the cursor resting on its point before the press (the scraper: 0.10-0.14, placed 0.01)
+HUMAN_KEY_S = (0.06, 0.1)        # a key held (the scraper: 0.04-0.08)
+HUMAN_REPEAT_S = (0.05, 0.11)    # between taps of the same key (backspaces), no look
+HUMAN_DOUBLE_S = (0.07, 0.12)    # between a double-click's presses (the scraper: 0.06-0.10)
 _last_key = [None, 0.0]
 
 
