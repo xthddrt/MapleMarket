@@ -248,6 +248,32 @@ def main():
             eq = [json.load(open(os.path.join(tmp, o, "equip_deviation_web", "quotes.json"))) for o in ("o1", "o2")]
             strip = lambda j: sorted(json.dumps(x[:16] + x[19:]) for x in j["rows"])   # noqa: E731  (less this run's own numbers)
             checks.append((f"{more} h on: the Equipment tab's rows the same either way", strip(eq[0]) == strip(eq[1]), True))
+        # the buyer's equipment table: a group's "w" is its copies of the last 3 days at their newest listing (whoever lists
+        # the copy now, at its latest price), not seen sold since: each seller's cheapest, 3 sellers (equip_feed.price's cap;
+        # owner, 2026-11-26). Worked out here from the database alone, after a run that went on from the kept rows.
+        feed_eq = json.load(open(os.path.join(tmp, "o1", "equip_deviation_web", "equip_feed.json")))
+        cut = feed_eq["meta"]["snapshot_ms"] + 1
+        db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
+        newest, sold_at = {}, {}
+        for item, stats, price, serial, at, seller in db.execute(
+                "SELECT l.item_id, l.stats, l.price, l.serial, s.scanned_at, s.seller FROM listings l JOIN scans s ON s.id = l.scan_id "
+                "WHERE l.serial IS NOT NULL AND l.sold = 0 AND l.price > 0 AND l.stats IS NOT NULL AND l.stats_checked = 1 AND "
+                "s.excluded IS NULL ORDER BY s.scanned_at, l.id"):
+            newest[(str(item), equip.EF.serial_key(serial))] = (equip.ms(at), equip.EF.copy_key(stats), price)
+        for item, serial, at in db.execute("SELECT item_id, serial, seen_at FROM sales WHERE serial IS NOT NULL"):
+            k = (str(item), equip.EF.serial_key(serial))
+            sold_at[k] = max(sold_at.get(k, 0), equip.ms(at))
+        db.close()
+        want = {}
+        for (item, serial), (t, key, price) in newest.items():
+            if cut - equip.EF.STOOD_D * 24 * equip.H <= t < cut and sold_at.get((item, serial), -1) < t:
+                want.setdefault((item, key), []).append(round(price))
+        got = {(i, k): sorted(a[0] for a in g["w"]) for i, groups in feed_eq["items"].items() for k, g in groups.items()}
+        checks.append(("the buyer's equipment table has groups, some with unsold copies",
+                       (len(got) > 0, sum(1 for v in got.values() if v) > 0), (True, True)))
+        # (one seller, one copy of a group in this market: the three cheapest are the three sellers' cheapest)
+        checks.append(("the buyer's table: each group's unsold copies of the last 3 days, at their newest listing",
+                       {k: (v, sorted(want.get(k, []))[:3]) for k, v in got.items() if v != sorted(want.get(k, []))[:3]}, {}))
         # the pricing feed: the Fair tab's table again, a row an item by its id, with the buyers' kinds
         refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet, with_feed=True)
         table = {int(r["key"]): r for r in json.load(open(os.path.join(tmp, "o1", "fair_web", "items.json")))["items"]}

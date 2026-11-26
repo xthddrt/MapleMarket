@@ -613,7 +613,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                 print(f"      WOULD BUY (equipment, off): {it['item_name']} slot {first_slot + it['position'] + 1} at "
                       f"{each:,.0f} (fair {eq['fair']:,.0f}, bid {eq['bid']:,.0f}, {eq['n']} identical sales)", flush=True)
                 continue
-            row = {"kind": "equip piece", "fair": eq["fair"], "buy_limit": eq["bid"], "sell_at": eq["fair"],
+            # (its fair, the order's too: what it sells for, equip_feed's "sell"; owner, 2026-11-26)
+            row = {"kind": "equip piece", "fair": eq["sell"], "buy_limit": eq["bid"], "sell_at": eq["sell"],
                    "sigma_log10": None, "stock_cap": None, "n_sales": None}
         else:
             if not traded(it["item_id"]):

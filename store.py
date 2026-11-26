@@ -577,9 +577,11 @@ def npc_bound(inventory):
 
 
 def equip_fair(item_id, copy):
-    """The fair price of an equipment copy we hold, by the Equipment tab's table (buyer.equip_table; equip_feed.price
+    """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
-    its serial): what the buy trigger priced it by. None: no table, or under 3 such sales."""
+    its serial): its fair, or with under 10 such sales the lower of that and the cheapest identical copy another seller
+    lists now (equip_feed's "sell"; owner, 2026-11-26: a Steel Slain listed at 1,199,999 beside an identical one at
+    949,999). None: no table, or under 3 such sales."""
     import buyer
     import equip_feed
     import packet_shop
@@ -587,7 +589,7 @@ def equip_fair(item_id, copy):
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
     p = equip_feed.price(group, None, copy.get("serial")) if group else None
-    return p["fair"] if p else None
+    return p["sell"] if p else None
 
 
 def server_permit_slot():

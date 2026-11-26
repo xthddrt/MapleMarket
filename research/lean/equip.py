@@ -6,7 +6,8 @@ The rule is that file's (its docstring): a copy's group is its item, stats and s
 half the weighted median of the group's last LAST_N sales before it (less its own seller's and copy's; 3 or more) and
 half the 10th percentile of the group's live asks by other sellers (3 or more; an ask over EF.ASK_MAX x those sales'
 median left out), in logs. Each row of the tab also carries the buy cap equip_feed.price takes (its "w": the cheapest
-copy of the group another seller listed STOOD_H to STOOD_D before it, not sold before it), so the tab's BUY is the rule's.
+copy of the group another seller had listed in the STOOD_D days before it, not seen sold before it), so the tab's BUY is
+the rule's.
 
 Kept in state.db, up to the cut E (the newest scan less WINDOW_H; every row after it is priced again at each run):
   e_item   each item's type, its clean sales' stats (for its normal copy) and the normal copy its kept rows were made with
@@ -14,6 +15,9 @@ Kept in state.db, up to the cut E (the newest scan less WINDOW_H; every row afte
   e_sale   every equipment sale of an item with a normal copy: its group, price, seller, copy, fair price, clean normal
            price then and kind
   e_copy   every listed copy at its first reading (its id: that listing's), the same
+  e_ask    each seller's listing of a copy (item, serial, seller, stats and slots left): from when (t0) to its latest
+           reading (t), at its latest price; kept STOOD_D + 1 days. A copy's newest one is who lists it now: the buy
+           cap's asks
 An item whose normal copy changes (the middle of its clean sales' stats moved) has its kept rows' kinds, clean normal
 prices and labels made again from these tables; the Fair tab then draws that item's line again (fair.py, from its own
 history file). An item that gets its normal copy now (its third clean sale) is read whole from the database.
@@ -67,6 +71,8 @@ CREATE TABLE IF NOT EXISTS e_copy (cid INTEGER PRIMARY KEY, item INTEGER, cell I
     serial TEXT, h TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER);
 CREATE INDEX IF NOT EXISTS e_copy_serial ON e_copy(serial, h);
 CREATE INDEX IF NOT EXISTS e_copy_item ON e_copy(item, t);
+CREATE TABLE IF NOT EXISTS e_ask (item INTEGER, serial TEXT, seller TEXT, cell INTEGER, t0 INTEGER, t INTEGER, price REAL,
+    PRIMARY KEY (item, serial, seller, cell));
 """
 local = lambda t: datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M")   # noqa: E731
 
@@ -300,7 +306,7 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     whole = whole or e_old is None or self._meta("e_version") != 1 or e_old > e_new
     st.execute("BEGIN")
     if whole:
-        st.executescript("DELETE FROM e_item; DELETE FROM e_cell; DELETE FROM e_sale; DELETE FROM e_copy; BEGIN;")
+        st.executescript("DELETE FROM e_item; DELETE FROM e_cell; DELETE FROM e_sale; DELETE FROM e_copy; DELETE FROM e_ask; BEGIN;")
         self.items, self.cells, self.finals, self.types, e_old = {}, {}, _Finals({}), set(), None
     else:
         st.execute("DELETE FROM e_sale WHERE t > ?", (e_old,))
@@ -534,6 +540,25 @@ def _price(self, lo, hi, sales, fresh):
         o = np.lexsort((np.arange(len(rd["t"])), rd["t"], rd["serial"], rd["item"]))
         end = np.r_[np.flatnonzero((np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)), len(o) - 1]
         last = o[end]
+        # each seller's listing of a copy kept (e_ask), first to latest reading: the buy cap's asks, a relisted or
+        # marked-down copy at what it asks now
+        s0 = np.flatnonzero(np.r_[True, (np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)
+                                  | (np.diff(rd["seller"][o]) != 0) | (np.diff(rd["cell"][o]) != 0)])
+        s1 = o[np.r_[s0[1:] - 1, len(o) - 1]]
+        s0 = o[s0]
+        who, ser = {v: k_ for k_, v in sellers.items()}, {v: k_ for k_, v in serials.items()}
+        if lo is not None and not st.execute("SELECT 1 FROM e_ask LIMIT 1").fetchone():
+            # (the first run with this table, 2026-11-26: the copies of the days before this run's readings from their first
+            #  listings, what the cap was taken from until now, so it is no weaker while the table fills)
+            st.execute("INSERT OR IGNORE INTO e_ask SELECT item, serial, COALESCE(seller, ''), cell, t, t, price FROM e_copy "
+                       "WHERE t >= ? AND serial IS NOT NULL", (hi - (EF.STOOD_D + 1) * 24 * H,))
+        st.executemany(
+            "INSERT INTO e_ask VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item, serial, seller, cell) DO UPDATE SET "
+            "t0 = MIN(e_ask.t0, excluded.t0), t = excluded.t, price = excluded.price WHERE excluded.t >= e_ask.t",
+            ((int(rd["item"][z]), ser[int(rd["serial"][z])], who[int(rd["seller"][z])] or "", int(rd["cell"][z]), int(rd["t"][a]),
+              int(rd["t"][z]), 10 ** float(rd["y"][z])) for a, z in zip(s0.tolist(), s1.tolist())))
+        st.execute("DELETE FROM e_ask WHERE t < ?", (hi - (EF.STOOD_D + 1) * 24 * H,))
+        del s0, s1, who, ser
         j = np.searchsorted(sc, (rd["shop"][last] << 42) | rd["t"][last], "right")
         nxt = sc[np.minimum(j, len(sc) - 1)] if len(sc) else np.zeros(len(last), np.int64)
         g_last = np.where((j < len(sc)) & ((nxt >> 42) == rd["shop"][last]), nxt & ((1 << 42) - 1), np.iinfo(np.int64).max)
@@ -679,19 +704,27 @@ def _write(self, out, hours=WINDOW_H):
     stood_of, D_ = {}, EF.STOOD_D * 24 * H
 
     def stood(item, c, ti, seller, serial):
-        """equip_feed.price's buy cap as of ti: the cheapest copy of the group another seller first listed STOOD_H to
-        STOOD_D before ti, not sold before ti (None: none)."""
+        """equip_feed.price's buy cap as of ti: the cheapest copy of the group another seller had listed then (listed so
+        since before ti, last read in the STOOD_D days before it or later), not seen sold between that reading and ti;
+        at its latest price (a copy marked down after ti: that price). None: none."""
         if item not in stood_of:
-            sold = dict(st.execute("SELECT serial, MIN(t) FROM e_sale WHERE item = ? AND serial IS NOT NULL GROUP BY serial", (item,)))
+            sold = {}
+            for sr, ts in st.execute("SELECT serial, t FROM e_sale WHERE item = ? AND serial IS NOT NULL ORDER BY t", (item,)):
+                sold.setdefault(sr, []).append(ts)
             by = {}
-            for cc, tc, p, sl, sr in st.execute("SELECT cell, t, price, seller, serial FROM e_copy WHERE item = ? AND t >= ? "
-                                                "AND serial IS NOT NULL ORDER BY t", (item, since - D_)):
-                by.setdefault(cc, []).append((tc, p, sl, sr, sold.get(sr)))
-            stood_of[item] = {cc: ([r[0] for r in v], v) for cc, v in by.items()}
-        T, V = stood_of[item].get(c, ((), ()))
+            rows = st.execute("SELECT serial, cell, t0, t, price, seller FROM e_ask WHERE item = ? ORDER BY serial, t0", (item,)).fetchall()
+            for k, (sr, cc, t0, ta, p, sl) in enumerate(rows):
+                nxt = rows[k + 1][2] if k + 1 < len(rows) and rows[k + 1][0] == sr else float("inf")   # (the copy's next listing)
+                if sl not in OURS and ta >= since - D_:
+                    by.setdefault(cc, []).append((t0, nxt, ta, p, sl, sr, sold.get(sr, ())))
+            stood_of[item] = by
         best = None
-        for _, p, sl, sr, ts in V[bisect.bisect_left(T, ti - D_):bisect.bisect_left(T, ti - EF.STOOD_H * H)]:
-            if sl != seller and sr != serial and (ts is None or ts >= ti) and (best is None or p < best):
+        for t0, nxt, ta, p, sl, sr, ts in stood_of[item].get(c, ()):
+            if t0 < ti <= nxt and ta >= ti - D_ and sl != seller and sr != serial and (best is None or p < best):
+                if ta < ti:   # (read again after ti: still listed then)
+                    k = bisect.bisect_left(ts, ta)
+                    if k < len(ts) and ts[k] < ti:
+                        continue
                 best = p
         return None if best is None else round(best)
     out_rows, timed, unpriced, used = [], 0, 0, set()
@@ -756,11 +789,12 @@ def _write(self, out, hours=WINDOW_H):
             if count[c] >= EF.IDENT_MIN:
                 final, L = self.finals[(item, c)]
                 groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": [], "w": []})
-        if groups:   # the asks that stood: copies first read STOOD_H to STOOD_D before, not sold since (equip_feed.price)
-            sold = {s for (s,) in st.execute("SELECT serial FROM e_sale WHERE item = ? AND t < ?", (item, t_cut))}
-            for c, p, seller, serial in st.execute("SELECT cell, price, seller, serial FROM e_copy WHERE item = ? AND t >= ? "
-                                                   "AND t < ? AND serial IS NOT NULL", (item, t_cut - EF.STOOD_D * 24 * H, t_cut - EF.STOOD_H * H)):
-                if c in groups and serial not in sold:
+        if groups:   # each copy listed in the last STOOD_D days, at its latest listing, not seen sold since (equip_feed.price)
+            sold = dict(st.execute("SELECT serial, MAX(t) FROM e_sale WHERE item = ? AND serial IS NOT NULL GROUP BY serial", (item,)))
+            for c, p, seller, serial, ta in st.execute("SELECT cell, price, seller, serial, MAX(t) FROM e_ask WHERE item = ? "
+                                                       "GROUP BY serial", (item,)):   # (each copy's newest listing: who lists it now)
+                if (c in groups and ta >= t_cut - EF.STOOD_D * 24 * H and seller not in OURS   # (our own stores': no offers to us)
+                        and sold.get(serial, -1) < ta):
                     groups[c][1]["w"].append([round(p), seller, serial])
             for _, g in groups.values():   # (only the cheapest counts: each seller's cheapest, 3 sellers cover the
                 by = {}                    #  offering seller and copy, which the buyer leaves out)
@@ -774,7 +808,7 @@ def _write(self, out, hours=WINDOW_H):
             if len(idx):
                 _, k = np.unique(S[idx][::-1], return_index=True)
                 for j in idx[len(idx) - 1 - k]:
-                    if C[j] in groups:
+                    if C[j] in groups and names[int(W[j])] not in OURS:
                         groups[C[j]][1]["a"].append([round(10 ** float(P[j])), names[int(W[j])], skeys[int(S[j])]])
         return f'"{item}":' + js(dict(groups.values())) if groups else None
     tmp = os.path.join(out, "equip_feed.json.tmp")

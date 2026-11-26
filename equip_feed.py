@@ -9,11 +9,19 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
          the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs; an ask
          over 10x that weighted median is no offer and left out (owner, 2026-11-25: a Fish Spear priced 69,357 from
          11,000 sales because two of its three asks were 100,000,000,000; backtest of 15 days: no buy changed)
-  fair used = under 10 identical sales: no higher than the cheapest identical copy another seller lists, else fair;
-         and never above the cheapest identical copy another seller listed 6 h to 3 days ago that hasn't sold since
-         (the buy limit only: the fair, the orders' fair and our store's price stay; owner, 2026-11-25, after a Vaulter
-         2000 at 750,000 from three week-old sales while eight copies stood unsold down to 199,999; backtest of 15 days:
-         no losing buy, was 10 for -3.0M, net +10.15M, was +9.17M)
+  sell = what the copy is worth to sell (our store's price, an order's fair): under 10 identical sales, the lower of fair
+         and the cheapest identical copy another seller lists now; else fair. An ask at or under our own bid on the fair
+         is a bargain (bought, by us too), not an offer to match (owner, 2026-11-26: "i thought we always list or have a
+         fair price of an equipment item as the lower of fair and lowest asking"; on 39,979 sales of 6 days the copies
+         with under 10 sales sold 9.6% under fair and 5.0% under this, the miss the same 20%; with 10+ sales the cheapest
+         ask is a worse price than fair, 20% against 12.7%: buyers don't find the cheapest copy)
+  fair used = the lower of sell and the cheapest identical copy another seller listed in the last 3 days that we haven't
+         seen sold: each copy at its latest listing, whoever lists it now, at its latest price (the buy limit only: most of
+         the cheap ones were bought unseen, so it is no price to sell at; owner, 2026-11-26: "we should definately factor
+         in offers. unsold and current", after a Steel Slain bought at 499,999 on a fair of 1,299,999 from five 3-day-old
+         sales while an identical copy, relisted, had stood from 1,210,000 down to 950,000 for 2.3 days. Before, since
+         2026-11-25: a copy only at its first listing, 6 h to 3 days old, and never once it had sold. 6 days' backtest:
+         32 buys for +5.65M, 1 losing; before 35 for +5.71M, 1 losing; with no cap 84, 26 losing)
   buy  = n >= 3, fair >= 40,000 and price <= (0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90)) x fair used
 
 Pure Python: the scraping PCs run it on every equipment offer."""
@@ -25,7 +33,7 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
        "Speed": "SPD", "Jump": "JMP", "Critical Rate": "CR", "Critical Damage": "CD"}   # (research/equip_scrolled/build.py)
 IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / IDENT_HL / MIN_ASKS; ask_comp's 10th)
 MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and CONS_N)
-STOOD_H, STOOD_D = 6, 3                               # the buy cap's asks: first read this many hours to days before
+STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 CURVE = {"lo": 0.25, "hi": 0.75, "mid": 1_097_637, "g": 1.90}   # (the tab's FITTED, owner 2026-11-21)
 
@@ -84,9 +92,9 @@ def serial_key(serial):
 
 
 def price(group, seller, serial):
-    """{n, na, fair, c1, stood, fair_used, bid} of a copy of this group (the table's {"s": [[price, seller, serial]] its
-    sales in time order, "a": [[price, seller, serial]] its live asks, "w": the same of the asks that stood, STOOD_H to
-    STOOD_D old and unsold}) offered by seller, or None under IDENT_MIN sales."""
+    """{n, na, fair, c1, sell, stood, fair_used, bid} of a copy of this group (the table's {"s": [[price, seller, serial]]
+    its sales in time order, "a": [[price, seller, serial]] its live asks, "w": the same of the copies listed in the last
+    STOOD_D days and not seen sold, each at its latest listing}) offered by seller, or None under IDENT_MIN sales."""
     serial = serial_key(serial)   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     sales = [p for p, s, c in group["s"] if s != seller and (serial is None or serial_key(c) != serial)]
     n = len(sales)
@@ -99,11 +107,12 @@ def price(group, seller, serial):
     fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
     fair = 10 ** fair
     c1 = round(10 ** min(asks)) if asks else None
-    fu = min(fair, c1) if c1 is not None and n < CONS_N else fair
+    match = [10 ** a for a in asks if 10 ** a > share(fair) * fair]   # (an ask we would buy ourselves: a bargain, no offer)
+    sell = min(fair, min(match)) if match and n < CONS_N else fair
     stood = [p for p, s, c in group.get("w", ()) if s != seller and (serial is None or serial_key(c) != serial)]
     stood = min(stood) if stood else None
-    fu = min(fu, stood) if stood is not None else fu
-    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "stood": stood, "fair_used": fu, "bid": share(fu) * fu}
+    fu = min(sell, stood) if stood is not None else sell
+    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "fair_used": fu, "bid": share(fu) * fu}
 
 
 def decide(table, item_id, stats, price_each, seller, serial):
@@ -130,17 +139,29 @@ def self_check():
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0 and percentile([1.0, 2.0, 3.0, 4.0], 10) == 1.3
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is None
-    # the stood asks cap the buy limit, never the fair; the copy's own seller's and its own reading don't count
+    # the unsold copies of the last days cap the buy limit, never the fair nor the price to sell at; the copy's own seller's
+    # and its own reading don't count
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
          "w": [[199_999, "d", "04"], [150_000, "e", "05"]]}
     p = price(g, "x", None)
     assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["fair_used"] == 150_000 and p["bid"] < 150_000 * 0.3
+    assert p["sell"] == p["fair"]
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
     assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
     fish = {"s": [[10_999, f"s{k}", f"{k:02}"] for k in range(15)], "a": [[20_000, "a", "a1"], [100_000_000_000, "b", "b1"],
                                                                      [111_111_111_111, "c", "c1"]]}
     p = price(fish, "x", None)   # (the two parked asks left out: under 3 asks, the sales alone)
     assert p["na"] == 1 and round(p["fair"]) == 10_999 and p["c1"] == 20_000   # (a table without "w": as before)
+    # to sell: under 10 sales the lower of fair and the cheapest live ask, an ask we'd buy ourselves left out (the Steel
+    # Slain of 2026-11-26: five sales, fair 1,299,999, an identical copy listed at 949,999)
+    slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
+             "a": [[949_999, "SkyJ", "05"]], "w": [[949_999, "SkyJ", "05"]]}
+    p = price(slain, "Growths", "06")
+    assert round(p["fair"]) == 1_299_999 and p["sell"] == 949_999 and p["fair_used"] == 949_999 and 440_000 < p["bid"] < 445_000
+    p = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
+    assert p["sell"] == p["fair"] and p["fair_used"] == 300_000     # (a bargain: caps what we pay, not what we sell at)
+    many = dict(slain, s=slain["s"] * 2)                           # (10 sales: the fair alone to sell at)
+    assert price(many, "Growths", "06")["sell"] == price(many, "Growths", "06")["fair"]
     print("equip_feed self-check ok")
 
 
