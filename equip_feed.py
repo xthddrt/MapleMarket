@@ -6,7 +6,9 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
   a copy's group: same item, same stats (the tooltip's, data.py's TIP) and same enhancement slots left (cells.py)
   n    = of its group's last 20 sales (the table holds only those; owner, 2026-11-24), the other sellers', other copies'
   fair = n >= 3: half the weighted median of those sales (each weighing half as much as the one 5 sales newer) and half
-         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs
+         the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs; an ask
+         over 10x that weighted median is no offer and left out (owner, 2026-11-25: a Fish Spear priced 69,357 from
+         11,000 sales because two of its three asks were 100,000,000,000; backtest of 15 days: no buy changed)
   fair used = under 10 identical sales: no higher than the cheapest identical copy another seller lists, else fair;
          and never above the cheapest identical copy another seller listed 6 h to 3 days ago that hasn't sold since
          (the buy limit only: the fair, the orders' fair and our store's price stay; owner, 2026-11-25, after a Vaulter
@@ -24,6 +26,7 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
 IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / IDENT_HL / MIN_ASKS; ask_comp's 10th)
 MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and CONS_N)
 STOOD_H, STOOD_D = 6, 3                               # the buy cap's asks: first read this many hours to days before
+ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 CURVE = {"lo": 0.25, "hi": 0.75, "mid": 1_097_637, "g": 1.90}   # (the tab's FITTED, owner 2026-11-21)
 
 
@@ -92,6 +95,7 @@ def price(group, seller, serial):
     y = [math.log10(p) for p in sales]
     s5 = wmedian(y, [0.5 ** ((n - 1 - k) / IDENT_HL) for k in range(n)])
     asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or serial_key(c) != serial)]
+    asks = [a for a in asks if a <= s5 + math.log10(ASK_MAX)]
     fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
     fair = 10 ** fair
     c1 = round(10 ** min(asks)) if asks else None
@@ -132,7 +136,11 @@ def self_check():
     p = price(g, "x", None)
     assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["fair_used"] == 150_000 and p["bid"] < 150_000 * 0.3
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
-    assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None   # (a table without "w": as before)
+    assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
+    fish = {"s": [[10_999, f"s{k}", f"{k:02}"] for k in range(15)], "a": [[20_000, "a", "a1"], [100_000_000_000, "b", "b1"],
+                                                                     [111_111_111_111, "c", "c1"]]}
+    p = price(fish, "x", None)   # (the two parked asks left out: under 3 asks, the sales alone)
+    assert p["na"] == 1 and round(p["fair"]) == 10_999 and p["c1"] == 20_000   # (a table without "w": as before)
     print("equip_feed self-check ok")
 
 

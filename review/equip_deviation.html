@@ -101,6 +101,8 @@
     </section>
     <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="cons" type="checkbox" checked> Conservative fair:
       for a copy with <b>under 10 identical sales</b>, no higher than the cheapest identical copy another seller lists right then (reselling, that is the one to undercut); the S-curve bid is taken on it</label></div>
+    <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="stood" type="checkbox" checked> Stood cap:
+      the fair used is never above the cheapest identical copy another seller listed <b>6 h to 3 days</b> before and that hadn't sold by then (owner, 2026-11-25; the live buyer's rule, equip_feed.py). Listings priced over 10× the sales are no offer and never count in the fair.</label></div>
     <div class="rulefoot"><button class="btn" id="reset">Back to the fitted numbers</button></div>
     <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
@@ -137,7 +139,7 @@
 </main>
 <script>
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
-  ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["fu", "Fair used"], ["pf", "Price ÷ fair used"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
+  ["price", "Price"], ["fair", "Fair (model)"], ["c1", "Cheapest other listing"], ["w", "Cheapest stood 6 h–3 d"], ["fu", "Fair used"], ["pf", "Price ÷ fair used"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
   ["profit", "Profit at fair"], ["pick", "S-curve buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
 // The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
@@ -149,7 +151,7 @@ const MIN_FAIR = 40000;
 const CONS_N = 10;   // (owner, 2026-11-21: "do the conservative switch only under 10 identical sales": more sales, a fair to trust)   // (owner, 2026-11-21: "include in the buy trigger that it is 40k or more value": the fit's range)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" ? (r.c1 ?? Infinity) : r[k];
+const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
 function curveRule() {   // (a box left empty or out of range: the fitted number; a floor over the ceiling: the ceiling)
   const hi = num("cceil", FITTED.hi);
@@ -162,6 +164,7 @@ function recompute() {
     // (the fair used: the model's, or no higher than the cheapest other identical listing; owner 2026-11-17, restored 2026-11-21:
     //  "that needs to be a buying trigger consideration")
     r.fu = $("cons").checked && r.c1 != null && r.n < CONS_N ? Math.min(r.fair, r.c1) : r.fair;
+    if ($("stood").checked && r.w != null) r.fu = Math.min(r.fu, r.w);   // (equip_feed.price's cap; owner, 2026-11-25)
     r.bid = r.fu > 0 ? (C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / r.fu, C.g))) * r.fu : null;
     r.profit = (1 - FEE) * r.fu - r.price;
     r.pick = r.src === "sales" && r.n >= 3 && r.fair >= MIN_FAIR && r.bid != null && r.price <= r.bid ? 1 : 0;   // (only a fair from 3+ identical sales)
@@ -195,7 +198,7 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
     <td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.fu)}</td>
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.w)}</td><td>${fmt(r.fu)}</td>
     <td>${(r.price / r.fu).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
     <td>${r.n}</td><td>${fmt(r.profit)}</td>
     <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");
@@ -210,6 +213,7 @@ function draw() {
 ["q", "kind", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
 ["cfl", "cceil", "cmid", "cgam"].forEach(id => $(id).addEventListener("input", recompute));
 $("cons").addEventListener("change", recompute);
+$("stood").addEventListener("change", recompute);
 $("reset").onclick = () => { setBoxes(FITTED); recompute(); };
 setBoxes(FITTED);
 $("prev").onclick = () => { page--; draw(); };
@@ -243,7 +247,10 @@ function evidence(r) {
   h += `<h3>How the fair price was made</h3><p class="lead">The last ${LAST_N} sales of identical copies, less this seller's and this copy's: ${used.length} left, ` +
        `their weighted median, the newest counting most (each sale half as much as the one 5 sales newer), <b>${fmt(ev.s5)}</b>` +
        (A != null ? `, and the lowest 10% of the ${ev.an} identical copies other sellers listed then, <b>${fmt(A)}</b>: half each, averaged on a log scale` : ` (fewer than 3 identical copies listed by other sellers: the sales alone)`) +
-       `. Never this copy's own sales or listings, nor its seller's.</p>`;
+       (ev.x ? `; ${ev.x} listing${ev.x > 1 ? "s" : ""} priced over 10× those sales left out (no real offer)` : "") +
+       `. Never this copy's own sales or listings, nor its seller's.</p>` +
+       (r.w != null ? `<p class="lead">The cheapest identical copy another seller listed 6 h to 3 days before and still unsold then: <b>${fmt(r.w)}</b>` +
+                      (r.w < r.fair ? ` — the fair used is no higher (the buyer's stood cap)` : "") + ".</p>" : "");
   h += `<h3>The sales of identical copies it used (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
   if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
   const recent = before.slice(-40).reverse();

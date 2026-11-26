@@ -4,7 +4,9 @@ equipment factors and labels), from the rows of the last day and what is kept of
 
 The rule is that file's (its docstring): a copy's group is its item, stats and slots left; its fair price at a time is
 half the weighted median of the group's last LAST_N sales before it (less its own seller's and copy's; 3 or more) and
-half the 10th percentile of the group's live asks by other sellers (3 or more), in logs.
+half the 10th percentile of the group's live asks by other sellers (3 or more; an ask over EF.ASK_MAX x those sales'
+median left out), in logs. Each row of the tab also carries the buy cap equip_feed.price takes (its "w": the cheapest
+copy of the group another seller listed STOOD_H to STOOD_D before it, not sold before it), so the tab's BUY is the rule's.
 
 Kept in state.db, up to the cut E (the newest scan less WINDOW_H; every row after it is priced again at each run):
   e_item   each item's type, its clean sales' stats (for its normal copy) and the normal copy its kept rows were made with
@@ -21,6 +23,7 @@ it was priced (the whole pass ends an ask when the copy's LAST reading's shop is
 row may know of); a changed item's rows from before its first clean normal sale keep no clean normal price unless they
 had the asks' one; the groups', sellers' and copies' numbers in the tab's file are this run's own.
 """
+import bisect
 import hashlib
 import json
 from array import array
@@ -47,10 +50,11 @@ H = 3600 * 1000
 BASE_N = 50
 MIN_SIGMA_N = 30
 ASKS_SHOWN = 8
+ASK_LOG_MAX = math.log10(EF.ASK_MAX)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
-        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold"]
+        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w"]
 SHOP = "s.seller || '|' || s.channel || '|' || s.room"
 JD_UNIX_MS = 210866760000000   # (SQLite's julian day number in ms at the Unix epoch)
 SCHEMA = """
@@ -558,7 +562,7 @@ def _price(self, lo, hi, sales, fresh):
             idx = idx[len(idx) - 1 - k]
         return P[idx], W[idx], C[idx]
     S, A = np.full(n, np.nan), np.full(n, np.nan)
-    ns, na = np.zeros(n, int), np.zeros(n, int)
+    ns, na, nx = np.zeros(n, int), np.zeros(n, int), np.zeros(n, int)
     o = np.lexsort((np.arange(n), A_["t"], A_["cell"], A_["item"]))
     b = np.r_[0, np.flatnonzero((np.diff(A_["item"][o]) != 0) | (np.diff(A_["cell"][o]) != 0)) + 1, n] if n else np.zeros(1, int)
     for a, z in zip(b[:-1], b[1:]):
@@ -585,6 +589,8 @@ def _price(self, lo, hi, sales, fresh):
         item, c = int(A_["item"][i]), int(A_["cell"][i])
         P, W, C = live(item, int(A_["t"][i]), int(A_["serial"][i]))
         p = P[(C == c) & (W != A_["seller"][i])]
+        keep_ = p <= S[i] + ASK_LOG_MAX   # (an ask over EF.ASK_MAX x the sales: no offer, equip_feed.price)
+        nx[i], p = len(p) - int(keep_.sum()), p[keep_]
         if len(p):
             c1[i] = p.min()
         if len(p) >= EF.MIN_ASKS:
@@ -615,7 +621,7 @@ def _price(self, lo, hi, sales, fresh):
     st.executemany("INSERT OR REPLACE INTO e_sale VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ins_s)
     st.executemany("INSERT OR REPLACE INTO e_copy VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ins_c)
     self.win = {"R": A_, "y": y, "seg": seg, "real": real, "mine": mine, "ident": ident, "fair": fair, "S": S, "A": A, "ns": ns,
-                "na": na, "c1": c1, "base": base, "extra": extra, "live": live, "asks": asks, "names": names, "skeys": skeys,
+                "na": na, "nx": nx, "c1": c1, "base": base, "extra": extra, "live": live, "asks": asks, "names": names, "skeys": skeys,
                 "sellers": sellers, "serials": serials,
                 "last_ms": max(last_ms.values(), default=0), "keep": hi, "hi": hi}
 
@@ -630,7 +636,10 @@ def _evidence(w, i):
     if w["na"][i]:
         P, W, C = w["live"](int(R["item"][i]), int(R["t"][i]), int(R["serial"][i]))
         p = np.sort(P[(C == R["cell"][i]) & (W != R["seller"][i])])
+        p = p[p <= w["S"][i] + ASK_LOG_MAX]
         ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(w["A"][i]))
+    if w["nx"][i]:
+        ev["x"] = int(w["nx"][i])   # (asks over EF.ASK_MAX x the sales, left out)
     if np.isfinite(w["base"][i]):
         ev["b"] = round(10 ** w["base"][i])
     return ev
@@ -667,6 +676,24 @@ def _write(self, out, hours=WINDOW_H):
     half = lambda v: float(np.subtract(*np.percentile(v, [84, 16])) / 2) if len(v) else np.nan   # noqa: E731
     every = half(np.concatenate([np.frombuffer(v, float) for v in res.values() if len(v)]) if any(len(v) for v in res.values()) else [])
     sig = {g: half(np.frombuffer(res[g], float)) if len(res[g]) >= MIN_SIGMA_N else every for g in res}
+    stood_of, D_ = {}, EF.STOOD_D * 24 * H
+
+    def stood(item, c, ti, seller, serial):
+        """equip_feed.price's buy cap as of ti: the cheapest copy of the group another seller first listed STOOD_H to
+        STOOD_D before ti, not sold before ti (None: none)."""
+        if item not in stood_of:
+            sold = dict(st.execute("SELECT serial, MIN(t) FROM e_sale WHERE item = ? AND serial IS NOT NULL GROUP BY serial", (item,)))
+            by = {}
+            for cc, tc, p, sl, sr in st.execute("SELECT cell, t, price, seller, serial FROM e_copy WHERE item = ? AND t >= ? "
+                                                "AND serial IS NOT NULL ORDER BY t", (item, since - D_)):
+                by.setdefault(cc, []).append((tc, p, sl, sr, sold.get(sr)))
+            stood_of[item] = {cc: ([r[0] for r in v], v) for cc, v in by.items()}
+        T, V = stood_of[item].get(c, ((), ()))
+        best = None
+        for _, p, sl, sr, ts in V[bisect.bisect_left(T, ti - D_):bisect.bisect_left(T, ti - EF.STOOD_H * H)]:
+            if sl != seller and sr != serial and (ts is None or ts >= ti) and (best is None or p < best):
+                best = p
+        return None if best is None else round(best)
     out_rows, timed, unpriced, used = [], 0, 0, set()
     for i in win.tolist():
         ex = w["extra"][i]
@@ -685,7 +712,8 @@ def _write(self, out, hours=WINDOW_H):
                              round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", int(w["ns"][i]),
                              s24.get(item, 0), item, int(t[i]), c, int(R["seller"][i]) if seller is not None else -1,
                              int(R["serial"][i]), _evidence(w, i), seller, shop,
-                             round(10 ** w["c1"][i]) if np.isfinite(w["c1"][i]) else None, int(real[i])])
+                             round(10 ** w["c1"][i]) if np.isfinite(w["c1"][i]) else None, int(real[i]),
+                             stood(item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))])
             used.add(item)
     out_rows.sort(key=lambda x: x[9])
     spread = {kind: {"sales": [round(100 * (10 ** sig[g] - 1), 1), len(res[g])]} for g, kind in enumerate(KINDS) if len(res[g])}
@@ -731,7 +759,7 @@ def _write(self, out, hours=WINDOW_H):
         if groups:   # the asks that stood: copies first read STOOD_H to STOOD_D before, not sold since (equip_feed.price)
             sold = {s for (s,) in st.execute("SELECT serial FROM e_sale WHERE item = ? AND t < ?", (item, t_cut))}
             for c, p, seller, serial in st.execute("SELECT cell, price, seller, serial FROM e_copy WHERE item = ? AND t >= ? "
-                                                   "AND t < ?", (item, t_cut - EF.STOOD_D * 24 * H, t_cut - EF.STOOD_H * H)):
+                                                   "AND t < ? AND serial IS NOT NULL", (item, t_cut - EF.STOOD_D * 24 * H, t_cut - EF.STOOD_H * H)):
                 if c in groups and serial not in sold:
                     groups[c][1]["w"].append([round(p), seller, serial])
             for _, g in groups.values():   # (only the cheapest counts: each seller's cheapest, 3 sellers cover the
