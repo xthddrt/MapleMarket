@@ -79,6 +79,8 @@ def used(now=None, sp=None):
 def available(now=None, sp=None):
     """Seconds the account may stay in the game from now on (a day at most) with no 24 h holding more than LIMIT_S:
     each second in adds one, and the second 24 h before it, if it was in, drops out."""
+    if os.environ.get("MM_NO_LOGIN_LIMIT"):   # (owner, 2026-11-25: a runner they explicitly ask for is forced open)
+        return float(DAY_S)
     now = now or time.time()
     sp = spans(now) if sp is None else sp
     u = used(now, sp)
