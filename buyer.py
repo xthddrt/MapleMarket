@@ -366,20 +366,31 @@ def nx_blocked(item_id):
     return nx_trade.status(item_id) is not False
 
 
+NX_TOOLTIP_TRIES = 4   # hovers at an NX item's row before its tooltip counts as unreadable (two heights, twice)
+
+
 def nx_ready(hwnd, anchor, row, item_id, name):
-    """(True, None) if this NX item may be bought: its tooltip read before without "Untradable after transaction"; not
-    read yet on this PC: hovered now (the row in the shop window open), read, kept (nx_trade.learn), and decided on
-    that. (False, why) if it's untradable after a transaction, or its tooltip couldn't be read (two tries). The cursor
-    is left off the list (the buy's own row check reads the row)."""
+    """(True, None) if this NX item may be bought. The packet first (owner, 2026-11-26: "packets are just the most
+    accurate ... everything that can be packeted be done as a primary"): the item's record in the shop's packet
+    (nx_trade.record_status: an Elizabeth Dress at 6,000, fair 56,638, was skipped for its tooltip on 2026-11-25),
+    unless a tooltip read showed "Untradable after transaction" (never bought). No record (a shop read off the screen):
+    its tooltip, read before by any PC, else hovered now (the row in the shop window open, on the first page), read,
+    logged (nx_trade.learn) and decided on that ("if its tooltip is not logged, then log it. and then redecide").
+    (False, why) if it's untradable, or nothing says. The cursor is left off the list (the buy's own row check reads
+    the row)."""
     import nx_trade
     st = nx_trade.status(item_id)
-    if st is None:
+    rec = nx_trade.record_status(item_id)
+    if st is not True and rec is not None:
+        return (False, "an NX item untradable after a transaction (its record in the shop's packet): never bought") if rec \
+            else (True, None)
+    if st is None and row < sr.VISIBLE_ROWS:
         left, top, _, _ = sr.client_rect(hwnd)
         sr.move_mouse(left + 340, top + 748)   # (off the list: the reference shot has no tooltip)
         time.sleep(0.25)
         ref = sr.grab(hwnd)
         a = sr.find_anchor(ref) or anchor
-        for dy in (12, 24):
+        for dy in (12, 24, 12, 24)[:NX_TOOLTIP_TRIES]:
             # (the second try glided to straight from the first, its reference kept: owner, 2026-10-18, "you don't have
             # to move mouse out of the way then move back"; gliding even on a FAST buy order trip: no tooltip for a jump)
             cx, cy = a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + dy
@@ -397,8 +408,8 @@ def nx_ready(hwnd, anchor, row, item_id, name):
                 break
         sr.move_mouse(left + 340, top + 748)
         time.sleep(0.15)
-        if st is None:
-            return False, "an NX item whose tooltip couldn't be read (untradable after a transaction or not): not bought"
+    if st is None:
+        return False, "an NX item whose tooltip couldn't be read (untradable after a transaction or not): not bought"
     if st:
         return False, "an NX item untradable after a transaction (its tooltip): never bought"
     return True, None

@@ -27,6 +27,23 @@ try:
     checks.append(("no order: changed as before",
                    (room_mover.change_channel_persistently(None, 7, quiet, stop=lambda: False), list(tried)),
                    (True, ["entrance", 7])))
+    # a buy order's channel refused every time: tried 15 times, then given up (owner, 2026-11-26), a mismatch of the
+    # crawls' labels doesn't end it early
+    refused = []
+    channel.change_channel = lambda hwnd, ch, confirm=True: refused.append(ch) and False
+    saved_sleep, room_mover.time.sleep = room_mover.time.sleep, lambda s: None
+    channel.MISMATCHES.append(("since", 1, 2, 0))
+    try:
+        checks.append(("a refused channel for a buy order: 15 tries, then given up",
+                       (room_mover.change_channel_persistently(None, 9, quiet, tries_max=room_mover.ORDER_CHANNEL_TRIES),
+                        len(refused)), (False, 15)))
+        refused.clear()
+        checks.append(("... the store search's change still stops at a label mismatch", 
+                       (room_mover.change_channel_persistently(None, 9, quiet), len(refused)), (False, 1)))
+    finally:
+        channel.MISMATCHES.pop()
+        room_mover.time.sleep = saved_sleep
+        channel.change_channel = lambda hwnd, ch, confirm=True: tried.append(ch) or True
 
     O = {"id": 9, "machine": "pc", "seen_at": "2026-11-25T00:00:00-06:00", "channel": 5, "room": 2, "seller": "Bo",
          "slot": 1, "item_id": 4000001, "item_name": "Item", "price": 90, "bundle_size": 1, "units": 1, "sign_x": 1, "sign_y": 2}

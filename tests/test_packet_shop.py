@@ -17,7 +17,10 @@ import numpy as np  # noqa: E402
 import buyer  # noqa: E402
 import packet_shop as ps  # noqa: E402
 import shop_reader as sr  # noqa: E402
+import nx_trade  # noqa: E402
 
+nx_trade.RECORD_FILE = os.path.join(tempfile.mkdtemp(), "nx_record.json")   # (not this PC's record of NX items)
+nx_trade._records.clear()
 checks = []
 
 
@@ -358,8 +361,8 @@ try:
     nx_trade.status = lambda item_id: None
     hooked.clear()
     got = ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)
-    check("scan: an NX item not yet checked, on page 2: saved, but left out of the buy check (it would hover off screen)",
-          (len(got["items"]), [h[0] for h in hooked]), (7, [6]))
+    check("scan: an NX item not yet checked, on page 2: saved, and in the buy check by its record in the packet",
+          (len(got["items"]), [h[0] for h in hooked]), (7, [7]))
     nx_trade.status = lambda item_id: True
     hooked.clear()
     ps.scan(None, 17, (t0 + 29 * MS) / 1e9, log=logs.append)

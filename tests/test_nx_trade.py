@@ -13,6 +13,7 @@ import buyer
 
 F = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "nx")
 N.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")   # (not this PC's record)
+N.RECORD_FILE = os.path.join(tempfile.mkdtemp(), "nx_record.json")
 N.SHARE = False   # (nothing sent to or read from the server)
 N._data.clear()
 checks = []
@@ -32,7 +33,8 @@ checks.append(("read once: Safety Charm untradable, never bought; not hovered ag
                (N.status(5130000), buyer.nx_blocked(5130000), sr.nx_unknown({"item_name": "Safety Charm"})), (True, True, False)))
 checks.append(("read once: Hearts Tights tradable, bought", (N.status(1067081), buyer.nx_blocked(1067081)), (False, False)))
 checks.append(("a stat scroll isn't NX: not affected", buyer.nx_blocked(2040002), False))
-checks.append(("a buy order for an untradable NX item is declined", buyer.order_units({"item_id": 5130000})[0], 0))
+checks.append(("a buy order for an untradable NX item is declined",
+               buyer.order_units({"item_id": 5130000, "price": 1, "bundle_size": 1})[0], 0))
 checks.append(("a buy order for an NX item not read yet isn't declined for it (the trip reads its tooltip first)",
                "NX" in str(buyer.order_units({"item_id": 1702004, "price": 1, "bundle_size": 1})[1]), False))
 
@@ -49,6 +51,24 @@ checks.append(("another PC read it tradable: bought here without a hover", (N.st
 checks.append(("this PC read it tradable, another untradable: untradable (an OCR slip can miss the line, not invent it)",
                N.status(1067081), True))
 N.SHARE = False
+
+# The shop packet's record first (owner, 2026-11-26): it decides, unless a tooltip showed "Untradable" (never bought);
+# no record: the tooltip as before. No hover where a record decides (rows past the first page are never hovered).
+N.note_record(1057218, 1, "Elizabeth Dress")   # (NX equipment: tradable)
+N.note_record(5530000, 2, "Some Coupon")       # (an NX bundle: untradable)
+N.note_record(1057218, 2, "Elizabeth Dress")   # (kept the first time)
+checks.append(("the record: equipment tradable, a bundle untradable, none unknown",
+               (N.record_status(1057218), N.record_status(5530000), N.record_status(1050000)), (False, True, None)))
+checks.append(("an NX deal past the first page, tooltip not read: decided by its record",
+               (buyer.nx_ready(None, None, 6, 1057218, "Elizabeth Dress")[0], buyer.nx_ready(None, None, 6, 5530000, "Some Coupon")[0],
+                buyer.nx_ready(None, None, 6, 1050000, "Unknown NX")[0]), (True, False, False)))
+N.note_record(5130000, 1, "Safety Charm")
+checks.append(("a tooltip that showed Untradable: never bought, even with a record that says tradable",
+               buyer.nx_ready(None, None, 0, 5130000, "Safety Charm")[0], False))
+N.note_record(1067081, 2, "Hearts Tights")   # (its tooltip read tradable above, on this PC)
+N.SHARE, N._server["labels"] = False, {}
+checks.append(("the record first: a tooltip read tradable, the record a bundle: not bought (no hover: hwnd None)",
+               buyer.nx_ready(None, None, 0, 1067081, "Hearts Tights")[0], False))
 
 bad = 0
 for name, got, want in checks:

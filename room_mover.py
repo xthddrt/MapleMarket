@@ -1867,9 +1867,15 @@ def back_to_entrance(hwnd, log=print):
     return False
 
 
-def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None):
+ORDER_CHANNEL_TRIES = 15   # a buy order's channel: tried this many times while refused, then given up (owner, 2026-11-26:
+                          # "couldn't get to channel keeps trying for up to 15 times of rejection. then give up")
+
+
+def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tries_max=None):
     """The money account going to a buy order (owner, 2026-10-11: "keeps trying that channel"): change to channel ch,
-    trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(). True if there.
+    trying again every few seconds while it's full or busy, for up to orders.channel_retry_s(), or tries_max tries (a
+    buy order's trip: ORDER_CHANNEL_TRIES; a mismatch of the crawls' channel labels doesn't end those, the trip labels
+    no crawl: order 72, 2026-11-24, failed its channel). True if there.
     stop: a callable asked before every try; True gives the change up (the store search's: a buy order came, and a
     full channel was tried for up to 30 minutes with the order waiting)."""
     import channel
@@ -1883,10 +1889,13 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None):
             return False
         if channel.change_channel(hwnd, ch, confirm=confirm):
             return True
-        if channel.MISMATCHES:
+        if channel.MISMATCHES and tries_max is None:
             return False
         tries += 1
-        if time.time() > end:
+        if tries_max is not None and tries >= tries_max:
+            log(f"  channel {ch} refused {tries} times; giving up on it")
+            return False
+        if tries_max is None and time.time() > end:
             log(f"  channel {ch} still refused after {tries} tries; giving up on it")
             return False
         log(f"  channel {ch} refused (try {tries}); trying again")
@@ -1960,8 +1969,9 @@ def order_trip(hwnd, batch, log=print, db=None):
     results = None
     if not back_to_entrance(hwnd, log):
         results = {o["id"]: "failed: the money account couldn't get to the Entrance" for o in batch}
-    elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False):
-        results = {o["id"]: f"failed: couldn't get into channel {ch}" for o in batch}
+    elif channel.STATE["channel"] != ch and not change_channel_persistently(hwnd, ch, log, confirm=False,
+                                                                             tries_max=ORDER_CHANNEL_TRIES):
+        results = {o["id"]: f"failed: couldn't get into channel {ch} ({ORDER_CHANNEL_TRIES} tries)" for o in batch}
     else:
         sr.CHANNEL = channel.STATE["channel"]
         first = batch[0]

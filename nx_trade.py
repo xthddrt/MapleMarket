@@ -102,6 +102,50 @@ def _send_unsent():
     threading.Thread(target=send, daemon=True).start()
 
 
+# The shop packet's record of the item (owner, 2026-11-26: "can you not also use the packet data to log if an item is nx
+# tradable?"): the game server sends every NX item in one of three records, and over the 383 NX items whose tooltips the
+# PCs had read by then, the record told the answer every time: all 331 NX equipment (record 1) and all 6 pets (3) had no
+# "Untradable" line, all 25 untradable ones were bundles (2: coupons, slot films, boxes), and no bundle read tradable
+# (4 recordings of 2026-11-24..26, 77,000 rows; client-server docs/reference/fields/s-shops.md). The tooltip stays the
+# answer once read; the record decides only an item whose tooltip couldn't be read. Kept per item in RECORD_FILE (this
+# PC's: every PC sees the record itself), not sent to the server's tooltip labels.
+RECORD_FILE = os.path.join(ROOT, "logs", "nx_record.json")
+RECORD_UNTRADABLE = {1: False, 2: True, 3: False}   # record kind -> untradable
+_records = {}
+
+
+def _load_records():
+    if "d" not in _records:
+        try:
+            _records["d"] = json.load(open(RECORD_FILE, encoding="utf-8"))
+        except (OSError, ValueError):
+            _records["d"] = {}
+    return _records["d"]
+
+
+def note_record(item_id, kind, name=None, where=""):
+    """The shop packet's record kind (1 equipment, 2 bundle, 3 pet) of an NX item seen in a shop, kept the first time."""
+    d = _load_records()
+    if str(item_id) in d or kind not in RECORD_UNTRADABLE:
+        return
+    with _lock:
+        d[str(item_id)] = {"name": name, "record": kind, "untradable": RECORD_UNTRADABLE[kind],
+                           "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
+        try:
+            os.makedirs(os.path.dirname(RECORD_FILE), exist_ok=True)
+            with open(RECORD_FILE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=1)
+            os.replace(RECORD_FILE + ".tmp", RECORD_FILE)
+        except OSError:   # (kept in memory all the same)
+            pass
+
+
+def record_status(item_id):
+    """By the shop packet's record: True untradable, False tradable, None no record seen."""
+    r = _load_records().get(str(item_id))
+    return None if r is None else r["untradable"]
+
+
 def status(item_id):
     """True: untradable after a transaction (never bought); False: its tooltip had no such line; None: not read yet by
     this PC nor any other (the server's labels). Untradable if this PC or any other read it so."""

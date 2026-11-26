@@ -1223,6 +1223,9 @@ def listing(slot, position):
                               slot["qty"] if slot["kind"] == 2 else slot["per"]),
           "serial": slot["serial"], "upgrades": slot["upgrades"], "expires_at": slot["expires_at"], "tag": slot["tag"],
           "pet_name": slot["pet_name"], "pet_level": slot["pet_level"]}
+    if sr.ITEM_IS_CASH.get(slot["item_id"]):   # (its record: whether it can be traded on, nx_trade.note_record)
+        import nx_trade
+        nx_trade.note_record(slot["item_id"], slot["kind"], name, f"ch{sr.CHANNEL}")
     if slot["kind"] == 1:
         stats = {}
         if sr.ITEM_TYPES.get(name):
@@ -1387,10 +1390,12 @@ def _scan(hwnd, room, since, log, shot=True):
     sr.CURRENT_TITLE = header["title"]   # (sent with buy orders: the money account finds the shop by it)
     if sr.BUY_HOOK is not None:
         import nx_trade
-        # The dry-run buy check hovers an NX item whose tradability isn't known yet, at its row: only the first page is
-        # on screen, so such an item further down is left out of it (saved all the same); it's learnt on a first page.
+        # The dry-run buy check hovers an NX item whose tooltip isn't known yet, at its row: only the first page is on
+        # screen, so such an item further down is decided by its shop record (nx_trade.record_status), or left out of
+        # it when there's none (saved all the same; it's learnt on a first page).
         hover_safe = [i for i in items if i["position"] < sr.VISIBLE_ROWS or i["sold"]
-                      or not sr.ITEM_IS_CASH.get(i["item_id"]) or nx_trade.status(i["item_id"]) is not None]
+                      or not sr.ITEM_IS_CASH.get(i["item_id"]) or nx_trade.status(i["item_id"]) is not None
+                      or nx_trade.record_status(i["item_id"]) is not None]
         if len(hover_safe) < len(items):
             log(f"      buy check: {len(items) - len(hover_safe)} NX item(s) past the first page not checked for "
                 "trading yet left out of it")
