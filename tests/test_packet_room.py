@@ -229,6 +229,16 @@ try:
                                                      "x": 300 + OFF[0], "y": 5 + OFF[1]}}, {4: (None, None, "x")})
     checks.append(("... a top-row sign with nothing of it showing: the screen look", (look, why),
                    (None, "'top' is at the screen's edge (top row, not seen)")))
+    # a buy order's shop: only it has to be placed (order 124, 2026-11-25: another top-row shop unseen, the fast buy gave up)
+    import packet_shop as ps_
+    saved_rv = ps_.room_view
+    ps_.room_view = lambda room: {**view2, 9: {"title": "top", "shop_id": 9, "users": 0, "x": 300 + OFF[0], "y": 5 + OFF[1]}}
+    got = rc.order_click(None, 7, {"title": "t2"})
+    checks.append(("order_click: another shop unseen in the top row: the order's shop still placed by the server's list",
+                   got is not None and abs(got[0] - 706) < 60 and abs(got[1] - 60) < 60, True))
+    checks.append(("... the unseen shop's own order: not placed (the slow way)", rc.order_click(None, 7, {"title": "top"}),
+                   None))
+    ps_.room_view = saved_rv
     # a top-row balloon (2026-11-23: only its tail shows at the top edge): its tail tip is 42 px right of its point
     tailed = frame.copy()
     tailed[0:rc.BALLOON_TAIL.shape[0], 320:320 + rc.BALLOON_TAIL.shape[1]] = rc.BALLOON_TAIL   # tip (342, 8)

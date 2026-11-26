@@ -1378,8 +1378,11 @@ def order_click(hwnd, room, o):
     told (no server data, the room's view not learned here, no shop or several with that title)."""
     import packet_shop
     view = packet_shop.room_view(room)
-    look, why = packet_look(hwnd, room, view, {}) if view else (None, "no server list of this room")
     oids = [oid for oid, v in (view or {}).items() if v["title"] == o.get("title")]
+    # (only the order's shop has to be seen where the server puts it: every other shop counted as known; order 124,
+    #  2026-11-25: another shop's sign cut off in the top row ('Malaysia Boleh') sent NINANONA's to the slow way)
+    look, why = (packet_look(hwnd, room, view, {oid: None for oid in view if oid not in oids}) if len(oids) == 1
+                 else (None, "no server list of this room" if not view else None))
     p = next((p for p, oid in look["ids"].items() if oids == [oid]), None) if look else None
     if p is None:
         print(f"  fast buy: the server's list doesn't place {o.get('title')!r}: "
