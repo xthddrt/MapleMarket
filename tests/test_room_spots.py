@@ -44,11 +44,12 @@ checks.append(("an empty room 7 has free spots; room 12 isn't known to the spot 
 row = lambda ch, room, free, age: {"channel": ch, "room": room, "free": free, "shops": 15, "age_min": age}
 saved, saved_no = store.server_rooms, dict(store.NO_SPOT)
 store.server_rooms = lambda: [row(1, 7, 3, 50), row(2, 7, 2, 5), row(3, 7, 1, 1), row(4, 7, 5, 1), row(5, 7, 3, 300),
-                              row(6, 15, 3, 1), row(7, 7, 4, 20), row(8, 7, 3, 2)]
+                              row(6, 15, 3, 1), row(7, 7, 4, 20), row(8, 7, 3, 2),
+                              dict(row(9, 7, 3, 1), shops=6)]   # (6 shops, 3 free: 67% full, under ROOMY_FULL)
 store.NO_SPOT[(8, 7)] = time.time()
 try:
     checks.append(("rooms with 2-4 free spots, the newest count first (not 1 free, 5 free, 5 h old, room 15, or the one "
-                   "just found full)", store.roomy_places(), [(2, 7), (7, 7), (1, 7)]))
+                   "just found full, nor a room under 70% full)", store.roomy_places(), [(2, 7), (7, 7), (1, 7)]))
     local = []
     store.crawl_dbs = lambda: local.append(1) or []
     store.server_rooms = lambda: [row(3, 7, 1, 1)]

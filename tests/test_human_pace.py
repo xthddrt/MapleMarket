@@ -71,6 +71,17 @@ store.type_text("12345")
 fast = sum(slept)
 checks.append(("typing 5 digits: a person's 1.5x the scraper's", (0.35 <= typed <= 1.1, abs(typed / fast - 1.5) < 0.7),
                (True, True)))
+sr.HUMAN = True
+sr.HUMAN_PACE[0] = store.LIST_PACE   # (store.add_listing, while it fills the store)
+listing = sorted(click_waits() for _ in range(40))
+sr.HUMAN_PACE[0] = 1.0
+usual = sorted(click_waits() for _ in range(40))
+checks.append(("a click while listing (LIST_PACE): ~25% quicker than the person's usual, the rest before the press kept",
+               (0.6 <= listing[20] / usual[20] <= 0.9, min(slept) >= 0.0), (True, True)))
+store._add_listing, got = (lambda hwnd, e: (sr.HUMAN_PACE[0], "")), None
+checks.append(("add_listing runs at LIST_PACE and puts the usual pace back after", (store.add_listing(None, {})[0],
+               sr.HUMAN_PACE[0]), (store.LIST_PACE, 1.0)))
+sr.HUMAN = False
 import buyer  # noqa: E402
 sr.HUMAN, sr.RUSH = True, True
 buyer.time.sleep = lambda s: None

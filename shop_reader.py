@@ -393,6 +393,8 @@ HUMAN_HOVER_S = (0.09, 0.18)     # the cursor resting on its point before the pr
 HUMAN_KEY_S = (0.06, 0.1)        # a key held (the scraper: 0.04-0.08)
 HUMAN_REPEAT_S = (0.05, 0.11)    # between taps of the same key (backspaces), no look
 HUMAN_DOUBLE_S = (0.07, 0.12)    # between a double-click's presses (the scraper: 0.06-0.10)
+HUMAN_PACE = [1.0]   # the look, glide, key and typing times above times this; the rest on a point before a press isn't
+                     # (the game must see the cursor there first): store.add_listing's LIST_PACE while it fills the store
 _last_key = [None, 0.0]
 
 
@@ -423,7 +425,7 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     if dist < 1:
         return
     if duration is None and human():
-        duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1))
+        duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
     duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15)
     # Bend the path by pushing a control point off to one side of the straight line.
     bend = random.uniform(0.08, 0.2) * dist * random.choice((-1, 1))
@@ -457,9 +459,9 @@ def press_key(key):
     ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", or a letter/digit like "m")."""
     if human():
         again = _last_key[0] == key and time.time() - _last_key[1] < 0.6
-        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)))
+        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0])
     key_down(key)
-    time.sleep(random.uniform(*HUMAN_KEY_S) if human() else random.uniform(0.04, 0.08))
+    time.sleep(random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(0.04, 0.08))
     key_up(key)
     _last_key[:] = [key, time.time()]
 
@@ -536,7 +538,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     if human():
-        time.sleep(random.uniform(*HUMAN_LOOK_S))   # (a person sees the target, then moves)
+        time.sleep(random.uniform(*HUMAN_LOOK_S) * HUMAN_PACE[0])   # (a person sees the target, then moves)
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0

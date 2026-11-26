@@ -23,18 +23,18 @@ def mu_nu(M, mf):
 
 
 LIST_AT = 0.98   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-11-25: "lets do 2% under fair
-                 # and lets do rounded down to 9s with 3 leading digits"; research/sell_price/README.md: sale speed is flat
+                 # and lets do rounded down to 9s with 3 leading digits", then 2 leading digits, store_price; research/sell_price/README.md: sale speed is flat
                  # under fair and falls off a cliff above it, and a price right at fair is over the going price half the time)
 
 
 def store_price(fair, loc):
-    """Our store's price for an item at fair: loc x fair ROUNDED DOWN to 3 leading digits followed by 9s (owner,
-    2026-11-16: "sold at fair rounded down to the 999 ending logic"; 2026-10-17: "3 digits in front and rest are 9s",
-    then the closest such price, up or down): 188,000 -> 187,999; 188,600 -> 187,999; 1,880,000 -> 1,879,999; 47,682 ->
-    47,599; 5,996 -> 5,989; under 1,000, the whole mesos. The one definition: store.sell_price lists at it, margin()
-    counts it."""
+    """Our store's price for an item at fair: loc x fair ROUNDED DOWN to 2 leading digits followed by 9s, every price
+    (owner, 2026-11-25 23:4x: "all items should be listed with 2 free digits then 9s so 5 digit is 2 free"; was 3 leading
+    digits, 2026-10-17 to 11-25): 188,600 -> 179,999; 1,880,000 -> 1,799,999; 47,682 -> 46,999; 5,996 -> 5,899;
+    2,809 -> 2,799; 752 -> 749; under 100, the whole mesos. Always down (owner, 2026-11-16). The one definition:
+    store.sell_price lists at it, margin() counts it."""
     p = int(fair * loc)
-    step = 10 ** max(len(str(p)) - 3, 0)
+    step = 10 ** max(len(str(p)) - 2, 0)
     if step == 1:
         return max(1, p)
     return (p + 1) // step * step - 1          # (the nearest such price at or under p)

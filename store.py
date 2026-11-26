@@ -113,10 +113,10 @@ def _live_factors():
 
 
 def sell_price(fair, where=None, item_id=None, kind=None):
-    """Our store's price: 2% under fair, rounded down to three leading digits followed by 9s (owner, 2026-11-25: "lets do
-    2% under fair and lets do rounded down to 9s with 3 leading digits"): buy_rule.store_price(fair, buy_rule.LIST_AT).
-    44,444 -> 43,499; 2,903 -> 2,839; 32,392,993 -> 31,699,999; 18,186 -> 17,799; under 1,000 the whole mesos (999 ->
-    979). Why 2%, for every kind of item: research/sell_price/README.md (sale speed is flat under fair and collapses over
+    """Our store's price: 2% under fair, rounded down to two leading digits followed by 9s (owner, 2026-11-25: "lets do
+    2% under fair", then "all items should be listed with 2 free digits then 9s"): buy_rule.store_price(fair,
+    buy_rule.LIST_AT). 44,444 -> 42,999; 2,903 -> 2,799; 32,392,993 -> 30,999,999; 18,186 -> 16,999; 999 -> 979; under
+    100 the whole mesos. Was 3 leading digits until 2026-11-25 23:4x. Why 2%, for every kind of item: research/sell_price/README.md (sale speed is flat under fair and collapses over
     it; a price right at fair sits on the edge). Was (2026-11-25, earlier) the first two digits of fair then 9s; before
     that fair rounded down to the nearest ...999, three leading digits at fair (OWNER_DECISIONS 52), fair x the room's
     location factor x (1 - LIST_EXTRA). where / item_id / kind: don't change it."""
@@ -1014,8 +1014,11 @@ def wait_for(hwnd, tpls, timeout=BOX_WAIT_S):
 NAME_PACE = 1.0    # the store's name typed at this share of type_text's usual time a key: the scraper's own key times
                    # (owner, 2026-11-25: "humanize the speed at which the shop is opened. make it like the buy trigger
                    # as fast as you can for the opening"; 0.5 from 2026-10-17, keys held 0.02-0.04 s: not a person's)
-LIST_PAUSE_S = (0.3, 0.8)   # ... "and then more normal humanized input speed for the actual putting in of items and
-                            # prices": this pause before each item after the first (add_listing)
+LIST_PAUSE_S = (0.15, 0.4)  # ... "and then more normal humanized input speed for the actual putting in of items and
+                            # prices": this pause before each item after the first (add_listing; 0.3-0.8 until the
+                            # owner's "for the seller enter speed its still a little too slow", 2026-11-25 23:3x)
+LIST_PACE = 0.7             # ... and the person's look, glide, key and typing times while listing (shop_reader.HUMAN_PACE):
+                            # ~8.5-11 s an item before
 
 
 def type_text(text, pace=1.0):
@@ -1023,7 +1026,7 @@ def type_text(text, pace=1.0):
     gaps alike (owner, 2026-11-25: "i want the input time to be humanized"; the gap was 0.03 s after every key, and
     Shift went down and up in the same instant as its letter). At a person's pace (shop_reader.human): 1.5x as slow
     (2x until the owner's "a little faster", 2026-11-25), a key ~0.06-0.12 s and ~0.09-0.21 s from one to the next."""
-    pace *= 1.5 if sr.human() else 1
+    pace *= 1.5 * sr.HUMAN_PACE[0] if sr.human() else 1
 
     def tap(key):
         sr.key_down(key)
@@ -1231,7 +1234,15 @@ def _miss_moved(before, after, inv, slot):
 def add_listing(hwnd, e):
     """Put one planned listing in the store, its TO SELL box read back before OK: (ok, why). The store's list is
     checked once, after the last one (verify_listings; owner, 2026-10-12: "don't scroll constantly between each input
-    item. just one check at end")."""
+    item. just one check at end"). At LIST_PACE of a person's pace."""
+    sr.HUMAN_PACE[0] = LIST_PACE
+    try:
+        return _add_listing(hwnd, e)
+    finally:
+        sr.HUMAN_PACE[0] = 1.0
+
+
+def _add_listing(hwnd, e):
     MISS_MOVED[0] = True
     inv = ensure_open(hwnd)
     if inv is None:
@@ -2682,10 +2693,13 @@ def roomy_places(db=None, rooms=None):
     table = server_rooms() if db is None else None
     if table is not None:
         # (the server's table first: every scraper's latest count of each room, from the game server's own list of its
-        #  shops; ROOMY free spots, counted under ROOMY_FRESH_H hours ago, the newest count first)
+        #  shops; ROOMY free spots, ROOMY_FULL of the room taken, counted under ROOMY_FRESH_H hours ago, the newest count
+        #  first. Owner, 2026-11-25 23:2x: "i always want just few spots from full rooms": ch 29 room 6, 6 shops and 3
+        #  free, passed before the fullness check)
         want = set(ARRIVAL_SIGN_Y if rooms is None else rooms)
         picks = [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
                                       if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1]
+                                      and r.get("shops", 0) >= ROOMY_FULL * (r.get("shops", 0) + r["free"])
                                       and r["age_min"] <= ROOMY_FRESH_H * 60
                                       and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
         if picks:   # (none: a table just begun, 6 rooms an hour after its first count; this PC's crawls then, below)
