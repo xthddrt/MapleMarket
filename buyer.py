@@ -101,13 +101,15 @@ _held = {}                # item_id -> units that would have been bought this ru
 # Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
 # an item we don't trade (not NX, a stat scroll or stars, not an equipment copy the Equipment tab prices) is a buy when
-# its price each is at most npc_share(its total NPC value) x its NPC price: the S-curve the other buys use (buy_rule
-# .s_share), on the offer's NPC price x units for "fair" ("require more edge per smaller fair"). Fitted so an order
-# brings ~2,000 at the NPC (a buy trip's worth) and is never less than 25% under: 11 days of offers (2026-11-15..25),
-# 10.6 orders a day bringing 54k (5,094 each) where a flat 25% gave 71 a day bringing 88k, 60 of them under 2,000 each.
-NPC_CURVE = (0.0, 3_342, 4.15)   # floor, half-way total NPC value, steepness
-NPC_CEILING = 0.75               # ... and the most it pays: 25% under the NPC price (the flat rule before the curve)
-USE_NPC_CURVE = True             # False: the flat NPC_CEILING for every offer
+# it is at least 25% under its NPC price (NPC_CEILING) and its units bring at least NPC_MIN_PROFIT more at the NPC than
+# they cost, so a smaller lot needs a deeper discount: at exactly 25% under it takes 40,000 at the NPC, at half price
+# 20,000, and a lot worth 10,000 or less there is never a buy (owner,
+# 2026-11-26: "for npc buy triggers lets increase it from 2k to 10k minimum"; a trip closes our store for 1.7 to 3.5
+# minutes, 3,400 to 7,000 of its sales: research/optimize/stackable_floor/README.md). Until then an S-curve on the
+# lot's NPC value (floor 0, half-way 3,342, steepness 4.15), fitted so an order brought about 2,000: 10.6 orders a day
+# bringing 54k over 2026-11-15..25. Of the 3 real orders of 2026-11-26 (3,400 to 6,000 each) none reaches 10,000.
+NPC_CEILING = 0.75        # the most it pays: 25% under the NPC price
+NPC_MIN_PROFIT = 10_000   # the least a lot must bring at the NPC over its cost
 _npc = {}                 # item_id -> the game's NPC price each (game_items.npc_price; 0: none)
 HOLD_WINDOW_S = 12 * 3600  # live: units bought in this window count against the stock limit
 _bought = None            # live: [(time, item_id, units)] bought (logs/buys.jsonl, then this run's), loaded when first needed
@@ -431,19 +433,18 @@ def npc_price(item_id):
 
 def npc_share(total):
     """The most an offer of an item we sell to an NPC pays per unit, as a share of its NPC price, for an offer whose
-    units bring `total` at the NPC: the NPC S-curve (NPC_CURVE), or the flat NPC_CEILING."""
-    if not USE_NPC_CURVE:
-        return NPC_CEILING
+    units bring `total` at the NPC: NPC_CEILING, or less for a lot that would bring under NPC_MIN_PROFIT at it (0: no
+    price brings that much). For the limit an order shows; npc_buy decides."""
     if total <= 0:
         return 0.0
-    lo, mid, g = NPC_CURVE
-    return lo + (NPC_CEILING - lo) / (1 + (mid / total) ** g)
+    return max(0.0, min(NPC_CEILING, 1 - NPC_MIN_PROFIT / total))
 
 
 def npc_buy(item_id, each, units):
-    """True when `units` of an item at `each` are a buy to sell to an NPC (npc_share of its NPC price or less)."""
+    """True when `units` of an item at `each` are a buy to sell to an NPC: NPC_CEILING of its NPC price or less, and
+    NPC_MIN_PROFIT or more over their cost there (in whole mesos: a lot bringing exactly that much is a buy)."""
     npc = npc_price(item_id)
-    return npc > 1 and each <= npc_share(npc * units) * npc
+    return npc > 1 and each <= NPC_CEILING * npc and units * (npc - each) >= NPC_MIN_PROFIT
 
 
 def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):

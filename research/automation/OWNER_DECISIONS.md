@@ -744,3 +744,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    minutes (research/optimize/stackable_floor/README.md). Items bought to sell to an NPC keep their own rule. The
    Deviation tab's buys keep to both minimums (meta live_min). Every PC needs `git pull` and a restart. Tests:
    tests/test_buy_s_curve.py.
+
+58. **Bought to sell to an NPC: a lot must bring 10,000 (2026-11-26)**: "ok so for npc buy triggers lets increase it
+   from 2k to 10k minimum." buyer.NPC_MIN_PROFIT: an offer of an item we don't trade is a buy when it is at least 25%
+   under its NPC price (NPC_CEILING, as before) and its units bring 10,000 or more at the NPC over their cost
+   (buyer.npc_buy; the money account checks an order the same way before the trip). It replaces the S-curve on the
+   lot's NPC value fitted to about 2,000 an order (2026-11-25: 0, 3,342, 4.15), which a 10,000 minimum leaves nothing to
+   decide. Why: a trip closes our store for 1.7 to 3.5 minutes, 3,400 to 7,000 of its sales
+   (research/optimize/stackable_floor/README.md). The 3 real NPC orders of 2026-11-26 brought 3,400 to 6,000 each: none
+   would be sent now. The trip to the NPC at 25,000 held is unchanged. Every PC needs `git pull` and a restart. Tests:
+   tests/test_npc_buying.py.

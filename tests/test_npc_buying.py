@@ -25,18 +25,20 @@ buyer.npc_price = lambda iid: NPC.get(iid, 0)
 TRADED = {2040502, 5000000}
 buyer.traded = lambda iid: iid in TRADED
 
-# the curve: more edge for a smaller total NPC value, never less than 25% under
-share = {v: round(buyer.npc_share(v), 2) for v in (1000, 3000, 5000, 8000, 20000, 100000)}
+# the rule: at least 25% under the NPC price, and the lot brings 10,000 or more there over its cost (owner, 2026-11-26:
+# "for npc buy triggers lets increase it from 2k to 10k minimum"): more edge for a smaller lot
+share = {v: round(buyer.npc_share(v), 2) for v in (5000, 10000, 20000, 30000, 40000, 100000)}
 checks.append(("npc_share by the offer's total NPC value", share,
-               {1000: 0.0, 3000: 0.29, 5000: 0.63, 8000: 0.73, 20000: 0.75, 100000: 0.75}))
-checks.append(("npc_buy: 100 ores (10,000 at the NPC) at 74 each: a buy; at 76: not", (
-    buyer.npc_buy(4010005, 74, 100), buyer.npc_buy(4010005, 76, 100)), (True, False)))
+               {5000: 0.0, 10000: 0.0, 20000: 0.5, 30000: 0.67, 40000: 0.75, 100000: 0.75}))
+checks.append(("npc_buy: 400 ores (40,000 at the NPC) at 75 each, 10,000 more: a buy; at 76: not", (
+    buyer.npc_buy(4010005, 75, 400), buyer.npc_buy(4010005, 76, 400)), (True, False)))
+checks.append(("... 125 ores at 20 each, exactly 10,000 more: a buy; at 21 (9,875): not", (
+    buyer.npc_buy(4010005, 20, 125), buyer.npc_buy(4010005, 21, 125)), (True, False)))
+checks.append(("... 1,000 ores at 76 (24,000 more, but only 24% under): not", buyer.npc_buy(4010005, 76, 1000), False))
+checks.append(("... 100 ores at 66 (3,400 more: a buy until 2026-11-26): not", buyer.npc_buy(4010005, 66, 100), False))
 checks.append(("... 20 ores (2,000) at 10 each: not (too little to be worth a trip)", buyer.npc_buy(4010005, 10, 20), False))
 checks.append(("... a scroll (NPC 1) or NX (none): never", (buyer.npc_buy(2040502, 0.1, 999), buyer.npc_buy(5000000, 1, 9)),
                (False, False)))
-buyer.USE_NPC_CURVE = False
-checks.append(("USE_NPC_CURVE off: the flat 25% (20 ores at 75 each: a buy)", buyer.npc_buy(4010005, 75, 20), True))
-buyer.USE_NPC_CURVE = True
 
 # the scraper: a normal order, sent at once from its page check
 sent = []
@@ -46,17 +48,18 @@ buyer.sync_client.load_config = lambda: {"machine": "pc6"}
 buyer.feed = lambda: {}
 buyer.verified = lambda it: True
 sr.CURRENT_SIGN, sr.CURRENT_TITLE, sr.CHANNEL = (100, 200), "ores", 7
-page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 100, "position": 2},
-        {"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 20, "position": 3}]
+page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 200, "position": 2},
+        {"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 100, "position": 3}]
 buyer.on_page(page, 0, None, None, "Di", 6)
-checks.append(("on_page: 100 ores at 50 (5,000 more at the NPC): an order, slot 3; 20 at 50 (1,000 more): none",
-               [(o["item_id"], o["slot"], o["units"], o["expected_profit"], "purpose" in o) for o in sent],
-               [(4010005, 3, 100, 5000, False)]))
+checks.append(("on_page: 200 ores at 50 (10,000 more at the NPC): an order, slot 3; 100 at 50 (5,000 more): none",
+               [(o["item_id"], o["slot"], o["units"], o["expected_profit"], round(o["buy_limit"]), "purpose" in o) for o in sent],
+               [(4010005, 3, 200, 10000, 50, False)]))
 
 # the buyer: the same rule on the order
-o = {"item_id": 4010005, "price": 50, "bundle_size": 1, "units": 100}
+o = {"item_id": 4010005, "price": 50, "bundle_size": 1, "units": 200}
 checks.append(("order_units: the order still a buy: all its units", buyer.order_units(o),
-               (100, "a buy to sell to an NPC")))
+               (200, "a buy to sell to an NPC")))
+checks.append(("... one of 100 units from a PC on older code (5,000 more): declined", buyer.order_units(dict(o, units=100))[0], 0))
 checks.append(("... at 80 each: declined", buyer.order_units(dict(o, price=80))[0], 0))
 
 # the store: what we don't trade is sold to an NPC, never listed
