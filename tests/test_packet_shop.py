@@ -328,6 +328,10 @@ try:
     buyer.TEST_ORDERS[:] = [{"id": 1}]
     check("scan: a test order's trip: the screen is read (the buyer clicks its row)", ps.scan(None, 17, since, log=logs.append), None)
     buyer.TEST_ORDERS.clear()
+    buyer.ORDERS[:] = [{"id": 124}]
+    check("scan: a real order's careful way (order 124): the screen is read (the buyer clicks its row)",
+          ps.scan(None, 17, since, log=logs.append), None)
+    buyer.ORDERS.clear()
     check("scan: nothing opened since the click: the screen is read",
           ps.scan(None, 17, (t0 + 12 * MS) / 1e9 + 1, log=logs.append), None)   # (the shop before it: taken by a scan)
     ps.FEED.used.clear()                       # (as if the shop that opened 1 s before the click was never read)
@@ -457,6 +461,23 @@ os.utime(old_rec, (time.time() - 2 * ps.ACTIVE_S, time.time() - 2 * ps.ACTIVE_S)
 two_feed.poll()
 check("restart: a recording quiet for ACTIVE_S is let go", [os.path.basename(p) for p in two_feed.files],
       ["proxy-20261115-204932.jsonl"])
+
+# The careful way buys a real order's offer (order 124, 2026-11-25: read in its shop, "WOULD BUY (dry run)", not bought)
+import buyer  # noqa: E402
+bought = []
+saved = buyer.buy_order_now, buyer.verified, buyer.clear_box, buyer.feed
+buyer.buy_order_now = lambda hwnd, anchor, o, row, q, room, checked=False: bought.append((o["id"], row, q)) or "bought"
+buyer.verified, buyer.clear_box, buyer.feed = (lambda it: True), (lambda h: True), (lambda: None)
+o124 = {"id": 124, "item_id": 2044101, "price": 20000, "bundle_size": 1, "seller": "NINANONA", "slot": 4, "units": 1,
+        "item_name": "Two-handed Axe Attack Scroll: Intermediate"}
+page = [{"item_id": 2044101, "price": 20000, "bundle_size": 1, "position": p, "quantity": 1, "sold": False}
+        for p in (1, 3)]
+buyer.ORDERS[:] = [o124]
+checks.append(("careful way: another seller's shop, another slot: not bought",
+               (buyer.on_page(page[:1], 0, None, None, "Someone", 9), list(bought)), (0, [])))
+checks.append(("careful way: the order's shop: its offer bought at its row, once",
+               (buyer.on_page(page, 0, None, None, "NINANONA", 9), bought, buyer.ORDERS), (1, [(124, 1, 1)], [])))
+buyer.buy_order_now, buyer.verified, buyer.clear_box, buyer.feed = saved
 
 bad = 0
 for name, got, want in checks:

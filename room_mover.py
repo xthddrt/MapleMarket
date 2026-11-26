@@ -1985,6 +1985,7 @@ def order_trip(hwnd, batch, log=print, db=None):
                     if here == room:
                         set_location(room)
                         buyer.TEST_ORDERS[:] = [o for o in buyer.TEST_ORDERS if o in left]
+                        buyer.ORDERS[:] = [o for o in left if not buyer.is_test_order(o)]
                         room_crawler.crawl_room(hwnd, db, room, targets=left)
                         break
                     # The wrong room (owner, 2026-10-15: order 470, the rush into room 5 for room 10, closed as "not
@@ -2005,6 +2006,7 @@ def order_trip(hwnd, batch, log=print, db=None):
                 room_crawler.leave_shop(hwnd)
             finally:
                 buyer.TEST_ORDERS.clear()
+                buyer.ORDERS.clear()
             results = orders.outcomes(batch, since)
             if isinstance(wrong, int):   # (not "not seen": the offer was never looked at)
                 for o in batch:

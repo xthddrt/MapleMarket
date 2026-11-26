@@ -81,6 +81,7 @@ BUY_TRIES = 2             # a buy that got no confirmation is tried again (the r
 TEST_TAG = "-test"
 TEST_MAX_MESOS = 51   # (owner, 2026-10-12: test with an order of 50 mesos or less; was 100)
 TEST_ORDERS = []          # the money account's test orders of the current trip (room_mover.serve_orders)
+ORDERS = []               # the trip's real orders the fast way couldn't reach: bought as the room is read (_orders)
 RESULT_WAIT_S = 1.5       # for a message box after Enter (none: bought)
 _feed = {"items": {}, "meta": None, "pulled": 0.0, "warned": None}
 # Equipment (owner, 2026-11-21: "whatever those logic would have said to bought we buy and rest we dont"): the Equipment
@@ -518,6 +519,29 @@ def _test_orders(page, first_slot, hwnd, anchor, seller, room):
     return attempts
 
 
+def _orders(page, first_slot, hwnd, anchor, seller, room):
+    """The careful way's buy (room_crawler.crawl_room for the orders fast_order_visit couldn't reach): this page's
+    offer of each such order, bought as sent (buy_order_now). Until 2026-11-25 nothing bought them there: order 124
+    read its offer in the shop, "WOULD BUY (dry run)", and was reported not seen. Returns the buy attempts made."""
+    attempts = 0
+    for o in list(ORDERS):
+        for it in page:
+            if it.get("sold") or not verified(it) or not it.get("bundle_size"):
+                continue
+            if (it["item_id"], it.get("price"), it["bundle_size"]) != (o["item_id"], o["price"], o["bundle_size"]):
+                continue
+            if seller != o["seller"] and first_slot + it["position"] + 1 != o["slot"]:
+                continue
+            outcome = buy_order_now(hwnd, anchor, o, it["position"], it.get("quantity"), room)
+            print(f"      BUY {outcome}: {o['item_name']} slot {first_slot + it['position'] + 1} (order {o['id']}, "
+                  "the careful way)", flush=True)
+            clear_box(hwnd)
+            ORDERS.remove(o)
+            attempts += 1
+            break
+    return attempts
+
+
 def on_page(page, first_slot, hwnd, anchor, seller, room):
     """shop_reader.BUY_HOOK: called at the end of each page of a shop being read. Returns the number of buy attempts
     made (live; 0 in a dry run): the page may have changed (shop_reader then looks at it again before turning it)."""
@@ -525,6 +549,10 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         tried = _test_orders(page, first_slot, hwnd, anchor, seller, room)
         if tried:
             return tried   # (the page changed: shop_reader looks again and calls this with the new page)
+    if ORDERS:
+        tried = _orders(page, first_slot, hwnd, anchor, seller, room)
+        if tried:
+            return tried
     if own_store(seller):
         return 0   # (our other money account's store: never bought from, nor sent as an order)
     # (an offer this PC sees is never bought here, only sent as an order or logged: buys come from orders alone, owner
