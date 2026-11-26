@@ -45,3 +45,20 @@ is" (option A; buy_rule.STACK_MIN_FAIR, OWNER_DECISIONS 57). The floor stays 0.2
 Run again: `pull.py` and `pull_log.py` on the server (read-only; they write under /tmp there), their files copied next to
 these scripts, then `options.py`, `by_fair.py`, `liquidation.py`, `store_slots.py`, `store_time.py`. The pulled files hold
 seller names: not in git (.gitignore).
+
+## What one trip costs in store time (owner, 2026-11-26: "in time value only")
+
+From the same log (`trip_time.py`; 29 closures for a buy order, 27 with a spot found at once):
+
+| Step | Time |
+|---|---|
+| Store closed, the trip, the buy, back | 30 s |
+| A spot found and the store window up | 29 s median, 36 s mean |
+| Listing, each item | 7.8 s |
+| Opening | 2.5 s |
+| **In all, 4 listings (the median then)** | **102 s median (72-183)** |
+
+So about 70 s + 7.8 s a listing: 1.7 min at 4 listings, 2.5 min at 10, 3.5 min at a full 18. The 2 closures that found no
+spot at first were down 3 min. While standing the store sold 120,300 an hour (2,005 a minute; 18 sales, 57,000 an hour
+without the two biggest), so a trip's downtime is worth about 3,400 of sales at 4 listings (1,600 without those two) and
+about 7,000 at 18. Time only: not the spot given up, nor the 16 h a day the account may be in the game.
