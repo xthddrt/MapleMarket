@@ -563,6 +563,8 @@ def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
     you immediately can go to next step". Not at the set field alone: the next steps read the screen, dark till then)."""
     import packet_shop
     set_location(None)   # wherever this leads, it's to be confirmed
+    # (our moves in the recording: the client's side is read, its "enter portal" too, sent the moment Up takes one)
+    reads_client = not again_s and packet_shop.position() is not None
     t_up = time.time()
     sr.press_key("up")
     deadline, darkest, last_up = time.time() + wait, 255.0, time.time()
@@ -570,6 +572,9 @@ def up_into_new_map(hwnd, wait=3.0, log=print, again_s=None, by_server=False):
         f = sr.grab(hwnd)
         level = float(f[30:690:4, ::4].mean())
         darkest = min(darkest, level)
+        if reads_client and darkest >= FADE_DARK and time.time() - t_up >= NO_PORTAL_S \
+                and packet_shop.portal_since(t_up) is None:
+            return False   # (Up took no portal: not on one; not the whole wait for a fade that won't come)
         if again_s and darkest >= FADE_DARK and level > FADE_DARK * 2 and time.time() - last_up >= again_s:
             sr.press_key("up")   # (not once it has started to darken: that Up could take the next map's portal)
             last_up = time.time()
@@ -1061,6 +1066,9 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     With client-server's recording running, the game server's "set field" for the Entrance (after the Up) tells it
     instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
     the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
+    here = server_location()   # (off the exit, e.g. the buyer at its store's spot: onto it by the map first, no Up off it)
+    if isinstance(here, int) and to_door(hwnd, here, log) is False:
+        log("  the way to the exit by the map missed: the screen's way")
     t_up = time.time()
     if not up_into_new_map(hwnd, log=log, again_s=again_s, by_server=not keep_minimap):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
@@ -1227,17 +1235,22 @@ def walk_to_x(hwnd, target, log=print):
     return find_room_dot(hwnd)
 
 
+def _down_jump():
+    """Down + Shift (jump): a drop through the floor we stand on."""
+    sr.key_down("down")
+    time.sleep(0.08)
+    sr.press_key("shift")
+    time.sleep(0.08)
+    sr.key_up("down")
+
+
 def to_bottom_level(hwnd, log=print):
     """Down + jump drops through the platform we stand on; repeat until the dot stops going down."""
     pos, still = find_room_dot(hwnd), 0
     for _ in range(10):
         if pos is None:
             return None
-        sr.key_down("down")
-        time.sleep(0.08)
-        sr.press_key("shift")
-        time.sleep(0.08)
-        sr.key_up("down")
+        _down_jump()
         time.sleep(1.0)   # falling
         new = find_room_dot(hwnd)
         if new is not None and new[1] <= pos[1] + 0.5:
@@ -1248,6 +1261,82 @@ def to_bottom_level(hwnd, log=print):
             still = 0
         pos = new
     return pos
+
+
+NO_PORTAL_S = 0.5   # Up with no "enter portal" from the client this long after: Up took no portal
+DOOR_LAND_S = 1.5   # a down-jump on the way to the exit: our move message on the floor below, waited for this long
+LANDING_PX = 20     # our position this little above a floor: on it (the client's message from the fall onto it)
+
+
+def _lands_on(room, x, y):
+    """The floor (its map y) a down-jump at map x from floor y lands on: the nearest floor below spanning x, or None."""
+    import room_space
+    below = [fy for fy, a, b in room_space.rooms()[room]["floors"] if fy > y and a <= x <= b]
+    return min(below) if below else None
+
+
+def door_route(room, x, y):
+    """(x to drop at, [floor y after each drop]) from (x, y) to the room's exit floor, by the game's map
+    (room_space.rooms: floors and the exit portal out00): [] drops on the exit's floor; as near the exit as our floor
+    goes when a drop chain from there lands on it, else from where we stand. None: no such way (below the exit's floor,
+    rooms 7-12's rock: the ladder; or off the map's floors)."""
+    import room_space
+    dx, dy = room_space.rooms()[room]["door"]
+    floors = room_space.rooms()[room]["floors"]
+    if not any(fy == y and a <= x <= b for fy, a, b in floors):   # (a message from the fall onto a floor, e.g. a
+        below = _lands_on(room, x, y)                              #  room's arrival: 10-13 px above it, 2026-11-25/26)
+        y = below if below is not None and below - y <= LANDING_PX else y
+    seg = next(((a, b) for fy, a, b in floors if fy == y and a <= x <= b), None)
+    if seg is None or y > dy:
+        return None
+    if y == dy:
+        return (x, []) if seg[0] <= dx <= seg[1] else None
+    for at in (min(max(dx, seg[0] + 10), seg[1] - 10), x):
+        ys, cy = [], y
+        while cy is not None and cy < dy:
+            cy = _lands_on(room, at, cy)
+            ys.append(cy)
+        if cy == dy:
+            return at, ys
+    return None
+
+
+def to_door(hwnd, room, log=print):
+    """Onto the room's exit portal by the game server's map and our own moves, before any Up (owner, 2026-11-26: "you
+    don't need down buttons if you are on bottom floor just go right to the portal asap ... all you need to do is get to
+    the portal floor"; the buyer's trip from its store spot pressed Up off the portal, waited 3 s, opened the minimap and
+    down-jumped twice on the bottom floor: ~7 s before it walked): door_route, each landing seen in our moves, then
+    walk_to_map_x to the portal. True: on it; False: tried, not there; None: not known (no position, a room the map
+    file doesn't have, on a ladder) or no such way: the old way then."""
+    import packet_shop
+    import room_space
+    p = packet_shop.position() if room in room_space.rooms() else None
+    if p is None or p[2] == packet_shop.NO_FOOTHOLD:
+        return None
+    x, y, _ = p
+    dx = room_space.rooms()[room]["door"][0]
+    route = door_route(room, x, y)
+    if route is None:
+        return None
+    at, drops = route
+    if not drops and abs(x - dx) <= MAP_X_TOL:   # (on it: where a room is entered, as a crawl leaves it)
+        return True
+    log(f"  to the exit by the map: from ({x}, {y})" + (f", {len(drops)} drop(s) at x {at}" if drops else "")
+        + f", walk to x {dx}")
+    if drops and abs(at - x) > MAP_X_TOL and not walk_to_map_x(hwnd, at, log):
+        return False
+    for want in drops:
+        t = time.time()
+        _down_jump()
+        end = t + DOOR_LAND_S
+        while time.time() < end:
+            q = packet_shop.position(since=t, wait_s=0.05)
+            if q is not None and abs(q[1] - want) <= 2:
+                break
+        else:
+            log(f"  a drop didn't land on floor {want} ({packet_shop.position()})")
+            return False
+    return walk_to_map_x(hwnd, dx, log)
 
 
 def at_entrance(pos, entrance):
@@ -1744,9 +1833,10 @@ def walk_to_map_x(hwnd, target, log=print, tol=MAP_X_TOL):
     we are; a hold that didn't move us is done again with jumps (a step up). True when within tol of it; False when
     our position isn't known (a recording without our moves) or it didn't get there."""
     import packet_shop
-    last = None
+    last, t_rel = None, 0.0
     for _ in range(14):
-        p = packet_shop.position(wait_s=1.5)
+        # (after a hold: the client's message as it stops, not a fixed wait; the latest one if none comes)
+        p = packet_shop.position(wait_s=1.0 if t_rel else 1.5, since=t_rel) or packet_shop.position()
         if p is None:
             log("  our position isn't in the recording")
             return False
@@ -1770,8 +1860,7 @@ def walk_to_map_x(hwnd, target, log=print, tol=MAP_X_TOL):
                 sr.key_up(key)
         else:
             sr.hold_key(key, hold)
-        last = x
-        time.sleep(0.8)   # (the client sends its path every 0.51 s and once more as it stops)
+        last, t_rel = x, time.time()
     log(f"  couldn't walk to x {target}")
     return False
 

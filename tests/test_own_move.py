@@ -6,6 +6,7 @@ NPC trip's Up by the clock climbed Henesys' ladder at x 1770). Offline: real bod
 """
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -35,7 +36,7 @@ class Feed:
     def step(self):
         if len(self.spots) > 1:
             self.spots.pop(0)
-        self.moved = (0,) + self.spots[0]
+        self.moved = (time.time_ns() + 10 ** 7,) + self.spots[0]   # (the client's message as it stops: after the release)
 
 
 keys = []

@@ -1103,10 +1103,10 @@ def own_move(b):
     return x, y, fh
 
 
-def position(wait_s=0.0):
+def position(wait_s=0.0, since=0.0):
     """(x, y, foothold) of our character on this map by its own last move message (the client sends one each ~0.5 s
-    while it moves, and one on entering a map), or None: not moved on this map yet, or the recording doesn't keep
-    them (a recorder started before 2026-11-25's numbers)."""
+    while it moves, one as it stops, and one on entering a map), or None: not moved on this map yet (since `since`,
+    time.time()), or the recording doesn't keep them (a recorder started before 2026-11-25's numbers)."""
     global FEED
     if FEED is None:
         start(log=lambda *a: None)
@@ -1115,7 +1115,7 @@ def position(wait_s=0.0):
         try:
             if FEED is not None and FEED.fresh():
                 FEED.poll()
-                if FEED.moved is not None:
+                if FEED.moved is not None and (not since or FEED.moved[0] / 1e9 > since):
                     return FEED.moved[1:]
         except OSError:
             return None
