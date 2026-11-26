@@ -257,6 +257,14 @@ with open(rec, "a") as f:
     f.write(line("0x579", LIST, t0 + 11 * MS)[40:])
 check("the shop opened", len(feed.opened_since(t0, 0)), 1)
 check("not before the click", feed.opened_since(t0 + 12 * MS, 0), [])
+with open(rec, "a") as f:   # (the server refuses a visit: u32 action 2, u32 code 18, nothing more)
+    f.write(line("0x578", struct.pack("<HII", 0x578, 2, ps.FULL), t0 + 20 * MS))
+    f.write(line("0x579", LIST, t0 + 21 * MS))   # (a list after it, e.g. our own store's: not this visit's)
+t_wait = time.time()
+check("a refused visit: no shop opened, and not waited for",
+      (feed.opened_since(t0 + 12 * MS, 2.0), time.time() - t_wait < 1.0), ([], True))
+check("a refused visit: its code (full)", feed.refused_since(t0 + 12 * MS), [ps.FULL])
+check("a refused visit: nothing before the click", feed.refused_since(t0 + 22 * MS), [])
 
 # --- scan(): the screen parts faked ---
 import nx_trade  # noqa: E402

@@ -779,6 +779,7 @@ SERVER_ANSWER_S = 1.8
 # the slowest 3.25 s).
 VISIT_SENT_S = 0.3
 SERVER_ANSWER_VISITED_S = 3.5
+REFUSAL_BOX_WAIT_S = 0.6   # the server refused a visit: its message box, drawn as the answer comes, waited for this long
 # Packet-driven visits (owner, 2026-11-23: "packet driven open and close ... of course i want a fall back to non-packet
 # version"; "minimize that to zero if possible"): with the client's visits recorded, a shop counts as open when the
 # server's header and item list are in (no screenshots while waiting), is read from them with no screenshot
@@ -1958,10 +1959,14 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             if opened is None and fast and visited is not False and packet_shop.FEED.opened_since(
                     int(t_first * 1e9), max(0.0, answer_s - (time.time() - t_click))):
                 opened = wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)   # (the server opened it)
+            # (the server's refusal of the visit, packet first: "full" by its code, not by a box or the sign's icon, and
+            #  no wait for a window that won't open; owner, 2026-11-26: "everything that can be packeted be done as a
+            #  primary")
+            refused = packet_shop.FEED.refused_since(int(t_first * 1e9)) if fast and opened in (None, "popup") else []
             if opened is None or opened == "popup":
                 char_check_due = True
             t_waited = time.time() - t_click
-            if opened is None and visited is not False:
+            if opened is None and visited is not False and not refused:
                 # A shop window that opens after the wait would be read as the next shop: wait a moment
                 # more and close any that appears (unread: it's tried again at the end like any other).
                 time.sleep(LATE_SHOP_WAIT_FAST_S if fast else LATE_SHOP_WAIT_S)
@@ -1979,7 +1984,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     if not leave_shop(hwnd):
                         print("  LEAVE STORE didn't close the shop; stopping")
                         break
-            if opened is None and close_character_info(hwnd) and not char_info_retry.get(i):
+            if opened is None and not refused and close_character_info(hwnd) and not char_info_retry.get(i):
                 # The double-click hit a player standing in front of the sign: that opened their
                 # CHARACTER INFO instead. It's closed now: try this shop again straight away.
                 char_info_retry[i] = True
@@ -1988,9 +1993,15 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             if opened is None or opened == "popup":
                 path = sr.capture_path("failed", what=f"open_shop{i}_fm{room}")
                 shot = sr.grab(hwnd)
-                if opened != "popup":
+                if opened != "popup" and not refused:
                     cv2.imwrite(path, shot)
-                if dismiss_popup(hwnd) or sign_is_full(shot, x, y):
+                end = time.time() + REFUSAL_BOX_WAIT_S if refused else 0
+                while time.time() < end and popup_ok_button(shot) is None:   # (its box comes with the answer: closed)
+                    time.sleep(0.03)
+                    shot = sr.grab(hwnd)
+                popup = dismiss_popup(hwnd)
+                is_full = (packet_shop.FULL in refused) if refused else (popup or sign_is_full(shot, x, y))
+                if is_full:
                     # Full ("The room is full." message, or the sign's red slot icon): a shop holds 3
                     # visitors at a time, so try again at the end.
                     set_outcome((x, y), "full")
@@ -2000,6 +2011,16 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                         queue.append((i, (x, y), True))
                     else:
                         print(f"      still full; skipping")
+                        failed.append((x, y))
+                    continue
+                if refused:
+                    # (the server answered, not full: the room and the connection are fine; tried once more at the end)
+                    print(f"      the server refused the visit (code {refused[-1]}, not full)"
+                          + ("; will try again at the end" if not retry else "; skipping"))
+                    set_outcome((x, y), "not_opened")
+                    if not retry:
+                        queue.append((i, (x, y), True))
+                    else:
                         failed.append((x, y))
                     continue
                 print(f"      didn't open; screenshot saved to {path}")

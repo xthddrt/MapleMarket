@@ -298,7 +298,13 @@ CANCEL_BUTTON = (525, 147)   # the Change Channel window's CANCEL, from the top-
 def read_by_clicks(hwnd, log=print):
     """The channel, read with mouse clicks only: MENU on the bottom bar -> CHANGE CHANNEL -> the blue button -> CANCEL
     (no Esc / Enter: with a store window up, Esc may close it and letters go into its title; owner 2026-10-16: a store
-    set up by hand must have its channel recorded too). None if any step isn't seen; the window closed either way."""
+    set up by hand must have its channel recorded too). None if any step isn't seen; the window closed either way.
+    The game server's own channel first (packet_shop.channel_now: nothing clicked; owner, 2026-11-26: "everything that
+    can be packeted be done as a primary")."""
+    import packet_shop
+    ch = packet_shop.channel_now()
+    if ch is not None:
+        return ch
     if MENU_BUTTON is None:
         return None
     f = sr.grab(hwnd)

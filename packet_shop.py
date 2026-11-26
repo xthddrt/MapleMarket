@@ -523,6 +523,8 @@ class Feed:
                                    # it (54 bytes, its id inside); an empty one (9 bytes) comes every minute
         self.closes = []           # the server's closing it (the mini-room result, action 3), time_ns: until then the
                                    # game ignores a click on another shop (2026-11-23: 0.18-0.91 s after the leave)
+        self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
+                                   # item list follows): (time_ns, code); FULL is "the room is full"
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
         self.unknown_at, self.unknown_why = None, None   # the last "numbers not known" (an unknown build, or messages
                                                          # that don't fit), time_ns, and why
@@ -685,7 +687,11 @@ class Feed:
                 self.inventory = None
             del self.gains[:-20]
         elif op == "shop_header":
-            self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 else None
+            refused = len(body) >= 10 and body[2] == 2 and struct.unpack_from("<I", body, 6)[0] != 0
+            self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 and not refused else None
+            if refused:
+                self.refusals.append((t, struct.unpack_from("<I", body, 6)[0]))
+                del self.refusals[:-50]
             if len(body) > 2 and body[2] == 3:   # (the server's close of the shop the client left: action 3)
                 self.closes.append(t)
                 del self.closes[:-50]
@@ -740,16 +746,24 @@ class Feed:
             time.sleep(0.01)
 
     def opened_since(self, since_ns, wait_s):
-        """The shops opened after since_ns: waits up to wait_s for the first."""
+        """The shops opened after since_ns: waits up to wait_s for the first, or for the server's refusal of a visit
+        (refused_since: then no shop opens)."""
         deadline = time.time() + wait_s
         while True:
             self.poll()
             found = [o for o in self.opens if o[0] >= since_ns]
-            if found or time.time() >= deadline:
+            if found or time.time() >= deadline or self.refused_since(since_ns):
                 return found
             time.sleep(0.05)
 
+    def refused_since(self, since_ns):
+        """The codes of the server's refusals of a visit after since_ns (no waiting). FULL: the shop is full; 27: the
+        same both tries, like full; 7: a visit sent while a shop was already open; 8: once, then it opened (packet
+        recordings 2026-11-18..26: 58, 8, 59, 6)."""
+        return [c for t, c in self.refusals if t >= since_ns]
 
+
+FULL = 18   # the mini-room result's code for "The room is full." (2026-11-26 05:41:02, logged "full" from its box)
 FEED = None
 
 

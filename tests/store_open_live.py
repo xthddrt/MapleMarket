@@ -244,6 +244,11 @@ if not already_open:
     opened = store.open_store(hwnd)
     print("OPENED" if opened else "OPEN STORE: the confirmation wasn't seen; check the store by hand", flush=True)
     if opened:
+        import packet_shop
         import store_policy
-        store_policy.save_open_rows(store.store_all_rows(hwnd)[0])   # (what its sales are counted against)
+        # (what its sales are counted against: the game server's own list of our store, else read on the screen; owner,
+        #  2026-11-26: "everything that can be packeted be done as a primary")
+        got = packet_shop.store_list(t_fill)
+        store_policy.save_open_rows([{"item_name": packet_shop.item_name(i), "price": p, "quantity": u, "sold": u == 0}
+                                     for i, u, p in got] if got else store.store_all_rows(hwnd)[0])
     lap("open")

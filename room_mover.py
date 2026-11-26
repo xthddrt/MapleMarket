@@ -493,12 +493,15 @@ def read_map_name(frame):
 
 
 def map_name_now(hwnd, expect=None, log=print):
-    """"entrance", a room number, or None, read from the collapsed minimap's title bar (only
-    meaningful when it's collapsed). Counts only when two readings at least MAP_READ_GAP_S apart
+    """"entrance", a room number, or None: the game server's latest map load (server_location), else read from the
+    collapsed minimap's title bar (only meaningful when it's collapsed). Counts only when two readings at least MAP_READ_GAP_S apart
     agree, even the map we expect to be on: one misread "room 7" would send the mover the wrong way,
     or press Up somewhere unknown. The scrolling announcement can cover the title: up to
     MAP_READ_TRIES tries. Anything but a clean agreement on what was expected is logged with the OCR
     text and a screenshot (captures/<day>/failed/*_map_*.png)."""
+    where = server_location()   # (the game server's own map first, the screen only when it isn't known; owner,
+    if where is not None:       #  2026-11-26: "everything that can be packeted be done as a primary")
+        return where
     readings, frame, name = [], None, None   # (time, name, OCR text)
     for k in range(MAP_READ_TRIES):
         if k:
@@ -1676,7 +1679,11 @@ def _click_minimap_button(hwnd, template):
 def room_by_clicks(hwnd, log=print):
     """"entrance", a room number or None: the map's name read with mouse clicks only, the minimap's own - collapsing
     it and its + opening it again (no M: with a store window up letters go into its title; owner 2026-10-16: a store
-    set up by hand must have its room recorded too)."""
+    set up by hand must have its room recorded too). The game server's own map first (server_location: nothing
+    clicked)."""
+    where = server_location()
+    if where is not None:
+        return where
     if PINNED:   # (the name is in the open panel's header: no clicks)
         return map_name_now(hwnd, log=log)
     if MINIMAP_MINUS is None or MINIMAP_PLUS is None:
