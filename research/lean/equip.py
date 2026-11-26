@@ -727,7 +727,18 @@ def _write(self, out, hours=WINDOW_H):
         for c, rows in last.items():
             if count[c] >= EF.IDENT_MIN:
                 final, L = self.finals[(item, c)]
-                groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": []})
+                groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": [], "w": []})
+        if groups:   # the asks that stood: copies first read STOOD_H to STOOD_D before, not sold since (equip_feed.price)
+            sold = {s for (s,) in st.execute("SELECT serial FROM e_sale WHERE item = ? AND t < ?", (item, t_cut))}
+            for c, p, seller, serial in st.execute("SELECT cell, price, seller, serial FROM e_copy WHERE item = ? AND t >= ? "
+                                                   "AND t < ?", (item, t_cut - EF.STOOD_D * 24 * H, t_cut - EF.STOOD_H * H)):
+                if c in groups and serial not in sold:
+                    groups[c][1]["w"].append([round(p), seller, serial])
+            for _, g in groups.values():   # (only the cheapest counts: each seller's cheapest, 3 sellers cover the
+                by = {}                    #  offering seller and copy, which the buyer leaves out)
+                for a in sorted(g["w"], key=lambda a: a[0]):
+                    by.setdefault(a[1], a)
+                g["w"] = list(by.values())[:3]
         if groups and item in w["asks"]:
             T, P, S, G, W, C = w["asks"][item]
             lo_, hi_ = np.searchsorted(T, t_cut - LIVE_H * H), np.searchsorted(T, t_cut)

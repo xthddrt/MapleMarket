@@ -7,7 +7,11 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
   n    = of its group's last 20 sales (the table holds only those; owner, 2026-11-24), the other sellers', other copies'
   fair = n >= 3: half the weighted median of those sales (each weighing half as much as the one 5 sales newer) and half
          the 10th percentile of 3+ live asks of its group by other sellers (fewer: the sales alone), in logs
-  fair used = under 10 identical sales: no higher than the cheapest identical copy another seller lists, else fair
+  fair used = under 10 identical sales: no higher than the cheapest identical copy another seller lists, else fair;
+         and never above the cheapest identical copy another seller listed 6 h to 3 days ago that hasn't sold since
+         (the buy limit only: the fair, the orders' fair and our store's price stay; owner, 2026-11-25, after a Vaulter
+         2000 at 750,000 from three week-old sales while eight copies stood unsold down to 199,999; backtest of 15 days:
+         no losing buy, was 10 for -3.0M, net +10.15M, was +9.17M)
   buy  = n >= 3, fair >= 40,000 and price <= (0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90)) x fair used
 
 Pure Python: the scraping PCs run it on every equipment offer."""
@@ -19,6 +23,7 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
        "Speed": "SPD", "Jump": "JMP", "Critical Rate": "CR", "Critical Damage": "CD"}   # (research/equip_scrolled/build.py)
 IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / IDENT_HL / MIN_ASKS; ask_comp's 10th)
 MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and CONS_N)
+STOOD_H, STOOD_D = 6, 3                               # the buy cap's asks: first read this many hours to days before
 CURVE = {"lo": 0.25, "hi": 0.75, "mid": 1_097_637, "g": 1.90}   # (the tab's FITTED, owner 2026-11-21)
 
 
@@ -76,8 +81,9 @@ def serial_key(serial):
 
 
 def price(group, seller, serial):
-    """{n, na, fair, c1, fair_used, bid} of a copy of this group (the table's {"s": [[price, seller, serial]] its sales
-    in time order, "a": [[price, seller, serial]] its live asks}) offered by seller, or None under IDENT_MIN sales."""
+    """{n, na, fair, c1, stood, fair_used, bid} of a copy of this group (the table's {"s": [[price, seller, serial]] its
+    sales in time order, "a": [[price, seller, serial]] its live asks, "w": the same of the asks that stood, STOOD_H to
+    STOOD_D old and unsold}) offered by seller, or None under IDENT_MIN sales."""
     serial = serial_key(serial)   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     sales = [p for p, s, c in group["s"] if s != seller and (serial is None or serial_key(c) != serial)]
     n = len(sales)
@@ -90,7 +96,10 @@ def price(group, seller, serial):
     fair = 10 ** fair
     c1 = round(10 ** min(asks)) if asks else None
     fu = min(fair, c1) if c1 is not None and n < CONS_N else fair
-    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "fair_used": fu, "bid": share(fu) * fu}
+    stood = [p for p, s, c in group.get("w", ()) if s != seller and (serial is None or serial_key(c) != serial)]
+    stood = min(stood) if stood else None
+    fu = min(fu, stood) if stood is not None else fu
+    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "stood": stood, "fair_used": fu, "bid": share(fu) * fu}
 
 
 def decide(table, item_id, stats, price_each, seller, serial):
@@ -117,6 +126,13 @@ def self_check():
     assert wmedian([1.0, 2.0, 3.0], [1, 1, 1]) == 2.0 and percentile([1.0, 2.0, 3.0, 4.0], 10) == 1.3
     g = {"s": [[100, "a", "01"], [200, "b", "02"], [300, "c", "03"], [400, "x", "04"]], "a": []}
     assert price(g, "x", None)["n"] == 3 and price(g, "a", None) is not None and price(g, "a", "03") is None
+    # the stood asks cap the buy limit, never the fair; the copy's own seller's and its own reading don't count
+    g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
+         "w": [[199_999, "d", "04"], [150_000, "e", "05"]]}
+    p = price(g, "x", None)
+    assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["fair_used"] == 150_000 and p["bid"] < 150_000 * 0.3
+    assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
+    assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None   # (a table without "w": as before)
     print("equip_feed self-check ok")
 
 
