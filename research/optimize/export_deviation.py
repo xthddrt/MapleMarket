@@ -2,7 +2,8 @@
 offer of the items we buy, the rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
 stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
 discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
-if bought and sold at our list price. Run by refresh_scalp.py --fair right
+if bought and sold at our list price; and every sale of those items seen in the same hours, listed before or not
+("sold": 1; owner, 2026-11-26). Run by refresh_scalp.py --fair right
 after the Fair export (its fair and sigma lines: central/fair_web; no feed needed since 2026-11-19, the refresh as fast as
 possible); deploy/push_backtest.py deviation copies it to the server.
 
@@ -42,7 +43,10 @@ EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
-COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut"]
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold"]
+# (sold: 1 for a sale seen in the window, at the price and units it sold at, its fair and sigma those when it was seen
+#  sold; 0 for an offer seen listed. Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would
+#  have bought": most bargains are bought before a visit sees them listed, so they are seen only sold)
 # (cut: the share of fair the buy trigger decides by, under 1 for a new NX item when the offer was seen:
 #  buy_rule.new_nx_share, owner 2026-11-25; the page's bids are on fair x cut)
 # (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess"; the old rule's roi_slot, limit, disc,
@@ -90,6 +94,24 @@ def items(db, buy):
     return out
 
 
+def sales_seen(db, last, hours, since, fi, untr):
+    """The window's sales of the items shown, each as build()'s offers are kept: (item, price each, [None, seen_at, machine,
+    name, expires_at, units sold]). Left out as the offers are: our own, NX untradable after a trade, an item without a
+    sigma. By the scans' time index (the scan that saw it sold), as the lean refresh reads its listings."""
+    out = []
+    for t, m, seller, iid, name, price, b, q, expires in db.execute(
+            "SELECT x.seen_at, s.machine, x.seller, x.item_id, x.item_name, x.unit_price, x.bundle_size, x.quantity, x.expires_at "
+            "FROM scans s CROSS JOIN sales x ON x.scan_id = s.id WHERE julianday(s.scanned_at) >= julianday(?) - ? AND "
+            "x.seen_at >= ? AND x.unit_price > 0 AND x.item_id IN (SELECT value FROM json_each(?)) ORDER BY x.seen_at, x.id",
+            (last, hours / 24 + 0.05, since, json.dumps(sorted(fi)))):
+        r = fi[iid]
+        if seller in OURS or iid in untr or not r.get("sigma_log10") or float(r["sigma_log10"]) <= 0 or not r.get("fair"):
+            continue
+        each, units = (price, 1) if r["kind"] == "R" else (price / (b or 1), q or 1)
+        out.append((iid, each, [None, t, m, name, expires, units]))
+    return out
+
+
 def build(db_path, hours=WINDOW_H):
     db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     buy = {int(i) for i in trade_items.buy_ids(db)}
@@ -133,13 +155,16 @@ def build(db_path, hours=WINDOW_H):
     for v in sold.values():
         v.sort()
     lines = {}
-    for (seller, iid, each), (_, t, m, name, expires, units) in offers.items():
+    seen = ([(iid, each, v, 0) for (seller, iid, each), v in offers.items()]
+            + [(iid, each, v, 1) for iid, each, v in sales_seen(db, last, hours, since, fi, untr)])
+    for iid, each, (_, t, m, name, expires, units), was_sold in seen:
         if bisect.bisect_left(sold.get(iid, []), iso_ms(t)) < BR.MIN_SALES:
             continue
         r = fi[iid]
         sig = r["sigma_log10"]
         if expires and iid in perm:
-            timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
+            if not was_sold:
+                timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
         kind, F = r["kind"], float(r["fair"])
         # the fair and sigma when the offer was seen (the Fair tab's line), not the feed's latest: 2026-11-18, Pink Rabbit
@@ -154,9 +179,10 @@ def build(db_path, hours=WINDOW_H):
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-                    round(BR.new_nx_share(r.get("new_seen"), iso_ms(t)), 3)])
+                    round(BR.new_nx_share(r.get("new_seen"), iso_ms(t)), 3), was_sold])
     out.sort(key=lambda x: x[6])
-    meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
+    meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
+            "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
             "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])) for k, st in (("S", True), ("N", False))}}

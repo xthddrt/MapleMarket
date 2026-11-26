@@ -87,13 +87,16 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
             o[5] += units
     t10 = _tenth_sale(db, st)
     lines = {}
-    for (seller, iid, each), (_, t, m, name, expires, units) in offers.items():
+    seen = ([(iid, each, v, 0) for (seller, iid, each), v in offers.items()]
+            + [(iid, each, v, 1) for iid, each, v in XD.sales_seen(db, last, hours, since, fi, untr)])   # (the sold rows)
+    for iid, each, (_, t, m, name, expires, units), was_sold in seen:
         if not (iid in t10 and t10[iid] < XD.iso_ms(t)):
             continue
         r = fi[iid]
         sig = r["sigma_log10"]
         if expires and iid in perm:
-            timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
+            if not was_sold:
+                timed.append([t[5:16].replace("T", " "), m, name, round(each), expires])
             continue
         kind, F = r["kind"], float(r["fair"])
         if iid not in lines:
@@ -108,9 +111,10 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3)])
+                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3), was_sold])
     out.sort(key=lambda x: x[6])
-    meta = {"since": since, "until": last[:16], "hours": hours, "n": len(out),
+    meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
+            "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[s])) for k, s in (("S", True), ("N", False))}}
                            if getattr(BR, "USE_S_CURVE", False) else None),

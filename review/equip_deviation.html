@@ -117,7 +117,7 @@
         <option>finished</option><option>slots left</option><option>no points</option></select></label>
       <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any"></label>
       <label>Fair at most <input id="maxfair" type="number" step="10000" min="0" placeholder="any"></label>
-      <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="buy">What the S-curve buys</option><option value="sold">All sold (incl. never seen listed)</option></select></label>
+      <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="buy">What the S-curve buys</option><option value="soldbuy">Sold, and the S-curve would have bought (incl. never seen listed)</option><option value="sold">All sold (incl. never seen listed)</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
@@ -187,9 +187,10 @@ function apply() {
         xf = parseFloat($("maxfair").value), sh = $("show").value;
   VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
   // (owner, 2026-11-21: the tab shows what we could have bought, as the Deviation tab; every sold copy only under "All sold")
-  VIEW = VIEW.filter(r => sh === "sold" ? r.sold : !r.sold);
+  // (2026-11-26: "by default it only shows what we would have bought as well": the sold copies the rule picks, before all of them)
+  VIEW = VIEW.filter(r => sh.startsWith("sold") ? r.sold : !r.sold);
   summary(VIEW);
-  if (sh === "buy") VIEW = VIEW.filter(r => r.pick);
+  if (sh === "buy" || sh === "soldbuy") VIEW = VIEW.filter(r => r.pick);
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
   page = 0; draw();

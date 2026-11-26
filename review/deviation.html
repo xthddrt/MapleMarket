@@ -112,7 +112,9 @@
       <label>Show <select id="show"><option value="">Every offer</option><option value="alt">Everything the S-curve buys</option>
         <option value="add">What the S-curve buys and the live buyer doesn't</option>
         <option value="drop">What the live buyer buys and the S-curve doesn't</option>
-        <option value="live">Everything the live buyer buys</option></select></label>
+        <option value="live">Everything the live buyer buys</option>
+        <option value="soldbuy">Sold, and the S-curve would have bought (incl. never seen listed)</option>
+        <option value="sold">All sold (incl. never seen listed)</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
@@ -134,14 +136,17 @@
     research/optimize/DEVIATION_SCURVE.md.
     Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX), the
     stars and bullets (a set is one unit at its full price, whatever its charge) and any item the owner added, each only
-    with 10+ known sales; one row per seller's listing at one price, the first time it was seen; no seller names. Click a
-    column to sort. Code: research/optimize/export_deviation.py.</p>
+    with 10+ known sales; one row per seller's listing at one price, the first time it was seen; no seller names.
+    <b>Sold</b> (under Show): every sale of those items a visit saw in the same hours, listed before or not, one row a sale
+    at the price and units it sold at, against the fair when it was seen sold; "would have bought": at or under the S-curve
+    bid in the boxes (the live buyer's numbers unless changed; Live buys says what the live buyer's own rule makes of it).
+    The totals above are then the sales', not the offers'. Click a column to sort. Code: research/optimize/export_deviation.py.</p>
 </main>
 <script>
 const COLS = [
   ["seen", "Seen", "l"], ["pc", "PC", "l"], ["item", "Item", "l"], ["kind", "Kind", "l"], ["price", "Price each"], ["units", "Qty"], ["fair", "Fair"],
   ["cut", "New NX cut"], ["pf", "Price ÷ fair"], ["sd", "σ below fair"], ["sigma_pct", "σ %"], ["list", "Our list"], ["roi", "ROI"],
-  ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"]];
+  ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"], ["sold", "Sold"]];
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-26 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
 const BUILTIN = {hi: 0.80, S: {lo: 0.20, mid: 21000, g: 0.96}, N: {lo: 0.50, mid: 318700, g: 1.35}};
@@ -186,14 +191,18 @@ function totals(rows) {
   }
   return {n, spent, atFair, atList};
 }
+// (a Sold view: the window's sales, most never seen listed; any other: the offers seen listed, what we could have bought.
+//  Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would have bought")
+const soldView = () => $("show").value.startsWith("sold");
 function summary(C) {
-  const L = totals(DATA.filter(r => r.live_buys)), Y = totals(DATA.filter(r => r.my_buys));
-  const A = totals(DATA.filter(r => r.my_buys && !r.live_buys)), D = totals(DATA.filter(r => r.live_buys && !r.my_buys));
+  const sold = soldView(), R = DATA.filter(r => !!r.sold === sold);
+  const L = totals(R.filter(r => r.live_buys)), Y = totals(R.filter(r => r.my_buys));
+  const A = totals(R.filter(r => r.my_buys && !r.live_buys)), D = totals(R.filter(r => r.live_buys && !r.my_buys));
   const roi = (p, s) => s > 0 ? (100 * p / s).toFixed(1) + "%" : "–";
   const delta = (y, l, f = fmt) => { const d = y - l; return `<td class="${d > 0 ? "up" : d < 0 ? "down" : ""}">${d > 0 ? "+" : ""}${f(d)}</td>`; };
   const row = (lab, t) => `<tr><td class="l">${lab}</td><td>${fmt(t.n)}</td><td>${fmt(t.spent)}</td><td>${fmt(t.atFair)}</td><td>${roi(t.atFair, t.spent)}</td>
     <td>${fmt(t.atList)}</td><td>${roi(t.atList, t.spent)}</td></tr>`;
-  $("cmp").innerHTML = `<tr><th class="l"></th><th>Offers</th><th>Mesos spent</th><th>Profit at fair</th><th>ROI at fair</th>
+  $("cmp").innerHTML = `<tr><th class="l"></th><th>${sold ? "Sales" : "Offers"}</th><th>Mesos spent</th><th>Profit at fair</th><th>ROI at fair</th>
     <th>Profit at our list</th><th>ROI at list</th></tr>` +
     row("S-curve", Y) + row("Live buyer", L) +
     `<tr><td class="l">S-curve − live</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td></tr>` +
@@ -206,7 +215,9 @@ function summary(C) {
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
-  const pass = r => !sh || (sh === "add" ? r.my_buys && !r.live_buys : sh === "drop" ? r.live_buys && !r.my_buys : sh === "alt" ? r.my_buys : r.live_buys);
+  const sold = soldView();
+  const pass = r => !!r.sold === sold && (!sh || sh === "sold" || (sh === "add" ? r.my_buys && !r.live_buys : sh === "drop" ? r.live_buys && !r.my_buys
+    : sh === "alt" || sh === "soldbuy" ? r.my_buys : r.live_buys));
   VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q)) && (!kind || r.kind === kind) &&
     (isNaN(ms) || r.sd <= -Math.abs(ms)) && pass(r));
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
@@ -222,11 +233,11 @@ function draw() {
     <td>${r.sigma_pct.toFixed(1)}%</td><td>${fmt(r.list)}</td><td>${r.roi.toFixed(1)}%</td>
     <td>${fmt(r.my_cbid)}</td><td>${r.my_buys ? `<span class="pill${r.live_buys ? "" : " add"}">${r.live_buys ? "BUY" : "ADDS"}</span>` : ""}</td>
     <td>${fmt(r.live_bid)}</td><td>${r.live_buys ? `<span class="pill${r.my_buys ? "" : " drop"}">${r.my_buys ? "BUY" : "DROPS"}</span>` : ""}</td>
-    <td>${r.s24}</td></tr>`).join("");
+    <td>${r.s24}</td><td>${r.sold ? "sold" : ""}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
   $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
-  $("stat").textContent = `${fmt(VIEW.length)} offers shown`;
+  $("stat").textContent = `${fmt(VIEW.length)} ${soldView() ? "sales" : "offers"} shown`;
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
@@ -281,7 +292,8 @@ $("refit").onclick = () => {
     .catch(e => { $("refit").disabled = false; $("refitstate").innerHTML = `<span class="err">Couldn't ask for a refit (${esc(e)}).</span>`; });
 };
 
-["q", "kind", "minsd", "show"].forEach(id => $(id).addEventListener("input", apply));
+["q", "kind", "minsd"].forEach(id => $(id).addEventListener("input", apply));
+$("show").addEventListener("input", recompute);   // (the totals too: they are the offers', or under a Sold view the sales')
 ["cceil", "cflS", "cmidS", "cgamS", "cflN", "cmidN", "cgamN"].forEach(id => $(id).addEventListener("input", recompute));
 $("reset").onclick = () => { setCurve(FITTED); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
@@ -293,7 +305,8 @@ Promise.all([fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(
   if (m.live_curve) LIVE_CURVE = m.live_curve;
   setCurve(FITTED);
   $("meta").innerHTML = `<b>${fmt(m.n)}</b> offers of the items we buy, seen ${esc(m.since.replace("T", " "))} to ` +
-    `${esc(m.until.replace("T", " "))} (the last ${m.hours} h). Updated ${esc(local(m.generated))}.` +
+    `${esc(m.until.replace("T", " "))} (the last ${m.hours} h)` + (m.n_sold != null ? `, and <b>${fmt(m.n_sold)}</b> sales of them seen in those hours ` +
+    `(<i>Sold</i> under Show: most bargains are bought before a visit sees them listed)` : "") + `. Updated ${esc(local(m.generated))}.` +
     // time-limited copies (they expire): another product than the fair price is for, so not in the rows or the totals
     ((j.timed || []).length ? `<details style="margin-top:6px"><summary class="err">${fmt(j.timed.length)} offer${j.timed.length === 1 ? "" : "s"} of time-limited copies left out (they expire: another product)</summary>` +
       j.timed.map(([t, pc, item, pe, x]) => `${esc(t)} · ${esc(pc)} · ${esc(item)} · ${fmt(pe)} each · <span class="err">expires ${esc(String(x).slice(0, 10))}</span>`).join("<br>") + `</details>` : "");
