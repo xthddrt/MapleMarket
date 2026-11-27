@@ -52,7 +52,7 @@ checks.append(("an equipment piece: listed at 2% under its copy's fair, rounded 
                "equipment table can't price: to the NPC (owner, 2026-11-25: where it pays more)",
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
-               ([("Red Hat", "equip", 1, 84_999)], ["Red Hat: sold to an NPC (the equipment table can't price this copy)"])))
+               ([("Red Hat", "equip", 1, 85_799)], ["Red Hat: sold to an NPC (the equipment table can't price this copy)"])))
 chosen, _ = store.plan({"use": inventory["use"][:2], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
                        {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
 checks.append(("store order: equipment, then NX, then scrolls, each the dearest first (owner, 2026-11-25: \"equip first, "
@@ -193,15 +193,16 @@ store.traded_names = lambda: NAMES
 
 # Priced at fair, rounded down to 3 leading digits then 9s, wherever the store stands (owner, 2026-11-16: "we are no
 # longer going to sell at a discount"; OWNER_DECISIONS 52; was the location table's factor x 0.95)
-checks.append(("location not known: 2% under fair, rounded down", store.sell_price(47_682), 45_999))
+checks.append(("location not known: 2% under fair, rounded down", store.sell_price(47_682), 46_699))
 # (owner, 2026-11-25: "the last first two values to be variable. so say its 2039 fair, it should be 1999. if its
 # 32392993 fair the listed price is 31999999"): the first two digits kept, the rest 9s, at or under fair
-checks.append(("the store's price: 2% under fair, rounded down to two leading digits then 9s (owner, 2026-11-25)",
+# (owner, 2026-11-27: "right now we do 2 digits before 9s. i want 3 now"): three leading digits, then 9s
+checks.append(("the store's price: 2% under fair, rounded down to three leading digits then 9s (owner, 2026-11-27)",
                [store.sell_price(f) for f in (44_444, 2_903, 2_039, 32_392_993, 1_500, 1_000, 999, 18_186, 95, 0.5)],
-               [42_999, 2_799, 1_899, 30_999_999, 1_399, 979, 979, 16_999, 93, 1]))
-_two = lambda f, p: (int(0.98 * f) - 10 ** (len(str(int(0.98 * f))) - 2) < p <= 0.98 * f   # noqa: E731
-                      and (p + 1) % 10 ** (len(str(p + 1)) - 2) == 0)   # (under 98% of fair by less than one step; 2 digits, then 9s)
-checks.append(("... always at most 98% of fair, two leading digits then 9s, under it by less than one step; and the price "
+               [43_499, 2_839, 1_989, 31_699_999, 1_469, 980, 979, 17_799, 93, 1]))
+_two = lambda f, p: (int(0.98 * f) - 10 ** (len(str(int(0.98 * f))) - 3) < p <= 0.98 * f   # noqa: E731
+                      and (p + 1) % 10 ** (len(str(p + 1)) - 3) == 0)   # (under 98% of fair by less than one step; 3 digits, then 9s)
+checks.append(("... always at most 98% of fair, three leading digits then 9s, under it by less than one step; and the price "
                 "the buy rule's store_price gives at LIST_AT",
                (all(_two(f, store.sell_price(f)) for f in range(1_000, 3_000_000, 7_919)),
                 store.sell_price(47_682) == buy_rule.store_price(47_682, buy_rule.LIST_AT), buy_rule.LIST_AT), (True, True, 0.98)))
@@ -210,20 +211,20 @@ checks.append(("... always at most 98% of fair, two leading digits then 9s, unde
 TABLE = json.load(open(store.LOCATION_FACTORS, encoding="utf-8"))["factor"]
 store.set_store_location(1, 1, "test", log=lambda *a: None)
 f11 = TABLE["1"]["1"]
-checks.append((f"channel 1 room 1 (the table's x{f11}): still 2% under fair, rounded down", store.sell_price(47_682), 45_999))
+checks.append((f"channel 1 room 1 (the table's x{f11}): still 2% under fair, rounded down", store.sell_price(47_682), 46_699))
 store.set_store_location(10, 9, "test", log=lambda *a: None)
 f109 = TABLE["10"]["9"]
-checks.append((f"channel 10 room 9 (the table's x{f109}): still 2% under fair, rounded down", store.sell_price(47_682), 45_999))
+checks.append((f"channel 10 room 9 (the table's x{f109}): still 2% under fair, rounded down", store.sell_price(47_682), 46_699))
 checks.append(("the table has all 20 channels", sorted(map(int, TABLE)), list(range(1, 21))))
-checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 45_999))
+checks.append(("a place given: no change", store.sell_price(47_682, (1, 1)), 46_699))
 store.set_store_location(None, None, "test", log=lambda *a: None)
-checks.append(("location cleared: the same", store.sell_price(47_682), 45_999))
+checks.append(("location cleared: the same", store.sell_price(47_682), 46_699))
 checks.append(("rounding (owner, 2026-10-17): the first 3 digits, then 9s",
                [buy_rule.store_price(f, 0.94) for f in (2_000_000, 200_000, 47_682, 6_377, 800)],
-               [1_799_999, 179_999, 43_999, 5_899, 749]))
+               [1_879_999, 187_999, 44_799, 5_989, 752]))
 checks.append(("rounding: always DOWN (owner, 2026-11-16; was the closest, up as well, 2026-10-17)",
                [buy_rule.store_price(f, 1.0) for f in (188_600, 188_400, 5_996, 1_880_000, 6_377, 800)],
-               [179_999, 179_999, 5_899, 1_799_999, 6_299, 799]))
+               [187_999, 187_999, 5_989, 1_879_999, 6_369, 800]))
 
 # the store's name from what it lists (owner, 2026-11-25: "Eq Nx Scroll if it has any of those. if not just items. and
 # if just one then just that. so in this case right now it will be Eq Scroll")
