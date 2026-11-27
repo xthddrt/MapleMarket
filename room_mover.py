@@ -607,7 +607,7 @@ def change_floor(hwnd, to_floor, log=print, rush=True):
     Same map, so the minimap stays open and the dot shows which floor we're on. Each step rushed first (as a buy order's
     trip: straight at it, Up on every look near it; owner, 2026-10-16: "i hate this shuffle in front of portal"), the
     careful way (go_through_portal: onto the learned spot, then Up) only if that missed."""
-    pos, came_up = find_dot(hwnd), False
+    pos, came_up, replans = find_dot(hwnd), False, 0
     while pos is not None and pos[1] != to_floor:
         here = FLOORS.index(pos[1])
         step = FLOORS[here + (1 if FLOORS.index(to_floor) > here else -1)]
@@ -618,9 +618,17 @@ def change_floor(hwnd, to_floor, log=print, rush=True):
             continue
         # (just up an up portal: we stand on this floor's up portal, as the owner's recording shows ("up portal 3
         # times"): Up again where we are; 2026-11-09 the walk onto its spot missed on the 1st and 2nd floors)
-        if not (came_up and _up_here(hwnd, step)) and not (rush and _rush_floor(hwnd, key, pos[1], step, log)) \
-                and not _careful_floor(hwnd, key, step, log):
-            return False
+        if not (came_up and _up_here(hwnd, step)) and not (rush and _rush_floor(hwnd, key, pos[1], step, log)):
+            # (fell off the floor the step started from: just after a channel change the dot read floor 1 at 68.5 and
+            #  then the ground; the careful way pressed Up at floor 1's portal spot on the ground 3 times and the game
+            #  was restarted: 6 of the 9 restarts of 2026-11-26/27 on :6 and :7. Planned again from where we are)
+            now = find_dot(hwnd)
+            if now is not None and now[1] != pos[1] and replans < 2:
+                log(f"  on floor {FLOORS.index(now[1])} now, not {here}: planning again from there")
+                pos, came_up, replans = now, False, replans + 1
+                continue
+            if not _careful_floor(hwnd, key, step, log):
+                return False
         pos, came_up = find_dot(hwnd), key.startswith("up")
     return pos is not None
 
@@ -2343,6 +2351,8 @@ LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms
 FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              f"COALESCE(shops_logged, 0) + COALESCE(shops_known, 0) >= {FRESH_SHARE} * (shops_found - "
              "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome IN ('full', 'being_set_up'))))")
+ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
+#                      None: no channel reached (an error, a refusal)
 ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 30))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
 
 
@@ -2796,6 +2806,7 @@ def main(argv=None):
     its OK mustn't be clicked) ends the pass with a clear message instead of a traceback: nothing can be done with
     it open (code review 2026-10-11)."""
     import room_crawler
+    ROOMS_TODO[0] = None
     try:
         return _main(argv)
     except room_crawler.BoxLeftOpen as e:
@@ -3018,6 +3029,7 @@ def _main(argv=None):
             if fresh & set(rooms):
                 print(f"  rooms {sorted(fresh & set(rooms))} crawled completely in the last {window:.0f} min: not again"
                       + (" (the channel was picked for the rooms left behind)" if window > ROOM_FRESH_MIN else ""))
+        ROOMS_TODO[0] = (ROOMS_TODO[0] or 0) + len(todo)
         print(f"Channel {on}: rooms {todo}" + (" (moving only)" if args.no_crawl else ""))
         if oldest:
             LAST_ROOM_HOOK[0] = lambda: nxt.__setitem__(0, _PICKER.submit(

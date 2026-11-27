@@ -96,7 +96,7 @@ ok, calls, _ = run_enter(False, where=5)
 check("enter_room: another room -> not entered, no Up", (ok, calls["careful"]), (False, 0))
 import packet_shop  # noqa: E402
 packet_shop.FEED = type("F", (), {"fresh": lambda s: False})()
-packet_shop.room_list_state = lambda *a: None   # (no server list: the map's name decides)
+packet_shop.room_list_state = lambda *a, **k: None   # (no server list: the map's name decides)
 ok, calls, _ = run_enter(False, where=2, keep=False)
 check("enter_room: the name confirms the room -> its arrival spot saved", (ok, calls["saved"]), (True, [2]))
 ok, calls, _ = run_enter(False, where=2, keep=False, map_reads="entrance")
@@ -106,6 +106,7 @@ importlib.reload(rm)
 got = {"careful": 0, "keys": [], "drops": 0}
 at = {"floor": rm.GROUND_Y}   # (our dot's floor: each portal or drop that works moves it a floor)
 rm.find_dot = lambda h, tries=12: (60.0, at["floor"])
+rm._up_here = lambda h, to: False   # (Up where we land: missed, unless a check says so; the real one reads the minimap)
 
 
 def _moved(key):
@@ -149,6 +150,28 @@ at["floor"] = rm.FLOORS[2]
 rm._drop_floor = lambda h, to: False
 check("change_floor: a drop that missed -> that floor's down portal",
       (rm.change_floor(None, rm.UPPER_Y, lambda m: None), got["keys"][-1], at["floor"]), (True, "down2", rm.UPPER_Y))
+# Just after a channel change the dot read floor 1 at 68.5, then the ground: the rush to up1 stopped "off the portal's
+# floor" and the careful way pressed Up at floor 1's portal spot on the ground 3 times, then restarted the game (2026-11-27,
+# 6 of 9 restarts). Now: planned again from the floor we're really on (up0, up1, up2), the careful way never tried there.
+at["floor"], got["keys"], careful_before = rm.FLOORS[1], [], got["careful"]
+rm._drop_floor = lambda h, to: False
+
+
+def rush_falls(h, target, arrived, log=print, floor=None, **k):
+    if floor == rm.FLOORS[1] and "fell" not in got:
+        got["fell"] = at.__setitem__("floor", rm.GROUND_Y) or True   # (the rush finds us on the ground)
+        return False
+    return _moved(f"up{rm.FLOORS.index(floor)}")
+
+
+rm.rush_through_portal = rush_falls
+check("change_floor: fell to the ground during the rush -> planned again from the ground, no careful way",
+      (rm.change_floor(None, rm.FLOORS[3], lambda m: None), list(got["keys"]), got["careful"] - careful_before, at["floor"]),
+      (True, ["up0", "up1", "up2"], 0, rm.FLOORS[3]))
+at["floor"], got["keys"] = rm.FLOORS[1], []
+rm.rush_through_portal = lambda *a, **k: False   # (the rush misses on the floor we really are on: the careful way as before)
+check("change_floor: a missed rush still on the same floor -> the careful way, as before",
+      (rm.change_floor(None, rm.FLOORS[2], lambda m: None), got["keys"], got["careful"] - careful_before), (True, ["up1"], 1))
 check("the rooms' floors (map data): 1-6 ground, 7-12 1st, 13-16 2nd, 17-20 3rd",
       [rm.FLOORS.index(rm.entrance_floor(r)) for r in range(1, 21)], [0] * 6 + [1] * 6 + [2] * 4 + [3] * 4)
 route = [r for part in rm.ROUTE.split(",") for a, _, b in [part.partition("-")]

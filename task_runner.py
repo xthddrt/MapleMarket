@@ -393,6 +393,7 @@ try:
             except Exception:
                 # e.g. the server disconnected us mid-pass: the next pass logs back in (login.py) and carries on
                 traceback.print_exc()
+                room_mover.ROOMS_TODO[0] = None   # (an error: never "nothing due")
                 print(f"pass {n} ended with an error (above); starting the next pass", flush=True)
             if os.path.exists(stop_file):
                 os.remove(stop_file)
@@ -401,6 +402,13 @@ try:
             if server_down is not None:
                 _server_down(server_down)
                 server_down = None
+                continue
+            if room_mover.ROOMS_TODO[0] == 0 and time.time() - started < 120:
+                # (every room crawled in the last ROOM_FRESH_MIN: nothing due, not stuck; 2026-11-27 05:15 on :7 three
+                #  such passes restarted the game for nothing. A minute's wait, then the next pass)
+                print(f"=== pass {n}: every room was crawled in the last {room_mover.ROOM_FRESH_MIN:.0f} min; "
+                      "waiting a minute", flush=True)
+                time.sleep(60)
                 continue
             quick_failures = quick_failures + 1 if time.time() - started < 120 else 0
             if time.time() - started >= 120:
