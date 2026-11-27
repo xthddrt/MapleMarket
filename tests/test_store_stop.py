@@ -43,12 +43,12 @@ def run(stop_on):
 
     def click(h, x, y, **k):
         clicks.append((x, y))
-        if abs(x - at(store.TO_SELL_OK)[0]) <= 3 and abs(y - at(store.TO_SELL_OK)[1]) <= 2:
+        if abs(x - at(store.TO_SELL_OK)[0]) <= 8 and abs(y - at(store.TO_SELL_OK)[1]) <= 3:
             units[0] = 0   # (OK: the units leave the inventory)
     sr.click = click
     got = store.add_listing(None, dict(E))
-    cancel = any(abs(x - at(store.TO_SELL_CANCEL)[0]) <= 3 and abs(y - at(store.TO_SELL_CANCEL)[1]) <= 2 for x, y in clicks)
-    ok = any(abs(x - at(store.TO_SELL_OK)[0]) <= 3 and abs(y - at(store.TO_SELL_OK)[1]) <= 2 for x, y in clicks)
+    cancel = any(abs(x - at(store.TO_SELL_CANCEL)[0]) <= 8 and abs(y - at(store.TO_SELL_CANCEL)[1]) <= 3 for x, y in clicks)
+    ok = any(abs(x - at(store.TO_SELL_OK)[0]) <= 8 and abs(y - at(store.TO_SELL_OK)[1]) <= 3 for x, y in clicks)
     return got, len(clicks), cancel, ok, store.MISS_MOVED[0]
 
 

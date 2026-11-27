@@ -403,6 +403,13 @@ def human():
     return HUMAN and not RUSH and not FAST
 
 
+def human_s(lo, hi, floor=0.0):
+    """A person's wait: uniform(lo, hi) stretched by a lognormal factor of mean 1, so mostly near it and now and then
+    much shorter or longer, the average unchanged (owner, 2026-11-27: "a little more randomness ... keep overall speed
+    roughly the same"); never under floor."""
+    return max(floor, random.uniform(lo, hi) * random.lognormvariate(-0.045, 0.3))
+
+
 FAST_PRESS_S, FAST_GAP_S = 0.06, (0.07, 0.1)   # (FAST) a press held, and the gap between a double-click's two presses
                                               # (random within: owner, 2026-11-23, "slightly random. not always the same")
 
@@ -427,16 +434,23 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
     if duration is None and human():
         duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
     duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15)
-    # Bend the path by pushing a control point off to one side of the straight line.
-    bend = random.uniform(0.08, 0.2) * dist * random.choice((-1, 1))
-    cx = sx + dx / 2 - dy / dist * bend
-    cy = sy + dy / 2 + dx / dist * bend
+    # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
+    # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
+    side = lambda f, b: (sx + dx * f - dy / dist * b, sy + dy * f + dx / dist * b)   # noqa: E731
+    if human():
+        b1, b2 = (random.uniform(-0.18, 0.18) * dist for _ in range(2))
+        skew = random.uniform(0.75, 1.35)
+    else:   # (the scraper's path as before: a quadratic curve bent at its middle, as the cubic it equals)
+        b1 = b2 = random.uniform(0.08, 0.2) * dist * random.choice((-1, 1)) * 2 / 3
+        skew = 1.0
+    (c1x, c1y), (c2x, c2y) = side(1 / 3, b1), side(2 / 3, b2)
     steps = max(8, int(duration * 100))
     for i in range(1, steps + 1):
-        t = i / steps
+        t = (i / steps) ** skew
         t = t * t * (3 - 2 * t)   # ease in and out
-        px = (1 - t) ** 2 * sx + 2 * (1 - t) * t * cx + t * t * x
-        py = (1 - t) ** 2 * sy + 2 * (1 - t) * t * cy + t * t * y
+        u = 1 - t
+        px = u ** 3 * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t ** 3 * x
+        py = u ** 3 * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t ** 3 * y
         gio.set_cursor_pos(round(px), round(py))
         time.sleep(duration / steps)
     gio.set_cursor_pos(x, y)
@@ -538,7 +552,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     if human():
-        time.sleep(random.uniform(*HUMAN_LOOK_S) * HUMAN_PACE[0])   # (a person sees the target, then moves)
+        time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0])   # (a person sees the target, then moves)
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
@@ -554,7 +568,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(random.uniform(*HUMAN_HOVER_S) if human() else random.uniform(*PLACED_HOVER_S) if there
+    time.sleep(human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) if human() else random.uniform(*PLACED_HOVER_S) if there
                else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click

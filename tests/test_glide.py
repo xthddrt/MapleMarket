@@ -38,6 +38,26 @@ nx = src[src.index("def nx_ready("):src.index("def traded(")]
 checks.append(("buyer.nx_ready hovers the row with glide_to, its reference taken once (no park between tries)",
                (nx.count("sr.glide_to(left + cx, top + cy)"), nx.count("ref = sr.grab(hwnd)")), (1, 1)))
 
+# a person's glide (owner, 2026-11-27: more random paths, same speed): two bends, any side, always ends on its point
+import random  # noqa: E402
+import time  # noqa: E402
+_pts, _sleep, _io = [], time.sleep, (sr.gio.cursor_pos, sr.gio.set_cursor_pos)
+sr.gio.cursor_pos, sr.gio.set_cursor_pos, time.sleep = (lambda: (100, 100)), (lambda x, y: _pts.append((x, y))), (lambda s: None)
+sr.HUMAN, _hwnd, sr.GAME_HWND = True, sr.GAME_HWND, None
+try:
+    _ends = set()
+    for _seed in range(50):
+        random.seed(_seed)
+        sr.move_mouse(700, 400)
+        _ends.add(_pts[-1])
+finally:
+    sr.gio.cursor_pos, sr.gio.set_cursor_pos = _io
+    time.sleep, sr.HUMAN, sr.GAME_HWND = _sleep, False, _hwnd
+checks.append(("a person's glide: 50 random paths all end on the point", _ends, {(700, 400)}))
+_w = [sr.human_s(0.09, 0.18, floor=0.09) for _ in range(20000)]
+checks.append(("a person's wait: never under its floor, the average as uniform's (0.135 s, within 4%)",
+               (min(_w) >= 0.09, abs(sum(_w) / len(_w) / 0.135 - 1) < 0.04), (True, True)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

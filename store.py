@@ -202,7 +202,7 @@ def close_inventory(hwnd):
 
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
-    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=3, jitter_y=1)
+    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=5, jitter_y=2)   # (tabs ~33 px apart)
     time.sleep(0.3)
 
 
@@ -1084,15 +1084,15 @@ def type_text(text, pace=1.0):
             sr.key_up("shift")
         else:
             tap(ch)
-        time.sleep(random.uniform(0.02, 0.06) * pace)
+        time.sleep(sr.human_s(0.02, 0.06) * pace)
 
 
 def set_field(hwnd, x, y, value, width=12):
     """Click a text box at (x, y) (its right part: the caret goes to the end), clear it and type value."""
-    sr.click(hwnd, x + 30, y, jitter_x=2, jitter_y=1)
+    sr.click(hwnd, x + 30, y, jitter_x=8, jitter_y=3)   # (the field 108 x 15 px; digits end well left of x + 22)
     for _ in range(width):
         sr.press_key("backspace")
-        time.sleep(random.uniform(0.02, 0.05))   # (was nothing between two presses: not a person's)
+        time.sleep(sr.human_s(0.02, 0.05))   # (was nothing between two presses: not a person's)
     type_text(str(value))
 
 
@@ -1295,7 +1295,7 @@ def stop_now():
 
 def _cancel_to_sell(hwnd, at):
     """The TO SELL box's CANCEL: nothing listed, the item stays in its slot."""
-    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=3, jitter_y=2)
+    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=8, jitter_y=3)
     time.sleep(0.3)
 
 
@@ -1315,7 +1315,7 @@ def _add_listing(hwnd, e):
     #  (held: the slot's units) nothing in the inventory is looked at, and the box is read with the cursor on its OK.)
     held = _server_units(e["tab"], e["slot"], e.get("item_id"))
     if LAST_TAB[0] is not None:
-        time.sleep(random.uniform(*LIST_PAUSE_S))
+        time.sleep(sr.human_s(*LIST_PAUSE_S))
     if LAST_TAB[0] != e["tab"]:
         click_tab(hwnd, inv, e["tab"])
         LAST_TAB[0] = e["tab"]
@@ -1347,9 +1347,10 @@ def _add_listing(hwnd, e):
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
-    sr.click(hwnd, cx, cy, jitter_x=3, jitter_y=3)
+    sr.click(hwnd, cx, cy, jitter_x=6, jitter_y=6)   # (31 px slot: 9 px kept inside it)
     time.sleep(0.25)
-    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=6, jitter_y=6)
+    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=35,
+             jitter_y=14)   # (anywhere in the list's first rows: it spans anchor x -138..+65, y 92 down; :8, 2026-11-27)
     k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
         # Never Esc (in an unopened store it asks to close it, 09:23); a game box closed safely; whatever the cursor
@@ -1364,12 +1365,15 @@ def _add_listing(hwnd, e):
         MISS_MOVED[0] = False
         return False, STOPPED
     # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
+    fields = [(TO_SELL_PRICE, e["price"], 2)]
     if e["kind"] not in ("NX", "equip") or e["count"] != 1:   # (a piece: the count stays 1)
-        set_field(hwnd, at[0] + TO_SELL_COUNT[0], at[1] + TO_SELL_COUNT[1], e["count"], width=3)
-    set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"], width=2)
+        fields.append((TO_SELL_COUNT, e["count"], 3))
+    random.shuffle(fields)   # (either first, as a person might: each field is clicked before it's typed in)
+    for (fx, fy), value, width in fields:
+        set_field(hwnd, at[0] + fx, at[1] + fy, value, width=width)
     # (the hand left on the price field covers its last digits: "11999" read "119", 00:21: moved on to OK, where it
     #  goes next and well under the fields; it was parked on the status bar and brought back)
-    ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-3, 3), at[1] + TO_SELL_OK[1] + random.randint(-2, 2))
+    ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-8, 8), at[1] + TO_SELL_OK[1] + random.randint(-3, 3))
     left, top, _, _ = sr.client_rect(hwnd)
     off_fields = lambda: sr.move_mouse(left + ok_at[0], top + ok_at[1])   # noqa: E731
     off_fields()
@@ -1658,7 +1662,7 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
                 raise RuntimeError("the ITEM INVENTORY didn't open")
             click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
-    sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=3, jitter_y=3)
+    sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=6, jitter_y=6)
     k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sr.gio.WINE else BOX_WAIT_S)
     if k is None:   # (the Mac, Linux: the store window at once, or a box its pictures don't know: read by its text)
         got = _box_by_text(hwnd)
@@ -1915,7 +1919,7 @@ def open_store(hwnd):
         return False
     if store_opened(sr.grab(hwnd), a):
         return True
-    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], jitter_x=4, jitter_y=2)
+    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], jitter_x=12, jitter_y=3)   # (button x 3..68, y 32..46)
     k, at = wait_for(hwnd, [OPEN_CONFIRM])
     if at is None:
         return False
