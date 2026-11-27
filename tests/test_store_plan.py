@@ -43,7 +43,7 @@ chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != 1])
 checks.append(("held but never bought by the buyer (owner, 2026-11-25: \"list all the item of value we have\"): every unit "
                "listed, cost 0", [(e["count"], e["cost_each"]) for e in chosen if e["name"] == "Cheap Bulk"], [(10, 0)]))
 # Equipment (owner, 2026-11-25: bought, so listed): an Equip tab's piece by its own copy's fair, never the feed's
-_fair_of, store.equip_fair = store.equip_fair, lambda item_id, copy: {"good": 87_650.0}.get((copy or {}).get("is"))
+_fair_of, store.equip_fair = store.equip_fair, lambda item_id, copy, *_: {"good": 87_650.0}.get((copy or {}).get("is"))
 _inv = {"use": inventory["use"][:1],
         "equip": [{"slot": 0, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "good"}},
                   {"slot": 1, "name": "Red Hat", "count": 1, "item_id": 1002000, "why": "ok", "copy": {"is": "odd"}}]}
@@ -63,12 +63,22 @@ import packet_shop as _ps  # noqa: E402
 _tab, _stats = _buyer.equip_table, _ps.copy_stats
 _copy = {"serial": "aaaaaaaaaa000000", "stats": {}}
 _key = __import__("equip_feed").key_of({"WATK": 7}, 0)
-_buyer.equip_table = lambda: {"items": {"1002000": {_key: {"s": [[90_000, "a", "01"], [100_000, "b", "02"],
-                                                               [110_000, "c", "03"], [1_000, "d", "aaaaaaaaaa"]], "a": []}}}}
+_table = {"items": {"1002000": {_key: {"s": [[90_000, "a", "01"], [100_000, "b", "02"],
+                                          [110_000, "c", "03"], [1_000, "d", "aaaaaaaaaa"]], "a": []}}}}
+_buyer.equip_table = lambda: _table
 _ps.copy_stats = lambda it: {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
 _got = _fair_of(1002000, _copy)
 checks.append(("a copy's fair: the table's sales of copies with its stats, our own buy of it (its serial) left out",
                (round(_got) if _got else _got, _fair_of(1002001, _copy), _fair_of(1002000, None)), (100_000, None, None)))
+import time  # noqa: E402
+_g = _table["items"]["1002000"][_key]
+_g["a"], _g["w"] = [[120_000, "f", "06"], [80_000, "us", "aaaaaaaaaa"]], [[97_000, "e", "05"]]   # (ours: by its serial, no offer)
+_got = [round(_fair_of(1002000, _copy, time.time() - h * 3600) if h is not None else _fair_of(1002000, _copy)) for h in (23, 25, None)]
+_g["a"][0] = [96_000, "f", "06"]
+_got.append(round(_fair_of(1002000, _copy, time.time() - 25 * 3600)))
+checks.append(("held 24 h+ unsold (owner, 2026-11-27): the lowest of fair, the cheapest offer now and the cheapest unsold one "
+               "of the last 3 days (97,000); under 24 h its fair (100,000); no buy known: held long; a cheaper live offer",
+               _got, [100_000, 97_000, 97_000, 96_000]))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
 # The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
 # trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"

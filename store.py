@@ -576,12 +576,18 @@ def npc_bound(inventory):
             and npc_sell(tab, s["item_id"], s.get("copy"))]
 
 
-def equip_fair(item_id, copy):
+UNSOLD_H = 24   # held this long unsold: priced down to the cheapest identical offer (equip_fair)
+
+
+def equip_fair(item_id, copy, bought_at=None):
     """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
     its serial): its fair, or with under 10 such sales the lower of that and the cheapest identical copy another seller
     lists now (equip_feed's "sell"; owner, 2026-11-26: a Steel Slain listed at 1,199,999 beside an identical one at
-    949,999). None: no table, or under 3 such sales."""
+    949,999). Held UNSOLD_H hours or more (bought_at: when the buyer bought it, epoch s; None: not known, held long): the
+    lowest of its fair, the cheapest identical copy listed now and the cheapest one listed in the last 3 days that
+    didn't sell (owner, 2026-11-27: "if it hasn't sold in 24 hours, we will set the sell price to be the lower of fair
+    and the current cheapest offer live or prev seen since we bought the item"). None: no table, or under 3 such sales."""
     import buyer
     import equip_feed
     import packet_shop
@@ -589,7 +595,11 @@ def equip_fair(item_id, copy):
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
     p = equip_feed.price(group, None, copy.get("serial")) if group else None
-    return p["sell"] if p else None
+    if not p or (bought_at is not None and time.time() - bought_at < UNSOLD_H * 3600):
+        return p["sell"] if p else None
+    # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
+    # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
+    return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
 
 
 def server_permit_slot():
@@ -847,11 +857,14 @@ def plan(inventory, feed, buys, listed=(), split=()):
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
     names = traded_names()
     bought = {}
+    bought_at = {}   # shortcut: each item's latest buy, so a second copy of one item waits for the newer buy's 24 h
     for r in buys:
         if r.get("outcome") == "bought":
             b = bought.setdefault(r["item_id"], [0, 0.0])
             b[0] += r["units"]
             b[1] += r["cost"]
+            if r.get("at"):
+                bought_at[r["item_id"]] = max(bought_at.get(r["item_id"], 0), datetime.fromisoformat(r["at"]).timestamp())
     notes = []
     for r in listed:
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
@@ -899,7 +912,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
-                fair_copy = equip_fair(iid, s.get("copy"))
+                fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid))
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (the equipment table can't price this copy)"
                                                      if npc_sell(tab, iid, s.get("copy")) else
