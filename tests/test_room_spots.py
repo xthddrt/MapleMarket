@@ -64,6 +64,21 @@ try:
                                   door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None)]
     checks.append(("a free door spot in rooms 1-7 first, the best channel first, then the 2-4 free spot rooms",
                    store.roomy_places(), [(2, 5), (1, 4), (30, 6), (3, 8), (6, 6), (4, 7), (5, 6)]))
+    # (owner, 2026-11-27: "a higher priority for closer to portal spots"): the door rooms are remembered, so there only a
+    # door spot is taken, and a last spot that wasn't by the door isn't gone back to while there are door rooms to try
+    checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4), (30, 6)}))
+    import json as _json, tempfile as _tf
+    saved_last = store.LAST_SPOT
+    store.LAST_SPOT = _tf.mktemp(suffix=".json")
+    _json.dump({"channel": 38, "room": 6, "sign_y": 490, "dot": [40, 50], "at": time.time(), "door": False},
+               open(store.LAST_SPOT, "w"))
+    said = []
+    checks.append(("a last spot away from the door: skipped while door rooms are known",
+                   (store.try_last_spot(None, 38, log=said.append), any("wasn't by the door" in m for m in said)),
+                   (("skip", 38, None), True)))
+    store.server_rooms = lambda: [row(4, 7, 3, 5)]
+    checks.append(("... and no door rooms: none remembered", (store.roomy_places(), set(store.DOOR_PICKS)), ([(4, 7)], set())))
+    store.LAST_SPOT = saved_last
 finally:
     store.server_rooms = saved
     store.NO_SPOT.clear()

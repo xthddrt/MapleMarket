@@ -19,7 +19,7 @@ ms._alert = lambda msg, kind="": None
 ms._cfg = lambda: {"account": "Brahma"}
 sr.CHANNEL = 7
 FREE = [[]]
-store.look_for_space = lambda hwnd, room, db, log=print, look=None: (calls.append(("look", room, look)) or FREE[0],
+store.look_for_space = lambda hwnd, room, db, log=print, look=None, door_only=False: (calls.append(("look", room, look)) or FREE[0],
                                                                      None, [])
 OPENED = [False]
 WINDOW = [None]

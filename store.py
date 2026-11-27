@@ -2289,11 +2289,11 @@ def _server_signs(room):
         return None
 
 
-def look_for_space(hwnd, room, db, log=print, look=None):
+def look_for_space(hwnd, room, db, log=print, look=None, door_only=False):
     """At the room's entrance: (free spots [(sign x, the floor's sign height)] in the order to try: the floor we're
     on, then in rooms 7-11 the bottom floor, each nearest first with players near last; our tag; the signs seen) or
     ([], tag, signs). look: a look at the room just taken (room_crawler.look_round: the crawl's, for the pre-shop's
-    space_check), else one is taken."""
+    space_check), else one is taken. door_only: door spots only (a room tried for its door spot, door_places)."""
     import room_crawler
     if look is None:
         room_crawler.park_for_room_shot(hwnd)
@@ -2357,8 +2357,12 @@ def look_for_space(hwnd, room, db, log=print, look=None):
         #  stand, the door; owner, 2026-11-26: "a door spot or within the closest 2 shops")
         here_x = tag[0] + SIGN_FROM_TAG[0]
         far = lambda x: k != 0 or abs(x - here_x) > room_space.DOOR_NEAR
-        # (stable: most often taken first within each; a stretch narrower than the walk lands (~16 px) after the rest)
-        free.sort(key=lambda x: (crowded(x), far(x), width[x] < NARROW_PX, 0 if far(x) else abs(x - here_x)))
+        if door_only:   # (owner, 2026-11-27: "a higher priority for closer to portal spots ... a little too far from
+            free = [x for x in free if not far(x)]   #  portal for my linking": a room tried for its door spot, none else)
+        # (on our floor the nearest the door first, door spot or not (owner, 2026-11-27, above; was: most often taken
+        #  first past DOOR_NEAR); other floors stable, most often taken first; a stretch narrower than the walk lands
+        #  (~16 px) after the rest)
+        free.sort(key=lambda x: (crowded(x), far(x), width[x] < NARROW_PX, abs(x - here_x) if k == 0 else 0))
         out += [(x, fy) for x in free]
         notes.append(f"{'our floor' if k == 0 else FLOOR_NAME[fy] + ' floor'}: free at sign x "
                      f"{[f'{x} ({rate[x]:.2f}, {width[x]} px)' for x in free]}"
@@ -2453,14 +2457,14 @@ def planned_from(x, fy, signs):
     return min(on, key=lambda s: abs(s[0] - x)) if on else None
 
 
-def open_at_free_spot(hwnd, room, db, log=print, look=None):
+def open_at_free_spot(hwnd, room, db, log=print, look=None, door_only=False):
     """From the room's entrance: try the free spots (look_for_space's order, up to SPOTS_TRIED); name the store at the
     first the game takes. "named", "full" (no free spot taken: the caller tries another room) or "error". The spots are
     turned into minimap positions once, at the entrance (one minimap pixel = 16 screen pixels; after the first walk
     the camera has moved, so the entrance view's screen positions no longer apply). The bottom floor of rooms 7-11:
     walking toward the spot drops us off the central rock; if we're still up, Down + jump."""
     import room_mover
-    free, tag, signs = look_for_space(hwnd, room, db, log, look=look)
+    free, tag, signs = look_for_space(hwnd, room, db, log, look=look, door_only=door_only)
     if not free:
         return "full"
     slot = None   # (the permit found by its icon when it's used: try_open_here)
@@ -2470,6 +2474,8 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
         log("  can't see our dot on the room's minimap")
         return "error"
     targets = [(x, fy, dot[0] + ((x - SIGN_FROM_TAG[0]) - tag[0]) / room_mover.MINIMAP_SCALE) for x, fy in free]
+    is_door = lambda x, fy: (fy == floors(room)[0]   # noqa: E731  (look_for_space's door spot: try_last_spot)
+                             and abs(x - tag[0] - SIGN_FROM_TAG[0]) <= room_space.DOOR_NEAR)
     # (a spot at a floor's very end: from just inside the end, which the walk can't overshoot: room 11's middle-floor
     # spot right of the down portal fell off at 102.6; one well past the end isn't on that floor)
     span = lambda fy: FLOOR_SPAN.get(FLOOR_NAME[fy], (-1e9, 1e9))
@@ -2541,7 +2547,7 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
                 save_try(room, stood, fy, signs, got, None, frame, log)
                 if got == "taken":
                     close_inventory(hwnd)
-                    save_last_spot(room, fy, stood_dot)
+                    save_last_spot(room, fy, stood_dot, door=is_door(x, fy))
                     return "named"
                 return "error"
             close_inventory(hwnd)   # (the view clear for the look round)
@@ -2614,7 +2620,7 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
             f"players {(here or {}).get('players_near', [])[:4]}")
         save_try(room, stood, fy, signs, got, here, frame, log)
         if got == "taken":
-            save_last_spot(room, fy, stood_dot)
+            save_last_spot(room, fy, stood_dot, door=is_door(x, fy))
             return "named"
         if got == "error":
             return "error"
@@ -2735,6 +2741,9 @@ DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free a
                            # room's next look 30-90 min later, 15% at 90-180 min (12,588 looks, 2026-11-18..26)
 
 
+DOOR_PICKS = set()   # the pairs roomy_places last put first for their door spot: there, a door spot only (look_for_space)
+
+
 def door_places(table, rooms=None):
     """The channel-room pairs of the server's table whose door spot was free when last counted (room_space.door_spot:
     on the door's floor, one of the 2 store places nearest the door on either side), in DOOR_ROOMS, counted under
@@ -2767,6 +2776,7 @@ def roomy_places(db=None, rooms=None):
     tried before: shop counts against the most ever seen (rooms 70-90% "full" had no spot at all), the older
     free_spots (it counted spots the room's own look doesn't), the newest look first (a room of 7 shops)."""
     table = server_rooms() if db is None else None
+    DOOR_PICKS.clear()
     if table is not None:
         # (the server's table first: every scraper's latest count of each room, from the game server's own list of its
         #  shops; ROOMY free spots, ROOMY_FULL of the room taken, counted under ROOMY_FRESH_H hours ago, the newest count
@@ -2779,6 +2789,7 @@ def roomy_places(db=None, rooms=None):
                                       and r["age_min"] <= ROOMY_FRESH_H * 60
                                       and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
         door = door_places(table, rooms)
+        DOOR_PICKS.update(door)
         if door or picks:   # (none: a table just begun, 6 rooms an hour after its first count; this PC's crawls then, below)
             return door + [p for p in picks if p not in door]
     since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - ROOMY_HISTORY_H * 3600))
@@ -3009,12 +3020,13 @@ LAST_SPOT = os.path.join(sr.ROOT, "logs", "store_last_spot.json")
 LAST_SPOT_MAX_S = 10 * 60   # a spot older than this isn't gone back to first (owner, 2026-10-13: 10 min; was 12 h)
 
 
-def save_last_spot(room, fy, dot):
+def save_last_spot(room, fy, dot, door=None):
     """Where our store opened (owner, 2026-10-12: reopening, the spot just left is the best bet): channel, room, the
-    floor's sign height, our dot on the room's minimap."""
+    floor's sign height, our dot on the room's minimap, and whether it was a door spot (None: not known)."""
     try:
         with open(LAST_SPOT, "w", encoding="utf-8") as f:
-            json.dump({"channel": sr.CHANNEL, "room": room, "sign_y": fy, "dot": [dot[0], dot[1]], "at": time.time()}, f)
+            json.dump({"channel": sr.CHANNEL, "room": room, "sign_y": fy, "dot": [dot[0], dot[1]], "at": time.time(),
+                       "door": door}, f)
     except Exception:
         pass
 
@@ -3028,6 +3040,9 @@ def try_last_spot(hwnd, ch, log=print):
     except (OSError, ValueError):
         return "skip", ch, None
     if time.time() - last["at"] > LAST_SPOT_MAX_S:
+        return "skip", ch, None
+    if last.get("door") is False and DOOR_PICKS:   # (owner, 2026-11-27: "a higher priority for closer to portal
+        log(f"  the last spot wasn't by the door: {len(DOOR_PICKS)} rooms with a free door spot tried first")   # spots")
         return "skip", ch, None
     lc, room, fy, dot = last["channel"], last["room"], last["sign_y"], last["dot"]
     log(f"Ch {lc} room {room}: the last spot our store opened at ({(time.time() - last['at']) / 60:.0f} min ago): trying it first")
@@ -3384,7 +3399,7 @@ def open_somewhere(hwnd, log=print, skip=(), later=None):
                 continue
         left.discard((ch, room))
         looked += 1
-        got = open_at_free_spot(hwnd, room, db, log)
+        got = open_at_free_spot(hwnd, room, db, log, door_only=(ch, room) in DOOR_PICKS)
         if got != "named":
             NO_SPOT[(ch, room)] = time.time()
         if got == "space test":

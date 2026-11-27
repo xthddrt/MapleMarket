@@ -29,7 +29,7 @@ try:
     store.entrance_position = lambda hwnd: (0.0, 0.0)
     store.travel_s = lambda a, b: 1.0
     store.set_store_location = lambda *a, **k: None
-    store.open_at_free_spot = lambda hwnd, room, db, log: opened.append((channel.STATE["channel"], room)) or (
+    store.open_at_free_spot = lambda hwnd, room, db, log, door_only=False: opened.append((channel.STATE["channel"], room)) or (
         "named" if (channel.STATE["channel"], room) == (12, 9) else "no space")
     rm.where_am_i = lambda hwnd, fresh=True, log=print: "entrance"
     rm.back_to_entrance = rm.back_to_room_entrance = rm.leave_room = lambda *a, **k: True
