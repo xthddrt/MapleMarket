@@ -68,7 +68,7 @@ cp linux/config.local.example.json config.local.json
 | Key | Scraper | Buyer |
 |---|---|---|
 | `machine` | a new name, e.g. `linux5` (never `desk1`, `desk2` or `mac`) | the same rule |
-| `token` | **owner** | **owner** |
+| `token` | **owner**: "The token" below | the same |
 | `wine_prefix` / `launcher_command` | `~/.wine-nexon` / `~/.local/bin/nexon-launcher` | the same |
 | `google_account` | this display's account | its own account |
 | `minimap_pinned` | `true` | `true` |
@@ -76,11 +76,52 @@ cp linux/config.local.example.json config.local.json
 | `money_account`, `buy_live` | — | `true` |
 | `vpn_netns` | (leave unset: VPN on) | `false` |
 
+### The token (owner)
+
+Every scraper and the central server share one token (the server's `INGEST_TOKEN`). It isn't in git. The example
+file's `"<the owner's server token: ...>"` is only a placeholder: with it the server answers `401 Unauthorized` to
+uploads, buy orders and the bootstrap alike. Copy the real one from one of these:
+
+- **The server, in a browser:** sign in to the AWS account, open the instance's terminal at
+  https://lightsail.aws.amazon.com/ls/remote/ca-central-1/instances/maple-market/terminal?protocol=ssh (or
+  https://lightsail.aws.amazon.com/ls/webapp/ca-central-1/instances/maple-market/connect > **Connect using SSH**), and
+  run there:
+  ```
+  sudo grep '^INGEST_TOKEN=' /srv/market/env
+  ```
+  The token is the part after `=`. (This only works on the server: `/srv/market` doesn't exist on the new PC.)
+- **The server, by SSH** from a PC with the deploy key (`deploy/push_server.py`'s):
+  ```
+  ssh -i ~/.ssh/maple-lightsail.pem ubuntu@maplestory-market.com "sudo grep '^INGEST_TOKEN=' /srv/market/env"
+  ```
+- **Any working scraper:** the `"token"` value in its `~/MapleMarket/config.local.json`.
+
+Paste it into this PC's file as the `"token"` value, replacing the whole placeholder between the quotes (keep the
+quotes and the comma), and save:
+```
+gnome-text-editor ~/MapleMarket/config.local.json
+```
+```
+"token": "<the token>",
+```
+Never paste it into a chat, a commit or a message to another session.
+
+Check it, before the bootstrap. This prints the machine names the server knows and whether this PC's name is free,
+never the token (once this PC has uploaded, its own name is listed too and shows as taken):
+```
+.venv/bin/python -c "import json, sync_client as sc; c = json.load(open('config.local.json')); n = [u['machine'] for u in sc.get(c, '/api/status')['uploads']]; print('token ok; machines:', n); print(repr(c['machine']), 'is TAKEN: pick another name' if c['machine'] in n else 'is free')"
+```
+`HTTP Error 401: Unauthorized` means the token is wrong (the placeholder, or part of it). A taken name must be changed
+now: the bootstrap refuses it, and a second PC under one name would overwrite the first one's rows.
+
 Then load the database from the server:
 
 ```
 .venv/bin/python sync_client.py --bootstrap
 ```
+
+It ends with `bootstrap: .../market.db ready for machine '<name>'` (about 7,600 `game_items` rows on 2026-11-27).
+Without it every run ends with `no such table: crawls`.
 
 ## 5. Sign-ins (owner, once per display)
 
@@ -109,7 +150,9 @@ Then load the database from the server:
 linux/setup_own_display.sh
 ```
 
-It fixes what it can and lists every TODO. Run it until none are left.
+It fixes what it can and lists every TODO. Run it until none are left. (It still checks the first PC's own values: on
+any other PC, `config.local.json: google_account, machine` and "sign this Chrome in to <the first PC's account>" are
+expected when this PC has its own name and account, signed in in step 5.)
 
 Every runner starts through a keeper, in a systemd scope of its own. An out-of-memory kill takes down the whole scope.
 
@@ -125,7 +168,8 @@ systemd-run --user --scope -q --unit=mm5-keeper-$(date +%H%M%S) bash -c 'cd ~/Ma
 .venv/bin/python build_game_items.py
 ```
 
-Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. To stop: `touch stop_after_pass.txt`, or right away with:
+Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. Uploads are in `logs/sync.log`: a
+`sync: N rows, ...` line each minute; `sync failed (HTTPError: HTTP Error 401: Unauthorized)` means the token is wrong. To stop: `touch stop_after_pass.txt`, or right away with:
 
 ```
 .venv/bin/python tools/stop_runner.py
