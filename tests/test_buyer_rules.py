@@ -204,11 +204,11 @@ rc.popup_ok_button = lambda f: None
 buyer.POPUP_WAIT_S = 0.05
 
 
-def rush(fixture, checked, expect=AXE):
+def rush(fixture, checked, expect=AXE, listed=False):
     frame = cv2.imread(os.path.join(_shop, fixture + ".png"))
     sr.grab = lambda hwnd: frame
     clicks.clear()
-    out = buyer._buy_row_rush(None, sr.find_anchor(frame), 5, expect=expect, checked=checked)
+    out = buyer._buy_row_rush(None, sr.find_anchor(frame), 5, expect=expect, checked=checked, listed=listed)
     return out.split(":")[0], len(clicks)
 
 
@@ -220,7 +220,16 @@ checks.append(("rush: the row selected, read by the try before: clicked", rush("
 checks.append(("rush: the row read as another offer, even after a try: not clicked",
                rush("rush_row_read", True, dict(AXE, price=99_999)),
                ("row isn't the offer read (changed, or not readable now)", 0)))
+# (owner, 2026-11-26: "if packets fully agree then you should buy": the server's list says the row is the offer)
+checks.append(("rush: the server's list has the offer there, the row read as another: clicked all the same",
+               rush("rush_row_read", False, dict(AXE, price=99_999), listed=True), ("no confirmation box", 1)))
 sr.grab, sr.click, rc.popup_ok_button, buyer.POPUP_WAIT_S = real
+real_lines = sr.exact_lines
+sr.exact_lines = lambda row: ("Orange Hard-Rimmed GI...", "1 for 70,000 mesos")   # (order 155: its cut "Gl..." read so)
+checks.append(("row_matches: a cut name whose small l reads as a capital I is still the offer",
+               buyer.row_matches(None, {"item_name": "Orange Hard-Rimmed Glasses", "price": 70_000, "bundle_size": 1}),
+               True))
+sr.exact_lines = real_lines
 
 # Equipment in the buy triggers (owner, 2026-11-25: "i want to be buying equipments as well that hit buy trigger"; "make
 # sure equipments are now in the buy triggers when a good deal comes"): a copy the Equipment tab's rule buys (its table:

@@ -43,7 +43,7 @@ buyer.clear_box = lambda hwnd: clears.append(1) or True
 script, bought = {}, []
 
 
-def buy(hwnd, anchor, o, r, q, room, checked=False):
+def buy(hwnd, anchor, o, r, q, room, listed=False):
     outs = script[o["id"]]
     out = outs.pop(0) if outs else "bought"
     if out == "CLOSE":
@@ -81,6 +81,33 @@ check("retry_worth: game message yes; sold before the click / skip / mesos no",
       [rc.retry_worth(x) for x in ("message: The room could not be found.", "a message box is already open: not clicked",
                                    "sold before the click", "not bought: test order", "bought")],
       [True, True, False, False, False])
+
+# The server's list decides (owner, 2026-11-26: "if packets fully agree then you should buy"; order 155: slot 7, on the
+# list's second page, its cut name read as another, and the glasses were left in the shop): bought unread once the
+# wheel is seen to turn the page; a notch that didn't move the list leaves the row to its reading.
+import numpy as np  # noqa: E402
+import packet_shop  # noqa: E402
+saved_p = {n: getattr(packet_shop, n) for n in ("order_slot", "start")}
+saved["scroll_list_down"] = sr.scroll_list_down
+page, seen = [0], []
+sr.row_images = lambda f, a: [np.full((38, 20, 3), 60 * page[0], np.uint8)] * 6
+packet_shop.start = lambda log: None
+packet_shop.order_slot = lambda since, o, newest=False: (6, 1)   # (slot 7, 1 left)
+buyer.row_matches = lambda row, expect: False
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False: seen.append((o["id"], r, listed)) or "bought"
+glasses = [dict(base, id=155, slot=7, item_name="Orange Hard-Rimmed Glasses", price=70000, units=1)]
+state["shop_open"] = True
+sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
+left = rc.fast_order_visit(None, 5, glasses)
+check("order 155: the server's list puts it on page 2, the row misread: bought there (row 0), unread",
+      (list(seen), left), ([(155, 0, True)], []))
+page[0], seen[:] = 0, []
+sr.scroll_list_down = lambda hwnd, a, n: None   # (the notch not taken)
+left = rc.fast_order_visit(None, 5, glasses)
+check("...the wheel not seen to move the list: not bought unread; to the careful way", (seen, [o["id"] for o in left]),
+      ([], [155]))
+for n, v in saved_p.items():
+    setattr(packet_shop, n, v)
 
 for n, v in saved.items():
     setattr(sr, n, v)

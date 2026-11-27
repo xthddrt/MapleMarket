@@ -1529,6 +1529,7 @@ def fast_order_visit(hwnd, room, batch):
         f = sr.parked_screen(hwnd, anchor)[0]
         rows = sr.row_images(f, anchor)
         per_page, page = max(1, len(rows)), 0
+        on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
         marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
         todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
         for i, o in enumerate(todo):
@@ -1546,11 +1547,11 @@ def fast_order_visit(hwnd, room, batch):
                 break
             want = k // per_page
             while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
-                before, prev = rows, None
-                # (the slot known from the server's list: every notch at once, the list looked at after the last;
-                #  owner, 2026-11-24: "have it packet knowledge of where it is and scroll to that page immediately")
-                notches = want - page if got else 1
-                sr.scroll_list_down(hwnd, anchor, notches)
+                before, prev, moved = rows, None, False
+                # (one notch at a time, each seen to move the list: the server's list then decides the row unread, so the
+                #  page shown must be its page; every notch at once (2026-11-24) left a notch not taken to the row's
+                #  reading, and that reading lost order 155, 2026-11-26: owner, "if packets fully agree then you should buy")
+                sr.scroll_list_down(hwnd, anchor, 1)
                 marks.append(("wheel", time.time()))
                 for _ in range(25):
                     time.sleep(0.04)
@@ -1562,22 +1563,23 @@ def fast_order_visit(hwnd, room, batch):
                     changed = any(p.shape != q.shape or int((abs(p.astype(int) - q).max(axis=2) > 40).sum()) > 8
                                   for p, q in zip(before, new))
                     if changed and prev is not None and all(p.shape == q.shape and (p == q).all() for p, q in zip(prev, new)):
+                        moved = True
                         break
                     prev = new
-                rows, page = sr.row_images(f, anchor), page + notches
+                rows, page, on_page = sr.row_images(f, anchor), page + 1, on_page and moved
                 marks.append(("page", time.time()))
             r = k % per_page
             expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
-            # (by the server's list the row isn't read, unless pages were turned at once and it reads as another offer:
-            #  a notch the game didn't take)
-            if r >= len(rows) or not ((got and (not page or sr.exact_lines(rows[r]) == (None, None)))
-                                      or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
+            # (the server's list has the offer in this slot and its page is shown: bought with no reading of the row;
+            #  else the row read on the screen as before)
+            listed = bool(got) and on_page
+            if r >= len(rows) or not (listed or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
                 print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
                 left_over.append(o)
                 continue
             t_row = time.time()
             outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room,
-                                          checked=bool(got))
+                                          listed=listed)
             print(f"      BUY {outcome}: {o['item_name']} slot {k + 1}{' (server list)' if got else ''}: "
                   f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} "
                   f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s"
@@ -1602,7 +1604,7 @@ def fast_order_visit(hwnd, room, batch):
                         anchor = a
                         print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
                               flush=True)
-                        outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room)
+                        outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room, listed=listed and bool(now))
                         print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']} (order {o['id']}, the second try)",
                               flush=True)
                         buyer.clear_box(hwnd)

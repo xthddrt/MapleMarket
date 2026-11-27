@@ -905,14 +905,15 @@ def clear_box(hwnd):
     return rc.popup_ok_button(sr.grab(hwnd)) is None
 
 
-def buy_order_now(hwnd, anchor, order, row, quantity, room, checked=False):
+def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
     """A buy order's offer, bought on the spot (owner, 2026-10-12: "don't re-assess the buy, just buy it asap"): the
     order's units, as many as are still offered (the buy rule decided them on the sending PC, and here before the trip:
     order_units), from the row shown now. Not re-decided and no mesos read first (the game says if they're short);
     still buy_row's own checks before its click: the row is the order's offer (same bundle, price and name, row_matches)
     and not sold, and the total the game asks is the one expected. Logged as any buy (BUY_LOG: the stock, the profit
-    ledger, the order's outcome). checked: the server's list says this row is the offer (packet_shop.order_slot): the
-    screen's reading refuses it only when it reads another offer there (buy_row_rush). Returns the outcome."""
+    ledger, the order's outcome). listed: the server's list says this row is the offer (packet_shop.order_slot) and its
+    page is shown: no reading of the row refuses it (owner, 2026-11-26: "if packets fully agree then you should buy";
+    order 155's cut name "...Gl..." read "...GI..." lost it). Returns the outcome."""
     live, _ = settings()
     if own_store(order.get("seller")):
         return "not bought: our own money account's store"
@@ -961,7 +962,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, checked=False):
     _TRACE[0] = trace
     try:
         rec["outcome"] = buy_row_rush(hwnd, anchor, row, bundles, order["price"], available - units, expect=expect,
-                                      checked=checked)
+                                      listed=listed)
     except Exception as e:   # a box may be left open: closed
         _tr(f"error: {type(e).__name__}: {e}", sr.grab(hwnd))
         _cancel(hwnd)
@@ -1089,7 +1090,9 @@ def row_matches(row, it):
     if price_line is None or sr.parse_qty_price(price_line) != (it["bundle_size"], it["price"]):
         return False
     shown = re.sub(r"(\.+|…)$", "", name or "").rstrip()
-    return name is None or name == it["item_name"] or (shown != name and it["item_name"].startswith(shown))
+    same = lambda s: s.replace("I", "l")   # noqa: E731  (capital I and small l are one shape: font_reader.fix_capital_i)
+    return name is None or same(name) == same(it["item_name"]) or (
+        shown != name and same(it["item_name"]).startswith(same(shown)))
 
 
 def _box_text(frame, ok):
@@ -1535,7 +1538,7 @@ def _box_crop(frame, ok):
     return frame[max(0, y - 75):y - 10, max(0, x - 210):x + 70].astype(int)
 
 
-def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False):
+def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, checked=False, listed=False):
     """_buy_row_rush, once more straight away if the double-click opened no box (the row is checked again first: not
     sold, still the offer); the screens of a try that didn't buy saved (captures/<day>/failed/*_buy_*). A buy is
     confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
@@ -1545,7 +1548,7 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         _tr(f"try {attempt + 1}: start", f0, row=row, bundles=bundles, price=price, checked=checked)
-        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked)
+        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked, listed)
         checked = checked or any(name == "before" for name, _ in frames)
         _tr(f"try {attempt + 1}: {outcome}", None, steps=steps_text())
         if outcome == "bought" and _server_bought(t_try, expect, 0.3):
@@ -1572,7 +1575,8 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     return outcome
 
 
-def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None, checked=False):
+def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=None, frames=None, checked=False,
+                  listed=False):
     """A buy order's buy, the fastest way (owner, 2026-10-12: "if it is quantity 1 ... double click and don't retype the
     quantity ... just press enter enter ... if it is multiple you can type it very fast and then enter enter"): the
     row checked (not sold, the offer read: row_matches), double-clicked; on the first box, the number of bundles typed
@@ -1584,7 +1588,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     checked: this row was read as the offer by an earlier try in this visit. A click that opened no box leaves the row
     selected (orange), and a selected row can't be read (2026-10-13 order 264: the next try refused it and the buy was
     lost): unreadable then is taken as unchanged (a store's rows don't move while it's open, a sold one stays greyed);
-    a row read as something else is still refused."""
+    a row read as something else is still refused.
+
+    listed: the server's list says this row is the offer (buy_order_now): its reading never refuses it."""
     import room_crawler as rc
     STEPS[:] = [("start", time.time())]
     if _stopped():
@@ -1616,7 +1622,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     if sr.row_is_sold(rows[row]):
         _tr("sold before the click", f, row=row, reads=_row_reads(rows))
         return "sold before the click"
-    if expect is not None and not row_matches(rows[row], expect) and \
+    if expect is not None and not listed and not row_matches(rows[row], expect) and \
             not (checked and sr.exact_lines(rows[row]) == (None, None)):
         # The row isn't the offer read now: the offer looked for on the other rows shown (the list can move while the
         # store is open; owner 2026-10-17: "missing actionable trigger buys is completely unacceptable"); found -> that
@@ -1638,7 +1644,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
         if sr.row_is_sold(rows[row]):
             _tr("sold before the click", f, row=row, reads=_row_reads(rows))
             return "sold before the click"
-    if expect is not None and not row_matches(rows[row], expect) and \
+    if expect is not None and not listed and not row_matches(rows[row], expect) and \
             not (checked and sr.exact_lines(rows[row]) == (None, None)):
         reads = _row_reads(rows)
         alt = [k for k, r in enumerate(rows) if k != row and not sr.row_is_sold(r) and row_matches(r, expect)]
@@ -1652,7 +1658,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     frames = [] if frames is None else frames
     frames.append(("before", f))
     STEPS.append(("checked", time.time()))
-    _tr("row checked: the offer, not sold", f, row=row)
+    _tr("row checked: the offer" + (" by the server's list" if listed else "") + ", not sold", f, row=row)
     t_click = time.time()
     sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
     rc.AFTER_BUY = True
