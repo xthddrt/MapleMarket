@@ -783,7 +783,8 @@ def _write(self, out, hours=WINDOW_H):
         for i in fresh.get(item, ()):
             c = int(R["cell"][i])
             count[c] = count.get(c, 0) + 1
-            last.setdefault(c, []).append([round(float(R["price"][i])), names[int(R["seller"][i])], skeys.get(int(R["serial"][i]))])
+            last.setdefault(c, []).append([round(float(R["price"][i])), names[int(R["seller"][i])], skeys.get(int(R["serial"][i])),
+                                           int(t[i])])
         groups = {}
         for c, rows in last.items():
             if count[c] >= EF.IDENT_MIN:
@@ -825,13 +826,13 @@ def _write(self, out, hours=WINDOW_H):
                     fh.write(("," if n else "") + got)
                     n += 1
             done.add(cur)
-        for item, c, p, seller, serial in st.execute("SELECT item, cell, price, seller, serial FROM e_sale ORDER BY item, cell, t, sid"):
+        for item, c, p, seller, serial, ts in st.execute("SELECT item, cell, price, seller, serial, t FROM e_sale ORDER BY item, cell, t, sid"):
             if item != cur:
                 flush()
                 cur, last, count = item, {}, {}
             count[c] = count.get(c, 0) + 1
             rows = last.setdefault(c, [])
-            rows.append([round(p), seller, serial])
+            rows.append([round(p), seller, serial, ts])
             if len(rows) > LAST_N:
                 rows.pop(0)
         flush()

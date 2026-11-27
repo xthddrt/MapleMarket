@@ -393,7 +393,7 @@ def build(m, db_path, hours=WINDOW_H):
 
 def equip_table(m, t_cut, items=None):
     """The live buyer's price table (equip_feed.py) as known just before t_cut (ms): per item and group with IDENT_MIN or
-    more sales, its last LAST_N sales, oldest first, and its live asks then, each [price, seller, serial] (the buyer
+    more sales, its last LAST_N sales, oldest first, and its live asks then, each [price, seller, serial] (a sale: and its time, ms; the buyer
     leaves out the offer's own seller and copy). items: only these item ids (the parity test)."""
     real, t = m["real"], m["t"]
     sel = real & (t < t_cut) & (np.isin(m["item"], list(items)) if items is not None else True)
@@ -406,7 +406,8 @@ def equip_table(m, t_cut, items=None):
         if len(g) >= EF.IDENT_MIN:
             final, L = m["finals"][item][c]
             out.setdefault(item, {})[c] = (EF.key_of(final, L), {"s": [
-                [round(float(m["price"][i])), sellers[m["seller"][i]], serials[m["serial"][i]] if m["serial"][i] >= 0 else None]
+                [round(float(m["price"][i])), sellers[m["seller"][i]], serials[m["serial"][i]] if m["serial"][i] >= 0 else None,
+                 int(m["t"][i])]
                 for i in (g[-LAST_N:] if LAST_N else g)], "a": []})
     for item, groups in out.items():
         if item not in m["asks"]:
