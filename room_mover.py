@@ -1242,8 +1242,9 @@ def record_entrance(room, pos, log=print):
 
 def walk_to_x(hwnd, target, log=print):
     """Walk along the level we're on until our dot's x is on target (like walk_to_dot, room minimap)."""
+    import packet_shop
     import room_crawler
-    tap, last = TAP_S, None
+    tap, last, hops = TAP_S, None, 0
     for _ in range(30):
         pos = find_room_dot(hwnd)
         if pos is None:
@@ -1251,6 +1252,23 @@ def walk_to_x(hwnd, target, log=print):
         diff = target - pos[0]
         if abs(diff) <= AT_ENTRANCE_X / 2:
             return pos
+        on = packet_shop.position() if diff == last and hops < 2 else None
+        if on is not None and on[2] == packet_shop.NO_FOOTHOLD:
+            # (on a ladder or rope by the game server's data: Left / Right don't move us there; jumped off sideways toward
+            #  the spot (owner, 2026-11-27: "side + shift (jump) to get off ladder then continue the route"): :8, 06:47,
+            #  room 7's ladder at the rock's foot, a minimap px over the bottom floor)
+            key = "right" if diff > 0 else "left"
+            log(f"  on a ladder or rope at {pos} (the game server's data): {key.capitalize()} + jump off it")
+            sr.key_down(key)
+            try:
+                time.sleep(0.05)
+                sr.press_key("shift")
+                time.sleep(0.4)
+            finally:
+                sr.key_up(key)
+            time.sleep(0.5)   # (landed)
+            last, hops = None, hops + 1
+            continue
         if diff == last and room_crawler.dismiss_popup(hwnd):
             log("  closed a message box that was holding the keys")
             last = None

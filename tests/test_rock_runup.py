@@ -88,15 +88,29 @@ rm.find_room_dot = lambda hwnd, tries=4: (64.5, 77.5)
 rm.sr.hold_key = lambda key, s: held.append(s)
 time.sleep = lambda s: None
 import room_crawler  # noqa: E402
-saved_box = room_crawler.dismiss_popup
+import packet_shop  # noqa: E402
+saved_box = room_crawler.dismiss_popup, packet_shop.position, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key
 room_crawler.dismiss_popup = lambda hwnd: False
+packet_shop.position = lambda *a, **k: (1037, 1394, 113)   # (on a floor's foothold: not a ladder)
 try:
     got = rm.walk_to_x(None, 65.4, log=lambda *a: None)
+    checks.append(("walk_to_x, a dot that never moves: 30 taps, none held over TAP_MAX_S x the distance, then where we are",
+                   (len(held), max(held) <= rm.TAP_MAX_S * 0.9 + 1e-9, got), (30, True, (64.5, 77.5))))
+    # ... and on a ladder by the game server's data (the same :8 stop: room 7's ladder at the rock's foot): Right held, a
+    # jump (shift), and the walk goes on from where we land
+    keys, dot = [], [(64.5, 77.5)]
+    rm.find_room_dot = lambda hwnd, tries=4: dot[0]
+    packet_shop.position = lambda *a, **k: (1032, 1390, packet_shop.NO_FOOTHOLD) if dot[0][1] == 77.5 else (1048, 1406, 113)
+    rm.sr.key_down = lambda k: keys.append(("down", k))
+    rm.sr.key_up = lambda k: keys.append(("up", k))
+    rm.sr.press_key = lambda k: keys.append(("press", k)) or (dot.__setitem__(0, (65.5, 78.5)) if k == "shift" else None)
+    held.clear()
+    got = rm.walk_to_x(None, 65.4, log=lambda *a: None)
+    checks.append(("walk_to_x on a ladder: Right down, the jump, Right up, then at the spot on the floor",
+                   (keys, got, len(held)), ([("down", "right"), ("press", "shift"), ("up", "right")], (65.5, 78.5), 1)))
 finally:
     rm.find_room_dot, rm.sr.hold_key, time.sleep = saved_io2
-    room_crawler.dismiss_popup = saved_box
-checks.append(("walk_to_x, a dot that never moves: 30 taps, none held over TAP_MAX_S x the distance, then where we are",
-               (len(held), max(held) <= rm.TAP_MAX_S * 0.9 + 1e-9, got), (30, True, (64.5, 77.5))))
+    room_crawler.dismiss_popup, packet_shop.position, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key = saved_box
 
 bad = 0
 for name, got, want in checks:
