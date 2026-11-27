@@ -90,7 +90,7 @@ def replay(d, k):
             later[j] = np.median(P[i:i + 5])
     price, units = 10 ** off.lp.values, off.units.values
     for c in k["curves"].values():
-        m = off.r.values <= FB.S(off.x.values, c.get("floor", k["floor"]), hi, np.log10(c["half_way"]), c["steepness"])
+        m = off.r.values <= FB.S(off.x.values, c.get("floor", k["floor"]), c.get("ceiling", hi), np.log10(c["half_way"]), c["steepness"])
         j = m & np.isfinite(later)
         g = (units * (0.98 * later - price))[j]
         c["replay"] = {"days": days, "buys_day": m.sum() / days, "spend_day": (units * price)[m].sum() / days,

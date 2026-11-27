@@ -214,16 +214,20 @@ def ratio_buy(fair, price):
 # It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
 # The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
 USE_S_CURVE = True
-# (Refit 2026-11-27 on 2026-11-11 to 11-27 at the cheapest 2% of the mesos, owner: "keep same floor and ceiling but instead
-#  of the 1.5% fit we will run the 2% fit" (OWNER_DECISIONS 61; research/optimize/scurve_share_compare.py; replayed 15.7
-#  days, offers under the bid judged by the item's next 5 sales: stackable 10.5 buys a day at 1% -> 24.6 at 1.5% -> 40.7,
-#  +9.42M -> +12.16M -> +14.22M, 21 losing (0.08M); non-stackable 4.1 -> 8.3 -> 10.2, +5.58M -> +8.35M -> +9.20M, 18
-#  losing (0.44M)). The 1.5% fit was live 2026-11-27 06:5x to 07:4x: (0.20, 12,600, 1.50), (0.50, 147,000, 2.37); the 1% fit
-#  (2026-11-26) (0.20, 21,000, 0.96), (0.50, 318,700, 1.35); before that ceiling 0.75, (0.25, 20,000, 0.93), (0.50, 78,800,
-#  0.67). Ceiling 0.80, floors and the fit's cutoffs (2,500 / 100,000) unchanged.)
-S_CEILING = 0.80
-S_CURVE = {True: (0.20, 9_700, 1.91),      # stackable: floor, half-way fair, steepness
-           False: (0.50, 126_800, 3.96)}   # not stackable
+# (Refit 2026-11-27 at the cheapest 2% of the mesos, fitted UNDER THE CAP, owner: "i like the fit of C: fit with the cap
+#  in the fit. at 2%. please update all the buy trigger codes and website and everything with that new fit" (OWNER_DECISIONS
+#  62; research/optimize/scurve_cap_fit.py): every offer is bought at or under min(S_CEILING, the kind's S), S's floor, top,
+#  half-way and steepness all fitted, on every lot of the kind, for the capped curve itself (the mesos-weighted pinball loss
+#  of min(S, 0.80) at 2%). Owner: "assume that i will never buy an item unless price/fair is 0.8 or less". Of the three ways
+#  tried (fit then cap; drop the lots over 0.8 then fit: bids near 0; fit under the cap) this one fits the rule we run.
+#  Replay of 15.7 days: stackable 532 buys, +14.10M (the 2% fit before: 558, +14.22M); non-stackable 351, +12.70M (135,
+#  +9.20M), the same 0.44M lost. Was, from 07:51 that day, the 2% fit with ceiling 0.80 and floors set: (0.20, 9,700, 1.91),
+#  (0.50, 126,800, 3.96); the 1.5% fit (0.20, 12,600, 1.50), (0.50, 147,000, 2.37); the 1% fit of 2026-11-26 (0.20,
+#  21,000, 0.96), (0.50, 318,700, 1.35); before that ceiling 0.75, (0.25, 20,000, 0.93), (0.50, 78,800, 0.67).)
+S_CEILING = 0.80   # the cap: never a bid over this x fair (both kinds)
+S_CURVE = {True: (0.28, 10_900, 1.62),     # stackable: floor, half-way fair, steepness
+           False: (0.74, 587_300, 2.44)}   # not stackable
+S_TOP = {True: 0.81, False: 0.88}          # each S's own top (its upper bound before the cap)
 
 
 # A STACKABLE'S MINIMUM FAIR (owner, 2026-11-26: "for stackables the minimum is 10k. and nonstackables is 40k which is what
@@ -234,11 +238,11 @@ STACK_MIN_FAIR = 10_000
 
 
 def s_share(stackable, fair):
-    """The S-curve's bid / fair at this fair (0 with no fair)."""
+    """The S-curve's bid / fair at this fair (0 with no fair): the kind's S, never over S_CEILING."""
     if not fair or fair <= 0:
         return 0.0
     lo, mid, g = S_CURVE[bool(stackable)]
-    return lo + (S_CEILING - lo) / (1 + (mid / fair) ** g)
+    return min(S_CEILING, lo + (S_TOP[bool(stackable)] - lo) / (1 + (mid / fair) ** g))
 
 
 # A NEW NX ITEM'S FAIR, CUT FOR THE TRIGGER (owner, 2026-11-25: "new nx items tend to have fair prices that start high
@@ -336,6 +340,6 @@ def describe(mf, M):
 def s_describe():
     """The S-curve trigger in one line (logs, the Deviation tab's 'Live buyer's rule')."""
     (sl, sm, sg), (nl, nm, ng) = S_CURVE[True], S_CURVE[False]
-    return (f"S-curve: bid / fair = floor + ({S_CEILING:g} - floor) / (1 + (half-way / fair)^steepness); stackable "
-            f"floor {sl:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; non-stackable floor "
-            f"{nl:g}, half-way {nm:,.0f}, steepness {ng:g}")
+    return (f"S-curve: bid / fair = the lower of {S_CEILING:g} and floor + (top - floor) / (1 + (half-way / fair)^steepness); "
+            f"stackable floor {sl:g}, top {S_TOP[True]:g}, half-way {sm:,.0f}, steepness {sg:g}, only at fair {STACK_MIN_FAIR:,}+; "
+            f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}")

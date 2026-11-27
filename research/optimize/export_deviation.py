@@ -189,7 +189,8 @@ def build(db_path, hours=WINDOW_H):
             "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
-            "live_curve": ({"hi": BR.S_CEILING, **{k: dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])) for k, st in (("S", True), ("N", False))}}
+            "live_curve": ({"hi": BR.S_CEILING, **{k: {**dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])), "top": getattr(BR, "S_TOP", {}).get(st, BR.S_CEILING)}
+                                                                for k, st in (("S", True), ("N", False))}}
                            if getattr(BR, "USE_S_CURVE", False) else None),
             "live_min": LIVE_MIN, "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}

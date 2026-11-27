@@ -29,9 +29,10 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
          under 24 h old, 0.83-0.87 when older, and a buy at our bid on it loses 3.4% of the time, 1.2% on the lowest of the
          last 3 (no better on 5 or 20, which only cut the bid); replayed buys: the same +10.02M, and 2 copies that never
          resold (The Nine Dragons 799,999, a Meba) not bought. A table without sale times: no such cap)
-  buy  = n >= 3, fair >= 40,000, price <= (0.20 + 0.55 / (1 + (971,269 / fair used)^1.47)) x fair used (the cheapest
-         2.5% of the mesos, floor 0.20, owner 2026-11-27: "yes implement the 2.5% floor 0.2 fit"; was the cheapest 2%,
-         floor 0.25: 0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90))
+  buy  = n >= 3, fair >= 40,000, price <= min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)) x fair used (the
+         cheapest 2% of the mesos, fitted under the 0.80 cap, owner 2026-11-27: "i like the fit of C"; that morning 2.5% on a
+         0.20 floor: 0.20 + 0.55 / (1 + (971,269 / fair used)^1.47); before, the cheapest 2%, floor 0.25: 0.25 + 0.50 /
+         (1 + (1,097,637 / fair used)^1.90))
 
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
@@ -45,8 +46,10 @@ IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / ID
 MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and CONS_N)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
-CURVE = {"lo": 0.20, "hi": 0.75, "mid": 971_269, "g": 1.47}   # (the tab's FITTED: 2.5%, floor 0.20, owner 2026-11-27;
-#  research/optimize/scurve_share_compare.py --part equip --floor 0.20; was 0.25 / 1,097,637 / 1.90, the 2% fit of 11-21)
+CURVE = {"lo": 0.28, "hi": 1.06, "mid": 3_578_400, "g": 1.63, "cap": 0.80}   # (the tab's FITTED: the cheapest 2%,
+#  fitted under the 0.80 cap, owner 2026-11-27, "i like the fit of C: fit with the cap in the fit. at 2%" (OWNER_DECISIONS
+#  62; research/optimize/scurve_cap_fit.py): the bid is min(cap, the S); was, that morning, 2.5% on a 0.20 floor,
+#  0.75 top: 971,269 / 1.47; before that 0.25 / 1,097,637 / 1.90, the 2% fit of 11-21)
 STALE_H, STALE_N = 24, 3                              # newest sale older than this: fair used at most the lowest of the last STALE_N
 
 
@@ -89,7 +92,8 @@ def percentile(v, q):
 
 
 def share(fair):
-    return CURVE["lo"] + (CURVE["hi"] - CURVE["lo"]) / (1 + (CURVE["mid"] / fair) ** CURVE["g"])
+    """The bid / fair at this fair used: the S, never over the cap."""
+    return min(CURVE.get("cap", 9.0), CURVE["lo"] + (CURVE["hi"] - CURVE["lo"]) / (1 + (CURVE["mid"] / fair) ** CURVE["g"]))
 
 
 def serial_key(serial):
@@ -177,7 +181,7 @@ def self_check():
     slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
              "a": [[949_999, "SkyJ", "05"]], "w": [[949_999, "SkyJ", "05"]]}
     p = price(slain, "Growths", "06")
-    assert round(p["fair"]) == 1_299_999 and p["sell"] == 949_999 and p["fair_used"] == 949_999 and 445_000 < p["bid"] < 449_000
+    assert round(p["fair"]) == 1_299_999 and p["sell"] == 949_999 and p["fair_used"] == 949_999 and 340_000 < p["bid"] < 345_000
     p = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
     assert p["sell"] == p["fair"] and p["fair_used"] == 300_000     # (a bargain: caps what we pay, not what we sell at)
     many = dict(slain, s=slain["s"] * 2)                           # (10 sales: the fair alone to sell at)
@@ -202,6 +206,8 @@ def self_check():
     # the owner's case: a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought
     wg = {"s": [[33_000_000, "a", "01", 0], [28_499_999, "b", "02", 1], [26_499_999, "c", "03", 2], [26_400_000, "d", "04", 3],
                 [29_999_999, "e", "05", 4]], "a": []}
+    # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27)
+    assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
     assert decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
     print("equip_feed self-check ok")
 

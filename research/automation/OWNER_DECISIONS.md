@@ -781,3 +781,18 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    losing (0.44M) (1.5%: 24.6, +12.16M; 8.3, +8.35M). About 4.1M a day at these rates against ~3.3M mesos held: mesos,
    and how fast the store sells, become the limit. Floors 0.30 / 0.60 and 0.55 were tried and not taken
    (research/optimize/DEVIATION_SCURVE.md). Every PC needs `git pull` and a restart. Tests: tests/test_buy_s_curve.py.
+
+62. **Every buy S-curve: the cheapest 2%, fitted under a 0.80 cap (2026-11-27, replaces 60 and 61)**: "assume that i will
+   never buy an item unless price/fair is 0.8 or less", then "i like the fit of C: fit with the cap in the fit. at 2%.
+   please update all the buy trigger codes and website and everything with that new fit". The bid is min(0.80, S) x fair,
+   S = floor + (top - floor) / (1 + (half-way / fair)^steepness), all four fitted per kind for the capped curve itself (the
+   mesos-weighted pinball loss of min(0.80, S) at 2%, every lot of the kind; research/optimize/scurve_cap_fit.py). Of the
+   three ways tried, fitting freely then capping fit worse, and dropping the lots over 0.8 then fitting bid near 0 (the
+   cheapest 2% of what's left are the deepest bargains). buy_rule: S_CEILING 0.80 (the cap), S_CURVE stackable (0.28,
+   10,900, 1.62), non-stackable (0.74, 587,300, 2.44), S_TOP 0.81 / 0.88; equip_feed.CURVE (0.28, top 1.06, 3,578,400,
+   1.63, cap 0.80). Bid / fair: stackable 0.53 at 10k, 0.75 at 40k, 0.80 from 100k; non-stackable 0.74 to 300k, 0.80 from
+   500k; equipment 0.28 to 300k, 0.37 at 1m, 0.61 at 3m, 0.80 from ~5m. Replay: stackable 532 buys, +14.10M (2% before:
+   558, +14.22M); non-stackable 351, +12.70M (135, +9.20M), the same 0.44M lost; equipment 41, +8.52M (2.5% on 0.20: 31,
+   +9.75M). The Deviation tab's Refit (fit_bid_scurve.fit_capped, SHARE 0.02) fits the same way under the page's cap;
+   both tab pages show each kind's top and the cap. Every PC needs `git pull` and a restart. Tests: tests/test_buy_s_curve.py,
+   equip_feed.self_check.

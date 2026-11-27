@@ -6,12 +6,16 @@ Why and how, step by step: research/optimize/DEVIATION_SCURVE.md.
         --fresh   first: the server's data now (deploy/fetch_central.py), frozen as the research snapshot
                   (refresh_scalp.py --freeze-only), and its asks (quote_book.py --pkl-only --incremental: only what's new); without it, the snapshot as is
         --chart   the 1% points, the fitted curves and what they buy, as a picture
-        --ceiling 0.80 --floor-stackable 0.20 --floor-nonstackable 0.50   (the owner's, 2026-11-26; the defaults)
+        --ceiling 0.80   the cap: never a bid over it (owner, 2026-11-27); --floor-stackable / --floor-nonstackable only
+                         start the fit since then (the floors are fitted)
         --min-fair-stackable 2500 --min-fair-nonstackable 100000          (fit only right of the divot; the defaults)
         --out     the numbers, the points and the shares bought as JSON
     It ends with the line to put into review/deviation.html (const CURVE = ...).
 
-    bid / fair = floor + (ceiling - floor) / (1 + (half-way / fair) ^ steepness)      per kind, one ceiling for both
+    bid / fair = min(cap, floor + (top - floor) / (1 + (half-way / fair) ^ steepness))   per kind, one cap for both
+    Since 2026-11-27 (owner: "i like the fit of C: fit with the cap in the fit. at 2%"): each kind's floor, top, half-way
+    and steepness are fitted for the capped curve (fit_capped: the pinball loss of min(cap, S) at SHARE, every lot of the
+    kind); before, the floors and one ceiling were the owner's and only the half-way and steepness were fitted (fit()).
 
   - Items: the ones we trade (trade_items.tradeable_ids: stat scrolls, NX, stars and bullets) less NX read as untradable
     after a trade (nx_trade_reads, as export_deviation.py); time-limited item types kept (owner: "we can include it ...
@@ -55,7 +59,8 @@ CEILING = 0.80                                        # the owner's (2026-11-26;
 FLOOR = {"stackable": 0.20, "non-stackable": 0.50}    # the owner's (2026-11-26; stackable 0.25 on 11-19)
 # fit only on lots at or over this fair: the owner, 2026-11-26, "cut it off at the bottom of the divot so all left of it is
 # just not used as fitting data" (the points left of it are still drawn, and the curve still buys there)
-MIN_FAIR = {"stackable": 2_500, "non-stackable": 100_000}
+MIN_FAIR = {"stackable": 0, "non-stackable": 0}   # (since 2026-11-27 the fit under the cap takes every lot: 0 = no cutoff;
+#  it was 2,500 / 100,000, "cut it off at the bottom of the divot", for the fits with the floors set by hand)
 SHARE = 0.02                    # the cheapest 2% of the mesos (owner, 2026-11-27: "we will run the 2% fit"; 1.5% that
                                 #  morning, 1% until then)
 OFFER_SHARE = 0.25              # an item's offers below fair: its cheapest quarter (by units)
@@ -169,6 +174,23 @@ def points(d, rng, boot=BOOT):
     return np.array([p[0] for p in pts]), q, mass, lo_b, hi_b
 
 
+def fit_capped(x, r, w, cap, starts):
+    """(floor, top, log10 half-way, steepness, loss) minimizing the mesos-weighted pinball loss at SHARE of the bid we run,
+    min(cap, S): every number of the S fitted for the capped curve (owner, 2026-11-27: "i like the fit of C: fit with the
+    cap in the fit. at 2%"; research/optimize/scurve_cap_fit.py: fitting freely then capping, or dropping the lots over the
+    cap first, fit worse)."""
+    ws = w / w.sum()
+
+    def loss(th):
+        lo, top, lm, g = th
+        e = r - np.minimum(S(x, lo, top, lm, max(g, 0.05)), cap)
+        return float(np.sum(ws * np.where(e >= 0, SHARE * e, (SHARE - 1) * e)))
+    best = min((minimize(loss, s, method="Nelder-Mead", options={"xatol": 1e-4, "fatol": 1e-12, "maxiter": 1500})
+                for s in starts), key=lambda m: m.fun)
+    lo, top, lm, g = best.x
+    return float(lo), float(top), float(lm), float(max(g, 0.05)), float(best.fun)
+
+
 def fit(x, r, w, lo, hi):
     """(log10 half-way, steepness) minimizing the mesos-weighted pinball loss at SHARE: the curve whose cheapest-1%-of-
     mesos line fits best (a 1% quantile regression with the floor and ceiling fixed)."""
@@ -198,9 +220,9 @@ def chart(path, res, hi):
         nud = 1.012 if k == "non-stackable" else 1 / 1.012
         ax.vlines(G * nud, c["points"]["lo"], c["points"]["hi"], color=col[k], alpha=0.22, lw=2.2)
         ax.plot(G * nud, c["points"]["q"], "o", ms=5.5, color=col[k], mec=surf, mew=0.9, alpha=0.9)
-        ax.plot(10 ** X, S(X, c["floor"], hi, np.log10(c["half_way"]), c["steepness"]), color=col[k], lw=3.0,
-                label=f"{k.capitalize()}: {c['floor']:.2f} + {hi - c['floor']:.2f} ÷ (1 + ({c['half_way'] / 1e3:,.1f}k ÷ fair)"
-                      f"^{c['steepness']:.2f}), buys {c['bought']:.2f}% of its mesos")
+        ax.plot(10 ** X, np.minimum(S(X, c["floor"], c.get("top", hi), np.log10(c["half_way"]), c["steepness"]), hi), color=col[k], lw=3.0,
+                label=f"{k.capitalize()}: min({hi:.2f}, {c['floor']:.2f} + {c.get('top', hi) - c['floor']:.2f} ÷ (1 + ({c['half_way'] / 1e3:,.1f}k ÷ fair)"
+                      f"^{c['steepness']:.2f})), buys {c['bought']:.2f}% of its mesos")
         ax2.plot(G, c["bought_around_points"], color=col[k], lw=2.0)
     ax.axhline(hi, color=ink, lw=0.8, ls=":")
     ax.set_xscale("log"); ax.set_xlim(200, 1.6e7); ax.set_ylim(0.15, 0.95)
@@ -242,11 +264,12 @@ def main(argv=None):
     res = {}
     for k, d in (("stackable", base[base.stk]), ("non-stackable", base[~base.stk])):
         x, r, w = d.x.values, d.r.values, d.w.values
-        lo = floors[k]
         mf = args.min_fair_stackable if k == "stackable" else args.min_fair_nonstackable
-        m = x >= np.log10(mf) if mf > 0 else np.ones(len(x), bool)   # left of it: not fitting data (still drawn, still bought)
-        lm, g, loss_ = fit(x[m], r[m], w[m], lo, hi)
-        f = S(x, lo, hi, lm, g)
+        m = x >= np.log10(mf) if mf > 0 else np.ones(len(x), bool)   # (0, the default: every lot)
+        starts = [(floors[k], hi, 4.5, 1.5), (0.2, 0.8, 4.5, 1.5), (0.5, 1.0, 5.5, 1.0), (0.2, 1.0, 5.0, 0.7), (0.5, 0.8, 4.0, 3.0),
+                  (0.3, 0.9, 6.0, 1.5)]   # (floors[k]: the box's floor, now only a starting point)
+        lo, top, lm, g, loss_ = fit_capped(x[m], r[m], w[m], hi, starts)
+        f = np.minimum(S(x, lo, top, lm, g), hi)
         G, Q, mass, lo_b, hi_b = points(d, rng)
         K = np.exp(-0.5 * ((G[:, None] - x[None, :]) / 0.15) ** 2) * w[None, :]
         around = 100 * (K * (r <= f)[None, :]).sum(1) / K.sum(1)
@@ -256,30 +279,28 @@ def main(argv=None):
             if m.sum() and w[m].sum() / w.sum() > 0.001:
                 ranges.append([round(10 ** a_), round(10 ** b_), round(100 * w[m].sum() / w.sum(), 1),
                                round(100 * w[m][r[m] <= f[m]].sum() / w[m].sum(), 2)])
-        res[k] = {"floor": lo, "min_fair": mf, "half_way": round(10 ** lm, -2), "steepness": round(g, 2), "pinball": loss_,
+        res[k] = {"floor": round(lo, 2), "top": round(top, 2), "min_fair": mf, "half_way": round(10 ** lm, -2), "steepness": round(g, 2),
+                  "pinball": loss_,
                   "bought": round(100 * w[r <= f].sum() / w.sum(), 2), "items": int(d.key.nunique()),
                   "lowest_point": [round(float(Q.min()), 3), round(float(10 ** G[Q.argmin()]))], "ranges": ranges,
                   "points": {"x": G.tolist(), "q": Q.tolist(), "lo": lo_b.tolist(), "hi": hi_b.tolist()},
                   "bought_around_points": around.round(3).tolist()}
         c = res[k]
-        print(f"== {k}: {c['items']} items; floor {lo:.2f}, ceiling {hi:.2f}, fitted on fair {mf:,.0f}+: half-way {10 ** lm:,.0f}, steepness {g:.2f}; "
-              f"buys {c['bought']:.2f}% of its mesos")
-        if lo > Q.min() + 1e-9:
-            print(f"   ! the floor {lo:.2f} is over the lowest 1% point ({Q.min():.2f} at fair {10 ** G[Q.argmin()]:,.0f}): "
-                  f"the owner's rule is a floor at or under it")
-        print("   bid / fair: " + "  ".join(f"{v:,.0f} {float(S(np.log10(v), lo, hi, lm, g)):.2f}"
+        print(f"== {k}: {c['items']} items; under the cap {hi:.2f}: floor {lo:.2f}, top {top:.2f}, half-way {10 ** lm:,.0f}, "
+              f"steepness {g:.2f}; buys {c['bought']:.2f}% of its mesos")
+        print("   bid / fair: " + "  ".join(f"{v:,.0f} {float(min(S(np.log10(v), lo, top, lm, g), hi)):.2f}"
                                            for v in (1e3, 3e3, 1e4, 3e4, 1e5, 3e5, 1e6, 3e6)))
         for a_, b_, sh, bt in ranges:
             print(f"   fair {a_:>11,}-{b_:<12,} {sh:4.1f}% of its mesos, buys {bt:.2f}%")
     S_, N_ = res["stackable"], res["non-stackable"]
-    line = (f"const CURVE = {{hi: {hi:.2f}, S: {{lo: {S_['floor']:.2f}, mid: {S_['half_way']:.0f}, g: {S_['steepness']:.2f}}}, "
-            f"N: {{lo: {N_['floor']:.2f}, mid: {N_['half_way']:.0f}, g: {N_['steepness']:.2f}}}}};")
+    line = (f"const CURVE = {{hi: {hi:.2f}, S: {{lo: {S_['floor']:.2f}, top: {S_['top']:.2f}, mid: {S_['half_way']:.0f}, g: {S_['steepness']:.2f}}}, "
+            f"N: {{lo: {N_['floor']:.2f}, top: {N_['top']:.2f}, mid: {N_['half_way']:.0f}, g: {N_['steepness']:.2f}}}}};")
     print("\nreview/deviation.html, the S-curve's opening numbers (replace the line starting 'const CURVE'):\n" + line)
     if args.out:
         from datetime import datetime, timezone
         until = datetime.fromtimestamp((base.attrs["t_end"] - 2440587.5) * 86400, timezone.utc)
         json.dump({"snapshot": mm_paths.DB, "span_utc": span, "data_until": until.isoformat(timespec="seconds"),
-                   "fitted_at": datetime.now().astimezone().isoformat(timespec="seconds"), "ceiling": hi, "kinds": res,
+                   "fitted_at": datetime.now().astimezone().isoformat(timespec="seconds"), "ceiling": hi, "cap": hi, "share": SHARE, "kinds": res,
                    "page_line": line}, open(args.out, "w"), indent=1)
     if args.chart:
         chart(args.chart, res, hi)

@@ -16,8 +16,27 @@ with one ceiling for both kinds and a floor, half-way fair and steepness for eac
 
 | | floor | ceiling | half-way fair | steepness |
 |---|---|---|---|---|
-| stackable (stat scrolls) | 0.20 | 0.80 | 9,700 | 1.91 |
-| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 126,800 | 3.96 |
+bid ÷ fair = the lower of the cap 0.80 and floor + (top − floor) ÷ (1 + (half-way ÷ fair)^steepness):
+
+| | floor | top | half-way fair | steepness |
+|---|---|---|---|---|
+| stackable (stat scrolls) | 0.28 | 0.81 | 10,900 | 1.62 |
+| non-stackable (NX pieces, stars, bullets) | 0.74 | 0.88 | 587,300 | 2.44 |
+
+**2026-11-27, latest: the cheapest 2% fitted under a 0.80 cap** (owner: "assume that i will never buy an item unless price/fair
+is 0.8 or less", then "i like the fit of C: fit with the cap in the fit. at 2%"; OWNER_DECISIONS 62;
+`research/optimize/scurve_cap_fit.py`). All four numbers fitted per kind for the capped curve, on every lot of the kind (the
+Refit does the same: `fit_bid_scurve.fit_capped`). Three ways compared at 2% and 2.5%: (A) fit freely then cap; (B) drop the
+lots over 0.8 then fit, which collapses to bids of 0.01-0.15 (the cheapest 2% of what's left are the deepest bargains: 3
+stackable buys in 15.7 days); (C) fit under the cap, the one that fits the rule we run, best on later days for
+non-stackables (pinball 83.3 against 88.8 for the curve before). Bid ÷ fair: stackable 0.53 at 10k, 0.75 at 40k, 0.80 from
+100k (much as before); non-stackable 0.74 flat to 300k, 0.80 from 500k (was 0.50-0.58 from 40k to 100k). Replay: stackable
+532 buys, +14.10M; non-stackable 351, +12.70M (was 135, +9.20M), the same 0.44M lost. The earlier fits below are kept for
+the record. Also tried and not taken: floors 0.30 / 0.60 / 0.55 set by hand (steps), and the fully free fit with no cap
+(tops of 0.9+, 2-4x the mesos at under half the return).
+
+The 2% fit with the floors and ceiling set (live 07:51-10:3x on 2026-11-27): stackable 0.20 / 0.80 / 9,700 / 1.91,
+non-stackable 0.50 / 0.80 / 126,800 / 3.96.
 
 **2026-11-27, later: the cheapest 2%** (owner: "keep same floor and ceiling but instead of the 1.5% fit we will run the 2%
 fit"; OWNER_DECISIONS 61): bid ÷ fair stackable 0.51 at 10k, 0.74 at 30k, 0.79 at 100k; non-stackable 0.50 to 30k, 0.58

@@ -1723,3 +1723,10 @@ the live 2% fit of 11-21 now buys 2.36% of the mesos; refits: 1% 2,887,417 / 3.4
 0.55-0.75 above 1m. Replay (assess_2026-11-26/eq_q.py, offers of 11-15 to 11-25 judged by the next 5 identical sales,
 the 24 h stale cap on): live 39 buys +10.02M; 2.5% / 0.20: 31, +9.75M; 4% / 0.20: 56, +13.18M; one losing buy (a Sai,
 -53k) under every curve. OWNER_DECISIONS 60.
+
+## 2026-11-27, later: the cheapest 2%, fitted under a 0.80 cap (owner: "i like the fit of C: fit with the cap in the fit. at 2%")
+
+equip_feed.CURVE = min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)): floor, top, half-way and steepness fitted
+for the capped curve on every equipment lot (research/optimize/scurve_cap_fit.py; OWNER_DECISIONS 62). Bid 0.28 x fair to
+300k, 0.37 at 1m, 0.61 at 3m, 0.80 from ~5m. Replay (assess_2026-11-26/eq_scurve_replay.py): 41 buys, +8.52M, one losing
+buy (the 2.5% / 0.20 curve it replaces: 31, +9.75M; 2.5% under the cap would be 53, +11.05M).
