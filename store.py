@@ -579,7 +579,7 @@ def npc_bound(inventory):
 UNSOLD_H = 24   # held this long unsold: priced down to the cheapest identical offer (equip_fair)
 
 
-def equip_fair(item_id, copy, bought_at=None):
+def equip_fair(item_id, copy, bought_at=None, ours=()):
     """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
     its serial): its fair, or with under 10 such sales the lower of that and the cheapest identical copy another seller
@@ -587,19 +587,36 @@ def equip_fair(item_id, copy, bought_at=None):
     949,999). Held UNSOLD_H hours or more (bought_at: when the buyer bought it, epoch s; None: not known, held long): the
     lowest of its fair, the cheapest identical copy listed now and the cheapest one listed in the last 3 days that
     didn't sell (owner, 2026-11-27: "if it hasn't sold in 24 hours, we will set the sell price to be the lower of fair
-    and the current cheapest offer live or prev seen since we bought the item"). None: no table, or under 3 such sales."""
+    and the current cheapest offer live or prev seen since we bought the item"). ours: the serials of every equipment
+    copy we hold: none of them is a sale, an offer or an unsold copy to price another by (owner, 2026-11-27, two identical
+    Rowers listed 342,999 and 255,999: the table still had the one bought at 06:28 as its seller's live 50,000 ask, and
+    it pulled the other's fair from 350,000 to 261,399). None: no table, or under 3 such sales."""
     import buyer
     import equip_feed
     import packet_shop
     table = buyer.equip_table()
     key = equip_feed.copy_key(packet_shop.copy_stats(copy)) if table and copy else None
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key) if key else None
+    mine = {equip_feed.serial_key(x) for x in ours if x}
+    if group and mine:
+        group = {k: ([e for e in v if equip_feed.serial_key(e[2]) not in mine] if k in ("s", "a", "w") else v)
+                 for k, v in group.items()}
     p = equip_feed.price(group, None, copy.get("serial")) if group else None
     if not p or (bought_at is not None and time.time() - bought_at < UNSOLD_H * 3600):
         return p["sell"] if p else None
     # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
     # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
     return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
+
+
+def _copy_key(copy):
+    """An equipment copy's group key (its stats and slots left: equip_feed.copy_key), or None when not read."""
+    try:
+        import equip_feed
+        import packet_shop
+        return equip_feed.copy_key(packet_shop.copy_stats(copy)) if copy else None
+    except Exception:   # noqa: BLE001  (unread: copies of the item alike)
+        return None
 
 
 def server_permit_slot():
@@ -895,6 +912,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 held[iid] += r["quantity"] or 1
                 break
     lot = store_policy.lot_costs(held, buys)
+    ours = [(s.get("copy") or {}).get("serial") for s in inventory.get("equip") or []]   # (every copy we hold: equip_fair)
     out = []
     for tab, slots in inventory.items():
         for s in slots:
@@ -912,7 +930,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
-                fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid))
+                fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid), ours)
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + ("sold to an NPC (the equipment table can't price this copy)"
                                                      if npc_sell(tab, iid, s.get("copy")) else
@@ -938,7 +956,12 @@ def plan(inventory, feed, buys, listed=(), split=()):
                     "NX" if tab in ("deco", "cash") or iid in trade_items.NX_LIKE or iid // 10000 in trade_items.RECHARGE
                     else "scroll")   # (a star or bullet set listed as a piece: count 1, its price)
             price = sell_price(row["fair"], kind=kind)
-            out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price,
+            # (one of each non-stackable item in the store until it sells: an equipment copy by its stats and slots left
+            #  (another copy of the item with other stats is another thing to buy), NX (stars and bullets too) and Set-up
+            #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
+            #  you only list 1 of the item until its sold"; NX alone since 2026-10-15)
+            single = ((iid, _copy_key(s.get("copy"))) if tab == "equip" else iid if kind == "NX" or tab == "setup" else None)
+            out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price, "one": single,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
@@ -954,24 +977,24 @@ def plan(inventory, feed, buys, listed=(), split=()):
     else:
         out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
     slots = SLOTS - len(listed)
-    # (one of each NX item per store, counting what's already listed; owner, 2026-10-15: "if we have multiple of nx
-    # items even if they would each individually fall into the top 18, we can only list 1 per shop. i think when buyers
-    # see multiple for nx items it disincentivize them from buying it")
-    nx_listed = set()
-    for r in listed:
+    # (one of each non-stackable item per store (e["one"]), counting what's already listed; owner, 2026-10-15, NX: "if we
+    # have multiple of nx items even if they would each individually fall into the top 18, we can only list 1 per shop. i
+    # think when buyers see multiple for nx items it disincentivize them from buying it"; 2026-11-27, every non-stackable)
+    in_store = set()   # (items already listed: a store filled again after a stop; a listed copy's stats aren't known, so
+    for r in listed:   #  any copy of that item waits)
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
-        nx_listed |= {e["item_id"] for e in out if e["kind"] == "NX" and
-                      (e["name"] == r["item_name"] or e["name"].startswith(shown))}
-    chosen = []
+        in_store |= {e["item_id"] for e in out if e["one"] is not None and
+                     (e["name"] == r["item_name"] or e["name"].startswith(shown))}
+    chosen, taken = [], set()
     for e in out:
-        if e["kind"] == "NX" and e["item_id"] in nx_listed:
-            notes.append(f"{e['name']}: one already in the store (one of each NX item per store): not listed")
+        if e["one"] is not None and (e["item_id"] in in_store or e["one"] in taken):
+            notes.append(f"{e['name']}: one already in the store (one of each non-stackable item until it sells): not listed")
             continue
         if len(chosen) >= slots:
             notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
             continue
-        if e["kind"] == "NX":
-            nx_listed.add(e["item_id"])
+        if e["one"] is not None:
+            taken.add(e["one"])
         chosen.append(e)
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most

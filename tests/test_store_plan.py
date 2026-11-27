@@ -58,6 +58,20 @@ chosen, _ = store.plan({"use": inventory["use"][:2], "deco": inventory["deco"], 
 checks.append(("store order: equipment, then NX, then scrolls, each the dearest first (owner, 2026-11-25: \"equip first, "
                "then nx then scroll. and in order of expensive to cheap\")", [e["name"] for e in chosen],
                ["Red Hat", "Hat NX", "Dear Single", "Cheap Bulk"]))
+# One of each non-stackable item until it sells (owner, 2026-11-27, after two identical Rowers listed side by side): two
+# identical equipment copies -> one listed; a copy of the item with other stats -> listed too
+_ck, store._copy_key = store._copy_key, lambda c: (c or {}).get("stats")
+store.equip_fair = lambda item_id, copy, *_: 350_000.0
+_rowers = {"equip": [{"slot": k, "name": "Rower", "count": 1, "item_id": 1462007, "why": "ok", "copy": {"stats": st}}
+                     for k, st in enumerate(("WATK 75", "WATK 75", "WATK 77"))]}
+chosen, notes = store.plan(_rowers, feed, buys)
+checks.append(("two identical Rowers and one with other stats: one of the twins and the other listed, the second twin not",
+               (sorted(e["slot"] for e in chosen if e["name"] == "Rower"), sum("one already in the store" in n for n in notes)),
+               ([0, 2], 1)))
+chosen, _ = store.plan({"setup": [{"slot": k, "name": "Chair", "count": 1, "item_id": 3010000, "why": "ok"} for k in range(2)]},
+                       {**feed, 3010000: {"item_id": 3010000, "fair": 50_000}}, buys)
+checks.append(("two of a Set-up item (a chair): one listed", [e["name"] for e in chosen], ["Chair"]))
+store._copy_key, store.equip_fair = _ck, _fair_of
 import buyer as _buyer  # noqa: E402
 import packet_shop as _ps  # noqa: E402
 _tab, _stats = _buyer.equip_table, _ps.copy_stats
@@ -76,6 +90,12 @@ _g["a"], _g["w"] = [[120_000, "f", "06"], [80_000, "us", "aaaaaaaaaa"]], [[97_00
 _got = [round(_fair_of(1002000, _copy, time.time() - h * 3600) if h is not None else _fair_of(1002000, _copy)) for h in (23, 25, None)]
 _g["a"][0] = [96_000, "f", "06"]
 _got.append(round(_fair_of(1002000, _copy, time.time() - 25 * 3600)))
+# our other copy (the Rowers of 2026-11-27): still its seller's live ask at the price we paid in the table; held by us, it
+# is no offer to price this one by
+_g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1%d" % k] for k in range(3)], []
+_rower = [round(_fair_of(1002000, _copy, None, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
+checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price",
+               (_rower[0] < 100_000, _rower[1]), (True, round(10 ** (0.5 * 5 + 0.5 * 5.079181246047625)))))
 checks.append(("held 24 h+ unsold (owner, 2026-11-27): the lowest of fair, the cheapest offer now and the cheapest unsold one "
                "of the last 3 days (97,000); under 24 h its fair (100,000); no buy known: held long; a cheaper live offer",
                _got, [100_000, 97_000, 97_000, 96_000]))
