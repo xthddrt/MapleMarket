@@ -88,29 +88,40 @@ rm.find_room_dot = lambda hwnd, tries=4: (64.5, 77.5)
 rm.sr.hold_key = lambda key, s: held.append(s)
 time.sleep = lambda s: None
 import room_crawler  # noqa: E402
-import packet_shop  # noqa: E402
-saved_box = room_crawler.dismiss_popup, packet_shop.position, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key
+saved_box = room_crawler.dismiss_popup, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm._wait_dot, rm._still_dot
 room_crawler.dismiss_popup = lambda hwnd: False
-packet_shop.position = lambda *a, **k: (1037, 1394, 113)   # (on a floor's foothold: not a ladder)
+keys, dot = [], [(64.5, 77.5)]
+rm.sr.key_down = lambda k: keys.append(("down", k))
+rm.sr.key_up = lambda k: keys.append(("up", k))
 try:
+    rm.sr.press_key = lambda k: keys.append(("press", k))
     got = rm.walk_to_x(None, 65.4, log=lambda *a: None)
-    checks.append(("walk_to_x, a dot that never moves: 30 taps, none held over TAP_MAX_S x the distance, then where we are",
-                   (len(held), max(held) <= rm.TAP_MAX_S * 0.9 + 1e-9, got), (30, True, (64.5, 77.5))))
-    # ... and on a ladder by the game server's data (the same :8 stop: room 7's ladder at the rock's foot): Right held, a
-    # jump (shift), and the walk goes on from where we land
-    keys, dot = [], [(64.5, 77.5)]
+    checks.append(("walk_to_x, a dot that never moves: two side jumps, short taps (none over TAP_MAX_S x the distance), "
+                   "30 tries, then where we are",
+                   (keys.count(("press", "shift")), len(held), max(held) <= rm.TAP_MAX_S * 0.9 + 1e-9, got),
+                   (2, 28, True, (64.5, 77.5))))
+    # ... on room 7's ladder at the rock's foot (the :8 stops): after two walks that didn't move, Right held, a jump, and
+    # the walk goes on from where we land
+    keys.clear(); held.clear()
     rm.find_room_dot = lambda hwnd, tries=4: dot[0]
-    packet_shop.position = lambda *a, **k: (1032, 1390, packet_shop.NO_FOOTHOLD) if dot[0][1] == 77.5 else (1048, 1406, 113)
-    rm.sr.key_down = lambda k: keys.append(("down", k))
-    rm.sr.key_up = lambda k: keys.append(("up", k))
     rm.sr.press_key = lambda k: keys.append(("press", k)) or (dot.__setitem__(0, (65.5, 78.5)) if k == "shift" else None)
-    held.clear()
     got = rm.walk_to_x(None, 65.4, log=lambda *a: None)
     checks.append(("walk_to_x on a ladder: Right down, the jump, Right up, then at the spot on the floor",
-                   (keys, got, len(held)), ([("down", "right"), ("press", "shift"), ("up", "right")], (65.5, 78.5), 1)))
+                   (list(keys), got, len(held)), ([("down", "right"), ("press", "shift"), ("up", "right")], (65.5, 78.5), 2)))
+    # _drop from the rock over the ladder's top: Down takes the ladder; held until the dot is ON the bottom floor (78.5),
+    # not let go at 76.5 (within FLOOR_TOL), where the :8 stops hung on the ladder
+    seen, keys[:] = [None], []
+    path = [(64.5, 74.5), (64.5, 76.5), (64.5, 77.5), (64.5, 78.5)]
+    rm.sr.press_key = lambda k: keys.append(("press", k))
+    rm._wait_dot = lambda hwnd, ok, timeout: seen.__setitem__(0, next((q for q in path if ok(q)), None)) or seen[0]
+    rm._still_dot = lambda hwnd: seen[0]
+    checks.append(("_drop over the ladder: Down held to the floor itself (78.5), not 76.5", (rm._drop(None, 7, "bottom"), keys[0]),
+                   ((64.5, 78.5), ("down", "down"))))
+    path[-1] = (64.5, 77.5)
+    checks.append(("_drop that never reaches the floor: None (not taken for the bottom)", rm._drop(None, 7, "bottom"), None))
 finally:
     rm.find_room_dot, rm.sr.hold_key, time.sleep = saved_io2
-    room_crawler.dismiss_popup, packet_shop.position, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key = saved_box
+    room_crawler.dismiss_popup, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm._wait_dot, rm._still_dot = saved_box
 
 bad = 0
 for name, got, want in checks:

@@ -1242,9 +1242,8 @@ def record_entrance(room, pos, log=print):
 
 def walk_to_x(hwnd, target, log=print):
     """Walk along the level we're on until our dot's x is on target (like walk_to_dot, room minimap)."""
-    import packet_shop
     import room_crawler
-    tap, last, hops = TAP_S, None, 0
+    tap, last, still, hops = TAP_S, None, 0, 0
     for _ in range(30):
         pos = find_room_dot(hwnd)
         if pos is None:
@@ -1252,13 +1251,18 @@ def walk_to_x(hwnd, target, log=print):
         diff = target - pos[0]
         if abs(diff) <= AT_ENTRANCE_X / 2:
             return pos
-        on = packet_shop.position() if diff == last and hops < 2 else None
-        if on is not None and on[2] == packet_shop.NO_FOOTHOLD:
-            # (on a ladder or rope by the game server's data: Left / Right don't move us there; jumped off sideways toward
-            #  the spot (owner, 2026-11-27: "side + shift (jump) to get off ladder then continue the route"): :8, 06:47,
-            #  room 7's ladder at the rock's foot, a minimap px over the bottom floor)
+        still = still + 1 if diff == last else 0
+        if still and room_crawler.dismiss_popup(hwnd):
+            log("  closed a message box that was holding the keys")
+            last, still = None, 0
+            continue
+        if still >= 2 and hops < 2:
+            # (two walks and the dot didn't move: a ladder or rope, where Left / Right don't move us; jumped off sideways
+            #  toward the spot (owner, 2026-11-27: "side + shift (jump) to get off ladder then continue the route"). :8,
+            #  06:47 and 06:58, room 7's ladder at the rock's foot 1-2 px over the bottom floor; the game server's moves
+            #  there carried no ladder foothold, so the dot decides)
             key = "right" if diff > 0 else "left"
-            log(f"  on a ladder or rope at {pos} (the game server's data): {key.capitalize()} + jump off it")
+            log(f"  the dot hasn't moved at {pos} (a ladder or rope?): {key.capitalize()} + jump off it")
             sr.key_down(key)
             try:
                 time.sleep(0.05)
@@ -1267,11 +1271,7 @@ def walk_to_x(hwnd, target, log=print):
             finally:
                 sr.key_up(key)
             time.sleep(0.5)   # (landed)
-            last, hops = None, hops + 1
-            continue
-        if diff == last and room_crawler.dismiss_popup(hwnd):
-            log("  closed a message box that was holding the keys")
-            last = None
+            last, still, hops = None, 0, hops + 1
             continue
         # (capped as walk_to_dot's: unbounded, a dot that never moved held one arrow key for hours; 2026-11-27 06:47 on
         #  :8, room 7's rock, 0.9 minimap px from the store spot: the buyer silent until stopped by hand)
@@ -1553,16 +1553,21 @@ def fast_walk_to_x(hwnd, target, log=print, timeout=8.0, tol=AT_ENTRANCE_X / 2):
     return pos
 
 
-def _drop(hwnd, room, to_floor, timeout=2.0):
-    """Down + jump: through the floor we stand on, onto to_floor below. Our dot there, or None."""
+def _drop(hwnd, room, to_floor, timeout=3.0):
+    """Down + jump: through the floor we stand on, onto to_floor below. Our dot there, or None. Down held until the dot
+    is ON that floor (its height to half a pixel), not near it: from over a ladder's top Down takes the ladder, and
+    floor_of's FLOOR_TOL let go 1-2 px up it (room 7's rock, :8, 2026-11-27 06:47 and 06:58: Left / Right then did
+    nothing); held, the climb ends at the ladder's foot, on the floor."""
+    fy = layout(room)["floors"][to_floor]
+    on = lambda q: q is not None and abs(q[1] - fy) <= 0.5
     sr.key_down("down")
     try:
         sr.press_key("shift")
-        _wait_dot(hwnd, lambda q: floor_of(room, q) == to_floor, timeout)
+        _wait_dot(hwnd, on, timeout)
     finally:
         sr.key_up("down")
     pos = _still_dot(hwnd)
-    return pos if floor_of(room, pos) == to_floor else None
+    return pos if on(pos) else None
 
 
 def _drop_to_ground(hwnd, room, drops=3):
