@@ -764,3 +764,12 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (0.28M). 2% would add +2.9M more for 18 more losing buys and a step-shaped non-stackable curve. Equipment unchanged
    (equip_feed.CURVE, the 2% fit of 2026-11-21). Every PC needs `git pull` and a restart; the website's Deviation tab
    shows its own fitted numbers until its next Refit or deploy. Tests: tests/test_buy_s_curve.py.
+
+60. **The equipment S-curve: the cheapest 2.5%, floor 0.20 (2026-11-27)**: "lets refit for equipments 2.5% with floor
+   0.2", then "yes implement the 2.5% floor 0.2 fit and push it everywhere including the website and the runners now".
+   equip_feed.CURVE (and the Equipment tab's FITTED) = 0.20 + 0.55 / (1 + (971,269 / fair used)^1.47), ceiling 0.75; was
+   the cheapest 2% on a 0.25 floor (1,097,637, 1.90; 2026-11-21). Fitted on 11-15 to 11-27 (research/optimize/
+   scurve_share_compare.py --part equip --floor 0.20): bid 0.22 x fair at 100k, 0.28 at 300k, 0.48 at 1m, 0.66 at 3m
+   (live: 0.26, 0.29, 0.48, 0.69); replay of 9.5 days (research/equip_scrolled/assess_2026-11-26/eq_q.py): 31 buys
+   for +9.75M (live 39, +10.02M; 4% floor 0.20 would be 56, +13.18M), the same one losing buy. Every PC needs `git pull`
+   and a restart; the website's refresh code and Equipment page were updated the same day.

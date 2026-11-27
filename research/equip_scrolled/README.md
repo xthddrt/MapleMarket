@@ -1712,3 +1712,14 @@ buys 1.22% of the mesos (bid 0.03 x fair at 10k, 0.16 at 100k, 0.29 at 300k, 0.4
 sold count as sales alone in the fit (counting them as offers too counted each sold bargain twice). Floor 0, ceiling
 0.75, the cheapest 1% / 1.25% / 1.75% / 2%: half-way 1,028,963 / 784,876 / 385,378 / 248,344, steepness 1.29 / 1.00 /
 0.63 / 0.50; with ceiling 0.60 the 1% and 1.25% fits are steps at ~600k-800k.
+
+## 2026-11-27: the Equipment tab's S-curve refitted, cheapest 2.5% on a 0.20 floor (owner: "yes implement the 2.5% floor 0.2 fit")
+
+research/optimize/scurve_share_compare.py --part equip (a lean refresh state of 11-15 to 11-27; sales and the cheapest
+quarter of each item's copies below fair, priced from 3+ identical sales, fair 40k+; ceiling 0.75). On the 0.25 floor
+the live 2% fit of 11-21 now buys 2.36% of the mesos; refits: 1% 2,887,417 / 3.45, 2% 1,778,954 / 2.45, 3% 926,121 /
+1.60, 4% 501,899 / 1.22. On a 0.20 floor: 1% 2,632,566 / 3.24, 2% 1,474,415 / 1.97, **2.5% 971,269 / 1.47 (live)**, 3%
+705,156 / 1.28, 4% 379,691 / 1.03. The cheapest 1-2% points sit at 0.09-0.25 of fair from 40k to 1m (under any floor) and
+0.55-0.75 above 1m. Replay (assess_2026-11-26/eq_q.py, offers of 11-15 to 11-25 judged by the next 5 identical sales,
+the 24 h stale cap on): live 39 buys +10.02M; 2.5% / 0.20: 31, +9.75M; 4% / 0.20: 56, +13.18M; one losing buy (a Sai,
+-53k) under every curve. OWNER_DECISIONS 60.

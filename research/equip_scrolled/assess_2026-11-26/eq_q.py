@@ -8,8 +8,12 @@ import numpy as np
 sys.path.insert(0, "/home/bob/MapleMarket")
 import equip_feed as EF
 
-CURVES = {"live": (1_097_637, 1.90), "1%": (2_887_417, 3.45), "2%": (1_778_954, 2.45), "3%": (926_121, 1.60), "4%": (501_899, 1.22)}
-LO, HI = EF.CURVE["lo"], EF.CURVE["hi"]
+CURVES = {"live (0.25)": (0.25, 1_097_637, 1.90),                    # (floor, half-way, steepness; ceiling 0.75 all)
+          "1% (0.25)": (0.25, 2_887_417, 3.45), "2% (0.25)": (0.25, 1_778_954, 2.45),
+          "3% (0.25)": (0.25, 926_121, 1.60), "4% (0.25)": (0.25, 501_899, 1.22),
+          "1% (0.20)": (0.20, 2_632_566, 3.24), "2% (0.20)": (0.20, 1_474_415, 1.97), "2.5% (0.20)": (0.20, 971_269, 1.47),     # (owner, 2026-11-27: "make it floor is
+          "3% (0.20)": (0.20, 705_156, 1.28), "4% (0.20)": (0.20, 379_691, 1.03)}         #  .2 instead of .25")
+HI = EF.CURVE["hi"]
 st = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 H_ = 3600e3
@@ -20,7 +24,7 @@ for item, c, t, p, s, ser in st.execute("SELECT item, cell, t, price, seller, se
 C = []
 for item, c, t, p, s, ser, fair, ns in st.execute("SELECT item, cell, t, price, seller, serial, fair, ns FROM e_copy ORDER BY t, cid"):
     listed[(item, c)].append((t, p, s, ser))
-    if fair is not None and ns >= 3 and fair >= math.log10(EF.MIN_FAIR) and s not in OURS and p <= HI * 10 ** fair:
+    if fair is not None and ns >= 3 and fair >= math.log10(EF.MIN_FAIR) and s not in OURS and p <= HI * 10 ** fair:  # (every curve's bid is under this)
         C.append((item, c, t, p, s, ser, 10 ** fair))
 t_end = max(t for g in sales.values() for t, *_ in g)
 cands = []
@@ -38,12 +42,12 @@ for item, c, t, p, s, ser, f in C:
     cands.append((p, f, fu, float(np.median(nxt)) if nxt else None))
 days = (t_end - 48 * H_ - min(r[2] for r in C)) / 86400e3
 print(f"{len(cands):,} copies at or under {HI} x fair, {days:.1f} days of offers")
-print("curve  buys/day  paid/day | judged  lost (mesos)   gain    gain/day | no later sale (paid) | gain per mesos paid")
-for nm, (mid, g) in CURVES.items():
+print("curve        buys/day  paid/day | judged  lost (mesos)   gain    gain/day | no later sale (paid) | gain per mesos paid")
+for nm, (LO, mid, g) in CURVES.items():
     sh = lambda v: LO + (HI - LO) / (1 + (mid / v) ** g)
     B = [x for x in cands if x[0] <= sh(x[2]) * x[2]]
     J = [x for x in B if x[3] is not None]
     gg = np.array([0.98 * x[3] - x[0] for x in J])
     paid = sum(x[0] for x in B); U = [x for x in B if x[3] is None]
-    print(f"{nm:5s} {len(B)/days:7.1f} {paid/days/1e6:8.2f}M | {len(J):4d} {int((gg < 0).sum()):3d} ({-gg[gg < 0].sum()/1e6:5.2f}M) {gg.sum()/1e6:+7.2f}M {gg.sum()/days/1e6:+6.2f}M"
+    print(f"{nm:11s} {len(B)/days:7.1f} {paid/days/1e6:8.2f}M | {len(J):4d} {int((gg < 0).sum()):3d} ({-gg[gg < 0].sum()/1e6:5.2f}M) {gg.sum()/1e6:+7.2f}M {gg.sum()/days/1e6:+6.2f}M"
           f" | {len(U):3d} ({sum(x[0] for x in U)/1e6:5.2f}M) | {gg.sum()/max(paid, 1):5.2f}")
