@@ -212,6 +212,8 @@ TAB_TOP_NOTCHES = 15   # wheel notches up: more than a tab's rows below the firs
 def tab_to_top(hwnd, anchor):
     """Scroll the open tab to its first rows (the wheel over its slots): a tab left scrolled down hid the permit's row
     (owner, 2026-10-12 01:08: "the tab was scrolled to the bottom so you had to scroll up to find it")."""
+    if sr.gio.WINE and tab_at_top(hwnd, anchor):
+        return   # (at its top already: no move over the slots, no wheel; owner, 2026-11-27: "useless ... moving mouse")
     left, top, _, _ = sr.client_rect(hwnd)
     x, y = slot_xy(anchor, COLS * ROWS // 2)
     sr.move_mouse(left + x + SLOT_SIZE // 2, top + y + SLOT_SIZE // 2)
@@ -532,8 +534,8 @@ PERMIT_IDS = range(5140000, 5140010)   # the store permits (packet_shop.BALLOON_
 def server_tab(tab):
     """read_tab's rows from the game server's own data, nothing opened or hovered (owner, 2026-11-25: "right now you
     press i and inventory you hover everything. i feel like packet method would remove all hovering needed"):
-    packet_shop.inventory_now's Use, Setup, Etc and Cash tabs, each row with its item_id; the Equip and Deco tabs
-    only when the server lists nothing there ([]). None: not known this way (read on the screen as before)."""
+    packet_shop.inventory_now's tabs (Equip, Use, Setup, Etc, Cash, Deco), each row with its item_id. None: not known
+    this way (read on the screen as before)."""
     try:
         import packet_shop
         inv = packet_shop.inventory_now()
@@ -542,7 +544,7 @@ def server_tab(tab):
     if inv is None:
         return None
     if tab not in inv:
-        return [] if tab == "deco" and not inv["other"] else None
+        return None
     # (an Equip tab's item: its record too, "copy": its stats price it, equip_fair; what's worn has no slot there)
     return [dict({"slot": pos - 1, "count": v[1], "name": packet_shop.item_name(v[0]), "item_id": v[0], "title_ocr": None,
                   "why": "the game server's data"}, **({"copy": v[2]} if len(v) > 2 else {}))
@@ -1559,9 +1561,11 @@ def ready_permit(hwnd):
     inv = ensure_open(hwnd)
     if inv is None:
         return None
+    known = server_permit_slot()
+    if known is not None and is_permit(sr.grab(hwnd), inv, known):   # (the Cash tab shown already: no tab click)
+        return inv, known
     click_tab(hwnd, inv, "cash")
     tab_to_top(hwnd, inv)
-    known = server_permit_slot()
     if known is not None:   # (the game server's data: no look for its icon, the cursor not parked for one)
         return inv, known
     park(hwnd)
@@ -1634,9 +1638,10 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
         inv = ensure_open(hwnd)
         if inv is None:
             raise RuntimeError("the ITEM INVENTORY didn't open")
-        click_tab(hwnd, inv, "cash")
-        tab_to_top(hwnd, inv)
         found = [server_permit_slot()]
+        if found[0] is None or not is_permit(sr.grab(hwnd), inv, found[0]):   # (shown already: no tab click)
+            click_tab(hwnd, inv, "cash")
+            tab_to_top(hwnd, inv)
         if found[0] is None:   # (not known by the game server's data: its icon looked for)
             park(hwnd)
             time.sleep(0.15)

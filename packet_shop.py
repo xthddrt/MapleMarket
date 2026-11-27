@@ -386,6 +386,8 @@ def field_mesos(b):
 
 
 INVENTORY_TABS = ("equip", "use", "setup", "etc", "cash")   # (the game's inventory kinds 1-5)
+DECO_AT = -7   # the Deco tab's list among field_lists' (the second of the second group; its changes come as the
+              # inventory's kind 6): :8's NX items (Chained Princess Coat, Cat Lolita Cape) there, 2026-11-26/27
 
 
 def _position_list(b, off):
@@ -400,19 +402,17 @@ def _position_list(b, off):
 
 
 def field_inventory(b):
-    """Our inventory in a set field that carries the character: {"equip" | "use" | "setup" | "etc" | "cash": {position
-    (1 the first slot): [item_id, quantity]}, an Equip tab's item with its record as a third (its stats, for its price),
-    "other": the number of items in the lists that are none of these (the Deco tab's among them: which list isn't
-    known)}; without what's worn (the first list). The Equip tab's list: EQUIP_LIST, else EQUIP_GUESS. None when the
-    lists don't parse."""
+    """Our inventory in a set field that carries the character: {"equip" | "use" | "setup" | "etc" | "cash" | "deco":
+    {position (1 the first slot): [item_id, quantity]}, an Equip tab's item with its record as a third (its stats, for
+    its price)}; without what's worn (the first list). The Equip tab's list: EQUIP_LIST, else EQUIP_GUESS; the Deco
+    tab's: DECO_AT. None when the lists don't parse."""
     lists = field_lists(b)
-    if lists is None or len(lists) < 6:
+    if lists is None or len(lists) < 7:
         return None
     k = EQUIP_LIST[0] if EQUIP_LIST[0] is not None else EQUIP_GUESS[0]
     out = {tab: {pos: [it["item_id"], it["qty"] or 1] for pos, it in one.items()}
-           for tab, one in zip(INVENTORY_TABS[1:], lists[-4:])}
+           for tab, one in zip(INVENTORY_TABS[1:] + ("deco",), lists[-4:] + [lists[DECO_AT]])}
     out["equip"] = {pos: [it["item_id"], 1, it] for pos, it in lists[k].items()} if 1 <= k < len(lists) - 4 else {}
-    out["other"] = sum(len(one) for i, one in enumerate(lists[:-4]) if i not in (0, k))
     return out
 
 
@@ -427,7 +427,7 @@ def copy_stats(it):
 
 def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
-    count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash), u16 position, then: type 0 (a
+    count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash, 6 Deco), u16 position, then: type 0 (a
     new slot) the item's record; type 1 (a stack's new count) u16; type 3 (the slot emptied) nothing. Seen 2026-11-24/25:
     12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. The Equip tab (tab 1) is
     read the same; none seen yet (equipment bought since 2026-11-25). True when every change was understood and made;
@@ -437,9 +437,9 @@ def apply_inventory_ops(inv, b):
         for _ in range(n):
             kind, tab, pos = b[off], b[off + 1], struct.unpack_from("<H", b, off + 2)[0]
             off += 4
-            if not 1 <= tab <= 5:
+            if not 1 <= tab <= 6:
                 return False
-            slots = inv[INVENTORY_TABS[tab - 1]]
+            slots = inv[(INVENTORY_TABS + ("deco",))[tab - 1]]
             if kind == 0:
                 it, off = _item(b, off, strict=False)
                 slots[pos] = [it["item_id"], it["qty"] or 1] + ([it] if tab == 1 else [])   # (equipment: its record too)

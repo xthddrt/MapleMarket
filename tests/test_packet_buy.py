@@ -64,6 +64,13 @@ try:
                    (ok, dict(inv["equip"])), (True, {2: [1302000, 1, {"item_id": 1302000, "qty": None, "stats": {"x": 7}}]})))
     ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 1, 2))
     checks.append(("... and gone from it when listed or sold", (ok, inv["equip"]), (True, {})))
+    # the Deco tab (NX items) is the inventory's kind 6: an NX bought and listed keeps the inventory known (was None)
+    inv["deco"] = {}
+    ok = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 0, 6, 2) + bytes(3))
+    got = dict(inv["deco"])
+    ok2 = ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 6, 2))
+    checks.append(("an NX into the Deco tab (kind 6), then listed: known throughout",
+                   (ok, got, ok2, inv["deco"]), (True, {2: [1302000, 1]}, True, {})))
 finally:
     ps._item = _real_item
 worn, piece = {5: {"item_id": 1040002}}, {2: {"item_id": 1302000}}
