@@ -16,10 +16,24 @@ with one ceiling for both kinds and a floor, half-way fair and steepness for eac
 
 | | floor | ceiling | half-way fair | steepness |
 |---|---|---|---|---|
-| stackable (stat scrolls) | 0.20 | 0.80 | 21,000 | 0.96 |
-| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 318,700 | 1.35 |
+| stackable (stat scrolls) | 0.20 | 0.80 | 12,600 | 1.50 |
+| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 147,000 | 2.37 |
 
-(refit of 2026-11-26 on the data of 2026-11-11 to 11-26, live in `buy_rule.py` the same day; owner: "yes implement
+**2026-11-27: the cheapest 1.5% of the mesos** (owner: "1.5% both", after "i feel like we have more mesos than inventory
+and im not sure if we are too selective"; OWNER_DECISIONS 59; `research/optimize/scurve_share_compare.py`). On the data
+of 2026-11-11 to 11-27 the 1% refit was the live curve unchanged; 1.5% and 2% were fitted the same way. Replayed over 15.7
+days (each offer under the bid bought, judged by the item's next 5 sales at 0.98):
+
+| | buys a day | spend a day | gain | losing buys (mesos) |
+|---|---|---|---|---|
+| stackable 1% / **1.5%** / 2% | 10.5 / **24.6** / 40.7 | 0.74M / **1.32M** / 1.96M | +9.42M / **+12.16M** / +14.22M | 3 (0.02M) / **7 (0.03M)** / 21 (0.08M) |
+| non-stackable 1% / **1.5%** / 2% | 4.1 / **8.3** / 10.2 | 0.61M / **1.79M** / 2.11M | +5.58M / **+8.35M** / +9.20M | 4 (0.02M) / **14 (0.28M)** / 18 (0.44M) |
+
+Bid ÷ fair now: stackable 0.45 at 10k, 0.67 at 30k, 0.77 at 100k, 0.79 at 300k; non-stackable 0.50 to 30k, 0.59 at 100k,
+0.75 at 300k, 0.80 from 1m. The tables below are the 1% fit's, kept for the record.
+
+The 1% fit (refit of 2026-11-26 on the data of 2026-11-11 to 11-26: stackable 21,000 / 0.96, non-stackable 318,700 / 1.35,
+live in `buy_rule.py` until 2026-11-27; owner: "yes implement
 these. make these live new buy rules and update the website with its numbers".) The owner's changes from 11-19: the
 ceiling 0.80 (was 0.75), the stackable floor 0.20 (was 0.25), and each kind fitted only right of its divot: stackable
 fair 2,500 and over, non-stackable 100,000 and over ("cut it off at the bottom of the divot so all left of it is just not
@@ -43,7 +57,7 @@ that; **Refit from the latest data** fits again (below).
 
 ## Why it is shaped like this (the owner's decisions, 2026-11-19)
 
-1. **What it targets**: the cheapest 1% of what trades, by fair price. "Assuming we could have bid on everything that
+1. **What it targets**: the cheapest 1% of what trades, by fair price (1.5% since 2026-11-27, `SHARE`). "Assuming we could have bid on everything that
    was a quote or a sale", the bid that would have bought the cheapest 1%, so buying is spread evenly over the fair
    range instead of piling up where prices swing most.
 2. **The data**: every sale plus "the bottom fourth of all quotes below fair" (each item's offers under its fair, the

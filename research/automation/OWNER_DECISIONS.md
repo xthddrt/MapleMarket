@@ -754,3 +754,13 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (research/optimize/stackable_floor/README.md). The 3 real NPC orders of 2026-11-26 brought 3,400 to 6,000 each: none
    would be sent now. The trip to the NPC at 25,000 held is unchanged. Every PC needs `git pull` and a restart. Tests:
    tests/test_npc_buying.py.
+
+59. **The S-curve buys the cheapest 1.5% of the mesos (2026-11-27)**: "i feel like we have more mesos than inventory and im
+   not sure if we are too selective", then "1.5% both" (stackable and non-stackable). buy_rule.S_CURVE refitted at 1.5%
+   on 2026-11-11 to 11-27 (research/optimize/scurve_share_compare.py; fit_bid_scurve.SHARE 0.015, so the tab's Refit
+   fits 1.5% too): stackable (0.20, 12,600, 1.50), non-stackable (0.50, 147,000, 2.37), ceiling 0.80. Was the 1% fit
+   (0.20, 21,000, 0.96), (0.50, 318,700, 1.35), which the 1% refit on the new data left the same. Replay of 15.7 days:
+   stackable 10.5 -> 24.6 buys a day, +9.42M -> +12.16M; non-stackable 4.1 -> 8.3, +5.58M -> +8.35M, losing buys 4 -> 14
+   (0.28M). 2% would add +2.9M more for 18 more losing buys and a step-shaped non-stackable curve. Equipment unchanged
+   (equip_feed.CURVE, the 2% fit of 2026-11-21). Every PC needs `git pull` and a restart; the website's Deviation tab
+   shows its own fitted numbers until its next Refit or deploy. Tests: tests/test_buy_s_curve.py.

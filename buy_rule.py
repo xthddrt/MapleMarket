@@ -214,12 +214,15 @@ def ratio_buy(fair, price):
 # It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
 # The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
 USE_S_CURVE = True
-# (Refit 2026-11-26 on 2026-11-11 to 11-26, owner: "make these live new buy rules": ceiling 0.80, stackable floor 0.20, fitted
-#  only on fair 2,500+ for stackables and 100,000+ for the rest, left of each kind's divot; was 0.75, (0.25, 20,000, 0.93),
-#  (0.50, 78,800, 0.67).)
+# (Refit 2026-11-27 on 2026-11-11 to 11-27 at the cheapest 1.5% of the mesos, owner: "1.5% both", after "i feel like we
+#  have more mesos than inventory and im not sure if we are too selective" (OWNER_DECISIONS 59; research/optimize/
+#  scurve_share_compare.py: the 1% refit was the live curve unchanged; replayed 15.7 days, offers under the bid judged by
+#  the item's next 5 sales: stackable 10.5 -> 24.6 buys a day, +9.42M -> +12.16M, non-stackable 4.1 -> 8.3, +5.58M ->
+#  +8.35M). Was (2026-11-26, the cheapest 1%): (0.20, 21,000, 0.96), (0.50, 318,700, 1.35); before that ceiling 0.75,
+#  (0.25, 20,000, 0.93), (0.50, 78,800, 0.67). Ceiling 0.80, floors and the fit's cutoffs (2,500 / 100,000) unchanged.)
 S_CEILING = 0.80
-S_CURVE = {True: (0.20, 21_000, 0.96),     # stackable: floor, half-way fair, steepness
-           False: (0.50, 318_700, 1.35)}   # not stackable
+S_CURVE = {True: (0.20, 12_600, 1.50),     # stackable: floor, half-way fair, steepness
+           False: (0.50, 147_000, 2.37)}   # not stackable
 
 
 # A STACKABLE'S MINIMUM FAIR (owner, 2026-11-26: "for stackables the minimum is 10k. and nonstackables is 40k which is what

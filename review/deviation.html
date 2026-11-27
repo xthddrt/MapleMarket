@@ -151,7 +151,7 @@ const COLS = [
   ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"], ["sold", "Sold"]];
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-26 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
-const BUILTIN = {hi: 0.80, S: {lo: 0.20, mid: 21000, g: 0.96}, N: {lo: 0.50, mid: 318700, g: 1.35}};
+const BUILTIN = {hi: 0.80, S: {lo: 0.20, mid: 12600, g: 1.50}, N: {lo: 0.50, mid: 147000, g: 2.37}};
 let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the built-in numbers)
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same
 // numbers on 2026-11-26). Its numbers change at the owner's request, not with a refit.

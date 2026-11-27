@@ -74,7 +74,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--all", action="store_true", help="every priced copy, not only those from 3+ identical sales")
     ap.add_argument("--ceiling", type=float, default=FB.CEILING)
-    ap.add_argument("--share", type=float, default=FB.SHARE, help="the cheapest share of the mesos (default 0.01)")
+    ap.add_argument("--share", type=float, default=0.01, help="the cheapest share of the mesos (default 0.01)")
     ap.add_argument("--sales-only", action="store_true", help="the sales alone, no offers")
     ap.add_argument("--floor", type=float, help="the floor (default: the lowest 1%% point)")
     ap.add_argument("--chart")
