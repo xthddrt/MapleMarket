@@ -1093,6 +1093,18 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
         if not isinstance(room, int) or not back_to_room_entrance(hwnd, room, log, keep_minimap)                 or not up_into_new_map(hwnd, log=log):
             log("  Up in the room didn't take us anywhere")
             return False
+    import packet_shop   # (the client's "enter portal" seen: the server's map is coming; 0.3 s missed 2% of them)
+    if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_up) else 0.3) \
+            == packet_shop.FM_MAP:
+        set_location("entrance")
+        if keep_minimap:   # (the server's map first here too: the minimap was looked for 1.5 s before, and with it
+            return True    #  pinned open it never shows "compact": 46 waits on the buyer 2026-11-26/27)
+        # (up_into_new_map didn't wait out the fade-in: the minimap looked for as it shows, up to that 0.4 s, before
+        # set_minimap would press M on a frame still fading)
+        want, end = ("full" if PINNED else "compact"), time.time() + 0.4
+        while time.time() < end and minimap_state(sr.grab(hwnd), ocr=False) != want:
+            time.sleep(0.03)
+        return set_minimap(hwnd, "compact")
     if keep_minimap:
         end = time.time() + 1.5
         while time.time() < end:
@@ -1101,17 +1113,6 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
                 return True
             time.sleep(0.1)
         log("  the Entrance's minimap isn't showing: reading the map's name")
-    else:
-        import packet_shop   # (the client's "enter portal" seen: the server's map is coming; 0.3 s missed 2% of them)
-        if packet_shop.map_now(since=t_up, wait_s=PORTAL_MAP_S if packet_shop.portal_since(t_up) else 0.3) \
-                == packet_shop.FM_MAP:
-            set_location("entrance")
-            # (up_into_new_map didn't wait out the fade-in: the minimap looked for as it shows, up to that 0.4 s, before
-            # set_minimap would press M on a frame still fading)
-            want, end = ("full" if PINNED else "compact"), time.time() + 0.4
-            while time.time() < end and minimap_state(sr.grab(hwnd), ocr=False) != want:
-                time.sleep(0.03)
-            return set_minimap(hwnd, "compact")
     where = map_name_now(hwnd, expect="entrance", log=log)
     if where != "entrance":
         log(f"  expected the Entrance, but the map reads {where!r}")

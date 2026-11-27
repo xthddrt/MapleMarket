@@ -106,6 +106,47 @@ sr.scroll_list_down = lambda hwnd, a, n: None   # (the notch not taken)
 left = rc.fast_order_visit(None, 5, glasses)
 check("...the wheel not seen to move the list: not bought unread; to the careful way", (seen, [o["id"] for o in left]),
       ([], [155]))
+# The server's list of the order's own shop has no such offer: gone, ended so, no screen; another seller's shop opened:
+# the order's shop looked for in the room as before
+saved_p.update({n: getattr(packet_shop, n) for n in ("opened_seller",)})
+saved_b["order_gone"] = buyer.order_gone
+gone = []
+buyer.order_gone = lambda o, why: gone.append((o["id"], why.split(" (")[0]))
+packet_shop.order_slot = lambda since, o, newest=False: False
+seen[:] = []
+for shop_of, want in (("duckbill", ([], [(155, "sold before we got there")], [])), ("someone", ([], [], [155]))):
+    gone[:] = []
+    packet_shop.opened_seller = lambda since, s=shop_of: s
+    left = rc.fast_order_visit(None, 5, glasses)
+    check(f"the server's list has no such offer, the shop {shop_of!r}'s: "
+          + ("ended as gone, nothing read" if shop_of == "duckbill" else "to the careful way"),
+          (list(seen), list(gone), [o["id"] for o in left]), want)
+
+# The careful way (crawl_room for what the fast buy couldn't reach), packets first too: in the shop it opened, the
+# orders the server's list has are bought by slot (buy_in_shop), one gone from it ended so; what the list can't tell,
+# and another shop's orders, stay for the screen's reading
+saved_rc["buy_in_shop"] = rc.buy_in_shop
+mine = dict(base, id=201, slot=9, seller="duckbill", item_name="A", price=1)
+gone_o = dict(base, id=202, slot=3, seller="duckbill", item_name="B", price=2)
+unknown = dict(base, id=203, slot=4, seller="duckbill", item_name="C", price=3)
+other = dict(base, id=204, slot=1, seller="someone", item_name="D", price=4)
+answers = {201: (8, 1), 202: False, 203: None, 204: False}
+packet_shop.order_slot = lambda since, o, newest=False: answers[o["id"]]
+packet_shop.opened_seller = lambda since: "duckbill"
+handed = []
+rc.buy_in_shop = lambda hwnd, a, here, t0, room, by_server=None: handed.append([o["id"] for o in here]) or []
+buyer.ORDERS[:] = [mine, gone_o, unknown, other]
+got = rc.orders_by_server(None, (10, 10), 0.0, 5)
+check("careful way: the shop's seller told; its listed and gone orders by the server's list, the rest left to the screen",
+      (got, list(handed), [o["id"] for o in buyer.ORDERS]), ("duckbill", [[201, 202]], [203, 204]))
+handed[:] = []
+packet_shop.opened_seller = lambda since: None
+answers.update({201: None, 202: None})
+buyer.ORDERS[:] = [mine, gone_o, unknown]
+check("careful way, no server data: nothing bought by it, every order to the screen",
+      (rc.orders_by_server(None, (10, 10), 0.0, 5), handed, [o["id"] for o in buyer.ORDERS]), (None, [], [201, 202, 203]))
+buyer.ORDERS.clear()
+
 for n, v in saved_p.items():
     setattr(packet_shop, n, v)
 

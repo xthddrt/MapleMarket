@@ -993,6 +993,14 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
     return rec["outcome"]
 
 
+def order_gone(order, why):
+    """An order whose offer isn't there to buy (why), logged as buy_order_now logs a skip (orders.outcomes reports it)."""
+    _log(BUY_LOG, {"at": datetime.now().astimezone().isoformat(timespec="seconds"), "channel": sr.CHANNEL,
+                   "seller": order["seller"], "slot": order["slot"], "item_id": order["item_id"],
+                   "name": order["item_name"], "order_id": order["id"], "order_machine": order.get("machine"),
+                   "skipped": why})
+
+
 STORE_AT_MESOS = 25_000   # at or under this, the scrape stops and the store opens (owner, 2026-10-12: 25,000, was
                           #   50,000, before that 10,000); with two money accounts money_swap.SWAP_AT_MESOS (the same)
                           #   asks for a swap instead

@@ -1471,6 +1471,144 @@ def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
     return wait_for_shop(hwnd, open_=True, timeout=QUICK_FULL_EVERY_S)   # (no answer: one last look)
 
 
+def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
+    """Buy orders' offers in the shop open now (its sign clicked at t0, time.time() before the click), the fast buy's
+    way: each order's slot by the server's list of the shop, the list turned to its page one notch at a time, that row
+    bought (unread when the server's list has it and the page turn was seen; else the row's reading decides). by_server:
+    packet_shop.order_slot's answers when already asked. Returns the orders it couldn't get to (another seller's shop,
+    the row not the offer, the window gone): the caller reads the room for those."""
+    import buyer
+    import packet_shop
+    left_over = []
+    # Where each order's offer is, by the server's list of this shop (owner, 2026-11-24: "make the process more
+    # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
+    # shop; None: no server data, the row read on the screen as before.
+    by_server = by_server or {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
+    sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
+    # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
+    #  row under the cursor didn't read as the offer, 2026-11-24)
+    f = sr.parked_screen(hwnd, anchor)[0]
+    rows = sr.row_images(f, anchor)
+    per_page, page = max(1, len(rows)), 0
+    on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
+    marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
+    todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
+    for i, o in enumerate(todo):
+        got = by_server[o["id"]]
+        if got is False and packet_shop.opened_seller(t0) == o["seller"]:
+            # (the order's own shop, by the server's list, has no such offer: gone before we got here; nothing to look
+            #  for on the screen, owner, 2026-11-26: "if packets fully agree then you should buy")
+            print(f"  fast buy: {o['seller']}'s shop has no {o['item_name']} at {o['price']:,} by the server's list: "
+                  "gone before we got here")
+            buyer.order_gone(o, "sold before we got there (the server's list of its shop has no such offer)")
+            continue
+        if got is False:   # (another seller's shop opened: the order's shop looked for in the room)
+            print(f"  fast buy: the server's list of this shop has no {o['item_name']} at {o['price']:,}; reading the "
+                  "room for it")
+            left_over.append(o)
+            continue
+        k = got[0] if got else o["slot"] - 1
+        buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
+        if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
+            print(f"  fast buy: the shop window is gone; reading the room for {len(todo) - i} order(s)", flush=True)
+            left_over += todo[i:]
+            break
+        want = k // per_page
+        while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
+            before, prev, moved = rows, None, False
+            # (one notch at a time, each seen to move the list: the server's list then decides the row unread, so the
+            #  page shown must be its page; every notch at once (2026-11-24) left a notch not taken to the row's
+            #  reading, and that reading lost order 155, 2026-11-26: owner, "if packets fully agree then you should buy")
+            sr.scroll_list_down(hwnd, anchor, 1)
+            marks.append(("wheel", time.time()))
+            for _ in range(25):
+                time.sleep(0.04)
+                f = sr.grab(hwnd)
+                a = sr.find_anchor(f)
+                if a is None:
+                    continue
+                anchor, new = a, sr.row_images(f, a)
+                changed = any(p.shape != q.shape or int((abs(p.astype(int) - q).max(axis=2) > 40).sum()) > 8
+                              for p, q in zip(before, new))
+                if changed and prev is not None and all(p.shape == q.shape and (p == q).all() for p, q in zip(prev, new)):
+                    moved = True
+                    break
+                prev = new
+            rows, page, on_page = sr.row_images(f, anchor), page + 1, on_page and moved
+            marks.append(("page", time.time()))
+        r = k % per_page
+        expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
+        # (the server's list has the offer in this slot and its page is shown: bought with no reading of the row;
+        #  else the row read on the screen as before)
+        listed = bool(got) and on_page
+        if r >= len(rows) or not (listed or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
+            print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
+            left_over.append(o)
+            continue
+        t_row = time.time()
+        outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room,
+                                      listed=listed)
+        print(f"      BUY {outcome}: {o['item_name']} slot {k + 1}{' (server list)' if got else ''}: "
+              f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} "
+              f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s"
+              f"{''.join(f', {n} {t - t0:.2f}s' for n, t in marks)}; buy steps: "
+              f"{buyer.steps_text()})", flush=True)
+        if retry_worth(outcome):
+            # (owner, 2026-10-15: a failed buy doesn't end the visit: the shop's list read again; any of the item
+            # left -> bought (as many as are there); then the other orders here; the shop closed only after all)
+            if buyer.clear_box(hwnd):
+                f = sr.grab(hwnd)
+                a = sr.find_anchor(f)
+                rows = sr.row_images(f, a) if a is not None else []
+                # (what's left by the server's list sent after the try, packet first; the row on the screen when
+                #  none came: our buy refused changes nothing)
+                now = packet_shop.order_slot(t_row, o, newest=True) if a is not None else None
+                if now is not None:
+                    still, q = bool(now) and now[0] == k and now[1] > 0, (now[1] if now else 0)
+                else:
+                    still = r < len(rows) and not sr.row_is_sold(rows[r])
+                    q = sr.read_quantity(rows[r]) if still else None
+                if a is not None and still:
+                    anchor = a
+                    print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
+                          flush=True)
+                    outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room, listed=listed and bool(now))
+                    print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']} (order {o['id']}, the second try)",
+                          flush=True)
+                    buyer.clear_box(hwnd)
+                elif a is None:   # (the shop window closed with the message: the careful way reads the room)
+                    print(f"      the shop window closed: {o['item_name']} to the careful way (reading the room)",
+                          flush=True)
+                    left_over.append(o)
+                else:
+                    print(f"      the shop read again: {o['item_name']} is sold out or gone", flush=True)
+        f = sr.grab(hwnd)
+        anchor = sr.find_anchor(f) or anchor
+        rows = sr.row_images(f, anchor)
+    return left_over
+
+
+def orders_by_server(hwnd, opened, t0, room):
+    """The careful way (crawl_room with targets), packets first as the fast buy: in the shop just opened (its sign
+    clicked at t0; opened: its window's anchor, if already waited for), buyer.ORDERS's offers the server's list of it
+    has are bought by slot (buy_in_shop), and an order its list says is gone from it is ended so; what that can't tell
+    stays in buyer.ORDERS for the screen's page-by-page reading, as before (owner, 2026-11-26: "if packets fully agree
+    then you should buy"). Returns the shop's seller by the server's list (None: not known)."""
+    import buyer
+    import packet_shop
+    seller = packet_shop.opened_seller(t0)
+    answers = {o["id"]: packet_shop.order_slot(t0, o) for o in buyer.ORDERS}
+    here = [o for o in buyer.ORDERS if answers[o["id"]] or (answers[o["id"]] is False and o["seller"] == seller)]
+    win = (opened if isinstance(opened, tuple) else wait_for_shop(hwnd, open_=True, timeout=OPENED_WINDOW_WAIT_S)) \
+        if here else None
+    if win is not None:
+        # shortcut: an order left to the screen after a page turn is read from the page shown, not the top; that happens
+        #  only when a turn wasn't seen to move the list (then it most likely didn't move)
+        rest = buy_in_shop(hwnd, win, here, t0, room, by_server=answers)
+        buyer.ORDERS[:] = [o for o in buyer.ORDERS if o not in here or o in rest]
+    return seller
+
+
 def fast_order_visit(hwnd, room, batch):
     """Buy orders' offers the fastest way (owner, 2026-10-12: "speed up every single aspect from the moment we have a buy
     notice to the buy"): no look at the room: each order's shop is double-clicked at the sign point it was seen at (every
@@ -1519,104 +1657,7 @@ def fast_order_visit(hwnd, room, batch):
             left_over += shop_orders
             continue
         print(f"  fast buy: shop at ({x}, {y}) open in {time.time() - t0:.2f}s")
-        # Where each order's offer is, by the server's list of this shop (owner, 2026-11-24: "make the process more
-        # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
-        # shop; None: no server data, the row read on the screen as before.
-        by_server = {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
-        sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
-        # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
-        #  row under the cursor didn't read as the offer, 2026-11-24)
-        f = sr.parked_screen(hwnd, anchor)[0]
-        rows = sr.row_images(f, anchor)
-        per_page, page = max(1, len(rows)), 0
-        on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
-        marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
-        todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
-        for i, o in enumerate(todo):
-            got = by_server[o["id"]]
-            if got is False:
-                print(f"  fast buy: the server's list of this shop has no {o['item_name']} at {o['price']:,}; reading the "
-                      "room for it")
-                left_over.append(o)
-                continue
-            k = got[0] if got else o["slot"] - 1
-            buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
-            if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
-                print(f"  fast buy: the shop window is gone; reading the room for {len(todo) - i} order(s)", flush=True)
-                left_over += todo[i:]
-                break
-            want = k // per_page
-            while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
-                before, prev, moved = rows, None, False
-                # (one notch at a time, each seen to move the list: the server's list then decides the row unread, so the
-                #  page shown must be its page; every notch at once (2026-11-24) left a notch not taken to the row's
-                #  reading, and that reading lost order 155, 2026-11-26: owner, "if packets fully agree then you should buy")
-                sr.scroll_list_down(hwnd, anchor, 1)
-                marks.append(("wheel", time.time()))
-                for _ in range(25):
-                    time.sleep(0.04)
-                    f = sr.grab(hwnd)
-                    a = sr.find_anchor(f)
-                    if a is None:
-                        continue
-                    anchor, new = a, sr.row_images(f, a)
-                    changed = any(p.shape != q.shape or int((abs(p.astype(int) - q).max(axis=2) > 40).sum()) > 8
-                                  for p, q in zip(before, new))
-                    if changed and prev is not None and all(p.shape == q.shape and (p == q).all() for p, q in zip(prev, new)):
-                        moved = True
-                        break
-                    prev = new
-                rows, page, on_page = sr.row_images(f, anchor), page + 1, on_page and moved
-                marks.append(("page", time.time()))
-            r = k % per_page
-            expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}
-            # (the server's list has the offer in this slot and its page is shown: bought with no reading of the row;
-            #  else the row read on the screen as before)
-            listed = bool(got) and on_page
-            if r >= len(rows) or not (listed or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
-                print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
-                left_over.append(o)
-                continue
-            t_row = time.time()
-            outcome = buyer.buy_order_now(hwnd, anchor, o, r, got[1] if got else sr.read_quantity(rows[r]), room,
-                                          listed=listed)
-            print(f"      BUY {outcome}: {o['item_name']} slot {k + 1}{' (server list)' if got else ''}: "
-                  f"{o['units']} x {o['price'] / o['bundle_size']:,.0f} "
-                  f"(order {o['id']}, {time.time() - t0:.1f}s after the click; at the row {t_row - t0:.2f}s"
-                  f"{''.join(f', {n} {t - t0:.2f}s' for n, t in marks)}; buy steps: "
-                  f"{buyer.steps_text()})", flush=True)
-            if retry_worth(outcome):
-                # (owner, 2026-10-15: a failed buy doesn't end the visit: the shop's list read again; any of the item
-                # left -> bought (as many as are there); then the other orders here; the shop closed only after all)
-                if buyer.clear_box(hwnd):
-                    f = sr.grab(hwnd)
-                    a = sr.find_anchor(f)
-                    rows = sr.row_images(f, a) if a is not None else []
-                    # (what's left by the server's list sent after the try, packet first; the row on the screen when
-                    #  none came: our buy refused changes nothing)
-                    now = packet_shop.order_slot(t_row, o, newest=True) if a is not None else None
-                    if now is not None:
-                        still, q = bool(now) and now[0] == k and now[1] > 0, (now[1] if now else 0)
-                    else:
-                        still = r < len(rows) and not sr.row_is_sold(rows[r])
-                        q = sr.read_quantity(rows[r]) if still else None
-                    if a is not None and still:
-                        anchor = a
-                        print(f"      the shop read again: {o['item_name']} still offered ({q or '?'} left): buying again",
-                              flush=True)
-                        outcome = buyer.buy_order_now(hwnd, anchor, o, r, q, room, listed=listed and bool(now))
-                        print(f"      BUY {outcome}: {o['item_name']} slot {o['slot']} (order {o['id']}, the second try)",
-                              flush=True)
-                        buyer.clear_box(hwnd)
-                    elif a is None:   # (the shop window closed with the message: the careful way reads the room)
-                        print(f"      the shop window closed: {o['item_name']} to the careful way (reading the room)",
-                              flush=True)
-                        left_over.append(o)
-                    else:
-                        print(f"      the shop read again: {o['item_name']} is sold out or gone", flush=True)
-            f = sr.grab(hwnd)
-            anchor = sr.find_anchor(f) or anchor
-            rows = sr.row_images(f, anchor)
+        left_over += buy_in_shop(hwnd, anchor, shop_orders, t0, room)
         if (x0, y0) == list(by_shop)[-1]:
             buyer.after_buy_pause()   # (nothing left to buy here: the way out at a person's pace)
         leave_shop(hwnd)
@@ -1666,18 +1707,18 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         return
     pauses = sr.PAUSES   # a pause later on (someone used the PC) means checking the room again before going on
     park_for_room_shot(hwnd)   # the game draws its cursor into screenshots: it hid a sign's coins in FM7
-    # The server's list of the room's shops (packet_shop): a buy-order visit looks on screen as before (its shops are
-    # found by their sign points and boards).
-    view = packet_shop.room_view(room) if targets is None else None
-    known = {} if view is None else known_shops(db, sr.CHANNEL, view)
-    look, why = packet_look(hwnd, room, view, known) if view is not None else (None, None)
+    # The server's list of the room's shops (packet_shop). A buy-order visit (the fast buy couldn't place or open its
+    # shop) looks on screen for where to click, the list telling whose each sign is (the order's shop by its title; no
+    # shop counts as read before).
+    view = packet_shop.room_view(room)
+    known = {} if view is None or targets is not None else known_shops(db, sr.CHANNEL, view)
+    look, why = packet_look(hwnd, room, view, known) if view is not None and targets is None else (None, None)
     if look is not None:
-        # The list is the server's, but a list read too early is short (the room's players come in batches): a list
-        # well under the room's last complete crawl, or none with other players on the minimap, is looked at on screen
-        previous = previous_found(db, sr.CHANNEL, room)
-        if view and relook_needed(len(view), previous):
-            look, why = None, f"the server lists {len(view)} shops, the room's last complete crawl found {previous}"
-        elif not view and room_mover.other_players(look["frame"]) > 0:
+        # The list is the server's (read once its batches settled: VIEW_SETTLE_S), also when it's well under the room's
+        # last complete crawl: the screen shows only shops the server sent (icbc 2026-11-26, 53 such rooms looked at on
+        # screen, ~2.2 s each: the look found what the list had in every one, and the list never grew meanwhile; owner,
+        # 2026-11-27: packets first). None with other players on the minimap is still looked at on screen.
+        if not view and room_mover.other_players(look["frame"]) > 0:
             look, why = None, "the server lists no shops, but the minimap shows other players"
     if look is not None:
         print(f"  the room from the server's list: {len(view)} shops, {len(known)} read before "
@@ -1694,7 +1735,7 @@ def _crawl_room(hwnd, db, room=None, targets=None):
         #  shops read before opened again; code review)
         grown = packet_shop.room_view(room, wait_s=0) if view is not None else None
         if grown is not None and grown.keys() != view.keys():
-            view, known = grown, known_shops(db, sr.CHANNEL, grown)
+            view, known = grown, (known_shops(db, sr.CHANNEL, grown) if targets is None else {})
         previous = previous_found(db, sr.CHANNEL, room)
         # (no shop found and no other player on the minimap: an empty room, no second look; owner, 2026-11-12: "if you see
         # no red dot ... skip that room"; the second look cost ~4 s of an empty room's 5)
@@ -1859,6 +1900,12 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             near = [p for p in shops if o.get("sign_x") is not None and
                     abs(location.get(p, p)[0] - o["sign_x"]) <= TARGET_NEAR_PX and abs(location.get(p, p)[1] - o["sign_y"]) <= TARGET_NEAR_PX]
             near.sort(key=lambda p: abs(location.get(p, p)[0] - o["sign_x"]) + abs(location.get(p, p)[1] - o["sign_y"]))
+            # (the server's list first: the one sign whose owner's shop has the order's title; else the screen's
+            #  nearest sign and boards reading the title; owner, 2026-11-27: packets first)
+            served = [p for p in shops if o.get("title") and (view or {}).get(ids.get(p), {}).get("title") == o["title"]]
+            if len(served) == 1:
+                wanted.update(served)
+                continue
             titled = [p for p in shops if o.get("title") and (title_score(board(p), o["title"]) or 0.0) >= TITLE_CLEAR_MATCH]
             wanted.update(near[:1] + titled)
         print(f"  buy orders: {len(targets)} for {len({o['seller'] for o in targets})} shop(s); "
@@ -2141,6 +2188,10 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                 continue
             print(f"      {time.strftime('%H:%M:%S')} opened ({t_waited:.2f}s), scanning")
             sr.CURRENT_SIGN = location.get((x, y), (x, y))   # (where the shop stands: for a buy order)
+            hook = sr.BUY_HOOK
+            seller_here = orders_by_server(hwnd, opened, t_first, room) if targets and buyer.ORDERS else None
+            if seller_here is not None and not any(o["seller"] == seller_here for o in buyer.ORDERS + buyer.TEST_ORDERS):
+                sr.BUY_HOOK = None   # (nothing left to buy here: the shop read from the server's data, not page by page)
             try:
                 # The game server's own data for this shop (packet_shop), else the screen as before.
                 if via_packets:
@@ -2160,6 +2211,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
             except RuntimeError as e:   # e.g. the shop window vanished
                 print(f"      couldn't read the shop: {e}")
                 scan = None
+            finally:
+                sr.BUY_HOOK = hook
             if scan is None or not scan["seller"]:
                 # Nothing read (e.g. the game drew a black screen): never save a shop without its seller.
                 print("      the shop didn't read (no seller); not saved")

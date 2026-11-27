@@ -958,6 +958,19 @@ def order_slot(since, order, newest=False):
     return it["position"], it["quantity"]
 
 
+def opened_seller(since):
+    """The seller of the one shop opened since (time.time() before the click on its sign), by the server's list; None
+    when not known (no fresh recording, not exactly one shop opened). Tells order_slot's False apart: another seller's
+    shop, or the order's own shop without the offer."""
+    if FEED is None or not FEED.fresh():
+        return None
+    try:
+        opens = FEED.opened_since(int(since * 1e9), 0)
+        return parse_header(opens[0][1])["seller"] if len(opens) == 1 else None
+    except (OSError, Unknown, *BAD_LINE):
+        return None
+
+
 def bought_since(since, item_id, wait_s=0.0):
     """Our buy in the open shop by the game's own messages (since: time.time() before the row's double-click): the
     client's buy request and, after it, the server's inventory message with that item in it (2026-11-24, test orders

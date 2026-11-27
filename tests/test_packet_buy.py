@@ -87,6 +87,7 @@ try:
         ps.parse_header = lambda b, s=seller: {"seller": s}
         feed.opens[:] = [(time.time_ns(), b"", b"")]
         checks.append((what, ps.order_slot(t0, order), want))
+        checks.append((f"... opened_seller tells whose shop it was ({seller})", ps.opened_seller(t0), seller))
     ps.parse_header = lambda b: {"seller": "Seller"}
     slots[5] = dict(slots[5], bundles=0)
     checks.append(("every such slot sold: the order's own slot, 0 left", ps.order_slot(t0, order), (4, 0)))

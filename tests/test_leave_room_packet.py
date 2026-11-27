@@ -33,6 +33,14 @@ try:
     ps.map_now = lambda since=0.0, wait_s=0.0: ps.FM_MAP + 7
     checks.append(("the server names another map: the name is read", calls == [] and
                    (rm.leave_room(None, log=lambda *a: None), calls[:]), (True, ["up", "name read", "minimap compact"])))
+    # (the minimap kept open, e.g. the buyer's way back: the server's map first too, no 1.5 s look for the minimap;
+    #  pinned it never shows "compact": 46 such waits and name reads on the buyer, 2026-11-26/27)
+    calls.clear()
+    rm.minimap_state = lambda frame, ocr=True: calls.append("minimap looked at") or "full"
+    ps.map_now = lambda since=0.0, wait_s=0.0: ps.FM_MAP
+    checks.append(("minimap kept open, the server says Entrance: nothing looked at or read",
+                   (rm.leave_room(None, log=lambda *a: None, keep_minimap=True), calls[:], rm.known_location()),
+                   (True, ["up"], "entrance")))
 finally:
     rm.up_into_new_map, rm.map_name_now, rm.set_minimap, ps.map_now, rm.minimap_state, rm.sr.grab = saved
 
