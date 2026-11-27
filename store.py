@@ -2498,8 +2498,9 @@ def open_at_free_spot(hwnd, room, db, log=print, look=None):
         if got is None or abs(got[0] - target) > 1.0 or room_mover.floor_of(room, got) != floor:
             log(f"  {where}: couldn't walk there ({got})")
             save_view(hwnd, room, "not_tried_couldnt_walk", log=log)
-            if got is not None and room_mover.floor_of(room, got) != floor:
-                save_try(room, x, fy, signs, "unreachable", None, None, log)   # (fell off it: skipped from now on)
+            if got is not None:   # (fell off it, or stopped short on its floor: a wall, room 7's rock side on the bottom
+                # floor, 2026-11-27 06:47 on :8, the dot at 64.5 for a spot at 65.4: skipped from now on)
+                save_try(room, x, fy, signs, "unreachable", None, None, log)
             continue
         stood = x + round((got[0] - target) * room_mover.MINIMAP_SCALE)   # (our sign's x, as reached)
         stood_dot = got
