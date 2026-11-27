@@ -22,6 +22,10 @@ MM=$PWD
 NESTED=${MM_DISPLAY:-:5}   # (another scraper on the same PC: MM_DISPLAY=:6 from its own checkout, with its own
     # config.local.json and wine_prefix; linux/xdg-open and linux/nexon-launcher tell :5-:9 apart by DISPLAY alone, as
     # the launcher runs under sudo, which drops every other variable)
+# The newest main first (linux/pull_main.sh; owner, 2026-11-27); a pull that brings a new version of this script runs it
+before=$(git rev-parse HEAD 2>/dev/null)
+linux/pull_main.sh "$NESTED"
+[ -z "$before" ] || git diff --quiet "$before" HEAD -- linux/own_display.sh || exec env MM_NO_PULL=1 "$MM/linux/own_display.sh" "$@"
 display_up() {
     DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 && return
     # (apart from the command, so it outlives a restart; -ac: no X cookie, unix socket only; 1440 x 900: room under the
