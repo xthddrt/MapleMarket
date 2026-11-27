@@ -16,11 +16,19 @@ with one ceiling for both kinds and a floor, half-way fair and steepness for eac
 
 | | floor | ceiling | half-way fair | steepness |
 |---|---|---|---|---|
-| stackable (stat scrolls) | 0.20 | 0.80 | 12,600 | 1.50 |
-| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 147,000 | 2.37 |
+| stackable (stat scrolls) | 0.20 | 0.80 | 9,700 | 1.91 |
+| non-stackable (NX pieces, stars, bullets) | 0.50 | 0.80 | 126,800 | 3.96 |
+
+**2026-11-27, later: the cheapest 2%** (owner: "keep same floor and ceiling but instead of the 1.5% fit we will run the 2%
+fit"; OWNER_DECISIONS 61): bid ÷ fair stackable 0.51 at 10k, 0.74 at 30k, 0.79 at 100k; non-stackable 0.50 to 30k, 0.58
+at 100k, 0.79 at 300k, 0.80 from 1m. The replay's 2% rows below. Tried and not taken the same day: floors 0.30 / 0.60
+and a non-stackable 0.55 (the free 1.5% and 2% fits on a 0.55 or 0.60 floor turn into a step at ~200k fair, steepness 14-29,
+because the cheapest non-stackables of 100k-200k sell at 0.53-0.60 of fair and the pinball loss is nearly flat between a
+step and a smooth curve: steepness 2.5 on 0.55 is 0.1% worse).
 
 **2026-11-27: the cheapest 1.5% of the mesos** (owner: "1.5% both", after "i feel like we have more mesos than inventory
-and im not sure if we are too selective"; OWNER_DECISIONS 59; `research/optimize/scurve_share_compare.py`). On the data
+and im not sure if we are too selective"; OWNER_DECISIONS 59; `research/optimize/scurve_share_compare.py`; live from
+06:5x to 07:4x: stackable 12,600 / 1.50, non-stackable 147,000 / 2.37). On the data
 of 2026-11-11 to 11-27 the 1% refit was the live curve unchanged; 1.5% and 2% were fitted the same way. Replayed over 15.7
 days (each offer under the bid bought, judged by the item's next 5 sales at 0.98):
 
@@ -57,7 +65,7 @@ that; **Refit from the latest data** fits again (below).
 
 ## Why it is shaped like this (the owner's decisions, 2026-11-19)
 
-1. **What it targets**: the cheapest 1% of what trades, by fair price (1.5% since 2026-11-27, `SHARE`). "Assuming we could have bid on everything that
+1. **What it targets**: the cheapest 1% of what trades, by fair price (2% since 2026-11-27, `SHARE`). "Assuming we could have bid on everything that
    was a quote or a sale", the bid that would have bought the cheapest 1%, so buying is spread evenly over the fair
    range instead of piling up where prices swing most.
 2. **The data**: every sale plus "the bottom fourth of all quotes below fair" (each item's offers under its fair, the

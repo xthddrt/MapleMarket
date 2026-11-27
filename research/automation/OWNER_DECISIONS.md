@@ -773,3 +773,11 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    (live: 0.26, 0.29, 0.48, 0.69); replay of 9.5 days (research/equip_scrolled/assess_2026-11-26/eq_q.py): 31 buys
    for +9.75M (live 39, +10.02M; 4% floor 0.20 would be 56, +13.18M), the same one losing buy. Every PC needs `git pull`
    and a restart; the website's refresh code and Equipment page were updated the same day.
+
+61. **The Deviation S-curve: the cheapest 2% (2026-11-27, replaces 59's 1.5%)**: "ok what we will do is stackable and
+   non-stackable keep same floor and ceiling but instead of the 1.5% fit we will run the 2% fit." buy_rule.S_CURVE
+   stackable (0.20, 9,700, 1.91), non-stackable (0.50, 126,800, 3.96), ceiling 0.80; fit_bid_scurve.SHARE 0.02. Replay of
+   15.7 days: stackable 40.7 buys a day, 1.96M a day, +14.22M, 21 losing (0.08M); non-stackable 10.2, 2.11M, +9.20M, 18
+   losing (0.44M) (1.5%: 24.6, +12.16M; 8.3, +8.35M). About 4.1M a day at these rates against ~3.3M mesos held: mesos,
+   and how fast the store sells, become the limit. Floors 0.30 / 0.60 and 0.55 were tried and not taken
+   (research/optimize/DEVIATION_SCURVE.md). Every PC needs `git pull` and a restart. Tests: tests/test_buy_s_curve.py.

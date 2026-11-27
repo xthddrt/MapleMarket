@@ -56,7 +56,8 @@ FLOOR = {"stackable": 0.20, "non-stackable": 0.50}    # the owner's (2026-11-26;
 # fit only on lots at or over this fair: the owner, 2026-11-26, "cut it off at the bottom of the divot so all left of it is
 # just not used as fitting data" (the points left of it are still drawn, and the curve still buys there)
 MIN_FAIR = {"stackable": 2_500, "non-stackable": 100_000}
-SHARE = 0.015                   # the cheapest 1.5% of the mesos (owner, 2026-11-27: "1.5% both"; 1% until then)
+SHARE = 0.02                    # the cheapest 2% of the mesos (owner, 2026-11-27: "we will run the 2% fit"; 1.5% that
+                                #  morning, 1% until then)
 OFFER_SHARE = 0.25              # an item's offers below fair: its cheapest quarter (by units)
 RECHARGE = (207, 233)           # stars, bullets: one set a slot (not stackable)
 STEP, HS, MIN_N, MIN_ITEMS, BOOT = 0.05, (0.08, 0.10, 0.13, 0.17, 0.22, 0.30), 600, 8, 150

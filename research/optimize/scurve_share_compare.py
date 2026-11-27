@@ -98,7 +98,7 @@ def replay(d, k):
                        "no_sale": int((m & ~np.isfinite(later)).sum()), "judged": int(j.sum())}
 
 
-def part_dev(cache, shares=SHARES):
+def part_dev(cache, shares=SHARES, floors=None):
     global KEYS
     import pandas as pd
     lots = os.path.join(cache, "dev_lots.pkl")   # (the loaded lots: another share needs no load, which takes ~4 GB)
@@ -114,7 +114,8 @@ def part_dev(cache, shares=SHARES):
     res = []
     for kind, d in (("stackable", base[base.stk]), ("non-stackable", base[~base.stk])):
         KEYS = d.key.values
-        res.append(study(kind, d.x.values, d.r.values, d.w.values, (d.src == "offer").values, days, rng, shares))
+        res.append(study(kind, d.x.values, d.r.values, d.w.values, (d.src == "offer").values, days, rng, shares,
+                         (floors or {}).get(kind)))
         d.attrs["t_end"] = base.attrs["t_end"]
         replay(d, res[-1])
     pickle.dump(res, open(os.path.join(cache, "dev.pkl"), "wb"))
@@ -205,11 +206,14 @@ def main():
     ap.add_argument("--state", help="--part equip: a lean refresh state.db (research/lean/refresh.py --state)")
     ap.add_argument("--shares", default="0.01,0.02", help="the shares to fit")
     ap.add_argument("--floor", type=float, help="--part equip: fit on this floor, not the live one")
+    ap.add_argument("--floor-stackable", type=float, help="--part dev: the stackables' floor (default: the live one)")
+    ap.add_argument("--floor-nonstackable", type=float, help="--part dev: the non-stackables' floor (default: the live one)")
     ap.add_argument("--chart")
     a = ap.parse_args()
     os.makedirs(a.cache, exist_ok=True)
     if a.part == "dev":
-        part_dev(a.cache, tuple(float(v) for v in a.shares.split(",")))
+        part_dev(a.cache, tuple(float(v) for v in a.shares.split(",")),
+                 {"stackable": a.floor_stackable, "non-stackable": a.floor_nonstackable})
     elif a.part == "equip":
         part_equip(a.cache, a.state, tuple(float(v) for v in a.shares.split(",")), a.floor)
     res = [k for p in ("dev", "equip") if os.path.exists(os.path.join(a.cache, f"{p}.pkl"))
