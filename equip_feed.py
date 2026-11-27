@@ -22,11 +22,14 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
          sales while an identical copy, relisted, had stood from 1,210,000 down to 950,000 for 2.3 days. Before, since
          2026-11-25: a copy only at its first listing, 6 h to 3 days old, and never once it had sold. 6 days' backtest:
          32 buys for +5.65M, 1 losing; before 35 for +5.71M, 1 losing; with no cap 84, 26 losing)
-  buy  = n >= 3, fair >= 40,000, price <= (0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90)) x fair used, and the
-         newest of those sales at most 48 h old (owner, 2026-11-26: "a filter where the last identical sale must have
-         happened atleast 48 hours ago"; on 6,519 sales of 40k+ copies with 3-9 identical sales, those without a sale in
-         48 h sold at 0.88 of fair, miss 27%, against 0.93 and 17%; none of 35 replayed buys of 11-15 to 11-23 blocked).
-         A table without sale times (made before this): no such check
+         When the newest of those sales is over 24 h old, fair used is at most the lowest of the last 3 of them
+         (owner, 2026-11-27, instead of refusing a copy with no sale in 48 h: "there are some items which sell few in
+         between but is a huge opportunity ... work gloves +10 attack"; research/equip_scrolled/assess_2026-11-26/eq_n.py,
+         eq_o.py, eq_p.py: on 72,501 listed copies of 11-15 to 11-25 fair is 0.96 of the next sales when the newest sale is
+         under 24 h old, 0.83-0.87 when older, and a buy at our bid on it loses 3.4% of the time, 1.2% on the lowest of the
+         last 3 (no better on 5 or 20, which only cut the bid); replayed buys: the same +10.02M, and 2 copies that never
+         resold (The Nine Dragons 799,999, a Meba) not bought. A table without sale times: no such cap)
+  buy  = n >= 3, fair >= 40,000, price <= (0.25 + 0.50 / (1 + (1,097,637 / fair used)^1.90)) x fair used
 
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
@@ -41,7 +44,7 @@ MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and 
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 CURVE = {"lo": 0.25, "hi": 0.75, "mid": 1_097_637, "g": 1.90}   # (the tab's FITTED, owner 2026-11-21)
-FRESH_H = 48                                          # a buy needs an identical sale this many hours old at most
+STALE_H, STALE_N = 24, 3                              # newest sale older than this: fair used at most the lowest of the last STALE_N
 
 
 def key_of(final, left):
@@ -97,11 +100,11 @@ def serial_key(serial):
     return serial[6:] if serial.startswith("000000") else serial[:10]
 
 
-def price(group, seller, serial):
-    """{n, na, fair, c1, sell, stood, fair_used, bid, newest} of a copy of this group (the table's {"s": [[price, seller,
-    serial, t]] its sales in time order (t: ms; newest: the latest t of those counted, None without times), "a": [[price,
-    seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold, each at
-    its latest listing}) offered by seller, or None under IDENT_MIN sales."""
+def price(group, seller, serial, now_ms=None):
+    """{n, na, fair, c1, sell, stood, fair_used, bid, newest, stale} of a copy of this group (the table's {"s": [[price,
+    seller, serial, t]] its sales in time order (t: ms; newest: the latest t of those counted, None without times), "a":
+    [[price, seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold,
+    each at its latest listing}) offered by seller, or None under IDENT_MIN sales. now_ms: now (a test's)."""
     serial = serial_key(serial)   # (the table's too, below: one made before 2026-11-22 holds whole serials)
     used = [(p, t) for p, s, c, *t in group["s"] if s != seller and (serial is None or serial_key(c) != serial)]
     sales = [p for p, _ in used]
@@ -121,8 +124,11 @@ def price(group, seller, serial):
     stood = min(stood) if stood else None
     fu = min(sell, stood) if stood is not None else sell
     newest = max((t[0] for _, t in used if t), default=None)
+    stale = newest is not None and (time.time() * 1000 if now_ms is None else now_ms) - newest > STALE_H * 3_600_000
+    if stale:
+        fu = min(fu, min(sales[-STALE_N:]))
     return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "fair_used": fu, "bid": share(fu) * fu,
-            "newest": newest}
+            "newest": newest, "stale": stale}
 
 
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
@@ -133,16 +139,14 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
     group = ((table.get("items") or {}).get(str(item_id)) or {}).get(key)
     if group is None:
         return False, "fewer than 3 identical sales", None
-    p = price(group, seller, serial)
+    p = price(group, seller, serial, now_ms)
     if p is None:
         return False, "fewer than 3 identical sales by other sellers", None
     if p["fair"] < MIN_FAIR:
         return False, f"fair {p['fair']:,.0f} under {MIN_FAIR:,}", p
     if price_each > p["bid"]:
-        return False, f"over the S-curve bid {p['bid']:,.0f}", p
-    age_h = ((time.time() * 1000 if now_ms is None else now_ms) - p["newest"]) / 3_600_000 if p["newest"] else 0
-    if age_h > FRESH_H:
-        return False, f"its newest identical sale is {age_h:.0f} h old (over {FRESH_H} h)", p
+        return False, f"over the S-curve bid {p['bid']:,.0f}" + (f" (no identical sale in {STALE_H} h: valued at the lowest of"
+                                                                 f" the last {STALE_N}, {p['fair_used']:,.0f})" if p["stale"] else ""), p
     return True, "the Equipment tab's rule buys it", p
 
 
@@ -175,19 +179,27 @@ def self_check():
     assert p["sell"] == p["fair"] and p["fair_used"] == 300_000     # (a bargain: caps what we pay, not what we sell at)
     many = dict(slain, s=slain["s"] * 2)                           # (10 sales: the fair alone to sell at)
     assert price(many, "Growths", "06")["sell"] == price(many, "Growths", "06")["fair"]
-    # a buy needs an identical sale (another seller's, another copy) at most FRESH_H old; a table without times: no check
+    # no identical sale (another seller's, another copy) in STALE_H: the bid on the lowest of the last STALE_N sales (the
+    # oldest, 100,000, not among them); a table without times: no cap
     H_ = 3_600_000
-    g = {"s": [[200_000, "a", "01", 10 * H_], [210_000, "b", "02", 20 * H_], [190_000, "c", "03", 30 * H_],
-               [100_000, "x", "04", 70 * H_]], "a": []}
+    g = {"s": [[100_000, "a", "01", 10 * H_], [220_000, "b", "02", 20 * H_], [180_000, "c", "03", 30 * H_],
+               [210_000, "d", "04", 40 * H_], [50_000, "x", "05", 60 * H_]], "a": []}
     key = key_of({"WATK": 7}, 0)
     tab = {"items": {"1": {key: g}}}
     st_ = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
-    assert price(g, "x", None)["newest"] == 30 * H_                       # (the offering seller's own sale left out)
-    assert decide(tab, 1, st_, 40_000, "x", None, now_ms=78 * H_)[0]       # 48 h after the newest
-    ok, why, p = decide(tab, 1, st_, 40_000, "x", None, now_ms=79 * H_)
-    assert not ok and why.startswith("its newest identical sale is 49 h old") and p is not None
-    assert decide(tab, 1, st_, 40_000, "y", None, now_ms=79 * H_)[0]       # (another seller: x's sale at 70 h counts)
-    assert decide({"items": {"1": {key: {"s": [r[:3] for r in g["s"]], "a": []}}}}, 1, st_, 40_000, "x", None, now_ms=10 ** 15)[0]
+    fresh, old = price(g, "x", None, 64 * H_), price(g, "x", None, 65 * H_)   # (x's own sale at 60 h left out: newest 40 h)
+    assert fresh["newest"] == 40 * H_ and not fresh["stale"] and fresh["fair_used"] == fresh["fair"] > 190_000
+    assert old["stale"] and old["fair_used"] == 180_000 and old["fair"] == fresh["fair"] and old["sell"] == fresh["sell"]
+    each = (fresh["bid"] + old["bid"]) / 2
+    assert decide(tab, 1, st_, each, "x", None, now_ms=64 * H_)[0]
+    ok, why, p = decide(tab, 1, st_, each, "x", None, now_ms=65 * H_)
+    assert not ok and "no identical sale in 24 h: valued at the lowest of the last 3, 180,000" in why and p is not None
+    assert not price(g, "y", None, 65 * H_)["stale"]                         # (another seller: x's sale at 60 h counts)
+    assert decide({"items": {"1": {key: {"s": [r[:3] for r in g["s"]], "a": []}}}}, 1, st_, each, "x", None, now_ms=10 ** 15)[0]
+    # the owner's case: a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought
+    wg = {"s": [[33_000_000, "a", "01", 0], [28_499_999, "b", "02", 1], [26_499_999, "c", "03", 2], [26_400_000, "d", "04", 3],
+                [29_999_999, "e", "05", 4]], "a": []}
+    assert decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
     print("equip_feed self-check ok")
 
 

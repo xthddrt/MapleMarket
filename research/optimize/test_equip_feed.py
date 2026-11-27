@@ -47,7 +47,7 @@ def main(argv=None):
             miss["nogroup"] += 1
             continue
         serial = m["serials"][m["serial"][i]] if m["serial"][i] >= 0 else None
-        p = EF.price(g, m["sellers"][m["seller"][i]], serial)
+        p = EF.price(g, m["sellers"][m["seller"][i]], serial, int(t[i]))
         c1 = round(10 ** m["c1"][i]) if np.isfinite(m["c1"][i]) else None
         if p is None or p["n"] != ns[i]:
             miss["n"] += 1
@@ -59,7 +59,7 @@ def main(argv=None):
         fu = min(f, c1) if c1 is not None and ns[i] < EF.CONS_N else f
         tab_buy = f >= EF.MIN_FAIR and price <= EF.share(fu) * fu
         buyer_buy = p["fair"] >= EF.MIN_FAIR and price <= p["bid"]
-        miss["decision"] += tab_buy != buyer_buy
+        miss["decision"] += tab_buy != buyer_buy and not p["stale"]   # (the stale cap is the buyer's own, not on the tab)
     print(f"{len(pick):,} copies of the last 24 h (of {len(pool):,} priced from 3+ identical sales): mismatches {miss}")
     assert bad == 0 and not any(miss.values()), "the buyer's equipment rule differs from the tab's"
     print("parity ok")
