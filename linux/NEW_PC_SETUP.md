@@ -6,6 +6,8 @@ Steps marked **owner** need the owner's hands: passwords, approvals, the token.
 ## 1. The PC (once)
 
 - Ubuntu with GNOME on **Wayland**. Under Settings, set Screen Blank to Never, Automatic Suspend to Off and Screen Lock to off.
+- Power mode **Performance** (Settings > Power, or `powerprofilesctl set performance`; it stays set across reboots).
+  On a 4-core i5-6500T the cores went from 2.6 to 2.8 GHz with the game, the runner and its OCR running.
 - Passwordless sudo for this user. The sandbox and VPN scripts run `sudo -n`.
 - Packages:
   ```
@@ -167,6 +169,24 @@ systemd-run --user --scope -q --unit=mm5-keeper-$(date +%H%M%S) bash -c 'cd ~/Ma
 ```
 .venv/bin/python build_game_items.py
 ```
+
+What the keeper and `linux/own_display.sh` handle by themselves, both seen on an Intel HD 530 (Skylake) on 2026-11-27:
+
+- **A GPU hang that leaves the display black.** The kernel logs `Xwayland[<pid>] context reset due to GPU hang`
+  (rcs0 preemption time out). Most hangs pass and the display keeps drawing. Once in a while the display then stays
+  black for good. The game, launcher and Chrome are still there but show nothing, and the runner fails at every step
+  without stopping (5 h on linux-B). The keeper restarts the runner, the sandbox and the display's Xwayland when its
+  Xwayland had a hang and the whole display is black on two screenshots 10 s apart. Check by hand:
+  ```
+  journalctl -k -b | grep 'GPU hang'
+  ```
+- **A slow first launcher.** After the sandbox starts, the launcher's page stayed white for over 3 minutes, its CPU
+  idle: 2 min 16 s went before its first HTTPS connection. No proxy is set in the prefix, which Chromium under Wine
+  takes as "detect it" (WPAD); `linux/nexon-launcher` passes `--no-proxy-server`. `own_display.sh` also gives the
+  launcher 180 s (`MM_LAUNCHER_WAIT_S`; the runner's own default is 30 s, after which it restarts everything and,
+  after 5 tries, waits 30 min "for maintenance").
+- **A new VPN exit.** When the VPN's exit IP changes, the runner opens the launcher, takes Google's sign-in as far as it
+  can, and waits for the owner (`ALERT new_vpn_exit`): sign in on the display (Google, and any check it asks for).
 
 Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. Uploads are in `logs/sync.log`: a
 `sync: N rows, ...` line each minute; `sync failed (HTTPError: HTTP Error 401: Unauthorized)` means the token is wrong. To stop: `touch stop_after_pass.txt`, or right away with:
