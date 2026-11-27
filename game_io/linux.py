@@ -41,6 +41,8 @@ from Xlib import X, XK, display, error
 from Xlib.ext import xtest
 from Xlib.protocol import event
 
+from game_io import xshm
+
 PLATFORM = "linux"
 __all__ = ["PLATFORM", "KEYS", "find_window", "game_is_in_front", "is_foreground", "foreground_title",
            "seconds_since_input", "client_rect", "capture", "activate", "title_bar_point", "cursor_pos",
@@ -445,6 +447,11 @@ def capture(hwnd, rect):
     win = _win(hwnd)
     try:
         at = _root().translate_coords(win, 0, 0)
+        # (MIT-SHM first: a few ms where python-xlib's GetImage took 43 ms for the whole game, game_io/xshm.py)
+        if _d().display.info.image_byte_order == X.LSBFirst:
+            fast = xshm.capture(hwnd, left - at.x, top - at.y, w, h)
+            if fast is not None:
+                return fast
         img = win.get_image(left - at.x, top - at.y, w, h, X.ZPixmap, 0xFFFFFFFF)
     except error.XError as e:   # (BadMatch: the area isn't all inside the window and on screen, or it's minimised)
         raise RuntimeError(f"Couldn't take a screenshot of the game window ({type(e).__name__}): it must be whole on "
