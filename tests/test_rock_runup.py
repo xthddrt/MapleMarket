@@ -27,8 +27,19 @@ try:
     checks.append(("from 57.5: the same", step(57.5), [("walk", rm.ROCK_RUNUP_X), ("jump",)]))
     checks.append(("from the run-up spot: the jump at once", step(rm.ROCK_RUNUP_X), [("jump",)]))
     checks.append(("from further left: the jump at once", step(45.5), [("jump",)]))
-    checks.append(("right of the rock, under the entrance (74.5): back to the run-up, then the jump", step(74.5),
+    saved_ladder = rm._ladder_to_rock
+    rm._ladder_to_rock = lambda hwnd, room, log=print: calls.append(("ladder",)) or (64.5, 72.5)
+    checks.append(("right of the rock, under the entrance (74.5): up the ladder, no walk back to the run-up", step(74.5),
+                   [("ladder",)]))
+    checks.append(("at the ladder's foot (64.5): up it", step(64.5), [("ladder",)]))
+    checks.append(("left of the earlier ladder (60.5): the run-up and the jump, as before", step(60.5),
                    [("walk", rm.ROCK_RUNUP_X), ("jump",)]))
+    rm._ladder_to_rock = lambda hwnd, room, log=print: calls.append(("ladder",)) or None
+    saved_still0 = rm._still_dot
+    rm._still_dot = lambda hwnd, timeout=0.8: (66.5, 78.5)
+    checks.append(("the ladder missed, still on the bottom: the run-up and the jump", step(74.5),
+                   [("ladder",), ("walk", rm.ROCK_RUNUP_X), ("jump",)]))
+    rm._still_dot, rm._ladder_to_rock = saved_still0, saved_ladder
 
     # a missed jump (2026-11-16 14:37): landed on the bottom -> back to the run-up and once more; not on the bottom ->
     # no more tries (the old way then)
@@ -122,6 +133,41 @@ try:
 finally:
     rm.find_room_dot, rm.sr.hold_key, time.sleep = saved_io2
     room_crawler.dismiss_popup, rm.sr.key_down, rm.sr.key_up, rm.sr.press_key, rm._wait_dot, rm._still_dot = saved_box
+
+# _ladder_to_rock: Up held, Left held onto the ladder's foot until the dot rises, both let go once on the rock's height
+saved_l = rm.sr.key_down, rm.sr.key_up, rm._dot_now, rm._wait_dot, rm._still_dot
+keys = []
+rm.sr.key_down = lambda k: keys.append(("down", k))
+rm.sr.key_up = lambda k: keys.append(("up", k))
+rm._dot_now = lambda hwnd: (75.5, 78.5)
+waits = iter([(64.5, 77.5), (64.5, 72.5)])
+rm._wait_dot = lambda hwnd, ok, timeout: next(waits)
+rm._still_dot = lambda hwnd, timeout=0.8: (64.5, 72.5)
+try:
+    got = rm._ladder_to_rock(None, 7, log=lambda *a: None)
+    checks.append(("_ladder_to_rock from under the entrance: Up and Left down, Left up on the ladder, Up up on the rock",
+                   (keys, got), ([("down", "up"), ("down", "left"), ("up", "left"), ("up", "up")], (64.5, 72.5))))
+    rm._still_dot = lambda hwnd, timeout=0.8: (63.5, 76.5)
+    waits = iter([(63.5, 78.5), None])
+    keys.clear()
+    checks.append(("_ladder_to_rock that doesn't reach the rock: None, every key let go",
+                   (rm._ladder_to_rock(None, 7, log=lambda *a: None), sorted(k for d, k in keys if d == "down") ==
+                    sorted(k for d, k in keys if d == "up")), (None, True)))
+finally:
+    rm.sr.key_down, rm.sr.key_up, rm._dot_now, rm._wait_dot, rm._still_dot = saved_l
+
+# leaving a rock room from under the rock (the map's way doesn't climb): onto the rock and its portal before any Up
+order = []
+saved_lv = rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map
+rm.server_location = lambda: 7
+rm.to_door = lambda hwnd, room, log=print: None
+rm.back_to_room_entrance = lambda hwnd, room, log=print, keep=False: order.append("entrance") or True
+rm.up_into_new_map = lambda hwnd, log=print, again_s=None, by_server=True: order.append("up") or False
+try:
+    rm.leave_room(None, log=lambda *a: None)
+finally:
+    rm.server_location, rm.to_door, rm.back_to_room_entrance, rm.up_into_new_map = saved_lv
+checks.append(("leave_room under room 7's rock: back onto the entrance first, then Up", order[:2], ["entrance", "up"]))
 
 bad = 0
 for name, got, want in checks:

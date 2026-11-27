@@ -1091,8 +1091,11 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
     instead of reading the map's name twice off the screen (owner, 2026-11-15: "a slight delay when you go back from
     the room to the FM map. shorten that a little"); the name is still read when the server's message isn't there."""
     here = server_location()   # (off the exit, e.g. the buyer at its store's spot: onto it by the map first, no Up off it)
-    if isinstance(here, int) and to_door(hwnd, here, log) is False:
+    door = to_door(hwnd, here, log) if isinstance(here, int) else True
+    if door is False:
         log("  the way to the exit by the map missed: the screen's way")
+    elif door is None and here in JUMP_ROOMS:   # (rooms 7-12 under the rock, which the map's way doesn't climb: onto the
+        back_to_room_entrance(hwnd, here, log, keep_minimap)   # rock and its portal first, no Up where we stand)
     t_up = time.time()
     if not up_into_new_map(hwnd, log=log, again_s=again_s, by_server=not keep_minimap):
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
@@ -1614,6 +1617,34 @@ def _rope_to_middle(hwnd, room, log=print):
     return pos
 
 
+def _ladder_to_rock(hwnd, room, log=print, timeout=3.0):
+    """The bottom -> the rock up its ladder (UPSTAIRS_LADDER), from at or right of it: Up held while walking onto the
+    ladder's foot (taken the moment we're on it, as a rush takes a portal), held on to the rock's height. Our dot on the
+    rock, or None (keys let go). Owner, 2026-11-27: "just go back up"; from the ladder's foot or under the entrance it
+    walked back to ROCK_RUNUP_X for the running jump, and once jumped from the ladder itself and missed."""
+    pos = _dot_now(hwnd) or find_room_dot(hwnd)
+    if pos is None:
+        return None
+    lx, rock = UPSTAIRS_LADDER[0], layout(room)["floors"]["rock"]
+    log(f"  up the rock's ladder: from {pos}")
+    sr.key_down("up")
+    try:
+        if abs(pos[0] - lx) > 0.5:
+            key = "left" if pos[0] > lx else "right"
+            sr.key_down(key)
+            try:   # (on it: the dot rises; past it by a pixel: missed)
+                _wait_dot(hwnd, lambda q: q[1] < pos[1] - 0.5 or (q[0] < lx - 1 if key == "left" else q[0] > lx + 1),
+                          timeout)
+            finally:
+                sr.key_up(key)
+        _wait_dot(hwnd, lambda q: abs(q[1] - rock) <= 0.5, timeout)
+    finally:
+        sr.key_up("up")
+    on = _still_dot(hwnd)
+    log(f"  up the rock's ladder: {'on the rock' if floor_of(room, on) == 'rock' else 'missed'} at {on}")
+    return on if on is not None and abs(on[1] - rock) <= 0.5 else None
+
+
 def _jump_onto_rock(hwnd, room, log=print):
     """The bottom, left of the rock -> the rock, the owner's way (captures/moves_20261018_063019): Right held, at
     ROCK_JUMP_X the jump, Up pressed once past the earlier ladder (EARLY_LADDER_X): the short ladder (UPSTAIRS_LADDER)
@@ -1671,6 +1702,13 @@ def _fast_floor_step(hwnd, room, here, pos, target, log=print):
             return None
         return _drop(hwnd, room, "rock")
     if here == "bottom" and target == "rock":
+        if pos[0] >= EARLY_LADDER_X + 1.5:   # (at or right of the rock's ladder: up it; the earlier ladder is left of here)
+            on = _ladder_to_rock(hwnd, room, log)
+            if on is not None:
+                return on
+            pos = _still_dot(hwnd) or pos
+            if floor_of(room, pos) != "bottom":
+                return None
         for _ in range(2):   # (a jump that missed lands on the bottom, or is taken down the earlier ladder: once more)
             if pos[0] > ROCK_RUNUP_X:   # (too close for a full-speed jump, or right of it: back to the run-up spot first;
                 #   from under the entrance (74.5) the ladder's old way missed too, 2026-11-16 01:27)
