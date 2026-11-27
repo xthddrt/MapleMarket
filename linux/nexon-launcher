@@ -35,7 +35,9 @@ if [ "${1:-}" = "--update" ]; then
   shift
 fi
 
-args=(--disable-blink-features=TextDecoratingBox)
+# --no-proxy-server: no proxy is set in the prefix, which Chromium takes as "detect it" (WPAD) under Wine; on linux-B
+# (2026-11-27 08:18:01-08:20:17) the launcher sat idle 2 min 16 s before its first HTTPS connection, its page white
+args=(--disable-blink-features=TextDecoratingBox --no-proxy-server)
 # On the game's own display (:5, linux/own_display.sh) the launcher's page is drawn without the GPU:
 # that display's window, when the desktop hides it, holds GPU drawing back and the page stayed white (2026-11-12 13:40).
 # (and Chromium's occlusion check off: under Wine with no window manager it took the page for hidden and never drew it

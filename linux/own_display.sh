@@ -65,5 +65,8 @@ export DISPLAY=$NESTED MM_NESTED=1 MM_CHROME_DIR=${MM_CHROME_DIR:-$CHROME}
 #  when needed unless that was done in the last 5 min, not 30: both clients froze in a network drop at 15:12, and the
 #  scrapers stopped "for the owner" instead)
 export MM_RESTART_GUARD_MIN=${MM_RESTART_GUARD_MIN:-5}
+# (the launcher's first window after the sandbox starts: over 2 min on linux-B, Intel HD 530, 2026-11-27 08:11-08:15,
+#  where the 30 s default restarted everything twice and then waited 30 min "for maintenance")
+export MM_LAUNCHER_WAIT_S=${MM_LAUNCHER_WAIT_S:-180}
 unset WAYLAND_DISPLAY   # (the scraper and Wine would otherwise treat it as the desktop session)
 "$@"   # (not exec: the keeper above stops with it)
