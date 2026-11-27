@@ -646,6 +646,9 @@ def open_ops_db(main=None):
     cols = [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]
     if "ref_image" not in cols:
         db.execute("ALTER TABLE buy_orders ADD COLUMN ref_image TEXT")
+    if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
+        # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
+        db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
 
     copied = {t for (t,) in db.execute("SELECT tbl FROM ops_copied")}
     for t in OPS_TABLES:   # (each table copied from the main database once, when ops.db first has it and it's empty)
@@ -858,10 +861,14 @@ def _ops_ro():
 
 def live_claims(db):
     """The claims still in force [(channel, machine, claimed_at)]: within CLAIM_S, and young (CLAIM_IDLE_S) or their PC
-    has started a crawl in that channel since (the claims from ops.db, the crawls from the main database)."""
-    rows = db.execute("SELECT channel, machine, claimed_at, (julianday('now') - julianday(claimed_at)) * 86400.0 "
-                         "FROM channel_claims WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0",
-                         (CLAIM_S,)).fetchall()
+    has started a crawl in that channel since (the claims from ops.db, the crawls from the main database). Young and
+    since count from the PC's FIRST claim of that channel (first_at): a PC asking for the same channel again and again
+    without crawling it (linux-B, 2026-11-27 02:56-07:56: its game wouldn't change channel, it asked for channel 33 every
+    40 s, and every renewal kept the claim young) holds it CLAIM_IDLE_S, then not."""
+    rows = db.execute("SELECT channel, machine, COALESCE(first_at, claimed_at), "
+                      "(julianday('now') - julianday(COALESCE(first_at, claimed_at))) * 86400.0 "
+                      "FROM channel_claims WHERE julianday(claimed_at) >= julianday('now') - ? / 86400.0",
+                      (CLAIM_S,)).fetchall()
     old = [r for r in rows if r[3] > CLAIM_IDLE_S]
     out = [r[:3] for r in rows if r[3] <= CLAIM_IDLE_S]
     if old:
@@ -939,8 +946,10 @@ def claim_channel(body):
             db.execute("INSERT INTO channel_left (machine, channel, left_at) SELECT machine, channel, "
                        "strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM channel_claims WHERE machine = ? AND channel != ? AND "
                        "(julianday('now') - julianday(claimed_at)) * 86400.0 >= ?", (machine, pick, LEFT_MIN_S))
-            db.execute("INSERT OR REPLACE INTO channel_claims (machine, channel, claimed_at) VALUES "
-                       "(?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))", (machine, pick))
+            db.execute("INSERT INTO channel_claims (machine, channel, claimed_at, first_at) VALUES "
+                       f"(?, ?, {UTC_NOW}, {UTC_NOW}) ON CONFLICT(machine) DO UPDATE SET claimed_at = excluded.claimed_at, "
+                       "first_at = CASE WHEN channel = excluded.channel THEN COALESCE(first_at, claimed_at) "
+                       "ELSE excluded.first_at END, channel = excluded.channel", (machine, pick))
         db.commit()
     return {"channel": pick, "taken": sorted(taken)}
 

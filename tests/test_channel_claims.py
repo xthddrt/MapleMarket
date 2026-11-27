@@ -41,6 +41,29 @@ cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 claim("desk1", [4])
 cs.ops().execute("UPDATE channel_claims SET claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-31 minutes')"); cs.ops().commit()
 checks.append(("a claim older than 30 min (a PC that stopped) no longer holds its channel", claim("desk2", [4, 5]), 4))
+# a PC asking for the same channel again and again without crawling it (linux-B, 2026-11-27: its game wouldn't change
+# channel; it asked for channel 33 every 40 s for 5 h and each renewal kept the claim young): held CLAIM_IDLE_S from its
+# first claim, then free for the others; one that crawled there since keeps it; another channel starts the clock again
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
+claim("stuck", [33])
+cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')"); cs.ops().commit()
+renewed = claim("stuck", [33])
+first = cs.ops().execute("SELECT first_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-8 minutes') FROM channel_claims").fetchone()[0]
+checks.append(("the same channel asked for again: still its claim, its first time kept", (renewed, first), (33, 1)))
+checks.append(("...9 min after its first claim with no crawl there: another PC gets it", claim("desk1", [33, 5]), 33))
+cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
+claim("busy", [34])
+cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')"); cs.ops().commit()
+cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 34, 1, 3)")
+cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('busy', 'crawls', 99, ?)", (cur.lastrowid,)); cs.DB.commit()
+cs.ACTIVE_S, active_s = 60, cs.ACTIVE_S   # (the crawl alone no longer makes it taken: the claim decides)
+checks.append(("...one that crawled there since its first claim keeps it", claim("desk1", [34, 5]), 5))
+cs.ACTIVE_S = active_s
+claim("busy", [35])
+moved = cs.ops().execute("SELECT channel, first_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes') FROM channel_claims "
+                         "WHERE machine = 'busy'").fetchone()
+checks.append(("...and a claim of another channel starts its clock again", tuple(moved), (35, 1)))
+cs.DB.execute("DELETE FROM crawls"); cs.DB.execute("DELETE FROM origin"); cs.DB.commit()
 # a room crawl started in a channel by another PC (a PC on older code, or desk2's buy trip) makes it taken
 cs.ops().execute("DELETE FROM channel_claims"); cs.ops().commit()
 cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 9, 3, 10)")
