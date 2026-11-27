@@ -1242,6 +1242,7 @@ def record_entrance(room, pos, log=print):
 
 def walk_to_x(hwnd, target, log=print):
     """Walk along the level we're on until our dot's x is on target (like walk_to_dot, room minimap)."""
+    import room_crawler
     tap, last = TAP_S, None
     for _ in range(30):
         pos = find_room_dot(hwnd)
@@ -1250,8 +1251,14 @@ def walk_to_x(hwnd, target, log=print):
         diff = target - pos[0]
         if abs(diff) <= AT_ENTRANCE_X / 2:
             return pos
+        if diff == last and room_crawler.dismiss_popup(hwnd):
+            log("  closed a message box that was holding the keys")
+            last = None
+            continue
+        # (capped as walk_to_dot's: unbounded, a dot that never moved held one arrow key for hours; 2026-11-27 06:47 on
+        #  :8, room 7's rock, 0.9 minimap px from the store spot: the buyer silent until stopped by hand)
         if last is not None and abs(last) <= 2:
-            tap = tap * 0.7 if diff * last < 0 else tap * 1.4 if abs(diff - last) < 0.25 else tap
+            tap = tap * 0.7 if diff * last < 0 else min(tap * 1.4, TAP_MAX_S) if abs(diff - last) < 0.25 else tap
         key = "right" if diff > 0 else "left"
         cells = abs(diff)
         sr.hold_key(key, (cells - 1) * MINIMAP_SCALE / WALK_SPEED if cells > 2 else tap * cells)
