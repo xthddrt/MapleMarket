@@ -1,8 +1,9 @@
 #!/bin/bash
 # Keep this folder's runner alive on its display (MM_DISPLAY, default :5) for $1 hours (default 12): start it again when
-# its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes. At most MAX_RESTARTS
-# restarts, 10 min apart, then it gives up. Not after a stop on purpose (stop_now.txt, the uploader's when the disk is
-# full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
+# its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
+# sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black. At
+# most MAX_RESTARTS restarts, 10 min apart, then it gives up. Not after a stop on purpose (stop_now.txt, the uploader's
+# when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
 #
 #   systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
 #     'cd <this folder> && MM_DISPLAY=:6 setsid nohup linux/keep_runner.sh 12 >/dev/null 2>&1 </dev/null & disown'
@@ -31,12 +32,28 @@ start() {
   systemd-run --user --scope -q --unit="mm$N-runner-k$(date +%H%M%S)" bash -c "$cmd" ||
     { say "systemd-run failed: the runner starts in the keeper's own scope"; bash -c "$cmd"; }
 }
+xwayland() { pgrep -u "$(id -u)" -f "^Xwayland $D( |\$)"; }
+# (linux-B, 2026-11-27 02:56: the kernel reset the GPU for this display's Xwayland, "Xwayland[25453] context reset due
+#  to GPU hang" (Intel HD 530, rcs0 preemption time out), and from then on it drew only black: the game, the launcher
+#  and Chrome in it too. The runner, working from the screen, couldn't open the Esc menu or see the game's close
+#  button; its failures kept the crawl log moving, so the STALL_MIN check never came, and it tried channel 33 every
+#  40 s for 5 h. The same Xwayland had come through two hangs at 01:46 and 02:02 still drawing: a hang alone isn't
+#  restarted, only one with the whole display black on two screenshots 10 s apart.)
+gpu_hung() {   # a GPU hang in this Xwayland process (its pid: hangs of an earlier one don't count)
+  journalctl -k -b -q --no-pager 2>/dev/null | grep -q "Xwayland\[$1\] context reset due to GPU hang"
+}
+all_black() {   # every pixel of the display 0 (a screenshot that fails isn't black)
+  .venv/bin/python -c "import sys; from PIL import ImageGrab; sys.exit(ImageGrab.grab(xdisplay='$D').getbbox() is not None)" 2>/dev/null
+}
 say "watching $D until $(date -d @$END '+%F %T')"
 while [ "$(date +%s)" -lt "$END" ]; do
   sleep 60
-  why=""
+  why=""; display=""
   crawl=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
-  if ! runner_up; then
+  xpid=$(xwayland | head -1)
+  if [ -n "$xpid" ] && gpu_hung "$xpid" && all_black && sleep 10 && all_black; then
+    why="Xwayland $D (pid $xpid) had a GPU hang and draws only black"; display=1
+  elif ! runner_up; then
     # (the buy-order runner ended for the login limit, task_runner.close_client_for_limit: the game and launcher closed;
     #  the sandbox and this display closed here too, owner 2026-11-25: "exit the entire client. so close the entire
     #  wayland"; the runner started again at the time it wrote, not counted as a restart)
@@ -64,6 +81,13 @@ while [ "$(date +%s)" -lt "$END" ]; do
   if [ $(( $(date +%s) - last )) -lt 600 ]; then say "$why; last restart under 10 min ago, waiting"; continue; fi
   say "$why: restarting"
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
+  if [ -n "$display" ]; then   # (as for the login limit above: the game and Chrome go with the sandbox and display)
+    DISPLAY=$D linux/sandbox.sh --stop >> "$LOG" 2>&1
+    sleep 3   # (own_display.sh's watch, gone with the runner, would otherwise open the display again at once)
+    pkill -TERM -u "$(id -u)" -f "^Xwayland $D( |\$)"
+    for _ in $(seq 20); do xwayland >/dev/null || break; sleep 0.5; done
+    pkill -KILL -u "$(id -u)" -f "^Xwayland $D( |\$)"
+  fi
   start; n=$((n + 1)); last=$(date +%s)
 done
 say "${1:-12} h done; the runner is left running"
