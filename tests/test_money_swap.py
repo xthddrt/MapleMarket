@@ -596,7 +596,7 @@ cs.money_shop({"account": "Thrifty", "why": "test"})
 store_watch.own_store_state = lambda: "opened"
 store_watch.still_own_store = lambda hwnd, a, looks=4: True
 store_watch.read_cash = lambda hwnd, a, last_ok, log=print: 1000
-chat_box.keep_minimized = lambda hwnd, log=print: "minimized"
+chat_box.keep_minimized = lambda hwnd, log=print, **k: "minimized"
 ms.STORE_LOOK_S, ms.RELIST_EVERY_S = 0, 0
 sold_seq, relists, marks = [3, 5], [], []
 ms.sold_out_rows = lambda hwnd, log=print: sold_seq.pop(0)

@@ -48,7 +48,7 @@ try:
     login.time.sleep = lambda s: None
     import chat_box
     saved_chat = chat_box.keep_minimized
-    chat_box.keep_minimized = lambda hwnd, log=print: None
+    chat_box.keep_minimized = lambda hwnd, log=print, **k: None
     for known, want in ((True, ["game"]), (None, ["login", "world", "channels", "character", "game"])):
         frames = iter(["login", "world", "channels", "character", "game"])
         sr.grab = lambda hwnd: next(frames)

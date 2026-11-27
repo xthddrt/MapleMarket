@@ -399,7 +399,7 @@ def _login_try(hwnd, log=print, may_restart=True):
                 if last is not None:
                     log(f"  login: back in the game ({_hms()})")
                 import chat_box
-                chat_box.keep_minimized(hwnd, log)   # (a login opens it; owner, 2026-10-13: always minimized)
+                chat_box.keep_minimized(hwnd, log, wait_s=10)   # (a login opens it; owner, 2026-10-13: always minimized)
                 _close_launcher(log)
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")

@@ -30,15 +30,22 @@ def state(frame):
     return (best[0], best[2]) if best else (None, None)
 
 
-def keep_minimized(hwnd, log=print):
+def keep_minimized(hwnd, log=print, wait_s=0.0):
     """Minimize the chat box if it's expanded (its button, then checked; once more if the click didn't take). Returns
-    its state after ("minimized", "expanded" if it wouldn't, or None if the button isn't seen). Never raises."""
+    its state after ("minimized", "expanded" if it wouldn't, or None if the button isn't seen). Never raises. wait_s:
+    up to this long for the button to be drawn (after a login: the game's messages say it's in a map before the chat
+    bar is on the screen, and the box was left expanded; owner, 2026-11-26: "the scrapers don't minimize their chat box
+    anymore")."""
     try:
         import store
         for attempt in range(2):
             store.park(hwnd)   # (the cursor off the button: over it, the button isn't seen)
             time.sleep(0.2)
             now, at = state(sr.grab(hwnd))
+            until = time.time() + wait_s
+            while now is None and time.time() < until:
+                time.sleep(0.5)
+                now, at = state(sr.grab(hwnd))
             if now != "expanded":
                 return now
             log("  the chat box is expanded: minimizing it")
