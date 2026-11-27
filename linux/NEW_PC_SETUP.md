@@ -12,6 +12,8 @@ Steps marked **owner** need the owner's hands: passwords, approvals, the token.
   sudo apt install git xwayland x11-utils bubblewrap passt winetricks python3.12-venv python3.12-dev build-essential
   ```
 - Wine 11 (`winehq-stable`, installed to `/opt/wine-stable`) and Google Chrome (`/usr/bin/google-chrome`).
+- Mesa 25.2.8 from Ubuntu 24.04's updates (`libgl1-mesa-dri`, `mesa-vulkan-drivers`; `sudo apt upgrade`). The game draws
+  through Vulkan (DXVK, step 3.3).
 - `mystvpn`, the Mysterium Linux CLI package. Only the scrapers use it; the buyer doesn't.
 
 ## 2. The code
@@ -26,13 +28,36 @@ Optional: clone `client-server` to `~/client-server` too. With it, the sandbox r
 
 ## 3. The game (once per Wine prefix)
 
+Steps 2 and 3 change the prefix. Run them with the launcher and the game closed and the display's sandbox stopped
+(`DISPLAY=:5 linux/sandbox.sh --stop`): a second wineserver on the prefix breaks it, and the sandbox's own wineserver
+writes over the changes when it exits.
+
 1. Install the Nexon launcher and MapleStory into a prefix of their own, `~/.wine-nexon`.
-2. Install the real fonts, with the game closed:
+2. Install the real fonts:
    ```
    WINEPREFIX=~/.wine-nexon winetricks -q corefonts tahoma
    ```
-3. In `winecfg`, under Graphics, turn **"Emulate a virtual desktop" off**.
-4. In the game: **1366 x 768 windowed**. Keys: M for the minimap, Shift to jump, the arrows, and Esc > Change Channel. Same as the other PCs.
+   Add no font substitutions for `Dotum` or `Gulim` (the game asks for both). The working PCs have Ubuntu's
+   `fonts-noto-cjk` and no substitutions.
+3. **DXVK 2.3** for the game, and **no Direct3D at all for the launcher**:
+   ```
+   WINEPREFIX=~/.wine-nexon winetricks -q dxvk2030
+   ```
+   ```
+   for d in d3d9 d3d10core d3d11 dxgi; do WINEPREFIX=~/.wine-nexon wine reg add 'HKCU\Software\Wine\AppDefaults\nexon_client.exe\DllOverrides' /v "*$d" /d '' /f; done
+   ```
+   - `dxvk2030`, not `dxvk`. `dxvk` installs the newest DXVK (3.2 on 2026-11-26), and with it the game never reached
+     its login screen. `dxvk2030` also installs `d3dx9`, `d3dcompiler_43` and `d3dcompiler_47`.
+   - Without DXVK the game draws through Wine's own Direct3D 11, and its text overlaps: the Options window shows two
+     tabs' rows at once, and the login's password box is drawn over.
+   - The empty values switch those four DLLs off for the launcher (`nexon_client.exe`). On DXVK its page stays white.
+   - Check, with the game running. This prints `0`:
+     ```
+     grep -c wined3d /proc/$(pgrep -x MapleStory.exe | head -1)/maps
+     ```
+   The same as the working PC (Intel UHD, Tiger Lake) and checked on an Intel HD 530 (Skylake), 2026-11-27.
+4. In `winecfg`, under Graphics, turn **"Emulate a virtual desktop" off**.
+5. In the game: **1366 x 768 windowed**. Keys: M for the minimap, Shift to jump, the arrows, and Esc > Change Channel. Same as the other PCs.
 
 ## 4. `config.local.json`
 
