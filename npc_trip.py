@@ -62,6 +62,7 @@ def _map_after(t0, wait_s=rm.PORTAL_MAP_S):
 
 def to_store(hwnd, log=print):
     """From the Free Market Entrance into the Weapon Store. Raises Failed (outside the market: back in first)."""
+    rm.clear_leftovers(hwnd, log)   # (a game menu or box left up takes Up: the exit then led nowhere, 2026-11-28 04:28)
     if rm.where_am_i(hwnd, fresh=True, log=log) != "entrance" and not rm.to_entrance(hwnd, log):
         raise Failed("not in the Free Market Entrance")
     if not rm.walk_to_dot(hwnd, rm.EXIT_DOT, log):
@@ -156,9 +157,10 @@ SALES_LOG = os.path.join(sr.ROOT, "logs", "npc_sales.jsonl")
 def _recover(hwnd, log):
     """After a trip that stopped: the shop closed, out of the store, back into the Free Market when we're outside it."""
     import packet_shop
-    sr.press_key("esc")
-    time.sleep(0.4)
     if packet_shop.map_now() == WEAPON_STORE:
+        sr.press_key("esc")   # (the NPC's shop window; only there: elsewhere Esc opens the game menu, which then takes
+        time.sleep(0.4)       #  the arrow keys, 2026-11-28 04:29: the store search after a stopped trip couldn't walk)
+        rm.clear_leftovers(hwnd, log)
         t0 = time.time()
         sr.press_key("up")
         _map_after(t0)
