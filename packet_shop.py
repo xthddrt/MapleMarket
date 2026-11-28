@@ -470,7 +470,8 @@ def copy_stats(it):
 def apply_inventory_ops(inv, b):
     """An inventory message's changes made to inv (field_inventory's dict), in place: after the header (9 bytes: the
     count of changes an i32 at 4) each change is u8 type, u8 tab (1 Equip .. 5 Cash, 6 Deco), u16 position, then: type 0 (a
-    new slot) the item's record; type 1 (a stack's new count) u16; type 3 (the slot emptied) nothing. Seen 2026-11-24/25:
+    new slot) the item's record; type 1 (a stack's new count) u16; type 2 (moved) i16 its new position; type 3 (the slot
+    emptied) nothing. Seen 2026-11-24/25:
     12 buys, 7 new slots and 5 counts; 11 slots emptied as their stacks went into our store. The Equip tab (tab 1) is
     read the same; none seen yet (equipment bought since 2026-11-25). True when every change was understood and made;
     False (another type, bytes left over): the inventory isn't known until the next set field with the character."""
@@ -490,8 +491,16 @@ def apply_inventory_ops(inv, b):
                 off += 2
             elif kind == 3:
                 del slots[pos]
-            else:
-                return False
+            elif kind == 2:   # (moved within the tab, i16 its new position: what was there swaps into the old one; to
+                new = struct.unpack_from("<h", b, off)[0]   #  or from a worn place, < 1: not followed. 2026-11-28 08:47, an
+                off += 2                                     #  item put back after a store drop that missed)
+                if not 1 <= pos < 0x8000 or new < 1:
+                    return False
+                here, there = slots.pop(pos, None), slots.pop(new, None)
+                if here is not None:
+                    slots[new] = here
+                if there is not None:
+                    slots[pos] = there
     except (Unknown, struct.error, IndexError, KeyError):
         return False
     return off == len(b)

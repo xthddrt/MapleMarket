@@ -53,6 +53,17 @@ inv = {"use": {3: [2040001, 1], 4: [2040002, 5]}, "setup": {}, "etc": {}, "cash"
 checks.append(("its slot emptied in the inventory (change type 3)",
                (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBH", 1, 0, 3, 2, 3)), inv["use"]),
                (True, {4: [2040002, 5]})))
+# a move within a tab (change type 2; :8 2026-11-28 08:47, Equip slot 2 -> 6: the item put back after a missed store drop),
+# the message as recorded; and one onto a taken slot: the two swap
+inv = {"equip": {2: [1060063, 1]}, "use": {3: [2040001, 1], 4: [2040002, 5]}, "setup": {}, "etc": {}, "cash": {}, "other": 0}
+checks.append(("an item moved within its tab: known still (was: the inventory lost until the next login)",
+               (ps.apply_inventory_ops(inv, bytes.fromhex("720001000100000000020102000600")), inv["equip"]),
+               (True, {6: [1060063, 1]})))
+checks.append(("... onto a taken slot: the two swap",
+               (ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack("<iBBBHh", 1, 0, 2, 2, 3, 4)), inv["use"]),
+               (True, {4: [2040001, 1], 3: [2040002, 5]})))
+checks.append(("... to a worn place: not followed", ps.apply_inventory_ops(inv, b"\x72\x00\x01\x00" + struct.pack(
+               "<iBBBHh", 1, 0, 2, 1, 6, -5)), False))
 checks.append(("no item list from the server since: our store's list isn't known this way", ps.store_list(time.time()), None))
 # equipment (owner, 2026-11-25: bought, so listed): a piece into the Equip tab keeps its record (its stats price it)
 _real_item = ps._item

@@ -1052,9 +1052,11 @@ CANT_OPEN_OK = (180, 52)
 NAME_FIELD = (114, 31)
 CONFIRM_OK = (162, 69)   # (OK x 132..174, y 62..75 from the text's top-left, :8 2026-11-28; DIALOG_OK_JITTER)
 OPEN_STORE_BTN = (41, 38)                                # from the store window's anchor (shop_reader.find_anchor)
-STORE_LIST_POINT = (-37, 212)                            # the middle of the store's item list (x -138..+65, y 92..332
-STORE_LIST_JITTER = (91, 110)                            # from the anchor): an item dropped anywhere in it, 10 px in
-                                                         # (owner, 2026-11-28: "widen that more ... a large range")
+STORE_LIST_POINT = (-37, 224)                            # the store's item list (x -138..+65, y 92..332 from the
+STORE_LIST_JITTER = (91, 98)                             # anchor): an item dropped anywhere in it, 10 px in (owner,
+                                                         # 2026-11-28: "widen that more ... a large range"), but under
+TO_SELL_TITLE_Y = (105, 119)   # the TO SELL box's title, which opens at the anchor + (10, 105): the hand left on it after
+                               # the drop hid "TO SELL" (08:49, 0.898 against its picture; the box taken for a message)
 BOX_WAIT_S = 3.0
 MATCH = 0.9
 
