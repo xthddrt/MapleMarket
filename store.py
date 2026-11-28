@@ -780,7 +780,11 @@ def record_store_rows(rows, why, log=print):
 
 
 # ---------- stage 2: what goes into the store ----------
-SLOTS = 18
+SLOTS = 12          # listings a store gets (owner, 2026-11-27: "only lists the most valuable 12 items in a shop per
+                    # listing"; was 18)
+EQUIP_SLOTS = 2     # ... of them equipment and throwing stars at most, the 2 most valuable, and only where the NX and
+                    # the scrolls leave room (owner, 2026-11-27: "if there is atleast 12 nx or scrolls then you list
+                    # those instead of equipments. and you only list the 2 most valuable equipment/stars")
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
@@ -987,25 +991,44 @@ def plan(inventory, feed, buys, listed=(), split=()):
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         in_store |= {e["item_id"] for e in out if e["one"] is not None and
                      (e["name"] == r["item_name"] or e["name"].startswith(shown))}
-    chosen, taken = [], set()
+    cands, taken = [], set()
     for e in out:
         if e["one"] is not None and (e["item_id"] in in_store or e["one"] in taken):
             notes.append(f"{e['name']}: one already in the store (one of each non-stackable item until it sells): not listed")
             continue
-        if len(chosen) >= slots:
-            notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
-            continue
         if e["one"] is not None:
             taken.add(e["one"])
-        chosen.append(e)
+        cands.append(e)
+    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars, at most EQUIP_SLOTS of
+    #  them in the store, in the slots left)
+    gear = [e for e in cands if is_gear(e)]
+    rest = [e for e in cands if not is_gear(e)]
+    gear_listed = sum(1 for r in listed if any(is_gear(e) and _listed_as(e, r) for e in out))
+    chosen = rest[:slots]
+    chosen += gear[:max(0, min(slots - len(chosen), EQUIP_SLOTS - gear_listed))]
+    for e in rest[slots:]:
+        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
+    for e in gear[len(chosen) - len(rest[:slots]):]:
+        notes.append(f"{e['name']}: not listed (equipment and stars: the {EQUIP_SLOTS} most valuable, in the slots the "
+                     "NX and scrolls leave)")
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
     # the slots above is unchanged; throwing stars with the equipment, owner, 2026-11-27: "the throwing stars group it
     # with equips")
-    chosen.sort(key=lambda e: (0 if e["item_id"] // 10000 == 207 else {"equip": 0, "NX": 1}.get(e["kind"], 2),
-                               -e["price"], -e["proceeds"]))
+    chosen.sort(key=lambda e: (0 if is_gear(e) else {"NX": 1}.get(e["kind"], 2), -e["price"], -e["proceeds"]))
     return chosen, notes
+
+
+def is_gear(e):
+    """A listing of equipment or throwing stars (207xxxx): their store slots are EQUIP_SLOTS at most, shown first."""
+    return e["kind"] == "equip" or e["item_id"] // 10000 == 207
+
+
+def _listed_as(e, r):
+    """A store row already listed (store_all_rows: its name, maybe cut short) is this planned item."""
+    shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
+    return e["name"] == r["item_name"] or e["name"].startswith(shown)
 
 
 # ---------- stage 3: filling the store (before it's opened) ----------
