@@ -2086,6 +2086,7 @@ def back_to_entrance(hwnd, log=print):
     return False
 
 
+DB_LOCKED, DB_LOCKED_STOP = [0], 3   # rooms in a row not saved as "database is locked"; this many: the runner ends
 ORDER_CHANNEL_TRIES = 15   # a buy order's channel: tried this many times while refused, then given up (owner, 2026-11-26:
                           # "couldn't get to channel keeps trying for up to 15 times of rejection. then give up")
 ORDER_CHANNEL_WAIT_S = 2.25   # ... this long between two tries (owner, 2026-11-28: "the time you wait before a retry just a
@@ -2633,6 +2634,7 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             # 2026-10-12: room 1 was begun again after every order, seven times in 20 minutes, and never finished)
             queue.append(room)
         if problem is None:
+            DB_LOCKED[0] = 0
             if (leave_room_rush(hwnd, log) if money and room_crawler.LAST_INTERRUPTED
                     else leave_room(hwnd, log, keep_minimap=entered == "empty" and not PINNED,   # (still open)
                                     # (crawled: Up again after 0.15 s if the game ignored it, not after the 3 s wait;
@@ -2651,6 +2653,13 @@ def sweep(hwnd, rooms, crawl=None, log=print):
             problem = "couldn't leave the room"
         log(f"  {problem}; skipping room {room}")
         skipped.append(room)
+        DB_LOCKED[0] = DB_LOCKED[0] + 1 if "database is locked" in problem else 0
+        if DB_LOCKED[0] >= DB_LOCKED_STOP:
+            # (its database held by something in this process that never lets go: 2026-11-28 08:40-08:53 on :5, 122
+            #  rooms skipped this way while it looked busy; a new process frees it: its keeper starts one within a minute)
+            log(f"STOPPED: {DB_LOCKED[0]} rooms in a row couldn't be saved (database is locked): the runner ends, its "
+                "keeper starts it again")
+            raise SystemExit(3)
         # (where we are is read from the game again, not taken as remembered: 2026-10-18 01:13-05:13, Thrifty: a rush
         #  into room 3 read as missed ("map: entrance") left it remembered at the Entrance while it stood in room 3; the
         #  Entrance minimap never opened there, every room failed and back_to_entrance trusted the memory, for 4 hours)
