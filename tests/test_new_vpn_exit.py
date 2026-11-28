@@ -24,6 +24,40 @@ _cur, ar.current_exit = ar.current_exit, lambda: None
 checks.append(("... no exit known or no account: nothing to wait for", (ar.new_exit(None), ar.new_exit("c@x")), (None, None)))
 ar.current_exit = _cur
 
+# PLAY under the launcher's What's New popup (2026-11-27 21:31 on :5): each window read by itself finds it. Faked: a
+# window's picture is its id; read together, the popup on top hides the page's PLAY.
+WORDS = {("main",): [("PLAY", 10, 10)], ("popup",): [("What'sNew", 5, 5), ("Close", 50, 50)],
+         ("popup", "main"): [("What'sNew", 5, 5), ("Close", 50, 50)]}
+saved_w = (ar._launcher_windows, ar._grab, ar._words, ar._front, ar._nudge_if_blank, ar._find_and_click,
+           ar._account_profile_in_front, ar.LAUNCHER_WAIT_S)
+ar._grab = lambda wins: (tuple(w["id"] for w in wins), 0, 0)
+ar._words = lambda img: WORDS.get(img, [])
+ar._front = ar._nudge_if_blank = ar._account_profile_in_front = lambda *a: None
+ar.LAUNCHER_WAIT_S = 0.5
+
+
+def no_button(*a, **kw):
+    raise ar.Stuck("Continue with Google: not seen")
+
+
+ar._find_and_click = no_button
+try:
+    ar._launcher_windows = lambda: [{"id": "popup"}, {"id": "main"}]
+    checks.append(("_launcher_shows_play: PLAY under the What's New popup", ar._launcher_shows_play(), True))
+    logs = []
+    try:
+        ar.sign_in_with_google("a@x", logs.append)
+        got = logs[-1:]
+    except ar.Stuck as e:
+        got = str(e)
+    checks.append(("sign_in_with_google: signed in already, PLAY under What's New: no Google sign-in", got,
+                   ["  account fix: the launcher is signed in already"]))
+    ar._launcher_windows = lambda: [{"id": "popup"}]
+    checks.append(("... the popup alone, no PLAY anywhere: not signed in", ar._launcher_shows_play(), False))
+finally:
+    (ar._launcher_windows, ar._grab, ar._words, ar._front, ar._nudge_if_blank, ar._find_and_click,
+     ar._account_profile_in_front, ar.LAUNCHER_WAIT_S) = saved_w
+
 # wait_for_owner_signin: the launcher opened, Google's verification left to the owner, PLAY waited for
 events, plays = [], iter([False, False, True])
 recorded = []

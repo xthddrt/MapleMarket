@@ -562,11 +562,16 @@ def open_launcher(log):
 
 
 def _launcher_shows_play():
-    wins = _launcher_windows()
-    if not wins:
-        return False
-    img, _, _ = _grab(wins)
-    return any(w.strip().upper() == "PLAY" for w, _, _ in _words(img))
+    """PLAY on one of the launcher's windows, each read by itself: on Linux a window's own picture, kept while it is
+    covered (linux/backing_store.py), so its What's New popup over the page doesn't hide PLAY. (2026-11-27 21:31 on :5,
+    a new VPN exit: Google signed in by itself, and the launcher showed PLAY under What's New; read as one picture with
+    the popup, the owner's wait took it for a launcher still waiting for the browser and looked for CANCEL twice, 2 min,
+    the second time with PLAY in plain view. Owner: "why are you not pressing the play button on launcher yourself")"""
+    for w in _launcher_windows():
+        img, _, _ = _grab([w])
+        if any(word.strip().upper() == "PLAY" for word, _, _ in _words(img)):
+            return True
+    return False
 
 
 def sign_in_with_google(account, log):
@@ -580,7 +585,8 @@ def sign_in_with_google(account, log):
             img, _, _ = _grab(wins)
             ws = _words(img)
             _nudge_if_blank(wins[0], ws, img)
-            if any(w.strip().upper() == "PLAY" for w, _, _ in ws):
+            # (a popup over the page, its What's New: PLAY under it, read window by window)
+            if any(w.strip().upper() == "PLAY" for w, _, _ in ws) or (len(wins) > 1 and _launcher_shows_play()):
                 log("  account fix: the launcher is signed in already")
                 return
             if any(is_google_button(w) for w, _, _ in ws):
