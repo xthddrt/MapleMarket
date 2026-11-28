@@ -1917,6 +1917,11 @@ def server_location():
 
 
 OUT_WALK = 150    # map px per second walking outside the Free Market (the client's own moves: vx 150)
+STEP_UP = {10001040: ((1208, "left"),)}   # known steps up on a walk: {map: ((x of the step's foot, the arrow that walks
+# up it), ...)}, jumped JUMP_AHEAD px before it, not walked into (Henesys, the NPC trip's way back to the market: 5.6 s
+# pushed into it before the jump, 2026-11-28 04:32; owner: "dont run into the ledge if possible")
+JUMP_AHEAD = 40   # px before a known step's foot (a 60 px step is reached from up to ~61 px before it)
+STALL_S = 0.8     # an arrow held and our x the same this long (moves come each ~0.5 s): a step not known: jump at once
 MAP_X_TOL = 15    # walk_to_map_x: this close is there (a portal is ~60 px wide)
 
 
@@ -1952,10 +1957,35 @@ def walk_to_map_x(hwnd, target, log=print, tol=MAP_X_TOL):
             finally:
                 sr.key_up(key)
         else:
-            sr.hold_key(key, hold)
+            _hold_walking(key, hold, packet_shop.map_now())
         last, t_rel = x, time.time()
     log(f"  couldn't walk to x {target}")
     return False
+
+
+def _hold_walking(key, hold, map_id):
+    """Hold an arrow `hold` s, jumping on the way: JUMP_AHEAD px before a known step up (STEP_UP; where we are: our last
+    move message, walked on at OUT_WALK since), or as soon as our x hasn't changed for STALL_S (a step not known)."""
+    import packet_shop
+    d = 1 if key == "right" else -1
+    steps = [x for x, k in STEP_UP.get(map_id, ()) if k == key]
+    t0, jumped, x_at = time.time(), 0.0, None   # (x_at: our last x and when it changed)
+    sr.key_down(key)
+    try:
+        while time.time() - t0 < hold:
+            packet_shop.position()   # (the feed read)
+            mv, now = packet_shop.FEED.moved if packet_shop.FEED is not None else None, time.time()
+            if mv is not None:
+                if x_at is None or mv[1] != x_at[0]:
+                    x_at = (mv[1], now)
+                x = mv[1] + d * OUT_WALK * max(0.0, now - mv[0] / 1e9)
+                near = [e for e in steps if 0 <= (e - x) * d <= JUMP_AHEAD]
+                if (near or now - x_at[1] >= STALL_S) and now - jumped >= STALL_S:
+                    sr.press_key("shift")
+                    jumped, steps = now, [e for e in steps if e not in near]
+            time.sleep(0.03)
+    finally:
+        sr.key_up(key)
 
 
 def back_into_market(hwnd, log=print):

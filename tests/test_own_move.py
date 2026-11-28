@@ -39,8 +39,20 @@ class Feed:
         self.moved = (time.time_ns() + 10 ** 7,) + self.spots[0]   # (the client's message as it stops: after the release)
 
 
+class Clock:
+    """room_mover's clock: a sleep moves it on (nothing waits for real)."""
+    t = 1_000_000.0
+
+    def time(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
 keys = []
-rm.time.sleep = lambda s: None
+rm.time = Clock()
+packet_shop.map_now = lambda *a, **k: 10001040   # (Henesys: its step up, walking left, at x 1208)
 rm.sr.hold_key = lambda k, s: (keys.append(k), packet_shop.FEED.step())
 rm.sr.key_down = lambda k: keys.append(k + " down")
 rm.sr.key_up = lambda k: packet_shop.FEED.step()
@@ -56,10 +68,16 @@ def walk(spots, target):
 
 L, G = packet_shop.NO_FOOTHOLD, 109
 checks.append(("on the ladder: Down until a foothold, then to the door, nothing else pressed",
-               walk([(1770, 116, L), (1770, 214, G), (1879, 214, G)], 1884), (True, ["down", "right"])))
-checks.append(("a hold that didn't move us (a step up): the next one jumps",
-               walk([(1889, 214, G), (1230, 214, G), (1230, 214, G), (838, 154, G)], 838),
-               (True, ["left", "left", "left down", "shift", "shift", "shift"])))
+               walk([(1770, 116, L), (1770, 214, G), (1879, 214, G)], 1884), (True, ["down", "right down"])))
+# (this made-up feed moves only when a key is let go: within a hold our x stays, as against a step)
+checks.append(("a hold whose x doesn't change for 0.8 s (a step up): a jump at once, not after the whole hold",
+               walk([(1889, 214, G), (838, 154, G)], 838)[1][:2], ["left down", "shift"]))
+checks.append(("... and while it stays: one jump each 0.8 s, not more", walk([(1889, 214, G), (838, 154, G)], 838)[1].count("shift"),
+               int((1889 - 838) / rm.OUT_WALK / rm.STALL_S)))
+checks.append(("a known step 40 px or nearer ahead (Henesys 1208, walking left from 1240): the jump at once, not into it",
+               walk([(1240, 214, G), (838, 154, G)], 838)[1][:2], ["left down", "shift"]))
+checks.append(("walking right on that map (down the step): no jump in a hold under 0.8 s",
+               walk([(1100, 154, G), (1200, 154, G)], 1200), (True, ["right down"])))
 packet_shop.FEED = Feed([(0, 0, G)])
 packet_shop.FEED.moved = None
 checks.append(("no move in the recording: not walked", walk.__call__ and rm.walk_to_map_x(None, 838, quiet), False))
