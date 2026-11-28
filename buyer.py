@@ -96,7 +96,8 @@ _equip = {"table": None, "pulled": 0.0}
 # Equipment tab's rule has it (owner, 2026-11-25: "anything that is not a stackable needs fair of 40k or more to be
 # considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
 # A stackable's minimum is the rule's own: buy_rule.STACK_MIN_FAIR, 10,000 (owner, 2026-11-26).
-PIECE_MIN_FAIR = equip_feed.MIN_FAIR
+PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (equipment's own: equip_feed.MIN_FAIR,
+                          # 60,000 since 2026-11-28; this one was the same number until then)
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 # Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
@@ -597,7 +598,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         eq = None
         if is_equip(it["item_id"]):
             # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 3+ identical sales, fair
-            # 40,000+, at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
+            # 60,000+ (equip_feed.MIN_FAIR), at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
             tab = equip_table()
             if tab is None or it.get("expires_at") or not it.get("stats_checked"):
                 continue

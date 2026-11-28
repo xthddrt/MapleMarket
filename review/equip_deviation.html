@@ -150,7 +150,7 @@ let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   /
 // research/optimize/fit_equip_scurve.py (research.db of 2026-11-21 06:09)
 // 2026-11-27: the cheapest 2% fitted under the 0.80 cap (owner: "i like the fit of C"; equip_feed.CURVE; OWNER_DECISIONS 62)
 const FITTED = {lo: 0.28, hi: 1.06, mid: 3578400, g: 1.63, cap: 0.80};
-const MIN_FAIR = 40000;
+const MIN_FAIR = 60000;   // (equip_feed.MIN_FAIR: 60,000 since 2026-11-28)
 const CONS_N = 10;   // (owner, 2026-11-21: "do the conservative switch only under 10 identical sales": more sales, a fair to trust)   // (owner, 2026-11-21: "include in the buy trigger that it is 40k or more value": the fit's range)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

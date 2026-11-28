@@ -29,7 +29,7 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
          under 24 h old, 0.83-0.87 when older, and a buy at our bid on it loses 3.4% of the time, 1.2% on the lowest of the
          last 3 (no better on 5 or 20, which only cut the bid); replayed buys: the same +10.02M, and 2 copies that never
          resold (The Nine Dragons 799,999, a Meba) not bought. A table without sale times: no such cap)
-  buy  = n >= 3, fair >= 40,000, price <= min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)) x fair used (the
+  buy  = n >= 3, fair >= 60,000, price <= min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)) x fair used (the
          cheapest 2% of the mesos, fitted under the 0.80 cap, owner 2026-11-27: "i like the fit of C"; that morning 2.5% on a
          0.20 floor: 0.20 + 0.55 / (1 + (971,269 / fair used)^1.47); before, the cheapest 2%, floor 0.25: 0.25 + 0.50 /
          (1 + (1,097,637 / fair used)^1.90))
@@ -43,7 +43,9 @@ TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "M
        "Magic Attack": "MATK", "Weapon Def.": "WDEF", "Magic Def.": "MDEF", "Accuracy": "ACC", "Evasion": "EVA",
        "Speed": "SPD", "Jump": "JMP", "Critical Rate": "CR", "Critical Damage": "CD"}   # (research/equip_scrolled/build.py)
 IDENT_MIN, IDENT_HL, MIN_ASKS, ASK_Q = 3, 5, 3, 10    # (model.py IDENT_MIN / IDENT_HL / MIN_ASKS; ask_comp's 10th)
-MIN_FAIR, CONS_N = 40_000, 10                         # (the tab's MIN_FAIR and CONS_N)
+MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and CONS_N; 60,000 since 2026-11-28, owner: "i
+# want to make each trip worthwhile": under it a trip made ~32k and its copy took ~13 h to sell, scrolls ~47k in under an
+# hour; was 40,000, which NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
 CURVE = {"lo": 0.28, "hi": 1.06, "mid": 3_578_400, "g": 1.63, "cap": 0.80}   # (the tab's FITTED: the cheapest 2%,
@@ -230,10 +232,10 @@ def self_check():
         "fair": p0["raw"]["fair"], "c1": 90_000, "stood": 80_000}
     assert p3["n3"] == 3 and abs(p3["demand"] - 0.93) < 1e-9 and round(p3["fair"]) == 93_000 and p3["c1"] == 83_700
     assert price({"s": [r[:3] for r in ts["s"]], "a": ts["a"]}, "x", None)["demand"] == 1.0
-    low = {"s": [[45_000, "a", "01", 1 * D_], [45_000, "b", "02", 2 * D_], [45_000, "c", "03", 3 * D_]], "a": []}
-    assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]            # (41,850: over the floor)
-    ok, why, _ = decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=10 * D_)      # (38,700: under it)
-    assert not ok and "under 40,000" in why
+    low = {"s": [[66_000, "a", "01", 1 * D_], [66_000, "b", "02", 2 * D_], [66_000, "c", "03", 3 * D_]], "a": []}
+    assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]            # (61,380: over the floor)
+    ok, why, _ = decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=10 * D_)      # (56,760: under it)
+    assert not ok and "under 60,000" in why
     # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27)
     assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
     assert decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
