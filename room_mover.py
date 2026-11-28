@@ -2421,7 +2421,9 @@ FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
              "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome IN ('full', 'being_set_up'))))")
 ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
 #                      None: no channel reached (an error, a refusal)
-ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 30))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
+ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 5))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
+# (5 min since 2026-11-27, was 30; owner: "room is skipped if a pc scraped it in the last 5 minutes": with 9 PCs on, 745 of
+#  the 800 rooms were within 30 min, and a new runner (linux-home-2) took channel 31 again and again, all 20 rooms skipped)
 
 
 def recently_crawled(db, ch, minutes, log=print):

@@ -40,6 +40,18 @@ sync_client.load_config = lambda: {}
 sync_client.get = lambda cfg, path, timeout=15: cov
 check("this PC's room 1 and another PC's room 7 (10 min ago); not room 8 (60 min) nor channel 6's",
       sorted(rm.recently_crawled(db, 5, 30, log=lambda *a: None)), [1, 7])
+# The window itself: 5 min since 2026-11-27 (owner: "room is skipped if a pc scraped it in the last 5 minutes"; was 30)
+check("ROOM_FRESH_MIN is 5 min (unless MM_ROOM_FRESH_MIN sets it)",
+      rm.ROOM_FRESH_MIN if "MM_ROOM_FRESH_MIN" not in os.environ else 5.0, 5.0)
+cov["rooms"].append([5, 11, iso(3), None])   # another PC, 3 min ago
+rm._COVERAGE[1] = None   # (room_mover.coverage keeps the server's answer COVERAGE_REUSE_S: asked again here)
+empty = sqlite3.connect(":memory:")
+empty.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, channel INTEGER, room INTEGER, "
+              "shops_found INTEGER, shops_logged INTEGER, shops_known INTEGER, shops_failed INTEGER, finished_all INTEGER, "
+              "channel_confirmed INTEGER)")
+empty.execute("CREATE TABLE crawl_shops (crawl_id INTEGER, x INTEGER, y INTEGER, outcome TEXT, scan_id INTEGER)")
+check("in 5 min: another PC's room 11 (3 min ago) skipped; room 7 (10 min ago) crawled again",
+      sorted(rm.recently_crawled(empty, 5, 5, log=lambda *a: None)), [11])
 
 
 def down(cfg, path, timeout=15):
@@ -47,6 +59,7 @@ def down(cfg, path, timeout=15):
 
 
 sync_client.get = down
+rm._COVERAGE[1] = None   # (else the cached answer above stood in for the server: this check failed since that cache came)
 msgs = []
 check("the server out of reach: this PC's own crawls only, said so", (sorted(rm.recently_crawled(db, 5, 30, log=msgs.append)),
                                                                      len(msgs)), ([1], 1))
