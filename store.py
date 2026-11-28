@@ -1092,8 +1092,10 @@ LIST_PAUSE_S = (0.15, 0.4)  # ... "and then more normal humanized input speed fo
                             # owner's "for the seller enter speed its still a little too slow", 2026-11-25 23:3x)
 LIST_PACE = 0.7             # ... and the person's look, glide, key and typing times while listing (shop_reader.HUMAN_PACE):
                             # ~8.5-11 s an item before
-OK_PACE = LIST_PACE / 2     # ... from the typed fields to the box's OK (owner, 2026-11-28: "the time between pressing ok
-                            # and after putting in the price and quantity is faster by half"): ~0.33 s, was ~0.67
+OK_PACE = LIST_PACE / 2     # ... the look and hover at the box's OK before its click (owner, 2026-11-28: "the time between
+                            # pressing ok and after putting in the price and quantity is faster by half"; then "the part i
+                            # want sped up isn't the movement of mouse ... to the ok button. its the pause from ok button
+                            # to click": the glide there is LIST_PACE again)
 
 
 def type_text(text, pace=1.0):
@@ -1411,11 +1413,9 @@ def _add_listing(hwnd, e):
     ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-jx, jx), at[1] + TO_SELL_OK[1] + random.randint(-jy, jy))
     left, top, _, _ = sr.client_rect(hwnd)
 
-    def off_fields():   # (the glide at OK_PACE, a short rest for the box to redraw, then typing at LIST_PACE again)
-        sr.HUMAN_PACE[0] = OK_PACE
-        sr.move_mouse(left + ok_at[0], top + ok_at[1])
-        time.sleep(random.uniform(0.07, 0.13))
-        sr.HUMAN_PACE[0] = LIST_PACE
+    def off_fields():   # (the glide at LIST_PACE as before, then a short rest for the box to redraw; owner, 2026-11-28:
+        sr.move_mouse(left + ok_at[0], top + ok_at[1])   #  "keep the old speed for the drag but make the click a little
+        time.sleep(random.uniform(0.07, 0.13))           #  faster")
     off_fields()
     f = sr.grab(hwnd)
     got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
