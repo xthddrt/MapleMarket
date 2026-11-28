@@ -185,6 +185,10 @@ What the keeper and `linux/own_display.sh` handle by themselves, both seen on an
   takes as "detect it" (WPAD); `linux/nexon-launcher` passes `--no-proxy-server`. `own_display.sh` also gives the
   launcher 180 s (`MM_LAUNCHER_WAIT_S`; the runner's own default is 30 s, after which it restarts everything and,
   after 5 tries, waits 30 min "for maintenance").
+- **A launcher page white in patches after the sign-in.** Only PLAY, the news carousel and the game dock drew, and the
+  rest stayed white for minutes. The runner's clicks on the white page then opened the news filter instead, and its first
+  PLAY missed. `linux/nexon-launcher` passes `--ui-disable-partial-swap` on a game display, so every frame repaints the
+  whole window; with it, the page drew fully the moment it opened (linux-B, 2026-11-27 21:39).
 - **A new VPN exit.** When the VPN's exit IP changes, the runner opens the launcher, takes Google's sign-in as far as it
   can, and waits for the owner (`ALERT new_vpn_exit`): sign in on the display (Google, and any check it asks for).
 

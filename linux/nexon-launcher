@@ -42,8 +42,11 @@ args=(--disable-blink-features=TextDecoratingBox --no-proxy-server)
 # that display's window, when the desktop hides it, holds GPU drawing back and the page stayed white (2026-11-12 13:40).
 # (and Chromium's occlusion check off: under Wine with no window manager it took the page for hidden and never drew it
 # until a real click; 2026-11-12 13:58)
+# --ui-disable-partial-swap: each frame repaints the whole window. Without it a frame sends only what changed, and
+# after the sign-in the main page's first full frame got lost: PLAY, the carousel and the dock drew, everything else
+# stayed white for minutes (linux-B, 2026-11-27 21:34; captures/2026-11-27/account_fix/213506_play.png).
 [[ "${DISPLAY:-}" == :[5-9] ]] && args+=(--disable-gpu --disable-features=CalculateNativeWinOcclusion
-    --disable-backgrounding-occluded-windows --disable-renderer-backgrounding)
+    --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --ui-disable-partial-swap)
 # (a display with no DRI3, Xephyr: the game's Vulkan presents through Mesa's software path; sudo dropped the variable)
 [[ "${DISPLAY:-}" == :[5-9] ]] && ! xdpyinfo -display "$DISPLAY" -queryExtensions 2>/dev/null | grep -q DRI3 &&
     export MESA_VK_WSI_DEBUG=sw
