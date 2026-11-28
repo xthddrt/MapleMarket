@@ -122,6 +122,48 @@ def parse_header(b):
     return {"object_id": obj, "title": title, "seller": seller, "seller_id": seller_id}
 
 
+def shop_people(b):
+    """How many of a shop's 4 visitor slots are taken when we enter it (the shop-entered header): its owner and we
+    included, so 2 = nobody else (client-server docs/reference/fields/s-shops.md, "Visitor slot" and "Avatar look"; all
+    97 of :8's entries 2026-11-27/28 read 4 slots with ours among them). Raises Unknown on a body not laid out so."""
+    parse_header(b)
+    try:
+        n = struct.unpack_from("<H", b, 18)[0]
+        off = 18 + 2 + n + 4 + 8                                # title, state, the owner's character and account
+        off += 2 + struct.unpack_from("<H", b, off)[0] + 8      # the owner's name, permit, capacity
+        taken, slots = 0, struct.unpack_from("<I", b, off)[0]
+        off += 4
+        for _ in range(slots):
+            off += 8
+            n = struct.unpack_from("<H", b, off)[0]
+            name, off = b[off + 2:off + 2 + n], off + 2 + n
+            off += 1
+            if b[off - 1]:
+                taken += 1
+                off = _skip_look(b, off, name)
+        return taken
+    except (struct.error, IndexError) as e:
+        raise Unknown(f"visitor slots: {e}") from None
+
+
+def _skip_look(b, off, name):
+    """The offset after a visitor's avatar look (client-server traffic/fields_s_shops.py _look): its fixed fields, the
+    worn and the cash items (slot, id pairs ending at 0xFF), five flags since the 2026-11-18 build (found by the name
+    copy that ends the look), the pet, 32 u64 values, a day and the 13-byte name copy."""
+    off += 19
+    for _ in range(2):
+        while b[off] != 0xFF:
+            off += 5
+        off += 1
+    off += 25
+    end, want = off + 264, (name + b"\0")[:13]
+    if b[end + 5:end + 5 + len(want)] == want:
+        off += 5
+    elif b[end:end + len(want)] != want:
+        raise Unknown("an avatar look's name copy isn't where expected")
+    return off + 264 + 13
+
+
 PERMANENT = 0x0217E646BB058000   # the expiry FILETIME of an item that never expires (year 2079)
 
 
@@ -550,6 +592,9 @@ class Feed:
         self.me = None             # (character id, name) of ours, from the character's data (own_character)
         self.own_sign = None       # (time_ns, 0 gone / 1 set up / 2 open) of our own store's sign since the latest map
                                    # load (shop_in_field); None: none seen since (not known)
+        self.entered = None        # (time_ns, others in it) of the last shop we entered: shop_people less its owner
+                                   # and us; None others: not read
+        self.joins = []            # someone coming into the shop we're in (mini_room_member action 0), time_ns
         self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
                                    # item list follows): (time_ns, code); FULL is "the room is full"
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
@@ -732,12 +777,20 @@ class Feed:
         elif op == "shop_header":
             refused = len(body) >= 10 and body[2] == 2 and struct.unpack_from("<I", body, 6)[0] != 0
             self.pending[conn] = (t, body) if len(body) > 2 and body[2] == 2 and not refused else None
+            if self.pending[conn] and t >= (self.entered or (0,))[0]:
+                try:
+                    self.entered = (t, shop_people(body) - 2)   # (the others in it: its owner and we not counted)
+                except Unknown:
+                    self.entered = (t, None)
             if refused:
                 self.refusals.append((t, struct.unpack_from("<I", body, 6)[0]))
                 del self.refusals[:-50]
             if len(body) > 2 and body[2] == 3:   # (the server's close of the shop the client left: action 3)
                 self.closes.append(t)
                 del self.closes[:-50]
+        elif op == "mini_room_member" and len(body) >= 6 and body[2:6] == bytes(4):
+            self.joins.append(t)   # (action 0, the member list: someone came into the shop we're in; s-shops.md)
+            del self.joins[:-50]
         elif op == "shop_item_list":
             # (the newest list, a visited shop's or our own store's: the server sends ours whole again after each item
             #  put in; u32 0 after the opcode: with u32 1 it is another message, 24 bytes when a store is set up)
@@ -754,6 +807,13 @@ class Feed:
     def _mesos(self, t, value):
         if value is not None and (self.mesos is None or t >= self.mesos[0]):
             self.mesos = (t, value)
+
+    def alone_in_shop(self):
+        """True when the shop we entered last held nobody but its owner and us, and nobody has come in since; False
+        when someone was or came in, or it isn't known (owner, 2026-11-28: a buy order's buy a touch slower only
+        then)."""
+        self.poll()
+        return bool(self.entered and self.entered[1] == 0 and not any(j >= self.entered[0] for j in self.joins))
 
     def visit_since(self, since_ns, wait_s):
         """The client's shop visits (C 0x181 action 2) sent after since_ns: waits up to wait_s for the first. A double-click

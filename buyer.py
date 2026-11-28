@@ -1531,6 +1531,36 @@ def after_buy_pause():
     time.sleep(random.uniform(*AFTER_BUY_PAUSE_S))
 
 
+# Alone in the shop (owner, 2026-11-28: "the part slower i want is when you are in the shop itself ... use packet data
+# to see if anyone else is in the shop, if is keep same speed as now. if nobody else is in, can you add some variability
+# to the speed and make it slightly slower. if someone comes into the shop ... resume the fast speed"): nobody can buy
+# from a shop without being in it, so while the game's messages say nobody but its owner and us is (packet_shop
+# Feed.alone_in_shop), a person's pauses; someone coming in ends them at once. Not known: full speed, as before.
+CALM_CLICK_S = (0.2, 0.6)     # before the row's double-click
+CALM_SETTLE_S = (0.05, 0.25)  # after each box is drawn, before its Enter
+CALM_OFF = "calm_off.txt"     # this file in the checkout: never (the switch, read at every buy: no restart needed)
+
+
+def _alone():
+    if os.path.exists(os.path.join(ROOT, CALM_OFF)):
+        return False
+    try:
+        import packet_shop
+        return packet_shop.FEED is not None and packet_shop.FEED.alone_in_shop()
+    except Exception:   # noqa: BLE001  (never stops a buy: full speed)
+        return False
+
+
+def _calm_pause(lo, hi):
+    """A pause of lo..hi s while we're alone in the shop, cut short the moment someone comes in. True if still alone."""
+    end = time.time() + random.uniform(lo, hi)
+    while time.time() < end:
+        time.sleep(0.03)
+        if not _alone():
+            return False
+    return True
+
+
 def _server_bought(since, expect, wait_s=0.0):
     """True if the game's own messages show our buy of the offer (expect, with its item_id) since
     (packet_shop.bought_since). Never stops a buy: guarded."""
@@ -1667,6 +1697,11 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     frames.append(("before", f))
     STEPS.append(("checked", time.time()))
     _tr("row checked: the offer" + (" by the server's list" if listed else "") + ", not sold", f, row=row)
+    calm = [_alone()]
+    if calm[0]:
+        calm[0] = _calm_pause(*CALM_CLICK_S)
+        _tr("alone in the shop: a person's pause before the click" if calm[0] else
+            "someone came into the shop: full speed from here", None)
     t_click = time.time()
     sr.click(hwnd, a[0] + sr.TEXT_X0 + 60, a[1] + sr.ROW_TOP + row * sr.ROW_H + sr.ROW_H // 2, double=True)
     rc.AFTER_BUY = True
@@ -1710,6 +1745,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 break
             crop = now
         time.sleep(RUSH_SETTLE_S)
+        if calm[0]:
+            calm[0] = _calm_pause(*CALM_SETTLE_S)
+            if not calm[0]:
+                _tr("someone came into the shop: full speed from here", None)
         return crop
 
     def enter_until_gone(crop, then_unlike_is_result=False):
