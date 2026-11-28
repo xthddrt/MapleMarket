@@ -757,12 +757,12 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
                                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
-                                 "units": units, "buy_limit": row["buy_limit"], "fair": row["fair"],
+                                 "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
                                  "expected_profit": rec["expected_profit"],
                                  "ref_image": _row_ref(hwnd, anchor, it["position"])})
                     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
-                  f"(fair {row['fair']:,.0f}, limit {row['buy_limit']:,.0f}, {rec['below_fair_pct']}% below fair)"
+                  f"(fair {row['fair']:,.0f}, limit {decided_limit(rec, row):,.0f}, {rec['below_fair_pct']}% below fair)"
                   + (f" ; skipped: {rec['skipped']}" if rec["skipped"] else f" ; cost {rec['cost']:,}, expected profit "
                      f"{rec['expected_profit']:,} after the 3% fee"), flush=True)
             n += 1
@@ -848,6 +848,13 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
         pass
 
 
+def decided_limit(rec, row):
+    """The limit that decided the buy, for its order and log line: the buy rule's (buy_rule.limit_price, rec's
+    rule_limit), else the row's (an equipment piece: its S-curve bid). Not the feed's buy_limit, which decides nothing
+    (2026-11-28, order 319: 60,000 under the rule's 60,358 read as over its "limit" 57,419, the feed's 0.75 x fair)."""
+    return rec.get("rule_limit") or row["buy_limit"]
+
+
 def for_shop(rec, it, row, room, seller, units, ref=None):
     """A deal this buyer can't pay for: a buy order for the other money account only, shop or not (owner, 2026-10-14:
     "it should make the shop if they have enough mesos to go close the store and buy it"; money_swap.shop_loop closes
@@ -874,7 +881,7 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
                  "channel": sr.CHANNEL, "room": room, "seller": seller, "title": sr.CURRENT_TITLE,
                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
-                 "buy_limit": row["buy_limit"], "fair": row["fair"],
+                 "buy_limit": decided_limit(rec, row), "fair": row["fair"],
                  "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop,
                  "ref_image": ref() if ref else None})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "

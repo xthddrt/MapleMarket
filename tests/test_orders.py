@@ -138,6 +138,9 @@ want = {"channel": 7, "room": 3, "seller": "Bob", "title": "cheap scrolls", "sig
         "item_id": 2040001, "price": 5000, "units": 1}
 checks.append(("a buy on a PC without the mesos: one order with where the shop is",
                [{k: o[k] for k in want} for o in sent], [want]))
+import buy_rule  # noqa: E402
+checks.append(("...its buy_limit the rule's limit that decided it, not the feed's 70,000 (order 319, 2026-11-28)",
+               round(sent[0]["buy_limit"]), round(buy_rule.limit_price(None, True, buy_rule.trigger_fair(row), 0))))
 sent.clear()
 buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("an offer over the limit: no order", sent, []))
