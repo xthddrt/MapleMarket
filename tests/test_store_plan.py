@@ -289,6 +289,20 @@ checks.append(("... with one piece already in the store (filled again after a st
                ["Gear 0", "Gear 1", "Subi Throwing-Stars"]))
 store.SLOTS, store.equip_fair, store._copy_key = _saved
 
+# The store's list checked before opening (owner, 2026-11-28: "its ok if it happens but no need to get stuck here. just
+# finish the shop"): a planned listing missing is left out and the store opens; a wrong price still stops it
+import packet_shop as _ps
+_sl = _ps.store_list
+_L2 = [{"name": "A", "item_id": 1, "count": 1, "price": 100}, {"name": "B", "item_id": 2, "count": 1, "price": 200}]
+_vchecks = []
+for _got in ([(1, 1, 100), (2, 1, 200)], [(1, 1, 100)], [(1, 1, 100), (2, 1, 199)]):
+    _ps.store_list = lambda since, g=_got: g
+    _ok, _pr = store.verify_listings(None, _L2, since=0)
+    _vchecks.append((_ok, len(_pr)))
+_ps.store_list = _sl
+checks.append(("the list check: all there ok; B missing ok (left out, named); B at another price not ok",
+               _vchecks, [(True, 0), (True, 1), (False, 1)]))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

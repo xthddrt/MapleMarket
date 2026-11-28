@@ -17,6 +17,8 @@ import re
 import threading
 import time
 
+from collections import Counter
+
 import cv2
 import numpy as np
 
@@ -1369,7 +1371,8 @@ def _add_listing(hwnd, e):
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
-    sr.click(hwnd, cx, cy, jitter_x=8, jitter_y=8)   # (31 px slot: 7 px kept inside it)
+    sr.click(hwnd, cx, cy, jitter_x=7, jitter_y=7)   # (31 px slot: 8 px kept inside it; +-8 missed the pick-up 3 times in
+    # 252 listings, 2026-11-28 00:33-04:20, against none in ~500 at +-6: the next click then took a listed item out)
     time.sleep(0.25)
     sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=35,
              jitter_y=14)   # (anywhere in the list's first rows: it spans anchor x -138..+65, y 92 down; :8, 2026-11-27)
@@ -1461,7 +1464,10 @@ def verify_listings(hwnd, listings, listed=(), since=None):
     """The store's whole list, checked once after the last listing: exactly what was there before (listed) and the
     planned listings, each at its price and count. (ok, problems). since (when the filling began; a store empty
     before it): by the game server's own list of our store when it sent one (packet_shop.store_list: item ids, units
-    and prices, nothing read on the screen; owner, 2026-11-25: "maximally incorporate the packets"), else as read."""
+    and prices, nothing read on the screen; owner, 2026-11-25: "maximally incorporate the packets"), else as read.
+    A planned listing missing from the store is left out, still ok (problems name it): everything the store does list
+    is planned, at its price (owner, 2026-11-28, a scroll a missed click took back out: "its ok if it happens but no
+    need to get stuck here. just finish the shop"); a row not planned, or at another price or count, is not ok."""
     got = None
     if since is not None and not listed:
         try:
@@ -1476,6 +1482,10 @@ def verify_listings(hwnd, listings, listed=(), since=None):
                 return True, []
             time.sleep(0.1)
             got = packet_shop.store_list(since) or got
+        if got and not Counter(got) - Counter(want):
+            missing = Counter(want) - Counter(got)
+            return True, [f"{e['name']} x{e['count']} at {e['price']:,}: not in the store, left out" for e in listings
+                          if missing[(e["item_id"], e["count"], e["price"])] > 0]
         return False, [f"the game server lists our store as {sorted(got)}, not the planned {want}"]
     rows, a = store_all_rows(hwnd)
     if a is None:
@@ -1495,6 +1505,9 @@ def verify_listings(hwnd, listings, listed=(), since=None):
     for r in left:
         problems.append(f"the store shows {r['item_name']!r} x{r['quantity'] or 1} at "
                         f"{'?' if r['price'] is None else format(r['price'], ',')}, not planned")
+    if rows and not left:   # (only planned rows: the missing ones left out)
+        return True, [p.replace("isn't in the store's list", "not in the store, left out") for p in problems
+                      if "isn't in the store's list" in p]
     return not problems, problems
 
 
@@ -3353,7 +3366,8 @@ def open_own(hwnd, log=print):
     import runpy
     try:   # (what we sell to an NPC sold there first, when it brings NPC_TRIP_MIN: npc_trip.sell_held)
         import npc_trip
-        npc_trip.sell_held(hwnd, log)
+        if sr.find_anchor(sr.grab(hwnd)) is None:   # (not with our store's window up: 2026-11-28 04:22, a runner started
+            npc_trip.sell_held(hwnd, log)           #  on an open store walked off for 65,600 of Opal and was stuck in it)
     except Exception as e:   # noqa: BLE001  (never in the way of the store)
         log(f"  the NPC sale didn't run: {type(e).__name__}: {e}")
     try:

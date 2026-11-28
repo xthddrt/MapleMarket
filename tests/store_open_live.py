@@ -249,7 +249,7 @@ if not already_open:
     if not (added or listed):
         raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
     ok, problems = store.verify_listings(hwnd, added, listed, since=t_fill)
-    lap("the store's list checked once: " + ("all right" if ok else "; ".join(problems)))
+    lap("the store's list checked once: " + ("all right" if ok and not problems else "; ".join(problems)))
     if not ok:
         raise SystemExit("STOPPED before opening: the store window is up but NOT opened; check it by hand")
     print("all listed and checked: opening", flush=True)
