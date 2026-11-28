@@ -246,6 +246,23 @@ if not already_open:
                 moved.append(dict(r, slot=hit["slot"]))
             todo = moved
             lap(f"inventory read again after the failure: {len(todo)} still to list")
+        if not ok and why != store.STOPPED:
+            # (a failed listing's clicks may have taken a listed item back out (store.taken_out, by the game server's
+            #  list of our store): listed again from where the server now has it; owner, 2026-11-28)
+            for r in store.taken_out(added, t_fill) or []:
+                added.remove(r)
+                used = {x["slot"] for x in todo if x["tab"] == r["tab"]}
+                hit = next((s for s in store.server_tab(r["tab"]) or [] if s.get("item_id") == r["item_id"]
+                            and (s.get("count") or 1) >= r["count"] and s["slot"] not in used
+                            and (r["tab"] != "equip" or store._copy_key(s.get("copy")) == (r.get("one") or (None, None))[1])),
+                           None)
+                if hit is None:
+                    print(f"   {r['name']}: taken back out of the store, not found in the {r['tab']} tab: left out", flush=True)
+                    continue
+                todo.append(dict(r, slot=hit["slot"]))
+                store.LAST_TAB[0] = None
+                print(f"   {r['name']}: the failed listing's clicks took it back out of the store: listed again from "
+                      f"{r['tab']} slot {hit['slot']}", flush=True)
     if not (added or listed):
         raise SystemExit("STOPPED: nothing went into the store; it's up but NOT opened")
     ok, problems = store.verify_listings(hwnd, added, listed, since=t_fill)

@@ -37,6 +37,20 @@ import inspect, re  # noqa: E401,E402
 src = inspect.getsource(store)
 starred = re.findall(r"sr\.click\([^\n]*\*[A-Z_]+\)", src)
 checks.append(("no click gets its jitter as *PAIR (it would be its double)", not starred))
+# (the pick-up click on the icon's middle, never the slot's edge: owner, 2026-11-28, +-7 missed 3 of 17 and each miss's
+#  next click took a listed item back out)
+checks.append(("the pick-up click within 3 px of the slot's middle", 0 < store.PICK_JITTER <= 3))
+# store.taken_out: by the game server's list of our store, what a failed listing's clicks took back out
+import packet_shop  # noqa: E402
+added = [{"item_id": 1472007, "count": 1, "price": 211_999, "name": "Meba"},
+         {"item_id": 1007147, "count": 1, "price": 97_799, "name": "Orange Cat Beanie"},
+         {"item_id": 2040302, "count": 2, "price": 18_699, "name": "Two scrolls"}]
+packet_shop.store_list = lambda since: [(1007147, 1, 97_799), (2040302, 2, 18_699)]
+checks.append(("taken_out: Meba gone from the server's list", [e["name"] for e in store.taken_out(added, 0)] == ["Meba"]))
+packet_shop.store_list = lambda since: [(1472007, 1, 211_999), (1007147, 1, 97_799), (2040302, 2, 18_699)]
+checks.append(("... all there: none", store.taken_out(added, 0) == []))
+packet_shop.store_list = lambda since: None
+checks.append(("... no server list: not known (None)", store.taken_out(added, 0) is None))
 bad = 0
 for name, ok in checks:
     bad += not ok

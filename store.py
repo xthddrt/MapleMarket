@@ -1080,6 +1080,13 @@ TO_SELL_TITLE_Y = (105, 119)   # the TO SELL box's title, which opens at the anc
                                # the drop hid "TO SELL" (08:49, 0.898 against its picture; the box taken for a message)
 BOX_WAIT_S = 3.0
 MATCH = 0.9
+# The pick-up click on an inventory item: this many px either way of its slot's middle, on the icon itself (owner,
+# 2026-11-28: "maybe the variance is too wide ... the click is not picking it up 100% of the time"). A click on the
+# slot's edge, off the icon, doesn't pick it up, and the next click, meant to drop it, takes a listed item out of the
+# store instead (taken_out): +-8 missed 3 of 252 (00:33-04:20), +-7 3 of 17 (12:41-12:43: Meba and an Orange Cat Beanie
+# taken back out), +-6 none in ~500. No packet says an item is on the cursor (the game client's own), and its faded icon
+# there matched 0.37 against 0.25-0.42 without it: not a check to go by.
+PICK_JITTER = 3
 
 
 def find(frame, tpl):
@@ -1400,8 +1407,7 @@ def _add_listing(hwnd, e):
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
-    sr.click(hwnd, cx, cy, jitter_x=7, jitter_y=7)   # (31 px slot: 8 px kept inside it; +-8 missed the pick-up 3 times in
-    # 252 listings, 2026-11-28 00:33-04:20, against none in ~500 at +-6: the next click then took a listed item out)
+    sr.click(hwnd, cx, cy, jitter_x=PICK_JITTER, jitter_y=PICK_JITTER)
     time.sleep(0.25)
     sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=STORE_LIST_JITTER[0], jitter_y=STORE_LIST_JITTER[1])
     k, at = wait_for(hwnd, [TO_SELL])
@@ -1489,6 +1495,38 @@ def _add_listing(hwnd, e):
 def _row_is(r, name, price, count):
     shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
     return (r["item_name"] == name or name.startswith(shown)) and r["price"] == price and (r["quantity"] or 1) == count
+
+
+def taken_out(added, since):
+    """The listings of `added` that the game server's newest list of our store (packet_shop.store_list; since: when the
+    filling began, the store empty then) no longer holds: a failed listing's clicks took them back out (a missed
+    pick-up, the click meant for the drop picked a listed item up, and the cursor's clean-up put it in the inventory;
+    owner, 2026-11-28: "it dragged an item back from shop to inventory too ... fix it"). [] when it holds them all,
+    None when the server's list isn't known. The list follows a change by ~0.1 s: read again for up to 0.5 s."""
+    try:
+        import packet_shop
+    except Exception:   # noqa: BLE001
+        return None
+    out = None
+    for _ in range(6):
+        try:
+            got = packet_shop.store_list(since)
+        except Exception:   # noqa: BLE001
+            got = None
+        if got is None:
+            return out
+        have = Counter(got)
+        out = []
+        for e in added:
+            k = (e["item_id"], e["count"], e["price"])
+            if have[k] > 0:
+                have[k] -= 1
+            else:
+                out.append(e)
+        if out:
+            return out
+        time.sleep(0.1)
+    return out
 
 
 def verify_listings(hwnd, listings, listed=(), since=None):
