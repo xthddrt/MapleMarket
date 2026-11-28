@@ -58,7 +58,7 @@ ASK_LOG_MAX = math.log10(EF.ASK_MAX)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
-        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w"]
+        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "raw", "n3"]
 SHOP = "s.seller || '|' || s.channel || '|' || s.room"
 JD_UNIX_MS = 210866760000000   # (SQLite's julian day number in ms at the Unix epoch)
 SCHEMA = """
@@ -727,6 +727,22 @@ def _write(self, out, hours=WINDOW_H):
                         continue
                 best = p
         return None if best is None else round(best)
+    # (the demand discount the buyers take, equip_feed.price's DEMAND_K: fair, the cheapest other listing and the cheapest
+    #  unsold copy x (1 - DEMAND_K / sqrt(1 + the group's sales in the DEMAND_D days before the offer)); raw: the fair before
+    #  it, n3 that count; owner, 2026-11-28: the Equipment tab as the buyers see it)
+    sold_at, D3 = {}, EF.DEMAND_D * 24 * H
+
+    def demand(item, c, ti):
+        if item not in sold_at:
+            by = {}
+            for cc, ts in st.execute("SELECT cell, t FROM e_sale WHERE item = ?", (item,)):
+                by.setdefault(cc, []).append(ts)
+            for i in fresh.get(item, ()):
+                by.setdefault(int(R["cell"][i]), []).append(int(t[i]))
+            sold_at[item] = {cc: sorted(v) for cc, v in by.items()}
+        ts = sold_at[item].get(c, [])
+        n3 = bisect.bisect_right(ts, ti) - bisect.bisect_right(ts, ti - D3)
+        return n3, 1 - EF.DEMAND_K / math.sqrt(1 + n3)
     out_rows, timed, unpriced, used = [], 0, 0, set()
     for i in win.tolist():
         ex = w["extra"][i]
@@ -740,13 +756,16 @@ def _write(self, out, hours=WINDOW_H):
             unpriced += 1
         else:
             item, c = int(R["item"][i]), int(R["cell"][i])
-            F, price, sg = 10 ** fair[i], float(R["price"][i]), sig[int(seg[i])]
+            n3, d = demand(item, c, int(t[i]))
+            raw, price, sg = 10 ** fair[i], float(R["price"][i]), sig[int(seg[i])]
+            F = raw * d
+            w_ = stood(item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))
             out_rows.append([local(int(t[i])), machine, ch, rm, gi[item][0], self.label(item, c), KINDS[seg[i]], round(price), round(F),
                              round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", int(w["ns"][i]),
                              s24.get(item, 0), item, int(t[i]), c, int(R["seller"][i]) if seller is not None else -1,
                              int(R["serial"][i]), _evidence(w, i), seller, shop,
-                             round(10 ** w["c1"][i]) if np.isfinite(w["c1"][i]) else None, int(real[i]),
-                             stood(item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))])
+                             round(10 ** w["c1"][i] * d) if np.isfinite(w["c1"][i]) else None, int(real[i]),
+                             round(w_ * d) if w_ is not None else None, round(raw), n3])
             used.add(item)
     out_rows.sort(key=lambda x: x[9])
     spread = {kind: {"sales": [round(100 * (10 ** sig[g] - 1), 1), len(res[g])]} for g, kind in enumerate(KINDS) if len(res[g])}

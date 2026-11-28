@@ -156,6 +156,10 @@ const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
+// the demand discount on a row's fair (research/lean/equip.py, as equip_feed.price): "-14%" by its fair, the rest on hover
+const demandTag = r => r.raw && r.raw > r.fair
+  ? ` <span class="muted" title="before the demand discount: ${fmt(r.raw)}; ${r.n3} identical sales in the 3 days before">` +
+    `−${Math.round(100 * (1 - r.fair / r.raw))}%</span>` : "";
 function curveRule() {   // (a box left empty or out of range: the fitted number; a floor over the top: the top)
   const hi = num("cceil", FITTED.hi);
   return {hi, lo: Math.min(num("cfl", FITTED.lo), hi), mid: num("cmid", FITTED.mid) || FITTED.mid, g: num("cgam", FITTED.g) || FITTED.g,
@@ -204,7 +208,7 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
     <td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.w)}</td><td>${fmt(r.fu)}</td>
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}${demandTag(r)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.w)}</td><td>${fmt(r.fu)}</td>
     <td>${(r.price / r.fu).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
     <td>${r.n}</td><td>${fmt(r.profit)}</td>
     <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");
@@ -244,6 +248,9 @@ function evidence(r) {
           `<th class="l">Shop</th><th class="l">Item</th><th class="l">Copy</th><th>Price</th><th>Fair</th></tr><tr><td class="l">${when(r.t)}</td>` +
           `<td class="l">${esc(r.pc ?? "–")}</td><td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l">${esc(r.shop ?? "–")}</td>` +
           `<td class="l">${esc(r.item)}</td><td class="l">${esc(r.copy)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td></tr></table>` +
+          (r.raw && r.raw > r.fair ? `<p class="lead">Demand discount: the model's fair ${fmt(r.raw)} less ` +
+             `${Math.round(100 * (1 - r.fair / r.raw))}% for ${r.n3} identical sale${r.n3 === 1 ? "" : "s"} in the 3 days before ` +
+             `(as the buyers price it: 14% / √(1 + sales)); the cheapest listings below are cut the same way.</p>` : "") +
           (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>` +
                           (r.c1 < r.fair ? ` — under the model's fair, so the conservative fair is ${fmt(r.c1)}` : "") + ".</p>" : "") +
           (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
