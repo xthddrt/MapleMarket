@@ -1001,8 +1001,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
-    # the slots above is unchanged)
-    chosen.sort(key=lambda e: ({"equip": 0, "NX": 1}.get(e["kind"], 2), -e["price"], -e["proceeds"]))
+    # the slots above is unchanged; throwing stars with the equipment, owner, 2026-11-27: "the throwing stars group it
+    # with equips")
+    chosen.sort(key=lambda e: (0 if e["item_id"] // 10000 == 207 else {"equip": 0, "NX": 1}.get(e["kind"], 2),
+                               -e["price"], -e["proceeds"]))
     return chosen, notes
 
 

@@ -53,11 +53,16 @@ checks.append(("an equipment piece: listed at 2% under its copy's fair, rounded 
                ([(e["name"], e["kind"], e["count"], e["price"]) for e in chosen if e["tab"] == "equip"],
                 [n for n in notes if "Red Hat" in n]),
                ([("Red Hat", "equip", 1, 85_799)], ["Red Hat: sold to an NPC (the equipment table can't price this copy)"])))
-chosen, _ = store.plan({"use": inventory["use"][:2], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
-                       {**feed, 1002000: {"item_id": 1002000, "fair": 5}}, buys)
-checks.append(("store order: equipment, then NX, then scrolls, each the dearest first (owner, 2026-11-25: \"equip first, "
-               "then nx then scroll. and in order of expensive to cheap\")", [e["name"] for e in chosen],
-               ["Red Hat", "Hat NX", "Dear Single", "Cheap Bulk"]))
+_star = {"slot": 9, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070000, "why": "ok"}
+store.SLOTS = 5
+chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"], "equip": _inv["equip"][:1]},
+                       {**feed, 1002000: {"item_id": 1002000, "fair": 5}, 2070000: {"item_id": 2070000, "fair": 90_000}},
+                       buys)
+checks.append(("store order: equipment (throwing stars with it), then NX, then scrolls, each the dearest first (owner, "
+               "2026-11-25: \"equip first, then nx then scroll. and in order of expensive to cheap\"; 2026-11-27: \"the "
+               "throwing stars group it with equips\")", [e["name"] for e in chosen],
+               ["Subi Throwing-Stars", "Red Hat", "Hat NX", "Dear Single", "Cheap Bulk"]))
+store.SLOTS = 4
 # One of each non-stackable item until it sells (owner, 2026-11-27, after two identical Rowers listed side by side): two
 # identical equipment copies -> one listed; a copy of the item with other stats -> listed too
 _ck, store._copy_key = store._copy_key, lambda c: (c or {}).get("stats")
