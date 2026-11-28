@@ -431,7 +431,37 @@ def restart_everything(log):
         raise Stuck(f"the display {disp} didn't come back after it was restarted")
     log(f"  account fix: the display {disp} is back")
     gio.linux.reconnect()   # (the old X connection is to the server that was ended)
+    # (the sandbox started here, not by the launcher's opening: its start connects a dead VPN exit again, 80 s at 15:31
+    #  on 2026-11-27, and the launcher's 3 tries ran out before it was up, 08:38 and 15:32: a whole fix more each time)
+    try:
+        r = subprocess.run([sandbox, "true"], capture_output=True, text=True, timeout=SANDBOX_START_S)
+        problem = r.returncode and (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+    except subprocess.TimeoutExpired:
+        problem = f"still starting after {SANDBOX_START_S} s"
+    if problem:
+        raise Stuck(f"the sandbox didn't start again ({problem})")
+    log("  account fix: the sandbox is up again")
     return True
+
+
+SANDBOX_START_S = 420   # (sandbox.sh waits up to 300 s for another start, then its VPN may connect again up to 8 times)
+
+
+def vpn_dead():
+    """True when this display's VPN exit reaches nothing (linux/sandbox_exit.py's look at 1.1.1.1 from inside mm<N>,
+    one try): the game's connection went silent with it (2026-11-27 15:27:52 on :6, and 08:38; the 3 launcher tries
+    can't work then, only the sandbox's start connects it again: restart_everything first). False when not known."""
+    disp = os.environ.get("DISPLAY", "")
+    if not (LINUX and os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or _cfg().get("vpn_netns", True) is False:
+        return False
+    cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{disp[1:]}", "setpriv", "--reuid", str(os.getuid()),
+           "--regid", str(os.getgid()), "--clear-groups", "curl", "-sS", "--fail", "--max-time", "10",
+           "https://1.1.1.1/cdn-cgi/trace"]
+    try:
+        rc = subprocess.run(cmd, capture_output=True, timeout=30).returncode
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return rc not in (0, 1)   # (1: sudo or ip refused, no such namespace: not known; curl's own failures are others)
 
 
 def _launcher_running():
@@ -918,6 +948,9 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False):
     except OSError:
         pass
     log(f"=== {why}: the owner's fix (close the game and launcher, sign in with Google as {account or '(no account set)'}, PLAY)")
+    if not fresh and vpn_dead():
+        log("  account fix: the VPN's exit reaches nothing: everything restarted first (the sandbox connects it again)")
+        fresh = True
     try:
         unclosed = None
         try:
