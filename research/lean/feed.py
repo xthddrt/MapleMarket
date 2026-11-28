@@ -26,6 +26,7 @@ for _p in (HERE, REPO):
 import buy_rule  # noqa: E402
 import deviation  # noqa: E402  (the items that stack, kept between runs)
 import fair  # noqa: E402
+import trade_items  # noqa: E402
 from trade_items import NX_LIKE, RECHARGE  # noqa: E402
 
 RULES = ("B_KIND", "MIN_EDGE", "MIN_ROI_KIND", "SELL_LOC", "SELL_FRAC", "CAP_FRAC", "BUY_FILTER_NET", "BUY_FILTER_SLOT_GAIN",
@@ -48,7 +49,7 @@ def build(db, st, fair_out):
     stack = deviation._stackable(db, st)
     slot = dict(db.execute("SELECT item_id, stack_limit FROM game_items")) \
         if "stack_limit" in {r[1] for r in db.execute("PRAGMA table_info(game_items)")} else {}
-    rows = []
+    rows, recs = [], trade_items.item_records(db)   # (each item's group and sub-kinds: trade_items.item_group, item_tags)
     for r in table["items"]:
         if not r.get("fair") or not r.get("sigma_pct") or not str(r["key"]).isdigit():
             continue   # (no fair price: nothing to buy by)
@@ -58,6 +59,7 @@ def build(db, st, fair_out):
                 else "NX piece" if r["kind"] == "NX" or iid in NX_LIKE else "equip piece")
         rows.append({
             "key": r["key"], "item_id": iid, "name": r["name"], "kind": kind, "fair": r["fair"], "sigma_log10": fair.rnd(sg, 4),
+            "group": (recs.get(iid) or {}).get("group", "Unknown"), "tags": (recs.get(iid) or {}).get("tags", []),
             "buy_limit": fair.rnd(min(f * 10 ** (-R["B_KIND"][kind] * sg), f * (1 - R["MIN_EDGE"]),
                                       f / (1 + R["MIN_ROI_KIND"].get(kind, 0.0))), 6),
             "sell_at": fair.rnd(f * R["SELL_LOC"] if R["SELL_LOC"] else f * 10 ** (R["B_KIND"][kind] * R["SELL_FRAC"] * sg), 6),

@@ -841,6 +841,12 @@ def step(db, st, out, eq, cut_old, cut_new, t_end, last, ctx, run, log, redraw=(
     st.execute("COMMIT")
     if last:
         rows_out.sort(key=lambda r: r["key"])
+        # (each item's group and sub-kinds, trade_items.item_records; owner, 2026-11-28: "stars are stars and nx is nx ...
+        #  add to each item's records what subcategory it is")
+        recs = trade_items.item_records(db)
+        for r in rows_out:
+            rec = recs.get(int(r["key"])) if str(r["key"]).isdigit() else None
+            r["group"], r["tags"] = (rec["group"], rec["tags"]) if rec else ("Unknown", [])
         meta_out = {"generated_ms": gen, "snapshot_ms": ms(t_end), "fair_model": FAIR_MODEL,
                     "first_ms": min((r["first_seen"] for r in rows_out), default=ms(t_end)),
                     "n_priced": sum(r["fair"] is not None for r in rows_out)}

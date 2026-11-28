@@ -277,8 +277,8 @@ def trigger_fair(row, now_ms=None):
     """The fair the trigger decides a feed row by: the row's, cut for an NX item first seen lately (the feed's
     first_seen_ms; none: an item we have known all along, or a feed made before 2026-11-25)."""
     import time
-    if row.get("kind") != "NX piece" or not row.get("fair"):
-        return row.get("fair")
+    if row.get("kind") != "NX piece" or row.get("group", "NX") != "NX" or not row.get("fair"):
+        return row.get("fair")   # (stars and bullets are an "NX piece" too, sold one a set: not NX; the feed's group)
     return row["fair"] * new_nx_share(row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 

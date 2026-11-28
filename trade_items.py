@@ -27,6 +27,66 @@ HOLD_IDS = {}   # (owner, 2026-11-19: "lets remove all items from hold list. rig
                 #  Blue Cat Beanie)
 
 
+GROUPS = ("Equipment", "NX", "Pet", "Throwing Stars", "Bullets", "Scroll", "Use", "Setup", "Etc")
+
+
+def item_group(item_id, category, is_cash):
+    """What an item is (owner, 2026-11-28: "stars are stars and nx is nx"): Throwing Stars and Bullets (RECHARGE), Scroll
+    (a stat scroll), Pet, NX (the game's is_cash, a Cash tab item, or NX_LIKE), else the game's tab: Equipment, Use,
+    Setup, Etc. Unknown: not in the game's item table. (The feed's kind is how an item is sold, a separate thing:
+    stars are an "NX piece" there, one set a slot.)"""
+    head = int(item_id) // 10000
+    if head == RECHARGE[0]:
+        return "Throwing Stars"
+    if head == RECHARGE[1]:
+        return "Bullets"
+    if STAT_SCROLL_IDS[0] <= int(item_id) <= STAT_SCROLL_IDS[1]:
+        return "Scroll"
+    if category == "Pet":
+        return "Pet"
+    if is_cash or int(item_id) in NX_LIKE or category == "Cash":
+        return "NX"
+    return {"Equip": "Equipment", "Use": "Use", "Setup": "Setup", "Etc": "Etc"}.get(category, "Unknown")
+
+
+def item_tags(period_days=0, time_limited=False, untradeable=False, one_of_a_kind=False, after_trade=None, nx_like=False):
+    """An item's sub-kinds (owner, 2026-11-28: "untradable after a trade, time limited, etc"): time-limited (the game's
+    timeLimited, or a Cash Shop version lasting period_days), untradable after a trade (its tooltip says so: nx_trade;
+    after_trade 1, 0 says tradable, None not read), untradeable (the game's tradeBlock), one of a kind, traded as NX."""
+    tags = []
+    if period_days:
+        tags.append(f"time-limited ({period_days} days)")
+    elif time_limited:
+        tags.append("time-limited")
+    if after_trade == 1:
+        tags.append("untradable after a trade")
+    if untradeable:
+        tags.append("untradeable")
+    if one_of_a_kind:
+        tags.append("one of a kind")
+    if nx_like:
+        tags.append("traded as NX")
+    return tags
+
+
+def item_records(db):
+    """{item_id: {"group", "tags"}} of every item in db's game_items, with the NX tooltip reads (nx_trade_reads, the newest
+    read of an item; the server's) when db has them."""
+    after = {}
+    try:
+        for iid, untradable in db.execute("SELECT item_id, untradable FROM nx_trade_reads ORDER BY id"):
+            after[iid] = untradable
+    except Exception:   # noqa: BLE001  (a PC's database: no reads table)
+        pass
+    out = {}
+    for iid, cat, cash, period, untr, one, timed in db.execute(
+            "SELECT item_id, category, is_cash, nx_period_days, untradeable, one_of_a_kind, "
+            "info LIKE '%\"timeLimited\": 1%' FROM game_items"):
+        out[iid] = {"group": item_group(iid, cat, cash),
+                    "tags": item_tags(period or 0, bool(timed), untr, one, after.get(iid), iid in NX_LIKE and not cash)}
+    return out
+
+
 def tradeable_ids(db):
     """{item_id: "stat scroll" | "NX" | "stars"} of the items we trade, from a database's game_items."""
     out = {}
