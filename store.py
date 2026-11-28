@@ -204,7 +204,7 @@ def close_inventory(hwnd):
 
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
-    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, *TAB_JITTER)
+    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=TAB_JITTER[0], jitter_y=TAB_JITTER[1])
     time.sleep(0.3)
 
 
@@ -1115,7 +1115,7 @@ def type_text(text, pace=1.0):
 
 def set_field(hwnd, x, y, value, width=12):
     """Click a text box at (x, y) (its right part: the caret goes to the end), clear it and type value."""
-    sr.click(hwnd, x + FIELD_CLICK_DX, y, *FIELD_JITTER)
+    sr.click(hwnd, x + FIELD_CLICK_DX, y, jitter_x=FIELD_JITTER[0], jitter_y=FIELD_JITTER[1])
     for _ in range(width):
         sr.press_key("backspace")
         time.sleep(sr.human_s(0.02, 0.05))   # (was nothing between two presses: not a person's)
@@ -1249,7 +1249,7 @@ def store_box(hwnd, log=print):
     at = find(f, CLOSE_CONFIRM)
     if at is not None:
         _shot("close_store_box")
-        sr.click(hwnd, at[0] + CLOSE_CANCEL[0], at[1] + CLOSE_CANCEL[1], *TO_SELL_BTN_JITTER)   # (CANCEL, right of OK)
+        sr.click(hwnd, at[0] + CLOSE_CANCEL[0], at[1] + CLOSE_CANCEL[1], jitter_x=TO_SELL_BTN_JITTER[0], jitter_y=TO_SELL_BTN_JITTER[1])   # (CANCEL, right of OK)
         time.sleep(0.4)
         return "Are you sure you want to close your store? (CANCEL)"
     ok = room_crawler.popup_ok_button(f)
@@ -1321,7 +1321,7 @@ def stop_now():
 
 def _cancel_to_sell(hwnd, at):
     """The TO SELL box's CANCEL: nothing listed, the item stays in its slot."""
-    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], *TO_SELL_BTN_JITTER)
+    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=TO_SELL_BTN_JITTER[0], jitter_y=TO_SELL_BTN_JITTER[1])
     time.sleep(0.3)
 
 
@@ -1376,7 +1376,7 @@ def _add_listing(hwnd, e):
     sr.click(hwnd, cx, cy, jitter_x=7, jitter_y=7)   # (31 px slot: 8 px kept inside it; +-8 missed the pick-up 3 times in
     # 252 listings, 2026-11-28 00:33-04:20, against none in ~500 at +-6: the next click then took a listed item out)
     time.sleep(0.25)
-    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], *STORE_LIST_JITTER)
+    sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=STORE_LIST_JITTER[0], jitter_y=STORE_LIST_JITTER[1])
     k, at = wait_for(hwnd, [TO_SELL])
     if at is None:
         # Never Esc (in an unopened store it asks to close it, 09:23); a game box closed safely; whatever the cursor
@@ -1851,7 +1851,7 @@ def close_store(hwnd):
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
     stamp = time.strftime("%m%d_%H%M%S")
-    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], *STORE_BTN_JITTER)
+    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=STORE_BTN_JITTER[0], jitter_y=STORE_BTN_JITTER[1])
     _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while the box comes)
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
@@ -1957,7 +1957,7 @@ def open_store(hwnd):
         return False
     if store_opened(sr.grab(hwnd), a):
         return True
-    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], *STORE_BTN_JITTER)
+    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], jitter_x=STORE_BTN_JITTER[0], jitter_y=STORE_BTN_JITTER[1])
     k, at = wait_for(hwnd, [OPEN_CONFIRM])
     if at is None:
         return False

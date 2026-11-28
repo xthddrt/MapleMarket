@@ -29,6 +29,12 @@ checks = [
     ("the close box's OK", inside(store.CLOSE_OK, store.DIALOG_OK_JITTER, (137 + 18, 69, 179, 82))),
     ("the close box's CANCEL", inside(store.CLOSE_CANCEL, store.TO_SELL_BTN_JITTER, (186, 69, 228, 82))),
 ] + [(f"the {tab} tab", inside(p, store.TAB_JITTER, (p[0] - 16, 20, p[0] + 16, 39))) for tab, p in store.TABS.items()]
+# (shop_reader.click's third argument is double: a jitter pair passed as *PAIR made every such click a double-click
+#  with the x range as its y, 2026-11-28 00:32-05:30: the item dropped as far as 110 px sideways, off the list)
+import inspect, re  # noqa: E401,E402
+src = inspect.getsource(store)
+starred = re.findall(r"sr\.click\([^\n]*\*[A-Z_]+\)", src)
+checks.append(("no click gets its jitter as *PAIR (it would be its double)", not starred))
 bad = 0
 for name, ok in checks:
     bad += not ok
