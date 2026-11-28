@@ -1,0 +1,667 @@
+{
+ "source": "captures/level15/seg2e-20261127-141154",
+ "recording_start": "14:11:54.335",
+ "times": "t_s: seconds from the recording's start (markers.jsonl); route keys per map: new-acc-to-fm/replay_route.py read_route on this folder",
+ "how_a_quest_goes": "walk to owner_at on the map, double-click the NPC, the quest window opens, Accept/Complete (C 0x153 action 1/2: u8 action, u16 quest, u16 0, u32 npc, i16 x, i16 y, u32 0 or -1; the server answers S 0x2dc, and on completion S 0x7e EXP and S 0x2d7 0f); action 7 follows each (u8 7, u16 quest)",
+ "maps": [
+  {
+   "map": 40,
+   "name": "Maple Road: Snail Hunting Ground I",
+   "arrived_s": 52.28,
+   "arrived": "14:12:46.615",
+   "left_s": 177.28
+  },
+  {
+   "map": 41,
+   "name": "Maple Road: Snail Hunting Ground II",
+   "arrived_s": 177.28,
+   "arrived": "14:14:51.613",
+   "left_s": 213.84
+  },
+  {
+   "map": 42,
+   "name": "Maple Road: Snail Hunting Ground III",
+   "arrived_s": 213.84,
+   "arrived": "14:15:28.180",
+   "left_s": 243.12
+  },
+  {
+   "map": 50,
+   "name": "Maple Road: A Split Road",
+   "arrived_s": 243.12,
+   "arrived": "14:15:57.455",
+   "left_s": 360.17
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 360.17,
+   "arrived": "14:17:54.504",
+   "left_s": 396.79
+  },
+  {
+   "map": 1010,
+   "name": "Rainbow Street: Amherst",
+   "arrived_s": 396.79,
+   "arrived": "14:18:31.129",
+   "left_s": 424.08
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 424.08,
+   "arrived": "14:18:58.414",
+   "left_s": 482.82
+  },
+  {
+   "map": 50,
+   "name": "Maple Road: A Split Road",
+   "arrived_s": 482.82,
+   "arrived": "14:19:57.157",
+   "left_s": 588.37
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 588.37,
+   "arrived": "14:21:42.710",
+   "left_s": 646.3
+  },
+  {
+   "map": 1010,
+   "name": "Rainbow Street: Amherst",
+   "arrived_s": 646.3,
+   "arrived": "14:22:40.635",
+   "left_s": 827.02
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 827.02,
+   "arrived": "14:25:41.357",
+   "left_s": 897.87
+  },
+  {
+   "map": 50,
+   "name": "Maple Road: A Split Road",
+   "arrived_s": 897.87,
+   "arrived": "14:26:52.202",
+   "left_s": 942.98
+  },
+  {
+   "map": 60,
+   "name": "Southperry",
+   "arrived_s": 942.98,
+   "arrived": "14:27:37.320",
+   "left_s": 951.48
+  },
+  {
+   "map": 50,
+   "name": "Maple Road: A Split Road",
+   "arrived_s": 951.48,
+   "arrived": "14:27:45.816",
+   "left_s": 961.37
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 961.37,
+   "arrived": "14:27:55.709",
+   "left_s": 1051.82
+  },
+  {
+   "map": 1003,
+   "name": "(a 1 s stop off The Field West of Amherst, screen black)",
+   "arrived_s": 1051.82,
+   "arrived": "14:29:26.160",
+   "left_s": 1053.66
+  },
+  {
+   "map": 1000,
+   "name": "Rainbow Street: The Field West of Amherst",
+   "arrived_s": 1053.66,
+   "arrived": "14:29:27.991",
+   "left_s": 1094.59
+  },
+  {
+   "map": 50,
+   "name": "Maple Road: A Split Road",
+   "arrived_s": 1094.59,
+   "arrived": "14:30:08.925",
+   "left_s": 1234.28
+  },
+  {
+   "map": 60,
+   "name": "Southperry",
+   "arrived_s": 1234.28,
+   "arrived": "14:32:28.614",
+   "left_s": 1282.07
+  },
+  {
+   "map": 10000000,
+   "name": "Victoria Island: Lith Harbor",
+   "arrived_s": 1282.07,
+   "arrived": "14:33:16.403",
+   "left_s": null
+  }
+ ],
+ "steps": [
+  {
+   "t_s": 77.59,
+   "clock": "14:13:11.921",
+   "map": 40,
+   "event": "accept",
+   "quest": 1006,
+   "quest_name": "Sam's Suggestion (name from 1009's prerequisite)",
+   "level_needed": null,
+   "level_now": 1,
+   "npc": 9,
+   "npc_name": "Sam?",
+   "owner_at": [
+    1793,
+    335
+   ]
+  },
+  {
+   "t_s": 122.04,
+   "clock": "14:13:56.373",
+   "map": 40,
+   "event": "level",
+   "level": 2
+  },
+  {
+   "t_s": 253.06,
+   "clock": "14:16:07.397",
+   "map": 50,
+   "event": "accept",
+   "quest": 1007,
+   "quest_name": "Letter for Lucas",
+   "level_needed": 2,
+   "level_now": 2,
+   "npc": 10,
+   "npc_name": "Maria",
+   "owner_at": [
+    77,
+    158
+   ]
+  },
+  {
+   "t_s": 271.43,
+   "clock": "14:16:25.763",
+   "map": 50,
+   "event": "complete",
+   "quest": 1006,
+   "quest_name": "Sam's Suggestion (name from 1009's prerequisite)",
+   "level_needed": null,
+   "level_now": 2,
+   "npc": 11,
+   "npc_name": "Mai",
+   "owner_at": [
+    1449,
+    125
+   ]
+  },
+  {
+   "t_s": 271.61,
+   "clock": "14:16:25.941",
+   "map": 50,
+   "event": "level",
+   "level": 3
+  },
+  {
+   "t_s": 278.24,
+   "clock": "14:16:32.580",
+   "map": 50,
+   "event": "accept",
+   "quest": 1009,
+   "quest_name": "Mai's Training: 10 Blue Snail, 10 Shroom, 5 Red Snail",
+   "level_needed": 3,
+   "level_now": 3,
+   "npc": 11,
+   "npc_name": "Mai",
+   "owner_at": [
+    1449,
+    125
+   ]
+  },
+  {
+   "t_s": 342.25,
+   "clock": "14:17:36.583",
+   "map": 50,
+   "event": "level",
+   "level": 4
+  },
+  {
+   "t_s": 410.01,
+   "clock": "14:18:44.340",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1007,
+   "quest_name": "Letter for Lucas",
+   "level_needed": 2,
+   "level_now": 4,
+   "npc": 17,
+   "npc_name": "Lucas",
+   "owner_at": [
+    1432,
+    154
+   ]
+  },
+  {
+   "t_s": 411.09,
+   "clock": "14:18:45.425",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1008,
+   "quest_name": "Lucas's Reply",
+   "level_needed": null,
+   "level_now": 4,
+   "npc": 17,
+   "npc_name": "Lucas",
+   "owner_at": [
+    1432,
+    154
+   ]
+  },
+  {
+   "t_s": 522.16,
+   "clock": "14:20:36.499",
+   "map": 50,
+   "event": "level",
+   "level": 5
+  },
+  {
+   "t_s": 529.5,
+   "clock": "14:20:43.837",
+   "map": 50,
+   "event": "complete",
+   "quest": 1008,
+   "quest_name": "Lucas's Reply",
+   "level_needed": null,
+   "level_now": 5,
+   "npc": 10,
+   "npc_name": "Maria",
+   "owner_at": [
+    502,
+    235
+   ]
+  },
+  {
+   "t_s": 567.99,
+   "clock": "14:21:22.321",
+   "map": 50,
+   "event": "level",
+   "level": 6
+  },
+  {
+   "t_s": 650.96,
+   "clock": "14:22:45.298",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1013,
+   "quest_name": "Rain's Maple Quiz 1 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 664.03,
+   "clock": "14:22:58.363",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1013,
+   "quest_name": "Rain's Maple Quiz 1 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 665.23,
+   "clock": "14:22:59.563",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1014,
+   "quest_name": "Rain's Maple Quiz 2 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 672.48,
+   "clock": "14:23:06.814",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1014,
+   "quest_name": "Rain's Maple Quiz 2 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 673.93,
+   "clock": "14:23:08.263",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1015,
+   "quest_name": "Rain's Maple Quiz 3 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 680.78,
+   "clock": "14:23:15.114",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1015,
+   "quest_name": "Rain's Maple Quiz 3 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 683.11,
+   "clock": "14:23:17.446",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1016,
+   "quest_name": "Rain's Maple Quiz 4 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 687.98,
+   "clock": "14:23:22.314",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1016,
+   "quest_name": "Rain's Maple Quiz 4 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 689.38,
+   "clock": "14:23:23.713",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1017,
+   "quest_name": "Rain's Maple Quiz 5 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 699.26,
+   "clock": "14:23:33.596",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1017,
+   "quest_name": "Rain's Maple Quiz 5 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 699.83,
+   "clock": "14:23:34.162",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1018,
+   "quest_name": "Rain's Maple Quiz 6 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 705.23,
+   "clock": "14:23:39.563",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1018,
+   "quest_name": "Rain's Maple Quiz 6 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 6,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 705.4,
+   "clock": "14:23:39.737",
+   "map": 1010,
+   "event": "level",
+   "level": 7
+  },
+  {
+   "t_s": 706.53,
+   "clock": "14:23:40.862",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1019,
+   "quest_name": "Rain's Maple Quiz 7 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 7,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 712.71,
+   "clock": "14:23:47.046",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1019,
+   "quest_name": "Rain's Maple Quiz 7 (answers stay in the client)",
+   "level_needed": 5,
+   "level_now": 7,
+   "npc": 19,
+   "npc_name": "Rain",
+   "owner_at": [
+    -291,
+    274
+   ]
+  },
+  {
+   "t_s": 716.51,
+   "clock": "14:23:50.846",
+   "map": 1010,
+   "event": "accept",
+   "quest": 1012,
+   "quest_name": "Pio's Collecting Recycled Goods: 2 Rusty Screw, 2 Old Wooden Board (boxes)",
+   "level_needed": 5,
+   "level_now": 7,
+   "npc": 18,
+   "npc_name": "Pio",
+   "owner_at": [
+    -222,
+    274
+   ]
+  },
+  {
+   "t_s": 753.11,
+   "clock": "14:24:27.444",
+   "map": 1010,
+   "event": "complete",
+   "quest": 1012,
+   "quest_name": "Pio's Collecting Recycled Goods: 2 Rusty Screw, 2 Old Wooden Board (boxes)",
+   "level_needed": 5,
+   "level_now": 7,
+   "npc": 18,
+   "npc_name": "Pio",
+   "owner_at": [
+    463,
+    274
+   ]
+  },
+  {
+   "t_s": 926.27,
+   "clock": "14:27:20.603",
+   "map": 50,
+   "event": "complete",
+   "quest": 1009,
+   "quest_name": "Mai's Training: 10 Blue Snail, 10 Shroom, 5 Red Snail",
+   "level_needed": 3,
+   "level_now": 7,
+   "npc": 11,
+   "npc_name": "Mai",
+   "owner_at": [
+    2095,
+    247
+   ]
+  },
+  {
+   "t_s": 927.35,
+   "clock": "14:27:21.687",
+   "map": 50,
+   "event": "accept",
+   "quest": 1010,
+   "quest_name": "Mai's Final Training",
+   "level_needed": null,
+   "level_now": 7,
+   "npc": 11,
+   "npc_name": "Mai",
+   "owner_at": [
+    2095,
+    247
+   ]
+  },
+  {
+   "t_s": 1134.74,
+   "clock": "14:30:49.078",
+   "map": 50,
+   "event": "complete",
+   "quest": 1010,
+   "quest_name": "Mai's Final Training",
+   "level_needed": null,
+   "level_now": 7,
+   "npc": 11,
+   "npc_name": "Mai",
+   "owner_at": [
+    2010,
+    97
+   ]
+  },
+  {
+   "t_s": 1134.87,
+   "clock": "14:30:49.209",
+   "map": 50,
+   "event": "level",
+   "level": 8
+  },
+  {
+   "t_s": 1250.31,
+   "clock": "14:32:44.641",
+   "map": 60,
+   "event": "accept",
+   "quest": 1011,
+   "quest_name": "Biggs's Collection of Items: 10 Blue Snail Shell, 1 Orange Mushroom Cap",
+   "level_needed": 3,
+   "level_now": 8,
+   "npc": 12,
+   "npc_name": "Biggs",
+   "owner_at": [
+    434,
+    287
+   ]
+  },
+  {
+   "t_s": 1255.7,
+   "clock": "14:32:50.040",
+   "map": 60,
+   "event": "complete",
+   "quest": 1011,
+   "quest_name": "Biggs's Collection of Items: 10 Blue Snail Shell, 1 Orange Mushroom Cap",
+   "level_needed": 3,
+   "level_now": 8,
+   "npc": 12,
+   "npc_name": "Biggs",
+   "owner_at": [
+    434,
+    287
+   ]
+  },
+  {
+   "t_s": 1278.9,
+   "clock": "14:33:13.238",
+   "map": 60,
+   "event": "npc_talk",
+   "npc_object": 69,
+   "npc_name": "Shanks (the ship)",
+   "owner_at": [
+    2773,
+    47
+   ],
+   "dialog": "S 0x55b script text, C 0xf5 answers: Yes (03 01), then Next twice; 150 mesos; set field Lith Harbor"
+  },
+  {
+   "t_s": 1282.07,
+   "clock": "14:33:16.403",
+   "map": 60,
+   "event": "level",
+   "level": 9
+  }
+ ]
+}

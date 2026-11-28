@@ -637,7 +637,8 @@ def double_click_seconds():
 # Platform-neutral key names -> X keysyms (letters and digits: their own keysym).
 KEYS = {"left": XK.XK_Left, "right": XK.XK_Right, "up": XK.XK_Up, "down": XK.XK_Down, "shift": XK.XK_Shift_L,
         "esc": XK.XK_Escape, "enter": XK.XK_Return, "alt": XK.XK_Alt_L, "ctrl": XK.XK_Control_L, "space": XK.XK_space,
-        "tab": XK.XK_Tab, "f8": XK.XK_F8, "f10": XK.XK_F10, "backspace": XK.XK_BackSpace}
+        "tab": XK.XK_Tab, "f8": XK.XK_F8, "f10": XK.XK_F10, "backspace": XK.XK_BackSpace,
+        "backslash": XK.XK_backslash}   # (Key Bindings: tools/setup_character.py)
 
 
 def _keycode(key):
