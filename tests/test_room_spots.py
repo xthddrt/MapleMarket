@@ -58,15 +58,16 @@ try:
     store.server_rooms = lambda: None
     checks.append(("no table from the server: this PC's own crawls decide too", store.roomy_places(), []))
     # rooms 1-7 with a free door spot, counted in the last hour: first, the busiest channel first (channel 2, then 1,
-    # then 30), then the 2-4 free spot rooms; not room 8, not 2 h old, not a room whose door spot is taken
+    # not channel 30's: 3 shops, not almost full), then the 2-4 free spot rooms; not room 8, not 2 h old, not a room whose
+    # door spot is taken
     door = lambda ch, room, free, age, d: dict(row(ch, room, free, age), door=d)
-    store.server_rooms = lambda: [row(4, 7, 3, 5), door(30, 6, 5, 10, 70), door(1, 4, 1, 50, 190), door(2, 5, 1, 59, 70),
+    store.server_rooms = lambda: [row(4, 7, 3, 5), dict(door(30, 6, 3, 10, 70), shops=3), door(1, 4, 1, 50, 190), door(2, 5, 1, 59, 70),
                                   door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None)]
-    checks.append(("a free door spot in rooms 1-7 first, the best channel first, then the 2-4 free spot rooms",
-                   store.roomy_places(), [(2, 5), (1, 4), (30, 6), (3, 8), (6, 6), (4, 7), (5, 6)]))
+    checks.append(("a free door spot in rooms 1-7 first, the best channel first, only almost full rooms, then the 2-4 free spot rooms",
+                   store.roomy_places(), [(2, 5), (1, 4), (3, 8), (6, 6), (4, 7), (5, 6)]))
     # (owner, 2026-11-27: "a higher priority for closer to portal spots"): the door rooms are remembered, so there only a
     # door spot is taken, and a last spot that wasn't by the door isn't gone back to while there are door rooms to try
-    checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4), (30, 6)}))
+    checks.append(("the door rooms remembered (a door spot only there)", set(store.DOOR_PICKS), {(2, 5), (1, 4)}))
     import json as _json, tempfile as _tf
     saved_last = store.LAST_SPOT
     store.LAST_SPOT = _tf.mktemp(suffix=".json")

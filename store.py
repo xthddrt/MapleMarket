@@ -2776,16 +2776,24 @@ DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free a
 DOOR_PICKS = set()   # the pairs roomy_places last put first for their door spot: there, a door spot only (look_for_space)
 
 
+def almost_full(r):
+    """A room of the server's table with ROOMY_FULL of its places taken (its shops / (its shops + its free spots))."""
+    return r.get("shops", 0) >= ROOMY_FULL * (r.get("shops", 0) + r["free"])
+
+
 def door_places(table, rooms=None):
     """The channel-room pairs of the server's table whose door spot was free when last counted (room_space.door_spot:
     on the door's floor, one of the 2 store places nearest the door on either side), in DOOR_ROOMS, counted under
     DOOR_FRESH_MIN ago, not just looked into for nothing: the best channel first (room_space.CHANNEL_TRAFFIC), then the
     newest count. Owner, 2026-11-26: "a door spot or within the closest 2 shops ... in rooms 1 to 7 ... in best
-    channels". Rare: free in 2.6% of the looks at rooms 1-7, 0.3% in channels 1-5, 8.5% in room 6."""
+    channels". Rare: free in 2.6% of the looks at rooms 1-7, 0.3% in channels 1-5, 8.5% in room 6. Only an almost full
+    room (almost_full, up to ROOMY[1] free; owner, 2026-11-27, after a store opened in ch 32 room 6 with 3 shops: "goes
+    for a almost full room with near portal spot")."""
     want = set(DOOR_ROOMS) & set(ARRIVAL_SIGN_Y if rooms is None else rooms)
     return [p for _, _, p in sorted((-room_space.CHANNEL_TRAFFIC.get(r["channel"], 1.0), r["age_min"], (r["channel"], r["room"]))
                                     for r in table or ()
                                     if r.get("door") is not None and r["room"] in want and r["age_min"] <= DOOR_FRESH_MIN
+                                    and r["free"] <= ROOMY[1] and almost_full(r)
                                     and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
 
 
@@ -2816,8 +2824,7 @@ def roomy_places(db=None, rooms=None):
         #  free, passed before the fullness check)
         want = set(ARRIVAL_SIGN_Y if rooms is None else rooms)
         picks = [p for _, p in sorted((r["age_min"], (r["channel"], r["room"])) for r in table
-                                      if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1]
-                                      and r.get("shops", 0) >= ROOMY_FULL * (r.get("shops", 0) + r["free"])
+                                      if r["room"] in want and ROOMY[0] <= r["free"] <= ROOMY[1] and almost_full(r)
                                       and r["age_min"] <= ROOMY_FRESH_H * 60
                                       and time.time() - NO_SPOT.get((r["channel"], r["room"]), 0.0) > NO_SPOT_S)]
         door = door_places(table, rooms)
