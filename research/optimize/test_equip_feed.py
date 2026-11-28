@@ -52,11 +52,12 @@ def main(argv=None):
         if p is None or p["n"] != ns[i]:
             miss["n"] += 1
             continue
-        miss["fair"] += abs(np.log10(p["fair"]) - P[i]) > 1e-9
-        miss["c1"] += p["c1"] != c1
+        miss["fair"] += abs(np.log10(p["raw"]["fair"]) - P[i]) > 1e-9   # (raw: before the buyer's demand discount)
+        miss["c1"] += p["raw"]["c1"] != c1
         # the tab's decision (review/equip_deviation.html) on the tab's numbers against the buyer's
-        f, price = 10 ** P[i], float(m["price"][i])
-        fu = min(f, c1) if c1 is not None and ns[i] < EF.CONS_N else f
+        d = p["demand"]   # (the buyer's demand discount, equip_feed.DEMAND_K, on the tab's fair and cheapest listing alike)
+        f, price = 10 ** P[i] * d, float(m["price"][i])
+        fu = min(f, c1 * d) if c1 is not None and ns[i] < EF.CONS_N else f
         tab_buy = f >= EF.MIN_FAIR and price <= EF.share(fu) * fu
         buyer_buy = p["fair"] >= EF.MIN_FAIR and price <= p["bid"]
         miss["decision"] += tab_buy != buyer_buy and not p["stale"]   # (the stale cap is the buyer's own, not on the tab)

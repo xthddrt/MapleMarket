@@ -796,3 +796,15 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    +9.75M). The Deviation tab's Refit (fit_bid_scurve.fit_capped, SHARE 0.02) fits the same way under the page's cap;
    both tab pages show each kind's top and the cap. Every PC needs `git pull` and a restart. Tests: tests/test_buy_s_curve.py,
    equip_feed.self_check.
+63. **Equipment: a demand discount on the fair and on the cheapest other listing (2026-11-28)**: "i feel like equipments
+   don't sell as fast as scrolls and nx ... the fair pricing of equipments need to be improved so that these slow selling
+   ones are fair less"; "i also want to undercut rivals. can you do the discount to fair applied to discount to cheapest
+   other listing when you do factor in cheapest other listing"; "i really don't want to hold inventory". equip_feed.price:
+   fair, the cheapest other listing and the cheapest unsold copy each x (1 - 0.14 / sqrt(1 + identical sales in the last
+   3 days)): -14% with none, -10% with 1, -7% with 3, -3% at the table's 20 (DEMAND_K, DEMAND_D); the bid, the 40k floor,
+   the list price and the 24 h reprice all take them so. From 45,967 sales (research/equip_scrolled/assess_2026-11-28):
+   a group's middle sale against its fair is 0.86 with no sale in 3 days, 0.90, 0.92, 0.94 at 3-5, 0.97 at 12-29, 1.00 at
+   30+; out of sample 0.99-1.02 of the discounted fair at every count. Our 30 matched buys replayed: 27 still bought, not
+   Dark Shadow (under the floor) nor Steel Slain (over the bid), 186 of 555 equipment relistings. Known cost: price doesn't
+   speed an equipment sale in the market data (day-1 10-14% from 0.6 to 1.05 of fair), and the busiest groups sit ~2% low.
+   The Equipment tab still shows the fair before the discount. Tests: equip_feed.self_check.

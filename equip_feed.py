@@ -50,6 +50,11 @@ CURVE = {"lo": 0.28, "hi": 1.06, "mid": 3_578_400, "g": 1.63, "cap": 0.80}   # (
 #  fitted under the 0.80 cap, owner 2026-11-27, "i like the fit of C: fit with the cap in the fit. at 2%" (OWNER_DECISIONS
 #  62; research/optimize/scurve_cap_fit.py): the bid is min(cap, the S); was, that morning, 2.5% on a 0.20 floor,
 #  0.75 top: 971,269 / 1.47; before that 0.25 / 1,097,637 / 1.90, the 2% fit of 11-21)
+DEMAND_K, DEMAND_D = 0.14, 3   # the demand discount: fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
+# days)), -14% with none, -10% with 1, -7% with 3, -3% at the table's 20 (owner, 2026-11-28: "slow selling ones are fair
+# less"; 45,967 sales: a group's middle sale against its fair 0.86 with none, 0.90, 0.92, 0.94 at 3-5, 0.97 at 12-29; out
+# of sample 0.99-1.02 of the discounted fair at every count). The cheapest other listing and the cheapest unsold copy are
+# cut the same way where they count (owner: "i also want to undercut rivals ... i really don't want to hold inventory")
 STALE_H, STALE_N = 24, 3                              # newest sale older than this: fair used at most the lowest of the last STALE_N
 
 
@@ -108,7 +113,9 @@ def serial_key(serial):
 
 
 def price(group, seller, serial, now_ms=None):
-    """{n, na, fair, c1, sell, stood, fair_used, bid, newest, stale} of a copy of this group (the table's {"s": [[price,
+    """{n, na, fair, c1, sell, stood, fair_used, bid, newest, stale, n3, demand, raw} of a copy of this group (fair, c1
+    and stood after the demand discount, DEMAND_K: `demand` its factor, n3 the identical sales in the last DEMAND_D days,
+    raw the three before it) (the table's {"s": [[price,
     seller, serial, t]] its sales in time order (t: ms; newest: the latest t of those counted, None without times), "a":
     [[price, seller, serial]] its live asks, "w": the same of the copies listed in the last STOOD_D days and not seen sold,
     each at its latest listing}) offered by seller, or None under IDENT_MIN sales. now_ms: now (a test's)."""
@@ -123,19 +130,25 @@ def price(group, seller, serial, now_ms=None):
     asks = [math.log10(p) for p, s, c in group["a"] if s != seller and (serial is None or serial_key(c) != serial)]
     asks = [a for a in asks if a <= s5 + math.log10(ASK_MAX)]
     fair = 0.5 * s5 + 0.5 * percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else s5
-    fair = 10 ** fair
-    c1 = round(10 ** min(asks)) if asks else None
-    match = [10 ** a for a in asks if 10 ** a > share(fair) * fair]   # (an ask we would buy ourselves: a bargain, no offer)
+    now = time.time() * 1000 if now_ms is None else now_ms
+    times = [t[0] for _, t in used if t]
+    n3 = sum(t > now - DEMAND_D * 86_400_000 for t in times) if len(times) == n else None   # (a table without times: no cut)
+    d = 1 - DEMAND_K / math.sqrt(1 + n3) if n3 is not None else 1.0
+    raw = {"fair": 10 ** fair, "c1": round(10 ** min(asks)) if asks else None}
+    fair = raw["fair"] * d
+    c1 = round(raw["c1"] * d) if asks else None
+    match = [10 ** a * d for a in asks if 10 ** a > share(fair) * fair]   # (an ask we would buy ourselves: a bargain, no offer)
     sell = min(fair, min(match)) if match and n < CONS_N else fair
     stood = [p for p, s, c in group.get("w", ()) if s != seller and (serial is None or serial_key(c) != serial)]
-    stood = min(stood) if stood else None
+    raw["stood"] = min(stood) if stood else None
+    stood = round(raw["stood"] * d) if stood else None
     fu = min(sell, stood) if stood is not None else sell
-    newest = max((t[0] for _, t in used if t), default=None)
-    stale = newest is not None and (time.time() * 1000 if now_ms is None else now_ms) - newest > STALE_H * 3_600_000
+    newest = max(times, default=None)
+    stale = newest is not None and now - newest > STALE_H * 3_600_000
     if stale:
         fu = min(fu, min(sales[-STALE_N:]))
     return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "fair_used": fu, "bid": share(fu) * fu,
-            "newest": newest, "stale": stale}
+            "newest": newest, "stale": stale, "n3": n3, "demand": d, "raw": raw}
 
 
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
@@ -206,6 +219,21 @@ def self_check():
     # the owner's case: a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought
     wg = {"s": [[33_000_000, "a", "01", 0], [28_499_999, "b", "02", 1], [26_499_999, "c", "03", 2], [26_400_000, "d", "04", 3],
                 [29_999_999, "e", "05", 4]], "a": []}
+    # the demand discount (owner, 2026-11-28): by the identical sales of the last 3 days, on the fair, the cheapest other
+    # listing and the cheapest unsold copy alike; the 40k floor on the discounted fair; a table without times: none
+    D_ = 24 * H_
+    ts = {"s": [[100_000, "a", "01", 1 * D_], [100_000, "b", "02", 2 * D_], [100_000, "c", "03", 3 * D_]],
+          "a": [[90_000, "r", "09"]], "w": [[80_000, "q", "08"]]}
+    p0, p3 = price(ts, "x", None, now_ms=10 * D_), price(ts, "x", None, now_ms=3.5 * D_)
+    assert p0["n3"] == 0 and abs(p0["demand"] - 0.86) < 1e-9 and round(p0["fair"]) == 86_000 and p0["raw"]["fair"] > 99_999
+    assert p0["c1"] == 77_400 and round(p0["sell"]) == 77_400 and p0["stood"] == 68_800 and p0["raw"] == {
+        "fair": p0["raw"]["fair"], "c1": 90_000, "stood": 80_000}
+    assert p3["n3"] == 3 and abs(p3["demand"] - 0.93) < 1e-9 and round(p3["fair"]) == 93_000 and p3["c1"] == 83_700
+    assert price({"s": [r[:3] for r in ts["s"]], "a": ts["a"]}, "x", None)["demand"] == 1.0
+    low = {"s": [[45_000, "a", "01", 1 * D_], [45_000, "b", "02", 2 * D_], [45_000, "c", "03", 3 * D_]], "a": []}
+    assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]            # (41,850: over the floor)
+    ok, why, _ = decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=10 * D_)      # (38,700: under it)
+    assert not ok and "under 40,000" in why
     # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27)
     assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
     assert decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
