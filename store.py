@@ -587,6 +587,20 @@ def npc_bound(inventory):
 UNSOLD_H = 24   # held this long unsold: priced down to the cheapest identical offer (equip_fair)
 
 
+def npc_only(copy):
+    """True for an equipment copy this display sells only to an NPC, never lists: its serial in config.local.json's
+    "npc_only" (a one-off, set by hand; owner, 2026-11-28: a Dark Shadow "just be sold to npc if there is another npc
+    trip", "this is just a one off. so don't make it hardcoded"). It goes with an NPC trip (npc_bound), not one of its
+    own: a trip needs NPC_TRIP_MIN."""
+    import equip_feed
+    import sync_client
+    try:
+        keys = {equip_feed.serial_key(s) for s in sync_client.load_config().get("npc_only") or []}
+    except Exception:   # noqa: BLE001  (no config: nothing set by hand)
+        return False
+    return bool(copy and copy.get("serial") and equip_feed.serial_key(copy["serial"]) in keys)
+
+
 def equip_fair(item_id, copy, bought_at=None, ours=()):
     """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
@@ -599,6 +613,8 @@ def equip_fair(item_id, copy, bought_at=None, ours=()):
     copy we hold: none of them is a sale, an offer or an unsold copy to price another by (owner, 2026-11-27, two identical
     Rowers listed 342,999 and 255,999: the table still had the one bought at 06:28 as its seller's live 50,000 ask, and
     it pulled the other's fair from 350,000 to 261,399). None: no table, or under 3 such sales."""
+    if npc_only(copy):
+        return None   # (npc_sell then: sold to an NPC)
     import buyer
     import equip_feed
     import packet_shop
@@ -940,7 +956,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
                 fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid), ours)
                 if fair_copy is None:
-                    notes.append(f"{s['name']}: " + ("sold to an NPC (the equipment table can't price this copy)"
+                    notes.append(f"{s['name']}: " + (("sold to an NPC (" + ("config.local.json's npc_only" if npc_only(s.get("copy")) else
+                                                                          "the equipment table can't price this copy") + ")")
                                                      if npc_sell(tab, iid, s.get("copy")) else
                                                      "no price for this copy in the equipment table: not listed"))
                     continue

@@ -20,7 +20,7 @@ import shop_reader as sr  # noqa: E402
 import store  # noqa: E402
 
 checks = []
-NPC = {4010005: 100, 2000005: 2500, 2040502: 1, 5000000: 0, 1050028: 19800}   # (game_items' npc_price)
+NPC = {4010005: 100, 2000005: 2500, 2040502: 1, 5000000: 0, 1050028: 19800, 1040067: 7000}   # (game_items' npc_price)
 buyer.npc_price = lambda iid: NPC.get(iid, 0)
 TRADED = {2040502, 5000000}
 buyer.traded = lambda iid: iid in TRADED
@@ -67,6 +67,12 @@ checks.append(("npc_sell: an ore, a Power Elixir (not traded, an NPC price): yes
                (store.npc_sell("etc", 4010005), store.npc_sell("use", 2000005)), (True, True)))
 checks.append(("... a stat scroll (traded), NX (cash tab): no", (store.npc_sell("use", 2040502),
                                                                 store.npc_sell("cash", 5000000)), (False, False)))
+import sync_client  # noqa: E402
+sync_client.load_config = lambda: {"npc_only": ["3cb6049d40d06903"]}
+checks.append(("... a copy whose serial config.local.json's npc_only holds (owner 2026-11-28, a one-off): no price to "
+               "list, sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
+                                        store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
+checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
 store.equip_fair = lambda iid, copy: {"good": 90_000.0}.get((copy or {}).get("is"))
 checks.append(("... an equipment copy the table prices: no; one it can't: yes",
                (store.npc_sell("equip", 1050028, {"is": "good"}), store.npc_sell("equip", 1050028, {"is": "odd"})),
