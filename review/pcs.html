@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCs · MapleStory Market</title>
+<style>
+  /* the look of deviation.html */
+  :root {
+    --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
+    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --on-ink: #121212; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                 border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  .muted { color: var(--muted); }
+  .sum { display: flex; gap: 18px; flex-wrap: wrap; align-items: baseline; }
+  .sum b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); }
+  th.l, td.l { text-align: left; }
+  td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .live .dot { background: var(--ok); } .quiet .dot { background: var(--warn); } .down .dot { background: var(--bad); }
+  tr.down td { opacity: .7; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button class="on">PCs</button></div>
+</header>
+<main>
+  <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
+  <div class="tbl"><table>
+    <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">Status</th><th>Last log line</th><th class="l">Doing (its last log line)</th>
+      <th>Last room visit</th><th>Shops read, 1 h</th><th>Active, 12 h</th><th>Active, 24 h</th><th>Restarts, 12 h</th><th>Buy orders, 24 h</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <p class="muted" id="note"></p>
+</main>
+<script>
+let data = null, fetchedAt = 0;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function ago(ts) {   // a UTC "…Z" time as "12 s", "4 min", "3 h" ago, from the server's clock
+  if (!ts) return "—";
+  const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
+  return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400)} d`;
+}
+const hrs = v => v == null ? "—" : `${v.toFixed(1)} h`;
+function render() {
+  if (!data) return;
+  const n = k => data.pcs.filter(p => p.status === k).length;
+  document.getElementById("sum").innerHTML =
+    `<span><b style="color:var(--ok)">${n("live")}</b> live</span><span><b style="color:var(--warn)">${n("quiet")}</b> quiet</span>` +
+    `<span><b style="color:var(--bad)">${n("down")}</b> down</span>` +
+    (data.stale ? `<span>stalest channel <b>${ago(data.stale.worst_at)}</b> <span class="muted">(ch ${data.stale.worst_channel})</span></span>` +
+                  `<span>median channel <b>${ago(data.stale.median_at)}</b></span>` : "") +
+    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min · a channel is as old as its stalest room's last full read</span>`;
+  document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
+    <td class="l"><b>${esc(p.name)}</b></td>
+    <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status}</td>
+    <td>${ago(p.log_at)}</td><td class="l line">${esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${hrs(p.active_12h)}</td><td>${hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
+    <td>${p.orders_24h || "—"}${p.order_at ? ` <span class="muted">(${ago(p.order_at)})</span>` : ""}</td></tr>`).join("");
+  document.getElementById("note").textContent = `Live: a log line in the last ${data.live_s / 60} min (up to ` +
+    `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
+    `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again (gone, stuck, a GPU hang), in all = every start (deploys too); shops read count the scraping only.`;
+}
+async function load() {
+  try {
+    const r = await fetch("/api/pcs");
+    data = await r.json(); fetchedAt = Date.now(); render();
+  } catch (e) {
+    document.getElementById("sum").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
+  }
+}
+load(); setInterval(load, 120000); setInterval(render, 5000);
+</script>
+</body>
+</html>

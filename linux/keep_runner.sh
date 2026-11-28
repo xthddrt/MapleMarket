@@ -26,8 +26,8 @@ runner_up() {   # this folder's runner only (another display's runs from another
   done
   return 1
 }
-start() {
-  local cmd="MM_DISPLAY=$D setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $ARGS >> logs/own_display_run.log 2>&1 < /dev/null & disown"
+start() {   # $1: why (the runner's log says it: "Started ... (by the keeper: $1)", the PCs tab's unplanned restarts)
+  local cmd="MM_STARTED_BY='keeper: ${1//\'/}' MM_DISPLAY=$D setsid nohup linux/own_display.sh .venv/bin/python task_runner.py $ARGS >> logs/own_display_run.log 2>&1 < /dev/null & disown"
   echo "=== $(date '+%F %T') keeper: start the runner on $D" >> logs/own_display_run.log
   systemd-run --user --scope -q --unit="mm$N-runner-k$(date +%H%M%S)" bash -c "$cmd" ||
     { say "systemd-run failed: the runner starts in the keeper's own scope"; bash -c "$cmd"; }
@@ -66,7 +66,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
       rm -f logs/offline_until
       [ -f stop_now.txt ] && { say "stop_now.txt found while out: not started again; the keeper ends"; exit 0; }
       say "the login limit has room again: starting the runner"
-      start; last=$(date +%s)
+      start "the login limit has room again"; last=$(date +%s)
       continue
     fi
     asked=$(tail -n 5 "$crawl" 2>/dev/null | grep -m1 -o -E 'stop_(now|after_pass)\.txt found')
@@ -88,6 +88,6 @@ while [ "$(date +%s)" -lt "$END" ]; do
     for _ in $(seq 20); do xwayland >/dev/null || break; sleep 0.5; done
     pkill -KILL -u "$(id -u)" -f "^Xwayland $D( |\$)"
   fi
-  start; n=$((n + 1)); last=$(date +%s)
+  start "$why"; n=$((n + 1)); last=$(date +%s)
 done
 say "${1:-12} h done; the runner is left running"

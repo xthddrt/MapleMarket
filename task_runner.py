@@ -172,7 +172,8 @@ sys.stdout = sys.stderr = HangWatchLog()
 import threading as _threading   # noqa: E402
 _threading.Thread(target=_hang_watch, name="hang watch", daemon=True).start()
 faulthandler.enable(file=log)   # (a real crash, e.g. an access violation, still says where it was)
-print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}")
+print(f"Started {datetime.now():%Y-%m-%d %H:%M:%S}" + (f" (by the {os.environ['MM_STARTED_BY']})"
+                                                        if os.environ.get("MM_STARTED_BY") else ""))
 try:
     # The process's settings for a long scrape. Windows: scheduled tasks start at below-normal priority, and
     # while the game is in front Windows also puts them in power-saving "efficiency mode", which made OCR about
