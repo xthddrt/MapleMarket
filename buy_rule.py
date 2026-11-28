@@ -46,6 +46,14 @@ def margin(mf, fair, price):
     return (1 - mf["fee"]) * store_price(fair, mf["loc"]) - price
 
 
+def list_profit(fair, price, units=1):
+    """What units bought at price each bring when our store sells them at its real list price (store_price at LIST_AT:
+    2% under fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
+    2026-11-28: "Only fix the profit"; it was counted at fair, ~4% high). The bids stay on fair; margin() is the old
+    rules' own (SAVED's loc 1.0) and decides nothing under USE_S_CURVE."""
+    return units * ((1 - SAVED["fee"]) * store_price(fair, LIST_AT) - price)
+
+
 def units(mf, stackable, qty, fair, price, s0, M):
     """Units of an offer of qty units at price each (fair: the item's fair) to buy, s0 units of it held."""
     if not fair or fair <= 0 or price <= 0 or price > mf["cap"] * fair:

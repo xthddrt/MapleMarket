@@ -244,7 +244,7 @@ def order_units(order):
                                                                                        order.get("item_name")))
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
-                   f"{buy_rule.margin(mf, row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
+                   f"{buy_rule.list_profit(row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
                    + (f", {fair:,.0f} for the trigger: a new NX item" if fair != row["fair"] else "") + ")")
     return want, "the rule buys it"
 
@@ -679,7 +679,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                "kind": row["kind"], "price_each": round(each, 2), "bundle_size": it["bundle_size"], "available": available,
                "fair": row["fair"], "buy_limit": row["buy_limit"], "sell_at": row["sell_at"], "sigma_log10": row["sigma_log10"],
                "below_fair_pct": round(100 * (1 - each / row["fair"]), 1), "stock_cap": row["stock_cap"], "held_before": held,
-               "units": units, "cost": round(units * each), "expected_profit": round(units * (0.97 * row["sell_at"] - each)),
+               "units": units, "cost": round(units * each), "expected_profit": round(buy_rule.list_profit(row["fair"], each, units)),
                "feed_snapshot_ms": _feed["meta"]["snapshot_ms"], "mesos_before": mesos, "skipped": None,
                "item_fair": row.get("item_fair"), "copy_factor": row.get("copy_factor"), "equip": eq}
         if mf is not None:   # (the rule by trading mesos: its numbers, and the profit at our store's price)
@@ -688,8 +688,8 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                                          game_name(it["item_id"], it["item_name"]))),
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
                                                              game_name(it["item_id"], it["item_name"])), 1),
-                       rule_units=want, margin_each=round(buy_rule.margin(mf, row["fair"], each), 1),
-                       expected_profit=round(units * buy_rule.margin(mf, row["fair"], each)))
+                       rule_units=want, margin_each=round(buy_rule.list_profit(row["fair"], each), 1),
+                       expected_profit=round(buy_rule.list_profit(row["fair"], each, units)))
             _z = buy_rule.sd_below(row["fair"], each, row.get("sigma_log10"))   # (OWNER_DECISIONS 38)
             rec.update(sd_below=None if _z is None else round(_z, 2),
                        sigma_trigger=bool(buy_rule.sigma_buy(row["fair"], each, row.get("sigma_log10"))
@@ -882,7 +882,7 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": decided_limit(rec, row), "fair": row["fair"],
-                 "expected_profit": round(units * (0.97 * row["sell_at"] - rec["price_each"])), "for_account": shop,
+                 "expected_profit": round(buy_rule.list_profit(row["fair"], rec["price_each"], units)), "for_account": shop,
                  "ref_image": ref() if ref else None})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
