@@ -2088,6 +2088,9 @@ def back_to_entrance(hwnd, log=print):
 
 ORDER_CHANNEL_TRIES = 15   # a buy order's channel: tried this many times while refused, then given up (owner, 2026-11-26:
                           # "couldn't get to channel keeps trying for up to 15 times of rejection. then give up")
+ORDER_CHANNEL_WAIT_S = 2.25   # ... this long between two tries (owner, 2026-11-28: "the time you wait before a retry just a
+                              # little less. like 25% less": was 3 s, still the store search's, CHANNEL_WAIT_S)
+CHANNEL_WAIT_S = 3.0
 
 
 def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tries_max=None):
@@ -2118,7 +2121,7 @@ def change_channel_persistently(hwnd, ch, log=print, confirm=True, stop=None, tr
             log(f"  channel {ch} still refused after {tries} tries; giving up on it")
             return False
         log(f"  channel {ch} refused (try {tries}); trying again")
-        time.sleep(3)
+        time.sleep(ORDER_CHANNEL_WAIT_S if tries_max is not None else CHANNEL_WAIT_S)
 
 
 def split_affordable(batch, mesos):
