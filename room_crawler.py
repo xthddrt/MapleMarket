@@ -1541,6 +1541,10 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
         # (the server's list has the offer in this slot and its page is shown: bought with no reading of the row;
         #  else the row read on the screen as before)
         listed = bool(got) and on_page
+        if listed:   # (the server's newest list of this shop, our last buy's included: still unsold now, else the old way)
+            now = packet_shop.order_slot(t0, o, newest=True)
+            now = got if now is None else now
+            listed = bool(now) and now[0] == k and now[1] > 0
         if r >= len(rows) or not (listed or sr.row_is_sold(rows[r]) or buyer.row_matches(rows[r], expect)):
             print(f"  fast buy: slot {o['slot']} isn't {o['item_name']} at {o['price']:,} here; reading the room for it")
             left_over.append(o)

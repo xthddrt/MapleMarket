@@ -563,15 +563,17 @@ try:
 
                     def close_ours():   # (just before the trip: the order claimed, the rule and our mesos checked first)
                         if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
-                            print("=== a buy order: our store closed first"
-                                  + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"), flush=True)
-                            store.close_inventory(hwnd)
+                            gone = store.close_store(hwnd)
+                            print("=== a buy order: our store closed first" + ("" if gone else ": IT DIDN'T CLOSE"),
+                                  flush=True)
+                            room_mover.SCREEN_CLEAR[0] = store.close_inventory(hwnd) and gone
                         closed.append(True)
                     try:
                         # (stay: no trip back to the channel it stood in)
                         room_mover.serve_orders(hwnd, print, stay=True, before_trip=close_ours)
                     finally:
                         sr.RUSH = False
+                        room_mover.SCREEN_CLEAR[0] = False   # (never carried past this trip)
                     if closed:   # (no trip: the store still stands, nothing to do again)
                         own_store = False
                         print("=== back to waiting for buy orders", flush=True)

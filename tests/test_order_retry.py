@@ -106,6 +106,15 @@ sr.scroll_list_down = lambda hwnd, a, n: None   # (the notch not taken)
 left = rc.fast_order_visit(None, 5, glasses)
 check("...the wheel not seen to move the list: not bought unread; to the careful way", (seen, [o["id"] for o in left]),
       ([], [155]))
+# (owner, 2026-11-28: no park off the list before each buy: only while the server's newest list still has it unsold)
+page[0], seen[:] = 0, []
+sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
+sr.row_is_sold = lambda row: True   # (the screen's read: never reached by a listed buy)
+packet_shop.order_slot = lambda since, o, newest=False: (6, 0) if newest else (6, 1)   # (sold since the shop opened)
+rc.fast_order_visit(None, 5, glasses)
+check("...sold since the shop opened by the newest list: not listed (parked, read on the screen)", list(seen), [(155, 0, False)])
+sr.row_is_sold = lambda row: False
+packet_shop.order_slot = lambda since, o, newest=False: (6, 1)
 # The server's list of the order's own shop has no such offer: gone, ended so, no screen; another seller's shop opened:
 # the order's shop looked for in the room as before
 saved_p.update({n: getattr(packet_shop, n) for n in ("opened_seller",)})

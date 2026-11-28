@@ -394,7 +394,7 @@ HUMAN_KEY_S = (0.06, 0.1)        # a key held (the scraper: 0.04-0.08)
 HUMAN_REPEAT_S = (0.05, 0.11)    # between taps of the same key (backspaces), no look
 HUMAN_DOUBLE_S = (0.07, 0.12)    # between a double-click's presses (the scraper: 0.06-0.10)
 HUMAN_PACE = [1.0]   # the look, glide, key and typing times above times this; the rest on a point before a press isn't
-                     # (the game must see the cursor there first): store.add_listing's LIST_PACE while it fills the store
+                     # (the game must see the cursor there first; it is for a placed point the cursor rests on already): store.add_listing's LIST_PACE while it fills the store
 _last_key = [None, 0.0]
 
 
@@ -568,7 +568,9 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     tx, ty = gio.cursor_pos()   # where it actually went (kept inside the game window)
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
-    time.sleep(human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) if human() else random.uniform(*PLACED_HOVER_S) if there
+    # (a placed point the cursor already rests on: its hover at HUMAN_PACE too, the game saw it there)
+    time.sleep(human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
+               else random.uniform(*PLACED_HOVER_S) if there
                else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click

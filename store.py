@@ -198,8 +198,12 @@ def close_inventory(hwnd):
         if _store_window_up(f):
             return False   # (left open: an I now would be typed into the store window's text field)
         sr.press_key("i")
-        time.sleep(0.3)
-    return find_inventory(sr.grab(hwnd)) is None
+        end = time.time() + 0.4   # (looked for at once, not after a fixed 0.3 s: owner, 2026-11-28, faster to the portal)
+        while time.time() < end:
+            time.sleep(0.03)
+            if find_inventory(sr.grab(hwnd)) is None:
+                return True
+    return False
 
 
 def click_tab(hwnd, anchor, tab):
@@ -1088,6 +1092,8 @@ LIST_PAUSE_S = (0.15, 0.4)  # ... "and then more normal humanized input speed fo
                             # owner's "for the seller enter speed its still a little too slow", 2026-11-25 23:3x)
 LIST_PACE = 0.7             # ... and the person's look, glide, key and typing times while listing (shop_reader.HUMAN_PACE):
                             # ~8.5-11 s an item before
+OK_PACE = LIST_PACE / 2     # ... from the typed fields to the box's OK (owner, 2026-11-28: "the time between pressing ok
+                            # and after putting in the price and quantity is faster by half"): ~0.33 s, was ~0.67
 
 
 def type_text(text, pace=1.0):
@@ -1404,9 +1410,13 @@ def _add_listing(hwnd, e):
     jx, jy = TO_SELL_BTN_JITTER
     ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-jx, jx), at[1] + TO_SELL_OK[1] + random.randint(-jy, jy))
     left, top, _, _ = sr.client_rect(hwnd)
-    off_fields = lambda: sr.move_mouse(left + ok_at[0], top + ok_at[1])   # noqa: E731
+
+    def off_fields():   # (the glide at OK_PACE, a short rest for the box to redraw, then typing at LIST_PACE again)
+        sr.HUMAN_PACE[0] = OK_PACE
+        sr.move_mouse(left + ok_at[0], top + ok_at[1])
+        time.sleep(random.uniform(0.07, 0.13))
+        sr.HUMAN_PACE[0] = LIST_PACE
     off_fields()
-    time.sleep(0.2)
     f = sr.grab(hwnd)
     got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
     if got_count != str(e["count"]) or got_price != str(e["price"]):
@@ -1419,7 +1429,6 @@ def _add_listing(hwnd, e):
         if got_price != str(e["price"]):
             set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
         off_fields()
-        time.sleep(0.2)
         f = sr.grab(hwnd)
         got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
     if got_count != str(e["count"]) or got_price != str(e["price"]):
@@ -1429,7 +1438,9 @@ def _add_listing(hwnd, e):
         _cancel_to_sell(hwnd, at)
         MISS_MOVED[0] = False
         return False, STOPPED
+    sr.HUMAN_PACE[0] = OK_PACE
     sr.click(hwnd, ok_at[0], ok_at[1], placed=True)
+    sr.HUMAN_PACE[0] = LIST_PACE
     if held is not None:   # (the game server's answer, ~0.1 s after OK: the slot emptied or its count down)
         for _ in range(40):
             time.sleep(0.05)

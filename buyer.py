@@ -1639,13 +1639,20 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     # "if a buy trigger is hit you then re-examine ... there was a mouse hover and mouse either cut off the item listing
     # or the tooltip did"). The item is already matched by then (the hover read its full name): the row is checked for
     # its price, bundle and the start of its name.
-    try:
-        sr.park_cursor(hwnd, anchor)
-        f, _, parked = sr.parked_screen(hwnd, anchor)
-        _tr("cursor parked off the list" + ("" if parked else " (the game didn't show it there: read anyway)"), f)
-    except Exception as e:   # noqa: BLE001
-        _tr(f"parking the cursor failed: {type(e).__name__}: {e}", None)
+    # listed: the server's list just had the row unsold (room_crawler): nothing on it is read, so the cursor goes straight
+    # to it, not parked first (owner, 2026-11-28: "you constantly move the mouse away to the scroll bar before buying
+    # the next one")
+    if listed:
         f = sr.grab(hwnd)
+        _tr("unsold by the server's list: the cursor not parked", f)
+    else:
+        try:
+            sr.park_cursor(hwnd, anchor)
+            f, _, parked = sr.parked_screen(hwnd, anchor)
+            _tr("cursor parked off the list" + ("" if parked else " (the game didn't show it there: read anyway)"), f)
+        except Exception as e:   # noqa: BLE001
+            _tr(f"parking the cursor failed: {type(e).__name__}: {e}", None)
+            f = sr.grab(hwnd)
     if rc.popup_ok_button(f) is not None:
         _tr("a message box was open before the click: closing it", f)
         if not clear_box(hwnd):
@@ -1657,7 +1664,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     if row >= len(rows):
         _tr("row not shown", f, row=row, rows_shown=len(rows), anchor=a)
         return "row not shown"
-    if sr.row_is_sold(rows[row]):
+    if not listed and sr.row_is_sold(rows[row]):   # (listed: the server's list says unsold; a tooltip may cover it)
         _tr("sold before the click", f, row=row, reads=_row_reads(rows))
         return "sold before the click"
     if expect is not None and not listed and not row_matches(rows[row], expect) and \

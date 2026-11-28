@@ -2036,10 +2036,16 @@ def back_into_market(hwnd, log=print):
     return False
 
 
+SCREEN_CLEAR = [False]   # our store and inventory just closed, checked (a buy order's close): the next look skipped
+
+
 def clear_leftovers(hwnd, log=print):
     """Close what a stopped run can leave open: while a shop window, a message box or the Change Channel
     window is open, M and Up go to it (2026-10-10 21:34: a run stopped while opening a shop left its
     window open; the next run "couldn't see our dot", Up did nothing, and it stopped)."""
+    if SCREEN_CLEAR[0]:   # (~0.25 s of looks saved on the way to the portal; owner, 2026-11-28: "a little bit faster")
+        SCREEN_CLEAR[0] = False
+        return
     import channel
     import room_crawler
     if room_crawler.dismiss_popup(hwnd):
