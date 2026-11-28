@@ -202,7 +202,7 @@ def close_inventory(hwnd):
 
 def click_tab(hwnd, anchor, tab):
     dx, dy = TABS[tab]
-    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, jitter_x=5, jitter_y=2)   # (tabs ~33 px apart)
+    sr.click(hwnd, anchor[0] + dx, anchor[1] + dy, *TAB_JITTER)
     time.sleep(0.3)
 
 
@@ -780,27 +780,23 @@ def record_store_rows(rows, why, log=print):
 
 
 # ---------- stage 2: what goes into the store ----------
-SLOTS = 12          # listings a store gets (owner, 2026-11-27: "only lists the most valuable 12 items in a shop per
-                    # listing"; was 18)
-EQUIP_SLOTS = 2     # ... of them equipment and throwing stars at most, the 2 most valuable, and only where the NX and
-                    # the scrolls leave room (owner, 2026-11-27: "if there is atleast 12 nx or scrolls then you list
-                    # those instead of equipments. and you only list the 2 most valuable equipment/stars")
+SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18"; 12 for a day, 2026-11-27); the NX and
+                    # scrolls first, equipment and throwing stars only in the slots they leave (owner, 2026-11-28:
+                    # "prioritize nx and scrolls ... only if theres space you list an equip item + stars"; "no cap for
+                    # equipments. but they are capped by space left after nx and scrolls")
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
-STORE_NAME = "Items"   # the name when what it will list isn't known, or none of it is equipment, NX or a scroll
+STORE_NAME = "Items"   # our store's name (store_name)
 PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "other") of the last plan made in this runner: the name
 
 
 def store_name():
-    """The name typed for our store (owner, 2026-11-25: "Eq Nx Scroll if it has any of those. if not just items. and if
-    just one then just that"): "Eq", "Nx" and "Scroll" for the kinds it lists, in that order ("Eq Scroll", "Nx", ...),
-    else "Items". The name is typed before the items are listed: the last plan made, by count_listable before a search
-    or by the last opening, a reprice's. (Was 2026-10-16: "Scrolls", "NX", "NX and Scrolls"; "Scrolls and more", "Items".)"""
-    kinds = PLANNED_KINDS[0] or ()
-    return " ".join(w for k, w in (("equip", "Eq"), ("NX", "Nx"), ("scroll", "Scroll")) if k in kinds) or STORE_NAME
+    """The name typed for our store: "Items" whatever it lists (owner, 2026-11-28: "the shop name should just be:
+    Items"; was 2026-11-25 "Eq Nx Scroll" for the kinds listed, 2026-10-16 "Scrolls", "NX", "NX and Scrolls", ...)."""
+    return STORE_NAME
 
 
 def note_plan(listings):
@@ -999,18 +995,16 @@ def plan(inventory, feed, buys, listed=(), split=()):
         if e["one"] is not None:
             taken.add(e["one"])
         cands.append(e)
-    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars, at most EQUIP_SLOTS of
-    #  them in the store, in the slots left)
+    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars in the slots left)
     gear = [e for e in cands if is_gear(e)]
     rest = [e for e in cands if not is_gear(e)]
-    gear_listed = sum(1 for r in listed if any(is_gear(e) and _listed_as(e, r) for e in out))
     chosen = rest[:slots]
-    chosen += gear[:max(0, min(slots - len(chosen), EQUIP_SLOTS - gear_listed))]
+    room = slots - len(chosen)
+    chosen += gear[:room]
     for e in rest[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
-    for e in gear[len(chosen) - len(rest[:slots]):]:
-        notes.append(f"{e['name']}: not listed (equipment and stars: the {EQUIP_SLOTS} most valuable, in the slots the "
-                     "NX and scrolls leave)")
+    for e in gear[room:]:
+        notes.append(f"{e['name']}: not listed (equipment and stars: only in the slots the NX and scrolls leave)")
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
@@ -1021,14 +1015,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
 
 
 def is_gear(e):
-    """A listing of equipment or throwing stars (207xxxx): their store slots are EQUIP_SLOTS at most, shown first."""
+    """A listing of equipment or throwing stars (207xxxx): in the slots the NX and scrolls leave, shown first."""
     return e["kind"] == "equip" or e["item_id"] // 10000 == 207
-
-
-def _listed_as(e, r):
-    """A store row already listed (store_all_rows: its name, maybe cut short) is this planned item."""
-    shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
-    return e["name"] == r["item_name"] or e["name"].startswith(shown)
 
 
 # ---------- stage 3: filling the store (before it's opened) ----------
@@ -1046,8 +1034,15 @@ TO_SELL = _template("store_to_sell_title.png")          # the TO SELL box's titl
 CANT_OPEN = _template("store_cant_open_here.png")       # "You can't open a store here"
 NAME_PROMPT = _template("store_name_prompt.png")        # "Please enter the name of your store."
 OPEN_CONFIRM = _template("store_open_confirm.png")      # "Are you sure you want to open your store?"
-TO_SELL_COUNT, TO_SELL_PRICE, TO_SELL_OK = (165, 34), (165, 54), (153, 123)
-TO_SELL_CANCEL = (205, 123)   # (the box's CANCEL, right of OK: Esc could reach the store and ask to close it)
+TO_SELL_COUNT, TO_SELL_PRICE, TO_SELL_OK = (165, 34), (165, 54), (148, 122)   # (OK x 127..169, y 116..129, :8 2026-11-28)
+TO_SELL_CANCEL = (198, 122)   # (the box's CANCEL, right of OK, x 177..219: Esc could reach the store and ask to close it)
+# Where a click may land around its point, (± x, ± y) px: anywhere in a button's middle, not one spot (owner, 2026-11-28:
+# "randomize a little the points they click ... but still stay within the buttons"); every button measured on :8's
+# screen that day, tests/test_store_clicks.py keeps each range inside its button
+TO_SELL_BTN_JITTER = (16, 3)  # the TO SELL box's OK and CANCEL (x 127..169 and 177..219, y 116..129)
+FIELD_CLICK_DX, FIELD_JITTER = 37, (13, 4)   # its count and price fields (x 113..219; the digits end before +22)
+STORE_BTN_JITTER = (30, 4)    # OPEN STORE (x 4..79, y 32..45) and CLOSE STORE (y 52..65) from the store's anchor
+TAB_JITTER = (10, 4)          # an inventory tab (~32 x 19 px around its point)
 TO_SELL_FIELD = (112, 26, 108, 15)                       # the count field's box from the title (x, y, w, h); price +20
 CANT_OPEN_OK = (180, 52)
 NAME_FIELD = (114, 31)
@@ -1114,7 +1109,7 @@ def type_text(text, pace=1.0):
 
 def set_field(hwnd, x, y, value, width=12):
     """Click a text box at (x, y) (its right part: the caret goes to the end), clear it and type value."""
-    sr.click(hwnd, x + 30, y, jitter_x=8, jitter_y=3)   # (the field 108 x 15 px; digits end well left of x + 22)
+    sr.click(hwnd, x + FIELD_CLICK_DX, y, *FIELD_JITTER)
     for _ in range(width):
         sr.press_key("backspace")
         time.sleep(sr.human_s(0.02, 0.05))   # (was nothing between two presses: not a person's)
@@ -1320,7 +1315,7 @@ def stop_now():
 
 def _cancel_to_sell(hwnd, at):
     """The TO SELL box's CANCEL: nothing listed, the item stays in its slot."""
-    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], jitter_x=8, jitter_y=3)
+    sr.click(hwnd, at[0] + TO_SELL_CANCEL[0], at[1] + TO_SELL_CANCEL[1], *TO_SELL_BTN_JITTER)
     time.sleep(0.3)
 
 
@@ -1372,7 +1367,7 @@ def _add_listing(hwnd, e):
     # Drag it in: click the item (it follows the cursor), click the store's list. (A double-click doesn't put an item
     # in the store in this client: 5 variants of timing and position tried live 2026-10-12, none did; owner: "just
     # drag now and remove the double clicking logic".)
-    sr.click(hwnd, cx, cy, jitter_x=6, jitter_y=6)   # (31 px slot: 9 px kept inside it)
+    sr.click(hwnd, cx, cy, jitter_x=8, jitter_y=8)   # (31 px slot: 7 px kept inside it)
     time.sleep(0.25)
     sr.click(hwnd, store_anchor[0] + STORE_LIST_POINT[0], store_anchor[1] + STORE_LIST_POINT[1], jitter_x=35,
              jitter_y=14)   # (anywhere in the list's first rows: it spans anchor x -138..+65, y 92 down; :8, 2026-11-27)
@@ -1398,7 +1393,8 @@ def _add_listing(hwnd, e):
         set_field(hwnd, at[0] + fx, at[1] + fy, value, width=width)
     # (the hand left on the price field covers its last digits: "11999" read "119", 00:21: moved on to OK, where it
     #  goes next and well under the fields; it was parked on the status bar and brought back)
-    ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-8, 8), at[1] + TO_SELL_OK[1] + random.randint(-3, 3))
+    jx, jy = TO_SELL_BTN_JITTER
+    ok_at = (at[0] + TO_SELL_OK[0] + random.randint(-jx, jx), at[1] + TO_SELL_OK[1] + random.randint(-jy, jy))
     left, top, _, _ = sr.client_rect(hwnd)
     off_fields = lambda: sr.move_mouse(left + ok_at[0], top + ok_at[1])   # noqa: E731
     off_fields()
@@ -1687,7 +1683,7 @@ def try_open_here(hwnd, slot=None, ready=None, keep_inventory=False):
                 raise RuntimeError("the ITEM INVENTORY didn't open")
             click_tab(hwnd, inv, "cash")
     x, y = slot_xy(inv, slot)
-    sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=6, jitter_y=6)
+    sr.click(hwnd, x + SLOT_SIZE // 2, y + SLOT_SIZE // 2, double=True, jitter_x=8, jitter_y=8)
     k, at = wait_for(hwnd, [NAME_PROMPT, CANT_OPEN], 1.0 if sr.gio.WINE else BOX_WAIT_S)
     if k is None:   # (the Mac, Linux: the store window at once, or a box its pictures don't know: read by its text)
         got = _box_by_text(hwnd)
@@ -1838,7 +1834,7 @@ def close_store(hwnd):
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
     stamp = time.strftime("%m%d_%H%M%S")
-    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=4, jitter_y=2)
+    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], *STORE_BTN_JITTER)
     _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while the box comes)
     k, at = wait_for(hwnd, [CLOSE_CONFIRM])
     if at is None:
@@ -1944,7 +1940,7 @@ def open_store(hwnd):
         return False
     if store_opened(sr.grab(hwnd), a):
         return True
-    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], jitter_x=12, jitter_y=3)   # (button x 3..68, y 32..46)
+    sr.click(hwnd, a[0] + OPEN_STORE_BTN[0], a[1] + OPEN_STORE_BTN[1], *STORE_BTN_JITTER)
     k, at = wait_for(hwnd, [OPEN_CONFIRM])
     if at is None:
         return False

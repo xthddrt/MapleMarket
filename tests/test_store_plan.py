@@ -260,31 +260,33 @@ for _listings in ([_L("equip", 1060063), _L("equip", 1040067), _L("scroll", 2040
                   [_L("NX", 5000000)], [_L("scroll", 2040502)], [_L("scroll", 2000000), _L("scroll", 4000036)], []):
     store.note_plan(_listings)
     _names.append(store.store_name())
-checks.append(("the store's name: Eq, Nx, Scroll for what it lists, in that order; none of them, or not known: Items",
-               _names, ["Eq Scroll", "Eq Nx Scroll", "Nx", "Scroll", "Items", "Items"]))
+checks.append(("the store's name: Items, whatever it lists (owner, 2026-11-28)", _names, ["Items"] * 6))
 
-# 12 slots, the NX and scrolls first; equipment and stars at most 2 (the most mesos back), only in the slots left (owner,
-# 2026-11-27: "only lists the most valuable 12 items ... if there is atleast 12 nx or scrolls then you list those instead
-# of equipments. and you only list the 2 most valuable equipment/stars. rest all nx and scrolls if it can fill it up")
+# 18 slots, the NX and scrolls first; equipment and stars (the most mesos back first) in the slots left, no cap (owner,
+# 2026-11-28: "go back to 18. but again prioritize nx and scrolls items so list all those if you can list them all. and
+# only if theres space you list an equip item + stars"; "no cap for equipments. but they are capped by space left")
 _saved = (store.SLOTS, store.equip_fair, store._copy_key)
-store.SLOTS = 12
+store.SLOTS = 18
 store.equip_fair = lambda item_id, copy, *_: (copy or {}).get("fair")
 store._copy_key = lambda c: (c or {}).get("stats")
 _nx = lambda n: [{"slot": k, "name": f"NX {k}", "count": 1, "item_id": 5000000 + k, "why": "ok"} for k in range(n)]
 _gear = {"equip": [{"slot": k, "name": f"Gear {k}", "count": 1, "item_id": 1302000 + k, "why": "ok",
                     "copy": {"stats": k, "fair": f}} for k, f in enumerate((900_000, 300_000, 500_000))],
          "use": [{"slot": 0, "name": "Subi Throwing-Stars", "count": 1, "item_id": 2070000, "why": "ok"}]}
-_feed = {**{5000000 + k: {"item_id": 5000000 + k, "fair": 20_000 + k} for k in range(14)},
+_feed = {**{5000000 + k: {"item_id": 5000000 + k, "fair": 20_000 + k} for k in range(20)},
          2070000: {"item_id": 2070000, "fair": 700_000}}
 _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(n)}, _feed, [], listed=listed)[0]
                                     if store.is_gear(e))
-checks.append(("14 NX: 12 NX listed, no equipment or stars",
-               (len(store.plan({**_gear, "deco": _nx(14)}, _feed, [])[0]), _pick(14)), (12, [])))
-checks.append(("11 NX: and the one most valuable piece of equipment (900k)", _pick(11), ["Gear 0"]))
-checks.append(("5 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
-               _pick(5), ["Gear 0", "Subi Throwing-Stars"]))
-checks.append(("... with one piece already in the store (filled again after a stop): one more",
-               _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]), ["Gear 0"]))
+checks.append(("20 NX: 18 NX listed, no equipment or stars",
+               (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))
+checks.append(("17 NX: and the one most valuable piece of equipment (900k)", _pick(17), ["Gear 0"]))
+checks.append(("16 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
+               _pick(16), ["Gear 0", "Subi Throwing-Stars"]))
+checks.append(("5 NX: and every piece of equipment and the stars (room for them all)", _pick(5),
+               ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
+checks.append(("... with one piece already in the store (filled again after a stop): the rest",
+               _pick(5, listed=[{"item_name": "Gear 2", "price": 489_999, "quantity": 1}]),
+               ["Gear 0", "Gear 1", "Subi Throwing-Stars"]))
 store.SLOTS, store.equip_fair, store._copy_key = _saved
 
 bad = 0
