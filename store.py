@@ -1043,10 +1043,12 @@ TO_SELL_BTN_JITTER = (16, 3)  # the TO SELL box's OK and CANCEL (x 127..169 and 
 FIELD_CLICK_DX, FIELD_JITTER = 37, (13, 4)   # its count and price fields (x 113..219; the digits end before +22)
 STORE_BTN_JITTER = (30, 4)    # OPEN STORE (x 4..79, y 32..45) and CLOSE STORE (y 52..65) from the store's anchor
 TAB_JITTER = (10, 4)          # an inventory tab (~32 x 19 px around its point)
+DIALOG_OK_JITTER = (9, 3)     # a game box's OK pressed once lit (trade._click_rel): its lit check reads 3..20 px left of
+                              # the point, so the point stays 20 px or more inside the button's left edge
 TO_SELL_FIELD = (112, 26, 108, 15)                       # the count field's box from the title (x, y, w, h); price +20
 CANT_OPEN_OK = (180, 52)
 NAME_FIELD = (114, 31)
-CONFIRM_OK = (155, 69)
+CONFIRM_OK = (162, 69)   # (OK x 132..174, y 62..75 from the text's top-left, :8 2026-11-28; DIALOG_OK_JITTER)
 OPEN_STORE_BTN = (41, 38)                                # from the store window's anchor (shop_reader.find_anchor)
 STORE_LIST_POINT = (-62, 117)                            # a point inside the store's item list
 BOX_WAIT_S = 3.0
@@ -1243,7 +1245,7 @@ def store_box(hwnd, log=print):
     at = find(f, CLOSE_CONFIRM)
     if at is not None:
         _shot("close_store_box")
-        sr.click(hwnd, at[0] + CLOSE_OK[0] + 49, at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)   # (CANCEL, right of OK)
+        sr.click(hwnd, at[0] + CLOSE_CANCEL[0], at[1] + CLOSE_CANCEL[1], *TO_SELL_BTN_JITTER)   # (CANCEL, right of OK)
         time.sleep(0.4)
         return "Are you sure you want to close your store? (CANCEL)"
     ok = room_crawler.popup_ok_button(f)
@@ -1790,7 +1792,8 @@ def try_permit_fast(hwnd, keep_inventory=False):
 
 CLOSE_CONFIRM = _template("store_close_confirm.png")    # "Are you sure you want to close your store?" (its text)
 CLOSE_STORE_BTN = (41, 59)                               # from the store window's anchor, under OPEN STORE
-CLOSE_OK = (160, 76)                                     # the close box's OK, from its text's top-left
+CLOSE_OK = (166, 76)                                     # the close box's OK, from its text's top-left (x 137..179,
+CLOSE_CANCEL = (207, 76)                                 # y 69..82; its CANCEL x 186..228; :8 2026-11-28)
 
 
 CLOSE_BUTTON = _template("store_close_button.png")    # our own store's CLOSE STORE (a visitor's window has none)
@@ -1841,7 +1844,7 @@ def close_store(hwnd):
         return False
     if sr.gio.WINE:   # (the Mac, Linux: OK hovered then pressed, as the open box's; its picture the Mac's own,
         import trade  #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
-        trade._click_rel(hwnd, at, CLOSE_OK, jitter_x=2, jitter_y=1)
+        trade._click_rel(hwnd, at, CLOSE_OK, *DIALOG_OK_JITTER)
     else:
         sr.click(hwnd, at[0] + CLOSE_OK[0], at[1] + CLOSE_OK[1], jitter_x=3, jitter_y=2)
     for _ in range(30):
@@ -1947,7 +1950,7 @@ def open_store(hwnd):
     for _ in range(3):
         if sr.gio.WINE:   # (the Mac, Linux: a plain click on the box's OK didn't take, Brahma 2026-10-16 14:20;
             import trade  #  hovered until lit, then pressed and held, as the trade's buttons: it did)
-            trade._click_rel(hwnd, at, CONFIRM_OK, jitter_x=2, jitter_y=1)
+            trade._click_rel(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
         else:
             sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
         time.sleep(0.6)
