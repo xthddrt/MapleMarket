@@ -37,7 +37,7 @@ def main(argv=None):
     pool = np.flatnonzero(m["ident"] & (t >= t.max() - 24 * 3600e3))
     rng = np.random.default_rng(0)
     pick = rng.choice(pool, min(a.sample, len(pool)), replace=False)
-    miss = {"n": 0, "fair": 0, "c1": 0, "decision": 0, "nogroup": 0}
+    miss = {"n": 0, "fair": 0, "c1": 0, "nogroup": 0}
     for i in pick:
         item, c = int(m["item"][i]), int(m["cell"][i])
         tab = X.equip_table(m, int(t[i]), items={item})
@@ -54,13 +54,8 @@ def main(argv=None):
             continue
         miss["fair"] += abs(np.log10(p["raw"]["fair"]) - P[i]) > 1e-9   # (raw: before the buyer's demand discount)
         miss["c1"] += p["raw"]["c1"] != c1
-        # the tab's decision (review/equip_deviation.html) on the tab's numbers against the buyer's
-        d = p["demand"]   # (the buyer's demand discount, equip_feed.DEMAND_K, on the tab's fair and cheapest listing alike)
-        f, price = 10 ** P[i] * d, float(m["price"][i])
-        fu = min(f, c1 * d) if c1 is not None and ns[i] < EF.CONS_N else f
-        tab_buy = f >= EF.MIN_FAIR and price <= EF.share(fu) * fu
-        buyer_buy = p["fair"] >= EF.MIN_FAIR and price <= p["bid"]
-        miss["decision"] += tab_buy != buyer_buy and not p["stale"]   # (the stale cap is the buyer's own, not on the tab)
+        # (the buy decision is no longer this exporter's: since 2026-11-28 it is equip_feed.value / price's base and bid,
+        #  which research/lean/equip.py calls itself for the tab; here only the list side's fair and cheapest listing)
     print(f"{len(pick):,} copies of the last 24 h (of {len(pool):,} priced from 3+ identical sales): mismatches {miss}")
     assert bad == 0 and not any(miss.values()), "the buyer's equipment rule differs from the tab's"
     print("parity ok")

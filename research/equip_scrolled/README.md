@@ -1730,3 +1730,26 @@ equip_feed.CURVE = min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)): 
 for the capped curve on every equipment lot (research/optimize/scurve_cap_fit.py; OWNER_DECISIONS 62). Bid 0.28 x fair to
 300k, 0.37 at 1m, 0.61 at 3m, 0.80 from ~5m. Replay (assess_2026-11-26/eq_scurve_replay.py): 41 buys, +8.52M, one losing
 buy (the 2.5% / 0.20 curve it replaces: 31, +9.75M; 2.5% under the cap would be 53, +11.05M).
+
+## 2026-11-28: one formula for the equipment buy rule (equip_feed.value / price, research/lean/equip.py, the tab)
+
+Owner: "the formulation should be one clean cohesive simple formula that incorporates the identical sales and offers
+data in one clean way"; then "we'll do 4d n+2". The bid, for a copy with 3+ identical sales by other sellers:
+
+    value  = weighted median of those sales, each weighing 0.5 ^ (age in days / 4)      (where the next copy sells)
+    N      = those weights summed                                                         (its recent sales)
+    base   = min(value, the cheapest identical copy listed in 3 days and not sold) x N / (N + 2)
+    bid    = min(0.80, 0.3001 + 0.5460 / (1 + (426,220 / base) ^ 4.912)) x base;  value 60k+
+
+N / (N + 2): even odds at two recent sales, thin groups cut hard (Sai at N 0.9, Serpent's Tongue at N 1.8 no longer
+bought). The S-curve: the cheapest 2% of the mesos of price / base under the 0.80 cap, on the lots with a value of 60k+
+(every identical sale and the cheapest quarter of each item's offers under the base; fitted on all lots it sat over the
+dots where we buy). Replaced: the asks blend, the 5-sale half-life, the 3-day count and demand cut, the rival cap under
+10 sales, the 24 h stale rule (in the bid; the list price, store.equip_fair, is as it was, but an ask counts as a bargain
+against the new bid).
+
+Chosen from a grid (assess_2026-11-28_listed/: replay2.py every listing and price cut of 10.7 days, lots.py, grid_score.py,
+score*.json, scurve_grid*.png), each cell with its own refitted curve. The old rule: 41 buys, +0.80M a day, 1 losing (Sai),
+1 never resold. 4 days, N + 2: 39 buys, +10.43M in 10.7 days, none losing or never resold; with bids x 1.5, 2 losing
+(0.08M) and 1 never resold (0.40M). N + 0.5 and N + 1 keep Sai or Serpent's Tongue at every half-life; N + 3 and N + 4
+avoid the x 1.5 copy for 3% to 12% less. The +10 Work Gloves (5 sales, ~26.5M) 9 days after its last sale: bid 6.0M.

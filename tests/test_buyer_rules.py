@@ -243,14 +243,14 @@ sent = []
 buyer.equip_table = lambda: _table
 orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = sent.append, (lambda: True), (10, 20), (lambda *a: None)
 try:
-    got = decide([cutlus(40_000, 30), cutlus(190_000, 30)], feed=TF)
+    got = decide([cutlus(30_000, 30), cutlus(190_000, 30)], feed=TF)   # (3 sales without times: chance 3 / 5, bid ~36,000)
 finally:
     buyer.equip_table, orders.send, orders.sends_orders, sr.CURRENT_SIGN, buyer._row_ref = _saved
 _fair = round(equip_feed.price(_group, "Tester", None)["fair"])
-checks.append(("equipment: a copy at 40,000 under the Equipment tab's bid: one unit, sent as a buy order with its copy's "
+checks.append(("equipment: a copy at 30,000 under the Equipment tab's bid: one unit, sent as a buy order with its copy's "
                "fair; the same copy at 190,000: nothing",
                (buyer.EQUIP_LIVE, got, [(o["item_id"], o["price"], o["units"], round(o["fair"])) for o in sent]),
-               (True, [(0, 1, None)], [(CUTLUS, 40_000, 1, _fair)])))
+               (True, [(0, 1, None)], [(CUTLUS, 30_000, 1, _fair)])))
 checks.append(("... and the buyer takes an equipment order as sent (the sending PC's rule decided it)",
                buyer.order_units({"item_id": CUTLUS, "price": 40_000, "bundle_size": 1, "units": 1})[0], None))
 

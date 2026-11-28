@@ -15,24 +15,31 @@ research/optimize/export_equip_deviation.py writes with the equipment model (equ
          fair price of an equipment item as the lower of fair and lowest asking"; on 39,979 sales of 6 days the copies
          with under 10 sales sold 9.6% under fair and 5.0% under this, the miss the same 20%; with 10+ sales the cheapest
          ask is a worse price than fair, 20% against 12.7%: buyers don't find the cheapest copy)
-  fair used = the lower of sell and the cheapest identical copy another seller listed in the last 3 days that we haven't
-         seen sold: each copy at its latest listing, whoever lists it now, at its latest price (the buy limit only: most of
-         the cheap ones were bought unseen, so it is no price to sell at; owner, 2026-11-26: "we should definately factor
-         in offers. unsold and current", after a Steel Slain bought at 499,999 on a fair of 1,299,999 from five 3-day-old
-         sales while an identical copy, relisted, had stood from 1,210,000 down to 950,000 for 2.3 days. Before, since
-         2026-11-25: a copy only at its first listing, 6 h to 3 days old, and never once it had sold. 6 days' backtest:
-         32 buys for +5.65M, 1 losing; before 35 for +5.71M, 1 losing; with no cap 84, 26 losing)
-         When the newest of those sales is over 24 h old, fair used is at most the lowest of the last 3 of them
-         (owner, 2026-11-27, instead of refusing a copy with no sale in 48 h: "there are some items which sell few in
-         between but is a huge opportunity ... work gloves +10 attack"; research/equip_scrolled/assess_2026-11-26/eq_n.py,
-         eq_o.py, eq_p.py: on 72,501 listed copies of 11-15 to 11-25 fair is 0.96 of the next sales when the newest sale is
-         under 24 h old, 0.83-0.87 when older, and a buy at our bid on it loses 3.4% of the time, 1.2% on the lowest of the
-         last 3 (no better on 5 or 20, which only cut the bid); replayed buys: the same +10.02M, and 2 copies that never
-         resold (The Nine Dragons 799,999, a Meba) not bought. A table without sale times: no such cap)
-  buy  = n >= 3, fair >= 60,000, price <= min(0.80, 0.28 + 0.78 / (1 + (3,578,400 / fair used)^1.63)) x fair used (the
-         cheapest 2% of the mesos, fitted under the 0.80 cap, owner 2026-11-27: "i like the fit of C"; that morning 2.5% on a
-         0.20 floor: 0.20 + 0.55 / (1 + (971,269 / fair used)^1.47); before, the cheapest 2%, floor 0.25: 0.25 + 0.50 /
-         (1 + (1,097,637 / fair used)^1.90))
+  stood = the cheapest identical copy another seller listed in the last 3 days that we haven't seen sold: each copy at its
+         latest listing, whoever lists it now, at its latest price (owner, 2026-11-26: "we should definately factor in
+         offers. unsold and current")
+  (fair, c1, sell and stood above x the demand cut 1 - 0.14 / sqrt(1 + the group's sales in the 3 days before): the
+  list side, store.equip_fair, as the owner keeps it: "lets keep it this way", 2026-11-28)
+
+THE BUY RULE (owner, 2026-11-28: "the formulation should be one clean cohesive simple formula that incorporates the
+identical sales and offers data in one clean way"; research/equip_scrolled/assess_2026-11-28_listed/: replay.py,
+replay2.py, cut_check*.py, lots.py, fit_new.py):
+  value  = the weighted median of those sales, each weighing 0.5 ^ (its age in days / 4): where the next identical copy
+           sells (15,914 next sales: 0.95 of it, the market's own spread 19% between two sales 6 h apart)
+  N      = those weights summed: the group's recent sales
+  chance = N / (N + 2): even odds at two recent sales (one 33%, six 75%, twenty 91%); thin groups cut hard, busy ones
+           hardly (owner, 2026-11-28: "i again want to avoid all the bad sales like SAI or Serpant's tongue which has a
+           low N value"; then "we'll do 4d n+2")
+  base   = min(value, stood) x chance: what it sells for, times the chance it sells
+  buy    = n >= 3, value >= 60,000, price <= min(0.80, S(base)) x base, S the cheapest 2% of the mesos of price / base
+           fitted under the 0.80 cap on every identical sale and the cheapest quarter of each item's offers under it,
+           value 60k+ (30,000+ lots of 12.6 days: 1.55% of the mesos in sample, 1.96% fitted on the first 60% and checked
+           on the last 40%): 0.30 + 0.55 / (1 + (426,220 / base)^4.91), so 0.30 x base to ~200k, 0.38 at 300k, 0.80 from ~700k
+  It replaces (2026-11-28) the asks blend, the 5-sale half-life, the 3-day count, the demand cut, the rival cap under 10
+  sales and the 24 h stale rule in the bid. research/equip_scrolled/assess_2026-11-28_listed/ (grid_score.py,
+  score2.json): replayed on every listing and price cut of 10.7 days, the old rule 41 buys, +0.80M a day, 1 losing
+  (Sai, 57k), 1 never resold; this one 39 buys, +0.97M a day, none losing or unresold; at bids x 1.5, 2 losing (0.08M),
+  1 never resold (0.40M). Half-lives of 3 to 8 days and N + 0.5 to N + 6 tried, each with its own refitted curve.
 
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
@@ -48,16 +55,17 @@ MIN_FAIR, CONS_N = 60_000, 10                         # (the tab's MIN_FAIR and 
 # hour; was 40,000, which NX pieces and star sets keep: buyer.PIECE_MIN_FAIR)
 STOOD_D = 3                                           # the buy cap's asks: each copy's latest listing, read in this many days
 ASK_MAX = 10                                          # an ask over this many times the sales' weighted median: no offer
-CURVE = {"lo": 0.28, "hi": 1.06, "mid": 3_578_400, "g": 1.63, "cap": 0.80}   # (the tab's FITTED: the cheapest 2%,
-#  fitted under the 0.80 cap, owner 2026-11-27, "i like the fit of C: fit with the cap in the fit. at 2%" (OWNER_DECISIONS
-#  62; research/optimize/scurve_cap_fit.py): the bid is min(cap, the S); was, that morning, 2.5% on a 0.20 floor,
-#  0.75 top: 971,269 / 1.47; before that 0.25 / 1,097,637 / 1.90, the 2% fit of 11-21)
-DEMAND_K, DEMAND_D = 0.14, 3   # the demand discount: fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
+CURVE = {"lo": 0.3001, "hi": 0.8461, "mid": 426_220, "g": 4.912, "cap": 0.80}   # the cheapest 2% of price / base, fitted
+#  under the 0.80 cap on the buy base (4-day half-life, N / (N + 2); research/equip_scrolled/assess_2026-11-28_listed/
+#  grid_score.py, 2026-11-28; owner: "refit the discount curve for the 2%"). Was, on the old fair used: 0.28 / 1.06 /
+#  3,578,400 / 1.63 (OWNER_DECISIONS 62)
+HALF_D, CHANCE_A = 4, 2        # the buy rule: a sale's weight halves every HALF_D days; chance = N / (N + CHANCE_A)
+DEMAND_K, DEMAND_D = 0.14, 3   # the demand discount (the list side's): fair x (1 - DEMAND_K / sqrt(1 + identical sales in the last DEMAND_D
 # days)), -14% with none, -10% with 1, -7% with 3, -3% at the table's 20 (owner, 2026-11-28: "slow selling ones are fair
 # less"; 45,967 sales: a group's middle sale against its fair 0.86 with none, 0.90, 0.92, 0.94 at 3-5, 0.97 at 12-29; out
 # of sample 0.99-1.02 of the discounted fair at every count). The cheapest other listing and the cheapest unsold copy are
 # cut the same way where they count (owner: "i also want to undercut rivals ... i really don't want to hold inventory")
-STALE_H, STALE_N = 24, 3                              # newest sale older than this: fair used at most the lowest of the last STALE_N
+STALE_H, STALE_N = 24, 3   # (the old buy rule's stale cap, gone 2026-11-28: only its replays in research/ read these)
 
 
 def key_of(final, left):
@@ -96,6 +104,16 @@ def percentile(v, q):
     pos = (len(v) - 1) * q / 100
     lo = math.floor(pos)
     return v[lo] + (v[min(lo + 1, len(v) - 1)] - v[lo]) * (pos - lo)
+
+
+def value(sales, now_ms=None):
+    """(value, N) of identical sales [(price, t ms or None)]: the weighted median, each sale weighing 0.5 ^ (its age in days
+    / HALF_D) (one without its time: 1), N those weights summed; None for none."""
+    if not sales:
+        return None
+    now = time.time() * 1000 if now_ms is None else now_ms
+    w = [0.5 ** (max(0.0, now - t) / (HALF_D * 86_400_000)) if t is not None else 1.0 for _, t in sales]
+    return wmedian([p for p, _ in sales], w), sum(w)
 
 
 def share(fair):
@@ -139,18 +157,18 @@ def price(group, seller, serial, now_ms=None):
     raw = {"fair": 10 ** fair, "c1": round(10 ** min(asks)) if asks else None}
     fair = raw["fair"] * d
     c1 = round(raw["c1"] * d) if asks else None
-    match = [10 ** a * d for a in asks if 10 ** a > share(fair) * fair]   # (an ask we would buy ourselves: a bargain, no offer)
-    sell = min(fair, min(match)) if match and n < CONS_N else fair
     stood = [p for p, s, c in group.get("w", ()) if s != seller and (serial is None or serial_key(c) != serial)]
     raw["stood"] = min(stood) if stood else None
     stood = round(raw["stood"] * d) if stood else None
-    fu = min(sell, stood) if stood is not None else sell
-    newest = max(times, default=None)
-    stale = newest is not None and now - newest > STALE_H * 3_600_000
-    if stale:
-        fu = min(fu, min(sales[-STALE_N:]))
-    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "fair_used": fu, "bid": share(fu) * fu,
-            "newest": newest, "stale": stale, "n3": n3, "demand": d, "raw": raw}
+    # the buy rule: what it sells for (the value, no higher than the cheapest unsold copy) x the chance it sells
+    v, N = value([(p, t[0] if t else None) for p, t in used], now)
+    chance = N / (N + CHANCE_A)
+    base = (min(v, raw["stood"]) if raw["stood"] is not None else v) * chance
+    bid = share(base) * base
+    match = [10 ** a * d for a in asks if 10 ** a > bid]   # (an ask we would buy ourselves: a bargain, no offer)
+    sell = min(fair, min(match)) if match and n < CONS_N else fair
+    return {"n": n, "na": len(asks), "fair": fair, "c1": c1, "sell": sell, "stood": stood, "n3": n3, "demand": d, "raw": raw,
+            "value": v, "N": N, "chance": chance, "base": base, "fair_used": base, "bid": bid}
 
 
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
@@ -164,11 +182,11 @@ def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
     p = price(group, seller, serial, now_ms)
     if p is None:
         return False, "fewer than 3 identical sales by other sellers", None
-    if p["fair"] < MIN_FAIR:
-        return False, f"fair {p['fair']:,.0f} under {MIN_FAIR:,}", p
+    if p["value"] < MIN_FAIR:
+        return False, f"value {p['value']:,.0f} under {MIN_FAIR:,}", p
     if price_each > p["bid"]:
-        return False, f"over the S-curve bid {p['bid']:,.0f}" + (f" (no identical sale in {STALE_H} h: valued at the lowest of"
-                                                                 f" the last {STALE_N}, {p['fair_used']:,.0f})" if p["stale"] else ""), p
+        return False, (f"over the bid {p['bid']:,.0f} (value {p['value']:,.0f}, chance {p['chance']:.2f} on {p['N']:.1f} recent "
+                       f"sales, base {p['base']:,.0f})"), p
     return True, "the Equipment tab's rule buys it", p
 
 
@@ -183,7 +201,9 @@ def self_check():
     g = {"s": [[750_000, "a", "01"], [750_000, "b", "02"], [650_000, "c", "03"]], "a": [],
          "w": [[199_999, "d", "04"], [150_000, "e", "05"]]}
     p = price(g, "x", None)
-    assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["fair_used"] == 150_000 and p["bid"] < 150_000 * 0.3
+    # (a table without sale times: each sale weighs 1, N = 3, chance 3 / (3 + CHANCE_A))
+    assert p["fair"] > 700_000 and p["stood"] == 150_000 and p["value"] == 750_000 and abs(p["chance"] - 3 / (3 + CHANCE_A)) < 1e-12
+    assert abs(p["base"] - 150_000 * 3 / (3 + CHANCE_A)) < 1e-6 and p["fair_used"] == p["base"] and p["bid"] < 150_000 * 0.3
     assert p["sell"] == p["fair"]
     assert price(g, "e", None)["stood"] == 199_999 and price(g, "x", "05")["stood"] == 199_999
     assert price({"s": g["s"], "a": []}, "x", None)["stood"] is None
@@ -196,34 +216,38 @@ def self_check():
     slain = {"s": [[1_299_999, "a", "01"], [999_999, "b", "02"], [2_149_999, "c", "03"], [1_300_000, "d", "04"], [299_999, "e", "05"]],
              "a": [[949_999, "SkyJ", "05"]], "w": [[949_999, "SkyJ", "05"]]}
     p = price(slain, "Growths", "06")
-    assert round(p["fair"]) == 1_299_999 and p["sell"] == 949_999 and p["fair_used"] == 949_999 and 340_000 < p["bid"] < 345_000
-    p = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")
-    assert p["sell"] == p["fair"] and p["fair_used"] == 300_000     # (a bargain: caps what we pay, not what we sell at)
+    assert round(p["fair"]) == 1_299_999 and p["sell"] == 949_999 and p["value"] == 1_299_999
+    assert abs(p["base"] - 949_999 * 5 / (5 + CHANCE_A)) < 1e-6   # (to buy: the cheapest unsold copy, times the chance)
+    # an ask at or under our own bid is a bargain (we'd buy it ourselves): no rival to undercut; over it, one
+    p = price(dict(slain, a=[[300_000, "x", "07"]], w=[]), "Growths", "06")
+    assert p["bid"] > 300_000 and p["sell"] == p["fair"]
+    p = price(dict(slain, a=[[300_000, "x", "07"]], w=[[300_000, "x", "07"]]), "Growths", "06")   # (it stood unsold: our bid falls under it)
+    assert p["bid"] < 300_000 and round(p["sell"]) == 300_000 and abs(p["base"] - 300_000 * 5 / (5 + CHANCE_A)) < 1e-6
     many = dict(slain, s=slain["s"] * 2)                           # (10 sales: the fair alone to sell at)
     assert price(many, "Growths", "06")["sell"] == price(many, "Growths", "06")["fair"]
-    # no identical sale (another seller's, another copy) in STALE_H: the bid on the lowest of the last STALE_N sales (the
-    # oldest, 100,000, not among them); a table without times: no cap
-    H_ = 3_600_000
-    g = {"s": [[100_000, "a", "01", 10 * H_], [220_000, "b", "02", 20 * H_], [180_000, "c", "03", 30 * H_],
-               [210_000, "d", "04", 40 * H_], [50_000, "x", "05", 60 * H_]], "a": []}
+    # the buy value by age: each sale weighs half as much every HALF_D days; N the weights summed (the seller's own sale and
+    # copy left out); a table without times: each 1
+    H_, D_ = 3_600_000, 86_400_000
+    g = {"s": [[100_000, "a", "01", 0], [220_000, "b", "02", 3 * D_], [180_000, "c", "03", 6 * D_], [210_000, "d", "04", 6 * D_],
+               [50_000, "x", "05", 6 * D_]], "a": []}
     key = key_of({"WATK": 7}, 0)
     tab = {"items": {"1": {key: g}}}
     st_ = {"Weapon Attack": {"value": 7}, "Remaining Enhancements": {"value": 0}}
-    fresh, old = price(g, "x", None, 64 * H_), price(g, "x", None, 65 * H_)   # (x's own sale at 60 h left out: newest 40 h)
-    assert fresh["newest"] == 40 * H_ and not fresh["stale"] and fresh["fair_used"] == fresh["fair"] > 190_000
-    assert old["stale"] and old["fair_used"] == 180_000 and old["fair"] == fresh["fair"] and old["sell"] == fresh["sell"]
-    each = (fresh["bid"] + old["bid"]) / 2
-    assert decide(tab, 1, st_, each, "x", None, now_ms=64 * H_)[0]
-    ok, why, p = decide(tab, 1, st_, each, "x", None, now_ms=65 * H_)
-    assert not ok and "no identical sale in 24 h: valued at the lowest of the last 3, 180,000" in why and p is not None
-    assert not price(g, "y", None, 65 * H_)["stale"]                         # (another seller: x's sale at 60 h counts)
-    assert decide({"items": {"1": {key: {"s": [r[:3] for r in g["s"]], "a": []}}}}, 1, st_, each, "x", None, now_ms=10 ** 15)[0]
+    p = price(g, "x", None, now_ms=6 * D_)   # (the 100,000 six days old, the 220,000 three: half the weight reached at 210,000)
+    n6 = 0.5 ** (6 / HALF_D) + 0.5 ** (3 / HALF_D) + 2
+    assert p["value"] == 210_000 and abs(p["N"] - n6) < 1e-12 and abs(p["chance"] - n6 / (n6 + CHANCE_A)) < 1e-12
+    assert abs(p["base"] - 210_000 * n6 / (n6 + CHANCE_A)) < 1e-6 and abs(p["bid"] - share(p["base"]) * p["base"]) < 1e-6
+    later = price(g, "x", None, now_ms=12 * D_)   # (six days on: every weight down alike, the value the same, the chance down)
+    assert later["value"] == 210_000 and abs(later["N"] - n6 * 0.5 ** (6 / HALF_D)) < 1e-12 and later["bid"] < p["bid"]
+    assert decide(tab, 1, st_, p["bid"], "x", None, now_ms=6 * D_)[0]
+    ok, why, q = decide(tab, 1, st_, p["bid"], "x", None, now_ms=12 * D_)
+    assert not ok and why.startswith("over the bid") and f"chance {later['chance']:.2f}" in why and q is not None
+    assert price({"s": [r[:3] for r in g["s"]], "a": []}, "x", None)["N"] == 4   # (no times: each sale 1)
     # the owner's case: a +10 attack Work Gloves 9 days after its last sale, offered at 3M on a fair of 28.5M: still bought
     wg = {"s": [[33_000_000, "a", "01", 0], [28_499_999, "b", "02", 1], [26_499_999, "c", "03", 2], [26_400_000, "d", "04", 3],
                 [29_999_999, "e", "05", 4]], "a": []}
-    # the demand discount (owner, 2026-11-28): by the identical sales of the last 3 days, on the fair, the cheapest other
-    # listing and the cheapest unsold copy alike; the 40k floor on the discounted fair; a table without times: none
-    D_ = 24 * H_
+    # the list side's demand discount (owner, 2026-11-28): by the identical sales of the last 3 days, on the fair, the
+    # cheapest other listing and the cheapest unsold copy alike; a table without times: none
     ts = {"s": [[100_000, "a", "01", 1 * D_], [100_000, "b", "02", 2 * D_], [100_000, "c", "03", 3 * D_]],
           "a": [[90_000, "r", "09"]], "w": [[80_000, "q", "08"]]}
     p0, p3 = price(ts, "x", None, now_ms=10 * D_), price(ts, "x", None, now_ms=3.5 * D_)
@@ -232,13 +256,19 @@ def self_check():
         "fair": p0["raw"]["fair"], "c1": 90_000, "stood": 80_000}
     assert p3["n3"] == 3 and abs(p3["demand"] - 0.93) < 1e-9 and round(p3["fair"]) == 93_000 and p3["c1"] == 83_700
     assert price({"s": [r[:3] for r in ts["s"]], "a": ts["a"]}, "x", None)["demand"] == 1.0
+    # the 60k floor on the value (the buy side's, no demand cut): 66,000 sales are over it whenever they sold
     low = {"s": [[66_000, "a", "01", 1 * D_], [66_000, "b", "02", 2 * D_], [66_000, "c", "03", 3 * D_]], "a": []}
-    assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]            # (61,380: over the floor)
-    ok, why, _ = decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=10 * D_)      # (56,760: under it)
+    assert decide({"items": {"1": {key: low}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)[0]
+    lower = {"s": [[56_000, "a", "01", 1 * D_], [56_000, "b", "02", 2 * D_], [56_000, "c", "03", 3 * D_]], "a": []}
+    ok, why, _ = decide({"items": {"1": {key: lower}}}, 1, st_, 5_000, "x", None, now_ms=3.5 * D_)
     assert not ok and "under 60,000" in why
     # the cap: never a bid over 0.80 x fair used, however high the S runs (owner, 2026-11-27)
     assert share(1e9) == CURVE["cap"] and share(40_000) < CURVE["cap"]
-    assert decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
+    # the owner's case: 9 days after its 5 sales (N 5 x 0.5 ^ (9 / HALF_D)) still a buy at 3M on a value of 28.5M
+    p = price(wg, "x", None, now_ms=216 * H_)
+    n9 = 5 * 0.5 ** (9 / HALF_D)
+    assert p["value"] == 28_499_999 and abs(p["N"] - n9) < 1e-6 and abs(p["chance"] - n9 / (n9 + CHANCE_A)) < 1e-6
+    assert p["bid"] > 3_000_000 and decide({"items": {"1": {key: wg}}}, 1, st_, 3_000_000, "x", None, now_ms=216 * H_)[0]
     print("equip_feed self-check ok")
 
 
