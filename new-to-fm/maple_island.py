@@ -1,0 +1,1471 @@
+"""Play a new character through Maple Island the way the owner did (owner, 2026-11-27: "build and test this on
+throaway to see if you can get it from that map to level 9 with all quests done and NO DEATHS and in lith harbor.
+read packet and screen and iterate as you improve this part of the code"; new-acc-to-fm/LEVEL15_RECORDING.md
+segment 2e and new-acc-to-fm/data/logic{1,2,3}-*.md).
+
+The game's state from its messages, live: the display's sandbox records them, decoded, to this checkout's
+captures/packets/proxy-<time>.jsonl as they come (packet_proxy.py; the island's numbers are in packet_numbers.py's
+2026-11-24 set); State follows the newest.
+Fighting and looting (logic 2), AP/SP and healing (logic 3), the quests (logic 1) on top.
+
+    DISPLAY=:9 MM_NESTED=1 python new-to-fm/maple_island.py fight [--until-level N] [--minutes M]
+    python new-to-fm/maple_island.py state            (the state as read now; presses nothing)
+"""
+import argparse
+import glob
+import json
+import os
+import struct
+import sys
+import time
+
+KIT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(KIT)
+sys.path.insert(0, ROOT)
+import mob_packets as mp
+import packet_shop as ps
+import stat_packets as sp
+import terrain
+import re
+
+WANTED = re.compile(rb'"opcode": "0x(db|2fc|3d7|55b|e1|1a5|7e|3c4|3d0|3cf|3ee|46c|46f|2dc|13b|13d|110|329)"')   # (the rest:
+# not decoded; their mob moves of others alone are thousands a minute)
+
+REACH_PX = 85          # attack a mob on our height this close (the owner's first hits: median 65, 90% within 85)
+SAME_HEIGHT_PX = 20    # "on our height" (88 of 94 of the owner's first hits at dy 0)
+LOOT_PX = 120          # our drops this close are picked up (the owner: within 105)
+WALK_PX_S = 154        # walking speed
+HEAL_AT = 0.30         # the Egg on key 1 at 30% of the most HP seen (the owner: 23%, 23%)
+REST_AT = 0.35         # no Egg: stop fighting and keep away from mobs until REST_UNTIL
+REST_UNTIL = 0.70
+SKILL_ORDER = {2: 1002, 3: 1002, 4: 1002, 5: 1001, 6: 1001, 7: 1001, 8: 1000, 9: 1000}   # the owner's SP, by level
+SKILL_ROW_Y = {1000: 352, 1001: 394, 1002: 432}   # the skill window's up arrows (display), x SKILL_UP_X
+SKILL_UP_X, DEX_UP, AP_OK = 748, (763, 474), (745, 465)
+STR_UP = (760, 452)    # (measured on the Stat window, 2026-11-27 19:5x: STR's max button; (763, 456) hit its edge, nothing sent)
+HP_UP = (760, 373)     # (the HP row's max button, 79 px above STR's on the Stat window screenshot, 2026-11-27 20:38)
+AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "instead of str, add the stat of level up to
+                                  # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
+EGG = 2010002
+TOWNS = {60, 10000000, 10001000}
+ROPE_OFF_ABOVE = 50   # off a rope (a rope hop) from at least this far over the landing ledge
+PORTAL_STOP_PX = 20   # arrows let go this near a portal; Up tapped all the way in
+PORTAL_UP_PX = 60      # Up tapped from this far from a portal, still walking in (the owner pressed it ~20 px out)   # (rest to full HP there before setting off)
+TICK_S = 0.01          # the fight loop's pace (with the screen's ~40 ms: ~20 a second; at 0.05 and every message
+                       # decoded it was ~6 a second, and a snail closed 30-40 px between two looks, 17:17)
+CONTACT_PX = 28        # a mob on our height this close: step away first
+SWING_PX = (32, 80)    # ... this far, in front: swing
+ATTACK_PX = 90         # a mob on our height this close in front: hold attack (the owner's first hits: median 58-65)
+LADDER_GRAB_PX = 15    # a ladder or rope is caught this far from its line: no lining-up taps (owner: "you don't need
+                       # to be perfectly in front of ladder to get it. so you fidget too much there")
+LOOT_SAFE_PX = 45      # a pick-up starts with no mob this near (packets), and stops if one comes
+START_PX = 65          # start attacking a mob the screen shows this near in front: the first hit lands, its knockback
+                       # (~27 px) and the next hit (~0.75 s, the snail walks ~34) kill it (2 hits: 111 of 115) before it
+                       # touches us (~28 px); started at 80-85 the first swing fell short and it walked in (16:34)
+STOP_PX = 100          # walking to a mob stops this far from it: walking and a snail coming close ~195 px/s, and
+                       # started at 65 the attack began at 29-43 px (16:37)
+REACH_AHEAD = 80       # ... and keep holding while one is this near (85: misses at 95-129 after a knockback, 18:33) (hits land 20-95 px ahead,
+                       # median 66; at 83 one missed, 16:07)
+HURT_PAUSE_S = 0.5     # no swing this long after we're hit (the knockback moves us mid-swing: a miss, 16:06)
+SWING_END_S = 0.7      # the next attack press no sooner than this after a swing's own message: a queued press can't be
+                       # called back once the hit knocks the mob out of reach (misses at 101-138 px, 17:33-17:42)
+SWING_S = 0.72         # one swing: nothing else until it's done (the game swings every ~0.75 s with attack held)
+OVERLAP_PX = 30        # a mob this close is on us (touching): walk off it ESCAPE_S to the side with room
+ESCAPE_S = 0.45
+BACK_OFF_PX = 45       # ... closer than this while we attack: step back to ~60 px and attack again (15:41: two snails
+BACK_OFF_S = 0.32      #     pressed against us for 8 s of held attack took 4 touches)
+
+
+def last_fragment(b, count_at, first_at):
+    """(x, y, vx, vy, foothold, facing left) of a move path's last plain fragment (client-server
+    docs/reference/fields/c-move.md: command 0, then x, y, vx, vy, foothold, x/y offsets, u16, move action, elapse, tail),
+    or None."""
+    out, off = None, first_at
+    for _ in range(struct.unpack_from("<H", b, count_at)[0]):
+        if off + 21 > len(b) or b[off] != 0:
+            break
+        x, y, vx, vy, fh = struct.unpack_from("<hhhhH", b, off + 1)
+        out = (x, y, vx, vy, fh, bool(b[off + 17] & 1))
+        off += 21
+    return out
+
+
+class State:
+    """The game as its messages tell it."""
+
+    def __init__(self):
+        files = glob.glob(os.path.join(ROOT, "captures", "packets", "proxy-*.jsonl"))   # (this checkout's display's)
+        if not files:
+            sys.exit("STOPPED: no packet recording in captures/packets (start the display's sandbox: linux/own_display.sh)")
+        self.path = max(files, key=os.path.getmtime)
+        self.f, self.rest = open(self.path, "rb"), b""
+        self.map, self.me, self.name, self.pos, self.login_at, self.map_at = None, None, None, None, 0, 0
+        self.stats, self.top_hp, self.mobs, self.drops, self.quests = {}, 0, {}, {}, []
+        self.levelups, self.mine, self.last_t = [], [], 0    # (our own client messages, newest last)
+        self.vx, self.left = 0, False   # our velocity and facing at the last move message
+        self.kills = []                 # (time, mob id) of the mobs killed (S 0x3cf 1)
+        self.hurt = []                  # (time, HP lost)
+        self.dead = []                  # (time, x) where mobs died
+        self.hit_x = {}                 # {mob: x} where our last hit on it found it
+        self.swing = None               # (time, facing left) of our last swing (C 0xe1)
+        self.hit = None                 # (time, our x, y, the mob's x, y) of our last hit
+        self.npc_text = []              # (time, op, body) of NPC dialog pages (S 0x55b)
+
+    def poll(self):
+        data = self.rest + self.f.read()
+        lines = data.split(b"\n")
+        self.rest = lines.pop()
+        for line in lines:
+            if line.startswith(b'{"kind": "message"') and WANTED.search(line[:200]):
+                try:
+                    self.apply(json.loads(line))
+                except (ValueError, struct.error, KeyError, IndexError):
+                    pass
+        return self
+
+    def apply(self, r):
+        op, c, t = int(r["opcode"], 16), r["direction"][0] == "c", r["time_ns"] / 1e9
+        b = bytes.fromhex(r.get("body_hex", ""))
+        self.last_t = t
+        if c:
+            if op not in (0x2FC, 0xDB, 0x70, 0xC5, 0x9C, 0x428):   # (our actions; mob control and moves would flood it)
+                self.mine.append((t, op, b))
+                del self.mine[:-300]
+            if op == 0xE1 and len(b) > 18:
+                self.swing = (t, b[18] == 1)   # (the swing's own facing: 1 = left)
+                ax, ay, _, hits = mp.attack(b)
+                if hits:
+                    self.hit = (t, ax, ay, hits[0][2], hits[0][3])   # (our and the mob's exact places at the hit)
+                    self.hit_x[hits[0][0]] = hits[0][2]
+            if op == 0xDB:
+                x, y, fh = ps.own_move(b)
+                f = last_fragment(b, 24, 26)
+                self.pos = (x, y, fh, t)
+                self.vx, self.left = (f[2], f[5]) if f else (0, self.left)
+            elif op == 0x2FC:
+                mob, x, y = mp.mob_move(b)
+                f = last_fragment(b, 61, 63)
+                if mob in self.mobs:
+                    self.mobs[mob].update(x=x, y=y, t=t, vx=f[2] if f else 0, fh=f[4] if f else self.mobs[mob]["fh"])
+            return
+        if op == 0x1A5:
+            if len(b) == 103:
+                self.new_map(ps.map_id(b), t)
+            elif len(b) > 1000:   # (the login's: the character's data; the map 72 bytes after the name)
+                self.me = struct.unpack_from("<I", b, 162)[0]   # (the character id, just before the name)
+                name = b[170:183].split(b"\0")[0].decode(errors="replace")
+                self.name = name
+                at = [struct.unpack_from("<I", b, o)[0] for o in (242, 247)]   # (242 on a new character's logins, 247
+                self.new_map(next((m for m in at if m and terrain.has_map(m)), at[0]), t)   # on FastandFouri's, 21:3x)
+                self.login_at = t
+                n = 170   # (the stats follow the name as in the creation reply S 0x14: level +27, DEX +35, HP +41...)
+                self.stats = {"level": b[n + 27], "dex": struct.unpack_from("<H", b, n + 35)[0],
+                              "hp": struct.unpack_from("<I", b, n + 41)[0], "max_hp": struct.unpack_from("<I", b, n + 45)[0],
+                              "mp": struct.unpack_from("<I", b, n + 49)[0], "max_mp": struct.unpack_from("<I", b, n + 53)[0],
+                              "ap": struct.unpack_from("<H", b, n + 57)[0]}
+                self.top_hp, self.levelups = max(self.stats["hp"], self.stats["max_hp"]), []
+        elif op == 0x7E:
+            try:
+                s = sp.stat_changed(b)
+            except (ValueError, struct.error):
+                return
+            if "level" in s and s["level"] > self.stats.get("level", 0) and self.stats:
+                self.levelups.append((t, s["level"]))
+            elif "hp" in s and s["hp"] < self.stats.get("hp", 0):
+                self.hurt.append((t, self.stats["hp"] - s["hp"]))
+            self.stats.update({k: v for k, v in s.items() if k != "unlock"})
+            self.top_hp = max(self.top_hp, self.stats.get("hp", 0), self.stats.get("max_hp", 0))
+        elif op in (0x3C4, 0x3D0):
+            e = mp.mob_enter(b)
+            if e and e[0]:   # (id 0: a misread, 15:58)
+                mob, kind, x, y = e
+                self.mobs[mob] = {"kind": kind, "x": x, "y": y, "t": t, "hp": 100, "vx": 0,
+                                  "fh": struct.unpack_from("<H", b, 211)[0]}
+        elif op == 0x3D7:   # (a mob another player moves)
+            mob, x, y, vx, fh = mp.mob_move_other(b)
+            if mob in self.mobs:
+                self.mobs[mob].update(x=x, y=y, t=t, vx=vx, fh=fh if fh else self.mobs[mob]["fh"])
+        elif op == 0x3CF:
+            mob, how = mp.mob_leave(b)
+            gone = self.mobs.pop(mob, None)
+            if how == 1:
+                self.kills.append((t, mob))
+                self.dead.append((t, self.hit_x.get(mob, self.mob_x(gone) if gone else None)))   # (its body stays a
+                # moment; where our last hit found it is exact, its packet place up to ~60 px off: 4 swings at bodies, 18:29)
+        elif op == 0x3EE:
+            mob, hp = mp.mob_hp(b)
+            if mob in self.mobs:
+                self.mobs[mob]["hp"] = hp
+        elif op == 0x46C:
+            d, mesos, what, owner, x, y, src = mp.drop_enter(b)
+            self.drops[d] = {"mesos": mesos, "what": what, "owner": owner, "x": x, "y": y, "t": t}
+        elif op == 0x46F:
+            self.drops.pop(mp.drop_leave(b)[0], None)
+        elif op == 0x2DC:
+            self.quests.append((t, b))
+        elif op == 0x55B:   # (an NPC's dialog page: Shanks)
+            self.npc_text.append((t, op, b))
+
+    def new_map(self, m, t):
+        self.map, self.map_at, self.mobs, self.drops, self.pos = m, t, {}, {}, None
+
+    def x_now(self, walking=0, since=0.0):
+        """Our x now: the last move message (its path ends as it's sent), walked on at WALK_PX_S in the direction held
+        (-1, 0, 1) since max(that message, since)."""
+        if self.pos is None:
+            return None
+        x, _, _, t = self.pos
+        hit = self.hurt[-1][0] + 0.4 if self.hurt else 0.0   # (a hit's knockback: no walking for ~0.4 s; guessed on
+        # through it, a jump went 67 px early into 10000020's 35 wall, 21:21:15)
+        return x + walking * WALK_PX_S * max(0.0, min(0.7, time.time() - max(t, since, hit)))
+
+    def mob_x(self, m):
+        """A mob's x now: its last move, on at its velocity (its moves come every ~1.1 s)."""
+        return m["x"] + m.get("vx", 0) * max(0.0, min(1.2, time.time() - m["t"]))
+
+    def hp_share(self):
+        return self.stats.get("hp", self.top_hp) / self.top_hp if self.top_hp else 1.0
+
+
+TEMPLATES = os.path.join(KIT, "data", "templates")
+SEE_PX = 450           # the screen is read this far to each side of us (the rest from the packets)
+MOB_MATCH = 0.7
+
+
+class Vision:
+    """Where we and the mobs near us are on the screen, every tick (owner, 2026-11-27: "read packet and screen"): a
+    mob's packet position is up to ~1 s old (its moves come every ~1.1 s and snails turn), and at 15:22 it put a snail
+    on top of us that the video shows 60 px to our left. Us: our name tag (under our feet); mobs: their pictures
+    (TEMPLATES/<kind>_<n>.png, facing right; mirrored too) in a band at our height. A screen px is a map px."""
+
+    def __init__(self, gio, sr, name):
+        import cv2
+        import numpy as np
+        self.cv2, self.np, self.gio, self.sr = cv2, np, gio, sr
+        self.tag = cv2.imread(os.path.join(TEMPLATES, f"tag_{name}.png"), cv2.IMREAD_GRAYSCALE)
+        self.mobs = []
+        for f in sorted(glob.glob(os.path.join(TEMPLATES, "*_*.png"))):
+            if not os.path.basename(f).startswith("tag_"):
+                t = cv2.imread(f, cv2.IMREAD_GRAYSCALE)
+                self.mobs += [t, cv2.flip(t, 1)]
+        self.at = None   # our tag's last place (x, y)
+        self.colour_only = set()   # (dx of the last look's mobs found only by the shell's colour)
+
+    def learn_tag(self, st):
+        """Our name tag's picture, cut from the screen where the camera puts us (a new character has none yet): the
+        camera follows us and stops at the map's limits (VRLeft/VRRight), so our screen x is our map x minus
+        clamp(x - 683, VRLeft, VRRight - 1366) (exact on the FM's map, 2026-11-27 19:3x); there the column under us
+        holds the tag: 10-17 rows, nearly every pixel dark or white, some white (the text; dark hair has none)."""
+        cv2, np = self.cv2, self.np
+        st.poll()
+        if st.pos is None or st.map is None:
+            return False
+        info = terrain._image(st.map)["info"]
+        hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
+        g = cv2.cvtColor(self.gio.capture(hwnd, self.sr.client_rect(hwnd)), cv2.COLOR_BGR2GRAY)
+        sx = int(st.pos[0] - min(max(st.pos[0] - 683, info["VRLeft"]), info["VRRight"] - 1366))
+        strip = g[:700, max(0, sx - 25):sx + 25]
+        ok = ((strip < 100) | (strip > 200)).mean(axis=1) >= 0.9
+        runs, cur = [], None
+        for yy, v in enumerate(list(ok) + [False]):
+            if v:
+                cur = [yy, yy] if cur is None else [cur[0], yy]
+            elif cur:
+                if 10 <= cur[1] - cur[0] + 1 <= 17 and (strip[cur[0]:cur[1] + 1] > 200).mean() > 0.06:
+                    runs.append(cur)
+                cur = None
+        if not runs:
+            return False
+        a, b = runs[-1]
+        row = g[a:b + 1, max(0, sx - 100):sx + 100]
+        good = (((row < 100) | (row > 200)).mean(axis=0) >= 0.85)
+        c = min(max(sx - max(0, sx - 100), 0), len(good) - 1)
+        l, r = c, c
+        while l > 0 and good[l - 1]:
+            l -= 1
+        while r < len(good) - 1 and good[r + 1]:
+            r += 1
+        x0 = max(0, sx - 100) + l
+        self.tag = g[a:b + 1, x0:x0 + (r - l + 1)].copy()
+        cv2.imwrite(os.path.join(TEMPLATES, f"tag_{st.name}.png"), self.tag)
+        return True
+
+    def look(self):
+        """(our screen x, [dx of each mob on our height, nearest first]) or (None, None)."""
+        cv2, np = self.cv2, self.np
+        hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
+        bgr = self.gio.capture(hwnd, self.sr.client_rect(hwnd))
+        g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        self.gray = g
+        if self.tag is None:
+            return None, None
+        h, w = g.shape
+        if self.at:   # (near where it was: fast)
+            x0, y0 = max(0, self.at[0] - 250), max(0, self.at[1] - 150)
+            area = g[y0:min(700, self.at[1] + 150), x0:min(w, self.at[0] + 250 + self.tag.shape[1])]
+        else:
+            x0, y0, area = 0, 0, g[:700]
+        r = cv2.matchTemplate(area, self.tag, cv2.TM_CCOEFF_NORMED)
+        _, best, _, (bx, by) = cv2.minMaxLoc(r)
+        if best < 0.8:
+            self.at = None
+            return None, None
+        self.at = (x0 + bx, y0 + by)
+        cx, feet = self.at[0] + self.tag.shape[1] // 2, self.at[1]
+        bx0, bx1 = max(0, cx - SEE_PX), min(w, cx + SEE_PX)
+        band = g[max(0, feet - 40):feet + 4, bx0:bx1]
+        best_r = None
+        for t in self.mobs:
+            if band.shape[0] < t.shape[0] or band.shape[1] < t.shape[1]:
+                continue
+            m = cv2.matchTemplate(band, t, cv2.TM_CCOEFF_NORMED)
+            best_r = m if best_r is None else np.maximum(best_r, m)
+        found, colour_only = [], set()
+        # (the snail's teal shell, by colour: found half hidden behind our legs, where the pictures scored 0.5-0.6,
+        #  16:18; a dropped shell shows too: the caller leaves out what lies on a drop)
+        hsv = cv2.cvtColor(bgr[max(0, feet - 40):feet + 2, bx0:bx1], cv2.COLOR_BGR2HSV)
+        m = (hsv[..., 0] >= 80) & (hsv[..., 0] <= 100) & (hsv[..., 1] >= 110) & (hsv[..., 2] >= 30) & (hsv[..., 2] <= 190)
+        col, run = m.sum(axis=0), None
+        for i, c in enumerate(list(col) + [0]):
+            if c >= 3:
+                run = [i, i, c] if run is None else [run[0], i, run[2] + c]
+            elif run is not None:
+                if run[2] >= 60 and run[1] - run[0] >= 6:
+                    found.append(bx0 + (run[0] + run[1]) // 2)
+                    colour_only.add(found[-1])
+                run = None
+        if best_r is not None:
+            ys, xs = np.where(best_r >= MOB_MATCH)
+            tw = self.mobs[0].shape[1]
+            for yy, xx in sorted(zip(ys, xs), key=lambda p: -best_r[p]):
+                mx = bx0 + xx + tw // 2
+                near = [a for a in found if abs(mx - a) <= 18]
+                if not near:
+                    found.append(mx)
+                elif best_r[yy, xx] >= 0.75:
+                    colour_only.difference_update(near)   # (the picture agrees: a mob, not a lone shell)
+        self.colour_only = {m - cx for m in colour_only}
+        return cx, sorted((m - cx for m in found), key=abs)
+
+    def learn(self, dx):
+        """A mob we just hit is dx px from us: if its picture there isn't known well yet, keep it (a mob's poses and
+        frames differ; at most 40 pictures)."""
+        cv2, np = self.cv2, self.np
+        if self.at is None or len(self.mobs) >= 80 or not hasattr(self, "gray"):
+            return False
+        cx, feet = self.at[0] + self.tag.shape[1] // 2, self.at[1]
+        th, tw = self.mobs[0].shape
+        x0 = int(cx + dx - tw // 2 - 8)
+        area = self.gray[max(0, feet - 34):feet + 2, max(0, x0):x0 + tw + 16]
+        if area.shape[0] < th or area.shape[1] < tw:
+            return False
+        best, at = -1.0, (0, 0)
+        for t in self.mobs:
+            _, v, _, loc = cv2.minMaxLoc(cv2.matchTemplate(area, t, cv2.TM_CCOEFF_NORMED))
+            if v > best:
+                best, at = v, loc
+        if best >= 0.8 or best < 0.35:   # (known already, or nothing like a mob there)
+            return False
+        crop = area[at[1]:at[1] + th, at[0]:at[0] + tw].copy()
+        n = len(glob.glob(os.path.join(TEMPLATES, "snail_*.png")))
+        cv2.imwrite(os.path.join(TEMPLATES, f"snail_{n}.png"), cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR))
+        self.mobs += [crop, cv2.flip(crop, 1)]
+        return True
+
+
+class Player:
+    """Keys and clicks on the display, the owner's way (shop_reader's person-paced clicks, game_io's keys)."""
+
+    def __init__(self, st):
+        import game_io
+        import shop_reader as sr
+        self.gio, self.sr, self.st = game_io, sr, st
+        sr.HUMAN = True
+        self.facing, self.walking, self.keys, self.hold_since, self.stuck_now, self.watch = 1, 0, set(), {}, False, None
+        self.attacking, self.tap_t = False, 0.0
+        self.trace = os.environ.get("MM_TRACE") == "1"   # (each travel step's end in the log)
+        self.log = lambda s: print(time.strftime("%H:%M:%S ") + s, flush=True)
+        for k in ("left", "right", "up", "down", "shift", "c"):   # (a run killed mid-hold left Right down in the X
+            game_io.key_up(k)                                     #  server: Left then did nothing, 10000020 20:56)
+        import signal   # (stopped: let go of the keys on the way out)
+        signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))
+
+    def wait(self, s):
+        end = time.time() + s
+        while time.time() < end:
+            self.st.poll()
+            time.sleep(0.02)
+
+    def tap(self, key, hold=0.08):
+        self.gio.key_down(key)
+        self.wait(hold)
+        self.gio.key_up(key)
+
+    def walk(self, d, s):
+        """Hold Left (-1) or Right (1) for s seconds."""
+        key = "right" if d > 0 else "left"
+        self.gio.key_down(key)
+        self.walking, self.facing = d, d
+        try:
+            self.wait(s)
+        finally:
+            self.gio.key_up(key)
+            self.walking = 0
+
+    def click(self, p):
+        hwnd = self.sr.find_game_window()
+        left, top, _, _ = self.sr.client_rect(hwnd)
+        self.sr.click(hwnd, p[0] - left, p[1] - top)
+
+    def sent(self, op, since):
+        return [b for t, o, b in self.st.mine if o == op and t >= since]
+
+    # ---- logic 3 ----
+    def level_up(self, level):
+        """All AP to AP_STAT (HP) and the level's SP, the owner's way; checked by our own C 0x13b (its stat mask) and
+        C 0x13d."""
+        t0 = time.time() - 0.5
+        self.tap("s")
+        self.wait(0.8)
+        self.click(AP_STAT[1])
+        self.wait(0.7)
+        self.click(AP_OK)
+        self.wait(0.8)
+        self.tap("s")
+        ap = self.sent(0x13B, t0)
+        spent = sp.ap_spend(ap[-1]) if ap else []
+        self.log(f"level {level}: AP {spent if ap else 'NOT SENT'}" +
+                 ("" if not ap or all(m == AP_STAT[2] for m, _ in spent) else f" (NOT {AP_STAT[0]}!)"))
+        skill = SKILL_ORDER.get(level)
+        if skill is None:
+            return bool(ap)
+        t1 = time.time() - 0.5
+        self.wait(0.5)
+        self.tap("k")
+        self.wait(0.8)
+        self.click((SKILL_UP_X, SKILL_ROW_Y[skill]))
+        self.wait(0.7)
+        self.click(AP_OK)
+        self.wait(0.8)
+        self.tap("k")
+        su = self.sent(0x13D, t1)
+        self.log(f"level {level}: SP {sp.skill_up(su[-1]) if su else 'NOT SENT'} (wanted {skill})")
+        return bool(ap) and bool(su)
+
+    def heal(self):
+        t0 = time.time() - 0.2
+        self.tap("1")
+        self.wait(0.6)
+        used = self.sent(0x110, t0)
+        self.log(f"heal at {self.st.stats.get('hp')}/{self.st.top_hp}: {'Egg' if used else 'nothing used'}")
+        return bool(used)
+
+    # ---- logic 2: a control loop, 20 times a second ----
+    # (owner, 2026-11-27: "the attacking protocol should be somewhat more real time than one reaction every 0.5
+    #  seconds. and it should be tuned well in terms of swinging that would hit and moving out of the way to not be
+    #  damaged if possible"): every position is predicted between messages (ours every ~0.5 s, a mob's every ~1.1 s)
+    #  from its last velocity; the owner was hurt with a snail 17 px away (median, 90% within 46), and hit them from
+    #  36-85 px: attack in SWING, back off inside CONTACT.
+    def hold(self, key, on):
+        if on and key not in self.keys:
+            self.gio.key_down(key)
+            self.keys.add(key)
+            if key in ("left", "right"):
+                self.hold_since[key] = time.time()
+                self.facing = 1 if key == "right" else -1
+        elif not on and key in self.keys:
+            self.gio.key_up(key)
+            self.keys.discard(key)
+
+    def release_all(self):
+        for k in list(self.keys):
+            self.hold(k, False)
+
+    def mob_near(self, px):
+        """A mob on our height within px by the packets (the same rule to start a pick-up and to give it up)."""
+        st = self.st
+        return st.pos is not None and any(abs(st.mob_x(m) - st.pos[0]) < px and abs(m["y"] - st.pos[1]) <= 20
+                                          for m in st.mobs.values())
+
+    def watchdog(self, how):
+        """Keys pressed and no position update for 3 s: Up, then Down, then a jump, each for a moment (once a stretch)."""
+        st = self.st
+        if st.pos is None or not self.keys and how == "walk":
+            return False
+        idle = time.time() - st.pos[3]
+        tried = self.__dict__.setdefault("dog", [])
+        if idle < 3.0:
+            tried.clear()
+            return False
+        for k, hold in (("up", 0.8), ("down", 0.8), ("shift", 0.1)):
+            if k not in tried:
+                tried.append(k)
+                self.log(f"no move for {idle:.0f} s ({how}): {k}")
+                self.only()
+                self.hold(k, True)
+                self.wait(hold)
+                self.only()
+                return True
+        return False
+
+    def on_rope(self):
+        """On a ladder or rope: its foothold says so (65520 and up), or there is none (a rope's moves carry none: stuck
+        hanging on one, map 42, 20:00) and no ledge at our height while a rope or ladder of the map file passes here."""
+        st = self.st
+        if st.pos is None or st.map is None:
+            return False
+        x, y, fh = st.pos[0], st.pos[1], st.pos[2]
+        if fh is not None:
+            return fh >= 65520
+        ter = terrain.terrain(st.map)
+        if ter.platform_at(x, y, below=False, tol=3) is not None:
+            return False
+        return any(abs(lx - x) <= 8 and top - 10 <= y <= bottom + 10 for lx, top, bottom, _ in ter.ladders)
+
+    def only(self, *keep):
+        """Let go of every key but these (an action never carries another's keys: Up held from a climb grabbed the
+        next rope, 2026-11-27 15:10)."""
+        for k in list(self.keys):
+            if k not in keep:
+                self.hold(k, False)
+
+    def facing_now(self):
+        """Which way we face: the game's own word (the last move message's facing bit, or the last swing's) when it's
+        newer than our last turn; else the way we last walked (owner, 2026-11-27 15:22: "i see you attacking literarily
+        the wrong direction")."""
+        st, last_key = self.st, max(self.hold_since.values(), default=0.0)
+        cands = []
+        if st.pos is not None:
+            cands.append((st.pos[3], -1 if st.left else 1))
+        if st.swing is not None:
+            cands.append((st.swing[0], -1 if st.swing[1] else 1))
+        if cands:
+            t, f = max(cands)
+            if t > last_key + 0.1:
+                self.facing = f
+        return self.facing
+
+    def hide_minimap(self):
+        """The minimap off (M, the owner's keys) if it's showing: pinned bottom right, it hid us and the mobs near us
+        from the screen reading when the camera put us there (15:32). Found by its title bar (TEMPLATES/ui-minimap.png);
+        True when it's off."""
+        import cv2
+        bar = cv2.imread(os.path.join(TEMPLATES, "ui-minimap.png"), cv2.IMREAD_GRAYSCALE)
+
+        def showing():
+            hwnd = self.sr.find_game_window()
+            g = cv2.cvtColor(self.gio.capture(hwnd, self.sr.client_rect(hwnd)), cv2.COLOR_BGR2GRAY)
+            return cv2.minMaxLoc(cv2.matchTemplate(g, bar, cv2.TM_CCOEFF_NORMED))[1] >= 0.8
+        if not showing():
+            return True
+        self.tap("m", 0.08)
+        self.wait(0.6)
+        off = not showing()
+        self.log(f"minimap {'hidden' if off else 'STILL SHOWING after M'}")
+        return off
+
+    def attack_tap(self, now):
+        """Attack, held the owner's way: a held key repeats on a keyboard and the game swings again as each swing ends;
+        our held key sends no repeats (one swing in 8.8 s held, 16:35), so a tap every 0.1 s (a swing each 0.8 s)."""
+        sw = self.st.swing   # (a press during a swing queues the next one: only from its last part, once the hit's
+        if sw is not None and now < sw[0] + SWING_END_S:   # knockback shows: queued earlier it swung at a mob knocked out of
+            return                                 # reach, 101-138 px, 17:33)
+        if now - self.tap_t >= 0.1:
+            self.tap_t = now
+            self.gio.key_down("c")
+            time.sleep(0.04)
+            self.gio.key_up("c")
+
+    def busy(self, now):
+        """In a swing: a turn pressed now is ignored by the game (and the next swings go the old way, 16:59), and a
+        press only queues. A swing lasts ~0.75 s from its own message."""
+        sw = self.st.swing
+        return sw is not None and now < sw[0] + 0.62
+
+    def turn(self, d):
+        """Face d (-1 left, 1 right): a tap the game takes as a turn."""
+        self.only()
+        self.tap("right" if d > 0 else "left", 0.08)
+        self.hold_since["right" if d > 0 else "left"] = time.time()
+        self.facing = d
+
+    def rope_y(self, now):
+        """Our height on a rope now: the last move message, climbed on at CLIMB_PX_S while Up has been held."""
+        st = self.st
+        if "up" not in self.keys:
+            return st.pos[1]
+        return st.pos[1] - terrain.CLIMB_PX_S * max(0.0, min(0.7, now - max(st.pos[3], getattr(self, "rope_up_t", now))))
+
+    def walk_dir(self):
+        return 1 if "right" in self.keys else -1 if "left" in self.keys else 0
+
+    def me_x(self):
+        d = self.walk_dir()
+        return self.st.x_now(d, self.hold_since.get("right" if d > 0 else "left", 0.0) if d else 0.0)
+
+    def our_drops(self):
+        st = self.st
+        return [(d, v) for d, v in st.drops.items() if v["owner"] == st.me or v["mesos"]]
+
+    def fight(self, until_level=None, minutes=10.0, levelups=True, until_mesos=None):
+        """Until the level (or the time). Committed actions, the owner's way (review of 15:14-15:16: re-deciding every
+        50 ms held attack 0.05 s and reversed 68 times a minute; the owner holds attack ~1.6 s and reverses 0.4 a
+        minute, and is hit 0.22 times a kill):
+          attack: a mob on our height within ATTACK_PX in front: face it once, hold C while any is within reach in
+                  front (each hit knocks it back), let go only when none is;
+          approach: walk to the nearest mob on our platform, no turning back unless it's really on the other side;
+          loot: our drop on our platform, no mob within 120 px;
+          travel: otherwise the mob quickest to reach by the terrain, step by step (running jumps)."""
+        st, end = self.st, time.time() + 60 * minutes
+        self.keys, self.hold_since = set(), {}
+        resting, no_egg, handled = False, False, len(st.levelups) - (1 if st.levelups and st.stats.get("ap") else 0)
+        kills_seen, hurt_seen = len(st.kills), len(st.hurt)
+        plan, plan_t, leg_t, leg_x0, jumped, settle = [], 0.0, 0.0, None, False, 0.0
+        attack_t, none_since = None, None
+        eyes = Vision(self.gio, self.sr, st.name)
+        if eyes.tag is None:
+            self.log(f"our name tag's picture: {'cut from the screen' if eyes.learn_tag(st) else 'NOT FOUND'}")
+        self.hide_minimap()
+        seen_t, idle_t, learned_t, self.failed, backed_t, rope_t = 0.0, 0.0, 0.0, {}, 0.0, None
+        swing_busy, swing_at, swing_seen, judged, self.swings, plan_target = 0.0, None, [], set(), [], None
+        self.doing, seen_last, mine_last, last_judged, trail = "start", None, None, time.time(), []
+        self.attacking, self.tap_t, creep_t, last_near = False, 0.0, 0.0, None
+        self.miss_at, self.bad_spots, status_t = {}, {}, 0.0
+        self.target, self.target_t, unseen_t = None, 0.0, None
+        self.debug = open(os.path.join(ROOT, "logs", f"island-look-{time.strftime('%H%M%S')}.jsonl"), "w")
+        try:
+            while time.time() < end:
+                time.sleep(TICK_S)
+                st.poll()
+                now = time.time()
+                while len(st.hurt) > hurt_seen:
+                    hurt_seen += 1
+                    self.log(f"hurt -{st.hurt[hurt_seen - 1][1]} HP ({st.stats.get('hp')}/{st.top_hp}), keys {sorted(self.keys)}, "
+                             f"doing {self.doing}, screen {seen_last}")
+                    self.log("   last 1.2 s (age, nearest 3 on screen, attack held, facing): " +
+                             " ".join(f"{now - t:.1f}:{v}{'C' if c else ''}{'>' if f > 0 else '<'}" for t, v, c, f in trail[::2]))
+                while len(st.kills) > kills_seen:
+                    kills_seen += 1
+                    self.log(f"killed (EXP {st.stats.get('exp')}, level {st.stats.get('level')}, HP {st.stats.get('hp')}/{st.top_hp})")
+                if ((until_level and st.stats.get("level", 0) >= until_level) or
+                        (until_mesos and st.stats.get("mesos", 0) >= until_mesos)) and len(st.levelups) <= handled \
+                        and not self.our_drops() and not self.attacking:
+                    return True
+                if st.pos is None or st.map is None:
+                    self.tap("left", 0.05)   # (a move message tells us where we are)
+                    self.wait(0.4)
+                    continue
+                ter = terrain.terrain(st.map)
+                x, y, fh = self.me_x(), st.pos[1], st.pos[2]
+                mine = ter.plat_of.get(fh)
+                mine_last = mine if mine is not None else mine_last
+                if mine is None and not fh:   # (the air when last told: landed since without a word, 15:27)
+                    mine = ter.platform_at(x, y - 2)
+                if not self.keys and mine is None and now - max(st.pos[3], idle_t) > 2.0:   # (where? a step: a fresh position)
+                    idle_t = now
+                    self.tap("left" if self.facing < 0 else "right", 0.06)
+                if self.on_rope() and not (plan and plan[0][0].startswith(("climb", "ropehop"))):
+                    # (on a ladder or rope outside a climb: finish it upward; still on it after 4 s, jump off sideways.
+                    #  15:43: the fight logic let go of Up near a ladder's top and left us hanging for 2.5 min)
+                    if rope_t is None:
+                        rope_t = now
+                        self.only("up")
+                        self.hold("up", True)
+                    elif now - rope_t > 4.0:   # (Up didn't take us off it: down to its foot, never a jump off
+                        self.only("down")       #  sideways, which flew past a ledge's end and fell, 19:54)
+                        self.hold("down", True)
+                        if now - rope_t > 9.0:
+                            self.log(f"stuck on a ladder/rope at {st.pos[:2]}")
+                            rope_t = None
+                    continue
+                rope_t = None
+                if self.on_rope():
+                    plan, leg_t, leg_x0, jumped, settle = self.travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
+                    continue   # (climbing: no fighting)
+                level = []   # mobs on our height, any platform: (dx, id)
+                for k, m in st.mobs.items():
+                    mx = st.mob_x(m)
+                    m["pid"] = ter.plat_of.get(m.get("fh"))
+                    if m["pid"] is None:
+                        m["pid"] = ter.platform_at(mx, m["y"] - 2)
+                    if abs(m["y"] - y) <= SAME_HEIGHT_PX:
+                        level.append((mx - x, k))
+                level.sort(key=lambda v: abs(v[0]))
+                me_sx, seen = eyes.look()
+                seen_last = seen
+                trail.append((now, tuple(int(d) for d in seen[:3]) if seen else None, self.attacking, self.facing))
+                if seen is not None and self.debug:   # (the packets' prediction next to the screen, for comparison)
+                    self.debug.write(json.dumps({"t": now, "screen": [int(d) for d in seen],
+                                                 "packets": [round(d) for d, _ in level if abs(d) < SEE_PX],
+                                                 "attacking": self.attacking}) + "\n")
+                if now - status_t > 10:
+                    status_t = now
+                    self.log(f"status: {self.doing}, at {st.pos[:3]}, platform {mine}, screen {seen and [int(d) for d in seen[:4]]}, "
+                             f"plan {[(h, round(bb[1])) for h, aa, bb, dd in plan[:3]]}")
+                del trail[:-25]
+                pk_level = level
+                if seen is not None:   # (a dropped shell looks like a snail: not within 18 px of a drop; and only where
+                    drop_dx = [v["x"] - x for v in st.drops.values() if abs(v["y"] - y) <= 30]   # the packets know one)
+                    dead_dx = [dx_ - x for t_, dx_ in st.dead[-6:] if dx_ is not None and now - t_ < 0.8]
+                    seen = [d for d in seen if (d not in eyes.colour_only or all(abs(d - dd) > 18 for dd in drop_dx))
+                            and all(abs(d - dd) > 30 for dd in dead_dx)   # (a dying snail: swung at, missed, 16:41)
+                            and self.bad_spots.get(round((x + d) / 15), 0) < now
+                            and self.bad_spots.get(round((x + d) / 15) - 1, 0) < now
+                            and self.bad_spots.get(round((x + d) / 15) + 1, 0) < now
+                            and any(abs(d - pd) < 150 for pd, _ in pk_level)]
+                if seen is not None:   # (the screen's word near us: exact, now; the packets' beyond SEE_PX)
+                    level = [(d, None) for d in seen] + [(d, k) for d, k in level if abs(d) > SEE_PX]
+                    seen_t = now
+                if st.hit and st.hit[0] > learned_t and now - st.hit[0] < 0.3:
+                    learned_t = st.hit[0]
+                    if eyes.learn(st.hit[3] - st.hit[1]):
+                        self.log(f"learnt a mob picture ({len(eyes.mobs) // 2} now)")
+                share = st.hp_share()
+                if share <= HEAL_AT and not no_egg:
+                    self.only()
+                    attack_t = None
+                    no_egg = not self.heal()
+                    continue
+                if share <= REST_AT and not resting:
+                    resting = True
+                    self.log(f"HP {st.stats.get('hp')}/{st.top_hp}: resting away from mobs")
+                if resting and share >= REST_UNTIL:
+                    resting = False
+                    self.log("rested")
+                if levelups and len(st.levelups) > handled and not (level and abs(level[0][0]) < 150):
+                    self.only()
+                    attack_t = None
+                    _, lv = st.levelups[handled]
+                    handled += 1
+                    self.level_up(lv)
+                    continue
+                facing = self.facing_now()
+                # --- one swing at a time, only at a mob the screen shows in reach (owner, 2026-11-27: "95% of attacks
+                #     you make hit, you almost never take damage from a snail"; hits land 20-95 px ahead, median 66)
+                # --- the owner's way: hold attack while the screen shows a mob in reach in front (each hit knocks it
+                #     back: "hold down an attack and that will do knockback on the mob and will hit them before they
+                #     hit you"); let go the moment none is (a kill's message comes at once)
+                if st.swing and st.swing[0] > last_judged:   # (each swing the game sent: hit or not)
+                    last_judged = st.swing[0]
+                    hit = bool(st.hit and st.hit[0] >= st.swing[0] - 0.01)
+                    self.swings.append((st.swing[0], hit, seen_last))
+                    if not hit:
+                        self.log(f"missed: the screen showed {seen_last}, facing {facing}")
+                        tgt = [d for d in (seen_last or []) if 0 <= d * facing <= REACH_AHEAD]
+                        if tgt:   # (twice missed at the same spot: not a mob we can hit there; 25 s of swings at +90, 17:08)
+                            spot = round((x + min(tgt, key=abs)) / 15)
+                            self.miss_at[spot] = self.miss_at.get(spot, 0) + 1
+                            if self.miss_at[spot] >= 2:
+                                self.bad_spots[spot] = now + 20
+                                self.log(f"ignoring the spot at x {spot * 15} for 20 s")
+                vis = seen
+                reach = REACH_AHEAD if self.attacking else START_PX   # (start close, keep on further)
+                ahead = [d for d in (vis or []) if 0 <= d * facing <= reach]
+                behind = [d for d in (vis or []) if 0 < -d * facing <= START_PX]
+                if self.attacking:
+                    if ahead:
+                        self.attack_tap(now)
+                        continue
+                    if self.busy(now):   # (let the swing end before turning or walking)
+                        continue
+                    self.attacking = False
+                    if behind:
+                        self.turn(1 if behind[0] > 0 else -1)
+                        self.doing = "turn"
+                    continue
+                if ahead:
+                    plan = []
+                    self.only()
+                    self.attacking = True
+                    self.attack_tap(now)
+                    self.doing = "attack"
+                    continue
+                if behind:
+                    plan = []
+                    if not self.busy(now):
+                        self.turn(1 if behind[0] > 0 else -1)
+                        self.wait(0.12)
+                    self.doing = "turn"
+                    continue
+                if resting:   # (no seeking: keep away from them, swinging only at one that comes in reach)
+                    close = [d for d, _ in level if abs(d) < 250]
+                    away = (-1 if sum(close) > 0 else 1) if close else 0
+                    if away and mine is not None:
+                        p0 = ter.plats[mine]
+                        if (away < 0 and x - p0["x0"] < 40) or (away > 0 and p0["x1"] - x < 40):
+                            away = 0   # (the platform's end: stand and defend)
+                    self.only("right" if away > 0 else "left" if away < 0 else None)
+                    if away:
+                        self.hold("right" if away > 0 else "left", True)
+                    continue
+                # --- our drop on our platform, nothing close ---
+                if mine is not None and not (level and abs(level[0][0]) < 120):
+                    drops = sorted((abs(v["x"] - x), d) for d, v in self.our_drops()
+                                   if ter.platform_at(v["x"], v["y"] - 2) == mine)
+                    if drops and drops[0][0] <= 300 and not self.mob_near(LOOT_SAFE_PX + 10):
+                        self.only()
+                        self.loot(drops[0][1], eyes)
+                        self.doing = 'loot'
+                        plan = []
+                        continue
+                if [d for d, _ in level if abs(d) <= START_PX]:   # (one in reach the screen didn't confirm: wait)
+                    self.doing = 'wait-unconfirmed'
+                    self.only()
+                    continue
+                # --- one target, kept until it's gone, or another takes under 60% of the time to reach (owner: "you
+                #     should be heading directly to another snail after each kill"; re-chosen each look it switched
+                #     several times a second and walked back and forth, 18:13)
+                if mine is not None and now >= settle and (self.target not in st.mobs or now - self.target_t > 1.0):
+                    cur = self.route(ter, mine, x, self.target) if self.target in st.mobs else None
+                    best = self.best_target(ter, mine, x, y)
+                    if best and (cur is None or best[0] < 0.6 * cur[0]):
+                        if best[2] != self.target:
+                            self.log(f"target {best[2]}: {best[0]:.1f} s away" + (f" (was {cur[0]:.1f} s)" if cur else ""))
+                        self.target, plan = best[2], best[1]
+                        plan_t, leg_t, leg_x0, jumped = now, now, x, False
+                    elif cur is not None and (not plan or plan[0][0] == "walk"):
+                        plan = cur[1]
+                    self.target_t = now
+                tm = st.mobs.get(self.target)
+                if tm is None or mine is None:
+                    if not plan:
+                        self.doing = "idle"
+                        self.only()
+                        continue
+                elif tm.get("pid") == mine:   # (on our platform: walk to it, stop near, let it come)
+                    plan = []
+                    d = st.mob_x(tm) - x
+                    near_seen = [v for v in (seen or []) if abs(v - d) < 60]
+                    if seen is not None and abs(d) < SEE_PX - 50 and not near_seen:
+                        unseen_t = unseen_t or now
+                        if now - unseen_t > 1.5 and now - tm["t"] > 2.5:   # (not on the screen where it should be AND
+                            # no word of it for 2.5 s: a ghost; fresh packets mean the screen missed it: kept. Skipped
+                            # 15 s and taken again as it ran out, it switched back and forth, 19:47)
+                            self.skip = getattr(self, "skip", {})
+                            self.skip[self.target] = now + 60
+                            self.log(f"target {self.target}: not on the screen and no word for {now - tm['t']:.0f} s: "
+                                     "a ghost, skipped 60 s")
+                            self.target, unseen_t = None, None
+                            continue
+                    else:
+                        unseen_t = None
+                    if near_seen:
+                        d = min(near_seen, key=lambda v: abs(v - d))   # (the screen's exact place for it)
+                    stop_at = STOP_PX + (40 if self.walk_dir() else 0)   # (walking: stop a look earlier)
+                    if abs(d) <= stop_at:
+                        coming = last_near is not None and abs(d) < abs(last_near[1]) - 4 and now - last_near[0] < 0.6
+                        last_near = (now, d)
+                        if coming or abs(d) <= START_PX + 10:   # (it comes, or it's near: stand, let it in)
+                            self.doing = "await"
+                            self.only()
+                        else:   # (not coming: walk on, a look at a time, never blind: a blocking walk ran into one, 18:27)
+                            self.doing = "close in"
+                            self.only("right" if d > 0 else "left")
+                            self.hold("right" if d > 0 else "left", True)
+                        continue
+                    self.doing = "approach"
+                    want = 1 if d > 0 else -1
+                    self.only("right" if want > 0 else "left")
+                    self.hold("right" if want > 0 else "left", True)
+                    continue
+                if not plan:
+                    self.doing = "idle"
+                    self.only()
+                    continue
+                self.doing = "travel " + plan[0][0]
+                plan, leg_t, leg_x0, jumped, settle = self.travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
+            return False
+        finally:
+            self.release_all()
+
+    def travel_step(self, plan, mine, x, now, leg_t, leg_x0, jumped, settle):
+        out = self._travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
+        if self.trace and plan and (not out[0] or out[0][0] != plan[0]):   # (each step's end, where we were)
+            st = self.st
+            self.log(f"  step {plan[0][0]} {plan[0][1][0]}:{plan[0][1][1]:.0f} -> {plan[0][2][0]}:{plan[0][2][1]:.0f} ended "
+                     f"at {st.pos[:3] if st.pos else None} (platform {mine}), keys {sorted(self.keys)}")
+        return out
+
+    def _travel_step(self, plan, mine, x, now, leg_t, leg_x0, jumped, settle):
+        m_wait = self.__dict__.setdefault("landing_wait", {})
+        """One tick of the plan's first step. Walks stop at their spot or once past it (no turning back); a walk to a
+        jump's take-off jumps on the run when 30 px short of it."""
+        st = self.st
+        how, a, b, detail = plan[0]
+        if self.on_rope() and not how.startswith(("climb", "ropehop")):   # (still on the rope: the climb isn't over,
+            self.only("up")   # whatever the last foothold said; a step from a rope leapt off it sideways and fell, 19:54)
+            self.hold("up", True)
+            return plan, now, x, jumped, settle
+        if how == "walk":
+            if mine is not None and mine != b[0]:
+                return [], now, x, False, settle
+            dx = b[1] - x
+            nxt = plan[1][0] if len(plan) > 1 else None
+            d = 1 if dx > 0 else -1
+            jd = plan[1][3] if nxt == "jump" else plan[1][3][0] if nxt == "ropehop" else 0
+            if jd and abs(dx) <= 30 and jd * d >= 0:   # (sideways jumps and rope hops only: a straight-up one taken
+                # "on the run" leapt off a small ledge, map 41, 19:58)
+                if self.failed.get((plan[1][1][0], plan[1][2][0], nxt), 0) >= 10:   # (failed twice: a run-up first)
+                    self.only()
+                    self.hold("right" if jd < 0 else "left", True)
+                    self.wait(0.35)
+                    self.log(f"jump to platform {plan[1][2][0]} with a run-up")
+                kj = "right" if jd > 0 else "left"   # (running toward it this long: the distance since the leg began
+                ran = (now - self.hold_since.get(kj, now)) * WALK_PX_S if kj in self.keys else 0   # restarted at every
+                # re-plan and ledge, and it backed up before jumps it was already running at, 21:0x)
+                if jd and ran < terrain.RUN_UP_PX:   # (a sideways jump needs ~45 px of running: back up, then run)
+                    self.only()
+                    self.hold("right" if jd < 0 else "left", True)
+                    self.wait(max(0.1, (terrain.RUN_UP_PX + 10 - abs(dx)) / WALK_PX_S))
+                    self.only()
+                    take_off = b[1]
+                    self.hold("right" if jd > 0 else "left", True)
+                    t_run = time.time()
+                    while time.time() - t_run < 1.5 and (take_off - self.me_x()) * jd > 4:
+                        self.wait(0.01)
+                self.only("right" if jd > 0 else "left")
+                self.hold("right" if jd > 0 else "left", True)
+                self.tap("shift", 0.1)
+                self.jump_t = time.time()
+                if nxt == "ropehop":   # (Up held in the air: caught as we pass its line, the owner's way)
+                    self.hold("up", True)
+                    self.rope_off_t = 0.0
+                    return plan[1:], now, x, True, settle
+                return plan[2:] if len(plan) > 2 and plan[1][2][0] == mine else plan[1:], now, x, True, settle
+            precise = LADDER_GRAB_PX - 4 if nxt in ("climb", "climb_down") else 8 if nxt == "jump" else 12
+            passed = leg_x0 is not None and (b[1] - leg_x0) * dx < 0
+            if abs(dx) <= precise or passed:
+                self.only()
+                return plan[1:], now, x, False, now + (0.35 if precise < 10 else 0.0)
+            self.only("right" if d > 0 else "left")
+            self.hold("right" if d > 0 else "left", True)
+            return plan, leg_t, leg_x0 if leg_x0 is not None else x, jumped, settle
+        if now < settle:
+            return plan, leg_t, leg_x0, jumped, settle
+        if mine is not None and mine not in (a[0], b[0]) and not jumped:   # (a step from the wrong platform: plan again)
+            self.only()
+            return [], now, x, False, settle
+        if how == "jump" and not jumped and b[0] is not None:   # (a mob where we'd land: let it go first, 18:24)
+            ter = terrain.terrain(st.map)
+            there = [m for m in st.mobs.values() if m.get("pid") == b[0] and abs(st.mob_x(m) - b[1]) < 70]
+            if there and m_wait.setdefault(b, now) > now - 3.0:
+                self.only()
+                self.doing = "wait landing"
+                return plan, leg_t, leg_x0, jumped, settle
+            if there:
+                self.skip = getattr(self, "skip", {})
+                self.skip[self.target] = now + 10
+                m_wait.pop(b, None)
+                self.only()
+                return [], now, x, False, settle
+            m_wait.pop(b, None)
+        grab = 8 if how == "climb" and detail[2] > terrain.GRAB_PX else LADDER_GRAB_PX   # (a foot above the floor: a jump
+        if how in ("climb", "climb_down") and mine is not None and mine == a[0] and abs(st.pos[0] - a[1]) > grab:  # to it)
+            tries = self.__dict__.setdefault("align", {})
+            key = (a, st.pos[3])   # (taps since the last position update)
+            tries[key] = tries.get(key, 0) + 1
+            if tries[key] <= 3:
+                self.only()
+                self.tap("right" if a[1] > st.pos[0] else "left", max(0.04, (abs(st.pos[0] - a[1]) - 4) / WALK_PX_S))
+                return plan, leg_t, leg_x0, jumped, time.time() + 0.35
+            # (three taps and not a word of a move: already hanging on it, motionless, so the game sends nothing; taps
+            #  do nothing there; climb: Up or Down, map 42, 20:01)
+        if self.watchdog(how):
+            return plan, now, x, False, settle
+        if mine == b[0] and now - leg_t > 0.2 and (how != "ropehop" or (
+                st.pos[2] not in (0, None) and st.pos[2] < 65500 and terrain.terrain(st.map).plat_of.get(st.pos[2]) == b[0])):
+            self.only()
+            return plan[1:], now, x, False, settle
+        if how in ("jump", "ropehop") and jumped and (how == "ropehop" or detail) and st.pos[3] > getattr(self, "jump_t", 0) + 0.1 \
+                and st.pos[2] not in (0, None) and st.pos[2] < 65500 and terrain.terrain(st.map).plat_of.get(st.pos[2]) == a[0] \
+                and now - getattr(self, "jump_t", 0) > 0.4:
+            self.tap("shift", 0.1)   # (still on the take-off ledge after the jump: the game ignored it, a hit's stun at
+            self.jump_t = time.time()   # the moment, 10000012 21:20:40; walked on, it went off the end. Again.)
+        limit = (abs(detail[1] - detail[0]) / terrain.CLIMB_PX_S + 3.0) if how.startswith("climb") else \
+            4.0 if how == "ropehop" else 1.8
+        if now - leg_t > limit:
+            k = (a[0], b[0], how)
+            self.failed[k] = self.failed.get(k, 0) + 5   # (tried less: +5 s each failure)
+            self.log(f"{how} to platform {b[0]} didn't land (on {mine}, at {st.pos[:3]}): planning again")
+            self.only()
+            return [], now, x, False, settle
+        if how == "jump" and not jumped and not detail:   # (straight up: standing still, no arrow held)
+            self.only()
+            self.wait(0.12)
+            self.tap("shift", 0.1)
+            return plan, leg_t, leg_x0, True, settle
+        if how == "jump" and not jumped:
+            if detail and self.failed.get((a[0], b[0], how), 0) >= 10:   # (failed twice: a run-up, then jump on the run)
+                self.only()
+                self.hold("right" if detail < 0 else "left", True)
+                self.wait(0.35)
+                self.only()
+                self.hold("right" if detail > 0 else "left", True)
+                self.wait(0.3)
+                self.tap("shift", 0.1)
+                self.log(f"jump to platform {b[0]} with a run-up")
+                return plan, time.time(), x, True, settle
+            if detail:
+                self.only("right" if detail > 0 else "left")
+                self.hold("right" if detail > 0 else "left", True)
+            self.tap("shift", 0.1)
+            jumped = True
+        elif how == "fall":
+            self.only("right" if detail > 0 else "left")
+            self.hold("right" if detail > 0 else "left", True)
+        elif how == "ropehop" and not jumped:   # (at the take-off standing: a run at it from a step back)
+            self.only()
+            self.hold("right" if detail[0] < 0 else "left", True)
+            self.wait(0.35)
+            self.only()
+            self.hold("right" if detail[0] > 0 else "left", True)
+            self.wait(0.3)
+            self.tap("shift", 0.1)
+            self.jump_t = time.time()
+            self.hold("up", True)
+            self.rope_off_t = 0.0
+            jumped = True
+        elif how == "ropehop" and self.on_rope() and self.rope_y(now) > max(
+                (terrain.terrain(st.map).y_at(*b) or 99999) - ROPE_OFF_ABOVE, detail[2] + 25):
+            if "up" not in self.keys or self.keys - {"up"}:
+                self.only()
+                self.hold("up", True)
+                self.rope_up_t = now   # (caught low: up the rope first; off it from 31 px under 34's top it fell short
+            #  onto 27, the owner went up to 66 px over it, 21:21:27: "go a little higher then jump")
+        elif how == "ropehop" and self.on_rope() and now - getattr(self, "rope_off_t", 0.0) > 1.0:
+            self.only()   # (caught, high enough: let go of Up, the arrow toward the far ledge, and jump)
+            self.hold("right" if detail[0] > 0 else "left", True)
+            self.wait(0.05)
+            self.tap("shift", 0.1)
+            self.rope_off_t = now
+        elif how == "drop" and not jumped:
+            self.only()
+            self.hold("down", True)
+            self.tap("shift", 0.1)
+            self.hold("down", False)
+            jumped = True
+        elif how == "climb":
+            self.only("up")
+            self.hold("up", True)
+            if detail[2] > terrain.GRAB_PX and not jumped:   # (its foot above the floor: jump onto it)
+                self.wait(0.05)
+                self.tap("shift", 0.1)
+                jumped = True
+        elif how == "climb_down":
+            self.only("down")
+            self.hold("down", True)
+        return plan, leg_t, leg_x0, jumped, settle
+
+    def route(self, ter, mine, x, mob):
+        """(seconds, steps) to a mob by the terrain, or None."""
+        m = self.st.mobs.get(mob)
+        if m is None or m.get("pid") is None:
+            return None
+        path = ter.path((mine, x), (m["pid"], self.st.mob_x(m)), getattr(self, "failed", None))
+        return None if path is None else (ter.seconds(path), path)
+
+    def best_target(self, ter, mine, x, y):
+        """(seconds, steps, mob) of the mob quickest to reach, of the 10 nearest as the crow flies."""
+        st = self.st
+        skip = getattr(self, "skip", {})
+        cands = sorted((k for k, m in st.mobs.items() if skip.get(k, 0) < time.time()),
+                       key=lambda k: abs(st.mob_x(st.mobs[k]) - x) + 2 * abs(st.mobs[k]["y"] - y))[:10]
+        best = None
+        for k in cands:
+            r = self.route(ter, mine, x, k)
+            if r and (best is None or r[0] < best[0]):
+                best = (r[0], r[1], k)
+        return best
+
+    def plan_to_mob(self, ter, mine, x, y):
+        """The path to the mob quickest to reach (of the 8 nearest as the crow flies): its steps, its id."""
+        st = self.st
+        skip = getattr(self, "skip", {})
+        cands = sorted(((k, m) for k, m in st.mobs.items() if skip.get(k, 0) < time.time()),
+                       key=lambda km: abs(st.mob_x(km[1]) - x) + 2 * abs(km[1]["y"] - y))[:8]
+        best = None
+        for k, m in cands:
+            if m.get("pid") is None:
+                continue
+            path = ter.path((mine, x), (m["pid"], st.mob_x(m)), getattr(self, "failed", None))
+            if path is not None:
+                secs = ter.seconds(path)
+                if best is None or secs < best[0]:
+                    best = (secs, path, k)
+        return (best[1], best[2]) if best else ([], None)
+
+    def loot(self, drop, eyes=None):
+        """Walk to the drop, then short taps until within 10 px of it, then Z (the owner picked up from 25 px at most,
+        median 11; at 16 px the game sent no pick-up, 15:56:59). Given up when a mob comes within 50 px or hits us."""
+        st = self.st
+        v = st.drops[drop]
+        hurt0, path, why = len(st.hurt), [], "tries"
+        for _ in range(8):
+            if drop not in st.drops:
+                break
+            near_drop = abs(v["x"] - st.pos[0]) <= 12   # (there: Z first, whatever else; a shell on the ground looks
+            if not near_drop and (len(st.hurt) > hurt0 or self.mob_near(30)):   # like a snail, 16:15)
+                why = "a mob came"
+                break
+            moved = st.pos[3]
+            dx = v["x"] - st.pos[0]
+            path.append(st.pos[0])
+            if abs(dx) <= 12:
+                for _ in range(3):
+                    self.tap("z", 0.08)
+                    self.wait(0.22)
+                    if drop not in st.drops:
+                        break
+                continue
+            d = 1 if dx > 0 else -1
+            if abs(dx) <= 35:
+                self.tap("right" if d > 0 else "left", max(0.05, (abs(dx) - 4) / WALK_PX_S))   # (0.04 s moved ~2 px)
+            else:
+                self.hold("right" if d > 0 else "left", True)
+                t0 = time.time()
+                while time.time() - t0 < 2.0 and (v["x"] - self.me_x()) * d > 12:   # (stops at it or once past it)
+                    self.wait(0.02)
+                self.release_all()
+            end = time.time() + 0.8   # (the move message as we stop: where we really are)
+            while time.time() < end and st.pos[3] == moved:
+                self.wait(0.03)
+            self.wait(0.05)
+        if drop in st.drops:
+            if why == "tries":
+                st.drops.pop(drop)   # (not tried again)
+            self.log(f"left drop {drop} at ({v['x']}, {v['y']}) ({why}): we went {path} -> {st.pos[:2]}, "
+                     f"pick-ups sent {len(self.sent(0x329, time.time() - 8))}")
+        else:
+            self.log(f"picked up {'mesos' if v['mesos'] else 'item'} {v['what']}")
+
+    # ---- the way to the Free Market (owner, 2026-11-27: "the target is just get to fm"; recorded 19:21-19:27,
+    #      new-acc-to-fm/LEVEL15_RECORDING.md "The pivot") ----
+    def walk_to(self, pid, tx, near=12, limit_s=120, via=(), up_px=0):
+        """By the terrain to (platform, x): the fight loop's own steps (running jumps, ladders, falls). True there.
+        via: (platform, x) points on the way (the owner's ledges), planned through as ONE way, no stop at each (a stop
+        at every ledge, then a back-up for the next jump's run-up, was the owner's "weird jump back" near portals,
+        2026-11-27 21:0x). up_px: Up tapped from this near the goal on its platform; a new map ends it (True)."""
+        st, end = self.st, time.time() + limit_s
+        old_map, via, via_i = st.map, list(via), 0
+        self.keys, self.hold_since = getattr(self, "keys", set()), getattr(self, "hold_since", {})
+        self.failed = getattr(self, "failed", {})
+        plan, leg_t, leg_x0, jumped, settle, plan_t = [], 0.0, None, False, 0.0, 0.0
+        try:
+            while time.time() < end:
+                time.sleep(TICK_S)
+                st.poll()
+                now = time.time()
+                if st.pos is None:
+                    self.tap("right", 0.05)
+                    self.wait(0.4)
+                    continue
+                if up_px and st.map != old_map:
+                    return True
+                ter = terrain.terrain(st.map)
+                x, fh = self.me_x(), st.pos[2]
+                mine = ter.plat_of.get(fh)
+                if mine is None and not fh:
+                    mine = ter.platform_at(x, st.pos[1] - 2)
+                if mine == pid and abs(st.pos[0] - tx) <= near:
+                    return True
+                hit = [j for j in range(via_i, len(via)) if via[j][0] == mine]
+                if hit:   # (on a via point's platform: on to the next one)
+                    via_i = hit[0] + 1
+                if up_px and mine == pid and abs(x - tx) <= up_px:
+                    self.tap("up", 0.03)   # (taps: a held key is one press here)
+                self.hop_over(st)   # (a mob in the way: jump over it, the owner's way; never stop to fight on the way)
+                if self.on_rope() and not (plan and plan[0][0].startswith(("climb", "ropehop"))):
+                    self.only("up")   # (on a ladder outside a climb: finish it upward)
+                    self.hold("up", True)
+                    continue
+                if mine is not None and (not plan or (plan[0][0] == "walk" and now - plan_t > 3.0)) and now >= settle:
+                    plan = self.plan_via(ter, (mine, x), via[via_i:], (pid, tx))
+                    plan_t, leg_t, leg_x0, jumped = now, now, x, False
+                if not plan:
+                    self.only()
+                    continue
+                plan, leg_t, leg_x0, jumped, settle = self.travel_step(plan, mine, x, now, leg_t, leg_x0, jumped, settle)
+            return False
+        finally:
+            self.release_all()
+
+    def plan_via(self, ter, start, via, goal):
+        """The steps from start through each via point to goal, walks on one platform merged into one (no stop or turn
+        at a via point); a via point that can't be reached is left out."""
+        steps, at = [], start
+        for pt in list(via) + [goal]:
+            seg = ter.path(at, pt, self.failed)
+            if seg is None and at[0] == pt[0]:
+                seg = [("walk", at, pt, None)]
+            if seg is None:
+                if pt is goal:
+                    return []
+                continue
+            steps += seg
+            at = pt
+        out = []
+        for step in steps:
+            if out and step[0] == "walk" and out[-1][0] == "walk" and out[-1][2][0] == step[1][0]:
+                out[-1] = ("walk", out[-1][1], step[2], None)
+            elif not (step[0] == "walk" and step[1] == step[2]):
+                out.append(step)
+        return out
+
+    def hop_over(self, st):
+        """No hops for mobs on the way (owner, 2026-11-27 20:2x: "you kept jumping when there was a mob nearby and that
+        make you hit the mob. all you needed to do was touch mob once take damage and continue"; 15 of 16 hits came
+        within 1 s of a hop, fm-auto4): walk straight on through, the moment after a hit nothing can hurt us. Jumps
+        only where the terrain needs them."""
+        return False
+
+    def _hop_over_unused(self, st):
+        """Travelling, a mob on our height 30-90 px ahead: jump (still walking) and clear it in the air, at most every
+        0.6 s (owner, 2026-11-27 20:07: "i jump over the monsters. and no you shouldn't try to fight them. its a waste of
+        time and hp"; recorded 20:08-20:10, segowner-travel: holding the way, a jump every 1-2 s past them)."""
+        d = self.walk_dir()
+        if not d or st.pos is None or self.on_rope() or time.time() - getattr(self, "hop_t", 0) < 0.6:
+            return False
+        x, y = self.me_x(), st.pos[1]
+        ahead = [(st.mob_x(m) - x) * d for m in st.mobs.values() if abs(m["y"] - y) <= 25]
+        if any(30 <= a <= 90 for a in ahead) or (any(0 < a <= 250 for a in ahead) and
+                                                 time.time() - getattr(self, "hop_t", 0) > 1.2):
+            self.hop_t = time.time()   # (the owner hops every ~1-3 s running past them, segowner-travel2)
+            self.tap("shift", 0.1)
+            return True
+        return False
+
+    def wait_map(self, old, s=8.0):
+        end = time.time() + s
+        while time.time() < end:
+            self.st.poll()
+            if self.st.map != old and self.st.map is not None:
+                return self.st.map
+            time.sleep(0.05)
+        return None
+
+    def owner_path(self, map_id):
+        """The owner's way across a map, ledge by ledge, from their own trip to the FM (owner_paths.json: each ledge's
+        platform and where they came onto it and left it; owner, 2026-11-27 20:3x: "look at a recording of me actually
+        getting to the map ... use that path and that portal"; the planner's shortest way up through 10000020's upper
+        ledges died, the owner kept low)."""
+        if not hasattr(self, "_paths"):
+            path = os.path.join(KIT, "data", "owner_paths.json")
+            self._paths = json.load(open(path)) if os.path.exists(path) else {}
+        return self._paths.get(str(map_id))
+
+    def go_portal(self, name):
+        """To the portal (its exact place: the map file's), by the owner's ledges when known, in one walk with Up
+        tapped from PORTAL_UP_PX away while still walking in (owner: "press up near the portal immediately asap even if
+        not exactly on it"). Through mobs and their hits, no stops. The new map, or None."""
+        st = self.st
+        st.poll()
+        old = st.map
+        ter = terrain.terrain(old)
+        p = ter.portals[name]
+        pid = ter.platform_at(p["x"], p["y"] - 5)
+        way = self.owner_path(old) or []
+        if way and (way[-1]["platform"] != pid or abs(way[-1]["leave_x"] - p["x"]) > 150):
+            way = []   # (the owner's ledges lead to THEIR portal only: west00 on 10000013 walked their eastward ledges, 20:47)
+        for _ in range(40):   # (just through a portal there's no place yet: without one the owner's ledges were skipped
+            if st.pos is not None or not way:   #  and the planner went up 10000020's upper ledges, 20:54)
+                break
+            self.tap("right" if p["x"] >= way[0]["enter_x"] else "left", 0.05)   # (a small step toward the portal)
+            self.wait(0.1)
+            st.poll()
+        if way and st.pos is not None:   # (joined where it's quickest from here, never back to its start: revived in
+            x = st.pos[0]                #  Lith Harbor away from the ship, it walked left to the owner's first ledge)
+            mine = ter.plat_of.get(st.pos[2]) or ter.platform_at(x, st.pos[1] - 2)
+            cost = []
+            for i, w in enumerate(way):
+                path = ter.path((mine, x), (w["platform"], w["leave_x"])) if mine is not None else None
+                # (time to it, and then on to the portal by the planner: the owner's ledge that best leads on)
+                rest = ter.path((w["platform"], w["leave_x"]), (pid, p["x"]))
+                if path is not None and rest is not None:
+                    cost.append((ter.seconds(path) + ter.seconds(rest), i))
+            way = way[min(cost)[1]:] if cost else []
+            self.log(f"map {old}: the owner's ledges from {[w['platform'] for w in way]}")
+        via = [(w["platform"], w["leave_x"]) for w in way if w["platform"] != pid]
+        for attempt in range(4):
+            # (one walk through the owner's ledges to the portal, Up tapped from PORTAL_UP_PX on: no stop anywhere)
+            if not self.walk_to(pid, p["x"], near=PORTAL_STOP_PX, limit_s=180, via=via if attempt == 0 else (),
+                                up_px=PORTAL_UP_PX):
+                self.log(f"couldn't reach portal {name}'s ledge on map {old}")
+                continue
+            if st.map != old:
+                self.log(f"portal {name}: map {old} -> {st.map}")
+                return st.map
+            # (there but not through: Up TAPPED every ~0.1 s, the arrow let go within PORTAL_STOP_PX.
+            #  XTest holds send no autorepeat, so a held Up is one press: made 60 px out it never reached the portal and
+            #  we walked over it, 10000012 20:39:17, owner: "you were at the portal. why did you not click up and go in")
+            end, flips, last = time.time() + 8, 0, None
+            try:
+                self.only()
+                while time.time() < end:
+                    st.poll()
+                    if st.map != old:
+                        break
+                    if self.me_x() is None:   # (no place yet: just Up)
+                        self.tap("up", 0.05)
+                        continue
+                    dx = p["x"] - self.me_x()
+                    want = None if abs(dx) <= PORTAL_STOP_PX or flips >= 3 else ("right" if dx > 0 else "left")
+                    if want != last:
+                        flips += want is not None   # (an arrow pressed at most 3 times: never walk off past it)
+                        self.only()
+                        if want:
+                            self.hold(want, True)
+                        last = want
+                    self.tap("up", 0.05)
+                    if self.wait_map(old, 0.05) is not None:
+                        break
+            finally:
+                self.release_all()
+            if st.map != old:
+                self.log(f"portal {name}: map {old} -> {st.map}")
+                return st.map
+        return None
+
+    def talk_shanks(self):
+        """Southperry's Shanks, the owner's way: stand where the owner stood (2668), double-click him there on the
+        screen (1280, 301), Yes (867, 496), then Space twice; the packets confirm each page (S 0x55b his text) and the
+        ship (set_field Lith Harbor). 150 mesos."""
+        st = self.st
+        ter = terrain.terrain(st.map)
+        pid = ter.platform_at(2668, 167 - 5)
+        if not self.walk_to(pid, 2668, near=10):
+            return None
+        old = st.map
+        self.wait(0.4)
+        texts = lambda: [b for t, o, b in st.npc_text if t > t0]   # noqa: E731
+        t0 = time.time()
+        hwnd = self.sr.find_game_window()
+        left, top, _, _ = self.sr.client_rect(hwnd)
+        self.sr.click(hwnd, 1280 - left, 301 - top, double=True)
+        for _ in range(40):
+            self.wait(0.05)
+            if texts():
+                break
+        if not texts():
+            self.log("Shanks: no dialog after the double-click")
+            return None
+        self.wait(0.5)
+        self.click((867, 496))   # (Yes)
+        for _ in range(3):
+            self.wait(0.6)
+            new = self.wait_map(old, 0.2)
+            if new is not None:
+                break
+            self.tap("space", 0.08)
+        new = self.wait_map(old, 6.0)
+        self.log(f"Shanks: {len(texts())} pages, map {old} -> {new}, mesos {st.stats.get('mesos')}")
+        return new
+
+    def die_and_revive(self, limit_s=120):
+        """The owner's shortcut to the town (19:26): walk into the mobs here until HP is 0, then REVIVE IN TOWN
+        (the box's button, 639,451 on the display); the town's set_field confirms it."""
+        st, end = self.st, time.time() + limit_s
+        old = st.map
+        self.keys, self.hold_since = getattr(self, "keys", set()), getattr(self, "hold_since", {})
+        try:
+            while time.time() < end and st.stats.get("hp", 1) > 0:
+                st.poll()
+                if st.pos is None:
+                    self.tap("right", 0.05)
+                    self.wait(0.3)
+                    continue
+                x, y = st.pos[0], st.pos[1]
+                near = sorted((abs(st.mob_x(m) - x) + 3 * abs(m["y"] - y), st.mob_x(m) - x) for m in st.mobs.values())
+                d = near[0][1] if near else 1
+                self.only("right" if d > 0 else "left")
+                self.hold("right" if d > 0 else "left", True)
+                self.wait(0.3)
+        finally:
+            self.release_all()
+        if st.stats.get("hp", 1) > 0:
+            self.log("die_and_revive: still alive")
+            return None
+        self.log("died (the shortcut): revive in town")
+        self.wait(1.5)
+        for _ in range(3):
+            self.click((639, 451))
+            new = self.wait_map(old, 4.0)
+            if new is not None:
+                self.log(f"revived: map {old} -> {new}")
+                return new
+        return None
+
+    def heal_full(self, limit_s=300):
+        """Rest until HP is full (by the packets) before setting off (owner, 2026-11-27 20:2x: "don't go until you healed
+        up to full hp ... either that or you just idle and you'll heal slowly"; it left Lith Harbor at 50/130 and died)."""
+        st, end = self.st, time.time() + limit_s
+        st.poll()
+        top = st.stats.get("max_hp") or st.top_hp
+        if st.stats.get("hp", top) >= top:
+            return True
+        self.release_all()
+        self.log(f"resting to full HP ({st.stats.get('hp')}/{top})")
+        while time.time() < end:
+            st.poll()
+            top = st.stats.get("max_hp") or st.top_hp
+            if st.stats.get("hp", 0) >= top:
+                self.log(f"full HP ({st.stats.get('hp')}/{top})")
+                return True
+            time.sleep(0.5)
+        return False
+
+    def to_fm(self):
+        """From Snail Hunting Ground I (map 40) to the Free Market, the owner's route: 150 mesos from snails first."""
+        st = self.st
+        st.poll()
+        if st.map == 40 and st.stats.get("mesos", 0) < 150:
+            self.log(f"snails until 150 mesos (have {st.stats.get('mesos', 0)})")
+            if not self.fight(minutes=40, until_mesos=150):
+                return "not enough mesos"
+        route = {40: "east00", 41: "east00", 42: "east00", 50: "east01", 60: "shanks", 1010: "west00", 1000: "west00",
+                 10000000: "east00",
+                 10000010: "east00", 10000011: "east00", 10000012: "east00", 10000013: "east00", 10000020: "east00",
+                 10001030: "east00", 10001020: "die", 10001000: "in00", 10001040: "market00"}
+        for i in range(30):
+            st.poll()
+            if st.stats.get("hp", 1) <= 0:   # (died on the way: REVIVE IN TOWN, then on from the town: map 50 -> 60, 20:05)
+                old = st.map
+                self.wait(1.5)
+                for _ in range(3):
+                    self.click((639, 451))
+                    if self.wait_map(old, 5.0) is not None:
+                        break
+                self.log(f"died on map {old}: revived on map {st.map}")
+                continue
+            step = route.get(st.map)
+            if st.map in TOWNS and step not in (None, "die") and st.map != 10001000:   # (no mobs from there to the FM)   # (towns only: on the route just keep going, owner 20:44)
+                self.heal_full()
+            if st.map == 80002000:
+                self.log("IN THE FREE MARKET")
+                return "fm"
+            if step is None:
+                return f"map {st.map} isn't on the route"
+            new = self.talk_shanks() if step == "shanks" else self.die_and_revive() if step == "die" else self.go_portal(step)
+            if new is None:
+                return f"stuck on map {st.map} ({step})"
+        return "too many steps"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", choices=["state", "fight", "to-fm"])
+    ap.add_argument("--until-level", type=int)
+    ap.add_argument("--minutes", type=float, default=10)
+    a = ap.parse_args()
+    st = State().poll()
+    print(f"map {st.map}, me {st.me} {st.name}, at {st.pos and st.pos[:3]}, stats {st.stats}, top HP {st.top_hp}, "
+          f"{len(st.mobs)} mobs, {len(st.drops)} drops", flush=True)
+    if a.what == "to-fm":
+        result = Player(st).to_fm()
+        print("RESULT:", result, flush=True)
+        sys.exit(0 if result == "fm" else 1)
+    if a.what == "fight":
+        ok = Player(st).fight(a.until_level, a.minutes)
+        print(f"{'DONE' if ok else 'TIME UP'}: level {st.stats.get('level')}, HP {st.stats.get('hp')}/{st.top_hp}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,50 @@
+# New account to the Free Market (new-to-fm)
+
+A brand-new character from character select to the Free Market (map 80002000) by itself: create it, set up its first
+login, walk the tutorial, snails until 150 mesos, the ship to Victoria Island and on to the FM door. Built from the
+owner's own play on 2026-11-27 (the full story: `../new-acc-to-fm/LEVEL15_RECORDING.md`); this folder is only what
+running it needs. Nothing outside git: the recordings it was built from are cut down to `data/`.
+
+## Before (once)
+
+- A Linux PC set up as [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md) steps 1-5: the code (`requirements-linux.txt`
+  in `.venv`), the game in the display's Wine prefix, `config.local.json` (its `wine_prefix` is where the map file is
+  read), the display's Chrome signed in.
+- This repo's main from this folder's commit on. `packet_numbers.py` there makes the display's packet recording keep the
+  island's messages (mobs, drops, attacks, stats). A sandbox started before that pull must start again once:
+  `DISPLAY=:9 linux/sandbox.sh --stop` (the next start of the display brings it back).
+- No runner on that display while this runs.
+
+## Run
+
+Everything from **the display's own checkout** (its sandbox writes the game's messages to that checkout's
+`captures/packets/`, which this reads). Display `:9` here; any free one works.
+
+1. The game on the display; the owner signs in, PLAY, the world and a channel, to character select:
+   ```bash
+   MM_DISPLAY=:9 systemd-run --user --scope --quiet --unit=mm-launcher-9 linux/own_display.sh linux/nexon-launcher
+   ```
+2. At character select:
+   ```bash
+   DISPLAY=:9 MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py NAME --slot 1
+   ```
+   `NAME`: 12 letters or digits at most. `--slot`: the character's place at character select (1 on a new account).
+   It ends with `IN THE FREE MARKET`. Any stage that isn't where it should be stops everything (nothing more is
+   pressed); `--from create|setup|route|fm` starts again at a stage. A character already in the game anywhere on the
+   way: `--from fm`. The owner types any password or code.
+
+| Stage | File | What |
+|---|---|---|
+| create | `create_character.py NAME` | 12 STR / 5 DEX / 4 / 4, the name, OK; each screen checked against the owner's (`data/ref/create`) |
+| setup | `setup_character.py --slot N` | log in; first-login set-up: Shift = jump, C = attack, graphics Very Low (`data/ref/setup`) |
+| route | `replay_route.py` | the tutorial maps 0 -> 40 by the owner's own keys (`data/route.json`) |
+| fm | `maple_island.py to-fm` | snails to 150 mesos (level-ups: AP to HP), Shanks's ship, the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
+
+Under them: `terrain.py` (the game's map file: footholds, ladders, ropes, portals, and the path planner),
+`mob_packets.py`, `stat_packets.py` (the messages; `python new-to-fm/mob_packets.py` and `stat_packets.py` check
+themselves), and from the repo root `packet_shop`, `shop_reader`, `game_io`, `store`, `wz_reader`, `packet_numbers`.
+`data/templates/`: the snails and two window title bars the screen is searched for. The fight learns the character's
+name tag on its own (`data/templates/tag_<name>.png`, not in git). `MM_TRACE=1` logs every movement step.
+
+The message numbers are the game build of 2026-11-24's: after a game update that renumbers them, nothing is recorded
+for the new build and the route stage stops.

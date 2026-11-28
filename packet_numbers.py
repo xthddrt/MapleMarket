@@ -39,10 +39,17 @@ SETS = [
                 "shop_header": 0x577, "shop_item_list": 0x578, "opcode_table": 0x32,
                 "inventory_operation": 0x72,   # (after a buy in a shop: the item into our inventory, 2 test buys 11-24)
                 "own_stat_changed": 0x7E,      # (our mesos after every change: 11 buys and a gift, 11-24)
-                "shop_in_field": 0x239},       # (a sign set up, opened or gone in the room: 11-18's number, +0 below
+                "shop_in_field": 0x239,        # (a sign set up, opened or gone in the room: 11-18's number, +0 below
                                                #  0x44e to 11-24 like its neighbours 0x229/0x22a; not recorded before)
+                # (a new character to the FM, new-to-fm/: mobs, drops, quests, NPC talk; owner, 2026-11-27: "for another
+                #  computer to pull it and run it"; none of them come in the FM)
+                "mob_enter": 0x3C4, "mob_control": 0x3D0, "mob_leave": 0x3CF, "mob_move": 0x3D7, "mob_hp": 0x3EE,
+                "drop_enter": 0x46C, "drop_leave": 0x46F, "quest": 0x2DC, "npc_talk": 0x55B},
      "client": {"enter_portal": 0xD3, "mini_room_action": 0x181, "shop_buy": 0x182,
-                "move": 0xDB},   # (our position: packet_shop.own_move, 2026-11-25)
+                "move": 0xDB,    # (our position: packet_shop.own_move, 2026-11-25)
+                # (new-to-fm/: our swings, the mobs we move, AP and SP, items used, pick-ups)
+                "attack": 0xE1, "mob_control_move": 0x2FC, "ap_up": 0x13B, "sp_up": 0x13D, "use_item": 0x110,
+                "pick_up": 0x329},
      "client_table_base": 0xC7,
      "layout": LAYOUT_2026_11_15},
     {"name": "2026-11-18",   # tools/packet_numbers_2026-11-18.md; tests/test_opcodes_20261118.py

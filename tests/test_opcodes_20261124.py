@@ -22,13 +22,14 @@ op = lambda b: struct.unpack_from("<H", b)[0]   # noqa: E731  (a server message'
 SET = packet_numbers.for_build(0x6B04BC71)
 SERVER = ("set_field", "shop_owner", "shop_header", "shop_list", "shop_closed")
 
+OLD = packet_numbers.for_build(0x6AFD0604)["server"]
 checks = [
     ("the numbers in the bodies", [hex(op(B[k])) for k in SERVER], ["0x1a5", "0x229", "0x577", "0x578", "0x577"]),
     ("packet_numbers: the 2026-11-24 build's set has them all", {op(B[k]) for k in SERVER} <= set(SET["server"].values()),
      True),
     ("... the header and list moved down one, the rest kept",
-     ({k: SET["server"][k] - packet_numbers.for_build(0x6AFD0604)["server"][k] for k in SET["server"]}),
-     {k: (-1 if k in ("shop_header", "shop_item_list") else 0) for k in SET["server"]}),
+     ({k: SET["server"][k] - OLD[k] for k in SET["server"] if k in OLD}),   # (new-to-fm's messages: 11-24's only)
+     {k: (-1 if k in ("shop_header", "shop_item_list") else 0) for k in SET["server"] if k in OLD}),
     ("... recordings from 2026-11-24 without a build record take it", packet_numbers.for_time(1795541393 * 10**9)["name"],
      "2026-11-24"),
     ("set field: room 1, ch20", (ps.map_id(B["set_field"]) - ps.FM_MAP, ps.channel_of(B["set_field"])), (1, 20)),
