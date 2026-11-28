@@ -23,6 +23,7 @@ checks = [
                                                     store.FIELD_JITTER, (store.TO_SELL_PRICE[0] + 22, 47, 219, 61))),
     ("OPEN STORE", inside(store.OPEN_STORE_BTN, store.STORE_BTN_JITTER, (4, 32, 79, 45))),
     ("CLOSE STORE", inside(store.CLOSE_STORE_BTN, store.STORE_BTN_JITTER, (4, 52, 79, 65))),
+    ("an item dropped into the store's list", inside(store.STORE_LIST_POINT, store.STORE_LIST_JITTER, (-138, 92, 65, 332))),
     # (a game box's OK, pressed once lit: its lit check reads 3..20 px left of the point, inside the button too)
     ("the open box's OK", inside(store.CONFIRM_OK, store.DIALOG_OK_JITTER, (132 + 18, 62, 174, 75))),
     ("the close box's OK", inside(store.CLOSE_OK, store.DIALOG_OK_JITTER, (137 + 18, 69, 179, 82))),
