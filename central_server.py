@@ -1249,6 +1249,8 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "Linux-A": "mini-1", "linux-B": "mini-2",
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C",
     "richard-linux-6": "work-1"}
+PCS_RETIRED = {"linux3", "richard-linux"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two down ones
+#                                             are never used anymore you can just remove those rows"; their logs are kept)
 PC_ACCOUNTS = os.path.join(ROOT, "pc_accounts.json")   # {machine: its Google account}, on the server only (not in git): for a
                                                      # PC whose log hasn't named its account (pc_account)
 _ACCOUNTS = [0, {}]   # (the last pc_log id read for accounts, {machine: account})
@@ -1338,7 +1340,7 @@ def _pcs_make():
         pcs = {}
         for machine, last_id in db.execute("SELECT machine, max(id) FROM pc_log GROUP BY machine").fetchall():
             at, line = db.execute("SELECT at, line FROM pc_log WHERE id = ?", (last_id,)).fetchone()
-            if at >= week:
+            if at >= week and machine not in PCS_RETIRED:
                 pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "line": _mask(line),
                                 "room_at": None, "visits_1h": 0, "starts_12h": 0, "keeper_12h": 0, "orders_24h": 0, "order_at": None}
         # (restarts: each run of a PC's runner begins its log with "Started <date> <time>"; owner, 2026-11-28: "how many
