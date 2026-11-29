@@ -1440,9 +1440,16 @@ def _add_listing(hwnd, e):
     def off_fields():   # (the glide at LIST_PACE as before, then a short rest for the box to redraw; owner, 2026-11-28:
         sr.move_mouse(left + ok_at[0], top + ok_at[1])   #  "keep the old speed for the drag but make the click a little
         time.sleep(random.uniform(0.07, 0.13))           #  faster")
+
+    def read_back(f):   # (only what was typed: the count opens at 1 and stays when it is 1. Each field's OCR ~1 s here, a
+        # lone "1" often more looks: the hand rested 2-6 s on OK before every click; owner, 2026-11-29: "the pause on ok is
+        # weird. please shorten it to a reasonable human wait". Every price and count is still checked by the game
+        # server's list before the store opens: verify_listings)
+        return (field_digits(f, at, 0, e["count"]) if e["count"] != 1 else "1"), field_digits(f, at, 20, e["price"])
+
     off_fields()
     f = sr.grab(hwnd)
-    got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
+    got_count, got_price = read_back(f)
     if got_count != str(e["count"]) or got_price != str(e["price"]):
         # once more, typed again (a key can be missed), before cancelling; the box saved to look at
         miss = os.path.join(sr.CAPTURE_DIR, "store_misses")
@@ -1454,7 +1461,7 @@ def _add_listing(hwnd, e):
             set_field(hwnd, at[0] + TO_SELL_PRICE[0], at[1] + TO_SELL_PRICE[1], e["price"])
         off_fields()
         f = sr.grab(hwnd)
-        got_count, got_price = field_digits(f, at, 0, e["count"]), field_digits(f, at, 20, e["price"])
+        got_count, got_price = read_back(f)
     if got_count != str(e["count"]) or got_price != str(e["price"]):
         _cancel_to_sell(hwnd, at)   # (nothing listed)
         return False, f"the box reads count {got_count!r} price {got_price!r}, not {e['count']} / {e['price']}: cancelled"

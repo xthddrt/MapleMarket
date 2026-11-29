@@ -11,18 +11,19 @@ import store  # noqa: E402
 
 E = {"tab": "use", "slot": 3, "item_id": 2040001, "kind": "scroll", "count": 1, "price": 28_999, "name": "Some Scroll"}
 BOX, ANCHOR = (400, 300), (100, 100)
-clicks, asked = [], [0]
+clicks, asked, reads = [], [0], []
 
 
 def at(dx_dy):
     return (BOX[0] + dx_dy[0], BOX[1] + dx_dy[1])
 
 
-def run(stop_on):
+def run(stop_on, count=None):
     """add_listing with STOP_SEARCH answering True from its stop_on-th question on (None: never)."""
     clicks.clear()
+    reads.clear()
     asked[0] = 0
-    units = [1]
+    units = [count or 1]
 
     def stop():
         asked[0] += 1
@@ -33,7 +34,7 @@ def run(stop_on):
     store._server_units = lambda tab, slot, iid: units[0]
     store.wait_for = lambda h, tpls, timeout=None: (0, BOX)
     store.set_field = lambda h, x, y, value, width=12: None
-    store.field_digits = lambda f, a, dy, expected=None: str(expected)
+    store.field_digits = lambda f, a, dy, expected=None: (reads.append(dy), str(expected))[1]
     store.slot_xy = lambda a, i: (200, 200)
     store.time.sleep = lambda s: None
     sr.grab = lambda h: None
@@ -43,12 +44,12 @@ def run(stop_on):
 
     def click(h, x, y, **k):
         clicks.append((x, y))
-        if abs(x - at(store.TO_SELL_OK)[0]) <= 8 and abs(y - at(store.TO_SELL_OK)[1]) <= 3:
+        if abs(x - at(store.TO_SELL_OK)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_OK)[1]) <= 3:
             units[0] = 0   # (OK: the units leave the inventory)
     sr.click = click
-    got = store.add_listing(None, dict(E))
-    cancel = any(abs(x - at(store.TO_SELL_CANCEL)[0]) <= 8 and abs(y - at(store.TO_SELL_CANCEL)[1]) <= 3 for x, y in clicks)
-    ok = any(abs(x - at(store.TO_SELL_OK)[0]) <= 8 and abs(y - at(store.TO_SELL_OK)[1]) <= 3 for x, y in clicks)
+    got = store.add_listing(None, dict(E, **({"count": count} if count else {})))
+    cancel = any(abs(x - at(store.TO_SELL_CANCEL)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_CANCEL)[1]) <= 3 for x, y in clicks)
+    ok = any(abs(x - at(store.TO_SELL_OK)[0]) <= store.TO_SELL_BTN_JITTER[0] and abs(y - at(store.TO_SELL_OK)[1]) <= 3 for x, y in clicks)
     return got, len(clicks), cancel, ok, store.MISS_MOVED[0]
 
 
@@ -65,6 +66,10 @@ got, n, cancel, ok, moved = run(3)
 checks.append(("an order while the price was typed: cancelled before OK", (got, cancel, ok, moved),
                ((False, store.STOPPED), True, False, False)))
 store.STOP_SEARCH = None
+run(None, count=1)
+checks.append(("x1: only the typed price read back before OK (the count opens at 1: no OCR for it)", list(reads), [20]))
+run(None, count=2)
+checks.append(("x2: the typed count and price both read back", sorted(reads), [0, 20]))
 got, n, cancel, ok, moved = run(None)
 checks.append(("no STOP_SEARCH (every other runner): listed as before", got[0], True))
 checks.append(("stop_now() without STOP_SEARCH", store.stop_now(), False))
