@@ -507,6 +507,56 @@ def rules_version(db=None):
     return h.hexdigest()
 
 
+# What can change a line of the website's Sales list, logged for review_server.sales_store (which keeps that list up to
+# date from it instead of making it again from every sale): a sale added, changed or deleted; a listing or scan added or
+# deleted, or changed in a column the list shows. Made again after anything that drops the sales table (sales.py's
+# ensure_table on an older layout): without every trigger the list is made whole as before.
+LISTED = ("position",) + review_server.SERVER_LISTING_COLUMNS
+def _logged(name, when, table, kind, rows):
+    return (f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {when} ON {table} "
+            f"BEGIN INSERT INTO web_changes (tbl, row_id) VALUES {', '.join(f'({kind!r}, {r})' for r in rows)}; END")
+
+
+WEB_CHANGES = (
+    "CREATE TABLE IF NOT EXISTS web_changes (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row_id INTEGER NOT NULL)",
+    _logged("web_sales_ins", "INSERT", "sales", "s", ["NEW.id"]),
+    _logged("web_sales_upd", "UPDATE", "sales", "s", ["OLD.id", "NEW.id"]),
+    _logged("web_sales_del", "DELETE", "sales", "s", ["OLD.id"]),
+    _logged("web_listings_ins", "INSERT", "listings", "l", ["NEW.id"]),
+    _logged("web_listings_upd", "UPDATE", "listings WHEN OLD.id IS NOT NEW.id OR "
+            + " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in LISTED), "l", ["OLD.id", "NEW.id"]),
+    _logged("web_listings_del", "DELETE", "listings", "l", ["OLD.id"]),
+    _logged("web_scans_ins", "INSERT", "scans", "c", ["NEW.id"]),
+    _logged("web_scans_upd", "UPDATE", "scans WHEN OLD.id IS NOT NEW.id OR OLD.source IS NOT NEW.source", "c",
+            ["OLD.id", "NEW.id"]),
+    _logged("web_scans_del", "DELETE", "scans", "c", ["OLD.id"]),
+)
+
+
+def ensure_web_changes(db):
+    """The log and its triggers, in the caller's transaction (none while there's no sales table: the first rebuild
+    makes it, then these)."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sales'").fetchone():
+        for statement in WEB_CHANGES:
+            db.execute(statement)
+
+
+def trim_web_changes():
+    """The log up to what the Sales store has read (the last read kept: ids never used again)."""
+    try:
+        store = sqlite3.connect(f"file:{review_server.sales_store_path()}?mode=ro", uri=True)
+        try:
+            last = store.execute("SELECT v FROM meta WHERE k = 'last_change'").fetchone()
+        finally:
+            store.close()
+    except sqlite3.Error:
+        return
+    if last and last[0]:
+        with write_lock:
+            DB.execute("DELETE FROM web_changes WHERE id < ?", (last[0],))
+            DB.commit()
+
+
 def start_state(db):
     """At start: every sale is worked out again only if sales.py or game_items changed since the last time
     (a deploy that brings new rules). Not at every start: it holds up uploads longer the bigger the history
@@ -528,6 +578,8 @@ def record_sales():
                 # logged, the sales stay as they were, and it's tried again at the next start.
                 state["rebuild"], state["last_rebuild"] = False, time.time()
                 sales.rebuild(DB, error_share=0.01)
+                ensure_web_changes(DB)   # (a rebuild of an older layout dropped the sales table and its triggers)
+                DB.execute("INSERT INTO web_changes (tbl, row_id) VALUES ('*', 0)")   # every sale: the store filled again
                 DB.execute("DELETE FROM sales_rules")
                 DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
@@ -556,6 +608,10 @@ def worker():
         except Exception as e:   # keep serving; the next round tries again
             print(f"worker error: {type(e).__name__}: {e}", flush=True)
         if time.time() - last_cleanup > 3600:
+            try:
+                trim_web_changes()
+            except Exception as e:   # noqa: BLE001
+                print(f"web_changes trim: {type(e).__name__}: {e}", flush=True)
             try:
                 cleanup_images()
             except Exception as e:   # noqa: BLE001
@@ -2726,6 +2782,8 @@ def main():
     args = ap.parse_args()
     os.makedirs(IMAGES, exist_ok=True)
     DB = open_db()
+    ensure_web_changes(DB)
+    DB.commit()
     start_state(DB)
     if state["rebuild"]:   # (every sale worked out again by new rules: the website's saved lists have the old ones)
         shutil.rmtree(review_server.LIST_DIR, ignore_errors=True)

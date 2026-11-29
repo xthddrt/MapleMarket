@@ -329,7 +329,13 @@ def sales_list(db):
 
 def sales_rows(db):
     """/api/sales's rows one at a time (lists_cache streams them: the whole list at once took ~1 GB)."""
-    rows = db.execute(
+    return (dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"]))
+            for r in db.execute(_sales_select(db)))
+
+
+def _sales_select(db, where="", extra=""):
+    """The Sales list's SELECT: every sale, or those `where` picks, with `extra` columns after the list's own."""
+    return (
         "SELECT s.id, s.kind, s.item_name, s.quantity, s.quantity_assumed, s.unit_price, s.bundle_size, s.mesos, "
         "1.0 * s.unit_price / s.bundle_size AS price_each, s.seller, s.shop_title, s.channel, s.room, "
         "s.sold_after, s.seen_at, s.name_verified, s.price_verified, s.is_cash, s.category, s.stats, "
@@ -337,11 +343,10 @@ def sales_rows(db):
         "s.scan_id, s.prev_scan_id, l.position AS pos, pl.position AS prev_pos, "
         # the game server's data (2026-11-15), from the listing seen sold (sales.py copies most of it too; read here so
         # sales of the older layout have it): the same copy, the same shop
-        + ", ".join(f"COALESCE(l.{c}, pl.{c}) AS {c}" for c in SERVER_LISTING_COLUMNS) + ", sc.source "
+        + ", ".join(f"COALESCE(l.{c}, pl.{c}) AS {c}" for c in SERVER_LISTING_COLUMNS) + ", sc.source" + extra + " "
         "FROM sales s LEFT JOIN listings l ON l.id = s.listing_id LEFT JOIN listings pl ON pl.id = s.prev_listing_id "
-        "LEFT JOIN scans sc ON sc.id = s.scan_id "
+        "LEFT JOIN scans sc ON sc.id = s.scan_id " + where + " "
         "ORDER BY julianday(s.seen_at) DESC, s.id DESC")
-    return (dict(r, fb_key=sale_key(r["kind"], r["channel"], r["room"], r["seen_at"], r["seller"], r["pos"])) for r in rows)
 
 
 def quotes_list(db, previous=False):
@@ -429,7 +434,8 @@ class _Head:
 
     def json(self, cols, total):
         if self.sales:
-            rows = [v for _, v in sorted({i: v for top in self.tops.values() for _, i, v in top}.items())]
+            rows = [json.loads(v) if isinstance(v, str) else v   # (a row from the Sales store: its JSON text)
+                    for _, v in sorted({i: v for top in self.tops.values() for _, i, v in top}.items())]
         else:
             rows = [v + [self.offers[n]] for n, (pe, _, _, v) in sorted(self.best.items(), key=lambda x: x[1][2])
                     if pe is not None]
@@ -440,7 +446,17 @@ class _Head:
 
 def list_gz(db, key):
     """A tab's list as gzipped JSON {"cols", "rows": [[values], ...], "total"}, written row by row (only the compressed
-    copy is held: 33 MB for the 415 MB of previously quoted), and its head (_Head), gzipped."""
+    copy is held: 33 MB for the 415 MB of previously quoted), and its head (_Head), gzipped. Sales from its store, kept
+    up to date by the database's change log, where it keeps one (the central server: sales_store)."""
+    if key == "sales":
+        got = sales_store(db)
+        if got is not None:
+            return got
+    return _list_gz_whole(db, key)
+
+
+def _list_gz_whole(db, key):
+    """list_gz made from every row of the database."""
     rows = sales_rows(db) if key == "sales" else quotes_rows(db, key == "previous")
     head, cols, n = _Head(key), None, 0
     buf = io.BytesIO()
@@ -457,6 +473,151 @@ def list_gz(db, key):
             gz.write(b'{"cols": [], "rows": [')
         gz.write(b'], "total": %d}' % n)
     return buf.getvalue(), gzip.compress(head.json(cols, n), 5, mtime=0)
+
+
+# The Sales list kept up to date by what changed, not made again from every sale each hour (owner, 2026-11-29: "you
+# should be building them smartly an only updating with the new information added since last rebuild"). Made whole, its
+# 1.2 million sales each looked up their two listings and scan: random reads of central.db, bigger than the server's
+# RAM, 5-10 min an hour. The central server's database logs every row that can change a sale's line (web_changes, filled
+# by triggers: central_server.WEB_CHANGES): a sale added, changed or deleted (a late scan works the ones after it out
+# again under new ids), a listing or scan added, deleted, or changed in a column the list shows. Each build reads the
+# log since the last, takes those sales out of the store (LIST_DIR/sales_rows.db, each sale's line as the list writes
+# it, in the list's order) and reads them again; a log too long (new sales rules worked everything out again), a log
+# started over or a list of other columns fills the store from every sale. Once a day the list is also made whole in the
+# same moment of the database and compared: a difference is printed and the store filled again from every sale.
+SALES_TRIGGERS = ("web_sales_ins", "web_sales_upd", "web_sales_del", "web_listings_ins", "web_listings_upd",
+                  "web_listings_del", "web_scans_ins", "web_scans_upd", "web_scans_del")
+STORE_FULL_CHANGES = 200_000   # more changes than this: the store filled from every sale (about as quick)
+STORE_CHECK_S = 86400          # the store compared with a whole build this often
+STORE_IN = 500                 # ids per IN (...) lookup
+STORE_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS rows (
+        nul INTEGER NOT NULL, njd REAL NOT NULL, nid INTEGER NOT NULL,   -- the list's order: seen_at's julianday
+        id INTEGER NOT NULL, l INTEGER, pl INTEGER, scan INTEGER,        -- (none last), then id, both high to low
+        category, price_each, seen_at, unit_price, v TEXT NOT NULL,      -- what _Head reads; v: the line as written
+        PRIMARY KEY (nul, njd, nid)) WITHOUT ROWID;
+    CREATE UNIQUE INDEX IF NOT EXISTS rows_id ON rows(id);
+    CREATE INDEX IF NOT EXISTS rows_l ON rows(l);
+    CREATE INDEX IF NOT EXISTS rows_pl ON rows(pl);
+    CREATE INDEX IF NOT EXISTS rows_scan ON rows(scan);
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v);
+"""
+_STORE_EXTRA = ", s.listing_id AS _l, s.prev_listing_id AS _pl, julianday(s.seen_at) AS _jd"
+
+
+def sales_store_path():
+    return os.path.join(LIST_DIR, "sales_rows.db")
+
+
+def _store_add(store, db, cols, where="", params=()):
+    """Read the sales `where` picks from the database into the store, each as its line of the list."""
+    batch = []
+    for r in db.execute(_sales_select(db, where, _STORE_EXTRA), params):
+        d = dict(r)
+        lid, plid, jd = d.pop("_l"), d.pop("_pl"), d.pop("_jd")
+        d["fb_key"] = sale_key(d["kind"], d["channel"], d["room"], d["seen_at"], d["seller"], d["pos"])
+        batch.append((int(jd is None), 0.0 if jd is None else -jd, -d["id"], d["id"], lid, plid, d["scan_id"],
+                      d["category"], d["price_each"], d["seen_at"], d["unit_price"], json.dumps([d[c] for c in cols])))
+        if len(batch) >= 5000:
+            store.executemany("INSERT INTO rows VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", batch)
+            batch = []
+    store.executemany("INSERT INTO rows VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", batch)
+
+
+def _store_changed(db, store, last, top):
+    """The ids of the sales whose lines the changes last < id <= top can have changed; None: every sale (a rebuild)."""
+    ids, by = set(), {"l": [], "c": []}
+    for tbl, row_id in db.execute("SELECT tbl, row_id FROM web_changes WHERE id > ? AND id <= ?", (last, top)):
+        if tbl == "*":
+            return None
+        (ids.add(row_id) if tbl == "s" else by[tbl].append(row_id))
+    for tbl, cols in (("l", ("l", "pl")), ("c", ("scan",))):
+        some = sorted(set(by[tbl]))
+        for i in range(0, len(some), STORE_IN):
+            part = some[i:i + STORE_IN]
+            marks = ",".join("?" * len(part))
+            for col in cols:
+                ids.update(r[0] for r in store.execute(f"SELECT id FROM rows WHERE {col} IN ({marks})", part))
+    return sorted(ids)
+
+
+def _store_write(store, cols):
+    """The list and its head from the store, as _list_gz_whole writes them."""
+    head, n = _Head("sales"), 0
+    if store.execute("SELECT 1 FROM rows LIMIT 1").fetchone() is None:
+        cols = []
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=5, mtime=0) as gz:
+        gz.write(b'{"cols": ' + json.dumps(cols).encode() + b', "rows": [')
+        for n, (cat, pe, seen, up, v) in enumerate(store.execute(
+                "SELECT category, price_each, seen_at, unit_price, v FROM rows ORDER BY nul, njd, nid"), 1):
+            gz.write((b"," if n > 1 else b"") + v.encode())
+            head.add(n, {"category": cat, "price_each": pe, "seen_at": seen, "unit_price": up}, v)
+        gz.write(b'], "total": %d}' % n)
+    return buf.getvalue(), gzip.compress(head.json(cols, n), 5, mtime=0)
+
+
+def _same_gz(a, b):
+    """Two gzipped lists hold the same bytes (read a MB at a time: the whole Sales list is ~600 MB)."""
+    fa, fb = gzip.GzipFile(fileobj=io.BytesIO(a)), gzip.GzipFile(fileobj=io.BytesIO(b))
+    while True:
+        x, y = fa.read(1 << 20), fb.read(1 << 20)
+        if x != y:
+            return False
+        if not x:
+            return True
+
+
+def sales_store(db, check_s=None):
+    """The Sales list (as list_gz) from its store, brought up to date first; None where the database keeps no change
+    log (a PC's market.db) or misses one of its triggers (then the store is filled again once they're back)."""
+    have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")}
+    os.makedirs(LIST_DIR, exist_ok=True)
+    store = sqlite3.connect(sales_store_path())
+    try:
+        store.executescript(STORE_SCHEMA)
+        if "web_changes" not in have or not have.issuperset(SALES_TRIGGERS):
+            store.execute("DELETE FROM meta")
+            store.commit()
+            return None
+        db.execute("BEGIN")   # (one moment of the database: the log and the sales as they were then)
+        try:
+            cols = [c[0] for c in db.execute(_sales_select(db, "WHERE 0")).description] + ["fb_key"]
+            meta = dict(store.execute("SELECT k, v FROM meta"))
+            top = db.execute("SELECT max(id) FROM web_changes").fetchone()[0] or 0
+            last = meta.get("last_change")
+            ids = None
+            if meta.get("cols") == json.dumps(cols) and last is not None and 0 <= top - last <= STORE_FULL_CHANGES:
+                ids = _store_changed(db, store, last, top)
+            if ids is None:
+                store.execute("DELETE FROM rows")
+                _store_add(store, db, cols)
+                meta["checked"] = time.time()   # (filled by the whole build's own query: nothing to compare)
+                store.execute("INSERT OR REPLACE INTO meta VALUES ('checked', ?)", (meta["checked"],))
+            else:
+                for i in range(0, len(ids), STORE_IN):
+                    part = ids[i:i + STORE_IN]
+                    marks = ",".join("?" * len(part))
+                    store.execute(f"DELETE FROM rows WHERE id IN ({marks})", part)
+                    _store_add(store, db, cols, f"WHERE s.id IN ({marks})", part)
+            store.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                              [("cols", json.dumps(cols)), ("last_change", top)])
+            store.commit()
+            got = _store_write(store, cols)
+            if time.time() - (meta.get("checked") or 0) >= (STORE_CHECK_S if check_s is None else check_s):
+                whole = _list_gz_whole(db, "sales")
+                if _same_gz(got[0], whole[0]) and _same_gz(got[1], whole[1]):
+                    store.execute("INSERT OR REPLACE INTO meta VALUES ('checked', ?)", (time.time(),))
+                else:
+                    print("sales list: the store differs from a whole build; filled again from every sale", flush=True)
+                    store.execute("DELETE FROM meta")
+                    got = whole
+                store.commit()
+            return got
+        finally:
+            db.execute("END") if db.in_transaction else None
+    finally:
+        store.close()
 
 
 def _saved(key):
