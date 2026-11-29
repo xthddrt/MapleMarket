@@ -223,7 +223,7 @@ def update_crawls(db, st, since):
     st.execute("DELETE FROM crawl WHERE t > ?", (lo,))
     for cid, ch, rm, t, js in db.execute(
             "SELECT id, channel, room, julianday(started_at), server_shops FROM crawls WHERE finished_all = 1 AND "
-            "channel_confirmed IS NOT 0 AND julianday(started_at) > ?", (lo,)):
+            "channel_confirmed IS NOT 0 AND julianday(started_at) > ? ORDER BY id", (lo,)):   # (by id: as read before idx_crawls_visit)
         shops = owners = None
         if js is not None:
             got = json.loads(js)
@@ -391,7 +391,7 @@ def load_sales(db, since, upto, ids, dup, more, log):
     for sid, kind, qty, assumed, price, bundle, item, ch, rm, after, seen, exp in db.execute(
             "SELECT id, kind, quantity, quantity_assumed, unit_price, bundle_size, item_id, channel, room, julianday(sold_after), "
             "julianday(seen_at), (SELECT expires_at FROM listings WHERE listings.id = sales.listing_id) FROM sales "
-            "WHERE julianday(seen_at) > ? AND julianday(seen_at) <= ?", (-1e18 if since is None else since, upto)):
+            "WHERE julianday(seen_at) > ? AND julianday(seen_at) <= ? ORDER BY id", (-1e18 if since is None else since, upto)):   # (by id: as read before idx_sales_visit)
         if sid in dup or item is None or price is None or bundle is None:
             continue
         if item // 10000 in RECHARGE:

@@ -95,6 +95,11 @@ def open_db():
             machine TEXT NOT NULL, tbl TEXT NOT NULL, local_id INTEGER NOT NULL, central_id INTEGER NOT NULL,
             PRIMARY KEY (machine, tbl, local_id));
         CREATE INDEX IF NOT EXISTS idx_origin_central ON origin(tbl, central_id);
+        -- (the hourly refresh, research/lean, reads only the newest sales and crawls: without these it read all of sales
+        --  about 6 times a run, 15 min on the server, 2026-11-29; the crawls one is the channel claims' too)
+        CREATE INDEX IF NOT EXISTS idx_sales_visit ON sales(julianday(seen_at));
+        CREATE INDEX IF NOT EXISTS idx_sales_prev ON sales(prev_listing_id);
+        CREATE INDEX IF NOT EXISTS idx_crawls_visit ON crawls(julianday(started_at));
         CREATE TABLE IF NOT EXISTS uploads (      -- when each machine last sent something
             machine TEXT PRIMARY KEY, last_at TEXT, rows INTEGER DEFAULT 0, files INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sales_rules (version TEXT);   -- the sales.py (and game_items) every sale was
