@@ -8,6 +8,11 @@ Steps marked **owner** need the owner's hands: passwords, approvals, the token.
 - Ubuntu with GNOME on **Wayland**. Under Settings, set Screen Blank to Never, Automatic Suspend to Off and Screen Lock to off.
 - Power mode **Performance** (Settings > Power, or `powerprofilesctl set performance`; it stays set across reboots).
   On a 4-core i5-6500T the cores went from 2.6 to 2.8 GHz with the game, the runner and its OCR running.
+- Intel graphics (i915): a longer preemption timeout for the render engine, 640 ms to 5 s, kept across reboots:
+  ```
+  sudo cp linux/i915-preempt-timeout.service /etc/systemd/system/ && sudo systemctl enable --now i915-preempt-timeout.service
+  ```
+  Check: `cat /sys/class/drm/card*/engine/rcs0/preempt_timeout_ms` prints `5000`. See the GPU hang under step 6.
 - Passwordless sudo for this user. The sandbox and VPN scripts run `sudo -n`.
 - Packages:
   ```
@@ -176,7 +181,10 @@ What the keeper and `linux/own_display.sh` handle by themselves, both seen on an
   (rcs0 preemption time out). Most hangs pass and the display keeps drawing. Once in a while the display then stays
   black for good. The game, launcher and Chrome are still there but show nothing, and the runner fails at every step
   without stopping (5 h on linux-B). The keeper restarts the runner, the sandbox and the display's Xwayland when its
-  Xwayland had a hang and the whole display is black on two screenshots 10 s apart. Check by hand:
+  Xwayland had a hang and the whole display is black on two screenshots 10 s apart. Each restart means a new Google
+  sign-in, and Google may ask the owner to verify. The kernel resets the GPU when the display's drawing doesn't yield
+  within the render engine's preemption timeout (`Resetting rcs0 for preemption time out`), so step 1 raises it to 5 s
+  (linux-B, 2026-11-28: 6 hangs in a day at 640 ms). Check by hand:
   ```
   journalctl -k -b | grep 'GPU hang'
   ```

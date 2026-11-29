@@ -1,0 +1,11 @@
+[Unit]
+Description=Longer i915 render-engine preemption timeout (MapleMarket game displays: Xwayland GPU hangs, 640 ms -> 5000 ms)
+After=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for f in /sys/class/drm/card*/engine/rcs0/preempt_timeout_ms; do [ -w "$f" ] && echo 5000 > "$f"; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
