@@ -27,6 +27,17 @@ import cv2
 
 WORDS = ("downformaintenance", "cannotaccessthegame")   # (as OCR reads it: the spaces dropped)
 MAX_W, MAX_H = 600, 400   # the popup is far smaller than the game's 1366 x 768 window
+LAST_SEEN = [0.0]   # when maintenance was last seen (its popup, or the launcher saying so): login.ensure_in_game waits
+#                     30 min between rounds only after it, 5 min otherwise (owner, 2026-11-28)
+
+
+def seen():
+    """Maintenance seen now (its popup closed, or the launcher's "under maintenance")."""
+    LAST_SEEN[0] = time.time()
+
+
+def seen_since(t):
+    return LAST_SEEN[0] >= t
 
 
 def _letters(text):
@@ -64,13 +75,14 @@ def close(log=print):
     if hit is None:
         return False
     w, ws, img = hit
+    seen()
     import account_recover_mac as arm
     import game_io as gio
     import shop_reader as sr
     folder = os.path.join(sr.CAPTURE_DIR, time.strftime("%Y-%m-%d"), "maintenance")
     os.makedirs(folder, exist_ok=True)
     cv2.imwrite(os.path.join(folder, time.strftime("%H%M%S") + ".png"), img)
-    msg = "the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again every 30 min"
+    msg = "the game is down for maintenance (its popup: 'The game world is down for maintenance'): closed; trying again every 30 min while it lasts"
     log(f"=== {msg}")
     try:
         import alerts

@@ -734,6 +734,7 @@ def play(log):
                 continue
             if "undermaintenance" in _letters(text):
                 _shot(img, "maintenance")
+                maintenance.seen()
                 raise Maintenance("the game is under maintenance (the launcher says so): trying again in half an hour")
             pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
             if pct is not None or "downloaded" in text.lower() or "installed" in text.lower():
@@ -885,16 +886,23 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
         if not _signin_page_open():
             raise Stuck(f"the launcher isn't going as expected ({e}; no sign-in page for the owner)") from e
         log(f"  account fix: {e}; waiting for the owner (Google's page is open)")
+    _await_owner(account, log, msg, "new_vpn_exit", "on the new exit", f"a new VPN exit ({_masked(ip)})", wait_s, alert_s)
+
+
+def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
+    """PLAY (or the game) waited for while the owner finishes the sign-in on the display (Google's verification),
+    alerted again every alert_s (kind, msg); OwnersTurn if it never comes in wait_s. Stuck as wait_for_owner_signin."""
+    import alerts
     end, next_alert = time.time() + wait_s, time.time() + alert_s
     returning_since, redone, idle_since = None, 0, None
     while time.time() < end:
         # (2026-11-25 on :6: the owner signed in and the game opened; the launcher's PLAY then only spins, and this
         #  waited for it: owner, "when its stuck get it up and running asap")
         if gio.find_window(GAME_TITLE):
-            log("  account fix: signed in on the new exit (the game is open)")
+            log(f"  account fix: signed in {where} (the game is open)")
             return
         if _launcher_shows_play():
-            log("  account fix: signed in on the new exit (the launcher shows PLAY)")
+            log(f"  account fix: signed in {where} (the launcher shows PLAY)")
             return
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
@@ -925,10 +933,28 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
                     raise Stuck(f"the launcher isn't going as expected (no PLAY and no sign-in page for the owner in "
                                 f"{LAUNCHER_STALL_S} s)")
         if time.time() >= next_alert:
-            alerts.record("new_vpn_exit", msg + " (still waiting)")
+            alerts.record(kind, msg + " (still waiting)")
             next_alert = time.time() + alert_s
         time.sleep(5)
-    raise OwnersTurn(f"a new VPN exit ({_masked(ip)}): no sign-in within {wait_s / 3600:g} h")
+    raise OwnersTurn(f"{why}: no sign-in within {wait_s / 3600:g} h")
+
+
+def _owner_verifies(account, err, log):
+    """Google asked for its own check on a known exit (sign_in_with_google's OwnersTurn, its page left open): the owner
+    alerted, and PLAY waited for as on a new exit, so the game starts the moment the owner is through (owner,
+    2026-11-28: "why does the verifications keep happening to this wayland"; linux-B's Google account had its recovery
+    phone changed, and Google asked "Verify it's you" on 3 of 4 restarts on the same exit; each time the runner gave
+    up, sat out 5 login tries and 30 min, and the owner's verification then waited for that). Re-raised when no
+    sign-in page is open (nothing for the owner to finish) or for Maintenance."""
+    if isinstance(err, Maintenance) or not _signin_page_open():
+        raise err
+    msg = (f"Google asks {account} for its own check ({err}): verify on the game's display "
+           f"{os.environ.get('DISPLAY', '')}; the runner waits, then plays")
+    import alerts
+    alerts.record("google_verify", msg)
+    log(f"ALERT google_verify: {msg}")
+    _await_owner(account, log, msg, "google_verify", "after Google's check", "Google's check", OWNER_SIGNIN_WAIT_S,
+                 OWNER_SIGNIN_ALERT_S)
 
 
 def _launch(account, log):
@@ -943,7 +969,10 @@ def _launch(account, log):
     for attempt in range(1, LAUNCH_TRIES + 1):
         try:
             open_launcher(log)
-            sign_in_with_google(account, log)
+            try:
+                sign_in_with_google(account, log)
+            except OwnersTurn as e:   # (Google's "Verify it's you": the owner's, waited for here)
+                _owner_verifies(account, e, log)
             hwnd = play(log)
             note_signed_in(account)   # (signed in by itself on this exit: kept as signed in)
             return hwnd

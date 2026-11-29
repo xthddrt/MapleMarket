@@ -181,6 +181,11 @@ class GameRestarted(Exception):
 
 TRIES_BEFORE_WAIT = 5    # login tries in a row (each up to LOAD_TIMEOUT_S) before a long wait (owner, 2026-10-15: "after 5
 WAIT_AFTER_TRIES_S = 30 * 60   # tries if it doesn't log in to wait 0.5 hour then try again", for the game's maintenance)
+# ... but 30 min only when the round saw maintenance (its popup, or the launcher saying so: maintenance.seen); any other
+# round of failed tries (Google's check left for the owner, a launcher that didn't come up) waits 5 min (owner,
+# 2026-11-28: "the 30min wait is only if it is maintenance. you should be trying it every 5 minutes otherwise"; :5 sat
+# out 30 min twice that day after the owner had already verified)
+WAIT_NO_MAINTENANCE_S = 5 * 60
 BETWEEN_TRIES_S = 30
 
 
@@ -189,13 +194,16 @@ def ensure_in_game(hwnd, log=print):
     if it doesn't log in to wait 0.5 hour then try again. This should allow us to get back in when maintenance is over
     asap"): a try is _login_try (the login screens for up to LOAD_TIMEOUT_S; the first try of each round may also
     restart the client, account_recover, at most once per its 30-minute guard); after TRIES_BEFORE_WAIT failed tries
-    in a row, alerted and WAIT_AFTER_TRIES_S, then the next round. True once in the game (GameRestarted when the client
+    in a row, alerted and WAIT_AFTER_TRIES_S if the round saw maintenance (WAIT_NO_MAINTENANCE_S if not), then the
+    next round. True once in the game (GameRestarted when the client
     was started again on the way)."""
-    fails = 0
+    import maintenance   # (the game's "down for maintenance" popup: closed, then on as below; 2026-10-15)
+    fails, round_start = 0, time.time()
     while True:
         first = fails % TRIES_BEFORE_WAIT == 0
+        if first:
+            round_start = time.time()
         try:
-            import maintenance   # (the game's "down for maintenance" popup: closed, then on as below; 2026-10-15)
             if maintenance.close(log):
                 hwnd = None
             if hwnd is None or sr.grab(hwnd) is None:
@@ -222,15 +230,18 @@ def ensure_in_game(hwnd, log=print):
                 f"{BETWEEN_TRIES_S} s")
             time.sleep(BETWEEN_TRIES_S)
             continue
-        msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row (maintenance?): waiting "
-               f"{WAIT_AFTER_TRIES_S // 60} min, then trying again")
+        down = maintenance.seen_since(round_start)
+        wait_s = WAIT_AFTER_TRIES_S if down else WAIT_NO_MAINTENANCE_S
+        msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row "
+               f"({'the game is down for maintenance' if down else 'no maintenance seen'}): waiting {wait_s // 60} min, "
+               "then trying again")
         log(f"=== login: {msg}")
         try:
             import money_swap
             money_swap._alert(f"{money_swap.account() or 'this PC'}: {msg}", kind="login_waiting")
         except Exception:   # noqa: BLE001
             pass
-        time.sleep(WAIT_AFTER_TRIES_S)
+        time.sleep(wait_s)
         hwnd = _game_window() or hwnd
 
 

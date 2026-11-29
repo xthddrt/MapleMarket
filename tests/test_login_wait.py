@@ -1,5 +1,5 @@
 """The login never gives up (owner, 2026-10-15, the 9 AM maintenance): after TRIES_BEFORE_WAIT failed tries in a row,
-WAIT_AFTER_TRIES_S, then again; the client restart only on the first try of each round. Offline: the tries, the window
+WAIT_AFTER_TRIES_S if the round saw maintenance, WAIT_NO_MAINTENANCE_S if not (owner, 2026-11-28), then again; the client restart only on the first try of each round. Offline: the tries, the window
 and the sleeps stubbed."""
 import os
 import sys
@@ -30,10 +30,22 @@ outcomes = iter([False] * 7 + [True])
 login._login_try = lambda hwnd, log=print, may_restart=True: tries.append(may_restart) or next(outcomes)
 got = login.ensure_in_game(1, log=lambda *a: None)
 check("7 failed tries, the 8th in: True", got, True)
-check("waits: 30 s between tries, 30 min after the 5th, then 30 s again",
-      list(sleeps), [30, 30, 30, 30, 1800, 30, 30])
+check("no maintenance seen: 30 s between tries, 5 min after the 5th (not 30), then 30 s again",
+      list(sleeps), [30, 30, 30, 30, 300, 30, 30])
 check("the client restart allowed on the 1st try of each round only (tries 1 and 6)",
       list(tries), [True, False, False, False, False, True, False, False])
+
+# the game's maintenance popup in the first round only: 30 min after it; the next round saw none: 5 min
+sleeps.clear()
+tries.clear()
+popups = iter([True] + [False] * 20)
+maintenance.close = lambda log=print: (maintenance.seen() or True) if next(popups) else False
+outcomes = iter([False] * 10 + [True])
+login._login_try = lambda hwnd, log=print, may_restart=True: tries.append(may_restart) or next(outcomes)
+login.ensure_in_game(1, log=lambda *a: None)
+check("maintenance seen in round 1: 30 min after it; round 2 saw none: 5 min",
+      [s for s in sleeps if s > 30], [1800, 300])
+maintenance.close = lambda log=print: False
 
 sleeps.clear()
 tries.clear()
@@ -83,6 +95,8 @@ def missing():
 
 sr.find_game_window = missing
 login._login_try = lambda hwnd, log=print, may_restart=True: calls.append(hwnd) or True
+login.restart_client = lambda why, log=print, pause_s=0: maintenance.seen() or restarts.append(why) and None   # (the
+# launcher says "under maintenance": account_recover_mac.play notes it)
 check("maintenance: in the game once a window is back", login.ensure_in_game(None, log=lambda *a: None), True)
 check("maintenance: the launcher tried on the 1st try of rounds 1 and 2 (back before round 3 needs it)", len(restarts), 2)
 check("maintenance: 30 min after each round of 5", sleeps.count(1800), 2)

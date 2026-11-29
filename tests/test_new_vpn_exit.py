@@ -174,6 +174,35 @@ try:
     got = ar._launch("a@x", logs.append)
     checks.append(("_launch on a new exit: the owner's sign-in waited for, PLAY, the exit kept as signed in",
                    (got, list(events), ar.new_exit("a@x")), (77, ["open", "google", "play"], None)))
+    # Google's own check on a known exit (linux-B, 2026-11-28: "Verify it's you" on 3 of 4 restarts): the owner
+    # alerted and waited for, then PLAY, instead of OwnersTurn and the login's rounds
+    events.clear()
+    recorded.clear()
+    plays = iter([False, False, True])
+    ar._launcher_shows_play = lambda: next(plays)
+    got = ar._launch("a@x", logs.append)
+    checks.append(("_launch, Google's check on a known exit: alerted, waited for the owner, then PLAY",
+                   (got, list(events), [k for k, _ in recorded]), (77, ["open", "google", "play"], ["google_verify"])))
+    ar._signin_page_open = lambda: False
+    try:
+        ar._launch("a@x", logs.append)
+        got = "returned"
+    except ar.OwnersTurn as e:
+        got = "OwnersTurn"
+    checks.append(("... no sign-in page open (nothing for the owner to finish): OwnersTurn as before", got, "OwnersTurn"))
+    ar._signin_page_open = lambda: True
+
+    def down(account, log):
+        raise ar.Maintenance("the game is under maintenance")
+
+    ar.sign_in_with_google = down
+    try:
+        ar._launch("a@x", logs.append)
+        got = "returned"
+    except ar.Maintenance:
+        got = "Maintenance"
+    checks.append(("... maintenance: never waited for the owner, Maintenance as before", got, "Maintenance"))
+    ar.sign_in_with_google = verify
 finally:
     (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
      ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
