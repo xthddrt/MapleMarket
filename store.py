@@ -1564,16 +1564,41 @@ def _row_is(r, name, price, count):
     return (r["item_name"] == name or name.startswith(shown)) and r["price"] == price and (r["quantity"] or 1) == count
 
 
-def taken_out(added, since):
-    """The listings of `added` that the game server's newest list of our store (packet_shop.store_list; since: when the
-    filling began, the store empty then) no longer holds: a failed listing's clicks took them back out (a missed
-    pick-up, the click meant for the drop picked a listed item up, and the cursor's clean-up put it in the inventory;
-    owner, 2026-11-28: "it dragged an item back from shop to inventory too ... fix it"). [] when it holds them all,
-    None when the server's list isn't known. The list follows a change by ~0.1 s: read again for up to 0.5 s."""
+TAKEOUT_WAIT_S = 1.0   # after a failed listing, up to this long for the client's take-out message (sent at the clean-up)
+_TAKEN = set()         # the take-out messages already handled (their time_ns)
+
+
+def taken_out(added, since, before=0):
+    """The listings of `added` that a failed listing's clicks took back out of our store (a missed pick-up, the click
+    meant for the drop picked a listed item up, and the cursor's clean-up put it in the inventory; owner, 2026-11-28:
+    "it dragged an item back from shop to inventory too ... fix it"). By the client's own take-out message first (C
+    shop_buy action 1, its place in the store's list), waited for up to TAKEOUT_WAIT_S: the server doesn't send our
+    store's list again after a take-out, so an Overall Armor STR Scroll taken out at 08:47:45 on 2026-11-29 was missed
+    and left out (owner: "wait for packet take out to ensure it. and have what we have right now as fallback"). The
+    places count from the store's first row: `before` rows were up before the fill, then `added` in order. Without the
+    client's side recorded: the game server's newest list of our store (packet_shop.store_list; since: when the
+    filling began, the store empty then), read again for up to 0.5 s. [] when nothing was taken out, None when not
+    known."""
     try:
         import packet_shop
     except Exception:   # noqa: BLE001
         return None
+    end = time.time() + TAKEOUT_WAIT_S
+    while True:
+        outs = packet_shop.takeouts_since(since)
+        if outs is None:
+            break   # (the fallback below)
+        new = [o for o in outs if o[0] not in _TAKEN]
+        if new or time.time() >= end:
+            cur, out = [None] * before + list(added), []
+            for t, place in new:
+                _TAKEN.add(t)
+                if 0 <= place < len(cur):
+                    r = cur.pop(place)
+                    if r is not None:
+                        out.append(r)
+            return out
+        time.sleep(0.05)
     out = None
     for _ in range(6):
         try:

@@ -53,6 +53,38 @@ packet_shop.store_list = lambda since: [(1472007, 1, 211_999), (1007147, 1, 97_7
 checks.append(("... all there: none", store.taken_out(added, 0) == []))
 packet_shop.store_list = lambda since: None
 checks.append(("... no server list: not known (None)", store.taken_out(added, 0) is None))
+# By the client's take-out message first (owner, 2026-11-29: "wait for packet take out to ensure it. and have what we
+# have right now as fallback"): its place in the store's list, the server's list (which isn't sent again) not needed
+store.TAKEOUT_WAIT_S = 0.1
+packet_shop.store_list = lambda since: [(1007147, 1, 97_799)]   # (the server's list: would say Meba and Two gone)
+packet_shop.takeouts_since = lambda since: [(1, 0)]
+checks.append(("packet: place 0 taken out: Meba", [e["name"] for e in store.taken_out(added, 0)] == ["Meba"]))
+checks.append(("... the same message again: handled already, nothing", store.taken_out(added, 0) == []))
+packet_shop.takeouts_since = lambda since: [(1, 0), (2, 1)]
+checks.append(("... two rows up before the fill: places 0 and 1 are theirs, none of ours",
+               store.taken_out(added, 0, before=2) == []))
+packet_shop.takeouts_since = lambda since: [(1, 0), (2, 1), (3, 3)]
+checks.append(("... place 3 after 2 rows before: the 2nd of ours, Orange Cat Beanie",
+               [e["name"] for e in store.taken_out(added, 0, before=2)] == ["Orange Cat Beanie"]))
+packet_shop.takeouts_since = lambda since: [(4, 2), (5, 0)]
+checks.append(("... two in one failure, each by the store's order then: Two scrolls, then Meba",
+               [e["name"] for e in store.taken_out(added, 0)] == ["Two scrolls", "Meba"]))
+packet_shop.takeouts_since = lambda since: []
+checks.append(("... the client's side recorded, no take-out: nothing, whatever the server's list says",
+               store.taken_out(added, 0) == []))
+packet_shop.takeouts_since = lambda since: None
+packet_shop.store_list = lambda since: [(1007147, 1, 97_799), (2040302, 2, 18_699)]
+checks.append(("... no client side recorded: the server's list as before (Meba)",
+               [e["name"] for e in store.taken_out(added, 0)] == ["Meba"]))
+# the client's own take-out message, as :8 sent it at 08:47:45 (an Overall Armor STR Scroll, the store's 12th row)
+import tempfile  # noqa: E402
+import importlib  # noqa: E402
+ps = importlib.reload(packet_shop)
+f = ps.Feed(tempfile.mkdtemp())
+T = 1795952865023000000   # (2026-11-29 08:47:45, the current build's numbers)
+f._take({"kind": "message", "direction": "client_to_server", "time_ns": T, "opcode": "0x182", "body_hex": "fff3010000000b00"})
+checks.append(("the take-out message parsed: place 11 (the 12th row)", f.takeouts == [(T, 11)]))
+
 bad = 0
 for name, ok in checks:
     bad += not ok

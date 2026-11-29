@@ -482,6 +482,19 @@ def put_since(since, wait_s=0.0):
         time.sleep(0.02)
 
 
+def takeouts_since(since):
+    """[(time_ns, place)] of the items the client took back out of our store after `since` (time.time()), oldest
+    first: its own message, sent the moment one leaves (the server sends our store's list again only with the next item
+    put in). None when not known (no fresh recording, or one without the client's side)."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+    except OSError:
+        return None
+    return [o for o in FEED.takeouts if o[0] / 1e9 > since] if FEED.client_seen else None
+
+
 def client_recorded():
     """Whether the fresh recording keeps the client's side (a client message read): its put-in-store messages then
     tell what each OK listed."""
@@ -681,6 +694,8 @@ class Feed:
         self.puts = []             # the client's items put into our store (C shop_buy action 2, at the TO SELL box's OK):
                                    # (time_ns, tab, slot, bundles, each, price)
         self.client_seen = False   # a client message read: the recording keeps the client's side
+        self.takeouts = []         # the client's items taken back out of our store (C shop_buy action 1, at once): (time_ns,
+                                   # its place in the store's list, 0 the first)
         self.item_list = None      # (time_ns, body) of the newest shop item list (a shop opened, or our own store's)
         self.sold_list = None      # (time_ns, body) of our own store's newest SOLD ITEMS list
         self.gains = []            # the server's inventory messages: (time_ns, body); after a buy the item bought is in
@@ -802,6 +817,9 @@ class Feed:
                 elif len(b) >= 21 and struct.unpack_from("<I", b, 2)[0] == 2:   # (checked on :8's 11 listings, 07:06)
                     self.puts.append((t,) + struct.unpack_from("<BHHHq", b, 6))
                     del self.puts[:-50]
+                elif len(b) >= 8 and struct.unpack_from("<I", b, 2)[0] == 1:   # (u16 the place: 11, the 12th, :8 08:47:45)
+                    self.takeouts.append((t, struct.unpack_from("<H", b, 6)[0]))
+                    del self.takeouts[:-50]
                 return
             if cname == "move":
                 b = bytes.fromhex(r["body_hex"])

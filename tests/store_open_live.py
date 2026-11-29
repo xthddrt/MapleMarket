@@ -258,9 +258,9 @@ if not already_open:
             todo = moved
             lap(f"inventory read again after the failure: {len(todo)} still to list")
         if not ok and why != store.STOPPED:
-            # (a failed listing's clicks may have taken a listed item back out (store.taken_out, by the game server's
-            #  list of our store): listed again from where the server now has it; owner, 2026-11-28)
-            for r in store.taken_out(added, t_fill) or []:
+            # (a failed listing's clicks may have taken a listed item back out (store.taken_out: the client's take-out
+            #  message, else the game server's list of our store): listed again from where the server now has it)
+            for r in store.taken_out(added, t_fill, before=len(listed or [])) or []:
                 added.remove(r)
                 used = {x["slot"] for x in todo if x["tab"] == r["tab"]}
                 hit = next((s for s in store.server_tab(r["tab"]) or [] if s.get("item_id") == r["item_id"]
