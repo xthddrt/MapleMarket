@@ -295,7 +295,8 @@ def entrance_floor(room):
 
 def find_dot(hwnd, tries=12):
     """my_dot on fresh frames: another dot (a player, an NPC) can be drawn over ours for a moment. Disconnected at once
-    when the game went back to its login server (no dot can come: 2026-11-17 07:58, three floor-change tries)."""
+    when the game went back to its login server (no dot can come: 2026-11-17 07:58, three floor-change tries). Not
+    seen in any: our own move messages (packet_dot)."""
     import login
     for _ in range(tries):
         login.check_connected()
@@ -303,7 +304,29 @@ def find_dot(hwnd, tries=12):
         if pos is not None:
             return pos
         time.sleep(0.25)
-    return None
+    return packet_dot()
+
+
+MOVE_DOT_OFFSET = -0.5   # minimap px: the screen's dot vs (map x + centre) / scale (a channel change's spawn, x 627: 69.06
+                         # by the map, read 68.5 on the screen 40 of 40 times; learned portal spots sit 0.1-1.2 below)
+MOVE_LAG_MAX_S = 0.6     # a move message covers 510 ms: walked on from it by the clock at most this long
+
+
+def packet_dot(held=None):
+    """my_dot's (dot x, floor) from our client's last move message, when the game server's map is the Entrance: a
+    crowd's dots can hide ours (order 413, 2026-11-29 03:10, channel 1: 80 players; 4 looks saw no dot and the trip
+    failed). The floor is the first one at or below (a channel change's first move is the spawn point in the air,
+    (627, -197), then the fall to the ground sends none). held (arrow, since time.time()): walked on at WALK_SPEED
+    since the message (or since the arrow went down). None if not known."""
+    import packet_shop
+    if packet_shop.FEED is None or server_location() != "entrance" or packet_shop.position() is None:
+        return None
+    t, x, y, _ = packet_shop.FEED.moved
+    if held is not None:
+        walked = min(MOVE_LAG_MAX_S, max(0.0, time.time() - max(t / 1e9, held[1])))
+        x += (1 if held[0] == "right" else -1) * WALK_SPEED * walked
+    return (round(((x + MINIMAP_CENTER[0]) / MINIMAP_SCALE + MOVE_DOT_OFFSET) * 2) / 2,
+            min((f for f in FLOORS if f >= y - 10), default=FLOORS[0]))
 
 
 def _portal_data():
@@ -650,7 +673,8 @@ def _up_here(hwnd, to):
     end, last_up = time.time() + UP_HERE_S, 0.0
     while time.time() < end:
         pos = my_dot(sr.grab(hwnd))
-        if pos is not None and pos[1] == to:
+        seen = pos or packet_dot()   # (Up again only by the screen: a move message tells the climb ~0.5-1 s late)
+        if seen is not None and seen[1] == to:
             return True
         if time.time() - last_up >= UP_AGAIN_S and (pos is None and last_up == 0.0 or pos is not None and pos[1] == frm):
             sr.press_key("up")
@@ -668,7 +692,7 @@ def _drop_floor(hwnd, to, timeout=2.0):
         sr.press_key("shift")
         end = time.time() + timeout
         while time.time() < end:
-            d = my_dot(sr.grab(hwnd))
+            d = my_dot(sr.grab(hwnd)) or packet_dot()
             if d is not None and d[1] == to:
                 break
             time.sleep(0.05)
@@ -801,7 +825,7 @@ def _rush_into_room(hwnd, room, floor, log=print):
     careful way from the Entrance. True if in the room (the location to be set by the caller)."""
     set_location(None)
     t_rush = time.time()
-    if rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor):
+    if rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor, packets=True):
         return _new_map_after_rush(hwnd, room, t_rush, log, settle=0.4)   # (0.4: let it finish fading in)
     _await_late_map(t_rush)
     _close_box_after_rush(hwnd, log)
@@ -841,14 +865,16 @@ SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around th
 SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
 
 
-def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=None, on_floor=None):
+def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=None, on_floor=None, packets=False):
     """Walk straight at a portal's spot holding the arrow key (no stop, no taps) and press Up on every look from
     RUSH_UP_WITHIN before it: the moment we're on it, Up takes us through. arrived(frame) says we went through.
     True if it did; False with every key let go (the caller then goes the careful way: walk_to_dot, then Up).
     floor: the portal's floor: Up only while the dot is on it (order 470, 2026-10-15: on the ground floor, taken for
     the upper one, the rush to room 10's spot pressed Up into room 5's portal just past it). dot_of (a frame -> our dot)
     and on_floor (a dot -> on the portal's floor) for a room's own minimap (take_portal); else the Entrance's (my_dot,
-    floor)."""
+    floor). packets: the Entrance's dot from our move messages when the screen shows none (packet_dot): only for a map
+    portal (a room's), which the client's "enter portal" ends at once; a floor's climb shows in them ~0.5-1 s late (the
+    proxy doesn't keep the client's floor-portal message), while Up on every look would climb the next stacked one."""
     dot_of = dot_of or my_dot
     ok_floor = on_floor or ((lambda d: d[1] == floor) if floor is not None else None)
     pos = None
@@ -857,6 +883,8 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         if pos is not None:
             break
         time.sleep(0.2)
+    if pos is None and packets:
+        pos = packet_dot()
     if pos is None:
         return False
     if ok_floor is not None and not ok_floor(pos):
@@ -879,12 +907,13 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
                   / (WALK_SPEED * RUSH_SPEED_MARGIN))
     ups, why, last, past = [], "out of time", None, 0
     sr.key_down(direction)
+    t_hold = time.time()
     try:
         while time.time() < end:
             f = sr.grab(hwnd)
             if arrived(f):
                 return True
-            d = dot_of(f)
+            d = dot_of(f) or (packet_dot((direction, t_hold)) if packets else None)
             if d is None:
                 continue
             last = d
@@ -980,7 +1009,7 @@ def _went_dark(frame):
 
 def _on_floor(floor):
     def check(frame):
-        d = my_dot(frame)
+        d = my_dot(frame) or packet_dot()
         return d is not None and d[1] == floor
     return check
 
@@ -1006,7 +1035,7 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
     t_floor = time.time()
     set_location(None)
     t_rush = time.time()
-    if not rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor):
+    if not rush_through_portal(hwnd, portal_dots(room)[0], _through_portal(t_rush), log, floor=floor, packets=True):
         # The fade can be missed while the portal was taken after all (2026-10-14 02:01, order 327: desk1 stood in
         # room 4 by the order's shop, the careful way looked for its dot on the Entrance minimap, pressed Up in the
         # room and gave the order up): read the map's name first, and go on if it's the room.
