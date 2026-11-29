@@ -2709,7 +2709,8 @@ def coverage(cfg):
     return _COVERAGE[1]
 
 
-BUSY_S = 10 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked
+BUSY_S = 3 * 60   # a channel another PC started a room crawl in this recently is being scraped: not picked (central_server
+#                   ACTIVE_S; was 10 min, made for 2-3 PCs: with 10 each PC went round its own ~5 channels, owner 2026-11-28)
 
 
 def _jd(text):

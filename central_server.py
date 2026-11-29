@@ -846,11 +846,14 @@ def order_results(body):
 
 CLAIM_S = 30 * 60        # a PC's channel claim lasts this long (a sweep takes ~11 min, longer with buy trips), or until
                          # it claims its next channel: a PC that stopped can't hold a channel for longer
-ACTIVE_S = 10 * 60       # a channel another PC started a room crawl in this recently is taken too (PCs on older code)
+ACTIVE_S = 3 * 60        # a channel another PC started a room crawl in this recently is taken too (a PC whose claim failed)
+# (was 10 min and LEFT_S 30, LEFT_MIN_S 3: made for 2-3 PCs taking ~11 min a channel. With 10 PCs taking ~2 min a channel
+#  (2026-11-28) 35 of the 40 channels were taken at any moment, so each PC went round its own ~5 channels, 6 min old, and
+#  left the others' at 12-18 min; owner: "Yes, change it": a channel is another PC's only while it holds it)
 CLAIM_IDLE_S = 8 * 60    # a claim older than this holds only if its PC has started a crawl in that channel since (owner,
                          # 2026-10-12: a runner stopped right after claiming kept channel 1, the stalest, for 30 min)
-LEFT_S = 30 * 60         # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
-LEFT_MIN_S = 3 * 60      # not be in the coverage yet (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
+LEFT_S = 5 * 60          # a channel another PC held LEFT_MIN_S or more and left this recently is taken too: its crawls may
+LEFT_MIN_S = 60          # not be in the coverage yet (uploads 15-80 s) (2026-11-25 12:05-12:17 CST, uploads held up: channels 39, 30 and 6
                          # were each scraped twice, by linux3 and richard-linux-6). Held under LEFT_MIN_S: not scraped there.
 # (a claim still in force: young, or its PC crawling there since: live_claims)
 def _ops_ro():
@@ -2493,7 +2496,8 @@ class Handler(review_server.Handler):
                 active = db.execute(
                     "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
-                    "WHERE julianday(c.started_at) >= julianday('now') - 10.0 / 1440 GROUP BY c.channel, o.machine").fetchall()
+                    "WHERE julianday(c.started_at) >= julianday('now') - ? / 86400.0 GROUP BY c.channel, o.machine",
+                    (ACTIVE_S,)).fetchall()   # (ACTIVE_S: a PC on code with the 10-min room_mover.BUSY_S gets the same busy as the new)
                 try:   # each PC's claimed channel (claim_channel) counts as active too (claims in ops.db)
                     odb = _ops_ro()
                     try:
