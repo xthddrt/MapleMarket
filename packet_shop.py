@@ -147,12 +147,21 @@ def shop_people(b):
 
 
 def _skip_look(b, off, name):
-    """The offset after a visitor's avatar look (client-server traffic/fields_s_shops.py _look): its fixed fields, the
-    worn and the cash items (slot, id pairs ending at 0xFF), five flags since the 2026-11-18 build (found by the name
-    copy that ends the look), the pet, 32 u64 values, a day and the 13-byte name copy."""
+    """The offset after a visitor's avatar look (_look)."""
+    return _look(b, off, name)[1]
+
+
+def _look(b, off, name):
+    """A visitor's avatar look (client-server traffic/fields_s_shops.py _look): ({gender, job, items: every item id worn,
+    the NX ones and the ones under them alike, pet: the pet out or None}, the offset after it). Its fixed fields
+    (gender, skin, a u32, face, job, a u8, hair), the worn and the cash items (slot, id pairs ending at 0xFF), five flags
+    since the 2026-11-18 build (found by the name copy that ends the look), the pet, 32 u64 values, a day and the
+    13-byte name copy."""
+    look = {"gender": "F" if b[off] else "M", "job": struct.unpack_from("<I", b, off + 10)[0], "items": []}
     off += 19
     for _ in range(2):
         while b[off] != 0xFF:
+            look["items"].append(struct.unpack_from("<I", b, off + 1)[0])
             off += 5
         off += 1
     off += 25
@@ -161,7 +170,55 @@ def _skip_look(b, off, name):
         off += 5
     elif b[end:end + len(want)] != want:
         raise Unknown("an avatar look's name copy isn't where expected")
-    return off + 264 + 13
+    look["pet"] = struct.unpack_from("<I", b, off)[0] or None
+    return look, off + 264 + 13
+
+
+def entered_player(b):
+    """(name, {character_id, level, guild, fame}) of a player in the room by S user_enter_field (client-server
+    s-users.md: the account, the character (0 then the id when escaped), a u32, the level, the name, a second text,
+    the guild's id, name and mark (u16 u8 u16 u8), gender, fame), or None when it doesn't read."""
+    try:
+        cid, off = struct.unpack_from("<I", b, 6)[0], 10
+        if cid == 0:
+            cid, off = struct.unpack_from("<I", b, 10)[0], 14
+        level = struct.unpack_from("<I", b, off + 4)[0]
+        name, off = _string(b, off + 8)
+        _, off = _string(b, off)
+        guild, off = _string(b, off + 4)
+        return name, {"character_id": cid, "level": level, "guild": guild or None,
+                      "fame": struct.unpack_from("<i", b, off + 7)[0]}
+    except (Unknown, struct.error, IndexError):
+        return None
+
+
+def shop_members(b):
+    """{name: {character_id, gender, job, items, pet}} of the people in the shop we're in (ours: whoever came in) by S
+    mini_room_member action 0, its member list (u32 count, then each visitor slot: character, account, name, a look
+    when taken). The account number isn't kept. Raises Unknown on a body not laid out so."""
+    try:
+        off, out = 10, {}
+        for _ in range(struct.unpack_from("<I", b, 6)[0]):
+            cid = struct.unpack_from("<I", b, off)[0]
+            n = struct.unpack_from("<H", b, off + 8)[0]
+            raw, off = b[off + 10:off + 10 + n], off + 10 + n
+            off += 1
+            if b[off - 1]:
+                look, off = _look(b, off, raw)
+                out[raw.decode("latin-1")] = dict(look, character_id=cid)
+        return out
+    except (struct.error, IndexError) as e:
+        raise Unknown(f"member list: {e}") from None
+
+
+PEOPLE_MAX = 2000   # players kept by name (Feed.people), the oldest dropped (a trip through full rooms: ~80 a room)
+
+
+def person(name):
+    """What the game told us about this player since the feed started ({level, guild, fame, gender, job, items, pet,
+    character_id, seen_at}, whichever came: level, guild and fame when they entered the room we're in, the rest when
+    they came into our store), or None."""
+    return None if FEED is None else FEED.people.get(name)
 
 
 PERMANENT = 0x0217E646BB058000   # the expiry FILETIME of an item that never expires (year 2079)
@@ -636,6 +693,7 @@ class Feed:
         self.entered = None        # (time_ns, others in it) of the last shop we entered: shop_people less its owner
                                    # and us; None others: not read
         self.joins = []            # someone coming into the shop we're in (mini_room_member action 0), time_ns
+        self.people = {}           # name -> what the game said about that player (person: buyer profiles)
         self.refusals = []         # the server's refusal of a visit (the mini-room result, action 2, result not 0; no
                                    # item list follows): (time_ns, code); FULL is "the room is full"
         self.numbers = None        # the latest connection's build's set (packet_numbers.SETS); None: by the time
@@ -786,6 +844,9 @@ class Feed:
             return   # (a player of a room left before)
         elif op == "user_enter_field":
             self.player_at = t
+            got = entered_player(body)
+            if got:
+                self._note_person(got[0], got[1], t)
             shop = parse_shop(body)
             if shop is not None:
                 # (kept by the owner's account number, which the shop's header has as seller_id: known_shops and the
@@ -836,6 +897,11 @@ class Feed:
         elif op == "mini_room_member" and len(body) >= 6 and body[2:6] == bytes(4):
             self.joins.append(t)   # (action 0, the member list: someone came into the shop we're in; s-shops.md)
             del self.joins[:-50]
+            try:
+                for name, p in shop_members(body).items():
+                    self._note_person(name, p, t)
+            except Unknown:
+                pass
         elif op == "shop_item_list":
             # (the newest list, a visited shop's or our own store's: the server sends ours whole again after each item
             #  put in; u32 0 after the opcode: with u32 1 it is another message, 24 bytes when a store is set up)
@@ -871,6 +937,13 @@ class Feed:
             if found or time.time() >= deadline:
                 return found
             time.sleep(0.02)
+
+    def _note_person(self, name, fields, t):
+        p = self.people.pop(name, {})
+        p.update(fields, seen_at=t)
+        self.people[name] = p   # (the newest last: the oldest dropped first)
+        while len(self.people) > PEOPLE_MAX:
+            self.people.pop(next(iter(self.people)))
 
     def left_since(self, since_ns, wait_s):
         """The client's leaving a shop (C 0x181 action 3) after since_ns: waits up to wait_s. The client sends it as the

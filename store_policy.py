@@ -264,6 +264,7 @@ def open_rows(current):
 
 
 STORE_SALES = os.path.join(ROOT, "logs", "store_sales.jsonl")   # our own store's sales, a line a sale (record_packet_sales)
+BUYER_PROFILES = os.path.join(ROOT, "logs", "buyer_profiles.jsonl")   # who bought from our store, a line a sale (profile)
 
 
 def record_packet_sales(log=print):
@@ -294,9 +295,30 @@ def record_packet_sales(log=print):
         with open(STORE_SALES, "a", encoding="utf-8") as f:
             for r in new:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        with open(BUYER_PROFILES, "a", encoding="utf-8") as f:
+            for r in new:
+                f.write(json.dumps(profile(r), ensure_ascii=False) + "\n")
                 log(f"  our store sold {r['units']} x {r['name']} at {r['each']:,} to {r['buyer']}: {r['net']:,} mesos after "
                     f"the fee")
     return new
+
+
+def profile(sale):
+    """A sale of our store with what the game told us about its buyer (owner, 2026-11-29: "log it in terms of buyers who
+    actually buy something. to get a list of buyer profiles ... once we have enough we see if there is patterns"):
+    their level, guild and fame (when they came into the room), gender, job, everything they wear (NX and the gear
+    under it) and their pet (when they came into our store), by packet_shop.person; known False when nothing was."""
+    import packet_shop
+    import store
+    p = dict(packet_shop.person(sale["buyer"]) or {})
+    seen = p.pop("seen_at", None)
+    items = p.pop("items", None)
+    return {"at": sale["at"], "buyer": sale["buyer"], "item_id": sale["item_id"], "item": sale["name"],
+            "units": sale["units"], "each": sale["each"], "paid": sale["paid"], "store": store.store_location(),
+            "known": bool(p), **p,
+            "pet": packet_shop.item_name(p["pet"]) if p.get("pet") else None,
+            "wears": [{"id": i, "name": packet_shop.item_name(i)} for i in items] if items is not None else None,
+            "seen_at": datetime.fromtimestamp(seen / 1e9).astimezone().isoformat(timespec="seconds") if seen else None}
 
 
 def store_gone(since, hwnd):

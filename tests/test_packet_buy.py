@@ -155,6 +155,7 @@ first, second = sale(b"Bo", 2040002, 5, 9995), sale(b"Al", 2040001, 1, 28999)
 checks.append(("the sold list read", ps.parse_sold(sold(first)),
                [{"buyer": "Bo", "slot": 1, "item_id": 2040002, "units": 5, "paid": 9995, "fee": 299}]))
 store_policy.STORE_SALES = os.path.join(folder, "store_sales.jsonl")
+store_policy.BUYER_PROFILES = os.path.join(folder, "buyer_profiles.jsonl")
 saved_sold, added = ps.store_sold, []
 try:
     for body in (sold(), sold(first), sold(first), sold(first, second), sold(second)):   # (the last: a new store's list)
