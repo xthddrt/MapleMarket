@@ -18,7 +18,7 @@ running it needs. Nothing outside git: the recordings it was built from are cut 
 ## Run
 
 Everything from **the display's own checkout** (its sandbox writes the game's messages to that checkout's
-`captures/packets/`, which this reads). Display `:9` here; any free one works.
+`captures/packets/`, which this reads). Display `:9` here; any free one of `:5`-`:19` works (each needs its own checkout, Wine prefix and Chrome folder).
 
 1. The game on the display; the owner signs in, PLAY, the world and a channel, to character select:
    ```bash
@@ -28,17 +28,18 @@ Everything from **the display's own checkout** (its sandbox writes the game's me
    ```bash
    DISPLAY=:9 MM_NESTED=1 systemd-run --user --scope -p MemoryMax=2G .venv/bin/python new-to-fm/new_to_fm.py NAME --slot 1
    ```
-   `NAME`: 12 letters or digits at most. `--slot`: the character's place at character select (1 on a new account).
+   `NAME`: 12 letters or digits at most; or `NAME1,NAME2,...`: a taken name is answered in place with the next (then
+   made-up two-word ones). `--slot`: the character's place at character select (1 on a new account).
    It ends with `IN THE FREE MARKET`. Any stage that isn't where it should be stops everything (nothing more is
    pressed); `--from create|setup|route|fm` starts again at a stage. A character already in the game anywhere on the
    way: `--from fm`. The owner types any password or code.
 
 | Stage | File | What |
 |---|---|---|
-| create | `create_character.py NAME` | 12 STR / 5 DEX / 4 / 4, the name, OK; each screen checked against the owner's (`data/ref/create`) |
+| create | `create_character.py NAME` | 12 STR / 5 DEX / 4 / 4, the name (taken: the next, in place), OK; each screen checked against the owner's (`data/ref/create`) |
 | setup | `setup_character.py --slot N` | log in; first-login set-up: Shift = jump, C = attack, graphics Very Low (`data/ref/setup`) |
 | route | `replay_route.py` | the tutorial maps 0 -> 40 by the owner's own keys (`data/route.json`) |
-| fm | `maple_island.py to-fm` | snails to 150 mesos (level-ups: AP to HP), Shanks's ship, the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
+| fm | `maple_island.py to-fm` | snails to 150 mesos (mesos picked up only; level-ups: AP to HP, no SP), Shanks's ship (any AP left over goes to HP on arriving in a map; rest to full HP only in Lith Harbor, and after a revive), the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
 
 Under them: `terrain.py` (the game's map file: footholds, ladders, ropes, portals, and the path planner),
 `mob_packets.py`, `stat_packets.py` (the messages; `python new-to-fm/mob_packets.py` and `stat_packets.py` check

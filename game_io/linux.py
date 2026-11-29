@@ -269,8 +269,8 @@ def sandbox_problem(env=None):
     missing, said so the owner can start it right."""
     env = os.environ if env is None else env
     missing = []
-    if not re.fullmatch(r":[5-9](\.\d+)?", env.get("DISPLAY", "")):
-        missing.append(f"DISPLAY is {env.get('DISPLAY', '')!r}, not the game's own display (:5-:9)")
+    if not re.fullmatch(r":([5-9]|1\d)(\.\d+)?", env.get("DISPLAY", "")):
+        missing.append(f"DISPLAY is {env.get('DISPLAY', '')!r}, not the game's own display (:5-:19)")
     if not env.get("MM_NESTED"):
         missing.append("MM_NESTED isn't set")
     sandbox = env.get("MM_SANDBOX", "")

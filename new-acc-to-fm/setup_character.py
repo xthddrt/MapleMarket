@@ -7,7 +7,7 @@ new-acc-to-fm/LEVEL15_RECORDING.md, captures/level15/seg2a-setup-*):
   3. in the game: OK on the Maple Administrator's controls guide; the chat window minimised (-), the quick slots
      hidden (the arrow at the end of the icon row);
   4. MENU > GAME OPTION > Graphic: Graphic Quality "Very Low (Faster Performance)", CONFIRM (C 0x2e5: option 0x2b = 5);
-  5. \\ (Key Bindings): Jump from Alt to Shift, Attack from Ctrl to C, the owner's six clicks; CONFIRM (C 0x199: Ctrl and
+  5. \\ (Key Bindings): Jump from Alt to Shift, Attack from Ctrl to C, the owner's four clicks; CONFIRM (C 0x199: Ctrl and
      Alt cleared, Shift = 5/0x35 jump, C = 5/0x34 attack).
 
 Each click waits until the screen around its point looks like the owner's screen just before the owner's click there
@@ -43,14 +43,16 @@ STEPS = [
     ("MENU", (981, 778), "13:51:05.98", 5, False),
     ("GAME OPTION", (972, 668), "13:51:07.06", 5, False),
     ("Graphic tab", (550, 198), "13:51:08.49", 5, False),
-    ("Graphic Quality list", (663, 365), "13:51:09.65", 5, False),
-    ("Very Low", (665, 471), "13:51:11.94", 3, False),
+    ("Graphic Quality list", (663, 381), "13:51:09.65", 5, False),   # (the dropdown's middle: the recorded 365 is the line
+    # above it, on UI Fade; the list never opened and Graphic Quality stayed Very High; owner, 2026-11-28: "you missed
+    # the option to performance to low ... clicked the wrong area")
+    ("Very Low", (665, 478), "13:51:11.94", 3, False),   # (the item's middle: 471 is its top edge, next to Low)
     ("CONFIRM options", (753, 647), "13:51:12.86", 5, False),
     ("Key Bindings", "backslash", "13:51:14.55", 5, False),
-    ("Alt (Jump)", (333, 480), "13:51:16.72", 5, False),
-    ("Shift", (276, 449), "13:51:17.44", 3, False),
-    ("key 3", (315, 477), "13:51:18.53", 3, False),
-    ("key 4", (235, 445), "13:51:19.54", 3, False),
+    # (Jump onto Shift: the owner's second try only; the first, Alt (333, 480) onto (276, 449), never took; owner,
+    #  2026-11-28: "just remove the logic of the first try and just directly use the second one that gets it")
+    ("Alt (Jump)", (315, 477), "13:51:18.53", 5, False),
+    ("Shift", (235, 445), "13:51:19.54", 3, False),
     ("Ctrl (Attack)", (216, 471), "13:51:20.19", 3, False),
     ("C", (373, 440), "13:51:21.12", 3, False),
     ("CONFIRM key bindings", (696, 640), "13:51:22.38", 5, False),
@@ -59,13 +61,14 @@ CHECK_AT = {"the character": (958, 345), "Select a character": (958, 345)}   # (
             # characters differ by which is selected, and the top sign sways against moving sky: 0.62 live, below it 0.86)
 STRICT = {"chat window -": 0.9, "quick slots hidden": 0.9}   # (toggles, the chat's the client's: a second
             # character found it minimised already, scored 0.76, and the click opened it again, 2026-11-27 13:59)
-KEY_WINDOW = ["Alt (Jump)", "Shift", "key 3", "key 4", "Ctrl (Attack)", "C", "CONFIRM key bindings"]   # (in the Key
+KEY_WINDOW = ["Alt (Jump)", "Shift", "Ctrl (Attack)", "C", "CONFIRM key bindings"]   # (in the Key
 # Bindings window, which opens where it was last left on that client: found by its title bar, TEMPLATES/ui-keybindings.png,
 # and every point shifted by where it stands against the owner's; 2026-11-27 19:38 it stood ~(+270, -90) off)
 TEMPLATES = os.path.join(ROOT, "new-acc-to-fm", "data", "templates")
 PATCH = (110, 70)   # half width, half height of the screen compared around a point
 HAND = (-6, -6, 34, 40)   # the game's hand cursor around its point (left, top, right, bottom)
 SAME = 0.75
+NEED = {"Very Low": 0.8}   # (the open list: 0.84 open (another item lit than the owner's), 0.75 closed; :12, :13 2026-11-28)
 
 
 def ref_frames():
@@ -170,7 +173,7 @@ def main():
                 s = SAME if s > after + 0.02 else 0.0
                 print(f"  {what}: like before {best:.2f}, like after {after:.2f}", flush=True)
                 break
-            if s >= SAME:
+            if s >= NEED.get(what, SAME):
                 break
             if time.time() > end:
                 if optional:
@@ -178,7 +181,7 @@ def main():
                     break
                 sys.exit(f"STOPPED at '{what}': the screen doesn't look like the owner's ({best:.2f}); nothing more pressed")
             time.sleep(0.25)
-        if s < SAME:
+        if s < NEED.get(what, SAME):
             continue
         if p is None:
             sr.press_key(target)
