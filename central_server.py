@@ -2262,6 +2262,9 @@ PC_LOG_KEEP = 50_000          # lines kept per machine
 _pc_log_cut = {}              # machine -> the last trim's cutoff id (0 after a restart: the first trim looks at all)
 KEEP_LINES_SQL = " OR ".join(f"ltrim(line) LIKE '{p}%'" for p in ("BUY ", "WOULD BUY", "buy skipped:", "buy check:",
                                                                     "Started 20"))   # (a run's start: the PCs tab's restarts)
+PC_LOG_WAIT_S = 10   # a log post that can't get write_lock this soon is turned away (None: 503); the PC sends the lines
+# again with its next ones (pc_share: every 10 s, giving up at 20). Queued, every timed-out post still ran later and the PC
+# had re-sent its lines meanwhile: 2026-11-29 07:35-08:18 UTC about 1,000 waited behind the lock, uploads timed out for 43 min
 PC_SHOTS = os.path.join(ROOT, "pcshots")
 PC_SHOT_MAX = 5 * 1024 * 1024
 
@@ -2274,11 +2277,14 @@ def _machine(m):
 
 
 def post_pclog(body):
-    """{"machine", "lines": [text, ...]} -> {"n"}: appended to that PC's log (the last PC_LOG_KEEP lines kept)."""
+    """{"machine", "lines": [text, ...]} -> {"n"}: appended to that PC's log (the last PC_LOG_KEEP lines kept); None when
+    write_lock stays busy PC_LOG_WAIT_S."""
     machine, lines = _machine(body.get("machine")), body.get("lines") or []
     if not isinstance(lines, list):
         raise ValueError("lines must be a list")
-    with write_lock:
+    if not write_lock.acquire(timeout=PC_LOG_WAIT_S):
+        return None
+    try:
         DB.executemany(f"INSERT INTO pc_log (machine, at, line) VALUES (?, {UTC_NOW}, ?)",
                        [(machine, str(l)[:2000]) for l in lines])
         # (the buyers' decision lines are kept past the trim: a few hundred a day, and the only record of what each PC
@@ -2291,6 +2297,8 @@ def post_pclog(body):
         DB.commit()
         if cut is not None:
             _pc_log_cut[machine] = cut[0]
+    finally:
+        write_lock.release()
     return {"n": len(lines)}
 
 
@@ -2407,7 +2415,8 @@ class Handler(review_server.Handler):
             elif path == "/api/money/maxshops":
                 self.send(money_maxshops(json.loads(data)))
             elif path == "/api/pclog":
-                self.send(post_pclog(json.loads(data)))
+                out = post_pclog(json.loads(data))
+                self.send(out if out is not None else {"error": "busy"}, code=200 if out is not None else 503)
             elif path == "/api/pcshot":
                 self.send(store_pcshot(self.headers.get("X-Machine"), self.headers.get("X-Name"), data))
             elif path == "/api/notes":
