@@ -563,40 +563,50 @@ NPC_TRIP_MIN = 25_000   # what we sell to an NPC (npc_sell) is sold there before
 
 
 def npc_sell(tab, item_id, copy=None):
-    """True for an item we sell to an NPC, never list (owner, 2026-11-25: "you should just have all those items
-    classified as npc sell"): one we don't trade (not NX, a stat scroll or stars: buyer.traded; not an equipment copy
-    the Equipment tab prices: equip_fair) that has an NPC price (more than 1)."""
+    """True only for what the buyer bought to sell to an NPC (an NPC order's buy: purpose "npc" in logs/buys.jsonl; an
+    equipment copy by its serial when both are known) and never bought to list, and the owner's own one-offs (npc_only).
+    Nothing else ever goes to an NPC (owner, 2026-11-29: "make it such that only those ever bought for npc sell can ever
+    be sold to npc. and nothing else"): before, anything we don't trade with an NPC price was, and equipment the table
+    couldn't price; with no table every copy priced None and 8 pieces bought to list went to the NPC trip (11-29)."""
     import buyer
+    import equip_feed as EF
     if tab in ("deco", "cash") or buyer.npc_price(item_id) <= 1:
         return False
-    if tab == "equip":
-        # (never on a table we don't have, nor a piece we bought: owner, 2026-11-29, "i just saw it try to sell npc the
-        #  equipments we were suppose to list for the real fm. thats a fatal bug": with no table every copy priced None
-        #  and 8 pieces went to the NPC trip, Rower and Dark Cleave among them, one sold before it was stopped)
-        if npc_only(copy):
-            return True   # (the owner's own one-offs, config.local.json's npc_only)
-        if buyer.equip_table() is None or item_id in bought_equipment():
-            return False
-        return equip_fair(item_id, copy) is None
-    return not buyer.traded(item_id)
+    if tab == "equip" and npc_only(copy):
+        return True   # (the owner's own one-offs, config.local.json's npc_only)
+    npc, listed = bought_for()
+    if item_id not in npc or item_id in listed:
+        return False
+    serial = (copy or {}).get("serial") if tab == "equip" else None
+    keys = npc[item_id]
+    return not serial or not keys or EF.serial_key(serial) in keys
 
 
-_BOUGHT_EQUIP = {"mtime": None, "ids": set()}
+_BOUGHT_FOR = {"mtime": None, "npc": {}, "listed": set()}
 
 
-def bought_equipment():
-    """The item ids of every piece of equipment the buyer has bought (logs/buys.jsonl): bought to sell in the Free
-    Market, never to an NPC (npc_sell). Read again when the log changes."""
+def bought_for():
+    """({item id: the serial keys of its copies (empty: none known)} bought to sell to an NPC, {item ids} bought to list),
+    from logs/buys.jsonl, read again when it changes."""
+    import equip_feed as EF
     import store_policy
     try:
         mtime = os.path.getmtime(store_policy.BUY_LOG)
     except OSError:
         mtime = None
-    if mtime != _BOUGHT_EQUIP["mtime"]:
-        _BOUGHT_EQUIP["ids"] = {r["item_id"] for r in store_policy._buys()
-                                if r.get("outcome") == "bought" and 1_000_000 <= (r.get("item_id") or 0) < 2_000_000}
-        _BOUGHT_EQUIP["mtime"] = mtime
-    return _BOUGHT_EQUIP["ids"]
+    if mtime != _BOUGHT_FOR["mtime"]:
+        npc, listed = {}, set()
+        for r in store_policy._buys():
+            if r.get("outcome") != "bought" or r.get("item_id") is None:
+                continue
+            if r.get("purpose") == "npc":
+                keys = npc.setdefault(r["item_id"], set())
+                if r.get("serial"):
+                    keys.add(EF.serial_key(r["serial"]))
+            else:
+                listed.add(r["item_id"])
+        _BOUGHT_FOR.update(mtime=mtime, npc=npc, listed=listed)
+    return _BOUGHT_FOR["npc"], _BOUGHT_FOR["listed"]
 
 
 def npc_bound(inventory):
@@ -997,15 +1007,15 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid), ours)
                 if fair_copy is None:
                     notes.append(f"{s['name']}: " + (("sold to an NPC (" + ("config.local.json's npc_only" if npc_only(s.get("copy")) else
-                                                                          "the equipment table can't price this copy") + ")")
+                                                                          "bought to sell there") + ")")
                                                      if npc_sell(tab, iid, s.get("copy")) else
                                                      "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
             else:
-                if npc_sell(tab, iid):   # (an item we don't trade: sold to an NPC, never listed)
+                if npc_sell(tab, iid):   # (bought to sell to an NPC: sold there, never listed)
                     import buyer
-                    notes.append(f"{s['name']}: sold to an NPC ({buyer.npc_price(iid):,} each)")
+                    notes.append(f"{s['name']}: sold to an NPC, bought to sell there ({buyer.npc_price(iid):,} each)")
                     continue
                 row = feed.get(iid)
             if row is None:

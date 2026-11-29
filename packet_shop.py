@@ -1148,6 +1148,8 @@ def order_slot(since, order, newest=False):
         # (equipment: each copy has its own stats, and the order is for the one in its slot: never another copy of the
         #  item at that price; owner, 2026-11-25: equipment bought)
         its = [it for it in its if it["position"] == order["slot"] - 1]
+        if order.get("serial"):   # (and that copy: another one put in its slot at its price is another copy)
+            its = [it for it in its if it.get("serial") in (None, order["serial"])]
     if not its:
         return False
     it = next((i for i in its if not i["sold"]), its[0])

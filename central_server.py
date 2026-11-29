@@ -758,6 +758,9 @@ def open_ops_db(main=None):
     cols = [r[1] for r in db.execute("PRAGMA table_info(buy_orders)")]
     if "ref_image" not in cols:
         db.execute("ALTER TABLE buy_orders ADD COLUMN ref_image TEXT")
+    for col in ("serial", "purpose"):
+        if col not in cols:
+            db.execute(f"ALTER TABLE buy_orders ADD COLUMN {col} TEXT")
     if "first_at" not in [r[1] for r in db.execute("PRAGMA table_info(channel_claims)")]:
         # (when the PC first claimed the channel it holds; a renewal of the same channel keeps it: live_claims)
         db.execute("ALTER TABLE channel_claims ADD COLUMN first_at TEXT")
@@ -798,7 +801,10 @@ def _central_ro():
 
 
 ORDER_COLS = ("machine", "seen_at", "channel", "room", "seller", "title", "sign_x", "sign_y", "slot", "item_id",
-              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image")
+              "item_name", "price", "bundle_size", "units", "buy_limit", "fair", "expected_profit", "for_account", "ref_image",
+              "serial", "purpose")
+# serial: the copy's (owner, 2026-11-29: "get equipment orders to carry the copy's serial number"), the buyer buys only
+# that copy; purpose: "npc" for a buy to sell to an NPC (the only things ever sold there: store.npc_sell)
 # for_account: an order for one money account only (owner, 2026-10-14: a deal the buyer can't afford goes to the shop,
 # which closes its store and buys it); only a claim naming that account takes it, and only its pending count shows it.
 ORDER_SAME_MIN = 30   # (NOT USED since 2026-10-15: no skip after a buy) the same offer (shop, slot, item, price) ordered again within this after its order BOUGHT it:

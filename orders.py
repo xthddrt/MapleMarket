@@ -133,6 +133,7 @@ def start_polling():
         return
     _state["polling"] = True
     cfg = sync_client.load_config()
+    threading.Thread(target=resend_unreported, daemon=True).start()   # (results a stopped runner never sent)
 
     def ask(first=False):
         # (owner, 2026-10-15: "we need order polls to always work": a short timeout and quick tries again, so one slow
@@ -253,15 +254,56 @@ def report(batch, results, passing=False, to_account=None, units=None):
     body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
                              **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],
             "machine": _cfg().get("machine")}   # (to_account: handed to that account, open for it only)
-    _log({"results": body["results"]})
     for _ in range(3):
         try:
             r = sync_client.post(sync_client.load_config(), "/api/orders/result", body)
+            _log({"results": body["results"], "sent": True})
             return (r or {}).get("passed") or {}
         except Exception as e:
             _warn(f"couldn't report order results ({type(e).__name__}: {e})")
             time.sleep(2)
+    _log({"results": body["results"], "sent": False})   # (sent again at the next start: resend_unreported)
     return {}
+
+
+RESEND_DAYS = 7   # an order claimed this recently with no result sent is reported again at a start
+
+
+def resend_unreported(log=print):
+    """The orders this PC claimed whose result never reached the server, reported now from what logs/buys.jsonl says
+    (outcomes): a runner stopped between a buy and its report left the order claimed for good (audit 2026-11-29: order
+    257, bought 2026-11-28 04:24:54, its runner gone 30 s later). Run once as the money account starts polling. Returns
+    the order ids reported."""
+    claimed, sent = {}, set()
+    try:
+        with open(ORDER_LOG, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:   # (a line cut short by a kill)
+                    continue
+                for o in r.get("claimed") or ():
+                    claimed[o["id"]] = o
+                if r.get("sent", True):   # (a line from before "sent" was logged: it was sent then)
+                    sent.update(x.get("id") for x in r.get("results") or ())
+    except OSError:
+        return []
+    cutoff = time.time() - RESEND_DAYS * 86400
+    left = []
+    for i, o in claimed.items():
+        try:
+            made = datetime.fromisoformat(o["created_at"].replace("Z", "+00:00"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if i not in sent and made.timestamp() >= cutoff:
+            left.append((o, made.astimezone().isoformat(timespec="seconds")))
+    done = []
+    for o, since in left:
+        res = outcomes([o], since)
+        if report([o], res) is not None:
+            done.append(o["id"])
+            log(f"  order {o['id']} ({o.get('item_name')}): its result sent again: {res[o['id']]}")
+    return done
 
 
 def outcomes(batch, since):

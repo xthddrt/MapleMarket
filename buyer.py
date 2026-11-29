@@ -471,7 +471,8 @@ def npc_offer(it, each, slot, room, seller, hwnd=None, anchor=None):
                  "room": room, "seller": seller, "title": sr.CURRENT_TITLE, "sign_x": sign[0], "sign_y": sign[1],
                  "slot": slot, "item_id": it["item_id"], "item_name": it["item_name"], "price": it["price"],
                  "bundle_size": it["bundle_size"], "units": units, "buy_limit": npc_share(npc * units) * npc,
-                 "fair": npc, "expected_profit": round((npc - each) * units),
+                 "fair": npc, "expected_profit": round((npc - each) * units), "serial": it.get("serial"),
+                 "purpose": "npc",   # (bought to sell to an NPC: the only things ever sold there, store.npc_sell)
                  "ref_image": _row_ref(hwnd, anchor, it["position"]) if hwnd is not None else None})
     print(f"      BUY ORDER sent (to sell to an NPC): {it['item_name']} slot {slot}: {units} x {each:,.0f} "
           f"(NPC {npc:,}, {(npc - each) * units:,.0f} more there)", flush=True)
@@ -770,7 +771,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                  "sign_x": sign[0], "sign_y": sign[1], "slot": rec["slot"], "item_id": it["item_id"],
                                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"],
                                  "units": units, "buy_limit": decided_limit(rec, row), "fair": row["fair"],
-                                 "expected_profit": rec["expected_profit"],
+                                 "expected_profit": rec["expected_profit"], "serial": it.get("serial"),
                                  "ref_image": _row_ref(hwnd, anchor, it["position"])})
                     print(f"      BUY ORDER sent: {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f}", flush=True)
             print(f"      WOULD BUY (dry run): {it['item_name']} slot {rec['slot']}: {units} x {each:,.0f} "
@@ -895,7 +896,7 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
                  "item_name": it["item_name"], "price": it["price"], "bundle_size": it["bundle_size"], "units": units,
                  "buy_limit": decided_limit(rec, row), "fair": row["fair"],
                  "expected_profit": round(buy_rule.list_profit(row["fair"], rec["price_each"], units)), "for_account": shop,
-                 "ref_image": ref() if ref else None})
+                 "serial": it.get("serial"), "ref_image": ref() if ref else None})
     print(f"      BUY ORDER for {whom} ({shop}) sent: {it['item_name']} slot {rec['slot']}: {units} x "
           f"{rec['price_each']:,.0f} (we can't pay for it)", flush=True)
     try:   # (OWNER_DECISIONS 31: a deal we couldn't pay for makes us the shop when there's none)
@@ -954,7 +955,7 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
            "held_before": stock_held(order["item_id"]) if live else None, "units": units, "cost": round(units * each),
            "expected_profit": round((order.get("expected_profit") or 0) * units / max(1, int(order.get("units") or 1))),
            "mesos_before": LAST_MESOS[0], "skipped": None, "order_id": order["id"], "order_machine": order.get("machine"),
-           "rule": "order (bought as sent)"}
+           "rule": "order (bought as sent)", "purpose": order.get("purpose"), "serial": order.get("serial")}
     if test:
         rec.update(kind="test order", test_order=order["id"])
     if test and not accepts_test_orders():

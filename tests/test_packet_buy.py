@@ -116,6 +116,16 @@ try:
     feed.opens[:] = [(time.time_ns(), b"", b"")]
     checks.append(("equipment: the order's copy sold, another copy of it at that price in the next slot: not that one",
                    ps.order_slot(t0, order), (4, 0)))
+    # (owner, 2026-11-29: "get equipment orders to carry the copy's serial number"): the order's copy by its serial
+    slots[4] = dict(slots[4], bundles=1, serial="aaaaaaaaaa000000")
+    feed.opens[:] = [(time.time_ns(), b"", b"")]
+    checks.append(("equipment with the order's serial in its slot: that copy",
+                   ps.order_slot(t0, dict(order, serial="aaaaaaaaaa000000")), (4, 1)))
+    feed.opens[:] = [(time.time_ns(), b"", b"")]
+    checks.append(("... another copy put in its slot at its price (another serial): not here",
+                   ps.order_slot(t0, dict(order, serial="bbbbbbbbbb000000")), False))
+    feed.opens[:] = [(time.time_ns(), b"", b"")]
+    checks.append(("... an order without a serial (older code): its slot, as before", ps.order_slot(t0, order), (4, 1)))
     feed.opens[:] = []
     checks.append(("no shop opened since the click: the screen decides", ps.order_slot(time.time(), order), None))
 finally:

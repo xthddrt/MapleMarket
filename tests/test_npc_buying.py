@@ -52,8 +52,8 @@ page = [{"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_
         {"item_id": 4010005, "item_name": "Orihalcon Ore", "price": 50, "bundle_size": 1, "quantity": 100, "position": 3}]
 buyer.on_page(page, 0, None, None, "Di", 6)
 checks.append(("on_page: 200 ores at 50 (10,000 more at the NPC): an order, slot 3; 100 at 50 (5,000 more): none",
-               [(o["item_id"], o["slot"], o["units"], o["expected_profit"], round(o["buy_limit"]), "purpose" in o) for o in sent],
-               [(4010005, 3, 200, 10000, 50, False)]))
+               [(o["item_id"], o["slot"], o["units"], o["expected_profit"], round(o["buy_limit"]), o.get("purpose")) for o in sent],
+               [(4010005, 3, 200, 10000, 50, "npc")]))
 
 # the buyer: the same rule on the order
 o = {"item_id": 4010005, "price": 50, "bundle_size": 1, "units": 200}
@@ -62,42 +62,44 @@ checks.append(("order_units: the order still a buy: all its units", buyer.order_
 checks.append(("... one of 100 units from a PC on older code (5,000 more): declined", buyer.order_units(dict(o, units=100))[0], 0))
 checks.append(("... at 80 each: declined", buyer.order_units(dict(o, price=80))[0], 0))
 
-# the store: what we don't trade is sold to an NPC, never listed
-checks.append(("npc_sell: an ore, a Power Elixir (not traded, an NPC price): yes",
+# the store: only what was bought to sell to an NPC goes there (owner, 2026-11-29: "make it such that only those ever
+# bought for npc sell can ever be sold to npc. and nothing else"), by the buys' purpose in logs/buys.jsonl
+import store_policy  # noqa: E402
+store_policy.BUY_LOG = os.path.join(TMP, "buys.jsonl")
+with open(store_policy.BUY_LOG, "w", encoding="utf-8") as f:
+    f.write('{"outcome": "bought", "item_id": 4010005, "purpose": "npc"}\n'          # (an ore, bought for the NPC)
+            '{"outcome": "bought", "item_id": 2000005, "purpose": "npc"}\n'          # (a Power Elixir, the same)
+            '{"outcome": "bought", "item_id": 1050028, "purpose": "npc", "serial": "aaaaaaaaaa000000"}\n'
+            '{"outcome": "bought", "item_id": 1462007}\n'                            # (equipment bought to list)
+            '{"outcome": "bought", "item_id": 1051025, "purpose": "npc"}\n{"outcome": "bought", "item_id": 1051025}\n'
+            '{"outcome": "skipped", "item_id": 4010006, "purpose": "npc"}\n')       # (an order not bought)
+checks.append(("npc_sell: an ore and a Power Elixir bought for the NPC: yes",
                (store.npc_sell("etc", 4010005), store.npc_sell("use", 2000005)), (True, True)))
-checks.append(("... a stat scroll (traded), NX (cash tab): no", (store.npc_sell("use", 2040502),
-                                                                store.npc_sell("cash", 5000000)), (False, False)))
+checks.append(("... an ore we hold but never bought for the NPC (a drop, or its order not bought): no",
+               (store.npc_sell("etc", 4010001), store.npc_sell("etc", 4010006)), (False, False)))
+checks.append(("... a stat scroll, NX (cash tab): no", (store.npc_sell("use", 2040502), store.npc_sell("cash", 5000000)),
+               (False, False)))
+checks.append(("... the equipment copy bought for the NPC (its serial): yes; another copy of that item: no",
+               (store.npc_sell("equip", 1050028, {"serial": "aaaaaaaaaa000000"}),
+                store.npc_sell("equip", 1050028, {"serial": "bbbbbbbbbb000000"})), (True, False)))
+checks.append(("... equipment bought to list: never, whatever the table says", store.npc_sell("equip", 1462007, {"is": "odd"}),
+               False))
+checks.append(("... an item bought both ways: never (one bought to list is never sold to an NPC)",
+               store.npc_sell("equip", 1051025, {}), False))
+buyer.equip_table = lambda: None
+checks.append(("... no equipment table: the copy bought for the NPC still is, nothing else",
+               (store.npc_sell("equip", 1050028, {"serial": "aaaaaaaaaa000000"}), store.npc_sell("equip", 1040067, {})),
+               (True, False)))
 import sync_client  # noqa: E402
 sync_client.load_config = lambda: {"npc_only": ["3cb6049d40d06903"]}
-checks.append(("... a copy whose serial config.local.json's npc_only holds (owner 2026-11-28, a one-off): no price to "
-               "list, sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
-                                        store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
+checks.append(("... a copy whose serial config.local.json's npc_only holds (the owner's one-off): no price to list, "
+               "sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
+                                  store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
 checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
-store.equip_fair = lambda iid, copy: {"good": 90_000.0}.get((copy or {}).get("is"))
-buyer.equip_table = lambda: {"meta": {}}   # (a table)
-real_bought = store.bought_equipment
-store.bought_equipment = lambda: set()
-checks.append(("... an equipment copy the table prices: no; one it can't: yes",
-               (store.npc_sell("equip", 1050028, {"is": "good"}), store.npc_sell("equip", 1050028, {"is": "odd"})),
-               (False, True)))
-# (owner, 2026-11-29: "i just saw it try to sell npc the equipments we were suppose to list for the real fm. thats a
-#  fatal bug": with no table every copy went to the NPC trip)
-buyer.equip_table = lambda: None
-checks.append(("... no equipment table: never to an NPC (not known), even a copy it couldn't price",
-               store.npc_sell("equip", 1050028, {"is": "odd"}), False))
-buyer.equip_table = lambda: {"meta": {}}
-store.bought_equipment = lambda: {1050028}
-checks.append(("... a piece we bought (logs/buys.jsonl): never to an NPC, priced or not",
-               store.npc_sell("equip", 1050028, {"is": "odd"}), False))
-checks.append(("... but the owner's npc_only one-off still is", store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"}),
-               True))
-store.bought_equipment = lambda: set()
-import store_policy  # noqa: E402
-store_policy.BUY_LOG = os.path.join(TMP, "buys_equip.jsonl")
-with open(store_policy.BUY_LOG, "w", encoding="utf-8") as f:
-    f.write('{"outcome": "bought", "item_id": 1462007}\n{"outcome": "skipped", "item_id": 1082063}\n'
-            '{"outcome": "bought", "item_id": 2040001}\n')
-checks.append(("bought_equipment: the equipment bought, not one skipped nor a scroll", real_bought(), {1462007}))
+# the buyer keeps an order's purpose and serial with its buy (what the store reads back)
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buyer.py"), encoding="utf-8").read()
+checks.append(("buy_order_now logs the order's purpose and serial",
+               '"purpose": order.get("purpose"), "serial": order.get("serial")}' in src, True))
 
 # the trip before a store: from 25,000 at the NPC
 trips = []
