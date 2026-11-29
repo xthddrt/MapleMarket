@@ -288,9 +288,19 @@ def feed():
     return _feed["items"]
 
 
+_EQUIP_LOCK = threading.Lock()   # (one pull at a time; a caller during a pull waits for it: the trip's background pull
+                                 # left the table None to the store's NPC check meanwhile, which then took every piece
+                                 # of equipment for an NPC sale, 2026-11-29 07:51)
+
+
 def equip_table():
     """The equipment price table (equip_feed.py), pulled as the feed is; None when there's none or it's older than
     MAX_AGE_MIN (then no equipment is decided)."""
+    with _EQUIP_LOCK:
+        return _equip_table()
+
+
+def _equip_table():
     now = time.time()
     if now - _equip["pulled"] >= PULL_EVERY_S and sync_client.configured():
         _equip["pulled"] = now

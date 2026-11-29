@@ -570,8 +570,33 @@ def npc_sell(tab, item_id, copy=None):
     if tab in ("deco", "cash") or buyer.npc_price(item_id) <= 1:
         return False
     if tab == "equip":
+        # (never on a table we don't have, nor a piece we bought: owner, 2026-11-29, "i just saw it try to sell npc the
+        #  equipments we were suppose to list for the real fm. thats a fatal bug": with no table every copy priced None
+        #  and 8 pieces went to the NPC trip, Rower and Dark Cleave among them, one sold before it was stopped)
+        if npc_only(copy):
+            return True   # (the owner's own one-offs, config.local.json's npc_only)
+        if buyer.equip_table() is None or item_id in bought_equipment():
+            return False
         return equip_fair(item_id, copy) is None
     return not buyer.traded(item_id)
+
+
+_BOUGHT_EQUIP = {"mtime": None, "ids": set()}
+
+
+def bought_equipment():
+    """The item ids of every piece of equipment the buyer has bought (logs/buys.jsonl): bought to sell in the Free
+    Market, never to an NPC (npc_sell). Read again when the log changes."""
+    import store_policy
+    try:
+        mtime = os.path.getmtime(store_policy.BUY_LOG)
+    except OSError:
+        mtime = None
+    if mtime != _BOUGHT_EQUIP["mtime"]:
+        _BOUGHT_EQUIP["ids"] = {r["item_id"] for r in store_policy._buys()
+                                if r.get("outcome") == "bought" and 1_000_000 <= (r.get("item_id") or 0) < 2_000_000}
+        _BOUGHT_EQUIP["mtime"] = mtime
+    return _BOUGHT_EQUIP["ids"]
 
 
 def npc_bound(inventory):

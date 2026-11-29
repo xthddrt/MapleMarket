@@ -36,6 +36,22 @@ checks.append(("the store branch: in the game by the server's messages first, th
 checks.append(("the equipment table fetched in the background as the trip starts",
                "_threading.Thread(target=buyer.equip_table, daemon=True).start()" in runner, True))
 
+# the trip's background pull and the store's NPC check at once: the check waits for the pull, never sees None (the race
+# that sent every piece of equipment to the NPC trip, 2026-11-29 07:51)
+import threading  # noqa: E402
+import time  # noqa: E402
+import buyer  # noqa: E402
+import sync_client  # noqa: E402
+table = {"meta": {"snapshot_ms": time.time() * 1000}, "items": {}}
+saved = (sync_client.get, sync_client.configured, sync_client.load_config)
+sync_client.get = lambda cfg, path, timeout=0: time.sleep(0.4) or table
+sync_client.configured, sync_client.load_config = (lambda: True), (lambda: {})
+buyer._equip.update(table=None, pulled=0.0)
+threading.Thread(target=buyer.equip_table, daemon=True).start()
+time.sleep(0.05)   # (the pull under way)
+checks.append(("a check during the background pull waits for it: the table, not None", buyer.equip_table() is table, True))
+sync_client.get, sync_client.configured, sync_client.load_config = saved
+
 bad = 0
 for name, got, want in checks:
     good = got == want

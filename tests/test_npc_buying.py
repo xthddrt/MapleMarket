@@ -74,9 +74,30 @@ checks.append(("... a copy whose serial config.local.json's npc_only holds (owne
                                         store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
 checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
 store.equip_fair = lambda iid, copy: {"good": 90_000.0}.get((copy or {}).get("is"))
+buyer.equip_table = lambda: {"meta": {}}   # (a table)
+real_bought = store.bought_equipment
+store.bought_equipment = lambda: set()
 checks.append(("... an equipment copy the table prices: no; one it can't: yes",
                (store.npc_sell("equip", 1050028, {"is": "good"}), store.npc_sell("equip", 1050028, {"is": "odd"})),
                (False, True)))
+# (owner, 2026-11-29: "i just saw it try to sell npc the equipments we were suppose to list for the real fm. thats a
+#  fatal bug": with no table every copy went to the NPC trip)
+buyer.equip_table = lambda: None
+checks.append(("... no equipment table: never to an NPC (not known), even a copy it couldn't price",
+               store.npc_sell("equip", 1050028, {"is": "odd"}), False))
+buyer.equip_table = lambda: {"meta": {}}
+store.bought_equipment = lambda: {1050028}
+checks.append(("... a piece we bought (logs/buys.jsonl): never to an NPC, priced or not",
+               store.npc_sell("equip", 1050028, {"is": "odd"}), False))
+checks.append(("... but the owner's npc_only one-off still is", store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"}),
+               True))
+store.bought_equipment = lambda: set()
+import store_policy  # noqa: E402
+store_policy.BUY_LOG = os.path.join(TMP, "buys_equip.jsonl")
+with open(store_policy.BUY_LOG, "w", encoding="utf-8") as f:
+    f.write('{"outcome": "bought", "item_id": 1462007}\n{"outcome": "skipped", "item_id": 1082063}\n'
+            '{"outcome": "bought", "item_id": 2040001}\n')
+checks.append(("bought_equipment: the equipment bought, not one skipped nor a scroll", real_bought(), {1462007}))
 
 # the trip before a store: from 25,000 at the NPC
 trips = []
