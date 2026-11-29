@@ -362,20 +362,22 @@ def quotes_rows(db, previous=False):
 
 # The Sales and Quotes tabs' lists, made ahead and kept gzipped (owner, 2026-11-17: "taking a while to load"). Made
 # on each request they took 11 s (sales), 38 s (quotes) and 55 s (previously quoted, which also ran the server out of
-# its 2 GB and got it killed). Now a background thread remakes each list every LIST_REFRESH_S while it's in use, and a
-# request gets the ready copy at once. Each list also has a head: the rows its tab shows first, a few hundred, so a tab
-# opens at once; the whole list is fetched when the page needs more (owner, 2026-11-23: "i mainly care about seeing the
-# latest sales or highest sales when i go in ... when i click see more it takes longer"). The whole Sales list as
+# its 2 GB and got it killed). Now the lists are made ahead and a request gets the ready copy at once. Remade every 5 min
+# while in use (and for 6 h after every restart) they kept the server's disk ~90% busy (central.db is bigger than its
+# RAM) and the hourly refresh 2-3x slower (2026-11-29), so (owner, 2026-11-29: "lets do sales and quotes every 1 hour
+# and no 5 min mode ... prev-quoted list only built when someone opens it"): Sales and Quotes are remade once an hour in
+# the background; Previously quoted only when its tab asks for it. Each list also has a head: the rows its tab shows
+# first, a few hundred, so a tab opens at once; the whole list is fetched when the page needs more (owner, 2026-11-23:
+# "i mainly care about seeing the latest sales or highest sales when i go in ... when i click see more it takes longer"). The whole Sales list as
 # objects was 585 MB of JSON, over the 537 MB a string can be in Chrome: rows go as lists of values, under "cols".
-LIST_REFRESH_S = 300      # a list in use is remade this often (so it's at most ~5 min plus its build time old)
-LIST_MAX_AGE_S = 1800     # older than this, or none yet: the request waits for a new one
-LIST_IDLE_S = 6 * 3600    # not asked for in this long: not remade any more (until asked again)
-LIST_WARM_S = 1200        # ... except the warm lists (Sales, Quotes), remade this often: a visit never waits for one
+WARM = ("sales", "quotes")   # made ahead in the background
+LIST_WARM_S = 3600        # ... remade this often; a visit never waits for one (only for the first, after a start)
+LIST_MAX_AGE_S = 1800     # Previously quoted: made when asked for, if it has no copy or its copy is older than this
 HEAD_ROWS = 200           # = market.html's PAGE_ROWS
 # The Sales orders a head answers exactly (the page's own order: the column, then cheapest each, then the list's order):
 # when you come in (latest first) and the highest prices first
 HEAD_SORTS = ("seen_at", "price_each", "unit_price")
-_lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "head", "at", "asked"}
+_lists = {}               # "sales" / "quotes" / "previous" -> {"gz", "head", "at"}
 _lists_lock = threading.Lock()   # one build at a time: each takes up to a minute of the server's 2 CPUs
 
 
@@ -456,7 +458,7 @@ def list_gz(db, key):
 def refresh_list(key, max_age):
     """Remake a list unless it's at most max_age seconds old (another request or the thread may just have made it)."""
     with _lists_lock:
-        c = _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
+        c = _lists.setdefault(key, {"gz": None, "head": None, "at": None})
         if c["gz"] is not None and time.monotonic() - c["at"] <= max_age:
             return
         start = time.monotonic()
@@ -469,26 +471,20 @@ def refresh_list(key, max_age):
 
 
 def cached_list(key, head=False):
-    c = _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
-    c["asked"] = time.monotonic()
-    if c["gz"] is None or time.monotonic() - c["at"] > LIST_MAX_AGE_S:
+    c = _lists.setdefault(key, {"gz": None, "head": None, "at": None})
+    if c["gz"] is None or (key not in WARM and time.monotonic() - c["at"] > LIST_MAX_AGE_S):
         refresh_list(key, LIST_MAX_AGE_S)
     return c["head" if head else "gz"]
 
 
-def keep_lists_fresh(warm=("sales", "quotes")):
-    """The background thread: makes the warm lists at start, then remakes every list asked for lately, and the warm
-    ones every LIST_WARM_S when nobody asks."""
-    for key in warm:
-        _lists.setdefault(key, {"gz": None, "head": None, "at": None, "asked": time.monotonic()})
+def keep_lists_fresh(warm=WARM):
+    """The background thread: makes the warm lists at start, then again each one LIST_WARM_S after its last."""
     while True:
-        for key, c in list(_lists.items()):
-            in_use = time.monotonic() - c["asked"] < LIST_IDLE_S
-            if in_use or key in warm:
-                try:
-                    refresh_list(key, LIST_REFRESH_S if in_use else LIST_WARM_S)
-                except Exception as e:   # (a bad moment in the database: tried again next round; a request still works)
-                    print(f"list {key}: {type(e).__name__}: {e}", flush=True)
+        for key in warm:
+            try:
+                refresh_list(key, LIST_WARM_S)
+            except Exception as e:   # (a bad moment in the database: tried again next round; a request still works)
+                print(f"list {key}: {type(e).__name__}: {e}", flush=True)
         time.sleep(30)
 
 
