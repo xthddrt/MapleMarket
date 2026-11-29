@@ -223,7 +223,7 @@ def update_crawls(db, st, since):
     st.execute("DELETE FROM crawl WHERE t > ?", (lo,))
     for cid, ch, rm, t, js in db.execute(
             "SELECT id, channel, room, julianday(started_at), server_shops FROM crawls WHERE finished_all = 1 AND "
-            "channel_confirmed IS NOT 0 AND julianday(started_at) > ? ORDER BY +id", (lo,)):   # (by id, as read before idx_crawls_visit; +id: the index, not a scan in id order)
+            "channel_confirmed IS NOT 0 AND julianday(started_at) > ?", (lo,)):
         shops = owners = None
         if js is not None:
             got = json.loads(js)
@@ -391,7 +391,7 @@ def load_sales(db, since, upto, ids, dup, more, log):
     for sid, kind, qty, assumed, price, bundle, item, ch, rm, after, seen, exp in db.execute(
             "SELECT id, kind, quantity, quantity_assumed, unit_price, bundle_size, item_id, channel, room, julianday(sold_after), "
             "julianday(seen_at), (SELECT expires_at FROM listings WHERE listings.id = sales.listing_id) FROM sales "
-            "WHERE julianday(seen_at) > ? AND julianday(seen_at) <= ? ORDER BY id", (-1e18 if since is None else since, upto)):   # (by id: as read before idx_sales_visit)
+            "WHERE julianday(seen_at) > ? AND julianday(seen_at) <= ?", (-1e18 if since is None else since, upto)):
         if sid in dup or item is None or price is None or bundle is None:
             continue
         if item // 10000 in RECHARGE:
@@ -879,12 +879,11 @@ def _frozen_fp(db, cut):
     The sales' ids too: the server takes a sale out and works it out again under a new id, and the equipment model's kept
     rows are by sale id."""
     one = lambda q, *a: list(db.execute(q, a).fetchone())   # noqa: E731
-    # (NOT INDEXED: all rows up to the cut are read straight through, not by idx_sales_visit / idx_crawls_visit row by row)
     return [one("SELECT COUNT(*), COUNT(excluded), TOTAL(complete), TOTAL(session_id), TOTAL(crawl_id), TOTAL(room) "
                 "FROM scans WHERE julianday(scanned_at) <= ?", cut),
-            one("SELECT COUNT(*), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id), TOTAL(id) FROM sales NOT INDEXED WHERE julianday(seen_at) <= ?", cut),
+            one("SELECT COUNT(*), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id), TOTAL(id) FROM sales WHERE julianday(seen_at) <= ?", cut),
             one("SELECT COUNT(*), TOTAL(finished_all), TOTAL(channel_confirmed IS 0), TOTAL(server_shop_count), TOTAL(room) "
-                "FROM crawls NOT INDEXED WHERE julianday(started_at) <= ?", cut),
+                "FROM crawls WHERE julianday(started_at) <= ?", cut),
             one("SELECT COUNT(*), TOTAL(is_cash), TOTAL(item_id), TOTAL(length(category)), TOTAL(length(name)) FROM game_items"),
             [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("corrections", "deleted", "auto_exclusions")]]
 
