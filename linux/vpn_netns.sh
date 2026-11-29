@@ -49,6 +49,25 @@ mark_wg() { for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1
 # mystvpn says "Connected: yes" over an exit that reaches nothing (:6's Calgary exit went dead, 2026-11-26 07:33)
 reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
                 curl -s -o /dev/null --max-time 10 --retry 2 --retry-all-errors https://1.1.1.1/cdn-cgi/trace; }
+# How fast the exit is to the game (owner, 2026-11-29: "be more selective in the vpn before we choose it ... so that we get
+# less of these slow ones"): the median TCP connect time, ms, to the game's servers on AWS in Oregon (the launcher's
+# 35.164.63.25:443; the channel servers are beside it), asked as the sandbox's user through the tunnel; 9999: no answer.
+# A new exit over GAME_MS_MAX is passed over in `connect` (2026-11-29: mm5's Vancouver exit 137-175 ms cut :5 to 456 rooms an
+# hour; its Montreal one, 73-78 ms, 580; this PC without a VPN 38 ms; Toronto 86-90, Calgary 112-124)
+GAME_MS_MAX=100
+game_ms() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups python3 -I -c '
+import socket, statistics, time
+ts = []
+for _ in range(5):
+    s = socket.socket(); s.settimeout(2); t = time.time()
+    try:
+        s.connect(("35.164.63.25", 443)); ts.append((time.time() - t) * 1000)
+    except OSError:
+        pass
+    finally:
+        s.close()
+    time.sleep(0.2)
+print(round(statistics.median(ts)) if len(ts) >= 3 else 9999)'; }
 # The saved Mysterium connection again, same exit IP (owner, 2026-11-22: "Yes, build it"): mystvpn always asks with
 # reset_connection true, which hands out a new IP every time (4 of 4, mm5 2026-11-22); false gives back the
 # connection Mysterium still holds for this key: the same IP, also after the tunnel was gone 3 min. `disconnect` ends
@@ -150,11 +169,16 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              [ -n "${cc:-}" ] || { echo "$NS: no country given and no earlier exit IP on record" >&2; exit 2; }
              set -- "$1" "$2" "$cc" "$( [ "$city" = - ] || echo "$city")"
          fi
-         taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=5; [ -n "$mine" ] && tries=8
+         taken=$(others_ips); ip=""; mine=$(hist_ips "$3" "${4:-}"); tries=8   # (was 5 without a history: room for GAME_MS_MAX)
          # First the saved connection again (same IP); only if that fails, another tunnel has its IP or it reaches
          # nothing (a dead exit: then not looked for again below, and a fresh connection), the tries
          if ip=$(resume "$3" "${4:-}") && ! grep -qxF "$ip" <<< "$taken"; then
-             if reaches; then echo "$NS: resumed its saved connection: same exit IP $ip"; tries=0
+             # (the saved connection can come back on another exit, its node gone: a new IP, held to GAME_MS_MAX as any new
+             #  one; 2026-11-29 06:05, mm5's came back at 137 ms)
+             if reaches && { grep -qxF "$ip" <<< "$mine" || [ "$(game_ms)" -le "$GAME_MS_MAX" ]; }; then
+                 echo "$NS: resumed its saved connection: exit IP $ip ($(game_ms) ms to the game)"; tries=0
+             elif reaches; then echo "$NS: its saved connection came back on a new exit IP $ip, slow to the game: a new one" >&2
+                  taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; tries=8
              else echo "$NS: its saved connection's exit IP $ip reaches nothing: a new one" >&2
                   taken=$(printf '%s\n%s' "$taken" "$ip"); mine=$(grep -vxF "$ip" <<< "$mine" || true); ip=""; tries=8; fi
          else ip=""; fi
@@ -171,6 +195,13 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                      echo "$NS: exit IP $ip reaches nothing: connecting again ($try/$tries)" >&2
                      taken=$(printf '%s\n%s' "$taken" "$ip"); mine=$(grep -vxF "$ip" <<< "$mine" || true); ip=""; continue
                  fi
+                 # (a new exit too slow to the game: another, while tries are left; one this account had before is kept
+                 #  whatever its speed: its address is the account's, and a new one asks the owner to sign in again)
+                 ms=$(game_ms)
+                 if [ "$ms" -gt "$GAME_MS_MAX" ] && ! grep -qxF "$ip" <<< "$mine" && [ "$try" -lt "$tries" ]; then
+                     echo "$NS: exit IP $ip is slow to the game ($ms ms, over $GAME_MS_MAX): connecting again ($try/$tries)" >&2
+                     taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
+                 fi
                  [ -z "$mine" ] && break
                  rank=$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1)
                  [ "$rank" = 1 ] && break
@@ -182,6 +213,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              echo "$NS: exit IP '${ip:-none}' is another tunnel's or missing: connecting again ($try/$tries)" >&2; ip=""
          done
          [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP after $tries tries: disconnected" >&2; exit 1; }
+         echo "$NS: $(game_ms) ms to the game (a new exit is kept at $GAME_MS_MAX or under, or when tries ran out)"
          if [ -z "$mine" ]; then echo "$NS: unique exit IP $ip (no earlier IP on record)"
          elif grep -qxF "$ip" <<< "$mine"; then echo "$NS: unique exit IP $ip (its #$(grep -nxF "$ip" <<< "$mine" | cut -d: -f1) most recent)"
          else echo "$NS: unique exit IP $ip (a new one; earlier: $(tr '\n' ' ' <<< "$mine" | cut -c1-80))"; fi
