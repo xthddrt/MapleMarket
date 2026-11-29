@@ -60,6 +60,10 @@ checks.append(("full already: no M", run([("full", False)]), (True, 0)))
 checks.append(("seen compact (another state): M once to full", run([("compact", False)]), (True, 1)))
 checks.append(("the fade over and nothing seen for 1 s (collapsed at the bottom right): M twice, compact, then full",
                run([(None, True)] * 5 + [(None, False)]), (True, 2)))
+checks.append(("one look reading compact in a room's fade-in (06:41 on :8), then full: no M",
+               run([(None, True)] * 5 + [("compact", True)] + [(None, True)] * 3 + [("full", False)]), (True, 0)))
+checks.append(("one compact look as the fade ends, then full: no M", run([(None, True)] * 3 + [("compact", False)]
+                                                                         + [("full", False)]), (True, 0)))
 checks.append(("a loading screen that never ends: the wait gives up after 5 s, then the M way as before",
                run([(None, True)])[1] > 0, True))
 

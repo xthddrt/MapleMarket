@@ -237,13 +237,16 @@ def set_minimap(hwnd, want):
         # panel unseen, and each M cycled it full -> collapsed -> compact -> full (3 presses after every channel change
         # on the buyer, 2026-11-29 06:21; owner: "there should be no more toggling of minimaps")
         start = quiet = time.time()
+        seen = None
         while time.time() - start < PINNED_WAIT_MAX_S:
             f = sr.grab(hwnd)
-            if minimap_state(f, ocr=False) is not None:
-                break
+            state = minimap_state(f, ocr=False)
+            if state is not None and state == seen:
+                break   # (the same on two looks: a room's fade-in read "compact" for one look, 2026-11-29 06:41 on :8)
+            seen = state
             if _went_dark(f):
                 quiet = time.time()
-            elif time.time() - quiet >= PINNED_SHOW_S:
+            elif state is None and time.time() - quiet >= PINNED_SHOW_S:
                 break
             time.sleep(0.05)
         keep_minimap_bottom_right(hwnd)

@@ -125,8 +125,9 @@ elif not plan_only:
         lap(f"planned before the walk, from the game server's data: {len(_planned)} listings, the store's name "
             f"{store.store_name()!r}")
     # The spot first, the items after (owner, 2026-10-12: "you shouldn't even really assess the selling items ... if you
-    # already decided to open shop": the inventory read once, with the store window up)
-    store.park(hwnd)
+    # already decided to open shop": the inventory read once, with the store window up). No park on the status bar's
+    # name first: the cursor went there in the Entrance and straight on to the channel window (owner, 2026-11-29: "reduce
+    # useless inputs"); every look on the way parks for itself (room_crawler.park_for_room_shot)
     if here_only:
         print("here only: the store permit tried where we stand (the owner's spot), no rule, no walking", flush=True)
     _here = (lambda: store.open_right_here(hwnd, room=_h["room"], ready=_h.get("ready"), given_at=_h.get("given_at"))

@@ -1426,8 +1426,8 @@ def _add_listing(hwnd, e):
     # (The box opens with the count at 1 and the price empty: one backspace for the count, none for the price (were 3 and
     # 2: ~70 keys a store for nothing; owner, 2026-11-29: "reduce useless inputs"); a misread retype below clears all.)
     fields = [(TO_SELL_PRICE, e["price"], 0)]
-    if e["kind"] not in ("NX", "equip") or e["count"] != 1:   # (a piece: the count stays 1)
-        fields.append((TO_SELL_COUNT, e["count"], 1))
+    if e["count"] != 1:   # (1, a piece or a scroll: the count stays as it opens; x1 scrolls had their 1 cleared and typed
+        fields.append((TO_SELL_COUNT, e["count"], 1))   #  again, 3 inputs each; the read-back below still checks it)
     random.shuffle(fields)   # (either first, as a person might: each field is clicked before it's typed in)
     for (fx, fy), value, width in fields:
         set_field(hwnd, at[0] + fx, at[1] + fy, value, width=width)
