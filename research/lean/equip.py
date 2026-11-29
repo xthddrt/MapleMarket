@@ -65,6 +65,18 @@ KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: our list fair, equip_feed.price's sell; N its weights)
 SHOP = "s.seller || '|' || s.channel || '|' || s.room"
+# The game's placeholder serial (some starter equipment: Sword, Blue Jean Shorts, Leather Sandals...; 1,735 listings and 19
+# sales to 2026-11-29, in both forms EF.serial_key reads): not a copy. Taken as no serial (owner, 2026-11-29: "Fix
+# placeholder serials"): every copy of it was one copy, linked to whichever reading of it a run met first, so a reading's
+# copy hung on how far back the run started.
+NO_SERIAL = "ffffffffff"
+NOT_PLACEHOLDER = "l.serial NOT IN ('ffffffffffffffff', '000000ffffffffff')"
+
+
+def copy_key(serial):
+    """EF.serial_key, None for the placeholder."""
+    k = EF.serial_key(serial)
+    return None if k == NO_SERIAL else k
 JD_UNIX_MS = 210866760000000   # (SQLite's julian day number in ms at the Unix epoch)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS e_item (item INTEGER PRIMARY KEY, itype TEXT, n_clean INTEGER, clean TEXT, typ TEXT, n_cells INTEGER);
@@ -288,9 +300,10 @@ class Equip:
 
     def prepare(self, scan_ids):
         """The copies of these scans' listings (the Fair tab's readings outside this run's rows: shops still up from before)."""
-        rows = [(lid, item, EF.serial_key(serial), _h(st_)) for lid, item, st_, serial in self.db.execute(
+        rows = [(lid, item, copy_key(serial), _h(st_)) for lid, item, st_, serial in self.db.execute(
             "SELECT l.id, l.item_id, l.stats, l.serial FROM listings l WHERE l.scan_id IN (SELECT value FROM json_each(?)) "
-            "AND l.stats_checked = 1 AND l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0",
+            "AND l.stats_checked = 1 AND l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0 AND "
+            + NOT_PLACEHOLDER,
             (json.dumps([int(s) for s in scan_ids]),)) if item in self.typ]
         known = {(k, h, i): c for c, k, h, i in self.st.execute(
             "SELECT cid, serial, h, item FROM e_copy WHERE serial IN (SELECT value FROM json_each(?))",
@@ -315,6 +328,13 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     e_new = t_end_ms - REPRICE_H * H
     whole = whole or e_old is None or self._meta("e_version") != 1 or e_old > e_new
     st.execute("BEGIN")
+    if not whole and self._meta("e_no_placeholder") is None:   # (rows kept before the placeholder was no serial)
+        st.execute("UPDATE e_sale SET serial = NULL WHERE serial = ?", (NO_SERIAL,))
+        st.execute("UPDATE e_tab SET serial = NULL WHERE serial = ? AND real = 1", (NO_SERIAL,))
+        st.execute("DELETE FROM e_tab WHERE serial = ? AND real = 0", (NO_SERIAL,))
+        st.execute("DELETE FROM e_copy WHERE serial = ?", (NO_SERIAL,))
+        st.execute("DELETE FROM e_ask WHERE serial = ?", (NO_SERIAL,))
+    self._set_meta("e_no_placeholder", 1)
     if whole:
         st.executescript("DELETE FROM e_item; DELETE FROM e_cell; DELETE FROM e_sale; DELETE FROM e_copy; DELETE FROM e_ask; DELETE FROM e_tab; BEGIN;")
         self.items, self.cells, self.finals, self.types, e_old = {}, {}, _Finals({}), set(), None
@@ -340,7 +360,7 @@ def _update(self, t_end_ms, whole=False, days=1.5):
             continue
         self.types.add(typ_)
         it = self.items.setdefault(item, {"itype": typ_, "n": 0, "clean": {}, "typ": None, "cells": 0})
-        sales.append((sid, item, L, final, t, p, seller, EF.serial_key(serial), shop, ch, rm, ms(after) if after else None))
+        sales.append((sid, item, L, final, t, p, seller, copy_key(serial), shop, ch, rm, ms(after) if after else None))
         if L == gi[item][1]:
             if item not in now:
                 now[item] = [it["n"], {s: dict(v) for s, v in it["clean"].items()}]
@@ -372,7 +392,7 @@ def _update(self, t_end_ms, whole=False, days=1.5):
             if t <= e_old:
                 typ_, L, final = parse(stats)
                 if L is not None and L <= gi[item][1] and typ_:
-                    sales.append((sid, item, L, final, t, p, seller, EF.serial_key(serial), shop, ch, rm, ms(after) if after else None))
+                    sales.append((sid, item, L, final, t, p, seller, copy_key(serial), shop, ch, rm, ms(after) if after else None))
         sales.sort(key=lambda r: r[0])
     add = {}   # every item's clean sales up to the new cut (the ones still without a normal copy too: it comes with the third)
     for s in sales:
@@ -440,7 +460,8 @@ Equip._refactor = _refactor
 
 LISTINGS = ("SELECT l.id, l.item_id, l.stats, l.price, l.serial, s.scanned_at, s.seller, " + SHOP + ", s.machine, s.channel, s.room, "
             "l.expires_at, s.shop_title FROM scans s CROSS JOIN listings l ON l.scan_id = s.id WHERE l.stats_checked = 1 AND "
-            "l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0 AND s.excluded IS NULL AND ")
+            "l.stats IS NOT NULL AND l.price > 0 AND l.serial IS NOT NULL AND l.sold = 0 AND s.excluded IS NULL AND "
+            + NOT_PLACEHOLDER + " AND ")
 
 
 def _price(self, lo, hi, sales, fresh):
@@ -461,9 +482,9 @@ def _price(self, lo, hi, sales, fresh):
     parsed, copies, last_ms = {}, {}, {}
     where = "julianday(s.scanned_at) > ? AND julianday(s.scanned_at) <= ?"
     # the copies kept (first read up to lo) among these readings': one read of the kept table, by their serials
-    seen = sorted({EF.serial_key(r[0]) for r in db.execute(
+    seen = sorted({copy_key(r[0]) for r in db.execute(
         "SELECT DISTINCT l.serial FROM scans s CROSS JOIN listings l ON l.scan_id = s.id WHERE l.stats_checked = 1 AND "
-        "l.serial IS NOT NULL AND l.sold = 0 AND " + where, (a_jd, b_jd))})
+        "l.serial IS NOT NULL AND l.sold = 0 AND " + NOT_PLACEHOLDER + " AND " + where, (a_jd, b_jd))})
     known = {(k, h, i): c for c, k, h, i in st.execute(
         "SELECT cid, serial, h, item FROM e_copy WHERE serial IN (SELECT value FROM json_each(?))", (json.dumps(seen),))}
     del seen
@@ -480,20 +501,20 @@ def _price(self, lo, hi, sales, fresh):
             c, priced = pc
             if c < 0:
                 continue
-            t, skey = ms(at), EF.serial_key(serial)
+            t, sk = ms(at), copy_key(serial)
             if priced:
-                q = copies.get((skey, h))
+                q = copies.get((sk, h))
                 if q is None:   # (a copy scrolled between two readings is another copy)
-                    q = known.get((skey, h, item), 0)
+                    q = known.get((sk, h, item), 0)
                     if not q and (t > lo_ms or old or item in fresh):
                         q = lid   # a copy first read now: its row, under its first listing's id
-                        rows_c.append((lid, item, t, p, c, seller, skey, (machine, ch, rm, exp, title, h)))
-                    copies[(skey, h)] = q
+                        rows_c.append((lid, item, t, p, c, seller, sk, (machine, ch, rm, exp, title, h)))
+                    copies[(sk, h)] = q
                 if q:
                     self._lid.append(lid)
                     self._cid.append(q)
                     last_ms[q] = t
-            for k, v in zip(rd, (item, t, math.log10(p), sn(skey), shops.setdefault(shop, len(shops)),
+            for k, v in zip(rd, (item, t, math.log10(p), sn(sk), shops.setdefault(shop, len(shops)),
                                  sellers.setdefault(seller, len(sellers)), c)):
                 rd[k].append(v)
     if fresh:   # their readings from before this run's (by the game's name of each: the listings' index)
