@@ -30,6 +30,32 @@ try:
     cursor["at"] = (1500, 700)   # (a shop sign clicked meanwhile)
     rc.park_for_room_shot(None)
     checks.append(("moved away again: glides", len(moves), 2))
+    # in an FM room: anywhere below its bottom floor, by its map (owner, 2026-11-28), mostly near the top and the middle
+    import room_mover as rmv
+    saved_loc = rmv.known_location
+    try:
+        for room, top in ((16, rc.PARK_TOP["A"]), (7, rc.PARK_TOP["B"])):
+            rmv.known_location = lambda r=room: r
+            pts = [rc.park_point() for _ in range(2000)]
+            inside = all(rc.PARK_X[0] <= x <= rc.PARK_X[1] and top <= y <= rc.PARK_BOTTOM for x, y in pts)
+            near_top = sum(y <= top + 30 for _, y in pts) / len(pts)
+            mid = sum(x for x, _ in pts) / len(pts)
+            checks.append((f"room {room}: every point below the floor (y {top}+), above the chat bar, left of the minimap; "
+                           "9 in 10 within 30 px of the top; around the middle",
+                           (inside, near_top > 0.9, abs(mid - rc.PARK_MID_X) < 30), (True, True, True)))
+        rmv.known_location = lambda: 16
+        n = len(moves)
+        cursor["at"] = (1000 + 900, 500 + 650)   # (below room 16's floor, nowhere near the old status-bar box)
+        rc.park_for_room_shot(None)
+        checks.append(("room 16, the cursor anywhere below the floor already: no glide", len(moves), n))
+        cursor["at"] = (1000 + 900, 500 + 560)   # (on the floor: a store's sign could be there)
+        rc.park_for_room_shot(None)
+        x, y = moves[-1]
+        checks.append(("... above the floor: glides into the zone", (len(moves), y - 500 >= rc.PARK_TOP["A"]), (n + 1, True)))
+        rmv.known_location = lambda: "entrance"
+        checks.append(("outside a room: the status bar's name, as before", rc.park_zone(), None))
+    finally:
+        rmv.known_location = saved_loc
 finally:
     sr.client_rect, sr.gio.cursor_pos, sr.move_mouse, rc.time.sleep = saved
 

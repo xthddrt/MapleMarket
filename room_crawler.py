@@ -68,7 +68,18 @@ BOARD_FROM_COINS = (50, -15)   # the middle of a sign board, from its coins' top
 BOARD_CLICKS = {}   # sign point -> where to double-click it (filled by find_shops)
 TAIL_CLICKS = {}    # a balloon's tail tip (its sign above the screen) -> where to double-click the tail
 SLOT_TO_BOARD = 18   # a sign's board (text area) is this far above the top of its slot icons
-ROOM_PARK = (300, 746, 470, 763)   # client box where the cursor waits while the room is looked at
+ROOM_PARK = (300, 746, 470, 763)   # client box where the cursor waits outside a known FM room (over the status bar's name)
+# In an FM room the cursor waits anywhere below the room's bottom floor (owner, 2026-11-28: "widen the places it can park
+# ... anywhere below that floor line ... more likely near the top so less movement. and near the center ... theres 2
+# different fm maps so you can tune to each"): under the names of the stores' owners standing on that floor, above the
+# chat bar, left of the minimap (bottom right, x 1110 on). Client px, from screenshots in rooms 16 and 7 (2026-11-28):
+# rooms 1-6 and 13-16 stand on y ~575, names to ~595; rooms 7-12 and 17-20 on y ~620, names to ~640; a "-low" view
+# (room_crawler._view_key) only raises the floor. The game's ground there: nothing to hover, no sign under the cursor
+# (the Up at the exit portal is ignored with the cursor on one: park_for_room_shot) and none in a screenshot of signs.
+PARK_LAYOUT_A = {1, 2, 3, 4, 5, 6, 13, 14, 15, 16}   # (research/spotfind/results/fm_maps.json: the other ten, the other map)
+PARK_TOP = {"A": 605, "B": 650}   # the zone's top by layout: the floor's owners' names end just above
+PARK_BOTTOM, PARK_X = 692, (40, 1080)   # above the chat bar (y ~700); clear of the minimap
+PARK_MID_X, PARK_SPREAD = 683, (180, 18)   # x around the window's middle, y down from the top: most within these px
 TOP_BAR_H = 25   # the minimap's title bar and the announcement banner cover the top of the screen
 MINIMAP_BAR = (265, 23)   # the collapsed minimap's title bar at the top left (width, height): a click there hits it
 
@@ -761,17 +772,42 @@ def leave_shop(hwnd, quick=False):
     return not after_buy and _leave_by_middle(hwnd, anchor)
 
 
+def park_zone():
+    """The client box below the current FM room's bottom floor (PARK_TOP), or None outside a known room 1-20."""
+    import room_mover
+    room = room_mover.known_location()
+    if not isinstance(room, int) or not 1 <= room <= 20:
+        return None
+    return PARK_X[0], PARK_TOP["A" if room in PARK_LAYOUT_A else "B"], PARK_X[1], PARK_BOTTOM
+
+
+def park_point():
+    """Where the cursor parks now (client px): in an FM room anywhere in park_zone, most often just under the floor
+    and near the middle; elsewhere in ROOM_PARK."""
+    z = park_zone()
+    if z is None:
+        x0, y0, x1, y1 = ROOM_PARK
+        return random.randint(x0, x1), random.randint(y0, y1)
+    x0, y0, x1, y1 = z
+    return (min(x1, max(x0, round(random.gauss(PARK_MID_X, PARK_SPREAD[0])))),
+            min(y1, y0 + round(abs(random.gauss(0, PARK_SPREAD[1])))))
+
+
+def parked(cx, cy):
+    """Whether a cursor at client (cx, cy) is parked already: in the room's park_zone or in ROOM_PARK."""
+    return any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in filter(None, (park_zone(), ROOM_PARK)))
+
+
 def park_for_room_shot(hwnd, settle=True):
-    """Glide the cursor to the bottom status bar (over the level and character name: part of the
-    game's interface in every room, so no shop can be under it, and nothing pops up there). settle False: no pause
-    after the glide (the end of a room, before leaving: no screenshot follows; owner, 2026-11-23: "see where that
-    delays the process"; the pause cost ~0.13 s a room)."""
+    """Glide the cursor off every sign: below the room's bottom floor (park_point), or over the status bar's name
+    outside a room. settle False: no pause after the glide (the end of a room, before leaving: no screenshot follows;
+    owner, 2026-11-23: "see where that delays the process"; the pause cost ~0.13 s a room)."""
     left, top, _, _ = sr.client_rect(hwnd)
-    x0, y0, x1, y1 = ROOM_PARK
     cx, cy = sr.gio.cursor_pos()
-    if x0 <= cx - left <= x1 and y0 <= cy - top <= y1:
+    if parked(cx - left, cy - top):
         return   # (already there: parked when the last room was done; owner, 2026-11-15: one glide, not two)
-    sr.move_mouse(left + random.randint(x0, x1), top + random.randint(y0, y1))
+    x, y = park_point()
+    sr.move_mouse(left + x, top + y)
     if settle:
         time.sleep(random.uniform(0.15, 0.25))
 
@@ -2084,8 +2120,8 @@ def _crawl_room(hwnd, db, room=None, targets=None):
                     #  finds the cursor parked and settled; owner, 2026-11-23: "pre-hover to the name tag right after
                     #  clicking last shop and that went through")
                     left, top, _, _ = sr.client_rect(hwnd)
-                    px0, py0, px1, py1 = ROOM_PARK
-                    sr.move_mouse(left + random.randint(px0, px1), top + random.randint(py0, py1), duration=PREMOVE_GLIDE_S)
+                    px, py = park_point()
+                    sr.move_mouse(left + px, top + py, duration=PREMOVE_GLIDE_S)
                 elif outcome[(nx, ny)][0] != "logged":
                     nb = board_clicks.get((nx, ny))
                     ncx, ncy = click_spot((nx, ny), nb, frame.shape[1], again=bool(nretry or misclicked.get(ni)))
