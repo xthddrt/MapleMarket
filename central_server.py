@@ -533,12 +533,38 @@ WEB_CHANGES = (
 )
 
 
+# What can change the hourly refresh's frozen past (research/lean/fair.py _frozen_fp: the scans', sales' and crawls'
+# sums up to its cut), with the time of each row changed (before and after), so the refresh asks the log "anything up to
+# my cut since my last run?" instead of reading the three tables whole every run (owner, 2026-11-29: "keep improving":
+# 800 MB a run). Kept FP_KEEP_D days (a refresh that missed that many reads the tables whole again).
+FP_KEEP_D = 2
+
+
+def _fp_logged(name, when, table, at, cols):
+    rows = {"INSERT": [f"julianday(NEW.{at})"], "DELETE": [f"julianday(OLD.{at})"],
+            "UPDATE": [f"julianday(OLD.{at})", f"julianday(NEW.{at})"]}[when]
+    cond = (" WHEN " + " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in (at,) + cols)) if when == "UPDATE" else ""
+    return (f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {when} ON {table}{cond} "
+            f"BEGIN INSERT INTO fp_changes (jd) VALUES {', '.join(f'({r})' for r in rows)}; END")
+
+
+FP_TABLES = {"scans": ("scanned_at", ("excluded", "complete", "session_id", "crawl_id", "room")),
+             "sales": ("seen_at", ("unit_price", "quantity", "listing_id", "id")),
+             "crawls": ("started_at", ("finished_all", "channel_confirmed", "server_shop_count", "room"))}
+FP_CHANGES = ("CREATE TABLE IF NOT EXISTS fp_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, jd REAL, "
+              "at REAL NOT NULL DEFAULT (julianday('now')))",
+              "CREATE INDEX IF NOT EXISTS fp_changes_at ON fp_changes(at)") + tuple(
+    _fp_logged(f"fp_{t}_{w.lower()[:3]}", w, t, at, cols) for t, (at, cols) in FP_TABLES.items() for w in ("INSERT", "UPDATE", "DELETE"))
+
+
 def ensure_web_changes(db):
     """The log and its triggers, in the caller's transaction (none while there's no sales table: the first rebuild
     makes it, then these)."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sales'").fetchone():
-        for statement in WEB_CHANGES:
-            db.execute(statement)
+        have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for statement in WEB_CHANGES + FP_CHANGES:
+            if not statement.startswith("CREATE TRIGGER") or statement.split(" ON ")[1].split()[0] in have:
+                db.execute(statement)   # (a table not made yet: its triggers later, and the refresh reads it whole till then)
 
 
 def trim_web_changes():
@@ -580,6 +606,7 @@ def record_sales():
                 sales.rebuild(DB, error_share=0.01)
                 ensure_web_changes(DB)   # (a rebuild of an older layout dropped the sales table and its triggers)
                 DB.execute("INSERT INTO web_changes (tbl, row_id) VALUES ('*', 0)")   # every sale: the store filled again
+                DB.execute("INSERT INTO fp_changes (jd) VALUES (-1e18)")   # (and the refresh's whole past changed)
                 DB.execute("DELETE FROM sales_rules")
                 DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
@@ -610,6 +637,9 @@ def worker():
         if time.time() - last_cleanup > 3600:
             try:
                 trim_web_changes()
+                with write_lock:
+                    DB.execute("DELETE FROM fp_changes WHERE at < julianday('now') - ?", (FP_KEEP_D,))
+                    DB.commit()
             except Exception as e:   # noqa: BLE001
                 print(f"web_changes trim: {type(e).__name__}: {e}", flush=True)
             try:

@@ -933,10 +933,31 @@ def _frozen_fps(db, cuts):
                                                  ("TOTAL", "listing_id"), ("TOTAL", "id")])
     cr = per_cut("crawls", "julianday(started_at)", [("COUNT", "1"), ("TOTAL", "finished_all"), ("TOTAL", "channel_confirmed IS 0"),
                                                      ("TOTAL", "server_shop_count"), ("TOTAL", "room")])
+    gi, other = _small(db)
+    return [[sc[i], sa[i], cr[i], gi, other] for i in range(len(cuts))]
+
+
+def _small(db):
     gi = list(db.execute("SELECT COUNT(*), TOTAL(is_cash), TOTAL(item_id), TOTAL(length(category)), TOTAL(length(name)) "
                          "FROM game_items").fetchone())
     other = [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("corrections", "deleted", "auto_exclusions")]
-    return [[sc[i], sa[i], cr[i], gi, other] for i in range(len(cuts))]
+    return [gi, other]
+
+
+# The central server's log of what can change the frozen past (central_server.FP_CHANGES: each changed scan, sale or crawl
+# row's time, before and after): with it a run asks "any change up to my cut since the last run?" instead of reading the
+# three tables whole (owner, 2026-11-29: "keep improving": 800 MB a run). Read whole as before when the log can't say:
+# no log or a trigger missing, nothing kept from a run before, or rows of it trimmed before this run read them.
+FP_TRIGGERS = {f"fp_{t}_{w}" for t in ("scans", "sales", "crawls") for w in ("ins", "upd", "del")}
+
+
+def _fp_log(db):
+    """(the log's newest id, its oldest id kept) or None: no log, or one of its triggers missing."""
+    have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")}
+    if "fp_changes" not in have or not FP_TRIGGERS <= have:
+        return None
+    top = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'fp_changes'").fetchone()
+    return (top[0] if top else 0), db.execute("SELECT MIN(id) FROM fp_changes").fetchone()[0]
 
 
 def _tail_fp(db, cut, last_scan):
@@ -987,9 +1008,16 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     cut_old = meta(st, "cut")
     # this run's checks, each table read once: the last cut's (is what is kept still so) and the new cut's (kept for the
     # next run), both of this one moment of the database
-    fp_old, fp_new = _frozen_fps(db, [cut_old, cut_new]) if cut_old is not None else (None, _frozen_fp(db, cut_new))
-    ids = same_item_ids(db, st, fp_old is not None and fp_old == meta(st, "fp") and meta(st, "version") == VERSION,
-                        last_listing, log)
+    small, log_at, log_from = _small(db), _fp_log(db), meta(st, "fp_log")
+    if (cut_old is not None and log_at is not None and log_from is not None and meta(st, "fp_small") is not None
+            and log_from <= log_at[0] and (log_at[0] == log_from or (log_at[1] is not None and log_at[1] <= log_from + 1))):
+        fp_new = None   # (from the log: nothing kept for the whole-table check, which the next run won't need)
+        past_changed = small != meta(st, "fp_small") or db.execute(
+            "SELECT 1 FROM fp_changes WHERE id > ? AND id <= ? AND jd <= ? LIMIT 1", (log_from, log_at[0], cut_old)).fetchone() is not None
+    else:
+        fp_old, fp_new = _frozen_fps(db, [cut_old, cut_new]) if cut_old is not None else (None, _frozen_fp(db, cut_new))
+        past_changed = cut_old is not None and fp_old != meta(st, "fp")
+    ids = same_item_ids(db, st, cut_old is not None and not past_changed and meta(st, "version") == VERSION, last_listing, log)
     why = None
     if whole:
         why = "asked for"
@@ -1003,7 +1031,7 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
         why = "the screen-era ids moved"
     elif meta(st, "eq_ready") != eq.ready:
         why = "the equipment model came or went"
-    elif fp_old != meta(st, "fp"):
+    elif past_changed:
         why = "the rows before the last cut changed (a late upload or a correction)"
     else:
         # an item seen permanent for the first time: only if its kept rows have time-limited copies (they were its
@@ -1072,7 +1100,8 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     n = step(db, st, out, eq, cut_old, cut_new, t_end, True, ctx, run_no + 1, log, redraw)
     st.execute("BEGIN")
     for k, v in (("version", VERSION), ("ids", {str(k): v for k, v in ids.items()}), ("perm", sorted(perm)),
-                 ("last_listing", last_listing), ("fp", fp_new), ("eq_ready", eq.ready), ("t_end", t_end),
+                 ("last_listing", last_listing), ("fp", fp_new), ("fp_log", None if log_at is None else log_at[0]),
+                 ("fp_small", small), ("eq_ready", eq.ready), ("t_end", t_end),
                  ("last_scan", last_scan_now), ("tail_fp", tail_new if tail_new is not None else _tail_fp(db, cut_new, last_scan_now)),
                  ("redraw", [])):
         set_meta(st, k, v)
