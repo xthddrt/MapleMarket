@@ -291,4 +291,5 @@ if not already_open:
         got = packet_shop.store_list(t_fill)
         store_policy.save_open_rows([{"item_name": packet_shop.item_name(i), "price": p, "quantity": u, "sold": u == 0}
                                      for i, u, p in got] if got else store.store_all_rows(hwnd)[0])
+        store.show_sold(hwnd)   # (what sells, at a glance; owner, 2026-11-29)
     lap("open")
