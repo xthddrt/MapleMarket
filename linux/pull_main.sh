@@ -9,8 +9,21 @@ cd "$(dirname "$0")/.." || exit 0
 [ -n "${MM_NO_PULL:-}" ] && exit 0
 now() { date '+%F %T'; }
 before=$(git rev-parse HEAD 2>/dev/null) || exit 0
-if ! GIT_TERMINAL_PROMPT=0 timeout 60 git fetch -q origin main 2>/dev/null; then
-    echo "$(now) pull: GitHub not reached: running ${before:0:7}"; exit 0
+# One pull at a time per repository: a PC's checkouts are git worktrees of one .git, and three runners started at once
+# fetched in the same second; two failed on the shared ref, "cannot lock ref 'refs/remotes/origin/main'", and ran their
+# old code saying "GitHub not reached" (2026-11-28 23:05, :5 and :7 on linux-home-2; owner: "Yes, fix it"). The lock is
+# held to the end (the merge too); after 120 s the pull goes ahead anyway. A fetch that still fails is tried 3 times,
+# and the message says git's own reason.
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && exec 8>>"$common/mm-pull.lock" &&
+    { flock -w 120 8 || echo "$(now) pull: another checkout's pull held the lock 120 s: pulling anyway"; }
+fetched=""
+for try in 1 2 3; do
+    if err=$(GIT_TERMINAL_PROMPT=0 timeout 60 git fetch -q origin main 2>&1); then fetched=1; break; fi
+    [ "$try" -lt 3 ] && sleep "$try"
+done
+if [ -z "$fetched" ]; then
+    echo "$(now) pull: GitHub not reached ($(echo "${err:-timed out}" | head -1 | cut -c1-120)): running ${before:0:7}"
+    exit 0
 fi
 if ! out=$(git merge --ff-only FETCH_HEAD 2>&1); then
     echo "$(now) pull: main not pulled, not a fast-forward of ${before:0:7} ($(echo "$out" | grep -m1 -iE 'error|fatal|not possible' | cut -c1-120)): running ${before:0:7}"
