@@ -58,7 +58,7 @@ ASK_LOG_MAX = math.log10(EF.ASK_MAX)
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
-        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: equip_feed.value's; N its weights)
+        "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: our list fair, equip_feed.price's sell; N its weights)
 SHOP = "s.seller || '|' || s.channel || '|' || s.room"
 JD_UNIX_MS = 210866760000000   # (SQLite's julian day number in ms at the Unix epoch)
 SCHEMA = """
@@ -727,11 +727,11 @@ def _write(self, out, hours=WINDOW_H):
                         continue
                 best = p
         return None if best is None else round(best)
-    # the buy rule's value (equip_feed.value, owner 2026-11-28): the group's last LAST_N sales before the offer, less its own
-    # seller's and copy's, each weighing half as much every HALF_D days; N those weights summed
+    # the buy rule (equip_feed.price, owner 2026-11-28): the group's last LAST_N sales before the offer, its live asks by
+    # other sellers and its cheapest unsold copy, as the buyer has them; our list fair ("sell") and N
     sales_at = {}
 
-    def buy_value(item, c, ti, seller, serial):
+    def buy_price(i, item, c, ti, seller, serial):
         if item not in sales_at:
             by = {}
             for cc, ts, p, sl, sr in st.execute("SELECT cell, t, price, seller, serial FROM e_sale WHERE item = ?", (item,)):
@@ -742,9 +742,12 @@ def _write(self, out, hours=WINDOW_H):
             sales_at[item] = {cc: sorted(v, key=lambda x: x[0]) for cc, v in by.items()}
         g = sales_at[item].get(c, [])
         k = bisect.bisect_left(g, (ti,))
-        sk = EF.serial_key(serial)
-        used = [(p, ts) for ts, p, sl, sr in g[max(0, k - LAST_N):k] if sl != seller and (sk is None or EF.serial_key(sr) != sk)]
-        return EF.value(used, ti) if len(used) >= EF.IDENT_MIN else None
+        P, W, C = w["live"](item, ti, int(R["serial"][i]))
+        m = (C == c) & (W != R["seller"][i])
+        sv = stood(item, c, ti, seller, serial)
+        grp = {"s": [[p, sl, sr, ts] for ts, p, sl, sr in g[max(0, k - LAST_N):k]],
+               "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [[sv, "", None]] if sv is not None else []}
+        return EF.price(grp, seller, serial, now_ms=ti), sv
     out_rows, timed, unpriced, used = [], 0, 0, set()
     for i in win.tolist():
         ex = w["extra"][i]
@@ -758,13 +761,12 @@ def _write(self, out, hours=WINDOW_H):
             unpriced += 1
         else:
             item, c = int(R["item"][i]), int(R["cell"][i])
-            v = buy_value(item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))
-            if v is None:
+            q, w_ = buy_price(i, item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))
+            if q is None:
                 unpriced += 1
                 continue
-            F, N = v
+            F, N = q["sell"], q["N"]
             price, sg = float(R["price"][i]), sig[int(seg[i])]
-            w_ = stood(item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))
             out_rows.append([local(int(t[i])), machine, ch, rm, gi[item][0], self.label(item, c), KINDS[seg[i]], round(price), round(F),
                              round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", int(w["ns"][i]),
                              s24.get(item, 0), item, int(t[i]), c, int(R["seller"][i]) if seller is not None else -1,

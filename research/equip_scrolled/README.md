@@ -1753,3 +1753,28 @@ score*.json, scurve_grid*.png), each cell with its own refitted curve. The old r
 1 never resold. 4 days, N + 2: 39 buys, +10.43M in 10.7 days, none losing or never resold; with bids x 1.5, 2 losing
 (0.08M) and 1 never resold (0.40M). N + 0.5 and N + 1 keep Sai or Serpent's Tongue at every half-life; N + 3 and N + 4
 avoid the x 1.5 copy for 3% to 12% less. The +10 Work Gloves (5 sales, ~26.5M) 9 days after its last sale: bid 6.0M.
+
+## 2026-11-28 evening: the equipment base on our list fair, as scrolls and NX (equip_feed.price, the tab)
+
+Owner: "the 0.8 cap is suppose to be for what final listed price/buy price minimum discount is"; "i like how in the
+scrolls and nx situation it all can be shown in 1 graph"; "yes build it and implement it everywhere". The morning's base
+started from the sales' value, so its 0.80 cap sat on a risk-cut sales value: 24-79% of our list price on our 35 buys
+(the rule before that day started from our list fair: its cap was right). Now, for a copy with 3+ identical sales:
+
+    N      = those sales' weights summed, each 0.5 ^ (age in days / 4)
+    base   = min(our list fair, the cheapest identical copy listed in 3 days and not sold) x N / (N + 2)
+    bid    = min(0.80, 0.3001 + 0.5443 / (1 + (419,784 / base) ^ 4.932)) x base;  our list fair 60k+
+
+Our list fair is equip_feed.price's sell: the price our store lists the copy at (÷ 0.98). So the cap means never over
+80% of what we expect to get, exactly 80% of our list fair when a group always sells, as for scrolls and NX, and the
+whole rule is one chart (price ÷ base against base, the S, the 0.80 line: three_graphs.py, one_axis.py's chart). The
+rival cap's "bargain" (an ask we'd buy ourselves) is judged on the bid on fair before that cap (no loop).
+
+assess_2026-11-28_listed/ (agree.py the replay's data with our list price; onegraph.py, onegraph_score.txt): every
+listing and price cut of 10.7 days, each base with its own refitted 2% curve, the cap on the base. 36 buys, +10.16M
+(+8.83M at our own list prices), none losing or never resold; bids x 1.5: none losing, 1 never resold (0.40M). The
+morning's value base: 39, +10.43M; 38 of its 39 buys the same with the floor on the value (the floor on our list fair:
+two fewer). Not taken: the cap on our list price with the S on the value base (listcap.py: more mesos, but two
+references, no single chart); the sales' spread x (1 - spread) (spread_curves.py: lower gain, a cliff of a curve);
+lower quartile, agreement-weighted N, sum of min(sale, cap) (agree.py). Titan and Brown Sonata (thin, and a rising
+group) stay unbought, as Sai and Serpent's Tongue.

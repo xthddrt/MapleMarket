@@ -5,7 +5,7 @@ from datetime import datetime
 sys.path[:0] = ["/home/bob/MapleMarket", "/home/bob/MapleMarket/research/optimize"]
 import equip_feed as EF, buy_rule as BR
 S = "/tmp/claude-1000/-home-bob-MapleMarket/0bce0e9c-bbec-430d-b53f-15173a8f06ba/scratchpad/eq"
-R = pickle.load(open(f"{S}/replay2.pkl", "rb")); rows = R["rows"]
+R = pickle.load(open(sys.argv[4] if len(sys.argv) > 4 else f"{S}/replay2.pkl", "rb")); rows = R["rows"]
 ev = pickle.load(open(f"{S}/events.pkl", "rb"))
 A = float(sys.argv[1]) if len(sys.argv) > 1 else 0.5
 fit = json.load(open(sys.argv[2] if len(sys.argv) > 2 else f"{S}/scurve_new.json"))
