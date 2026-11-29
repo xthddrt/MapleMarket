@@ -148,13 +148,39 @@ def _in(db, ids):
 
 
 # ---------------------------------------------------------------- what the rows are made with
-def same_item_ids(db):
-    """harness/data.py same_item_ids: {screen-era id: the server's id} of a name several game items share."""
-    shared = [r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1")]
+SAME_IDS_FULL_S = 86400   # the kept counts of same_item_ids checked against a whole count this often
+
+
+def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
+    """harness/data.py same_item_ids: {screen-era id: the server's id} of a name several game items share. With st and
+    kept_ok (nothing before the last cut changed: the frozen check), from the counts kept by the last run and the listings
+    added since (owner, 2026-11-29: "keep improving": the whole count read 544 MB a run); a whole count otherwise, and
+    once a day against the kept ones (a difference is logged; the whole count is kept)."""
+    shared = sorted(r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1"))
+    sql = ("SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
+           "AND item_name IN (SELECT value FROM json_each(?)) {} GROUP BY 1, 2, 3")
+    kept = meta(st, "sid") if st is not None else None
+    now = time.time()
+    counts = None
+    if kept_ok and kept and kept["shared"] == shared and last_listing is not None:
+        counts = {k: v for k, v in kept["n"].items()}
+        for name, iid, server, n in db.execute(sql.format("AND id > ? AND id <= ?"), (json.dumps(shared), kept["last"], last_listing)):
+            k = f"{name}\t{iid}\t{server}"
+            counts[k] = counts.get(k, 0) + n
+    if counts is None or now - (kept or {}).get("full_at", 0) >= SAME_IDS_FULL_S:
+        whole = {f"{name}\t{iid}\t{server}": n for name, iid, server, n in db.execute(
+            sql.format("AND id <= ?" if last_listing is not None else ""),
+            (json.dumps(shared),) + ((last_listing,) if last_listing is not None else ()))}
+        if counts is not None and counts != whole:
+            log(f"  same_item_ids: the kept counts differed from a whole count ({len(set(counts.items()) ^ set(whole.items()))} "
+                "entries); the whole count kept")
+        counts, kept = whole, {"full_at": now}
+    if st is not None and last_listing is not None:
+        set_meta(st, "sid", {"shared": shared, "last": last_listing, "n": counts, "full_at": kept.get("full_at", now)})
     seen, n_srv = {}, {}
-    for name, iid, server, n in db.execute(
-            "SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
-            "AND item_name IN (SELECT value FROM json_each(?)) GROUP BY 1, 2, 3", (json.dumps(shared),)):
+    for k, n in counts.items():
+        name, iid, server = k.split("\t")
+        iid, server = int(iid), int(server)
         seen.setdefault(name, (set(), set()))[0 if server else 1].add(iid)
         n_srv[name] = n_srv.get(name, 0) + (n if server else 0)
     every_server = set().union(*(a for a, _ in seen.values())) if seen else set()
@@ -220,14 +246,24 @@ def update_pred(db, st, since, log):
     log(f"  chained {n:,} scans to their previous look ({time.time() - t0:.1f} s)")
 
 
-def update_crawls(db, st, since):
-    """crawl: the complete crawls (channel not shown wrong) started after `since` read again."""
+def update_crawls(db, st, since, next_since=None):
+    """crawl: the complete crawls (channel not shown wrong) started after `since` read again. The crawls have no index
+    by their start (every run read the whole table, 215 MB): a crawl's row comes in when it starts, under a new id, so
+    those started after `since` are the ones from the first id kept by the last run (the first of those started after
+    this `since`), and this run keeps the first of those started after `next_since` for the next."""
     lo = -1e18 if since is None else since
+    first = meta(st, "crawl_from", 0) if since is not None and meta(st, "crawl_since") == since else 0
     st.execute("BEGIN")
     st.execute("DELETE FROM crawl WHERE t > ?", (lo,))
+    if next_since is not None:
+        nxt = db.execute("SELECT MIN(id) FROM crawls WHERE id >= ? AND julianday(started_at) > ?", (first, next_since)).fetchone()[0]
+        if nxt is None:
+            nxt = (db.execute("SELECT MAX(id) FROM crawls").fetchone()[0] or 0) + 1
+        set_meta(st, "crawl_from", nxt)
+        set_meta(st, "crawl_since", next_since)
     for cid, ch, rm, t, js in db.execute(
-            "SELECT id, channel, room, julianday(started_at), server_shops FROM crawls WHERE finished_all = 1 AND "
-            "channel_confirmed IS NOT 0 AND julianday(started_at) > ?", (lo,)):
+            "SELECT id, channel, room, julianday(started_at), server_shops FROM crawls WHERE id >= ? AND finished_all = 1 AND "
+            "channel_confirmed IS NOT 0 AND julianday(started_at) > ?", (first, lo)):
         shops = owners = None
         if js is not None:
             got = json.loads(js)
@@ -945,7 +981,6 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     _switch(st, out)
     t_end = db.execute("SELECT MAX(julianday(scanned_at)) FROM scans").fetchone()[0]
     cut_new = int(math.floor((t_end - OVERLAP_H / 24) / M.TICK)) * M.TICK
-    ids = same_item_ids(db)
     last_listing = db.execute("SELECT MAX(id) FROM listings").fetchone()[0] or 0
     last_scan_now = db.execute("SELECT MAX(id) FROM scans").fetchone()[0] or 0
     perm, new_perm = permanent_items(db, st, meta(st, "last_listing", 0))
@@ -953,6 +988,8 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     # this run's checks, each table read once: the last cut's (is what is kept still so) and the new cut's (kept for the
     # next run), both of this one moment of the database
     fp_old, fp_new = _frozen_fps(db, [cut_old, cut_new]) if cut_old is not None else (None, _frozen_fp(db, cut_new))
+    ids = same_item_ids(db, st, fp_old is not None and fp_old == meta(st, "fp") and meta(st, "version") == VERSION,
+                        last_listing, log)
     why = None
     if whole:
         why = "asked for"
@@ -1016,7 +1053,9 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
             since = max(cut_old, (first_new if first_new is not None else t_end) - 1e-9)
         update_pred(db, st, since, log)
     tick("scans chained")
-    update_crawls(db, st, None if cut_old is None else cut_old - 1.0)
+    # (from the overlap before the last cut, not a day: a crawl ends in seconds and its rows go up in order, as the scans;
+    #  one changed before that shows in the frozen check)
+    update_crawls(db, st, None if cut_old is None else cut_old - OVERLAP_H / 24, cut_new - OVERLAP_H / 24)
     tick("crawls")
     gi = {int(i): (name, cat, cash) for i, name, cat, cash in db.execute(
         "SELECT item_id, name, category, is_cash FROM game_items WHERE item_id IS NOT NULL ORDER BY rowid DESC")}

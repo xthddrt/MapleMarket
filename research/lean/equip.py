@@ -73,6 +73,25 @@ NO_SERIAL = "ffffffffff"
 NOT_PLACEHOLDER = "l.serial NOT IN ('ffffffffffffffff', '000000ffffffffff')"
 
 
+def _cluster(st):
+    """A state kept before e_sale and e_ask held an item's rows together: both made again in that order, the same rows, in
+    one transaction."""
+    sql = dict(st.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('e_sale', 'e_ask')"))
+    for name, cols in (("e_sale", "sid, item, cell, t, price, seller, serial, fair, ns, base, fb, seg, shop, ch, rm, after"),
+                       ("e_ask", "item, serial, seller, cell, t0, t, price")):
+        if name in sql and "WITHOUT ROWID" not in sql[name]:
+            st.execute("BEGIN")
+            st.execute(f"ALTER TABLE {name} RENAME TO {name}_old")
+            for (idx,) in st.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+                                     (name + "_old",)).fetchall():
+                st.execute(f"DROP INDEX {idx}")
+            for q in CLUSTERED[name]:
+                st.execute(q)
+            st.execute(f"INSERT INTO {name} ({cols}) SELECT {cols} FROM {name}_old")
+            st.execute(f"DROP TABLE {name}_old")
+            st.execute("COMMIT")
+
+
 def copy_key(serial):
     """EF.serial_key, None for the placeholder."""
     k = EF.serial_key(serial)
@@ -81,21 +100,31 @@ JD_UNIX_MS = 210866760000000   # (SQLite's julian day number in ms at the Unix e
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS e_item (item INTEGER PRIMARY KEY, itype TEXT, n_clean INTEGER, clean TEXT, typ TEXT, n_cells INTEGER);
 CREATE TABLE IF NOT EXISTS e_cell (item INTEGER, cell INTEGER, key TEXT, PRIMARY KEY (item, key));
-CREATE TABLE IF NOT EXISTS e_sale (sid INTEGER PRIMARY KEY, item INTEGER, cell INTEGER, t INTEGER, price REAL, seller TEXT,
-    serial TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER, shop TEXT, ch INTEGER, rm INTEGER, after INTEGER);
-CREATE INDEX IF NOT EXISTS e_sale_cell ON e_sale(item, cell, t);
 CREATE TABLE IF NOT EXISTS e_copy (cid INTEGER PRIMARY KEY, item INTEGER, cell INTEGER, t INTEGER, price REAL, seller TEXT,
     serial TEXT, h TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER);
-CREATE INDEX IF NOT EXISTS e_copy_serial ON e_copy(serial, h);
+DROP INDEX IF EXISTS e_copy_serial;
+CREATE INDEX IF NOT EXISTS e_copy_key ON e_copy(serial, h, item);   -- (a copy by its readings: cid from the index alone)
 CREATE INDEX IF NOT EXISTS e_copy_item ON e_copy(item, t);
 CREATE INDEX IF NOT EXISTS e_copy_t ON e_copy(t);   -- (each run's DELETE ... WHERE t > the cut: read the whole table)
-CREATE TABLE IF NOT EXISTS e_ask (item INTEGER, serial TEXT, seller TEXT, cell INTEGER, t0 INTEGER, t INTEGER, price REAL,
-    PRIMARY KEY (item, serial, seller, cell));
 CREATE TABLE IF NOT EXISTS e_tab (real INTEGER, id INTEGER, t INTEGER, item INTEGER, cell INTEGER, price REAL, seller TEXT,
     serial TEXT, machine TEXT, ch INTEGER, rm INTEGER, shop TEXT, what INTEGER, fair REAL, n_w REAL, ns INTEGER, ev TEXT,
     c1 INTEGER, w INTEGER, PRIMARY KEY (real, id));   -- each row of the tab as priced (what: 0 priced, 1 timed, 2 unpriced)
 CREATE INDEX IF NOT EXISTS e_tab_t ON e_tab(t);
 """
+# e_sale and e_ask hold an item's rows together (WITHOUT ROWID, by item first): each run reads them an item at a time
+# (owner, 2026-11-29: "keep improving": as rowid tables every row was a page of its own, 4.7 GB a run)
+CLUSTERED = {
+    "e_sale": ["CREATE TABLE IF NOT EXISTS e_sale (sid INTEGER NOT NULL, item INTEGER NOT NULL, cell INTEGER, t INTEGER NOT NULL, "
+               "price REAL, seller TEXT, serial TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER, shop TEXT, ch INTEGER, "
+               "rm INTEGER, after INTEGER, PRIMARY KEY (item, t, sid)) WITHOUT ROWID",
+               "CREATE UNIQUE INDEX IF NOT EXISTS e_sale_sid ON e_sale(sid)",
+               "CREATE INDEX IF NOT EXISTS e_sale_cell ON e_sale(item, cell, t)",
+               "CREATE INDEX IF NOT EXISTS e_sale_t ON e_sale(t)"],
+    "e_ask": ["CREATE TABLE IF NOT EXISTS e_ask (item INTEGER NOT NULL, serial TEXT NOT NULL, seller TEXT NOT NULL, cell INTEGER "
+              "NOT NULL, t0 INTEGER, t INTEGER, price REAL, PRIMARY KEY (item, serial, seller, cell)) WITHOUT ROWID"],
+}
+SCHEMA += "".join(q + ";\n" for qs in CLUSTERED.values() for q in qs)
+
 local = lambda t: datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M")   # noqa: E731
 
 
@@ -211,6 +240,7 @@ class Equip:
 
     def __init__(self, db, st, log=print, out=None):
         self.db, self.st, self.log, self.out, self.meta = db, st, log, out, None   # (out: where update() writes the files)
+        _cluster(st)
         st.executescript(SCHEMA)
         self.gi = {i: (name, n) for i, name, n in db.execute(
             "SELECT item_id, name, upgrade_slots FROM game_items WHERE category = 'Equip' AND is_cash = 0 AND upgrade_slots > 0")}
