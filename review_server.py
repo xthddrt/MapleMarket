@@ -463,9 +463,11 @@ def _saved(key):
     """The list as its last build saved it: (gz, head, its age in seconds), or None."""
     path = os.path.join(LIST_DIR, key)
     try:
-        age = max(0.0, time.time() - os.path.getmtime(path + ".gz"))
+        whole, head = os.path.getmtime(path + ".gz"), os.path.getmtime(path + ".head.gz")
+        if not 0 <= whole - head < 60:   # (not saved by the same build: a save cut short between the two)
+            return None
         with open(path + ".gz", "rb") as f, open(path + ".head.gz", "rb") as h:
-            return f.read(), h.read(), age
+            return f.read(), h.read(), max(0.0, time.time() - whole)
     except OSError:
         return None
 
@@ -475,9 +477,10 @@ def _save(key, gz, head):
     try:
         os.makedirs(LIST_DIR, exist_ok=True)
         for p, data in ((path + ".head.gz", head), (path + ".gz", gz)):   # (the whole list last: its time is the copy's)
-            with open(p + ".tmp", "wb") as f:
+            tmp = f"{p}.{os.getpid()}.tmp"
+            with open(tmp, "wb") as f:
                 f.write(data)
-            os.replace(p + ".tmp", p)
+            os.replace(tmp, p)
     except OSError as e:   # (only the next restart makes it again)
         print(f"list {key} not saved: {e}", flush=True)
 

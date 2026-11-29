@@ -49,14 +49,29 @@ rs._lists.clear()
 round_()
 checks.append(("after a restart: Sales and Quotes taken from their saved copies, not remade",
                (built[n:], rs.cached_list("sales")), ([], b"sales")))
+two_h_ago = rs.time.time() - 7200
 for name in os.listdir(rs.LIST_DIR):   # saved 2 h ago
-    os.utime(os.path.join(rs.LIST_DIR, name), (rs.time.time() - 7200,) * 2)
+    os.utime(os.path.join(rs.LIST_DIR, name), (two_h_ago,) * 2)
 rs._lists.clear()
 round_()
 checks.append(("... saved copies over an hour old: remade", built[n:], ["sales", "quotes"]))
 rs._lists.clear()
 checks.append(("Previously quoted saved 2 h ago, opened after a restart: made again", (rs.cached_list("previous"), built[-1]),
                (b"previous", "previous")))
+
+# a save cut short between its two files (the head from a newer build than the whole list): not taken, made again
+ten_min_ago = rs.time.time() - 600
+for name in os.listdir(rs.LIST_DIR):
+    os.utime(os.path.join(rs.LIST_DIR, name), (ten_min_ago,) * 2)
+os.utime(os.path.join(rs.LIST_DIR, "sales.head.gz"))
+n = len(built)
+rs._lists.clear()
+round_()
+checks.append(("a head newer than its whole list: Sales made again, Quotes (both 10 min old) taken", built[n:], ["sales"]))
+checks.append(("no .tmp file left", [f for f in os.listdir(rs.LIST_DIR) if f.endswith(".tmp")], []))
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "central_server.py"), encoding="utf-8").read()
+checks.append(("new sales rules at start: the saved lists thrown away",
+               'if state["rebuild"]:' in src and "shutil.rmtree(review_server.LIST_DIR" in src, True))
 
 bad = 0
 for name, got, want in checks:

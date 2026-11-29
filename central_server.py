@@ -2727,6 +2727,8 @@ def main():
     os.makedirs(IMAGES, exist_ok=True)
     DB = open_db()
     start_state(DB)
+    if state["rebuild"]:   # (every sale worked out again by new rules: the website's saved lists have the old ones)
+        shutil.rmtree(review_server.LIST_DIR, ignore_errors=True)
     global MONEY, OPS
     MONEY = open_money_db(DB)
     threading.Thread(target=backfill_activity, daemon=True).start()   # (once: activity_meta 'backfilled')
