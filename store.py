@@ -927,7 +927,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
     dearest first (owner, 2026-10-14). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
-    inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE]
+    # (never an item we know can't be traded: the game refused it, its tooltip says so, or its shop record does; this
+    #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
+    #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
+    import nx_trade
+    untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
+    inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
+                                and s not in untradable]
                  for tab, rows in inventory.items()}
     names = traded_names()
     bought = {}
@@ -939,7 +945,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
             b[1] += r["cost"]
             if r.get("at"):
                 bought_at[r["item_id"]] = max(bought_at.get(r["item_id"], 0), datetime.fromisoformat(r["at"]).timestamp())
-    notes = []
+    notes = [f"{s['name']}: can't be traded (the game refused it, or its tooltip or shop record says so): never listed"
+             for s in untradable]
     for r in listed:
         shown = re.sub(r"(\.+|…)$", "", r["item_name"]).rstrip()
         ids = {iid for n, iid in names.items() if iid in bought and (n == r["item_name"] or n.startswith(shown))}

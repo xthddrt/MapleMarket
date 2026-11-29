@@ -14,6 +14,13 @@ import shop_reader as sr  # noqa: E402
 import store  # noqa: E402
 
 checks = []
+import tempfile  # noqa: E402
+import nx_trade  # noqa: E402
+nx_trade.SHARE = False   # (nothing read from or sent to the server; this PC's label files not touched)
+nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")
+nx_trade.RECORD_FILE = os.path.join(tempfile.mkdtemp(), "nx_record.json")
+nx_trade._data.clear()
+nx_trade._records.clear()
 db = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
 iid = db.execute("SELECT item_id FROM game_items WHERE name = 'White Bunny'").fetchone()[0]
 inv = {t: [] for t in ("equip", "use", "setup", "etc", "cash", "deco")}
@@ -25,6 +32,13 @@ checks.append(("once the game refused it: left out", store.plan(inv, feed, [])[0
 inv["cash"].append({"slot": 7, "item_id": iid, "name": "White Bunny", "count": 1})
 checks.append(("... another copy in another slot still planned", [e["slot"] for e in store.plan(inv, feed, [])[0]], [7]))
 store.UNTRADABLE.clear()
+# the game's refusal kept as a label (nx_trade.refused, as the fill does): never planned again, after a restart too
+nx_trade.refused(iid, "White Bunny", "test")
+got, notes = store.plan(inv, feed, [])
+checks.append(("an item labelled untradable (the game refused it): no copy planned, a note says why",
+               ([e["slot"] for e in got], any("can't be traded" in n for n in notes)), ([], True)))
+nx_trade._data.clear()
+nx_trade.FILE = os.path.join(tempfile.mkdtemp(), "nx_trade.json")
 here = os.path.dirname(os.path.abspath(__file__))
 live = open(os.path.join(here, "store_open_live.py"), encoding="utf-8").read()
 checks.append(("the fill marks it and doesn't try it again", "store.UNTRADABLE.add(" in live and
