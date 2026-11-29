@@ -1426,8 +1426,9 @@ def _add_listing(hwnd, e):
     # (The box opens with the count at 1 and the price empty: one backspace for the count, none for the price (were 3 and
     # 2: ~70 keys a store for nothing; owner, 2026-11-29: "reduce useless inputs"); a misread retype below clears all.)
     fields = [(TO_SELL_PRICE, e["price"], 0)]
-    if e["count"] != 1:   # (1, a piece or a scroll: the count stays as it opens; x1 scrolls had their 1 cleared and typed
-        fields.append((TO_SELL_COUNT, e["count"], 1))   #  again, 3 inputs each; the read-back below still checks it)
+    count_typed = e["kind"] not in ("NX", "equip") or e["count"] != 1   # (a piece: the count stays 1; a scroll's is always
+    if count_typed:                                                       #  typed: x1 left as it opened didn't list, 2026-11-29)
+        fields.append((TO_SELL_COUNT, e["count"], 3))
     random.shuffle(fields)   # (either first, as a person might: each field is clicked before it's typed in)
     for (fx, fy), value, width in fields:
         set_field(hwnd, at[0] + fx, at[1] + fy, value, width=width)
@@ -1441,11 +1442,11 @@ def _add_listing(hwnd, e):
         sr.move_mouse(left + ok_at[0], top + ok_at[1])   #  "keep the old speed for the drag but make the click a little
         time.sleep(random.uniform(0.07, 0.13))           #  faster")
 
-    def read_back(f):   # (only what was typed: the count opens at 1 and stays when it is 1. Each field's OCR ~1 s here, a
+    def read_back(f):   # (only what was typed: a piece's count opens at 1 and stays. Each field's OCR ~1 s here, a
         # lone "1" often more looks: the hand rested 2-6 s on OK before every click; owner, 2026-11-29: "the pause on ok is
         # weird. please shorten it to a reasonable human wait". Every price and count is still checked by the game
         # server's list before the store opens: verify_listings)
-        return (field_digits(f, at, 0, e["count"]) if e["count"] != 1 else "1"), field_digits(f, at, 20, e["price"])
+        return (field_digits(f, at, 0, e["count"]) if count_typed else "1"), field_digits(f, at, 20, e["price"])
 
     off_fields()
     f = sr.grab(hwnd)

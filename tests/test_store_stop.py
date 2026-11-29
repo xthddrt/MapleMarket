@@ -67,7 +67,7 @@ checks.append(("an order while the price was typed: cancelled before OK", (got, 
                ((False, store.STOPPED), True, False, False)))
 store.STOP_SEARCH = None
 run(None, count=1)
-checks.append(("x1: only the typed price read back before OK (the count opens at 1: no OCR for it)", list(reads), [20]))
+checks.append(("a x1 scroll: its count typed and read back too (left as it opened, it didn't list)", sorted(reads), [0, 20]))
 run(None, count=2)
 checks.append(("x2: the typed count and price both read back", sorted(reads), [0, 20]))
 got, n, cancel, ok, moved = run(None)
