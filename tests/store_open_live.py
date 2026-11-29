@@ -212,6 +212,11 @@ if not already_open:
         ok, why = store.add_listing(hwnd, e)
         if not ok and why == store.STOPPED:   # (asked inside the listing too: out in 2-3 s, not after it)
             stop_for_order("filled")
+        if not ok and why.startswith(store.MISLISTED):   # (a wrong count or price in the store, not open yet: everything
+            lap(f"SKIPPED {e['name']}: {why}")            #  back to the inventory; set up again later with the box read
+            closed = store.close_store(hwnd)              #  back before OK: store.PUT_CHECK)
+            store.close_inventory(hwnd)
+            raise SystemExit(f"STOPPED: {why}; the store closed again: {closed}")
         lap(f"{'ADDED ' if ok else 'SKIPPED'} {e['name']} x{e['count']} at {e['price']:,}: {why}")
         if ok:
             added.append(e)   # (one item that won't go in doesn't keep the store closed: the rest open; 2026-10-12)

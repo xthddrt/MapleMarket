@@ -13,6 +13,7 @@ Up again leads back to the Entrance.
 """
 import json
 import concurrent.futures
+import math
 import os
 import random
 import re
@@ -323,6 +324,27 @@ def find_dot(hwnd, tries=12):
             return pos
         time.sleep(0.25)
     return packet_dot()
+
+
+FALL_G = 2000.0        # map px/s^2: a fall's pull (the spawn's fall, below)
+LAND_MARGIN_S = 0.1    # ... and this after it, to be standing
+
+
+def await_landing():
+    """A map just loaded: our client's first move is the spawn point, in the air (foothold 0), and the fall sends no
+    other; an arrow held then walks in the air and lands past a portal next to the spawn (room 7 from floor 1's spawn at
+    x 525, 100 px up, 2026-11-29 06:56 twice: 4 Ups in the air, landed at 575, the careful way after). Waits out the fall
+    from that height to the floor below (sqrt(2 h / g), from the message's time); nothing when standing or not known."""
+    import packet_shop
+    if packet_shop.FEED is None or packet_shop.position() is None:
+        return
+    t, _, y, fh = packet_shop.FEED.moved
+    if fh not in (0, None):
+        return
+    below = min((f for f in FLOORS if f >= y - 10), default=FLOORS[0])
+    rest = t / 1e9 + math.sqrt(2 * max(0, below - y) / FALL_G) + LAND_MARGIN_S - time.time()
+    if 0 < rest <= 1.0:
+        time.sleep(rest)
 
 
 MOVE_DOT_OFFSET = -0.5   # minimap px: the screen's dot vs (map x + centre) / scale (a channel change's spawn, x 627: 69.06
@@ -896,6 +918,8 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
     floor). packets: the Entrance's dot from our move messages when the screen shows none (packet_dot): only for a map
     portal (a room's), which the client's "enter portal" ends at once; a floor's climb shows in them ~0.5-1 s late (the
     proxy doesn't keep the client's floor-portal message), while Up on every look would climb the next stacked one."""
+    if dot_of is None:
+        await_landing()   # (the Entrance just loaded: the spawn's fall first, by our own move message)
     dot_of = dot_of or my_dot
     ok_floor = on_floor or ((lambda d: d[1] == floor) if floor is not None else None)
     pos = None

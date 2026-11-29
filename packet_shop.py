@@ -405,6 +405,35 @@ def own_character(b):
     return (cid, name.decode()) if cid == cid2 and name and name.isascii() and name.isalnum() else None
 
 
+def put_since(since, wait_s=0.0):
+    """(tab, slot, bundles, each, price) of the first item the client put into our store after `since` (time.time()):
+    its own message at the TO SELL box's OK, exactly what was listed; waits up to wait_s. None: none, or not known (no
+    fresh recording, or one without the client's side)."""
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            if FEED is None or not FEED.fresh():
+                return None
+            FEED.poll()
+        except OSError:
+            return None
+        found = [p for p in FEED.puts if p[0] / 1e9 > since]
+        if found:
+            return found[0][1:]
+        if time.time() >= deadline:
+            return None
+        time.sleep(0.02)
+
+
+def client_recorded():
+    """Whether the fresh recording keeps the client's side (a client message read): its put-in-store messages then
+    tell what each OK listed."""
+    try:
+        return FEED is not None and FEED.fresh() and FEED.client_seen
+    except OSError:
+        return False
+
+
 def own_store_sign():
     """Our own store by its sign in the room (shop_in_field) since the latest map load: "set up", "opened" or "gone";
     None when not known (no fresh recording, or no sign of ours seen since: the screen decides)."""
@@ -592,6 +621,9 @@ class Feed:
         self.inventory_op_at = None   # the last inventory message of any kind (an empty one comes every minute): while
                                       # they come, the recording has the changes and the inventory is current
         self.buys = []             # the client's buys in a shop (C shop_buy): (time_ns, slot index, quantity, price)
+        self.puts = []             # the client's items put into our store (C shop_buy action 2, at the TO SELL box's OK):
+                                   # (time_ns, tab, slot, bundles, each, price)
+        self.client_seen = False   # a client message read: the recording keeps the client's side
         self.item_list = None      # (time_ns, body) of the newest shop item list (a shop opened, or our own store's)
         self.sold_list = None      # (time_ns, body) of our own store's newest SOLD ITEMS list
         self.gains = []            # the server's inventory messages: (time_ns, body); after a buy the item bought is in
@@ -690,6 +722,7 @@ class Feed:
         t = r["time_ns"]
         server_names, client_names = _MSG_NAMES[(self.numbers or packet_numbers.for_time(t))["name"]]
         if r.get("direction") == "client_to_server":
+            self.client_seen = True
             cname = client_names.get(int(r["opcode"], 16))
             if cname == "mini_room_action":
                 b = bytes.fromhex(r["body_hex"])   # (the wire opcode, u32 action, u32 the shop's object id)
@@ -708,6 +741,9 @@ class Feed:
                 if len(b) >= 17 and struct.unpack_from("<I", b, 2)[0] == 3:
                     self.buys.append((t,) + struct.unpack_from("<BHq", b, 6))
                     del self.buys[:-20]
+                elif len(b) >= 21 and struct.unpack_from("<I", b, 2)[0] == 2:   # (checked on :8's 11 listings, 07:06)
+                    self.puts.append((t,) + struct.unpack_from("<BHHHq", b, 6))
+                    del self.puts[:-50]
                 return
             if cname == "move":
                 b = bytes.fromhex(r["body_hex"])

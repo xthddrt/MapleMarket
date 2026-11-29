@@ -1344,6 +1344,11 @@ def add_listing(hwnd, e):
 
 
 STOPPED = "a buy order came: stopped"   # (add_listing's why when stop_now() cut it short: nothing listed, no box left)
+MISLISTED = "listed wrong"   # (add_listing's why when the client's own message at OK shows another count or price: the
+                             # store, not open yet, is closed again by the caller; PUT_CHECK off for the rest of the run)
+PUT_CHECK = [True]   # the box not read back before OK while the recording has the client's put-in-store messages
+GLANCE_S = (0.2, 0.45)   # ... a person's glance at the typed digits instead, before OK
+PUT_WAIT_S = 1.0         # after OK, up to this long for the client's message (it goes out at the click)
 
 
 def stop_now():
@@ -1448,9 +1453,18 @@ def _add_listing(hwnd, e):
         # server's list before the store opens: verify_listings)
         return (field_digits(f, at, 0, e["count"]) if count_typed else "1"), field_digits(f, at, 20, e["price"])
 
+    # (owner, 2026-11-29: "packet confirmation instead of ocr for as many things as possible ... ocr as a fallback": with
+    #  the client's side recorded, its message at OK says what was listed, so the box isn't read before OK; else, or once
+    #  a listing went in wrong this run, the box is read back as before)
+    import packet_shop
+    by_packet = held is not None and PUT_CHECK[0] and packet_shop.client_recorded()
     off_fields()
-    f = sr.grab(hwnd)
-    got_count, got_price = read_back(f)
+    if by_packet:
+        time.sleep(random.uniform(*GLANCE_S))
+        got_count, got_price = str(e["count"]), str(e["price"])
+    else:
+        f = sr.grab(hwnd)
+        got_count, got_price = read_back(f)
     if got_count != str(e["count"]) or got_price != str(e["price"]):
         # once more, typed again (a key can be missed), before cancelling; the box saved to look at
         miss = os.path.join(sr.CAPTURE_DIR, "store_misses")
@@ -1471,14 +1485,22 @@ def _add_listing(hwnd, e):
         MISS_MOVED[0] = False
         return False, STOPPED
     sr.HUMAN_PACE[0] = OK_PACE
+    t_ok = time.time()
     sr.click(hwnd, ok_at[0], ok_at[1], placed=True)
     sr.HUMAN_PACE[0] = LIST_PACE
+    how = "box read back"
+    if by_packet:
+        put = packet_shop.put_since(t_ok, PUT_WAIT_S)   # (tab, slot, bundles, each, price)
+        if put is not None and (put[2], put[4]) != (e["count"], e["price"]):
+            PUT_CHECK[0] = False
+            return False, f"{MISLISTED}: the client's message put {put[2]} in at {put[4]:,}, not {e['count']} at {e['price']:,}"
+        how = "listed as typed (the client's own message)" if put is not None else "OK'd unread (no client message)"
     if held is not None:   # (the game server's answer, ~0.1 s after OK: the slot emptied or its count down)
         for _ in range(40):
             time.sleep(0.05)
             now = _server_units(e["tab"], e["slot"], e["item_id"])
             if now is not None and now <= units_before - e["count"]:
-                return True, "box read back, OK'd, and the units left the inventory (the game server's data)"
+                return True, f"{how}, OK'd, and the units left the inventory (the game server's data)"
     # Listed only if the units left the inventory slot (09:58: "OK'd" but Bunny Earmuffs never reached the store); a
     # box the game shows instead is read, photographed and closed safely
     for _ in range(20):
@@ -2029,6 +2051,7 @@ def set_title(hwnd, anchor, log=print):
 def open_store(hwnd):
     """OPEN STORE and its confirmation: True once the confirmation was answered, or the store is open already (OPEN
     STORE greyed: clicking it gives no confirmation)."""
+    import packet_shop
     a = sr.find_anchor(sr.grab(hwnd))
     if a is None:
         return False
@@ -2044,7 +2067,11 @@ def open_store(hwnd):
             trade._click_rel(hwnd, at, CONFIRM_OK, *DIALOG_OK_JITTER)
         else:
             sr.click(hwnd, at[0] + CONFIRM_OK[0], at[1] + CONFIRM_OK[1], jitter_x=3, jitter_y=2)
-        time.sleep(0.6)
+        end = time.time() + 0.6   # (our store's sign opened, by the game server's own message: done; else, as before,
+        while time.time() < end:  #  the box gone from the screen; owner, 2026-11-29: packets first)
+            if packet_shop.own_store_sign() == "opened":
+                return True
+            time.sleep(0.03)
         if find(sr.grab(hwnd), OPEN_CONFIRM) is None:
             return True
     return False

@@ -626,15 +626,24 @@ QUICK_POLL_S = 0.02         # between quick checks (each a screenshot, ~30 ms, a
 CHAR_INFO_EVERY = 5         # the crawl looks for a Character Info box before every this-many-th click, as well
 
 
-def wait_for_shop(hwnd, open_, timeout=3.0, quick=False):
+def wait_for_shop(hwnd, open_, timeout=3.0, quick=False, left_after=None):
     """Wait until a shop window is open (open_=True) or closed (open_=False). While waiting for one
     to open, a game message box (e.g. "The room is full.") means it won't: returns "popup" at once.
     quick (the crawl's own opens and closes, once the window's place is known): the window looked for only where it
     opens (a window gone from there is closed), the whole screen every QUICK_FULL_EVERY_S, a message box after
-    POPUP_AFTER_S."""
+    POPUP_AFTER_S. left_after (time.time() of the Esc or the LEAVE STORE click, waiting for the close): the client's
+    leave since then (C 0x181 action 3, sent as the window closes) is closed too, the screen not needed (owner,
+    2026-11-29: packets first, the screen as the fallback; a recording without the client's side: the screen alone)."""
+    import packet_shop
+    feed = packet_shop.FEED if left_after is not None and not open_ else None
     start = time.time()
     end, full_due = start + timeout, start + QUICK_FULL_EVERY_S
     while time.time() < end:
+        try:
+            if feed is not None and feed.visits_seen and feed.left_since(int(left_after * 1e9), 0):
+                return True
+        except OSError:
+            feed = None
         frame = sr.grab(hwnd)
         if sr.is_blank(frame):   # the game drew nothing: no telling whether a shop is open
             time.sleep(0.05)
@@ -710,8 +719,9 @@ def _leave_by_middle(hwnd, anchor):
     for attempt in range(3):
         frame = sr.grab(hwnd)
         anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
+        t = time.time()
         sr.click(hwnd, anchor[0] + LEAVE_STORE[0], anchor[1] + LEAVE_STORE[1], jitter_x=4, jitter_y=2)   # (near it)
-        if wait_for_shop(hwnd, open_=False) is not None:
+        if wait_for_shop(hwnd, open_=False, left_after=t) is not None:
             if attempt:
                 print(f"      closed by LEAVE STORE's middle (try {attempt + 1})")
             return True
@@ -759,14 +769,16 @@ def leave_shop(hwnd, quick=False):
             return True
         print("      the shop is still open after LEAVE STORE's middle (3 tries, after a buy)")
     for attempt in range(2):
+        t = time.time()
         sr.press_key("esc")
-        if wait_for_shop(hwnd, open_=False, timeout=1.2, quick=quick and not attempt) is not None:
+        if wait_for_shop(hwnd, open_=False, timeout=1.2, quick=quick and not attempt, left_after=t) is not None:
             return True
         frame = sr.grab(hwnd)
         anchor = (None if sr.is_blank(frame) else sr.find_anchor(frame)) or anchor
         # Anywhere on the LEAVE STORE button (it's ~70x14), not always its middle.
+        t = time.time()
         sr.click(hwnd, anchor[0] + LEAVE_STORE[0] + random.randint(-18, 18), anchor[1] + LEAVE_STORE[1] + random.randint(-3, 3))
-        if wait_for_shop(hwnd, open_=False) is not None:
+        if wait_for_shop(hwnd, open_=False, left_after=t) is not None:
             return True
         print(f"      the shop is still open after Esc and LEAVE STORE (try {attempt + 1})")
     return not after_buy and _leave_by_middle(hwnd, anchor)

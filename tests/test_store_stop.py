@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import shop_reader as sr  # noqa: E402
 import store  # noqa: E402
+import packet_shop  # noqa: E402
 
 E = {"tab": "use", "slot": 3, "item_id": 2040001, "kind": "scroll", "count": 1, "price": 28_999, "name": "Some Scroll"}
 BOX, ANCHOR = (400, 300), (100, 100)
@@ -18,7 +19,7 @@ def at(dx_dy):
     return (BOX[0] + dx_dy[0], BOX[1] + dx_dy[1])
 
 
-def run(stop_on, count=None):
+def run(stop_on, count=None, put=None):
     """add_listing with STOP_SEARCH answering True from its stop_on-th question on (None: never)."""
     clicks.clear()
     reads.clear()
@@ -35,6 +36,8 @@ def run(stop_on, count=None):
     store.wait_for = lambda h, tpls, timeout=None: (0, BOX)
     store.set_field = lambda h, x, y, value, width=12: None
     store.field_digits = lambda f, a, dy, expected=None: (reads.append(dy), str(expected))[1]
+    packet_shop.client_recorded = lambda: put is not None   # (put: the client's put-in-store message the recording has)
+    packet_shop.put_since = lambda since, wait_s=0.0: put
     store.slot_xy = lambda a, i: (200, 200)
     store.time.sleep = lambda s: None
     sr.grab = lambda h: None
@@ -72,6 +75,15 @@ run(None, count=2)
 checks.append(("x2: the typed count and price both read back", sorted(reads), [0, 20]))
 got, n, cancel, ok, moved = run(None)
 checks.append(("no STOP_SEARCH (every other runner): listed as before", got[0], True))
+got, n, cancel, ok, moved = run(None, put=(2, 3, 1, 1, 28_999))
+checks.append(("the client's message records it as typed: OK'd with no box read, listed",
+               (got[0], "client's own message" in got[1], list(reads), ok), (True, True, [], True)))
+got, n, cancel, ok, moved = run(None, put=(2, 3, 1, 1, 2_899))
+checks.append(("the client's message shows another price: MISLISTED, and the box read back from then on",
+               (got[0], got[1].startswith(store.MISLISTED), store.PUT_CHECK[0]), (False, True, False)))
+run(None, put=(2, 3, 1, 1, 28_999))
+checks.append(("... the next listing: the box read back again (PUT_CHECK off)", sorted(reads), [0, 20]))
+store.PUT_CHECK[0] = True
 checks.append(("stop_now() without STOP_SEARCH", store.stop_now(), False))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "store_open_live.py"), encoding="utf-8").read()
 checks.append(("store_open_live stops at once on add_listing's STOPPED, and with the window up before the plan",
