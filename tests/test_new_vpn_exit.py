@@ -62,10 +62,12 @@ finally:
 events, plays = [], iter([False, False, True])
 recorded = []
 saved = (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
-         ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate)
+         ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
+         ar._signin_page_open, ar.LAUNCHER_STALL_S)
 ar.gio.find_window = lambda title: None
 ar.gio.activate = lambda hwnd: None
 ar._browser_says_returning = lambda: False
+ar._signin_page_open = lambda: True   # (Google's page open: the owner's to finish; the cases below change it)
 ar.open_launcher = lambda log: events.append("open")
 
 
@@ -114,6 +116,55 @@ try:
     checks.append(("... the game opened (PLAY spinning): the wait ends, and play takes the open game",
                    ("the game is open" in logs[-1], real_play(logs.append)), (True, 55)))
     ar.gio.find_window = lambda title: None
+
+    # A launcher that isn't going as expected is started again at once, not waited on for the owner (owner, 2026-11-28:
+    # "for these situations just restart yourself. and don't waste time"): Stuck, which run turns into a restart
+    def outcome(**kw):
+        try:
+            ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, alert_s=3600, **kw)
+            return "returned"
+        except ar.OwnersTurn as e:
+            return f"OwnersTurn: {e}"
+        except ar.Stuck as e:
+            return "Stuck" if "isn't going as expected" in str(e) else f"Stuck: {e}"
+
+    ar.LAUNCHER_STALL_S = 0
+    ar._browser_says_returning = lambda: False
+    ar._launcher_shows_play = lambda: False
+    ar.sign_in_with_google = lambda account, log: None
+    ar._signin_page_open = lambda: False
+    checks.append(("no PLAY, no game, no sign-in page for the owner (the launcher's page blank, :7 2026-11-28): Stuck",
+                   outcome(wait_s=60), "Stuck"))
+    ar._signin_page_open = lambda: True
+    checks.append(("... but Google's page open (the owner may be signing in): waited for, OwnersTurn only at the end",
+                   outcome(wait_s=0), "OwnersTurn: a new VPN exit (24.64.x.x): no sign-in within 0 h"))
+
+    def no_account(account, log):
+        raise ar.Stuck("the account a@x: not seen in 30 s")
+
+    ar.sign_in_with_google = no_account
+    ar._signin_page_open = lambda: False
+    checks.append(("a sign-in step fails with no sign-in page open: Stuck at once", outcome(wait_s=60), "Stuck"))
+    ar._signin_page_open = lambda: True
+    checks.append(("... with Google's page open: the owner's to finish there, waited for", outcome(wait_s=0),
+                   "OwnersTurn: a new VPN exit (24.64.x.x): no sign-in within 0 h"))
+    # the hand-back missed and CANCEL isn't there (:7, 2026-11-28 19:52, "CANCEL: not seen in 15 s; waiting for the owner")
+    ar.sign_in_with_google = lambda account, log: None
+    ar._browser_says_returning = lambda: True
+
+    def no_cancel(get, test, what, log, **kw):
+        raise ar.Stuck(f"{what}: not seen in 15 s")
+
+    ar._find_and_click = no_cancel
+    checks.append(("the hand-back missed and CANCEL not there: Stuck (was: waiting for the owner)", outcome(wait_s=60),
+                   "Stuck"))
+    events.clear()
+    ar._find_and_click = lambda get, test, what, log, **kw: events.append(what)
+    checks.append(("the hand-back missed again and again: CANCEL tried RETURN_REDO_MAX times, then Stuck",
+                   (outcome(wait_s=60), events.count("CANCEL")), ("Stuck", ar.RETURN_REDO_MAX)))
+    ar._browser_says_returning = lambda: False
+    ar._signin_page_open = lambda: True
+    ar.LAUNCHER_STALL_S = 60
     ar.sign_in_with_google = verify
     # _launch on a new exit: waits for the owner, plays, records the exit
     ar.SIGNED_EXITS_FILE = os.path.join(tempfile.mkdtemp(), "signed_in_exits.json")
@@ -125,7 +176,8 @@ try:
                    (got, list(events), ar.new_exit("a@x")), (77, ["open", "google", "play"], None)))
 finally:
     (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
-     ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate) = saved
+     ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
+     ar._signin_page_open, ar.LAUNCHER_STALL_S) = saved
 
 bad = 0
 for name, got, want in checks:

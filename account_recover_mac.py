@@ -779,12 +779,22 @@ def _last_restart():
 # scraper"): Google asks to verify on an address it hasn't seen for the account. Each account's signed-in exits are
 # kept in SIGNED_EXITS_FILE; on a new one the launcher is opened once, the owner alerted (alerts.py: the log and a
 # desktop notification, again every OWNER_SIGNIN_ALERT_S), and the runner waits for PLAY, up to OWNER_SIGNIN_WAIT_S,
-# without quitting the launcher under the owner.
+# without quitting the launcher under the owner. It waits only while there is something for the owner to do (Google's or
+# Nexon's page open in the sign-in browser); a launcher that isn't going as expected is started again at once instead
+# (owner, 2026-11-28: "for these situations just restart yourself. and don't waste time. make the restart happen soon
+# if launcher isn't going as expected"; :7 that evening: the launcher missed the browser's hand-back, its CANCEL never
+# showed, and the runner sat waiting for the owner with no sign-in page anywhere and the launcher's page blank).
 SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
 OWNER_SIGNIN_WAIT_S = 2 * 3600
 OWNER_SIGNIN_ALERT_S = 10 * 60
 RETURN_STUCK_S = 30    # the browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back
-RETURN_REDO_MAX = 3
+RETURN_REDO_MAX = 3    # ... CANCEL and Continue with Google again this many times, then the launcher started again
+LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
+
+
+def _signin_page_open():
+    """A Google or Nexon page open in the sign-in browser (something the owner may be doing there)."""
+    return bool(_windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t)))
 
 
 def _browser_says_returning():
@@ -854,7 +864,10 @@ def _masked(ip):
 
 def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     """A new exit: the launcher opened and taken as far as it goes by itself (Continue with Google, the account), the
-    owner alerted, and PLAY waited for while the owner signs in (Google's verification); OwnersTurn if it never comes."""
+    owner alerted, and PLAY waited for while the owner signs in (Google's verification); OwnersTurn if it never comes.
+    Stuck (run starts everything again at once) when the launcher isn't going as expected and nothing waits for the
+    owner: a sign-in step failed with no sign-in page open, the hand-back missed RETURN_REDO_MAX times or its CANCEL
+    not there, or LAUNCHER_STALL_S with no PLAY, no game and no sign-in page."""
     wait_s = OWNER_SIGNIN_WAIT_S if wait_s is None else wait_s
     alert_s = OWNER_SIGNIN_ALERT_S if alert_s is None else alert_s
     msg = (f"{account} is on a new VPN exit ({_masked(ip)}): sign in on the game's display "
@@ -866,10 +879,14 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     open_launcher(log)
     try:
         sign_in_with_google(account, log)
-    except Stuck as e:   # (OwnersTurn: Google's verification, the owner's to do; anything else: the owner can still)
+    except OwnersTurn as e:   # (Google's verification: the owner's to do)
         log(f"  account fix: {e}; waiting for the owner")
+    except Stuck as e:   # (a step of ours that failed: the owner's only while Google's page is there to finish)
+        if not _signin_page_open():
+            raise Stuck(f"the launcher isn't going as expected ({e}; no sign-in page for the owner)") from e
+        log(f"  account fix: {e}; waiting for the owner (Google's page is open)")
     end, next_alert = time.time() + wait_s, time.time() + alert_s
-    returning_since, redone = None, 0
+    returning_since, redone, idle_since = None, 0, None
     while time.time() < end:
         # (2026-11-25 on :6: the owner signed in and the game opened; the launcher's PLAY then only spins, and this
         #  waited for it: owner, "when its stuck get it up and running asap")
@@ -882,18 +899,31 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
         if _browser_says_returning():
-            returning_since = returning_since or time.time()
-            if time.time() - returning_since >= RETURN_STUCK_S and redone < RETURN_REDO_MAX:
+            returning_since, idle_since = returning_since or time.time(), None
+            if time.time() - returning_since >= RETURN_STUCK_S:
+                if redone >= RETURN_REDO_MAX:
+                    raise Stuck(f"the launcher isn't going as expected (it missed the browser's hand-back "
+                                f"{redone + 1} times)")
                 log("  account fix: the browser handed back but the launcher still waits: CANCEL, Continue with Google "
                     "again")
                 redone, returning_since = redone + 1, None
                 try:
                     _find_and_click(_launcher_windows, lambda w: w.strip() == "cancel", "CANCEL", log, timeout=15)
                     sign_in_with_google(account, log)
-                except Stuck as e:
+                except OwnersTurn as e:
                     log(f"  account fix: {e}; waiting for the owner")
+                except Stuck as e:   # (CANCEL not there, or the sign-in again failed: the launcher started again)
+                    raise Stuck(f"the launcher isn't going as expected (it missed the browser's hand-back, then {e})") \
+                        from e
         else:
             returning_since = None
+            if _signin_page_open():
+                idle_since = None   # (Google's or Nexon's page: the owner may be signing in there)
+            else:
+                idle_since = idle_since or time.time()
+                if time.time() - idle_since >= LAUNCHER_STALL_S:
+                    raise Stuck(f"the launcher isn't going as expected (no PLAY and no sign-in page for the owner in "
+                                f"{LAUNCHER_STALL_S} s)")
         if time.time() >= next_alert:
             alerts.record("new_vpn_exit", msg + " (still waiting)")
             next_alert = time.time() + alert_s
