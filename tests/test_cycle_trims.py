@@ -47,6 +47,12 @@ runner = open(os.path.join(here, "..", "task_runner.py"), encoding="utf-8").read
 checks.append(("the store branch: in the game by the server's messages first, the OCR check only when not known",
                "in_game = room_mover.server_location() is not None or login.ensure_in_game(hwnd, print)" in runner
                and "if in_game or login.ensure_in_game(hwnd, print):" in runner, True))
+opener = open(os.path.join(here, "store_open_live.py"), encoding="utf-8").read()
+checks.append(("a relist by hand (store_reprice.txt) while our store stands: the opener run, which closes and reopens on "
+               "the same spot and searches only if that fails",
+               'elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):'
+               in runner and "reopened = store.reopen_here(hwnd)" in opener
+               and "store.open_somewhere(hwnd)" in opener, True))
 checks.append(("the equipment table fetched in the background as the trip starts",
                "_threading.Thread(target=buyer.equip_table, daemon=True).start()" in runner, True))
 

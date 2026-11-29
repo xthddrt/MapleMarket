@@ -613,6 +613,17 @@ try:
                               f"=== no store now: waiting for buy orders, the store tried again in {STORE_RETRY_S // 60} min",
                               flush=True)
                     next_store = time.time() + STORE_RETRY_S
+                elif own_store and not money_swap.dual() and os.path.exists(os.path.join(ROOT, "store_reprice.txt")):
+                    # (a relist asked for by hand: closed and opened again on the same spot, no spot search; the opener
+                    #  takes the file (store.reopen_here) and falls back to the usual search only if that fails. Owner,
+                    #  2026-11-29: "just directly close shop and open it again. no need to do all that re-assessment")
+                    print("=== a relist asked for (store_reprice.txt): our store closed and opened again here", flush=True)
+                    store_since = time.time()
+                    own_store = store.open_own(hwnd, print)
+                    print("=== our store stands: waiting for buy orders in it" if own_store else
+                          "=== no store now: tried again at once", flush=True)
+                    if not own_store:
+                        next_store = 0.0
                 elif own_store and time.time() - last_sales >= 10:
                     last_sales = time.time()
                     store_policy.record_packet_sales(print)
