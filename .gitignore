@@ -38,3 +38,4 @@ research/**
 *.db-shm
 room_views.json
 market.db.before-*
+web_lists/

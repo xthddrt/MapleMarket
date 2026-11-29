@@ -373,6 +373,10 @@ def quotes_rows(db, previous=False):
 WARM = ("sales", "quotes")   # made ahead in the background
 LIST_WARM_S = 3600        # ... remade this often; a visit never waits for one (only for the first, after a start)
 LIST_MAX_AGE_S = 1800     # Previously quoted: made when asked for, if it has no copy or its copy is older than this
+# Each list is also saved as it's made, and a restart takes the saved copy while it's young enough: before, every restart
+# made Sales and Quotes again (~5 min of reading all of central.db; owner, 2026-11-29: "why are we doing alot of the
+# same work over again ... make sure that doesn't happen again")
+LIST_DIR = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "web_lists")
 HEAD_ROWS = 200           # = market.html's PAGE_ROWS
 # The Sales orders a head answers exactly (the page's own order: the column, then cheapest each, then the list's order):
 # when you come in (latest first) and the highest prices first
@@ -455,10 +459,36 @@ def list_gz(db, key):
     return buf.getvalue(), gzip.compress(head.json(cols, n), 5, mtime=0)
 
 
+def _saved(key):
+    """The list as its last build saved it: (gz, head, its age in seconds), or None."""
+    path = os.path.join(LIST_DIR, key)
+    try:
+        age = max(0.0, time.time() - os.path.getmtime(path + ".gz"))
+        with open(path + ".gz", "rb") as f, open(path + ".head.gz", "rb") as h:
+            return f.read(), h.read(), age
+    except OSError:
+        return None
+
+
+def _save(key, gz, head):
+    path = os.path.join(LIST_DIR, key)
+    try:
+        os.makedirs(LIST_DIR, exist_ok=True)
+        for p, data in ((path + ".head.gz", head), (path + ".gz", gz)):   # (the whole list last: its time is the copy's)
+            with open(p + ".tmp", "wb") as f:
+                f.write(data)
+            os.replace(p + ".tmp", p)
+    except OSError as e:   # (only the next restart makes it again)
+        print(f"list {key} not saved: {e}", flush=True)
+
+
 def refresh_list(key, max_age):
-    """Remake a list unless it's at most max_age seconds old (another request or the thread may just have made it)."""
+    """Remake a list unless it's at most max_age seconds old (another request or the thread may just have made it, or
+    it was saved before a restart)."""
     with _lists_lock:
         c = _lists.setdefault(key, {"gz": None, "head": None, "at": None})
+        if c["gz"] is None and (saved := _saved(key)) and saved[2] <= max_age:
+            c["gz"], c["head"], c["at"] = saved[0], saved[1], time.monotonic() - saved[2]
         if c["gz"] is not None and time.monotonic() - c["at"] <= max_age:
             return
         start = time.monotonic()
@@ -468,6 +498,7 @@ def refresh_list(key, max_age):
             (c["gz"], c["head"]), c["at"] = list_gz(db, key), start
         finally:
             db.close()
+        _save(key, c["gz"], c["head"])
 
 
 def cached_list(key, head=False):

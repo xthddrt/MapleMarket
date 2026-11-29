@@ -9,6 +9,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import review_server as rs  # noqa: E402
+import tempfile  # noqa: E402
+
+rs.LIST_DIR = tempfile.mkdtemp()
 
 checks, built, now = [], [], [1000.0]
 rs.list_gz = lambda db, key: (built.append(key) or (key.encode(), b"head"))
@@ -39,6 +42,21 @@ checks.append(("Previously quoted: made once when opened, not by the thread's ro
 now[0] += 1801
 rs.cached_list("previous")
 checks.append(("... opened again with a copy over 30 min old: made again", built[-1], "previous"))
+
+# a restart (the copies in memory gone): the saved copies taken while young enough, nothing remade
+n = len(built)
+rs._lists.clear()
+round_()
+checks.append(("after a restart: Sales and Quotes taken from their saved copies, not remade",
+               (built[n:], rs.cached_list("sales")), ([], b"sales")))
+for name in os.listdir(rs.LIST_DIR):   # saved 2 h ago
+    os.utime(os.path.join(rs.LIST_DIR, name), (rs.time.time() - 7200,) * 2)
+rs._lists.clear()
+round_()
+checks.append(("... saved copies over an hour old: remade", built[n:], ["sales", "quotes"]))
+rs._lists.clear()
+checks.append(("Previously quoted saved 2 h ago, opened after a restart: made again", (rs.cached_list("previous"), built[-1]),
+               (b"previous", "previous")))
 
 bad = 0
 for name, got, want in checks:
