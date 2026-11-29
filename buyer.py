@@ -96,8 +96,8 @@ _equip = {"table": None, "pulled": 0.0}
 # Equipment tab's rule has it (owner, 2026-11-25: "anything that is not a stackable needs fair of 40k or more to be
 # considered a buy trigger"; Subi Throwing Stars at 100, fair 316, cost Brahma a store close and a trip for ~650)
 # A stackable's minimum is the rule's own: buy_rule.STACK_MIN_FAIR, 10,000 (owner, 2026-11-26).
-PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (equipment's own: equip_feed.MIN_FAIR,
-                          # 60,000 since 2026-11-28; this one was the same number until then)
+PIECE_MIN_FAIR = buy_rule.PIECE_MIN_FAIR   # 40,000: an NX piece's or a star set's least fair worth a trip (equipment's
+                                           # own: equip_feed.MIN_FAIR, 60,000 since 2026-11-28)
 _held = {}                # item_id -> units that would have been bought this run (dry run)
 # Bought to sell to an NPC (owner, 2026-11-25: "the orders should just be normal orders. and you should trigger a buy
 # trigger if its a good enough order ... and you should just have all those items classified as npc sell"): an offer of
@@ -283,7 +283,7 @@ def feed():
         if now - _feed.get("alerted", 0.0) >= 60:
             _feed["alerted"] = now
             alerts.record("feed_stale", f"the pricing feed is {age:.0f} min old: this PC buys nothing until it's fresh "
-                                        "(desk1's MapleMarketFeed task, research/optimize/refresh_scalp.log)")
+                                        "(the central server's hourly mm-refresh-fair; python deploy/setup_refresh_server.py --status)")
         return None
     return _feed["items"]
 

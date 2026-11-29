@@ -2607,7 +2607,9 @@ def scan_live(hwnd, room=None, db=None):
             # page (a row grey, or a quantity lower): then the page as it is now is what the next page turn is
             # judged against (bought_here), not the rows read before it. (What's saved is the page as read.)
             try:
-                if BUY_HOOK(page, first_slot, hwnd, anchor, seller, room):
+                # (a star or bullet set as one item at its price, as save_scan and the packet path have it: per star
+                #  against a fair per set, any set was a buy, audit 2026-11-29; copies, the page stays as read)
+                if BUY_HOOK([sales.one_set(dict(p)) for p in page], first_slot, hwnd, anchor, seller, room):
                     bought_here["page_changed"] = True
             except Exception as e:   # a failed check never stops the reading of the shop
                 print(f"  warning: buy check failed: {type(e).__name__}: {e}", flush=True)

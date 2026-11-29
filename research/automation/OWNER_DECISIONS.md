@@ -808,3 +808,30 @@ miss any buy orders." (money_swap._serve_as_shop, REOPEN_MIN 18; fewer: back to 
    Dark Shadow (under the floor) nor Steel Slain (over the bid), 186 of 555 equipment relistings. Known cost: price doesn't
    speed an equipment sale in the market data (day-1 10-14% from 0.6 to 1.05 of fair), and the busiest groups sit ~2% low.
    The Equipment tab still shows the fair before the discount. Tests: equip_feed.self_check.
+
+*Decisions 64-69 were taken in commits after 63 and written here on 2026-11-29 (the pricing and buy-trigger audit found
+this file behind the live code); each cites the commit that carries the owner's words.*
+
+64. **The fair price as it is computed (2026-11-19, 2026-11-24; replaces 5's smoothing 0.10 and 49's ask weights)**: raw
+   = 0.8 S + 0.2 A for every item; S the weighted median of the item's sales (a sale weighing half as much as the one H
+   sales newer, H = max(5, a tenth of the last 24 h's sales); 20+ sales); A the 10th percentile of its asks read in the
+   last 6 h (3+ asks); smoothed with ALPHA 0.25, jumping straight to raw when raw is 50%+ from the expected fair; sigma the
+   item's own (half the 16th-84th percentile gap of its last 50 misses). research/lean/fairmodel.py, FAIR_MODEL in
+   research/lean/fair.py.
+65. **Our store's price (2026-11-25 a6fb548, 2026-11-27 868c919; replaces 52's "at fair")**: 2% under fair
+   (buy_rule.LIST_AT 0.98), rounded down to 3 leading digits then 9s; the expected profit of a buy is counted at that
+   price after the fee (7255e9c).
+66. **A new NX item (2026-11-25 1686fec)**: its fair is cut by half at first sight, the cut halving every 12 hours; NX only,
+   not stars or bullets (6b753c1, 2026-11-28).
+67. **The least fair worth a trip (2026-11-26 d1cfaf9, 2026-11-28 07acf7e)**: a stackable 10,000 (buy_rule.STACK_MIN_FAIR),
+   an NX piece or a star set 40,000 (buy_rule.PIECE_MIN_FAIR), equipment 60,000 on our list fair (equip_feed.MIN_FAIR;
+   replaces 63's 40k).
+68. **Equipment buy rule (2026-11-28 e6c787b, df858f9; replaces 62's equipment curve and 63's discounts on the buy side)**:
+   base = min(our list fair, the cheapest identical copy listed in the last 3 days and not sold) x N / (N + 2), N the
+   identical sales by other sellers each weighing 0.5 ^ (age in days / 4); bid = min(0.80, S(base)) x base, S fitted at
+   the cheapest 2% under the cap (0.3001 / 0.8444 / 419,784 / 4.932). 63's demand discount stays on the list side
+   (store.equip_fair). The scroll and NX curves stay 62's.
+69. **Trade scope and tradability (2026-11-29 d122b28, ff2067f)**: "we trade stat scrolls 10k or higher, nx 40k or higher
+   and equips 60k or higher and stars"; never anything untradable or time-limited: every pet and dated item counts as
+   time-limited (out of trade_items.buy_ids), a copy whose shop packet carries an expiry date is skipped, and an item the
+   game refuses to list is labelled untradable for every PC (nx_trade.refused) and never listed by our store again.

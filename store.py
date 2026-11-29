@@ -2017,6 +2017,14 @@ def close_store(hwnd):
         return True
     if not is_own_store(f, a):
         return False   # (another player's shop window: nothing of ours to close)
+    # its sales logged now: the next store's SOLD ITEMS list replaces this one's in the recording, and a sale since the
+    # last 10 s log was lost when the store closed for an order or a relist (audit 2026-11-29: Tania Gloves, Fluffy Cat
+    # Hood, Mokbi Throwing Stars)
+    try:
+        import store_policy
+        store_policy.record_packet_sales(print)
+    except Exception as e:   # noqa: BLE001  (logging never holds up the close)
+        print(f"  store sales not logged before closing: {type(e).__name__}: {e}")
     stamp = time.strftime("%m%d_%H%M%S")
     sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=STORE_BTN_JITTER[0], jitter_y=STORE_BTN_JITTER[1])
     _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while the box comes)

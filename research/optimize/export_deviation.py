@@ -32,7 +32,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, REPO)
 import buy_rule as BR  # noqa: E402
-import equip_feed  # noqa: E402  (stdlib only)
 import trade_items  # noqa: E402
 
 CENTRAL = os.path.join(REPO, "central")
@@ -42,9 +41,9 @@ RECHARGE = (207, 233)    # item_id // 10000: throwing stars, bullets (kind "R")
 # The owner's own additions (kind "O"): {item_id: name}, e.g. {2000005: "Power Elixir"}; shown with the same rules
 EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
-# the live buyer's minimum fairs (the page's buys; owner, 2026-11-26): a stackable's, buy_rule's; any piece's, the
-# buyer's PIECE_MIN_FAIR (equip_feed.MIN_FAIR; buyer.py itself needs the screen libraries)
-LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": equip_feed.MIN_FAIR}
+# the live buyer's minimum fairs (the page's buys; owner, 2026-11-26): a stackable's and a piece's (NX, star sets), buy_rule's
+# (equipment's own 60,000, equip_feed.MIN_FAIR, is the Equipment tab's; it was used here by mistake from 11-28 to 11-29)
+LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": BR.PIECE_MIN_FAIR}
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold"]
@@ -93,8 +92,8 @@ def items(db, buy):
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
                         "sales_24h": r.get("sales_24h"), "kind": kind,
-                        # (a new NX piece, stars included: the feed's "NX piece", cut for the trigger)
-                        "new_seen": BR.first_seen_new(r.get("first_seen"), first_ms) if kind in "NR" else None}
+                        # (a new NX piece: cut for the trigger; stars and bullets not, as buy_rule.trigger_fair)
+                        "new_seen": BR.first_seen_new(r.get("first_seen"), first_ms) if kind == "N" else None}
     return out
 
 
@@ -179,7 +178,7 @@ def build(db_path, hours=WINDOW_H):
         k = bisect.bisect_right([p[0] for p in L], iso_ms(t)) if L else 0
         if k:
             _, F, sig = L[k - 1]
-        sell = BR.store_price(F, mf["loc"])
+        sell = BR.store_price(F, BR.LIST_AT)   # (what our store lists at: 2% under fair, rounded down)
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,

@@ -243,6 +243,8 @@ S_TOP = {True: 0.81, False: 0.88}          # each S's own top (its upper bound b
 # made about 19 shop visits a day for 74k at our list, single units all, each visit closing our store for 1.7 minutes
 # (research/optimize/stackable_floor/README.md). A piece's minimum is the buyer's (buyer.PIECE_MIN_FAIR, 40,000).
 STACK_MIN_FAIR = 10_000
+PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (owner, 2026-11-26; 11-29: "nx 40k or
+                          # higher"): the buyer's and the Deviation tab's one number (equipment's own: equip_feed.MIN_FAIR)
 
 
 def s_share(stackable, fair):
