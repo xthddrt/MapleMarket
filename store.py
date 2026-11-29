@@ -2153,6 +2153,11 @@ SOLD_ITEMS_BTN = (41, 8)        # from the store window's anchor (x 4..79, y 1..
 SOLD_PANEL = _template("store_sold_panel.png")   # the panel's top strip (its close x at the right end)
 SOLD_PANEL_AT = (388, -61)      # ... its top-left from the anchor (:8: 1.0 shown, 0.24 closed)
 SOLD_PANEL_MIN = 0.8
+SOLD_WAIT_S = (0.7, 1.3)        # a person's look at the opened store before the click (owner: "a little more time")
+# where the hand rests after it: the store's chat log, off the item list, its scroll bar and the buttons (x 95..363,
+# y 97..307 from the anchor, 25 px in; owner, 2026-11-29: "the final place you move your mouse shouldn't be on the
+# scroll bar")
+SOLD_REST = ((120, 330), (130, 270))
 
 
 def sold_shown(frame, anchor):
@@ -2175,10 +2180,12 @@ def show_sold(hwnd, log=print):
         return False
     if sold_shown(sr.grab(hwnd), a):
         return True
-    time.sleep(random.uniform(*GLANCE_S))
+    time.sleep(random.uniform(*SOLD_WAIT_S))
     sr.click(hwnd, a[0] + SOLD_ITEMS_BTN[0], a[1] + SOLD_ITEMS_BTN[1], jitter_x=STORE_BTN_JITTER[0],
              jitter_y=STORE_BTN_JITTER[1])
-    sr.park_cursor(hwnd, a)   # (the hand on the buttons hides the anchor's picture)
+    time.sleep(random.uniform(0.15, 0.35))
+    left, top = sr.client_rect(hwnd)[:2]   # (the hand off the buttons: it hides the anchor's picture)
+    sr.move_mouse(left + a[0] + random.randint(*SOLD_REST[0]), top + a[1] + random.randint(*SOLD_REST[1]))
     end = time.time() + 1.0
     while time.time() < end:
         if sold_shown(sr.grab(hwnd), a):

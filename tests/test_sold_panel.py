@@ -25,23 +25,31 @@ checks.append(("the panel beside the store: shown", store.sold_shown(shown, A), 
 checks.append(("no panel: not shown", store.sold_shown(closed, A), False))
 
 
+waits = []
+
+
 def run(frames):
     clicks, seq = [], list(frames)
-    saved = (sr.grab, sr.find_anchor, sr.click, sr.park_cursor, store.time.sleep)
+    saved = (sr.grab, sr.find_anchor, sr.click, sr.move_mouse, sr.client_rect, store.time.sleep)
     sr.grab = lambda h: seq.pop(0) if len(seq) > 1 else seq[0]
     sr.find_anchor = lambda f: A
     sr.click = lambda h, x, y, jitter_x=0, jitter_y=0: clicks.append((x - A[0], y - A[1], jitter_x, jitter_y))
-    sr.park_cursor = lambda h, a: None
-    store.time.sleep = lambda s: None
+    sr.move_mouse = lambda x, y: clicks.append(("rest", x - 4 - A[0], y - 30 - A[1]))
+    sr.client_rect = lambda h: (4, 30, 1366, 768)
+    store.time.sleep = lambda s: waits.append(s)
     try:
         return store.show_sold(None, log=lambda *a: None), clicks
     finally:
-        sr.grab, sr.find_anchor, sr.click, sr.park_cursor, store.time.sleep = saved
+        sr.grab, sr.find_anchor, sr.click, sr.move_mouse, sr.client_rect, store.time.sleep = saved
 
 
 checks.append(("shown already: no click", run([shown]), (True, [])))
 ok, clicks = run([closed, closed, shown])
-checks.append(("not shown: one click on SOLD ITEMS, then shown", (ok, len(clicks)), (True, 1)))
+checks.append(("not shown: one click on SOLD ITEMS, then shown", (ok, sum(c[0] != "rest" for c in clicks)), (True, 1)))
+checks.append(("... a look of 0.7-1.3 s first", 0.7 <= waits[0] <= 1.3, True))
+_, rx, ry = clicks[1]
+checks.append(("... then the hand rests in the store's chat log (x 95..363, y 97..307), off the list and scroll bar",
+               (clicks[1][0], 95 < rx < 363 and 97 < ry < 307), ("rest", True)))
 bx, by, jx, jy = clicks[0]
 checks.append(("... every point of its range inside the button (x 4..79, y 1..14)",
                (4 <= bx - jx and bx + jx <= 79 and 1 <= by - jy and by + jy <= 14), True))
