@@ -9,7 +9,7 @@ median left out), in logs. Each row of the tab also carries the buy cap equip_fe
 copy of the group another seller had listed in the STOOD_D days before it, not seen sold before it), so the tab's BUY is
 the rule's.
 
-Kept in state.db, up to the cut E (the newest scan less WINDOW_H; every row after it is priced again at each run):
+Kept in state.db, up to the cut E (the newest scan less REPRICE_H; every row after it is priced again at each run):
   e_item   each item's type, its clean sales' stats (for its normal copy) and the normal copy its kept rows were made with
   e_cell   each item's groups (stats and slots left), numbered as first seen
   e_sale   every equipment sale of an item with a normal copy: its group, price, seller, copy, fair price, clean normal
@@ -47,7 +47,12 @@ for _p in (os.path.join(RESEARCH, "equip_scrolled"), REPO):
 import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 import equip_feed as EF  # noqa: E402
 
-WINDOW_H = 24
+WINDOW_H = 24      # the Equipment deviation tab's hours
+REPRICE_H = 4      # every row of the last REPRICE_H hours priced again at each run (owner, 2026-11-29: "Equipment window 4 h";
+                   #  24 h before: a row older than this keeps the price it had then. What could still move it: a late upload
+                   #  (99.9% of scans arrive within 30 min) or a copy back in its shop after a read without it (0.27% of the
+                   #  copies of 3 days to 11-29 came back more than 4 h later; the whole pass counts those as listed between).
+                   #  The tab's older rows are kept as priced (e_tab) and shown from there.)
 LAST_N = 20
 LIVE_H = 6
 H = 3600 * 1000
@@ -74,6 +79,10 @@ CREATE INDEX IF NOT EXISTS e_copy_item ON e_copy(item, t);
 CREATE INDEX IF NOT EXISTS e_copy_t ON e_copy(t);   -- (each run's DELETE ... WHERE t > the cut: read the whole table)
 CREATE TABLE IF NOT EXISTS e_ask (item INTEGER, serial TEXT, seller TEXT, cell INTEGER, t0 INTEGER, t INTEGER, price REAL,
     PRIMARY KEY (item, serial, seller, cell));
+CREATE TABLE IF NOT EXISTS e_tab (real INTEGER, id INTEGER, t INTEGER, item INTEGER, cell INTEGER, price REAL, seller TEXT,
+    serial TEXT, machine TEXT, ch INTEGER, rm INTEGER, shop TEXT, what INTEGER, fair REAL, n_w REAL, ns INTEGER, ev TEXT,
+    c1 INTEGER, w INTEGER, PRIMARY KEY (real, id));   -- each row of the tab as priced (what: 0 priced, 1 timed, 2 unpriced)
+CREATE INDEX IF NOT EXISTS e_tab_t ON e_tab(t);
 """
 local = lambda t: datetime.fromtimestamp(t / 1000).strftime("%m-%d %H:%M")   # noqa: E731
 
@@ -303,11 +312,11 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     was built from the start."""
     st, db, gi = self.st, self.db, self.gi
     e_old = self._meta("e_cut")
-    e_new = t_end_ms - WINDOW_H * H
+    e_new = t_end_ms - REPRICE_H * H
     whole = whole or e_old is None or self._meta("e_version") != 1 or e_old > e_new
     st.execute("BEGIN")
     if whole:
-        st.executescript("DELETE FROM e_item; DELETE FROM e_cell; DELETE FROM e_sale; DELETE FROM e_copy; DELETE FROM e_ask; BEGIN;")
+        st.executescript("DELETE FROM e_item; DELETE FROM e_cell; DELETE FROM e_sale; DELETE FROM e_copy; DELETE FROM e_ask; DELETE FROM e_tab; BEGIN;")
         self.items, self.cells, self.finals, self.types, e_old = {}, {}, _Finals({}), set(), None
     else:
         st.execute("DELETE FROM e_sale WHERE t > ?", (e_old,))
@@ -652,7 +661,7 @@ def _price(self, lo, hi, sales, fresh):
     self.win = {"R": A_, "y": y, "seg": seg, "real": real, "mine": mine, "ident": ident, "fair": fair, "S": S, "A": A, "ns": ns,
                 "na": na, "nx": nx, "c1": c1, "base": base, "extra": extra, "live": live, "asks": asks, "names": names, "skeys": skeys,
                 "sellers": sellers, "serials": serials,
-                "last_ms": max(last_ms.values(), default=0), "keep": hi, "hi": hi}
+                "last_ms": max(last_ms.values(), default=0), "keep": hi, "hi": hi, "lo": lo}
 
 
 Equip._price = _price
@@ -687,9 +696,8 @@ def _write(self, out, hours=WINDOW_H):
     until = int(max(int(t[mine].max()) if mine.any() else 0, w["last_ms"]))
     since = until - hours * H
     win = np.flatnonzero(mine & (t >= since))
-    s24 = {}
-    for i in win[real[win]]:
-        s24[int(R["item"][i])] = s24.get(int(R["item"][i]), 0) + 1
+    # each item's sales of the last `hours` (the kept ones: this run prices only the last REPRICE_H)
+    s24 = dict(st.execute("SELECT item, COUNT(*) FROM e_sale WHERE t >= ? GROUP BY item", (since,)))
     fresh = {}      # this run's sales not kept yet (seen after the cut), by item, in time order
     for i in sorted((i for i in np.flatnonzero(mine & real).tolist() if t[i] > keep), key=lambda i: (int(t[i]), i)):
         fresh.setdefault(int(R["item"][i]), []).append(i)
@@ -752,31 +760,48 @@ def _write(self, out, hours=WINDOW_H):
         grp = {"s": [[p, sl, sr, ts] for ts, p, sl, sr in g[max(0, k - LAST_N):k]],
                "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [[sv, "", None]] if sv is not None else []}
         return EF.price(grp, seller, serial, now_ms=ti), sv
-    out_rows, timed, unpriced, used = [], 0, 0, set()
+    # this run's rows of the tab priced and kept (e_tab), the ones it prices again taken out first; then every kept row
+    # of the last `hours` written as the tab shows it now (its kind, label and spread as they are now)
+    st.execute("BEGIN")
+    if w["lo"] is None:
+        st.execute("DELETE FROM e_tab")
+    else:
+        st.execute("DELETE FROM e_tab WHERE t > ?", (w["lo"],))
+    ins = []
     for i in win.tolist():
         ex = w["extra"][i]
         machine, ch, rm, expires, shop = (None, ex[1], ex[2], None, ex[0]) if real[i] else ex[:5]
         seller = names[int(R["seller"][i])]
         if seller in OURS:
             continue
-        if expires:
+        item, c, ti = int(R["item"][i]), int(R["cell"][i]), int(t[i])
+        row = [int(real[i]), int(R["id"][i]), ti, item, c, float(R["price"][i]), seller, skeys.get(int(R["serial"][i])), machine,
+               ch, rm, shop, 1 if expires else 2, None, None, None, None, None, None]
+        if not expires and ident[i]:
+            q, w_ = buy_price(i, item, c, ti, seller, skeys.get(int(R["serial"][i])))
+            if q is not None:
+                row[12:] = [0, q["sell"], q["N"], int(w["ns"][i]), js(_evidence(w, i)),
+                            round(10 ** w["c1"][i]) if np.isfinite(w["c1"][i]) else None, w_]
+        ins.append(row)
+    st.executemany("INSERT OR REPLACE INTO e_tab VALUES (" + ",".join("?" * 19) + ")", ins)
+    st.execute("DELETE FROM e_tab WHERE t < ?", (since - H,))
+    st.execute("COMMIT")
+    del ins
+    out_rows, timed, unpriced, used = [], 0, 0, set()
+    for (real_, ti, item, c, price, seller, serial, machine, ch, rm, shop, what, F, N, ns_, ev, c1, w_) in st.execute(
+            "SELECT real, t, item, cell, price, seller, serial, machine, ch, rm, shop, what, fair, n_w, ns, ev, c1, w FROM e_tab "
+            "WHERE t >= ? ORDER BY real DESC, CASE WHEN real = 1 THEN id ELSE t END, id", (since,)):   # (the run's own order)
+        if what == 1:
             timed += 1
-        elif not ident[i]:
+        elif what == 2:
             unpriced += 1
         else:
-            item, c = int(R["item"][i]), int(R["cell"][i])
-            q, w_ = buy_price(i, item, c, int(t[i]), seller, skeys.get(int(R["serial"][i])))
-            if q is None:
-                unpriced += 1
-                continue
-            F, N = q["sell"], q["N"]
-            price, sg = float(R["price"][i]), sig[int(seg[i])]
-            out_rows.append([local(int(t[i])), machine, ch, rm, gi[item][0], self.label(item, c), KINDS[seg[i]], round(price), round(F),
-                             round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", int(w["ns"][i]),
-                             s24.get(item, 0), item, int(t[i]), c, int(R["seller"][i]) if seller is not None else -1,
-                             int(R["serial"][i]), _evidence(w, i), seller, shop,
-                             round(10 ** w["c1"][i]) if np.isfinite(w["c1"][i]) else None, int(real[i]),
-                             w_, round(N, 3)])
+            g, sg = self.seg(item, c)[0], None
+            sg = sig[g]
+            out_rows.append([local(ti), machine, ch, rm, gi[item][0], self.label(item, c), KINDS[g], round(price), round(F),
+                             round(float(np.log10(price / F) / sg), 2), round(100 * (10 ** float(sg) - 1), 1), "sales", ns_,
+                             s24.get(item, 0), item, ti, c, sx(seller) if seller is not None else -1, kx(serial), json.loads(ev),
+                             seller, shop, c1, real_, w_, round(N, 3)])
             used.add(item)
     out_rows.sort(key=lambda x: x[9])
     spread = {kind: {"sales": [round(100 * (10 ** sig[g] - 1), 1), len(res[g])]} for g, kind in enumerate(KINDS) if len(res[g])}
