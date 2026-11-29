@@ -835,7 +835,9 @@ def _write(self, out, hours=WINDOW_H):
             if len(idx):
                 _, k = np.unique(S[idx][::-1], return_index=True)
                 for j in idx[len(idx) - 1 - k]:
-                    if C[j] in groups and names[int(W[j])] not in OURS:
+                    if C[j] in groups:   # (our own stores' listings too: a real offer buyers pick from, as the tab counts it
+                        #  (owner, 2026-11-28: "it should be included right. it is a real offer"); store.equip_fair
+                        #  leaves out the copies we hold, by serial, pricing one of ours)
                         groups[C[j]][1]["a"].append([round(10 ** float(P[j])), names[int(W[j])], skeys[int(S[j])]])
         return f'"{item}":' + js(dict(groups.values())) if groups else None
     tmp = os.path.join(out, "equip_feed.json.tmp")
