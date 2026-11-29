@@ -316,7 +316,7 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     for sid, item, stats, p, at, seller, serial, shop, ch, rm, after in db.execute(
             "SELECT id, item_id, stats, unit_price, seen_at, seller, serial, shop_title, channel, room, sold_after FROM sales "
             "WHERE stats_checked = 1 AND stats IS NOT NULL AND unit_price > 0 AND item_id IS NOT NULL AND julianday(seen_at) > ? "
-            "ORDER BY id", (-1e18 if e_old is None else jd(e_old) - 1e-6,)):
+            "ORDER BY +id", (-1e18 if e_old is None else jd(e_old) - 1e-6,)):   # (+id: idx_sales_visit, not all of sales in id order)
         if item not in gi:
             continue
         t = ms(at)
