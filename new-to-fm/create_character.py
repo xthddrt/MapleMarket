@@ -13,6 +13,7 @@ ends as it started. Anything else and it stops before OK. The packets then confi
 """
 import argparse
 import os
+import random
 import sys
 import time
 
@@ -29,6 +30,10 @@ POINTS = (975, 440, 1000, 465)                # the ability points left
 SIGN = (960, 288, 1062, 345)                  # "Create a character" at character select
 LABEL = (958, 390, 1008, 424)                 # "ABILITY POINTS" on the creation screen
 SURE = (600, 330, 760, 455)                   # the "are you sure" box
+TAKEN, TAKEN_OK = (579, 360, 749, 395), (685, 440)   # "You cannot use this name. Please try another." and its OK
+# (data/ref/create/taken.png: :12's screen, 2026-11-28 19:10, MossyCompass taken)
+WORDS = ("Moss Fern Willow Maple Pebble Brook Lantern Kettle Teacup Otter Finch Wren Acorn Thistle Clover Bramble "
+         "Hazel Juniper Cobble Puddle Biscuit Muffin Pickle Button Thimble Quill Comet Ember Cinder Harbor").split()
 REF_AT = {"select": "13:40:01.5", "creating": "13:40:04.0", "final": "13:40:16.5", "sure": "13:40:24.5",
           "after": "13:40:27.0"}
 SAME = 0.7   # correlation for "this screen": a live frame of the sign 0.87 against the (compressed) recording, the other
@@ -52,15 +57,17 @@ def same(gray, origin, ref, box, slack=6):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name", nargs="?")
+    ap.add_argument("name", nargs="?", help="NAME, or NAME1,NAME2,... tried in turn (then made-up two-word ones)")
     a = ap.parse_args()
-    if not a.name or len(a.name) > 12 or not a.name.isalnum():
-        sys.exit("a name of 12 letters or digits at most")
+    names = (a.name or "").split(",")
+    if not all(n and len(n) <= 12 and n.isalnum() for n in names):
+        sys.exit("a name of 12 letters or digits at most (or several, comma-separated)")
     import shop_reader as sr   # (here: they open the game's display)
     import store
     sr.HUMAN = True
     hwnd = sr.find_game_window()
     r = refs()
+    r["taken"] = cv2.imread(os.path.join(KIT, "data", "ref", "create", "taken.png"), cv2.IMREAD_GRAYSCALE)
 
     def look():
         left, top, _, _ = sr.client_rect(hwnd)
@@ -112,13 +119,16 @@ def main():
     time.sleep(sr.human_s(1.0, 2.0))               # (the owner looked at it ~2.6 s)
     start_points = points()                         # 0
     last = [start_points]
-    freed = 0
+    freed, floor = 0, False
     for _ in range(2):   # (a second round only if two missed presses in a row were taken for the floor)
+        moved_now = 0
         for row in ("LUK", "INT", "DEX", "STR"):    # (the owner's order) down to 4: two presses in a row that move nothing
-            freed += arrow(DOWN_X, row, lambda moved, flat: flat >= 2, 13)
-        if freed >= 9:
-            break
-    if freed != 9:
+            moved_now += arrow(DOWN_X, row, lambda moved, flat: flat >= 2, 13)
+        freed += moved_now
+        floor = floor or (freed > 0 and moved_now == 0)   # (a whole round that moved nothing: every stat at 4, so 9 free;
+        if freed >= 9 or floor:                           #  the count missed one on a loaded PC: 8 counted, 4/4/4/4 and 9
+            break                                         #  on the screen, :12 2026-11-28 19:09)
+    if freed != 9 and not floor:
         sys.exit(f"STOPPED: {freed} points freed, not 9 (25 - 4 x 4); OK not pressed")
     if arrow(UP_X, "STR", lambda moved, flat: moved >= 8, 12) != 8 or arrow(UP_X, "DEX", lambda moved, flat: moved >= 1, 4) != 1:
         sys.exit("STOPPED: STR +8 and DEX +1 didn't all go in; OK not pressed")
@@ -127,11 +137,35 @@ def main():
     if abs(points() - start_points).mean() > MOVED:
         sys.exit("STOPPED: the points left don't look like the 0 at the start; OK not pressed")
     print("  12/5/4/4 (counted), 0 points left", flush=True)
-    time.sleep(sr.human_s(0.3, 0.8))
-    store.type_text(a.name)
-    time.sleep(sr.human_s(0.6, 1.2))
-    sr.click(hwnd, *at(OK))
-    check("the are-you-sure box (the name is free)", "sure", SURE)
+    # A name that's taken: its box's OK, the name box cleared, the next name typed, here (owner, 2026-11-28: "you don't
+    # have to go back each time ... just directly try a new name")
+    made = [w1 + w2 for w1 in random.sample(WORDS, len(WORDS)) for w2 in random.sample(WORDS, 3) if w1 != w2]
+    tries = [n for n in names] + [n for n in made if len(n) <= 12][:8]
+    for i, name in enumerate(tries):
+        if i:
+            sr.click(hwnd, *at(TAKEN_OK))
+            time.sleep(sr.human_s(0.5, 1.0))
+            sr.click(hwnd, *at(NAME_BOX))
+            for _ in range(len(tries[i - 1]) + 2):
+                sr.press_key("backspace")
+        time.sleep(sr.human_s(0.3, 0.8))
+        store.type_text(name)
+        time.sleep(sr.human_s(0.6, 1.2))
+        sr.click(hwnd, *at(OK))
+        end, got = time.time() + 6, None
+        while got is None and time.time() < end:
+            g, o = look()
+            got = "sure" if same(g, o, r["sure"], SURE) >= SAME else "taken" if same(g, o, r["taken"], TAKEN) >= SAME else None
+            time.sleep(0.2)
+        if got == "sure":
+            print(f"  the are-you-sure box: '{name}' is free", flush=True)
+            a.name = name
+            break
+        if got is None:
+            sys.exit(f"STOPPED: after OK with '{name}', neither the are-you-sure box nor the name-taken one; nothing more pressed")
+        print(f"  '{name}' is taken: the next name", flush=True)
+    else:
+        sys.exit(f"STOPPED: {len(tries)} names taken; OK not pressed")
     sr.click(hwnd, *at(SURE_OK))
     check("character select again", "select", SIGN, 8.0)
     print(f"CREATED '{a.name}' in {time.time() - t_start:.1f} s (check S 0x14 in the packets)", flush=True)

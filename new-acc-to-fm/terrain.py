@@ -35,7 +35,12 @@ ROPE_GRAB_PX = 15     # a rope or ladder is caught in the air this near its line
 LADDER_JUMP_PX = 60  # a ladder's foot up to this far above the floor: jump onto it, Up held (10000012's at x 539 is
                      # 41 px up, the only way off its bottom; the owner jumped to it, 2026-11-27 20:45)
 TAKE_OFF_PX = 12      # a jump to a step or across a gap leaves this far from the edge
-EDGE_KEEP = 25        # a straight-up jump: at least this far inside both ledges' ends
+EDGE_KEEP = 40        # a straight-up jump: at least this far inside both ledges' ends (25: map 40's 12 -> 13 overshot
+                      # to 12 px from the end and the jump carried past it, twice, 2026-11-28)
+STRAIGHT_UP = 62      # a straight-up jump's highest rise that lands (map 42's 60 px steps always; map 40's 1 -> 11 at
+                      # 63-66 px onto a slope failed 4 of 4, 2026-11-28)
+MAX_DROP_PX = 560     # a drop through (Down + jump) this far down at most (map 40's 14 -> 8, 600 px, and 18 -> 8,
+                      # 720 px, never dropped: 5 of 5 failed, 2026-11-28)
 RUN_UP_PX = 45        # a jump that also goes sideways needs this much running first (13 -> 18 on map 40: a few px of
                       # walking fell short, ~60 px of running landed it, 19:5x)
 JUMP_V, GRAVITY = 555, 2000   # the game's jump speed (px/s up) and gravity (px/s2)
@@ -48,6 +53,17 @@ def jump_reach(rise):
     if disc < 0:
         return -1
     return WALK_PX_S * (JUMP_V + disc ** 0.5) / GRAVITY          # a ladder's foot or top: a platform within this of its end
+
+
+def take_off_px(rise, gap):
+    """How far before a ledge's end a running jump onto a higher ledge `gap` px beyond it leaves: far enough from that
+    ledge's wall to be over its top by then (5 px spare, 8 px for the key's delay); TAKE_OFF_PX at least. Map 42's steps
+    (60 px up, no gap): 12 px ran into the next step's wall twice, 2026-11-28 18:58."""
+    disc = JUMP_V * JUMP_V - 2 * GRAVITY * (max(0, rise) + 5)
+    up = WALK_PX_S * (JUMP_V - disc ** 0.5) / GRAVITY if disc >= 0 else 0
+    return max(TAKE_OFF_PX, up + 8 - max(0, gap))
+
+
 _FILES, _CACHE = {}, {}
 
 
@@ -149,7 +165,9 @@ class Terrain:
             for x in range(int(p["x0"]) + 20, int(p["x1"]) - 19, 40):   # drop through (Down + jump), every 40 px
                 y = self.y_at(pid, x)
                 below = self.platform_at(x, y + 10) if y is not None else None   # (y + 1 found the platform itself:
-                if below is not None and below != pid and self.y_at(below, x) - y > 20:   # no drop was ever planned)
+                if below is not None and below != pid and 20 < self.y_at(below, x) - y <= MAX_DROP_PX \
+                        and not any(abs(lx - x) < 20 and abs(top - y) < 30 for lx, top, _, _ in self.ladders):
+                    # (no drop at a ladder's top: Down there takes the ladder; 14 -> 8 at x 1871, its ladder at 1867)
                     e.append(((pid, x), (below, x), FALL_S + 0.3, "drop", 0))
         for a in range(n):   # jump up: take-off points from the jump's own reach, never just anywhere on the platform
             pa = self.plats[a]   # (owner, 2026-11-27: "you keep trying a jump but you werent jump near the edge")
@@ -158,22 +176,28 @@ class Terrain:
                 if a == b:
                     continue
                 spots = []
-                lo, hi = max(pa["x0"], pb["x0"]) + EDGE_KEEP, min(pa["x1"], pb["x1"]) - EDGE_KEEP
-                if lo <= hi:   # (b over a: straight up through it, well inside both ledges, and from a ladder's line too:
-                    # one 10 px from a ledge's end was overshot and we fell off, three times, 19:43; owner: "its not
-                    # jumping from the highest ledge it can closest")
-                    xs = {lo, hi, (lo + hi) / 2}   # (not from a rope's line: a jump there failed, 19:47)
+                lo0, hi0 = max(pa["x0"], pb["x0"]), min(pa["x1"], pb["x1"])
+                # (b over a: straight up through it, only where the rise lands, 8-STRAIGHT_UP px, well inside both
+                #  ledges: one 10 px from a ledge's end was overshot and we fell off, three times, 19:43; owner: "its not
+                #  jumping from the highest ledge it can closest"; and not under a slope's high part: map 40's 11)
+                ok = [xx for xx in range(int(lo0) + 8, int(hi0) - 7, 4)
+                      if self.y_at(a, xx) is not None and self.y_at(b, xx) is not None
+                      and 8 < self.y_at(a, xx) - self.y_at(b, xx) <= STRAIGHT_UP]
+                if ok:
+                    keep = min(EDGE_KEEP, (ok[-1] - ok[0]) / 2)
+                    xs = {ok[0] + keep, ok[-1] - keep, (ok[0] + ok[-1]) / 2}   # (not from a rope's line: 19:47)
                     spots += [(x, x, 0) for x in sorted(xs)]
-                elif max(pa["x0"], pb["x0"]) + 8 <= min(pa["x1"], pb["x1"]) - 8:   # (a narrow overlap: its middle)
-                    mid = (max(pa["x0"], pb["x0"]) + min(pa["x1"], pb["x1"])) / 2
-                    spots.append((mid, mid, 0))
                 elif pb["x0"] >= pa["x1"] - 2 and pa["x1"] - pa["x0"] >= TAKE_OFF_PX + RUN_UP_PX:
-                    spots.append((pa["x1"] - TAKE_OFF_PX, pb["x0"] + 15, 1))   # (b to the right: off a's right end, or
+                    off = take_off_px(self.y_at(a, pa["x1"]) - self.y_at(b, pb["x0"]), pb["x0"] - pa["x1"]) \
+                        if self.y_at(a, pa["x1"]) is not None and self.y_at(b, pb["x0"]) is not None else TAKE_OFF_PX
+                    spots.append((pa["x1"] - off, pb["x0"] + 15, 1))   # (b to the right: off a's right end, or
                 elif pb["x1"] <= pa["x0"] + 2 and pa["x1"] - pa["x0"] >= TAKE_OFF_PX + RUN_UP_PX:   # a step's foot,
-                    spots.append((pa["x0"] + TAKE_OFF_PX, pb["x1"] - 15, -1))   # with room behind for the run-up)
+                    off = take_off_px(self.y_at(a, pa["x0"]) - self.y_at(b, pb["x1"]), pa["x0"] - pb["x1"]) \
+                        if self.y_at(a, pa["x0"]) is not None and self.y_at(b, pb["x1"]) is not None else TAKE_OFF_PX
+                    spots.append((pa["x0"] + off, pb["x1"] - 15, -1))   # with room behind for the run-up)
                 for x, tx, d in spots:
                     ya, yb = self.y_at(a, x), self.y_at(b, tx)
-                    if ya is None or yb is None or not (8 if d == 0 else -40) < ya - yb <= JUMP_UP:
+                    if ya is None or yb is None or not (8 if d == 0 else -40) < ya - yb <= (STRAIGHT_UP if d == 0 else JUMP_UP):
                         continue   # (sideways: also across a gap to the same height or a bit lower, 10000020's 37 -> 18)
                     if abs(tx - x) <= jump_reach(ya - yb):
                         e.append(((a, x), (b, tx), JUMP_S, "jump", d))

@@ -3,7 +3,7 @@
 # bubblewrap inside a private network of pasta's (owner, 2026-11-16: "i don't want programs in the wayland monitor
 # accessing anything outside of it"; "is the sandbox maximum blockage for privacy ... my hardware id").
 #
-#   linux/sandbox.sh <command> [args]   run it inside the sandbox of $DISPLAY (:5-:9), starting the sandbox if needed
+#   linux/sandbox.sh <command> [args]   run it inside the sandbox of $DISPLAY (:5-:19), starting the sandbox if needed
 #   linux/sandbox.sh --stop             end that sandbox and everything in it (the game too)
 #
 # Inside: this display's X socket and no other (the desktop's :0 and gnome-shell's :1, and another game display, started
@@ -37,7 +37,7 @@
 # this PC's own). Anything else, a missing key included, is the VPN: a display never falls back to the real IP.
 set -u
 N=${DISPLAY:-}; N=${N#:}; N=${N%%.*}
-case "$N" in [5-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:9)" >&2; exit 1 ;; esac
+case "$N" in [5-9]|1[0-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:19)" >&2; exit 1 ;; esac
 [ -n "${MM_IN_SANDBOX:-}" ] && exec "$@"   # (already inside)
 MM=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$N
