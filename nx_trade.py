@@ -146,6 +146,18 @@ def record_status(item_id):
     return None if r is None else r["untradable"]
 
 
+def refused(item_id, name, where=""):
+    """The game refused to put this item in our store ("This item is unavailable to trade with others."): untradable once
+    bought, whatever its record or tooltip said: labelled so (this PC's labels, sent to the server, so no PC buys it or
+    sends an order for it again)."""
+    d = _load()
+    with _lock:
+        d[str(item_id)] = {"name": name, "untradable": True, "tag": "the game refused to list it after we bought it",
+                           "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where}
+        _save(d)
+    _send_unsent()
+
+
 def untradable(item_id):
     """status() with the shop packet's record first: True when a tooltip read showed "Untradable" (a veto) or the record
     says so; False when the record (else a tooltip) says tradable; None when neither is known."""

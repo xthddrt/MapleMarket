@@ -76,6 +76,13 @@ checks.append(("the order's first check and nx_blocked: the record too (a bundle
                 buyer.nx_blocked(5530000), buyer.nx_blocked(1057218)), (True, True, False)))
 buyer.traded = _traded
 
+# The game refusing a listing labels the item untradable (shared through the server), whatever its record says
+N.note_record(1057300, 1, "Some Coat")   # (NX equipment: tradable by its record)
+sr.ITEM_IS_CASH[1057300] = True
+N.refused(1057300, "Some Coat", "test")
+checks.append(("a listing the game refused: untradable from then on, over a record that said tradable",
+               (N.status(1057300), N.untradable(1057300), buyer.nx_blocked(1057300)), (True, True, True)))
+
 bad = 0
 for name, got, want in checks:
     ok = got == want

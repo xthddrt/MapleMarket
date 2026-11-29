@@ -125,9 +125,12 @@ def scroll_slot_stat(name):
 
 
 def time_limited_ids(db):
-    """Item ids that expire: the game data's timeLimited flag, or a Cash Shop version that lasts nx_period_days."""
+    """Item ids that expire: the game data's timeLimited flag, a Cash Shop version that lasts nx_period_days, a fixed
+    dateExpire, or a life (a pet's days: owner, 2026-11-29, a White Bunny bought for order 450, life 30, the game then
+    wouldn't trade on)."""
     return {i for (i,) in db.execute("SELECT item_id FROM game_items WHERE info LIKE '%\"timeLimited\": 1%' "
-                                     "OR nx_period_days > 0")}
+                                     "OR nx_period_days > 0 OR info LIKE '%\"life\":%' "
+                                     "OR info LIKE '%\"dateExpire\"%'")}
 
 
 def buy_ids(db):

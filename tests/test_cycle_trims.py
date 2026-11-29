@@ -52,6 +52,19 @@ time.sleep(0.05)   # (the pull under way)
 checks.append(("a check during the background pull waits for it: the table, not None", buyer.equip_table() is table, True))
 sync_client.get, sync_client.configured, sync_client.load_config = saved
 
+# Time-limited never bought (owner, 2026-11-29: "make the solution very simple"; OWNER_DECISIONS 34): a pet's life in the
+# game data (White Bunny, life 30), and any copy the shop's packet gives an expiry date
+import trade_items  # noqa: E402
+limited = trade_items.time_limited_ids(db)
+buy = trade_items.buy_ids(db)
+checks.append(("every pet (a life in the game data) is time-limited, none in the buy list",
+               (iid in limited, iid in buy, sum(1 for i in buy if i // 10000 == 500)), (True, False, 0)))
+checks.append(("... NX equipment, stat scrolls and stars still bought", all(any(v == k for v in buy.values())
+                                                                          for k in ("NX", "stat scroll", "stars")), True))
+src = open(os.path.join(here, "..", "buyer.py"), encoding="utf-8").read()
+checks.append(("a shop copy with an expiry date (the packet) skipped before any rule, NX too",
+               'if it.get("expires_at"):   # (a copy the shop' in src, True))
+
 bad = 0
 for name, got, want in checks:
     good = got == want

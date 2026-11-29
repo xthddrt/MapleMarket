@@ -225,8 +225,10 @@ if not already_open:
             # SELL box didn't open once and it was left out of the store for good; owner: "why did Thrifty miss 1
             # scroll?")
             tries[e["name"]] = tries.get(e["name"], 0) + 1
-            if store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run)
-                store.UNTRADABLE.add((e["item_id"], e["tab"], e["slot"]))
+            if store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run; and
+                store.UNTRADABLE.add((e["item_id"], e["tab"], e["slot"]))   # never bought again, by any PC: nx_trade)
+                import nx_trade
+                nx_trade.refused(e["item_id"], e["name"], "our store's listing refused")
                 print(f"   {e['name']}: the game won't trade it: left out", flush=True)
             elif tries[e["name"]] <= LISTING_RETRIES:
                 todo.append(e)

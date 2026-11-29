@@ -605,12 +605,14 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
         if it.get("sold") or not it.get("price") or not it.get("bundle_size") or not verified(it):
             continue
         each = it["price"] / it["bundle_size"]
+        if it.get("expires_at"):   # (a copy the shop's packet says expires: time-limited, never traded, OWNER_DECISIONS 34)
+            continue
         eq = None
         if is_equip(it["item_id"]):
             # The Equipment tab's rule (equip_feed.py; owner, 2026-11-21): a copy priced from 3+ identical sales, fair
             # 60,000+ (equip_feed.MIN_FAIR), at or under its S-curve bid. Time-limited copies never; unread stats never (fail closed).
             tab = equip_table()
-            if tab is None or it.get("expires_at") or not it.get("stats_checked"):
+            if tab is None or not it.get("stats_checked"):
                 continue
             ok, why, eq = equip_feed.decide(tab, it["item_id"], it.get("stats"), each, seller, it.get("serial"))
             if not ok and eq is None:   # (a copy the Equipment tab doesn't price: one we don't trade)
