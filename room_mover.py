@@ -1334,6 +1334,11 @@ def walk_to_x(hwnd, target, log=print):
             log("  closed a message box that was holding the keys")
             last, still = None, 0
             continue
+        if still >= 2 and abs(diff) <= 1.0 and _on_a_floor(pos):
+            # (within a minimap pixel, standing on a floor: the last taps are too short to show on the half-pixel dot, not a
+            #  ladder; as close as the minimap tells, the store's centring lines the spot up on the screen. Owner,
+            #  2026-11-29: "you jump from that spot to portal then walk back to it": :8 at 109.5 for 108.9 jumped off)
+            return pos
         if still >= 2 and hops < 2:
             # (two walks and the dot didn't move: a ladder or rope, where Left / Right don't move us; jumped off sideways
             #  toward the spot (owner, 2026-11-27: "side + shift (jump) to get off ladder then continue the route"). :8,
@@ -1361,6 +1366,18 @@ def walk_to_x(hwnd, target, log=print):
         last = diff
         time.sleep(0.3)
     return find_room_dot(hwnd)
+
+
+def _on_a_floor(pos):
+    """Our room dot at one of the room's floor heights to the dot's half pixel (a ladder's or rope's foot sits 1-2 px over
+    its floor: room 7's rock, :8 2026-11-27). False when the room isn't known."""
+    room = known_location()
+    if not isinstance(room, int) or pos is None:
+        return False
+    try:
+        return any(abs(y - pos[1]) <= 0.5 for y in layout(room)["floors"].values())
+    except Exception:   # noqa: BLE001  (no layout for the room: as before)
+        return False
 
 
 def _down_jump():
