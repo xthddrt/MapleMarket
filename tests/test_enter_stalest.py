@@ -30,12 +30,12 @@ try:
     rm.to_entrance = lambda hwnd: True
     rm.claim_channel = lambda order: (order[0], None)
     fake_game({3})
-    checks.append(("1 and 4 full: 1 three times, 4 twice, then 3 (once is enough)",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet), tried[:]), ((3, False, 0), [1, 1, 1, 4, 4, 3])))
+    checks.append(("1 and 4 full: 1 five times, 4 twice, then 3 (once is enough)",
+                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet), tried[:]), ((3, False, 0), [1, 1, 1, 1, 1, 4, 4, 3])))
     tried.clear()
     fake_game({16})
     checks.append(("1, 4, 3 full: the rest once each, in order",
-                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet)[0], tried[:]), (16, [1, 1, 1, 4, 4, 3, 16])))
+                   (rm.enter_stalest(None, [1, 4, 3, 16], log=quiet)[0], tried[:]), (16, [1, 1, 1, 1, 1, 4, 4, 3, 16])))
     tried.clear()
     fake_game({1})
     checks.append(("the stalest lets us in at once: no other tried",
@@ -53,7 +53,7 @@ try:
     fake_game({3})
     rm.claim_channel = lambda order: (None, "URLError: down")
     checks.append(("the server down: tried unclaimed, same order",
-                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1, 1, 1, 4, 4, 3])))
+                   (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]), (3, [1, 1, 1, 1, 1, 4, 4, 3])))
     tried.clear()
     rm.claim_channel = lambda order: (None, "every channel is taken by another PC ([1, 4, 3])")
     checks.append(("every channel taken: none tried", (rm.enter_stalest(None, [1, 4, 3], log=quiet)[0], tried[:]),

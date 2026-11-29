@@ -2452,7 +2452,11 @@ FRESH_SHARE = 0.75   # (owner, 2026-10-14: "a stale room is if less than 75% of 
 STALE_ROOMS = 3      # a channel's age for --next oldest is its 3rd-stalest room's (owner, 2026-10-14: "a channel is stale
                      # if it has 3 or more rooms that are stale"; was the stalest room's: a channel left with one stale
                      # room was picked again and again, channel 17 three times in 4 h, 11 rooms each to refresh one)
-LAGGING_ROOM_S = 3 * 3600   # a room this much older than a channel's STALE_ROOMS-th makes the channel as stale as it
+LAGGING_ROOM_S = 20 * 60   # a room this much older than a channel's STALE_ROOMS-th makes the channel as stale as it
+# (was 3 h, set with rooms read every few hours. With 10 PCs every room is read about every 11 min, and on 2026-11-28 room 17
+#  of channel 1 (full) stayed at 22:05 while mini-4's passes at 22:24 and 22:33 skipped it: the PCs tab showed channel 1
+#  40 min old and no runner went back for the room; owner: "lets do what you suggested". The pass still reads only the
+#  rooms left behind, LAGGING; a room that can't be read lifts its channel once every 20 min or so, not on every pick)
 LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms crawled this recently are skipped in its pass
 # (shops read before and not opened again count as read; shops still full at the end (crawl_shops outcome 'full': no PC
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
@@ -2784,7 +2788,8 @@ def channel_ages(channels, rooms, db=None, log=print):
 TIE_DETAIL = {}   # channel -> (rooms never crawled, newest crawl of any room), from channel_ages
 
 
-TRIES_BY_RANK = (3, 2)   # --next oldest, after each channel: the stalest channel tried 3 times, the 2nd stalest twice, every
+TRIES_BY_RANK = (5, 2)   # --next oldest, after each channel: the stalest channel tried 5 times (owner, 2026-11-28: "try
+                         # channel for most stale try 5 times"; was 3: channel 1, full, let 4 in of 121 tries in an hour), the 2nd stalest twice, every
                          # other once, in order, until one lets us in (owner, 2026-11-15: "the most stale channel should
                          # always be tried after each full channel scrape"; was: a refused channel twice, then once more
                          # at the end of the pass, ~3 h later: channel 1, full, went 9 h unscraped)
