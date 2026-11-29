@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS e_copy (cid INTEGER PRIMARY KEY, item INTEGER, cell I
     serial TEXT, h TEXT, fair REAL, ns INTEGER, base REAL, fb INTEGER, seg INTEGER);
 CREATE INDEX IF NOT EXISTS e_copy_serial ON e_copy(serial, h);
 CREATE INDEX IF NOT EXISTS e_copy_item ON e_copy(item, t);
+CREATE INDEX IF NOT EXISTS e_copy_t ON e_copy(t);   -- (each run's DELETE ... WHERE t > the cut: read the whole table)
 CREATE TABLE IF NOT EXISTS e_ask (item INTEGER, serial TEXT, seller TEXT, cell INTEGER, t0 INTEGER, t INTEGER, price REAL,
     PRIMARY KEY (item, serial, seller, cell));
 """
@@ -313,10 +314,13 @@ def _update(self, t_end_ms, whole=False, days=1.5):
         st.execute("DELETE FROM e_copy WHERE t > ?", (e_old,))
     # the sales after the cut: the types seen, each item's type and clean sales
     sales, now = [], {}
+    # (after the cut: through the scans' julian day index, a sale's seen_at being its scan's; from the start: every sale)
+    new_sales = ("SELECT x.id, x.item_id, x.stats, x.unit_price, x.seen_at, x.seller, x.serial, x.shop_title, x.channel, x.room, "
+                 "x.sold_after FROM " + ("sales x WHERE julianday(x.seen_at) IS NOT NULL AND " if e_old is None else
+                                         "scans c CROSS JOIN sales x ON x.scan_id = c.id WHERE julianday(c.scanned_at) > ? AND ")
+                 + "x.stats_checked = 1 AND x.stats IS NOT NULL AND x.unit_price > 0 AND x.item_id IS NOT NULL ORDER BY x.id")
     for sid, item, stats, p, at, seller, serial, shop, ch, rm, after in db.execute(
-            "SELECT id, item_id, stats, unit_price, seen_at, seller, serial, shop_title, channel, room, sold_after FROM sales "
-            "WHERE stats_checked = 1 AND stats IS NOT NULL AND unit_price > 0 AND item_id IS NOT NULL AND julianday(seen_at) > ? "
-            "ORDER BY id", (-1e18 if e_old is None else jd(e_old) - 1e-6,)):
+            new_sales, () if e_old is None else (jd(e_old) - 1e-6,)):
         if item not in gi:
             continue
         t = ms(at)

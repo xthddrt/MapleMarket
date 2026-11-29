@@ -66,6 +66,10 @@ class Market:
                 if c not in got:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {c}")
         have = {r[1] for r in self.db.execute("PRAGMA table_info(game_items)")}
+        for c in ("nx_period_days", "one_of_a_kind", "info"):   # (the server's game data columns trade_items reads)
+            if c not in have:
+                self.db.execute(f"ALTER TABLE game_items ADD COLUMN {c}")
+                have.add(c)
         for i, (name, cat, cash, slots) in ITEMS.items():
             row = {"item_id": i, "name": name, "category": cat, "is_cash": cash, "upgrade_slots": slots, "untradeable": 0,
                    "max_stack": 100 if cat in ("Use", "Etc") else 1, "item_type": "Hat" if cat == "Equip" else None,

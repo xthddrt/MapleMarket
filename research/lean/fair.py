@@ -43,7 +43,10 @@ import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visi
 import trade_items  # noqa: E402
 
 VERSION = 2   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24: every line drawn again)
-OVERLAP_H = 12.0      # (quote_book.OVERLAP_H: late uploads were 5.4-6.8 h behind in the 14 days to 2026-11-24)
+OVERLAP_H = 2.0       # (owner, 2026-11-29: "the refresh which uses last 12 hours ... is overkill". Every PC uploads its scans
+                      #  in order; in the 2 weeks to 11-29 99.9% arrived within 30 min of the newest scan, crawls end in
+                      #  seconds, sales come ~10 min after their scan. The only later ones, 91 scans in 5 episodes 5-8 h
+                      #  behind (a stopped runner's last unsent scans, sent at its next start), each build it all now)
 STEP_MIN = 10.0       # minutes between points of the fair line (export_fair.py --step-min)
 SLICE_DAYS = 1.0      # a build from the start works through the history this many days at a time (memory)
 TICKS_KEPT = 200      # an item's last ticks kept (the fair a day ago, for the table's 24 h change)
@@ -117,6 +120,7 @@ CREATE TABLE IF NOT EXISTS pred (scan INTEGER PRIMARY KEY, pred INTEGER, t REAL)
 CREATE INDEX IF NOT EXISTS pred_pred ON pred(pred);
 CREATE TABLE IF NOT EXISTS crawl (id INTEGER PRIMARY KEY, ch INTEGER, rm INTEGER, t REAL, shops BLOB, owners BLOB);
 CREATE INDEX IF NOT EXISTS crawl_room ON crawl(ch, rm, t);
+CREATE INDEX IF NOT EXISTS crawl_t ON crawl(t);   -- (each run's DELETE ... WHERE t > the cut: read the whole table)
 CREATE TABLE IF NOT EXISTS open_scan (scan INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS item (key INTEGER PRIMARY KEY, info TEXT, tab BLOB, line BLOB, ticks BLOB);
 """
@@ -388,10 +392,12 @@ def load_sales(db, since, upto, ids, dup, more, log):
     """The sales seen after `since` and up to `upto` (julian days) as harness/data.py's _sales_frame keeps them. more:
     rows already made (an item drawn again: _history)."""
     cols, bad = more, 0
+    # (a sale's seen_at is its scan's scanned_at, sales.py: found by the scans' julian day index, not by reading every sale)
     for sid, kind, qty, assumed, price, bundle, item, ch, rm, after, seen, exp in db.execute(
-            "SELECT id, kind, quantity, quantity_assumed, unit_price, bundle_size, item_id, channel, room, julianday(sold_after), "
-            "julianday(seen_at), (SELECT expires_at FROM listings WHERE listings.id = sales.listing_id) FROM sales "
-            "WHERE julianday(seen_at) > ? AND julianday(seen_at) <= ?", (-1e18 if since is None else since, upto)):
+            "SELECT x.id, x.kind, x.quantity, x.quantity_assumed, x.unit_price, x.bundle_size, x.item_id, x.channel, x.room, "
+            "julianday(x.sold_after), julianday(x.seen_at), (SELECT expires_at FROM listings WHERE listings.id = x.listing_id) "
+            "FROM scans c CROSS JOIN sales x ON x.scan_id = c.id "
+            "WHERE julianday(c.scanned_at) > ? AND julianday(c.scanned_at) <= ?", (-1e18 if since is None else since, upto)):
         if sid in dup or item is None or price is None or bundle is None:
             continue
         if item // 10000 in RECHARGE:
@@ -412,13 +418,10 @@ def load_sales(db, since, upto, ids, dup, more, log):
 
 def duplicate_sales(db):
     """mm_paths.duplicate_sales: the sales counted twice (the same shop listing compared twice), less each one's first."""
-    rows = db.execute("SELECT id, prev_listing_id, julianday(seen_at) FROM sales WHERE prev_listing_id IN (SELECT "
-                      "prev_listing_id FROM sales WHERE prev_listing_id IS NOT NULL GROUP BY prev_listing_id HAVING "
-                      "COUNT(*) > 1)").fetchall()
-    by = {}
-    for r in rows:
-        by.setdefault(r[1], []).append(r)
-    return {r[0] for g in by.values() for r in sorted(g, key=lambda r: (r[2] is None, r[2] or 0.0, r[0]))[1:]}
+    # (one read of the sales: every one of a listing's after its first, by time, none last, then id)
+    return {r[0] for r in db.execute(
+        "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY prev_listing_id ORDER BY julianday(seen_at) IS NULL, "
+        "julianday(seen_at), id) AS k FROM sales WHERE prev_listing_id IS NOT NULL) WHERE k > 1")}
 
 
 
@@ -878,21 +881,41 @@ def _frozen_fp(db, cut):
     a listing changes after its scan only by a correction or a removal, and those are written down in their own tables).
     The sales' ids too: the server takes a sale out and works it out again under a new id, and the equipment model's kept
     rows are by sale id."""
-    one = lambda q, *a: list(db.execute(q, a).fetchone())   # noqa: E731
-    return [one("SELECT COUNT(*), COUNT(excluded), TOTAL(complete), TOTAL(session_id), TOTAL(crawl_id), TOTAL(room) "
-                "FROM scans WHERE julianday(scanned_at) <= ?", cut),
-            one("SELECT COUNT(*), TOTAL(unit_price), TOTAL(quantity), TOTAL(listing_id), TOTAL(id) FROM sales WHERE julianday(seen_at) <= ?", cut),
-            one("SELECT COUNT(*), TOTAL(finished_all), TOTAL(channel_confirmed IS 0), TOTAL(server_shop_count), TOTAL(room) "
-                "FROM crawls WHERE julianday(started_at) <= ?", cut),
-            one("SELECT COUNT(*), TOTAL(is_cash), TOTAL(item_id), TOTAL(length(category)), TOTAL(length(name)) FROM game_items"),
-            [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("corrections", "deleted", "auto_exclusions")]]
+    return _frozen_fps(db, [cut])[0]
+
+
+def _frozen_fps(db, cuts):
+    """_frozen_fp of each cut, from one read of each table (a run needs the last cut's and the new one's: one moment of
+    the database, so the same as two reads; each table read in its own order, not through the julian day index)."""
+    def per_cut(table, jd, aggs):
+        cols = ", ".join(f"{fn}(CASE WHEN {jd} <= ? THEN {x} END)" for _ in cuts for fn, x in aggs)
+        row = db.execute(f"SELECT {cols} FROM {table}", [c for c in cuts for _ in aggs]).fetchone()
+        return [list(row[i * len(aggs):(i + 1) * len(aggs)]) for i in range(len(cuts))]
+    sc = per_cut("scans", "julianday(scanned_at)", [("COUNT", "1"), ("COUNT", "excluded"), ("TOTAL", "complete"),
+                                                    ("TOTAL", "session_id"), ("TOTAL", "crawl_id"), ("TOTAL", "room")])
+    sa = per_cut("sales", "julianday(seen_at)", [("COUNT", "1"), ("TOTAL", "unit_price"), ("TOTAL", "quantity"),
+                                                 ("TOTAL", "listing_id"), ("TOTAL", "id")])
+    cr = per_cut("crawls", "julianday(started_at)", [("COUNT", "1"), ("TOTAL", "finished_all"), ("TOTAL", "channel_confirmed IS 0"),
+                                                     ("TOTAL", "server_shop_count"), ("TOTAL", "room")])
+    gi = list(db.execute("SELECT COUNT(*), TOTAL(is_cash), TOTAL(item_id), TOTAL(length(category)), TOTAL(length(name)) "
+                         "FROM game_items").fetchone())
+    other = [db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("corrections", "deleted", "auto_exclusions")]
+    return [[sc[i], sa[i], cr[i], gi, other] for i in range(len(cuts))]
 
 
 def _tail_fp(db, cut, last_scan):
     """The scans after `cut` that a run has chained (those up to row last_scan): one left out or read again since, and the
     scans after it are chained again."""
-    return list(db.execute("SELECT COUNT(*), TOTAL(id), COUNT(excluded), TOTAL(complete), TOTAL(session_id) FROM scans "
-                           "WHERE julianday(scanned_at) > ? AND id <= ?", (cut, last_scan)).fetchone())
+    return _tail_fps(db, [(cut, last_scan)])[0]
+
+
+def _tail_fps(db, at):
+    """_tail_fp of each (cut, last_scan), from one read of the scans after the earliest cut (the julian day index)."""
+    aggs = [("COUNT", "1"), ("TOTAL", "id"), ("COUNT", "excluded"), ("TOTAL", "complete"), ("TOTAL", "session_id")]
+    cols = ", ".join(f"{fn}(CASE WHEN julianday(scanned_at) > ? AND id <= ? THEN {x} END)" for _ in at for fn, x in aggs)
+    row = db.execute(f"SELECT {cols} FROM scans WHERE julianday(scanned_at) > ?",
+                     [v for c, last in at for _ in aggs for v in (c, last)] + [min(c for c, _ in at)]).fetchone()
+    return [list(row[i * len(aggs):(i + 1) * len(aggs)]) for i in range(len(at))]
 
 
 def run(db_path, state, out, eq=None, log=print, whole=False, pred_seed=None):
@@ -927,6 +950,9 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     last_scan_now = db.execute("SELECT MAX(id) FROM scans").fetchone()[0] or 0
     perm, new_perm = permanent_items(db, st, meta(st, "last_listing", 0))
     cut_old = meta(st, "cut")
+    # this run's checks, each table read once: the last cut's (is what is kept still so) and the new cut's (kept for the
+    # next run), both of this one moment of the database
+    fp_old, fp_new = _frozen_fps(db, [cut_old, cut_new]) if cut_old is not None else (None, _frozen_fp(db, cut_new))
     why = None
     if whole:
         why = "asked for"
@@ -940,7 +966,7 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
         why = "the screen-era ids moved"
     elif meta(st, "eq_ready") != eq.ready:
         why = "the equipment model came or went"
-    elif _frozen_fp(db, cut_old) != meta(st, "fp"):
+    elif fp_old != meta(st, "fp"):
         why = "the rows before the last cut changed (a late upload or a correction)"
     else:
         # an item seen permanent for the first time: only if its kept rows have time-limited copies (they were its
@@ -953,6 +979,7 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
                 why = f"item {item}, with time-limited copies kept, is now also seen permanent"
                 break
     redraw = set(meta(st, "redraw", []))
+    tail_new = None
     tick = Clock(log)
     tick("checked what is kept")
     if hasattr(eq, "update"):   # the equipment model first: its factors for this run's rows, and the items to draw again
@@ -982,7 +1009,9 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
         update_pred(db, st, None, log)
     else:   # the scans added since the last run (and any after the earliest of them: it may be their previous look)
         since, last_scan = cut_old, meta(st, "last_scan")
-        if last_scan is not None and _tail_fp(db, cut_old, last_scan) == meta(st, "tail_fp"):
+        if last_scan is not None:
+            tail_old, tail_new = _tail_fps(db, [(cut_old, last_scan), (cut_new, last_scan_now)])
+        if last_scan is not None and tail_old == meta(st, "tail_fp"):
             first_new = db.execute("SELECT MIN(julianday(scanned_at)) FROM scans WHERE id > ?", (last_scan,)).fetchone()[0]
             since = max(cut_old, (first_new if first_new is not None else t_end) - 1e-9)
         update_pred(db, st, since, log)
@@ -1004,8 +1033,9 @@ def run_on(db, st, out, eq, log=print, whole=False, pred_seed=None):
     n = step(db, st, out, eq, cut_old, cut_new, t_end, True, ctx, run_no + 1, log, redraw)
     st.execute("BEGIN")
     for k, v in (("version", VERSION), ("ids", {str(k): v for k, v in ids.items()}), ("perm", sorted(perm)),
-                 ("last_listing", last_listing), ("fp", _frozen_fp(db, cut_new)), ("eq_ready", eq.ready), ("t_end", t_end),
-                 ("last_scan", last_scan_now), ("tail_fp", _tail_fp(db, cut_new, last_scan_now)), ("redraw", [])):
+                 ("last_listing", last_listing), ("fp", fp_new), ("eq_ready", eq.ready), ("t_end", t_end),
+                 ("last_scan", last_scan_now), ("tail_fp", tail_new if tail_new is not None else _tail_fp(db, cut_new, last_scan_now)),
+                 ("redraw", [])):
         set_meta(st, k, v)
     st.execute("COMMIT")
     log(f"fair: {n:,} items to {ms(t_end)} (cut {ms(cut_new)}) in {time.time() - t0:.1f} s")
