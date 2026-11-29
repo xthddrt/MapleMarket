@@ -1,0 +1,44 @@
+"""The buyer's cycle trimmed (owner, 2026-11-29: "no excess inputs for no gain"; "there is a wait before doing anything
+else ... shorten it"): an item the game won't trade is left out of the store's plan for the rest of the run, and not
+tried again in the same fill; the store branch takes "in the game" from the game server's messages before the screen's
+OCR check; the equipment table is fetched during an order's trip. Offline (the item names from market.db).
+
+    python tests/test_cycle_trims.py      ends with FAILURES: n
+"""
+import os
+import sqlite3
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import shop_reader as sr  # noqa: E402
+import store  # noqa: E402
+
+checks = []
+db = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
+iid = db.execute("SELECT item_id FROM game_items WHERE name = 'White Bunny'").fetchone()[0]
+inv = {t: [] for t in ("equip", "use", "setup", "etc", "cash", "deco")}
+inv["cash"] = [{"slot": 4, "item_id": iid, "name": "White Bunny", "count": 1}]
+feed = {iid: {"item_id": iid, "fair": 118_000, "name": "White Bunny"}}
+checks.append(("a tradable White Bunny is planned", [e["slot"] for e in store.plan(inv, feed, [])[0]], [4]))
+store.UNTRADABLE.add((iid, "cash", 4))
+checks.append(("once the game refused it: left out", store.plan(inv, feed, [])[0], []))
+inv["cash"].append({"slot": 7, "item_id": iid, "name": "White Bunny", "count": 1})
+checks.append(("... another copy in another slot still planned", [e["slot"] for e in store.plan(inv, feed, [])[0]], [7]))
+store.UNTRADABLE.clear()
+here = os.path.dirname(os.path.abspath(__file__))
+live = open(os.path.join(here, "store_open_live.py"), encoding="utf-8").read()
+checks.append(("the fill marks it and doesn't try it again", "store.UNTRADABLE.add(" in live and
+               "if store.UNTRADABLE_SAID in why:" in live, True))
+runner = open(os.path.join(here, "..", "task_runner.py"), encoding="utf-8").read()
+checks.append(("the store branch: in the game by the server's messages first, the OCR check only when not known",
+               "in_game = room_mover.server_location() is not None or login.ensure_in_game(hwnd, print)" in runner
+               and "if in_game or login.ensure_in_game(hwnd, print):" in runner, True))
+checks.append(("the equipment table fetched in the background as the trip starts",
+               "_threading.Thread(target=buyer.equip_table, daemon=True).start()" in runner, True))
+
+bad = 0
+for name, got, want in checks:
+    good = got == want
+    bad += not good
+    print(("ok  " if good else "FAIL"), name, "" if good else f"(got {got!r}, want {want!r})")
+print("FAILURES:", bad)

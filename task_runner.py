@@ -563,6 +563,8 @@ try:
                     closed = []
 
                     def close_ours():   # (just before the trip: the order claimed, the rule and our mesos checked first)
+                        import buyer   # (the equipment table, pulled every 5 min, fetched during the trip, not ~3 s
+                        _threading.Thread(target=buyer.equip_table, daemon=True).start()   # in the store's start)
                         if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
                             gone = store.close_store(hwnd)
                             print("=== a buy order: our store closed first" + ("" if gone else ": IT DIDN'T CLOSE"),
@@ -585,7 +587,12 @@ try:
                         continue
                     # (a store of ours standing from before this runner started holds what the inventory doesn't: never a
                     #  logout then, the store is taken over below; 2026-11-25 11:04: Esc pressed on an open store)
-                    if (login.ensure_in_game(hwnd, print) and sr.find_anchor(sr.grab(hwnd)) is None
+                    # (in the game by the game server's own messages, as for an order above: the login check reads the
+                    #  whole screen with OCR, ~2.5 s, and ran twice here after every trip, the hand still for ~5 s on
+                    #  the way back to the store; owner, 2026-11-29: "there is a wait before doing anything else ...
+                    #  shorten it". Not known from them: the screen's check as before)
+                    in_game = room_mover.server_location() is not None or login.ensure_in_game(hwnd, print)
+                    if (in_game and sr.find_anchor(sr.grab(hwnd)) is None
                             and store.holds_nothing()):
                         # (owner, 2026-11-25: "lets just turn off the brahma accounts scraper logic when no items. lets
                         #  log out of that account but have it ready to be logged in when a buy order comes", "at the
@@ -598,7 +605,7 @@ try:
                         if not room_mover.LOGGED_OUT[0]:
                             next_store = time.time() + STORE_RETRY_S   # (tried again then; in the game meanwhile)
                         continue
-                    if login.ensure_in_game(hwnd, print):
+                    if in_game or login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
                         store_since = time.time()
                         own_store = store.open_own(hwnd, print)

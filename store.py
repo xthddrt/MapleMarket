@@ -884,6 +884,12 @@ def partner_held_ids():
         return set()
 
 
+UNTRADABLE = set()   # (item_id, tab, slot) the game refused to list: "This item is unavailable to trade with others."
+                     # (a White Bunny bought for order 450 tried 3 times a store, ~9 s each, 2026-11-29 07:31; owner:
+                     # "no excess inputs for no gain"): left out of every plan for the rest of the run
+UNTRADABLE_SAID = "unavailable to trade"
+
+
 def plan(inventory, feed, buys, listed=(), split=()):
     """The store's listings, in store order: [{tab, slot, name, item_id, count, price, cost_each, profit, kind}].
     Everything held that has a fair price in the feed (owner, 2026-11-25; until then only what the buyer bought), at
@@ -896,6 +902,8 @@ def plan(inventory, feed, buys, listed=(), split=()):
     dearest first (owner, 2026-10-14). inventory: {tab: read_tab()}; feed: {item_id: row}; buys:
     buyer.py's logs/buys.jsonl records; listed: the store's rows already listed (store_all_rows: a store being filled
     again after a stop), their units off what was bought and their rows off the SLOTS. Returns (listings, notes)."""
+    inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE]
+                 for tab, rows in inventory.items()}
     names = traded_names()
     bought = {}
     bought_at = {}   # shortcut: each item's latest buy, so a second copy of one item waits for the newer buy's 24 h
@@ -1073,9 +1081,12 @@ CANT_OPEN_OK = (180, 52)
 NAME_FIELD = (114, 31)
 CONFIRM_OK = (162, 69)   # (OK x 132..174, y 62..75 from the text's top-left, :8 2026-11-28; DIALOG_OK_JITTER)
 OPEN_STORE_BTN = (41, 38)                                # from the store window's anchor (shop_reader.find_anchor)
-STORE_LIST_POINT = (-37, 224)                            # the store's item list (x -138..+65, y 92..332 from the
-STORE_LIST_JITTER = (91, 98)                             # anchor): an item dropped anywhere in it, 10 px in (owner,
-                                                         # 2026-11-28: "widen that more ... a large range"), but under
+STORE_LIST_POINT = (-64, 224)                            # the store's item list (x -138..+65, y 92..332 from the
+STORE_LIST_JITTER = (64, 98)                             # anchor): an item dropped anywhere in it, 10 px in (owner,
+                                                         # 2026-11-28: "widen that more ... a large range"), but left of
+# where the TO SELL box opens (x +10 on): the box opens on the drop's press and its release then landed on whatever of
+# the box was under it, at x +15..+100, y +193..+205 its SELL IN A BUNDLE box, ticked for a scroll (owner, 2026-11-29:
+# "for scrolls sometimes i see you accidentally click sell in a bundle button ... it messes up scroll listing"); and under
 TO_SELL_TITLE_Y = (105, 119)   # the TO SELL box's title, which opens at the anchor + (10, 105): the hand left on it after
                                # the drop hid "TO SELL" (08:49, 0.898 against its picture; the box taken for a message)
 BOX_WAIT_S = 3.0

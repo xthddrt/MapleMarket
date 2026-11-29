@@ -225,7 +225,10 @@ if not already_open:
             # SELL box didn't open once and it was left out of the store for good; owner: "why did Thrifty miss 1
             # scroll?")
             tries[e["name"]] = tries.get(e["name"], 0) + 1
-            if tries[e["name"]] <= LISTING_RETRIES:
+            if store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run)
+                store.UNTRADABLE.add((e["item_id"], e["tab"], e["slot"]))
+                print(f"   {e['name']}: the game won't trade it: left out", flush=True)
+            elif tries[e["name"]] <= LISTING_RETRIES:
                 todo.append(e)
                 print(f"   {e['name']}: tried again after the others ({tries[e['name']]} of {LISTING_RETRIES})", flush=True)
         moved_by_miss = store.MISS_MOVED[0] if not ok else False
