@@ -70,7 +70,7 @@ SHOP = "s.seller || '|' || s.channel || '|' || s.room"
 # placeholder serials"): every copy of it was one copy, linked to whichever reading of it a run met first, so a reading's
 # copy hung on how far back the run started.
 NO_SERIAL = "ffffffffff"
-NOT_PLACEHOLDER = "l.serial NOT IN ('ffffffffffffffff', '000000ffffffffff')"
+NOT_PLACEHOLDER = "NOT (l.serial GLOB 'ffffffffff*' OR l.serial = '000000ffffffffff')"   # (every serial copy_key reads as it)
 
 
 def _cluster(st):
@@ -434,7 +434,7 @@ def _update(self, t_end_ms, whole=False, days=1.5):
     if whole:
         first = db.execute("SELECT MIN(scanned_at) FROM scans").fetchone()[0]
         k = ms(first) + int(days * 24 * H)
-        while k < e_new:
+        while k < t_end_ms - WINDOW_H * H:   # (the last slice holds the tab's hours: its rows are the ones e_tab gets)
             self._price(lo, k, [s for s in sales if (lo is None or s[4] > lo) and s[4] <= k], ())
             self.win = None
             self._lid, self._cid = array("q"), array("q")
@@ -745,7 +745,7 @@ def _write(self, out, hours=WINDOW_H):
     kx = lambda key: -1 if key is None else serials.setdefault(key, len(serials))    # noqa: E731
     js = lambda o: json.dumps(o, separators=(",", ":"))                              # noqa: E731
     until = int(max(int(t[mine].max()) if mine.any() else 0, w["last_ms"]))
-    since = until - hours * H
+    since = w["hi"] - hours * H   # (the tab's hours to the newest scan: a build from the start slices up to there too)
     win = np.flatnonzero(mine & (t >= since))
     # each item's sales of the last `hours` (the kept ones: this run prices only the last REPRICE_H)
     s24 = dict(st.execute("SELECT item, COUNT(*) FROM e_sale WHERE t >= ? GROUP BY item", (since,)))

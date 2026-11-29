@@ -540,21 +540,40 @@ WEB_CHANGES = (
 FP_KEEP_D = 2
 
 
-def _fp_logged(name, when, table, at, cols):
+def _fp_logged(name, when, table, at, changed):
+    """A trigger logging a row's time (before and after) when the frozen check's sums would see it: added, deleted, its
+    time moved, or one of `changed` (each as its sum reads the column) different."""
     rows = {"INSERT": [f"julianday(NEW.{at})"], "DELETE": [f"julianday(OLD.{at})"],
             "UPDATE": [f"julianday(OLD.{at})", f"julianday(NEW.{at})"]}[when]
-    cond = (" WHEN " + " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in (at,) + cols)) if when == "UPDATE" else ""
+    cond = ""
+    if when == "UPDATE":
+        cond = " WHEN " + " OR ".join([f"julianday(OLD.{at}) IS NOT julianday(NEW.{at})"]
+                                      + [f"({e.format(r='OLD')}) IS NOT ({e.format(r='NEW')})" for e in changed])
     return (f"CREATE TRIGGER IF NOT EXISTS {name} AFTER {when} ON {table}{cond} "
             f"BEGIN INSERT INTO fp_changes (jd) VALUES {', '.join(f'({r})' for r in rows)}; END")
 
 
-FP_TABLES = {"scans": ("scanned_at", ("excluded", "complete", "session_id", "crawl_id", "room")),
-             "sales": ("seen_at", ("unit_price", "quantity", "listing_id", "id")),
-             "crawls": ("started_at", ("finished_all", "channel_confirmed", "server_shop_count", "room"))}
+# each column as research/lean/fair.py _frozen_fps sums it: COUNT(x) sees only NULL or not; TOTAL(x) a NULL as 0; and
+# TOTAL(channel_confirmed IS 0) only 0 or not (a crawl's channel confirmed later, NULL to 2: no change, as the refresh
+# reads `IS NOT 0` either way; review 2026-11-29: it forced builds from the start several times a day)
+_TOTAL = "IFNULL({r}.%s, 0)"
+FP_TABLES = {"scans": ("scanned_at", ["{r}.excluded IS NULL"] + [_TOTAL % c for c in ("complete", "session_id", "crawl_id", "room")]),
+             "sales": ("seen_at", [_TOTAL % c for c in ("unit_price", "quantity", "listing_id")] + ["{r}.id"]),
+             "crawls": ("started_at", [_TOTAL % "finished_all", "{r}.channel_confirmed IS 0",
+                                       _TOTAL % "server_shop_count", _TOTAL % "room"])}
 FP_CHANGES = ("CREATE TABLE IF NOT EXISTS fp_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, jd REAL, "
               "at REAL NOT NULL DEFAULT (julianday('now')))",
               "CREATE INDEX IF NOT EXISTS fp_changes_at ON fp_changes(at)") + tuple(
     _fp_logged(f"fp_{t}_{w.lower()[:3]}", w, t, at, cols) for t, (at, cols) in FP_TABLES.items() for w in ("INSERT", "UPDATE", "DELETE"))
+# A listing changed or taken out after it came in, as research/lean/fair.py same_item_ids counts it (its name, its id,
+# whether its price came from the server's data): the refresh counts the listings again whole instead of going on from
+# the counts it kept (review 2026-11-29: a PC's re-sent listing could otherwise leave them off until the daily count)
+SID_CHANGES = ("CREATE TABLE IF NOT EXISTS sid_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+               "at REAL NOT NULL DEFAULT (julianday('now')))",
+               "CREATE TRIGGER IF NOT EXISTS sid_listings_upd AFTER UPDATE ON listings WHEN OLD.item_name IS NOT NEW.item_name "
+               "OR OLD.item_id IS NOT NEW.item_id OR (OLD.raw_price LIKE '%(server data)') IS NOT (NEW.raw_price LIKE '%(server data)') "
+               "BEGIN INSERT INTO sid_changes (at) VALUES (julianday('now')); END",
+               "CREATE TRIGGER IF NOT EXISTS sid_listings_del AFTER DELETE ON listings BEGIN INSERT INTO sid_changes (at) VALUES (julianday('now')); END")
 
 
 def ensure_web_changes(db):
@@ -562,7 +581,7 @@ def ensure_web_changes(db):
     makes it, then these)."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sales'").fetchone():
         have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        for statement in WEB_CHANGES + FP_CHANGES:
+        for statement in WEB_CHANGES + FP_CHANGES + SID_CHANGES:
             if not statement.startswith("CREATE TRIGGER") or statement.split(" ON ")[1].split()[0] in have:
                 db.execute(statement)   # (a table not made yet: its triggers later, and the refresh reads it whole till then)
 
@@ -603,10 +622,16 @@ def record_sales():
                 # Once: if more than 1% of the scans fail (a bug in new rules), the rebuild is rolled back and
                 # logged, the sales stay as they were, and it's tried again at the next start.
                 state["rebuild"], state["last_rebuild"] = False, time.time()
+                # (every sale and every scan's session worked out again: millions of log rows for what one mark says;
+                #  the triggers are back with the marks below, in the same transaction)
+                for (name,) in DB.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name GLOB 'web_*' OR "
+                                          "name GLOB 'fp_*' OR name GLOB 'sid_*')").fetchall():
+                    DB.execute(f"DROP TRIGGER {name}")
                 sales.rebuild(DB, error_share=0.01)
                 ensure_web_changes(DB)   # (a rebuild of an older layout dropped the sales table and its triggers)
                 DB.execute("INSERT INTO web_changes (tbl, row_id) VALUES ('*', 0)")   # every sale: the store filled again
                 DB.execute("INSERT INTO fp_changes (jd) VALUES (-1e18)")   # (and the refresh's whole past changed)
+                DB.execute("INSERT INTO sid_changes DEFAULT VALUES")
                 DB.execute("DELETE FROM sales_rules")
                 DB.execute("INSERT INTO sales_rules (version) VALUES (?)", (rules_version(),))
             else:
@@ -639,6 +664,7 @@ def worker():
                 trim_web_changes()
                 with write_lock:
                     DB.execute("DELETE FROM fp_changes WHERE at < julianday('now') - ?", (FP_KEEP_D,))
+                    DB.execute("DELETE FROM sid_changes WHERE at < julianday('now') - ?", (FP_KEEP_D,))
                     DB.commit()
             except Exception as e:   # noqa: BLE001
                 print(f"web_changes trim: {type(e).__name__}: {e}", flush=True)

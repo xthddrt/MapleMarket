@@ -155,14 +155,21 @@ def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
     """harness/data.py same_item_ids: {screen-era id: the server's id} of a name several game items share. With st and
     kept_ok (nothing before the last cut changed: the frozen check), from the counts kept by the last run and the listings
     added since (owner, 2026-11-29: "keep improving": the whole count read 544 MB a run); a whole count otherwise, and
-    once a day against the kept ones (a difference is logged; the whole count is kept)."""
+    once a day against the kept ones (a difference is logged; the whole count is kept). The kept counts are used only when
+    the central server's log of listings changed or taken out (central_server.SID_CHANGES) has nothing new since they were
+    kept: a listing a PC sends again with another name, id or price source is counted again whole."""
     shared = sorted(r[0] for r in db.execute("SELECT name FROM game_items GROUP BY name HAVING count(*) > 1"))
-    sql = ("SELECT item_name, item_id, raw_price LIKE '%(server data)', count(*) FROM listings WHERE item_id IS NOT NULL "
+    sql = ("SELECT item_name, item_id, COALESCE(raw_price LIKE '%(server data)', 0), count(*) FROM listings WHERE item_id IS NOT NULL "
            "AND item_name IN (SELECT value FROM json_each(?)) {} GROUP BY 1, 2, 3")
     kept = meta(st, "sid") if st is not None else None
     now = time.time()
     counts = None
-    if kept_ok and kept and kept["shared"] == shared and last_listing is not None:
+    have = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'trigger')")}
+    seq = None
+    if {"sid_changes", "sid_listings_upd", "sid_listings_del"} <= have:
+        seq = (db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sid_changes'").fetchone() or (0,))[0]
+    if (kept_ok and kept and kept["shared"] == shared and last_listing is not None and seq is not None
+            and kept.get("log") == seq):
         counts = {k: v for k, v in kept["n"].items()}
         for name, iid, server, n in db.execute(sql.format("AND id > ? AND id <= ?"), (json.dumps(shared), kept["last"], last_listing)):
             k = f"{name}\t{iid}\t{server}"
@@ -176,7 +183,7 @@ def same_item_ids(db, st=None, kept_ok=False, last_listing=None, log=print):
                 "entries); the whole count kept")
         counts, kept = whole, {"full_at": now}
     if st is not None and last_listing is not None:
-        set_meta(st, "sid", {"shared": shared, "last": last_listing, "n": counts, "full_at": kept.get("full_at", now)})
+        set_meta(st, "sid", {"shared": shared, "last": last_listing, "n": counts, "full_at": kept.get("full_at", now), "log": seq})
     seen, n_srv = {}, {}
     for k, n in counts.items():
         name, iid, server = k.split("\t")

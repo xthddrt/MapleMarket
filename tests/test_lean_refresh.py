@@ -239,12 +239,13 @@ def main():
             quiet = lambda m: None   # noqa: E731
             m = Market(os.path.join(tmp, "db.sqlite"))
             if with_log:   # the central server's log of what changes the frozen past (central_server.FP_CHANGES)
-                for q in cs.FP_CHANGES:
+                for q in cs.FP_CHANGES + cs.SID_CHANGES:
                     m.db.execute(q)
             m.step(60)
             m.db.close()
             refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
-            for more in (8, 30):       # two more runs: 8 hours on, then 30
+            for more in (20, 8):   # two more runs: 20 hours on (a build from the start whose last slice of equipment
+                #                     rows would start inside the tab's 24 h without the fix: review 2026-11-29), then 8
                 m.db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
                 m.step(more)
                 m.db.close()
@@ -260,6 +261,9 @@ def main():
                 eq = [json.load(open(os.path.join(tmp, o, "equip_deviation_web", "quotes.json"))) for o in ("o1", "o2")]
                 strip = lambda j: sorted(json.dumps(x[:16] + x[19:]) for x in j["rows"])   # noqa: E731  (less this run's own numbers)
                 checks.append((f"{tag}{more} h on: the Equipment tab's rows the same either way", strip(eq[0]) == strip(eq[1]), True))
+                counts = lambda j: {k: j["meta"][k] for k in ("n", "n_timed", "n_unpriced", "since", "until")}   # noqa: E731
+                checks.append((f"{tag}{more} h on: the Equipment tab's counts (unpriced rows too) the same either way",
+                               counts(eq[0]) == counts(eq[1]) or (counts(eq[0]), counts(eq[1])), True))
             # the buyer's equipment table: a group's "w" is its copies of the last 3 days at their newest listing (whoever lists
             # the copy now, at its latest price), not seen sold since: each seller's cheapest, 3 sellers (equip_feed.price's cap;
             # owner, 2026-11-26). Worked out here from the database alone, after a run that went on from the kept rows.
@@ -313,6 +317,29 @@ def main():
             st_.close()
             checks.append((tag + "what the next run checks the past by", (kept.get("fp") == "null", kept.get("fp_log") != "null"),
                            (True, True) if with_log else (False, False)))
+            if with_log:   # an old crawl's channel confirmed later (NULL to 2): what the refresh reads is the same, no build
+                db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
+                old = db.execute("SELECT MIN(id) FROM crawls").fetchone()[0]
+                db.execute("UPDATE crawls SET channel_confirmed = NULL WHERE id = ?", (old,))
+                db.execute("UPDATE crawls SET channel_confirmed = 2 WHERE id = ?", (old,))
+                db.commit()
+                db.close()
+                r6 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
+                checks.append((tag + "an old crawl's channel confirmed later: went on from what was kept", r6["whole"], None))
+                db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
+                db.execute("UPDATE crawls SET channel_confirmed = 0 WHERE id = ?", (old,))
+                db.commit()
+                db.close()
+                r7 = refresh.refresh(os.path.join(tmp, "db.sqlite"), os.path.join(tmp, "s1"), os.path.join(tmp, "o1"), quiet)
+                checks.append((tag + "... shown wrong (0): built from the start", bool(r7["whole"]), True))
+                # a listing sent again with another name: the shared names counted again whole (the log of listings)
+                db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
+                n_sid = db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sid_changes'").fetchone()
+                db.execute("UPDATE listings SET item_name = item_name || ' ' WHERE id = (SELECT MIN(id) FROM listings)")
+                db.commit()
+                checks.append((tag + "a listing's name changed: logged for the shared names' counts",
+                               db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'sid_changes'").fetchone() != n_sid, True))
+                db.close()
             if with_log:   # the log's rows since the last run trimmed before a run read them: the tables read whole
                 m.db = sqlite3.connect(os.path.join(tmp, "db.sqlite"))
                 m.step(3)
