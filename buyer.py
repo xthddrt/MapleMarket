@@ -1526,7 +1526,7 @@ def _rush_key(key):
     """A key as the scraper presses one (shop_reader.press_key: held 40-80 ms) and as long a gap after (owner,
     2026-11-24: the buy's inputs at the scraper's speeds; was 40 ms and 40 ms, fixed)."""
     sr.press_key(key)
-    time.sleep(random.uniform(0.04, 0.08))
+    time.sleep(random.uniform(0.04, 0.08) * sr.BUYER_PACE[0])
 
 
 AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before leaving the room, once a trip's buying is
@@ -1536,7 +1536,7 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
 
 def after_buy_pause():
     sr.RUSH = False   # (the buying done: a person's pace from here, shop_reader.human)
-    time.sleep(random.uniform(*AFTER_BUY_PAUSE_S))
+    time.sleep(random.uniform(*AFTER_BUY_PAUSE_S) * sr.BUYER_PACE[0])
 
 
 # Alone in the shop (owner, 2026-11-28: "the part slower i want is when you are in the shop itself ... use packet data
@@ -1547,6 +1547,13 @@ def after_buy_pause():
 CALM_CLICK_S = (0.2, 0.6)     # before the row's double-click
 CALM_SETTLE_S = (0.05, 0.25)  # after each box is drawn, before its Enter
 CALM_OFF = "calm_off.txt"     # this file in the checkout: never (the switch, read at every buy: no restart needed)
+CALM_SLOWER = 1.125           # those two pauses times this (owner, 2026-11-28: "the calm buy part where you are in store and
+#                               nobody else is there, you can slow that down by 10-15% ish")
+ORDER_PACE = 1.075   # every input of the buy-order runner, shop_reader.BUYER_PACE (task_runner --orders-only sets it; owner,
+#                      2026-11-28: "see all the actions it takes and slow it down by 5 to 10%. its just a little too fast")
+QTY_PACE = 0.925     # a buy of more than 1, from its quantity box to the end: every input, settle and calm pause at this
+#                      instead (owner: "the part where if it did have more than 1 quantity that entire entry needs to be
+#                      speed up 5 to 10%"); buy_row_rush puts ORDER_PACE back
 
 
 def _alone():
@@ -1594,7 +1601,11 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)
         _tr(f"try {attempt + 1}: start", f0, row=row, bundles=bundles, price=price, checked=checked)
-        outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked, listed)
+        saved_pace = sr.BUYER_PACE[0]
+        try:
+            outcome = _buy_row_rush(hwnd, anchor, row, bundles, price, left, expect, frames, checked, listed)
+        finally:
+            sr.BUYER_PACE[0] = saved_pace   # (QTY_PACE only for a quantity box's entry)
         checked = checked or any(name == "before" for name, _ in frames)
         _tr(f"try {attempt + 1}: {outcome}", None, steps=steps_text())
         if outcome == "bought" and _server_bought(t_try, expect, 0.3):
@@ -1712,9 +1723,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     frames.append(("before", f))
     STEPS.append(("checked", time.time()))
     _tr("row checked: the offer" + (" by the server's list" if listed else "") + ", not sold", f, row=row)
-    calm = [_alone()]
+    calm, quick = [_alone()], [False]
     if calm[0]:
-        calm[0] = _calm_pause(*CALM_CLICK_S)
+        calm[0] = _calm_pause(*(t * CALM_SLOWER for t in CALM_CLICK_S))
         _tr("alone in the shop: a person's pause before the click" if calm[0] else
             "someone came into the shop: full speed from here", None)
     t_click = time.time()
@@ -1759,9 +1770,9 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
                 crop = now
                 break
             crop = now
-        time.sleep(RUSH_SETTLE_S)
+        time.sleep(RUSH_SETTLE_S * sr.BUYER_PACE[0])
         if calm[0]:
-            calm[0] = _calm_pause(*CALM_SETTLE_S)
+            calm[0] = _calm_pause(*(t * (QTY_PACE if quick[0] else CALM_SLOWER) for t in CALM_SETTLE_S))
             if not calm[0]:
                 _tr("someone came into the shop: full speed from here", None)
         return crop
@@ -1800,8 +1811,10 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     frames.append(("first_box", f))
     STEPS.append(("first box", time.time()))
     _tr("first box", f)
-    first = settled(ok, first)
     qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
+    if qty > 1:   # (its quantity box: from here to the end of the buy at QTY_PACE)
+        quick[0], sr.BUYER_PACE[0] = True, QTY_PACE
+    first = settled(ok, first)
     if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12; it holds a selected 1)
         for _ in range(4):
             _rush_key("backspace")

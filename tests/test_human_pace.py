@@ -87,6 +87,41 @@ sr.HUMAN, sr.RUSH = True, True
 buyer.time.sleep = lambda s: None
 buyer.after_buy_pause()
 checks.append(("after the buy (buyer.after_buy_pause): a person's pace again", sr.human(), True))
+# the buy-order runner's BUYER_PACE (owner, 2026-11-28: every input 5-10% slower; a quantity box's entry 5-10% faster)
+import random  # noqa: E402
+
+
+def same_draws(pace, fn):
+    sr.time.sleep = slept.append   # (buyer.time.sleep was stubbed above: the same time module)
+    sr.BUYER_PACE[0] = pace
+    random.seed(7)
+    slept.clear()
+    fn()
+    return sum(slept)
+
+
+for label, human_on, rush_on in (("a person's pace", True, False), ("on the way to a purchase (RUSH)", True, True)):
+    sr.HUMAN, sr.RUSH = human_on, rush_on
+    base = same_draws(1.0, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
+    slow = same_draws(buyer.ORDER_PACE, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
+    quick = same_draws(buyer.QTY_PACE, lambda: (click_waits(), sr.press_key("esc"), glide(300)))
+    checks.append((f"{label}: every glide, rest, press and key at ORDER_PACE 7.5% slower, at QTY_PACE 7.5% quicker",
+                   (round(slow / base, 3), round(quick / base, 3)), (buyer.ORDER_PACE, buyer.QTY_PACE)))
+sr.BUYER_PACE[0] = 1.0
+checks.append(("the scrapers' pace is untouched (BUYER_PACE 1.0 unless task_runner --orders-only sets it)",
+               (sr.BUYER_PACE[0], 1.05 <= buyer.ORDER_PACE <= 1.10, 0.90 <= buyer.QTY_PACE <= 0.95,
+                1.10 <= buyer.CALM_SLOWER <= 1.15), (1.0, True, True, True)))
+sr.BUYER_PACE[0] = buyer.ORDER_PACE
+saved_inner = buyer._buy_row_rush
+buyer._buy_row_rush = lambda *a, **k: (sr.BUYER_PACE.__setitem__(0, buyer.QTY_PACE), "bought")[1]
+buyer.sr.grab, buyer._coin_box, buyer._tr, buyer._server_bought = (lambda h: None), (lambda f, a: None), (lambda *a, **k: None), (lambda *a: True)
+buyer.sr.find_anchor = lambda f: (0, 0)
+try:
+    buyer.buy_row_rush(None, (0, 0), 0)
+finally:
+    buyer._buy_row_rush = saved_inner
+checks.append(("a quantity box's QTY_PACE ends with its buy: ORDER_PACE again after", sr.BUYER_PACE[0], buyer.ORDER_PACE))
+sr.BUYER_PACE[0] = 1.0
 
 bad = 0
 for name, got, want in checks:

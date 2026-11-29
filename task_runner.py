@@ -448,6 +448,7 @@ try:
         import buyer
         buyer.ORDERS_RUNNER = True   # (the one process that may buy: buy orders only)
         sr.HUMAN = True   # (a person's pace for every input but the way to a purchase: shop_reader.human)
+        sr.BUYER_PACE[0] = buyer.ORDER_PACE   # (every input 7.5% slower than the scraper's and the person's paces; owner, 2026-11-28)
         import online   # (the lone buyer's login limit, 16 h in any 24 h: online.py)
         try:
             hwnd = sr.find_game_window()

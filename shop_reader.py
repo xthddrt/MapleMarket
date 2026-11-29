@@ -393,6 +393,9 @@ HUMAN_HOVER_S = (0.09, 0.18)     # the cursor resting on its point before the pr
 HUMAN_KEY_S = (0.06, 0.1)        # a key held (the scraper: 0.04-0.08)
 HUMAN_REPEAT_S = (0.05, 0.11)    # between taps of the same key (backspaces), no look
 HUMAN_DOUBLE_S = (0.07, 0.12)    # between a double-click's presses (the scraper: 0.06-0.10)
+BUYER_PACE = [1.0]   # every glide, press, rest before a press and key of this process times this: the buy-order runner's
+# (task_runner --orders-only: buyer.ORDER_PACE, its quantity entry buyer.QTY_PACE; owner, 2026-11-28: "slow it down by 5
+# to 10%. its just a little too fast"), the scrapers' 1.0
 HUMAN_PACE = [1.0]   # the look, glide, key and typing times above times this; the rest on a point before a press isn't
                      # (the game must see the cursor there first; it is for a placed point the cursor rests on already): store.add_listing's LIST_PACE while it fills the store
 _last_key = [None, 0.0]
@@ -433,7 +436,7 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
         return
     if duration is None and human():
         duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
-    duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15)
+    duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
     # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
     # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
     side = lambda f, b: (sx + dx * f - dy / dist * b, sy + dy * f + dx / dist * b)   # noqa: E731
@@ -473,9 +476,9 @@ def press_key(key):
     ("left", "right", "up", "down", "shift", "esc", "enter", "alt", "ctrl", or a letter/digit like "m")."""
     if human():
         again = _last_key[0] == key and time.time() - _last_key[1] < 0.6
-        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0])
+        time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0] * BUYER_PACE[0])
     key_down(key)
-    time.sleep(random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(0.04, 0.08))
+    time.sleep((random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(0.04, 0.08)) * BUYER_PACE[0])
     key_up(key)
     _last_key[:] = [key, time.time()]
 
@@ -531,7 +534,7 @@ def press():
     # 2026-11-12 15:05; at 40-90 ms the game missed whole double-clicks on a channel and on shops under load)
     nested = getattr(getattr(gio, "linux", None), "NESTED", False)
     hold = random.uniform(0.08, 0.13) if nested else FAST_PRESS_S if FAST else random.uniform(0.04, 0.09)
-    time.sleep(hold)
+    time.sleep(hold if FAST else hold * BUYER_PACE[0])
     gio.mouse_up()
 
 
@@ -552,7 +555,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     last one opened; owner, 2026-11-23): no wobble added, no glide when the cursor is there already, a short pause."""
     global _last_click
     if human():
-        time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0])   # (a person sees the target, then moves)
+        time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0] * BUYER_PACE[0])   # (a person sees the target, then moves)
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
@@ -569,9 +572,9 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     # Let the game register the hover before pressing; a press it doesn't see coming can be
     # taken as a drag that moves the window instead of pressing the button.
     # (a placed point the cursor already rests on: its hover at HUMAN_PACE too, the game saw it there)
-    time.sleep(human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
-               else random.uniform(*PLACED_HOVER_S) if there
-               else FAST_HOVER_S if FAST else random.uniform(0.1, 0.14))
+    time.sleep(FAST_HOVER_S if FAST and not human() and not there else BUYER_PACE[0] * (
+        human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
+        else random.uniform(*PLACED_HOVER_S) if there else random.uniform(0.1, 0.14)))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click
         # (e.g. the scroll arrow scrolling two pages). Wait that out.
@@ -581,8 +584,8 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
             time.sleep(wait + random.uniform(0, 0.1))
     press()
     if double:
-        time.sleep(random.uniform(*FAST_GAP_S) if FAST else random.uniform(*HUMAN_DOUBLE_S) if human()
-                   else random.uniform(0.06, 0.1))
+        time.sleep(random.uniform(*FAST_GAP_S) if FAST else BUYER_PACE[0] * (random.uniform(*HUMAN_DOUBLE_S) if human()
+                   else random.uniform(0.06, 0.1)))
         if not FAST and random.random() < 0.4:
             # (a pixel's drift between the presses, at once: as a glide it added ~0.08 s to 40% of double-clicks;
             #  owner, 2026-11-23: "i want fast ones. so don't make it slow at all")
