@@ -1423,10 +1423,11 @@ def _add_listing(hwnd, e):
         _cancel_to_sell(hwnd, at)
         MISS_MOVED[0] = False
         return False, STOPPED
-    # (The box opens with the count at 1 and the price empty: a few backspaces, not 6 and 12; a retype below clears all.)
-    fields = [(TO_SELL_PRICE, e["price"], 2)]
+    # (The box opens with the count at 1 and the price empty: one backspace for the count, none for the price (were 3 and
+    # 2: ~70 keys a store for nothing; owner, 2026-11-29: "reduce useless inputs"); a misread retype below clears all.)
+    fields = [(TO_SELL_PRICE, e["price"], 0)]
     if e["kind"] not in ("NX", "equip") or e["count"] != 1:   # (a piece: the count stays 1)
-        fields.append((TO_SELL_COUNT, e["count"], 3))
+        fields.append((TO_SELL_COUNT, e["count"], 1))
     random.shuffle(fields)   # (either first, as a person might: each field is clicked before it's typed in)
     for (fx, fy), value, width in fields:
         set_field(hwnd, at[0] + fx, at[1] + fy, value, width=width)

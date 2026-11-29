@@ -197,6 +197,8 @@ def minimap_state(frame, ocr=True):
 
 
 QUICK_PRESS_WAIT_S = 0.35   # after an M press, how long the quick way looks for the wanted state (it shows in 0.03 s)
+PINNED_SHOW_S = 1.0         # (PINNED) after a fade ends, up to this long for the panel to show before any M
+PINNED_WAIT_MAX_S = 5.0     # ... and at most this long in all (a loading screen that doesn't end)
 
 
 def keep_minimap_bottom_right(hwnd, log=print):
@@ -230,8 +232,21 @@ def set_minimap(hwnd, want):
     (no OCR: in a room, whose own minimap panel the pictures don't know, every look fell back to OCR, 0.5-1.3 s,
     and collapsing took 2.4 s a room); if that doesn't get there, the careful way (_set_minimap_careful)."""
     if PINNED:   # (always the full state: a look, and M only if it isn't; no toggling)
-        keep_minimap_bottom_right(hwnd)
         want = "full"
+        # M only once the panel could show: right after a channel change or a portal the game is still fading in, the
+        # panel unseen, and each M cycled it full -> collapsed -> compact -> full (3 presses after every channel change
+        # on the buyer, 2026-11-29 06:21; owner: "there should be no more toggling of minimaps")
+        start = quiet = time.time()
+        while time.time() - start < PINNED_WAIT_MAX_S:
+            f = sr.grab(hwnd)
+            if minimap_state(f, ocr=False) is not None:
+                break
+            if _went_dark(f):
+                quiet = time.time()
+            elif time.time() - quiet >= PINNED_SHOW_S:
+                break
+            time.sleep(0.05)
+        keep_minimap_bottom_right(hwnd)
         if minimap_state(sr.grab(hwnd), ocr=False) == want:
             return True
     for _ in range(4):
@@ -860,6 +875,9 @@ RUSH_UP_WITHIN = 2.5    # minimap pixels before the portal's spot: from here Up 
                         #  its learned spot 93.5, where standing at 94.5 had failed: the walking dot lags the character, so
                         #  the Ups came past the portal's zone; neighbouring portals are ~10 px apart)
 RUSH_PASS = 1.5         # this far past the spot without getting through: stop (then the careful way)
+RUSH_UP_GAP_S = (0.06, 0.10)   # between two Ups of a rush: a quick person's taps (~7 a second), not one on every look (~20
+                               # a second: 6 in 0.3 s where one took us in, 2026-11-29; owner: "reduce useless inputs");
+                               # the portal's ~60 px zone takes ~0.37 s to walk through: 3-4 Ups in it
 ROOM_MINIMAP_COVER = (165, 125)   # a room's compact minimap panel covers x < 165, y < 125: a sign there needs it collapsed
 SETTLE_MAX_S = 2.5      # after arriving, up to this long for the view around the order's sign to stop moving
 SETTLE_DIFF = 4.0       # mean grey difference between two looks under which the view is still
@@ -905,7 +923,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         # (toward the Entrance's exit: by the clock, not the dot, which can read another player's; see EXIT_PORTAL_X)
         end = min(end, time.time() + max(0.0, pos[0] - EXIT_DOT - EXIT_CLEAR) * MINIMAP_SCALE
                   / (WALK_SPEED * RUSH_SPEED_MARGIN))
-    ups, why, last, past = [], "out of time", None, 0
+    ups, why, last, past, next_up = [], "out of time", None, 0, 0.0
     sr.key_down(direction)
     t_hold = time.time()
     try:
@@ -930,11 +948,12 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
                 log("  not on the portal's floor: the rush stopped")
                 why = "off the portal's floor"
                 break
-            if to_go <= RUSH_UP_WITHIN:
+            if to_go <= RUSH_UP_WITHIN and time.time() >= next_up:
                 ups.append(d[0])
                 sr.key_down("up")
                 time.sleep(random.uniform(0.03, 0.06))   # (was 0.03 s every tap: the same hold dozens of times a rush)
                 sr.key_up("up")
+                next_up = time.time() + random.uniform(*RUSH_UP_GAP_S)
     finally:
         sr.key_up(direction)
         sr.key_up("up")
@@ -1064,8 +1083,8 @@ def enter_room_rush(hwnd, room, sign=None, log=print):
     t_in = time.time()
     if room in JUMP_ROOMS:
         sr.press_key("shift")   # (as enter_room: the shops' points were seen with the camera raised)
-    if sign is not None and sign[0] < ROOM_MINIMAP_COVER[0] and sign[1] < ROOM_MINIMAP_COVER[1]:
-        if not set_minimap(hwnd, "collapsed"):
+    if sign is not None and not PINNED and sign[0] < ROOM_MINIMAP_COVER[0] and sign[1] < ROOM_MINIMAP_COVER[1]:
+        if not set_minimap(hwnd, "collapsed"):   # (pinned bottom right, the panel covers no sign there)
             log("  couldn't collapse the minimap")
             return False
     if sign is not None:   # still: two looks in a row alike around the sign
