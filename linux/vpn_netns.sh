@@ -47,8 +47,9 @@ clear_wg() { for w in $(ip -n "$NS" -br link show type wireguard 2>/dev/null | a
 mark_wg() { for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done; }
 # The tunnel carries the sandbox's traffic out, asked the way pasta sends it (as the user, through the kill switch):
 # mystvpn says "Connected: yes" over an exit that reaches nothing (:6's Calgary exit went dead, 2026-11-26 07:33)
+# (4 s, once more on a failure: a dead exit is known in ~8 s, not 30; owner, 2026-11-29: "minimum time per try")
 reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
-                curl -s -o /dev/null --max-time 10 --retry 2 --retry-all-errors https://1.1.1.1/cdn-cgi/trace; }
+                curl -s -o /dev/null --max-time 4 --retry 1 --retry-all-errors https://1.1.1.1/cdn-cgi/trace; }
 # How fast the exit is to the game (owner, 2026-11-29: "be more selective in the vpn before we choose it ... so that we get
 # less of these slow ones"): the median TCP connect time, ms, to the game's servers on AWS in Oregon (the launcher's
 # 35.164.63.25:443; the channel servers are beside it), asked as the sandbox's user through the tunnel; 9999: no answer.
@@ -57,6 +58,9 @@ reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --cl
 GAME_MS_MAX=100      # a new exit IP: at most this
 GAME_MS_KNOWN=130    # an IP this display had before (a new one asks the owner to sign in): at most this
 PLACES_OWN=3         # the display's own last cities tried first (the account stays in 2-3 places)
+TRIES=3              # exits measured at most in one connect, then the fastest of them is kept (owner, 2026-11-29: "just pick
+                     # the best of 3 tries. if you can't find one that meets the 100ms")
+ATTEMPTS_MAX=6       # connects at most, those that gave no exit or a dead one included
 FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto")
 # (the places after the display's own: the game's servers are in Oregon; measured 2026-11-29 from Regina: Quebec 82 ms,
 #  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet)
@@ -67,16 +71,16 @@ fast_enough() {   # $1: the exit IP now up; LAST_MS: its game_ms
 game_ms() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups python3 -I -c '
 import socket, statistics, time
 ts = []
-for _ in range(5):
-    s = socket.socket(); s.settimeout(2); t = time.time()
+for _ in range(3):   # (3 quick asks, ~0.5 s; was 5 with 0.2 s apart)
+    s = socket.socket(); s.settimeout(1.5); t = time.time()
     try:
         s.connect(("35.164.63.25", 443)); ts.append((time.time() - t) * 1000)
     except OSError:
         pass
     finally:
         s.close()
-    time.sleep(0.2)
-print(round(statistics.median(ts)) if len(ts) >= 3 else 9999)'; }
+    time.sleep(0.05)
+print(round(statistics.median(ts)) if len(ts) >= 2 else 9999)'; }
 # The saved Mysterium connection again, same exit IP (owner, 2026-11-22: "Yes, build it"): mystvpn always asks with
 # reset_connection true, which hands out a new IP every time (4 of 4, mm5 2026-11-22); false gives back the
 # connection Mysterium still holds for this key: the same IP, also after the tunnel was gone 3 min. `disconnect` ends
@@ -180,34 +184,69 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                          awk '!seen[tolower($0)]++')
               [ -n "$places" ] || { echo "$NS: no country given and no place to try" >&2; exit 2; }
          fi
-         n_places=$(wc -l <<< "$places"); taken=$(others_ips); ip=""; k=0
+         # At most TRIES exits measured (ATTEMPTS_MAX connects), one try per place in order, the list from the top again
+         # when places run out; the first one fast enough is kept; none: the fastest of them (owner, 2026-11-29: "make it
+         # faster per try. minimum time per try. and second just pick the best of 3 tries. if you can't find one that
+         # meets the 100ms"; :5 that afternoon tried 3 times in each of 6 places, ~15 min, all 199-300 ms on Wi-Fi). A place
+         # Mysterium says isn't available is passed over at once. Mysterium can't hand out a chosen IP: the fastest is
+         # had again exactly when it was the saved connection (resume), else by one more connect in its place.
+         n_places=$(wc -l <<< "$places"); taken=$(others_ips); ip=""; cur=""; measured=0; attempts=0
+         best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
-             k=$((k + 1)); [ "$pcity" = - ] && pcity=""; final=$([ "$k" -eq "$n_places" ] && echo 1 || echo 0)
-             mine=$(hist_ips "$pcc" "$pcity"); tries=3; [ "$n_places" -eq 1 ] && tries=8
+             [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
+             k=$((k + 1)); [ "$pcity" = - ] && pcity=""
+             grep -qxiF "$pcc $pcity" <<< "$unavailable" && continue
+             mine=$(hist_ips "$pcc" "$pcity")
              if [ "$k" -eq 1 ] && ip=$(resume "$pcc" "$pcity") && ! grep -qxF "$ip" <<< "$taken"; then
-                 if reaches && fast_enough "$ip"; then echo "$NS: resumed its saved connection: exit IP $ip"; break; fi
-                 echo "$NS: its saved connection's exit IP $ip reaches nothing or is slow to the game: another" >&2; ip=""
-             else ip=""; fi
-             for try in $(seq 1 $tries); do
-                 # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
-                 myst disconnect >/dev/null 2>&1 || true
-                 clear_wg
-                 ip=""
-                 myst connect --ip-type residential --country "$pcc" ${pcity:+--city "$pcity"} >/dev/null &&
+                 attempts=$((attempts + 1))
+                 if reaches; then
+                     measured=$((measured + 1))
+                     if fast_enough "$ip"; then echo "$NS: resumed its saved connection: exit IP $ip ($LAST_MS ms)"; cur=$ip; break; fi
+                     echo "$NS: its saved connection's exit IP $ip is slow to the game ($LAST_MS ms) ($measured/$TRIES)" >&2
+                     best_ms=$LAST_MS; best_place="$pcc $pcity"; best_saved=1
+                 else
+                     echo "$NS: its saved connection's exit IP $ip reaches nothing" >&2
+                 fi
+             fi
+             [ "$measured" -ge "$TRIES" ] && break
+             # (down first: a dead tunnel's routes also carry mystvpn's own requests, "request timed out")
+             myst disconnect >/dev/null 2>&1 || true
+             clear_wg
+             ip=""; cur=""; attempts=$((attempts + 1))
+             out=$(myst connect --ip-type residential --country "$pcc" ${pcity:+--city "$pcity"} 2>&1) &&
+                 ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
+             if grep -qi "not currently available" <<< "$out"; then
+                 echo "$NS: $pcc $pcity: not available now: the next place" >&2
+                 unavailable=$(printf '%s\n%s' "$unavailable" "$pcc $pcity"); attempts=$((attempts - 1)); continue
+             fi
+             if [ -z "$ip" ] || grep -qxF "$ip" <<< "$taken"; then
+                 echo "$NS: $pcc $pcity: exit IP '${ip:-none}' is another tunnel's or missing" >&2; ip=""; continue
+             fi
+             mark_wg
+             if ! reaches; then
+                 echo "$NS: $pcc $pcity: exit IP $ip reaches nothing" >&2
+                 taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
+             fi
+             measured=$((measured + 1)); cur=$ip
+             fast_enough "$ip" && break
+             echo "$NS: $pcc $pcity: exit IP $ip is slow to the game ($LAST_MS ms) ($measured/$TRIES)" >&2
+             if [ "$LAST_MS" -lt "$best_ms" ]; then best_ms=$LAST_MS; best_place="$pcc $pcity"; best_saved=0; best_ip=$ip; fi
+         done 3< <(for _ in $(seq "$ATTEMPTS_MAX"); do printf '%s\n' "$places"; done)
+         ip=$cur
+         if [ -n "$best_place" ] && ! { [ -n "$ip" ] && [ "${LAST_MS:-99999}" -le "$best_ms" ]; }; then
+             # (none fast enough: the fastest of them again, unless the one up now is it)
+             if [ "${best_ip:-}" != "" ] && [ "$ip" = "${best_ip:-}" ]; then :
+             elif [ "$best_saved" = 1 ] && ip=$(resume ${best_place}) && reaches; then
+                 echo "$NS: none at the game's 100 ms: the fastest, its saved connection, again: exit IP $ip" >&2
+             else
+                 myst disconnect >/dev/null 2>&1 || true; clear_wg; ip=""
+                 read -r pcc pcity <<< "$best_place"
+                 myst connect --ip-type residential --country "$pcc" ${pcity:+--city "$pcity"} >/dev/null 2>&1 &&
                      ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
-                 if [ -z "$ip" ] || grep -qxF "$ip" <<< "$taken"; then
-                     echo "$NS: $pcc $pcity: exit IP '${ip:-none}' is another tunnel's or missing ($try/$tries)" >&2; ip=""; continue
-                 fi
-                 mark_wg
-                 if ! reaches; then
-                     echo "$NS: $pcc $pcity: exit IP $ip reaches nothing ($try/$tries)" >&2
-                     taken=$(printf '%s\n%s' "$taken" "$ip"); ip=""; continue
-                 fi
-                 fast_enough "$ip" && break 2
-                 [ "$final" = 1 ] && [ "$try" -eq "$tries" ] && break 2   # (nothing fast anywhere: this one stays)
-                 echo "$NS: $pcc $pcity: exit IP $ip is slow to the game ($LAST_MS ms): another ($try/$tries)" >&2; ip=""
-             done
-         done 3<<< "$places"
+                 if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then mark_wg; reaches || ip=""; else ip=""; fi
+                 echo "$NS: none at the game's 100 ms: the fastest place ($best_place, $best_ms ms) again: exit IP ${ip:-none}" >&2
+             fi
+         fi
          [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP in $n_places place(s): disconnected" >&2; exit 1; }
          echo "$NS: exit IP $ip, $(game_ms) ms to the game ($(myst status 2>/dev/null | awk '/^Country:/{c=$2} /^City:/{print c, $2}'))"
          mark_wg ;;
