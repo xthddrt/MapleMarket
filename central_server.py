@@ -1384,6 +1384,7 @@ PCS_RETIRED = {"linux3", "richard-linux", "linux-B"}   # PCs no longer used, lef
 PC_ACCOUNTS = os.path.join(ROOT, "pc_accounts.json")   # {machine: its Google account}, on the server only (not in git): for a
                                                      # PC whose log hasn't named its account (pc_account)
 _ACCOUNTS = [0, {}]   # (the last pc_log id read for accounts, {machine: account})
+PCS_WAITING_RE = r"waiting for buy orders|our store sold"   # (a buyer's line that waits: pc_status)
 PCS_WAITING_S = 3600   # ... or this long while its last line says it waits for buy orders in its store, or a sale
                        # from it (the buyer logs nothing else then)
 
@@ -1413,13 +1414,33 @@ def pc_signin_wait(db, machine, since_id):
     return None if done else (row[1], _mask(row[2]))
 
 
+PCS_BUSY_RE = r"^=== (a buy order|buy order trip|no buy order waiting: our store|to the NPC|a relist asked for)"
+
+
+def pc_busy_s(lines, since, now):
+    """Seconds from since to now a buyer was at work, from its log [(datetime, line)] in time order (owner, 2026-11-30: "for
+    this buyer seller active should be measured in percent of time live that is actually doing something ... input from
+    the wayland to buy order or sell listing"): from a stage line ('===') that starts a buy order (its store closed
+    first, the trip, the NPC after it) or its store's setup (or a relist) to the next stage line that doesn't (its store
+    standing, waiting for orders); a gap between two lines counted PCS_LIVE_S at most (a runner gone mid-trip). Checked
+    on :8's recorded inputs (moves, portals, shop clicks and buys), 2026-11-30 00:52-06:39: all 2,391 fell in these
+    stretches (within 20 s, the upload's delay), which were 20.6% of the time."""
+    busy, total = False, 0.0
+    for (t, line), nxt in zip(lines, [x[0] for x in lines[1:]] + [now]):
+        if line.startswith("==="):
+            busy = bool(re.match(PCS_BUSY_RE, line))
+        if busy:
+            total += max(0.0, (min(nxt, t + timedelta(seconds=PCS_LIVE_S)) - max(t, since)).total_seconds())
+    return total
+
+
 def pc_status(log_at, line, now, signin=None):
     """signin when the PC waits for the owner's sign-in (pc_signin_wait), else live / quiet / down by how long ago its
     last log line came, and what it said."""
     if signin:
         return "signin"
     age = _secs(log_at, now)
-    if age < PCS_LIVE_S or (re.search(r"waiting for buy orders|our store sold", line or "") and age < PCS_WAITING_S):
+    if age < PCS_LIVE_S or (re.search(PCS_WAITING_RE, line or "") and age < PCS_WAITING_S):
         return "live"
     return "quiet" if age < PCS_QUIET_S else "down"
 
@@ -1520,6 +1541,16 @@ def _pcs_make():
             if at >= week and machine not in PCS_RETIRED:
                 pcs[machine] = {"machine": machine, "name": PC_NAMES.get(machine, machine), "log_at": at, "line": _mask(line),
                                 "room_at": None, "visits_1h": 0, "starts_12h": 0, "keeper_12h": 0, "orders_24h": 0, "order_at": None}
+        # (buy orders taken in 24 h, and when the last one was done: owner, 2026-11-30, "it should give time of last buy
+        #  order done. like say 5m or 10min")
+        odb = _ops_ro()
+        try:
+            for machine, n, at in odb.execute("SELECT claimed_by, count(*), max(CASE WHEN status = 'done' THEN done_at END) "
+                                              "FROM buy_orders WHERE claimed_at >= ? GROUP BY claimed_by", (day,)):
+                if machine in pcs:
+                    pcs[machine].update(orders_24h=n, order_at=_utc(at))
+        finally:
+            odb.close()
         # (restarts: each run of a PC's runner begins its log with "Started <date> <time>"; owner, 2026-11-28: "how many
         #  restarts in last 12 hours")
         half = (now - timedelta(hours=12)).strftime(_TS)
@@ -1546,6 +1577,18 @@ def _pcs_make():
             t = datetime.fromisoformat(at).astimezone(timezone.utc)
             p["room_at"] = max(p["room_at"] or "", t.strftime(_TS))
             slots.setdefault(machine, set()).add(int((now - t).total_seconds() // PCS_SLOT_S))
+        # (a buyer, its orders taken: no rooms of its own; its Active the share of the time it was at work, pc_busy_s)
+        buyers = [m for m, p in pcs.items() if p["orders_24h"]]
+        if buyers:
+            lines = {}
+            for machine, at, line in db.execute(
+                    f"SELECT machine, at, line FROM pc_log WHERE id >= ? AND at >= ? AND machine IN ({','.join('?' * len(buyers))})",
+                    (_first_since(db, "pc_log", "at", day), day, *buyers)):
+                lines.setdefault(machine, []).append((datetime.fromisoformat(at.replace("Z", "+00:00")), line))
+            for machine, got in lines.items():
+                got.sort(key=lambda x: x[0])
+                pcs[machine]["busy_12h"] = round(100 * pc_busy_s(got, now - timedelta(hours=12), now) / 43200)
+                pcs[machine]["busy_24h"] = round(100 * pc_busy_s(got, now - timedelta(hours=24), now) / 86400)
         for machine, p in pcs.items():
             got = slots.get(machine, set())
             n12, n24 = 12 * 3600 // PCS_SLOT_S, 24 * 3600 // PCS_SLOT_S
@@ -1562,14 +1605,6 @@ def _pcs_make():
             p["signin_at"], p["signin_line"] = w if w else (None, None)
     finally:
         db.close()
-    odb = _ops_ro()
-    try:
-        for machine, at, n in odb.execute("SELECT claimed_by, max(claimed_at), count(*) FROM buy_orders WHERE claimed_at >= ? "
-                                          "GROUP BY claimed_by", (day,)):
-            if machine in pcs:
-                pcs[machine].update(orders_24h=n, order_at=_utc(at))
-    finally:
-        odb.close()
     for p in pcs.values():
         p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS), p.get("signin_at"))
     order = {"signin": 0, "live": 1, "quiet": 2, "down": 3}   # (one waiting for the owner first: it needs them)

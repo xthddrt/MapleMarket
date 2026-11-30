@@ -28,6 +28,26 @@ checks = [
     ("a room not visited in the window: as old as the window",
      cs.channel_staleness([v for v in all_rooms if v[:2] != (5, 20)], now, now - timedelta(days=1))[
          "worst_channel"], 5),
+    # (the buyer's Active: the share of the time at work, owner 2026-11-30)
+    ("the buyer: store set up 11:00-11:02, waiting, an order 11:30 (store closed, trip, back 11:31:30), its store set up "
+     "again until 11:33: 2 + 1.5 + 1.5 = 5 min at work",
+     cs.pc_busy_s([(now - timedelta(minutes=60), "=== no buy order waiting: our store"),
+                   (now - timedelta(minutes=59), "  space in room 6: 18 stores"),
+                   (now - timedelta(minutes=58), "=== our store stands: waiting for buy orders in it"),
+                   (now - timedelta(minutes=45), "our store sold 1 x Claw"),
+                   (now - timedelta(minutes=30), "=== a buy order: our store closed first"),
+                   (now - timedelta(minutes=29, seconds=45), "=== buy order trip, 11:30:15: channel 3 room 5"),
+                   (now - timedelta(minutes=28, seconds=30), "=== back to waiting for buy orders"),
+                   (now - timedelta(minutes=28, seconds=30), "=== no buy order waiting: our store"),
+                   (now - timedelta(minutes=27), "=== our store stands: waiting for buy orders in it")],
+                  now - timedelta(hours=12), now) / 60, 5.0),
+    ("... a trip whose log stops (the runner gone): 3 min of it",
+     cs.pc_busy_s([(now - timedelta(minutes=60), "=== buy order trip, 11:00:00: channel 3 room 5")],
+                  now - timedelta(hours=12), now) / 60, 3.0),
+    ("... only what is inside the window",
+     cs.pc_busy_s([(now - timedelta(minutes=62), "=== no buy order waiting: our store"),
+                   (now - timedelta(minutes=58), "=== our store stands: waiting for buy orders in it")],
+                  now - timedelta(minutes=60), now) / 60, 1.0),
     # (the scrapers' rule, channel_age.age; owner, 2026-11-29: "most stale channel displayed on pc should reconcile with
     #  how our channel staleness is chosen for most stale for next scraper")
     ("one room of ch 9 10 min behind the rest (under 20 min): not the channel's age, which stays 11:50",

@@ -45,7 +45,7 @@
   <div class="card sum" id="sum"><span class="muted">Loading…</span></div>
   <div class="tbl"><table>
     <thead><tr><th class="l">PC</th><th class="l">Account</th><th class="l">Status</th><th>Last log line</th><th class="l">Doing (its last log line)</th>
-      <th>Last room visit</th><th>Shops read, 1 h</th><th>Active, 12 h</th><th>Active, 24 h</th><th>Restarts, 12 h</th><th>Buy orders, 24 h</th></tr></thead>
+      <th>Last room visit</th><th>Shops read, 1 h</th><th>Active, 12 h</th><th>Active, 24 h</th><th>Restarts, 12 h</th><th>Last buy order</th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <p class="muted" id="note"></p>
@@ -72,8 +72,8 @@ function render() {
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td>
     <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status === "signin" ? "needs sign-in" : p.status}</td>
-    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${hrs(p.active_12h)}</td><td>${hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
-    <td>${p.orders_24h || "—"}${p.order_at ? ` <span class="muted">(${ago(p.order_at)})</span>` : ""}</td></tr>`).join("");
+    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${p.busy_12h != null ? `${p.busy_12h}% <span class="muted">busy</span>` : hrs(p.active_12h)}</td><td>${p.busy_24h != null ? `${p.busy_24h}% <span class="muted">busy</span>` : hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
+    <td>${p.order_at ? `<b>${ago(p.order_at)}</b> ago` : "—"}${p.orders_24h ? ` <span class="muted">· ${p.orders_24h} in 24 h</span>` : ""}</td></tr>`).join("");
   document.getElementById("note").textContent = `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page), shown however recent its log is, until it's back in the game. Live: a log line in the last ${data.live_s / 60} min (up to ` +
     `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
     `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again (gone, stuck, a GPU hang), in all = every start (deploys too); shops read count the scraping only.`;
