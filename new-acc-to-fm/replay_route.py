@@ -10,12 +10,8 @@ when the owner was at that x (at that height), so jumps go where the owner jumpe
 every key is let go and it stops. The first map has no arrival to time from: it starts when asked, after walking to
 where the owner stood (the login's spot varies), the owner's wait before the first key cut to START_S.
 
-The route as kept in git, new-acc-to-fm/data/ref/route.json (export_refs.py: read_route of seg2c-route), unless a
-recording is named: a PC without captures/level15 runs it too. The packets: the display's own recording (packet_shop's
-"packet_capture_dir", this checkout's captures/packets unless set).
-
-    DISPLAY=:9 MM_NESTED=1 python new-acc-to-fm/replay_route.py [recording] [--packets <folder>]
-    python new-acc-to-fm/replay_route.py --show [recording]      (the route as read; nothing pressed)
+    DISPLAY=:9 MM_NESTED=1 python new-acc-to-fm/replay_route.py [recording] [--packets ~/MapleMarket-5/captures/packets]
+    python new-acc-to-fm/replay_route.py --show [recording]      (the route as read from the recording; nothing pressed)
 """
 import argparse
 import glob
@@ -34,17 +30,6 @@ GROUND = lambda fh: fh not in (None, 0) and fh < 65532   # (0: in the air, where
 START_S = 0.4        # the first map: the first key this long after the start
 ARRIVE_S = 6.0       # a map's "set field" must come this long after the last key on the map before
 WALK_PX_S = 154      # walking speed on the ground (the owner's move messages: 77 px each 0.5 s)
-
-
-ROUTE_SAVED = os.path.join(ROOT, "new-acc-to-fm", "data", "ref", "route.json")   # (export_refs.py: read_route's, in git)
-
-
-def saved_route():
-    """read_route's route as export_refs.py kept it in git, or None."""
-    if not os.path.exists(ROUTE_SAVED):
-        return None
-    return [(m, [tuple(k) for k in keys], [tuple(w) for w in where], start and tuple(start))
-            for m, keys, where, start in json.load(open(ROUTE_SAVED))]
 
 
 def read_route(rec):
@@ -125,17 +110,12 @@ def walk_to(gio, x, near=10):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("recording", nargs="?", help="a route recording (captures/level15/seg2c-route-*); default: "
-                    "data/ref/route.json, else the newest recording")
-    ap.add_argument("--packets", default=None, help="the display's packet recording folder (default: packet_shop's)")
+    ap.add_argument("recording", nargs="?",
+                    default=sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg2c-route-*")))[-1])
+    ap.add_argument("--packets", default="~/MapleMarket-5/captures/packets")
     ap.add_argument("--show", action="store_true")
     a = ap.parse_args()
-    newest = (sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg2c-route-*"))) or [None])[-1]
-    route = read_route(a.recording) if a.recording else saved_route() or (newest and read_route(newest))
-    if not route:
-        sys.exit("STOPPED: no route: neither new-acc-to-fm/data/ref/route.json nor captures/level15/seg2c-route-* "
-                 "(new-acc-to-fm/export_refs.py, where the recording is, makes it)")
-    a.packets = a.packets or ps._setting("packet_capture_dir", os.path.join(ROOT, "captures", "packets"))
+    route = read_route(a.recording)
     if a.show:
         for m, keys, where, start in route:
             print(f"map {m}: {len(keys)} keys, {len(where)} positions; first {where[:1]}, keys {keys}")

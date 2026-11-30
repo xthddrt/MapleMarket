@@ -11,8 +11,7 @@ new-acc-to-fm/LEVEL15_RECORDING.md, captures/level15/seg2a-setup-*):
      Alt cleared, Shift = 5/0x35 jump, C = 5/0x34 attack).
 
 Each click waits until the screen around its point looks like the owner's screen just before the owner's click there
-(both cursors left out), or stops. The runner's person-paced clicks and keys (shop_reader). The owner's screens: as kept
-in git, new-acc-to-fm/data/ref/setup (export_refs.py), so a PC without the recording runs it too.
+(both cursors left out), or stops. The runner's person-paced clicks and keys (shop_reader).
 
     DISPLAY=:9 MM_NESTED=1 python new-acc-to-fm/setup_character.py [--slot 1] [--from "Key Bindings"]
     python new-acc-to-fm/setup_character.py --selfcheck
@@ -30,8 +29,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-REF_DIR = (sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg2a-setup-*"))) or [None])[-1]
-REF_SAVED = os.path.join(ROOT, "new-acc-to-fm", "data", "ref", "setup")   # (export_refs.py: the frames below, in git)
+REF_DIR = sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg2a-setup-*")))[-1]
 REF_ORIGIN = (4, 30)          # the game window on the display in that recording; points below are the display's
 SLOTS = {1: (474, 460), 2: (655, 460), 3: (833, 451)}   # the characters at character select
 # (what, display point or a key, the owner's press of it, seconds to wait for its screen, optional)
@@ -73,19 +71,8 @@ SAME = 0.75
 NEED = {"Very Low": 0.8}   # (the open list: 0.84 open (another item lit than the owner's), 0.75 closed; :12, :13 2026-11-28)
 
 
-def ref_frames(recording=False):
-    """The owner's screen 0.35 s before each press, and where the owner's cursor was then: {step index: (grey frame,
-    (x, y))}. From data/ref/setup (export_refs.py) when it has every step of STEPS (by name and the owner's time), else
-    (or with recording) from the recording itself."""
-    saved = os.path.join(REF_SAVED, "steps.json")
-    if not recording and os.path.exists(saved):
-        kept = {(e["what"], e["at"]): e for e in json.load(open(saved))}
-        if all((st[0], st[2]) in kept for st in STEPS):
-            return {i: (cv2.imread(os.path.join(REF_SAVED, kept[(st[0], st[2])]["file"]), cv2.IMREAD_GRAYSCALE),
-                        tuple(kept[(st[0], st[2])]["cursor"])) for i, st in enumerate(STEPS)}
-    if REF_DIR is None:
-        raise SystemExit("STOPPED: no owner's screens: neither new-acc-to-fm/data/ref/setup for these steps nor "
-                         "captures/level15/seg2a-setup-* (new-acc-to-fm/export_refs.py, where the recording is, makes them)")
+def ref_frames():
+    """The owner's screen 0.35 s before each press, and where the owner's cursor was then."""
     t0 = json.loads(open(os.path.join(REF_DIR, "markers.jsonl")).readline())["t"] / 1e9
     day = datetime.datetime.fromtimestamp(t0)
     moves = [json.loads(l) for l in open(os.path.join(REF_DIR, "input.jsonl"))]
