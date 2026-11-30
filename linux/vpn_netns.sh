@@ -64,23 +64,27 @@ ATTEMPTS_MAX=6       # connects at most, those that gave no exit or a dead one i
 FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto")
 # (the places after the display's own: the game's servers are in Oregon; measured 2026-11-29 from Regina: Quebec 82 ms,
 #  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet)
-fast_enough() {   # $1: the exit IP now up; LAST_MS: its game_ms
-    LAST_MS=$(game_ms)
+fast_enough() {   # $1: the exit IP now up; LAST_MS: its game_ms (LAST_HOW: the median and the asks delayed)
+    read -r LAST_MS LAST_HOW <<< "$(game_ms)"
     if grep -qxF "$1" <<< "$mine"; then [ "$LAST_MS" -le "$GAME_MS_KNOWN" ]; else [ "$LAST_MS" -le "$GAME_MS_MAX" ]; fi
 }
 game_ms() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups python3 -I -c '
 import socket, statistics, time
-ts = []
-for _ in range(3):   # (3 quick asks, ~0.5 s; was 5 with 0.2 s apart)
-    s = socket.socket(); s.settimeout(1.5); t = time.time()
+ts, slow, n = [], 0, 10
+for _ in range(n):   # (10 quick asks, ~1.5 s on a clean exit; was 3, which a lossy one passed)
+    s = socket.socket(); s.settimeout(2.0); t = time.time()
     try:
         s.connect(("35.164.63.25", 443)); ts.append((time.time() - t) * 1000)
+        slow += ts[-1] > 800   # (a lost packet: the connect waits ~1 s for its resend)
     except OSError:
-        pass
+        slow += 1
     finally:
         s.close()
     time.sleep(0.05)
-print(round(statistics.median(ts)) if len(ts) >= 2 else 9999)'; }
+med = round(statistics.median(ts)) if len(ts) >= n // 2 else 9999
+# (lossy exits pass a median: every PC loses 3-20% in the tunnel, own lines 0%, 2026-11-29 linux/tunnel_check.sh on
+#  linux-B, Mini-4, Linux-A; one delayed ask of 10 is noise, each one more counts 100 ms against the exit)
+print(min(9999, med + 100 * max(0, slow - 1)), f"(median {med} ms, {slow} of {n} delayed)")'; }
 # The saved Mysterium connection again, same exit IP (owner, 2026-11-22: "Yes, build it"): mystvpn always asks with
 # reset_connection true, which hands out a new IP every time (4 of 4, mm5 2026-11-22); false gives back the
 # connection Mysterium still holds for this key: the same IP, also after the tunnel was gone 3 min. `disconnect` ends
@@ -203,8 +207,8 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
                  attempts=$((attempts + 1))
                  if reaches; then
                      measured=$((measured + 1))
-                     if fast_enough "$ip"; then echo "$NS: resumed its saved connection: exit IP $ip ($LAST_MS ms)"; cur=$ip; break; fi
-                     echo "$NS: its saved connection's exit IP $ip is slow to the game ($LAST_MS ms) ($measured/$TRIES)" >&2
+                     if fast_enough "$ip"; then echo "$NS: resumed its saved connection: exit IP $ip ($LAST_MS ms $LAST_HOW)"; cur=$ip; break; fi
+                     echo "$NS: its saved connection's exit IP $ip is slow to the game ($LAST_MS ms $LAST_HOW) ($measured/$TRIES)" >&2
                      best_ms=$LAST_MS; best_place="$pcc $pcity"; best_saved=1
                  else
                      echo "$NS: its saved connection's exit IP $ip reaches nothing" >&2
@@ -231,7 +235,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              fi
              measured=$((measured + 1)); cur=$ip
              fast_enough "$ip" && break
-             echo "$NS: $pcc $pcity: exit IP $ip is slow to the game ($LAST_MS ms) ($measured/$TRIES)" >&2
+             echo "$NS: $pcc $pcity: exit IP $ip is slow to the game ($LAST_MS ms $LAST_HOW) ($measured/$TRIES)" >&2
              if [ "$LAST_MS" -lt "$best_ms" ]; then best_ms=$LAST_MS; best_place="$pcc $pcity"; best_saved=0; best_ip=$ip; fi
          done 3< <(for _ in $(seq "$ATTEMPTS_MAX"); do printf '%s\n' "$places"; done)
          ip=$cur
@@ -250,7 +254,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              fi
          fi
          [ -n "$ip" ] || { myst disconnect >/dev/null 2>&1; echo "$NS: no unique exit IP in $n_places place(s): disconnected" >&2; exit 1; }
-         echo "$NS: exit IP $ip, $(game_ms) ms to the game ($(myst status 2>/dev/null | awk '/^Country:/{c=$2} /^City:/{print c, $2}'))"
+         echo "$NS: exit IP $ip, $(game_ms | sed 's/ / ms /') to the game ($(myst status 2>/dev/null | awk '/^Country:/{c=$2} /^City:/{print c, $2}'))"
          mark_wg ;;
 status) myst status || true
         echo "seen from inside (as uid $USERID): $(ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
