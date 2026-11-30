@@ -575,11 +575,13 @@ def npc_sell(tab, item_id, copy=None):
     if tab == "equip" and npc_only(copy):
         return True   # (the owner's own one-offs, config.local.json's npc_only)
     npc, listed = bought_for()
-    if item_id not in npc or item_id in listed:
-        return False
+    if item_id not in npc:
+        return False   # (never bought on an NPC trigger: never sold there)
     serial = (copy or {}).get("serial") if tab == "equip" else None
     keys = npc[item_id]
-    return not serial or not keys or EF.serial_key(serial) in keys
+    if serial and keys:
+        return EF.serial_key(serial) in keys   # (the very copy bought on the NPC trigger, whatever else was bought)
+    return item_id not in listed   # (an item known only by its id: not if some of it was bought to list)
 
 
 _BOUGHT_FOR = {"mtime": None, "npc": {}, "listed": set()}
@@ -587,7 +589,11 @@ _BOUGHT_FOR = {"mtime": None, "npc": {}, "listed": set()}
 
 def bought_for():
     """({item id: the serial keys of its copies (empty: none known)} bought to sell to an NPC, {item ids} bought to list),
-    from logs/buys.jsonl, read again when it changes."""
+    from logs/buys.jsonl, read again when it changes. A buy on an NPC trigger: its order's purpose "npc", or, an order's
+    buy logged before orders carried it (2026-11-29), an order whose fair is the item's NPC price on an item we don't
+    trade (the NPC trigger's own order: buyer.npc_offer; 12 such to 11-29, none of a traded item; owner, 2026-11-29: "if
+    its a npc buy trigger we only and always npc sell it": Black Crystal Ore, order 469, was listed)."""
+    import buyer
     import equip_feed as EF
     import store_policy
     try:
@@ -599,7 +605,9 @@ def bought_for():
         for r in store_policy._buys():
             if r.get("outcome") != "bought" or r.get("item_id") is None:
                 continue
-            if r.get("purpose") == "npc":
+            if r.get("purpose") == "npc" or (r.get("purpose") is None and r.get("order_id") and r.get("fair")
+                                             and buyer.npc_price(r["item_id"]) > 1 and not buyer.traded(r["item_id"])
+                                             and abs(r["fair"] - buyer.npc_price(r["item_id"])) < 0.5):
                 keys = npc.setdefault(r["item_id"], set())
                 if r.get("serial"):
                     keys.add(EF.serial_key(r["serial"]))

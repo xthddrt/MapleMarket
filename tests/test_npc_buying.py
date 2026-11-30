@@ -72,11 +72,18 @@ with open(store_policy.BUY_LOG, "w", encoding="utf-8") as f:
             '{"outcome": "bought", "item_id": 1050028, "purpose": "npc", "serial": "aaaaaaaaaa000000"}\n'
             '{"outcome": "bought", "item_id": 1462007}\n'                            # (equipment bought to list)
             '{"outcome": "bought", "item_id": 1051025, "purpose": "npc"}\n{"outcome": "bought", "item_id": 1051025}\n'
-            '{"outcome": "skipped", "item_id": 4010006, "purpose": "npc"}\n')       # (an order not bought)
+            '{"outcome": "skipped", "item_id": 4010006, "purpose": "npc"}\n'        # (an order not bought)
+            # (logged before orders carried their purpose: an order at the item's NPC price on an item we don't trade)
+            '{"outcome": "bought", "item_id": 4020008, "order_id": 469, "fair": 500.0}\n'
+            '{"outcome": "bought", "item_id": 4020007, "order_id": 470, "fair": 3119.0}\n')
 checks.append(("npc_sell: an ore and a Power Elixir bought for the NPC: yes",
                (store.npc_sell("etc", 4010005), store.npc_sell("use", 2000005)), (True, True)))
 checks.append(("... an ore we hold but never bought for the NPC (a drop, or its order not bought): no",
                (store.npc_sell("etc", 4010001), store.npc_sell("etc", 4010006)), (False, False)))
+buyer.npc_price = (lambda real: lambda i: {4020008: 500, 4020007: 500}.get(i) or real(i))(buyer.npc_price)
+store._BOUGHT_FOR["mtime"] = None
+checks.append(("... bought on an NPC trigger before orders said so (its order's fair the NPC price): yes; one at a market "
+               "fair: no", (store.npc_sell("etc", 4020008), store.npc_sell("etc", 4020007)), (True, False)))
 checks.append(("... a stat scroll, NX (cash tab): no", (store.npc_sell("use", 2040502), store.npc_sell("cash", 5000000)),
                (False, False)))
 checks.append(("... the equipment copy bought for the NPC (its serial): yes; another copy of that item: no",
@@ -84,7 +91,7 @@ checks.append(("... the equipment copy bought for the NPC (its serial): yes; ano
                 store.npc_sell("equip", 1050028, {"serial": "bbbbbbbbbb000000"})), (True, False)))
 checks.append(("... equipment bought to list: never, whatever the table says", store.npc_sell("equip", 1462007, {"is": "odd"}),
                False))
-checks.append(("... an item bought both ways: never (one bought to list is never sold to an NPC)",
+checks.append(("... an item bought both ways, known by its id only: not (one bought to list is never sold to an NPC)",
                store.npc_sell("equip", 1051025, {}), False))
 buyer.equip_table = lambda: None
 checks.append(("... no equipment table: the copy bought for the NPC still is, nothing else",
