@@ -11,6 +11,15 @@ flow. from character creation to in fm"). Each stage is its own tool, run in tur
     DISPLAY=:9 MM_NESTED=1 python new-to-fm/new_to_fm.py NAME [--slot 1] [--from setup]
 
 Run it in its own scope: systemd-run --user --scope -p MemoryMax=2G ... (the owner types any password or code).
+
+A VPN exit that changes its address by itself (Mysterium's residential exits do, under a tunnel that stays up; the game
+server then hears nothing more from the client) is restarted as the runners do (owner, 2026-11-29: "make new to fm
+restart on vpn drift too"): exit_watch looks through the display's tunnel every 20 s. In the fm stage (tens of minutes,
+and it plays on from any map from Snail Hunting Ground I to the FM) the stage is stopped, the client restarted on a new
+exit (login.restart_client: the sandbox and the tunnel too) and logged back in, and fm started again, up to
+DRIFT_RESTARTS times. In create, setup and route (seconds to a minute; they can't take up again half-way) a drift stops
+the stage, and the log says how to go on. (CobbleCinder on linux-B :6, 2026-11-29: the exit went 50.35.x.x ->
+208.85.x.x at ~22:58 mid-fm; the server silent, its level-2 AP never answered; restarted by hand at 23:02.)
 """
 import argparse
 import os
@@ -19,7 +28,83 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 STAGES = ["create", "setup", "route", "fm"]
+RESUMABLE = {"fm"}       # stages that start again after a drift restart, from wherever the character is
+DRIFT_RESTARTS = 3       # at most this many drift restarts in one run
+LOOK_S = 2.0             # how often the stage is checked for a drift (exit_watch's own look: every 20 s)
+
+
+def log(line):
+    print(time.strftime("%H:%M:%S"), line, flush=True)
+
+
+def display_env():
+    """The environment linux/own_display.sh gives the runner, set when this was started without it (DISPLAY=:N and
+    MM_NESTED=1 alone): the display's sandbox (MM_SANDBOX: exit_watch and the restart need it) and its sign-in Chrome
+    (MM_CHROME_DIR; :5 ~/.config/google-chrome-maple, :N its -N folder, as own_display.sh and linux/xdg-open)."""
+    d = os.environ.get("DISPLAY", "")
+    if not (sys.platform.startswith("linux") and d.startswith(":") and d[1:].isdigit()):
+        return
+    os.environ.setdefault("MM_NESTED", "1")
+    os.environ.setdefault("MM_SANDBOX", os.path.join(ROOT, "linux", "sandbox.sh"))
+    chrome = os.path.expanduser("~/.config/google-chrome-maple") + ("" if d == ":5" else f"-{d[1:]}")
+    os.environ.setdefault("MM_CHROME_DIR", chrome)
+
+
+def drift(look=False):
+    """(why, force) when the display's VPN exit moved since its sandbox started (login.exit_drift), else None."""
+    try:
+        import login
+        return login.exit_drift(look)
+    except Exception as e:   # noqa: BLE001  (no watch here: nothing known)
+        log(f"(the exit couldn't be checked: {type(e).__name__}: {e})")
+        return None
+
+
+def let_go():
+    """Keys a stopped stage may have left held (replay_route and the fight hold arrows, Shift, C)."""
+    try:
+        import game_io
+        for k in ("left", "right", "up", "down", "shift", "c"):
+            game_io.key_up(k)
+    except Exception:   # noqa: BLE001
+        pass
+
+
+def restart(why, force):
+    """The client restarted on a new exit and logged back in (the runners' own restart); True when back in the game."""
+    import login
+    log(f"=== {why}: restarting the client on a new VPN exit")
+    hwnd = login.restart_client(why, lambda s: log(s.strip()), fresh=True, new_exit=True, force=force)
+    if hwnd is None:
+        log("the restart couldn't be done (above); stopped")
+        return False
+    if not login.ensure_in_game(hwnd, lambda s: log(s.strip())):
+        log("restarted, but not back in the game; stopped")
+        return False
+    log("back in the game after the restart")
+    return True
+
+
+def run_stage(cmd):
+    """The stage's exit code, or "drift" (why, force) when the exit moved while it ran (the stage stopped then)."""
+    p = subprocess.Popen(cmd, cwd=ROOT)
+    while True:
+        try:
+            return p.wait(timeout=LOOK_S)
+        except subprocess.TimeoutExpired:
+            pass
+        d = drift()
+        if d:
+            p.terminate()
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            let_go()
+            return d
 
 
 def main():
@@ -33,16 +118,34 @@ def main():
             "setup": [py, "-W", "ignore", os.path.join(tools, "setup_character.py"), "--slot", str(a.slot)],
             "route": [py, "-W", "ignore", os.path.join(tools, "replay_route.py")],
             "fm": [py, "-W", "ignore", os.path.join(tools, "maple_island.py"), "to-fm"]}
-    t_all = time.time()
+    display_env()
+    drift()   # (starts the exit watch now, so it has looked by the time the stages run)
+    t_all, restarts = time.time(), 0
     for stage in STAGES[STAGES.index(a.start):]:
-        t0 = time.time()
-        print(time.strftime("%H:%M:%S"), f"== {stage}", flush=True)
-        code = subprocess.call(cmds[stage], cwd=ROOT)
-        print(time.strftime("%H:%M:%S"), f"== {stage}: {'done' if code == 0 else f'STOPPED (exit {code})'} in "
-              f"{time.time() - t0:.0f} s", flush=True)
-        if code != 0:
-            sys.exit(f"stopped at {stage}; again from there: --from {stage}")
-    print(time.strftime("%H:%M:%S"), f"IN THE FREE MARKET: {a.name}, {(time.time() - t_all) / 60:.1f} min", flush=True)
+        while True:
+            t0 = time.time()
+            log(f"== {stage}")
+            code = run_stage(cmds[stage])
+            if code == 0:
+                log(f"== {stage}: done in {time.time() - t0:.0f} s")
+                break
+            # (a stage that stopped by itself: a moved exit may be why, a look of its own through the tunnel)
+            d = code if isinstance(code, tuple) else drift(look=True)
+            if not d:
+                log(f"== {stage}: STOPPED (exit {code}) in {time.time() - t0:.0f} s")
+                sys.exit(f"stopped at {stage}; again from there: --from {stage}")
+            log(f"== {stage}: {d[0]} ({time.time() - t0:.0f} s in)")
+            if stage not in RESUMABLE:
+                sys.exit(f"stopped at {stage}: the VPN exit moved. Restart the client on a new exit (as the runner does: "
+                         f"login.restart_client(..., fresh=True, new_exit=True)), then --from {stage}")
+            if restarts >= DRIFT_RESTARTS:
+                sys.exit(f"stopped at {stage}: the exit moved again after {restarts} restarts; again from there: "
+                         f"--from {stage}")
+            restarts += 1
+            if not restart(d[0], d[1]):
+                sys.exit(f"stopped at {stage}; once the game is back: --from {stage}")
+    log(f"IN THE FREE MARKET: {a.name}, {(time.time() - t_all) / 60:.1f} min" +
+        (f" ({restarts} restart{'s' if restarts > 1 else ''} for a moved VPN exit)" if restarts else ""))
 
 
 if __name__ == "__main__":

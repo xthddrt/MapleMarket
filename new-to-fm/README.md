@@ -66,6 +66,10 @@ Every stop presses nothing more, and the game stays where it was. From the log l
 - **route: `off the owner's way` or `map N didn't come`.** The character is back where the map starts after a moment;
   `--from route` from the map it's on only works from map 0. Otherwise `--from fm`, which plays on from any map of the
   island.
+- **The VPN exit moved** (its address changed by itself; the game server then hears nothing): new_to_fm watches the
+  display's tunnel. In fm it restarts the client on a new exit, logs back in and plays on, up to 3 times a run
+  (`== fm: the VPN exit changed by itself ...`, `back in the game after the restart`). In create, setup and route it
+  stops and says so: restart the client, then `--from` that stage.
 - **A lossy VPN tunnel** (every Mysterium exit loses some packets, 2026-11-29) makes a dialog's server answer late.
   Setup's checks wait for each screen, so a late answer only slows a step down.
 
