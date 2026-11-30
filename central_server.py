@@ -267,6 +267,20 @@ def upsert(db, machine, tbl, row, local_id):
     return existing, False
 
 
+def _scan_as_read(db, cid):
+    """A scan and its rows as sales.py reads them: what it works out itself left out, the seller's capitals too (names
+    are matched whatever their capitals). A scan sent again with this unchanged needs nothing worked out again (owner,
+    2026-11-30: a runner gave a 2-week-old scan its seller's exact capitals, Pomzalp -> PomZalp; sent again, it
+    reopened every scan since, 667,079 of them, worked out again under write_lock while every upload waited)."""
+    cur = db.execute("SELECT * FROM scans WHERE id = ?", (cid,))
+    row = cur.fetchone()
+    if row is None:
+        return None
+    scan = {d[0]: v for d, v in zip(cur.description, row) if d[0] not in ("session_id", "session_note")}
+    scan["seller"] = (scan.get("seller") or "").lower()
+    return scan, db.execute("SELECT * FROM listings WHERE scan_id = ? ORDER BY id", (cid,)).fetchall()
+
+
 def redo_after(db, at, scan_id):
     """Work out again (sales.record_new) what was visited after this place in visit order (scanned_at at,
     then id): from the next scan there on."""
@@ -351,6 +365,7 @@ def ingest(body):
                     seen.append(r["scan"].get("scanned_at"))
                     existing = central_id(db, machine, "scans", r["scan"]["id"])
                     old = existing and db.execute("SELECT scanned_at FROM scans WHERE id = ?", (existing,)).fetchone()
+                    as_read = existing and _scan_as_read(db, existing)
                     cid, new = upsert(db, machine, "scans", r["scan"], r["scan"]["id"])
                     kept = set()
                     for li in r.get("listings", []):
@@ -369,7 +384,8 @@ def ingest(body):
                             if i not in kept]
                     drop_listings(db, machine, gone)
                     new_scans += new
-                    if not new:   # changed on the PC: worked out again (a new scan has no session_note yet)
+                    if not new and _scan_as_read(db, cid) != as_read:   # changed on the PC: worked out again (a new
+                        # scan has no session_note yet; one sent again unchanged, or only its seller's capitals, keeps it)
                         db.execute("UPDATE scans SET session_note = NULL WHERE id = ?", (cid,))
                         if old and old[0] != r["scan"].get("scanned_at"):
                             # It moved in visit order: what followed its old place is worked out again too, from

@@ -537,6 +537,26 @@ checks.append(("central: the crawl's machine's folder only", review_server.crawl
                [os.path.abspath(os.path.join(TMP, "images", "desk2", "captures"))]))
 checks.append(("a PC (no origin): its own folders", review_server.crawl_roots(sqlite3.connect(":memory:"), crawl), review_server.capture_roots()))
 
+# ---- a scan sent again with only its seller's capitals changed is not worked out again (2026-11-30: a 2-week-old scan
+#      renamed Pomzalp -> PomZalp held every upload behind a redo of 667,079 scans); a real change still is ----
+server()
+pc = PC()
+c1 = pc.crawl("2026-10-09T10:00:00-06:00")
+s1 = pc.scan("2026-10-09T10:00:00-06:00", [("Arrows", 1, 10, 0)], seller="Baggie", crawl=c1)
+pc.sync()
+cs.record_sales()
+pc.db.execute("UPDATE scans SET seller = 'BAGGIE' WHERE id = ?", (s1,))
+pc.db.commit()
+pc.sync()
+checks.append(("sent again, only the seller's capitals changed: still worked out, the new spelling kept",
+               (count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"), count("SELECT seller FROM scans")),
+               (0, "BAGGIE")))
+pc.db.execute("UPDATE listings SET price = 12 WHERE scan_id = ?", (s1,))
+pc.db.commit()
+pc.sync()
+checks.append(("... then its price changed: worked out again", count("SELECT COUNT(*) FROM scans WHERE session_note IS NULL"), 1))
+checks.append(("...= rebuild", equals_rebuild(pc), True))
+
 cs.DB.close()
 bad = 0
 for name, got, want_ in checks:
