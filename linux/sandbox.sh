@@ -87,7 +87,11 @@ if ! up; then
     #  owner, 2026-11-16: "set uptime to 1 hour")
     boot_offset=$(( 3600 - $(cut -d. -f1 /proc/uptime) ))
     getent passwd | awk -F: -v OFS=: '{$5=""; print}' > "$STATE/passwd"   # (no real names)
-    echo "nameserver 10.0.2.3" > "$STATE/resolv.conf"                      # (pasta's --dns-forward below)
+    # (pasta's --dns-forward below. A lookup lost in the tunnel waits 1 s, not glibc's 5, before it asks again: through
+    #  mm6 on linux-B, 2026-11-29, 6 of 20 queries to 1.1.1.1 got no answer, and each one the sign-in Chrome and the
+    #  launcher sent stalled 5, 10 or 15 s; Google's sign-in page "Next" seemed to do nothing, the launcher showed its
+    #  Error 404 page. Chrome and Wine both read these options)
+    printf 'nameserver 10.0.2.3\noptions timeout:1 attempts:4\n' > "$STATE/resolv.conf"
     # (a wineserver of this prefix outside: a second one on the same prefix breaks it; ends a game started outside)
     WINEPREFIX=$PREFIX wineserver -k 2>/dev/null
     # The account's identity (the identity protocol, linux/RUN_ON_OWN_DISPLAY.md: one per account, kept, never shared):

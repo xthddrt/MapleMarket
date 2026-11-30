@@ -149,7 +149,9 @@ up)
         iptables -t nat -A POSTROUTING -s "$NET.0/30" -o "$DEV" -j MASQUERADE
     ip rule show | grep -q "from $NET.0/30 lookup 199" || ip rule add from "$NET.0/30" lookup 199 priority 100
     ip route replace default via "$GW" dev "$DEV" table 199
-    mkdir -p "/etc/netns/$NS"; echo "nameserver 1.1.1.1" > "/etc/netns/$NS/resolv.conf"   # (mystvpn's own lookups)
+    # (mystvpn's own lookups, and pasta's --dns-forward of the sandbox's: two resolvers, 1 s each before the next, not
+    #  one at 5 s; queries get lost in the tunnel: 6 of 20 to 1.1.1.1 through mm6 on linux-B, 2026-11-29)
+    mkdir -p "/etc/netns/$NS"; printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions timeout:1 attempts:3 rotate\n' > "/etc/netns/$NS/resolv.conf"
     ip netns exec "$NS" nft -f - <<EOF
 table inet mm_vpn_only
 delete table inet mm_vpn_only
