@@ -70,8 +70,9 @@ class OwnersTurn(Stuck):
 
 
 class EmailAsked(OwnersTurn):
-    """Google's "Email or phone" page after the account choice (it forgot the account): everything restarted and the
-    sign-in tried again first, up to EMAIL_RESTARTS times in a fix (run); then the owner's, as any OwnersTurn."""
+    """Google asking for more than the account choice: its "Email or phone" page (it forgot the account) or any check
+    of its own ("Verify it's you", a code): everything restarted onto a new VPN exit and the sign-in tried again first,
+    up to EMAIL_RESTARTS times in a fix (run); then the owner's, as any OwnersTurn."""
 
 
 class SigninStalled(Stuck):
@@ -298,7 +299,9 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
             _shot(img, f"stuck_{what.replace(' ', '_')}")
-            raise OwnersTurn(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
+            # (Google's check already up at the account's choice: restarted onto a new exit as any check, EmailAsked;
+            #  :6 at 23:47, the "Verify it's you" page left open from the try before)
+            raise EmailAsked(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
                              "typed")
         if ready and _letters(ready) not in _letters(joined):   # (OCR drops spaces: 'Chooseanaccount')
             time.sleep(POLL_S)
@@ -331,8 +334,11 @@ EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the
 # came right after a restart onto a new exit both times it was seen that day (linux-home-2-C :7 at 22:59, its account
 # clicked while Google's "Choose an account" page was still loading; work-1 :6 at 20:57), and a full restart onto
 # another exit got through with nothing typed both times (:7 at 23:13, work-1 at 23:05). The retries' log lines aren't
-# the PCs tab's "needs sign-in" (central_server.SIGNIN_WAIT): only the hand-over after the last one is.
-EMAIL_RESTARTS = 3
+# the PCs tab's "needs sign-in" (central_server.SIGNIN_WAIT): only the hand-over after the last one is. Any check Google
+# asks for too ("Verify it's you", a code), and 5 times (owner, 2026-11-29: "you should be restarting wayland 5 times
+# until none goes through then you call for me", "try it where any verification you restart it"; :6 at 23:38, on a new
+# exit: "Verify it's you", the account's recovery phone recently changed).
+EMAIL_RESTARTS = 5
 # Google's page that never hands back (SigninStalled): everything restarted at once (the display, the sandbox, Chrome;
 # the same VPN exit), not the launcher quit and opened again, this many times, then given up (alerted) (owner,
 # 2026-11-29: "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up"). linux-home-2-C :7
@@ -711,7 +717,7 @@ def sign_in_with_google(account, log):
             raise EmailAsked(EMAIL_ASKED)
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
-            raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
+            raise EmailAsked("Google asks for more than the account choice: stopped, nothing typed")
         # (not "nexon" in the title: Google's own "Sign in to continue to Nexon account" has it, and was taken for the
         #  hand-back, 2026-11-23 20:46 on :7)
         if "returning" in joined or "launcher" in joined or "returning" in wins[0]["title"].lower():
@@ -749,7 +755,7 @@ def play(log):
                 if "email or phone" in joined:
                     raise EmailAsked(EMAIL_ASKED)
                 if any(s in joined for s in STOP_WORDS):
-                    raise OwnersTurn("Google asks for more than the account choice (while PLAY was waited for): "
+                    raise EmailAsked("Google asks for more than the account choice (while PLAY was waited for): "
                                      "stopped, nothing typed")
                 if time.time() - google_since >= GOOGLE_STALL_S:
                     raise SigninStalled(f"Google's sign-in page still open after {GOOGLE_STALL_S} s, no hand-back "
@@ -1011,6 +1017,17 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
         if _launcher_shows_play():
             log(f"  account fix: signed in {where} (the launcher shows PLAY{took()})")
             return
+        # (Google asking more after the 20 s look of sign_in_with_google, a slow exit: home-1-B :5 at 23:43, "Email or
+        #  phone" a minute after the account's click, then the owner waited for. While this fix has full restarts left,
+        #  any such page restarts onto a new exit as there, owner, 2026-11-29: "any verification you restart it")
+        if LINUX and _state.get("email_restarts_left", 0) > 0:
+            joined = _google_words()
+            if joined and "returning" not in joined:
+                if "email or phone" in joined:
+                    raise EmailAsked(EMAIL_ASKED)
+                if any(w in joined for w in STOP_WORDS):
+                    raise EmailAsked("Google asks for more than the account choice (while the owner was waited for): "
+                                     "stopped, nothing typed")
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
         if _browser_says_returning():
@@ -1106,7 +1123,8 @@ def _launch(account, log):
 
 
 def _email_restart_left(err):
-    """Google's "Email or phone" page with a full restart still to try in this fix (run): not the owner's yet."""
+    """Google's "Email or phone" page or its own check, with a full restart still to try in this fix (run): not the
+    owner's yet."""
     return isinstance(err, EmailAsked) and _state.get("email_restarts_left", 0) > 0
 
 
@@ -1129,12 +1147,14 @@ def _launch_restarting(account, log):
                 f"again (restart {STALL_RESTARTS - left + 1} of {STALL_RESTARTS})")
             if not restart_everything(log):
                 raise
-        except EmailAsked:
+        except EmailAsked as e:
             left = _state.get("email_restarts_left", 0)
             if left <= 0:
                 raise
             _state["email_restarts_left"] = left - 1
-            log(f"  account fix: Google asked for the account's address again (Email or phone): everything restarted "
+            what = "the account's address again (Email or phone)" if str(e) == EMAIL_ASKED else "a check of its own"
+            # ("Google asked", not "asks": central_server.SIGNIN_WAIT flags only the hand-over after the last restart)
+            log(f"  account fix: Google asked for {what}: everything restarted "
                 f"onto a new VPN exit and the sign-in tried again, nothing typed (restart {EMAIL_RESTARTS - left + 1} "
                 f"of {EMAIL_RESTARTS} before the owner is asked)")
             if not restart_everything(log, new_exit=True):

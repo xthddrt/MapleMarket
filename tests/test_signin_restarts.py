@@ -1,9 +1,10 @@
 """The sign-in retried by restarting everything (account_recover_mac.run), on a display of its own:
 - Google's "Email or phone" page after the account choice: everything restarted onto a new VPN exit and the sign-in
-  tried again, up to EMAIL_RESTARTS times, before it's the owner's (owner, 2026-11-29: "you completely restart the
+  tried again, up to EMAIL_RESTARTS (5) times, before it's the owner's (owner, 2026-11-29: "you completely restart the
   wayland and try again. not just the client. and i say you should try this 3 times before showing account input needed
-  blue dot on the pc tab for me to manually intervene"); the PCs tab's "needs sign-in" (central_server.pc_signin_wait,
-  on the log lines run wrote) only after the last.
+  blue dot on the pc tab for me to manually intervene"; then "restarting wayland 5 times", "any verification you restart
+  it"); the PCs tab's "needs sign-in" (central_server.pc_signin_wait, on the log lines run wrote) only after the last.
+- Google's own check ("Verify it's you", a code) the same way.
 - Google's page never handing back (the account clicked, the page not moving on: SigninStalled): everything restarted
   at once on the same exit, not the launcher opened again, up to STALL_RESTARTS times, then given up (owner, 2026-11-29:
   "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up").
@@ -30,9 +31,10 @@ saved_gio = (ar.gio.find_window, ar.gio.input_permission_warning)
 saved_alerts, saved_hwnd = sys.modules.get("alerts"), ar.sr.GAME_HWND
 tmp = tempfile.mkdtemp()
 STALL = ar.SigninStalled("Google's sign-in page still open after 40 s, no hand-back to the launcher")
+CHECK = "Google asks for more than the account choice: stopped, nothing typed"   # (sign_in_with_google's, a check)
 
 
-def fix(emails=0, own_display=True, exit_is_new=False, plays=()):
+def fix(emails=0, own_display=True, exit_is_new=False, plays=(), ask=ar.EMAIL_ASKED):
     """run() with Google's email page shown on the first `emails` sign-ins (sign_in_with_google), and the PLAY waits
     (play) going as `plays` says, in turn: "email" (Google's email page seen), "stall" (Google's page never handing
     back), then the game. Returns {hwnd, restarts (new_exit of each), launchers opened, owner waits, lines}."""
@@ -42,7 +44,7 @@ def fix(emails=0, own_display=True, exit_is_new=False, plays=()):
     def sign_in(account, log):
         n["sign"] += 1
         if n["sign"] <= emails:
-            raise ar.EmailAsked(ar.EMAIL_ASKED)
+            raise ar.EmailAsked(ask)
 
     def play(log):
         n["play"] += 1
@@ -103,26 +105,78 @@ try:
     r = fix(emails=1)
     checks.append(("email page once: one full restart onto a new exit, signed in by itself, the owner not asked",
                    (r["hwnd"], r["restarts"], r["owner"]), ("game window", [True], 0)))
-    checks.append(("... the restart's line names it (restart 1 of 3)",
-                   any("restart 1 of 3" in x for x in r["lines"]), True))
+    checks.append(("... the restart's line names it (restart 1 of 5)",
+                   any("restart 1 of 5" in x for x in r["lines"]), True))
     checks.append(("... and the PCs tab doesn't show 'needs sign-in' for it", flagged(r["lines"]), False))
 
-    r = fix(emails=3)
-    checks.append(("email page 3 times: 3 full restarts, the 4th sign-in through, the owner not asked",
-                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 0)))
+    r = fix(emails=5)
+    checks.append(("email page 5 times: 5 full restarts, the 6th sign-in through, the owner not asked",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 5, 0)))
     checks.append(("... the PCs tab never flags it", flagged(r["lines"]), False))
 
     r = fix(emails=10)
-    checks.append(("email page every time: 3 full restarts, then the owner's (alerted, waited for)",
-                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 1)))
+    checks.append(("email page every time: 5 full restarts, then the owner's (alerted, waited for)",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 5, 1)))
     before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
-    checks.append(("... the PCs tab: not flagged during the 3 restarts, flagged at the hand-over",
+    checks.append(("... the PCs tab: not flagged during the 5 restarts, flagged at the hand-over",
                    (flagged(before), flagged(r["lines"][:len(before) + 1])), (False, True)))
 
     r = fix(emails=10, exit_is_new=True)
-    checks.append(("on a new VPN exit each time (wait_for_owner_signin): 3 restarts, then the owner waited for",
+    checks.append(("on a new VPN exit each time (wait_for_owner_signin): 5 restarts, then the owner waited for",
                    pick(r, "hwnd", "restarts", "owner") + (sum("; waiting for the owner" in x for x in r["lines"]),),
-                   ("game window", 3, 1, 1)))
+                   ("game window", 5, 1, 1)))
+
+    # -- Google's own check ("Verify it's you"): the same restarts (:6, 2026-11-29 23:38, on a new exit)
+    r = fix(emails=2, ask=CHECK)
+    checks.append(("a check twice: 2 full restarts onto new exits, the 3rd sign-in through, the owner not asked",
+                   pick(r, "hwnd", "owner") + (r["restarts"],), ("game window", 0, [True, True])))
+    checks.append(("... its lines say a check, and the PCs tab doesn't flag it",
+                   (any("Google asked for a check of its own" in x for x in r["lines"]), flagged(r["lines"])),
+                   (True, False)))
+    # (the check already up when the account is to be clicked: _find_and_click's stop word, the same kind)
+    saved_fc = {n: getattr(ar, n) for n in ("_front", "_grab", "_words", "_shot")}
+    ar._front, ar._shot = (lambda *a: None), (lambda *a: None)
+    ar._grab = lambda wins: (None, 0, 0)
+    ar._words = lambda img: [("Verify", 0, 0), ("it's", 0, 0), ("you", 0, 0), ("verification", 0, 0), ("code", 0, 0)]
+    try:
+        ar._find_and_click(lambda: [{"title": "Sign in"}], lambda w: False, "the account x", print,
+                           stop_words=ar.STOP_WORDS, timeout=1)
+        got = None
+    except ar.OwnersTurn as e:
+        got = type(e).__name__
+    for k, v in saved_fc.items():
+        setattr(ar, k, v)
+    checks.append(("a check already up at the account's choice: EmailAsked (restarted), not the owner's at once",
+                   got, "EmailAsked"))
+
+    # (the page showing only while the owner is waited for, after sign_in_with_google's 20 s look: home-1-B :5 23:43)
+    names = ("_google_words", "_launcher_shows_play", "_browser_says_returning", "_signin_page_open", "LINUX")
+    saved_aw = {k: getattr(ar, k) for k in names}
+    saved_sleep, looks = ar.time.sleep, []
+    ar.gio.find_window = lambda title: None
+    ar._launcher_shows_play = ar._browser_says_returning = lambda *a: False
+    ar._signin_page_open, ar.LINUX, ar.time.sleep = (lambda: True), True, (lambda s: None)
+    got = []
+    for left, page in ((2, "sign in email or phone forgot email?"), (2, "verify it's you get code"), (0, "email or phone")):
+        ar._state["email_restarts_left"] = left
+        ar._google_words = lambda page=page: looks.append(page) or page
+        try:
+            saved["_await_owner"](ACCOUNT, print, "msg", "new_vpn_exit", "on the new exit", "why", 0.2, 3600)
+            got.append(None)
+        except ar.OwnersTurn as e:
+            got.append(type(e).__name__)
+    ar.time.sleep = saved_sleep
+    for k, v in saved_aw.items():
+        setattr(ar, k, v)
+    checks.append(("the owner's wait, restarts left: the email page or a check seen there is EmailAsked (restarted); "
+                   "none left: the owner's wait as before, Google's page not looked at",
+                   (got, looks.count("email or phone")), (["EmailAsked", "EmailAsked", "OwnersTurn"], 0)))
+
+    r = fix(emails=10, ask=CHECK)
+    before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
+    checks.append(("a check every time: 5 restarts, then the owner's, flagged only at the hand-over",
+                   pick(r, "hwnd", "restarts", "owner") + (flagged(before), flagged(r["lines"][:len(before) + 1])),
+                   ("game window", 5, 1, False, True)))
 
     r = fix(plays=["email", "email"])
     checks.append(("the email page seen while PLAY is waited for: restarted the same way",
