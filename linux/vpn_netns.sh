@@ -78,11 +78,13 @@ reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --cl
 # A new exit over GAME_MS_MAX is passed over in `connect` (2026-11-29: mm5's Vancouver exit 137-175 ms cut :5 to 456 rooms an
 # hour; its Montreal one, 73-78 ms, 580; this PC without a VPN 38 ms; Toronto 86-90, Calgary 112-124)
 GAME_MS_MAX=100      # a new exit IP: at most this
-GAME_MS_KNOWN=250    # an IP this display had before (a new one asks the owner to sign in): at most this. Was 130 (owner,
-# 2026-11-30: "Yes, build it", keeping each tunnel's saved exit unless dead or very slow): from 2026-11-29 06:00 a
-# reconnect dropped the saved exit at 130 ms+ (most on this Wi-Fi: 130-230) for the fastest of 3 new ones. Every new IP
-# is a Google sign-in (33 on 10 PCs 21:00-00:40 that night, 0 the night before), often "Verify it's you", and the new
-# exits moved address within 10-90 min (15 drifts; none the night before, when each tunnel had kept one IP for days)
+GAME_MS_KNOWN=9998   # an IP this display had before (a new one asks the owner to sign in): kept at any speed the game
+# answers (9999: no answer). Owner, 2026-11-30: "so why did we even remove this. i thought that was a key piece of our vpn
+# work previously. to save the ip used", then "Any speed". Before 2026-11-29 06:17 a known exit was kept whatever its speed
+# (a931193); 77b49e6 then held it to 130 ms (most on this Wi-Fi: 130-230), so a reconnect dropped the saved exit for the
+# fastest of 3 new ones. Every new IP is a Google sign-in (33 on 10 PCs 21:00-00:40 that night, 0 the night before), often
+# "Verify it's you", and the new exits moved address within 10-90 min (15 drifts; none the night before, when each tunnel
+# had kept one IP for days). Each test connect can also end another tunnel's session on the same node (a931193, mm5 06:05)
 PLACES_OWN=3         # the display's own last cities tried first (the account stays in 2-3 places)
 TRIES=3              # exits measured at most in one connect, then the fastest of them is kept (owner, 2026-11-29: "just pick
                      # the best of 3 tries. if you can't find one that meets the 100ms")
@@ -241,7 +243,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # possible"): no country given (a reconnect from linux/sandbox.sh, or `connect N`), the places tried in order are
          # this display's own last PLACES_OWN cities (newest first: the account stays where it was), then FAST_PLACES; a
          # country given: that place only. A place's exit is kept when unique, reaching out and fast enough: a new IP at
-         # GAME_MS_MAX or under, an IP this display had before at GAME_MS_KNOWN or under (jitter isn't worth a new sign-in).
+         # GAME_MS_MAX or under, an IP this display had before at any speed the game answers (GAME_MS_KNOWN: a new sign-in costs more).
          # Nothing fast anywhere: the last unique one stays. The saved connection (same IP) first, in its own place.
          # One connect at a time: the runner's sandbox start and another connect at once broke each other's wg-quick
          # (2026-11-26 07:40); the one that waited is done when the first left a tunnel that reaches out
