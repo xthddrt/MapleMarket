@@ -484,21 +484,36 @@ def walk_to_dot(hwnd, target, log=print):
 
 def go_through_portal(hwnd, key, went_through, log=print):
     """Stand on this portal's learned dot position and press Up (went_through() presses it and says
-    whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded."""
+    whether it worked). If it ever doesn't, the next-best learned position; every outcome is recorded. A portal the
+    client entered that the server never answered (packet_shop.portal_unanswered, after PORTAL_MAP_S): the game takes
+    no other till it does, so no more Ups nor misses recorded against the spots; the game restarted at once."""
+    import login
+    import packet_shop
+    stuck = None
     for k, dot in enumerate(portal_dots(key)[:3]):
         if k and isinstance(key, int) and server_location() == key:   # (a late answer to the last Up: never Up again
             log(f"  in room {key} after all (the game server's map)")    #  inside the room, nor a restart for it)
             return True
+        stuck = packet_shop.portal_unanswered(PORTAL_MAP_S)
+        if stuck:
+            break
         if back_into_market(hwnd, log):
             return False   # (a missed rush took the exit: back in the Entrance, this step given up; no restart)
         if not walk_to_dot(hwnd, dot, log):
             continue   # (that spot not reached: the next one, not the room given up)
         entered = went_through()
+        stuck = None if entered else packet_shop.portal_unanswered(PORTAL_MAP_S)
+        if stuck:
+            break   # (this Up was taken: the server's answer is what's missing, not the spot)
         record_portal(key, dot, entered)
         if entered:
             return True
         log(f"  Up at dot {dot} didn't go through portal {key}; trying the next spot")
-    import login
+    if stuck:
+        log(f"  the server never answered the client's portal {stuck!r}: the game takes no portal till it does; "
+            "restarting the game")
+        login.restart_or_stop(f"the server never answered portal {stuck}", log)
+        return False
     log(f"  portal {key}: {STUCK_CHANNELS} tries failed: restarting the game")
     login.restart_or_stop(f"couldn't use portal {key} after {STUCK_CHANNELS} tries", log)
     return False
@@ -1000,8 +1015,10 @@ LATE_MAP_S = 1.5   # after a missed rush: up to this long for the set field a la
                    # careful way walked inside the room)
 
 
-PORTAL_MAP_S = 9.0   # after the client's "enter portal": up to this long for the server's new map (median 0.17 s; the
-                     # longest of 7,371 on 2026-11-16/17: 8.4 s)
+PORTAL_MAP_S = 15.0  # after the client's "enter portal": up to this long for the server's new map (median 0.17 s; the
+                     # longest of 7,371 on 2026-11-16/17: 8.4 s; of 44,512 on richard-linux-6 2026-11-25..29, 6 came
+                     # 9-15 s late over a stalling VPN exit, the longest 14.4 s: at 9 s, 10.6 s at 20:21 on 11-29 ended
+                     # in a restart)
 FADE_START_S = 0.5   # after the client's "enter portal" and the server's new map: up to this long for the fade to start
 
 

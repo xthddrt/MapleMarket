@@ -1278,6 +1278,26 @@ def portal_since(since):
     return FEED.portal if FEED.portal_at is not None and FEED.portal_at / 1e9 > since else None
 
 
+def portal_unanswered(wait_s=0.0):
+    """The portal the client entered whose new map the server hasn't sent (no "set field" since its "enter portal")
+    within wait_s of it (awaited till then), else None; None too when not known (no fresh recording). Till that map
+    comes the client takes no other portal: Up sends nothing (59 of 59 requests the server took 3 s+ to answer on
+    richard-linux-6, 2026-11-25..29: no 2nd request before the answer; 2026-11-29 20:41 on :6, in11 never answered over
+    a stalling VPN exit, Up at room 12's spot 7 times for nothing, then a restart)."""
+    try:
+        if FEED is None or not FEED.fresh():
+            return None
+        FEED.poll()
+        while FEED.portal_at is not None and FEED.portal_at > (FEED.room_at or 0):
+            if time.time() >= FEED.portal_at / 1e9 + wait_s:
+                return FEED.portal
+            time.sleep(0.05)
+            FEED.poll()
+    except OSError:
+        return None
+    return None
+
+
 def back_at_login():
     """True when the game went back to the login server after its latest map load: its channel server cut it off and it
     shows "Unable to connect to the game server" (a channel change never goes through the login server). None when the
