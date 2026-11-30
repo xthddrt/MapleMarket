@@ -26,8 +26,22 @@ if [ -z "$fetched" ]; then
     exit 0
 fi
 if ! out=$(git merge --ff-only FETCH_HEAD 2>&1); then
-    echo "$(now) pull: main not pulled, not a fast-forward of ${before:0:7} ($(echo "$out" | grep -m1 -iE 'error|fatal|not possible' | cut -c1-120)): running ${before:0:7}"
-    exit 0
+    # The runner's learned portal spots the only local edit: its counts carried onto main's file
+    # (tools/portal_dots_merge.py), then the pull; the edit stays uncommitted as before. (2026-11-29: :6 ran its 20:24 code
+    # for good once another PC's learned spots reached main, missing that evening's VPN-drift fixes; owner: "why is
+    # wayland 6 down again. and still not restarted")
+    D=templates/portal_dots_linux.json; tmp=""; pulled=""
+    if [ "$(git status --porcelain --untracked-files=no)" = " M $D" ] && tmp=$(mktemp) &&
+        python3 tools/portal_dots_merge.py . FETCH_HEAD >/dev/null 2>&1 && cp "$D" "$tmp" && git checkout -q -- "$D"; then
+        out=$(git merge --ff-only FETCH_HEAD 2>&1) && pulled=1
+        cp "$tmp" "$D"
+    fi
+    [ -n "$tmp" ] && rm -f "$tmp"
+    if [ -z "$pulled" ]; then
+        echo "$(now) pull: main not pulled, not a fast-forward of ${before:0:7} ($(echo "$out" | grep -m1 -iE 'error|fatal|not possible' | cut -c1-120)): running ${before:0:7}"
+        exit 0
+    fi
+    echo "$(now) pull: this checkout's learned portal spots carried onto main's"
 fi
 after=$(git rev-parse HEAD)
 if [ "$before" = "$after" ]; then

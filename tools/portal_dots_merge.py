@@ -35,8 +35,9 @@ def merge(base, ours, theirs):
 
 def main():
     d = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    ref = sys.argv[2] if len(sys.argv) > 2 else "origin/main"   # (linux/pull_main.sh: FETCH_HEAD)
     git = lambda *a: subprocess.run(["git", "-C", d, *a], capture_output=True, text=True, check=True).stdout   # noqa: E731
-    base, theirs = json.loads(git("show", f"HEAD:{F}")), json.loads(git("show", f"origin/main:{F}"))
+    base, theirs = json.loads(git("show", f"HEAD:{F}")), json.loads(git("show", f"{ref}:{F}"))
     with open(os.path.join(d, F), encoding="utf-8") as f:
         ours = json.load(f)
     merged, added = merge(base, ours, theirs)
