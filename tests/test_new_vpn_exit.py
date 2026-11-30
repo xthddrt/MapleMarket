@@ -63,8 +63,11 @@ events, plays = [], iter([False, False, True])
 recorded = []
 saved = (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
          ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
-         ar._signin_page_open, ar.LAUNCHER_STALL_S)
+         ar._signin_page_open, ar.LAUNCHER_STALL_S, ar._launcher_page)
 ar.gio.find_window = lambda title: None
+# (the launcher's own page while the browser hands back: its "Please log in on your browser", CANCEL on it; its games
+#  page or a blank one: tests/test_launcher_handback.py)
+ar._launcher_page = lambda: "waiting"
 ar.gio.activate = lambda hwnd: None
 ar._browser_says_returning = lambda: False
 ar._signin_page_open = lambda: True   # (Google's page open: the owner's to finish; the cases below change it)
@@ -218,7 +221,7 @@ try:
 finally:
     (ar.open_launcher, ar.sign_in_with_google, ar._launcher_shows_play, ar.time.sleep, alerts.record, ar.play,
      ar._browser_says_returning, ar._find_and_click, ar.RETURN_STUCK_S, ar.gio.find_window, ar.gio.activate,
-     ar._signin_page_open, ar.LAUNCHER_STALL_S) = saved
+     ar._signin_page_open, ar.LAUNCHER_STALL_S, ar._launcher_page) = saved
 
 bad = 0
 for name, got, want in checks:

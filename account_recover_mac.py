@@ -903,6 +903,37 @@ OWNER_SIGNIN_ALERT_S = 10 * 60
 RETURN_STUCK_S = 120
 RETURN_REDO_MAX = 3    # ... CANCEL and Continue with Google again this many times, then the launcher started again
 LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
+# ... but the launcher read first (_launcher_page), and RETURN_STUCK_S and its CANCEL only when it still shows its
+# "Please log in on your browser" page (owner, 2026-11-30: "reccommend the single best fix. and then do that one"; :5's
+# refresh at 00:02 took 13 min). Of the 7 times on linux-home-2 (2026-11-28 to 30) the launcher was taken to have
+# missed the hand-back, CANCEL was never there: twice it had taken the hand-back (signed in, its games page under What's
+# New, or its MapleStory page with PLAY still loading: :8 at 14:52 and 15:03 on 11-29) and was restarted from scratch
+# anyway; the other times its page was blank (white, :5 at 00:11 on 11-30) or empty (:7 at 19:50 on 11-28), and the
+# 120 s plus CANCEL's 15 s only came before the same full restart. Hand-backs that went through took 6-13 s. Now: signed
+# in, the owner's wait is over (play closes What's New and presses PLAY); neither page, everything restarted
+# (SigninStalled, STALL_RESTARTS) RETURN_LOST_S after the browser's hand-back: above the slowest hand-back seen (59 s,
+# Mini-5 on a slow exit), as a page still loading may yet take it.
+RETURN_LOST_S = 75
+LAUNCHER_SIGNED_IN = ("buynx", "activategame", "whatsnew")   # (its games page's top bar and foot, its What's New popup)
+LAUNCHER_WAITING = ("loginonyourbrowser", "cancel")          # (its page while the browser signs in)
+
+
+def _launcher_page():
+    """What the launcher shows while the browser hands back: "signed in" (its games page or What's New: the hand-back
+    taken, PLAY to come), "waiting" (its "Please log in on your browser" page, with CANCEL), else "lost" (blank, white
+    or empty: nothing to wait for or click). Each of its windows read by itself, as _launcher_shows_play."""
+    texts = []
+    for w in _launcher_windows():
+        try:
+            img, _, _ = _grab([w])
+        except Exception:   # noqa: BLE001  (gone meanwhile: the next look)
+            continue
+        texts.append(_letters(" ".join(x for x, _, _ in _words(img))))
+    if any(k in t for t in texts for k in LAUNCHER_SIGNED_IN):
+        return "signed in"
+    if any(k in t for t in texts for k in LAUNCHER_WAITING):
+        return "waiting"
+    return "lost"
 
 
 def _signin_page_open():
@@ -1063,7 +1094,14 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
         if _browser_says_returning():
             returning_since, idle_since = returning_since or time.time(), None
             handed_at = handed_at or returning_since
-            if time.time() - returning_since >= RETURN_STUCK_S:
+            page = _launcher_page()
+            if page == "signed in":   # (PLAY under What's New, or still loading: play takes it from here)
+                log(f"  account fix: signed in {where} (the launcher shows its games, PLAY to come{took()})")
+                return
+            if page == "lost" and time.time() - returning_since >= RETURN_LOST_S:
+                raise SigninStalled(f"the launcher missed the browser's hand-back: its page blank, no CANCEL to press, "
+                                    f"{RETURN_LOST_S} s after it")
+            if page == "waiting" and time.time() - returning_since >= RETURN_STUCK_S:
                 if redone >= RETURN_REDO_MAX:
                     raise Stuck(f"the launcher isn't going as expected (it missed the browser's hand-back "
                                 f"{redone + 1} times)")
