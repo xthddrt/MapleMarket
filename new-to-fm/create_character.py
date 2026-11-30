@@ -130,8 +130,14 @@ def main():
             break                                         #  on the screen, :12 2026-11-28 19:09)
     if freed != 9 and not floor:
         sys.exit(f"STOPPED: {freed} points freed, not 9 (25 - 4 x 4); OK not pressed")
-    if arrow(UP_X, "STR", lambda moved, flat: moved >= 8, 12) != 8 or arrow(UP_X, "DEX", lambda moved, flat: moved >= 1, 4) != 1:
-        sys.exit("STOPPED: STR +8 and DEX +1 didn't all go in; OK not pressed")
+    # STR up to its cap of 12 (+8), DEX one press (+1); then the points counter must show the 0 it started with (below),
+    # which is what proves 12/5/4/4. The counts only say when to stop pressing: on a slow PC two counter changes can fall
+    # between two looks (linux-B :6, 2026-11-29 22:48: STR 12 on the screen, "12 presses, 7 points" counted, and it
+    # stopped before DEX). So STR stops at 8 counted, or at 7 with two presses that moved nothing (STR at its cap), and
+    # DEX gets exactly one press: with 2 points left (STR at 11) that leaves 1, and the 0 check stops before OK.
+    if arrow(UP_X, "STR", lambda moved, flat: moved >= 8 or (moved >= 7 and flat >= 2), 12) < 7:
+        sys.exit("STOPPED: STR +8 didn't go in; OK not pressed")
+    arrow(UP_X, "DEX", lambda moved, flat: True, 1)
     time.sleep(sr.human_s(0.8, 1.6))
     sr.click(hwnd, *at(NAME_BOX))   # (and the cursor off the panel)
     if abs(points() - start_points).mean() > MOVED:

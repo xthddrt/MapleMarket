@@ -63,6 +63,16 @@ KEY_WINDOW = ["Alt (Jump)", "Shift", "Ctrl (Attack)", "C", "CONFIRM key bindings
 TEMPLATES = os.path.join(KIT, "data", "templates")
 PATCH = (110, 70)   # half width, half height of the screen compared around a point
 HAND = (-6, -6, 34, 40)   # the game's hand cursor around its point (left, top, right, bottom)
+# Dialogs that can stand elsewhere than in the owner's recording: their button is looked for around the owner's point
+# (MOVE_PX each way) by the owner's screen patch, and clicked where it is (linux-B :6, 2026-11-29 22:50: the controls guide
+# stood 17 px higher, its check passed at 0.84 on the box's body, and the OK click at the owner's (928, 541) fell under
+# the button; the guide stayed open and every click after it was lost behind it)
+MAY_MOVE = {"CONFIRM Classic Style", "OK on the controls guide"}
+MOVE_PX = 40
+# Drops in the Key Bindings window: the owner's screen was taken with the cursor, and the action it carries, already over
+# the key; the cursor goes there first, then the check (22:53 the same night: the cursor still on Alt with Jump on it,
+# 0.59 at Shift, stopped)
+DROPS = {"Shift", "C"}
 SAME = 0.75
 NEED = {"Very Low": 0.8}   # (the open list: 0.84 open (another item lit than the owner's), 0.75 closed; :12, :13 2026-11-28)
 
@@ -95,6 +105,19 @@ def score(live, live_origin, live_cursor, ref, ref_cursor, point, shift=(0, 0)):
     return float(np.corrcoef(a[keep], b[keep])[0, 1])
 
 
+def found_at(live, live_origin, ref, point):
+    """((dx, dy), score): where the owner's patch around point (display coordinates) stands in the live screen, within
+    MOVE_PX each way; ((0, 0), -1) when it can't be looked for there."""
+    (x, y), (w, h), ox, oy = point, PATCH, live_origin[0], live_origin[1]
+    patch = ref[y - h:y + h, x - w:x + w]
+    x0, y0 = max(x - w - MOVE_PX - ox, 0), max(y - h - MOVE_PX - oy, 0)
+    area = live[y0:y + h + MOVE_PX - oy, x0:x + w + MOVE_PX - ox]
+    if patch.size == 0 or area.shape[0] < patch.shape[0] or area.shape[1] < patch.shape[1] or patch.std() < 1:
+        return (0, 0), -1.0
+    _, v, _, (bx, by) = cv2.minMaxLoc(cv2.matchTemplate(area, patch, cv2.TM_CCOEFF_NORMED))
+    return (bx + x0 + ox - (x - w), by + y0 + oy - (y - h)), float(v)
+
+
 def point_of(step, slot):
     target = step[1]
     return SLOTS[slot] if target == "slot" else target if isinstance(target, tuple) else None
@@ -118,6 +141,9 @@ def main():
         p = point_of(step, a.slot)
         g_ref, ref_cur = refs[i]
         end, best = time.time() + wait_s, -1.0
+        if what in DROPS and p is not None and shift:   # (the owner's cursor was over the key already)
+            sr.glide_to(p[0] + shift[0], p[1] + shift[1])
+            time.sleep(0.3)
         while True:
             hwnd = sr.find_game_window()   # (the game's window changes between character select and the game)
             left, top, _, _ = sr.client_rect(hwnd)
@@ -152,6 +178,11 @@ def main():
             sr.press_key(target)
         else:
             sh = shift if (what in KEY_WINDOW and shift) else (0, 0)
+            if what in MAY_MOVE:
+                moved, v = found_at(live, (left, top), g_ref, p)
+                if moved != (0, 0) and v >= max(s, SAME) + 0.03:
+                    print(f"  {what}: {moved} from the owner's spot ({v:.2f} there, {s:.2f} at the owner's)", flush=True)
+                    sh = moved
             sr.click(hwnd, p[0] + sh[0] - left, p[1] + sh[1] - top)
         print(f"  {what} ({s:.2f})", flush=True)
     print(f"SET UP in {time.time() - t_start:.1f} s (check C 0x2e5 and C 0x199 in the packets)", flush=True)

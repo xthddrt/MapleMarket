@@ -49,3 +49,25 @@ name tag on its own (`data/templates/tag_<name>.png`, not in git). `MM_TRACE=1` 
 
 The message numbers are the game build of 2026-11-24's: after a game update that renumbers them, nothing is recorded
 for the new build and the route stage stops.
+
+## When a stage stops
+
+Every stop presses nothing more, and the game stays where it was. From the log line:
+
+- **create: `STR +8 didn't go in` or `the points left don't look like the 0 at the start`.** The stats are read from the
+  points counter, not the numbers. Cancel on the creation screen (back to character select) and run `--from create`.
+  On a slow PC two counter changes can fall between two looks; STR may count 7 of its 8 (it stops at the cap of 12
+  anyway), and the 0-points check before OK is what proves 12/5/4/4.
+- **setup: `STOPPED at '<step>'`.** Look at the screen, finish that step by hand if needed, then run setup from the next
+  step: `DISPLAY=:N MM_NESTED=1 .venv/bin/python new-to-fm/setup_character.py --slot 1 --from "<next step>"`, then
+  `new_to_fm.py NAME --from route`. The step names are `STEPS` in setup_character.py. A dialog that stands elsewhere than
+  in the owner's recording (the controls guide stood 17 px higher on linux-B) is now found by its screen patch
+  (`MAY_MOVE`). The Key Bindings drops (`DROPS`) move the cursor onto the key before their check.
+- **route: `off the owner's way` or `map N didn't come`.** The character is back where the map starts after a moment;
+  `--from route` from the map it's on only works from map 0. Otherwise `--from fm`, which plays on from any map of the
+  island.
+- **A lossy VPN tunnel** (every Mysterium exit loses some packets, 2026-11-29) makes a dialog's server answer late.
+  Setup's checks wait for each screen, so a late answer only slows a step down.
+
+Each display's own checkout, prefix, Chrome folder and VPN: [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md), "More
+displays on the same PC".
