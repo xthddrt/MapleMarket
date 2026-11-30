@@ -6,7 +6,8 @@ on the 3rd; each floor's up portal at its left end, its down portal at its right
 game's own map data. The character's position is
 read from the minimap (toggled with M): the compact "MINI MAP" panel draws the map at 1/16 scale
 with our character as the yellow dot. Each portal is entered from the exact dot position where it
-has always worked (learned from every entry, templates/portal_dots.json). Walking is holding
+has always worked (learned from entries, templates/portal_dots.json; the learning paused since 2026-11-30, the spots
+kept as they stand: LEARN_PORTALS). Walking is holding
 Left/Right; Up at a portal goes through it.
 Entering a room puts the character on that room's exit portal, and crawling doesn't move it, so
 Up again leads back to the Entrance.
@@ -88,6 +89,13 @@ PORTAL_DOTS = os.path.join(sr.ROOT, "templates", "portal_dots.json")   # dot pos
 if sr.gio.WINE:   # each PC learns its own (one shared file would get conflicting counts from the PCs): _mac, _linux
     PORTAL_DOTS = os.path.join(sr.ROOT, "templates", f"portal_dots_{sr.gio.PLATFORM}.json")   # (started as a copy of
                                                                                              #  the shared one)
+# Learning which spot lets us in, paused (owner, 2026-11-30: "is the tallies good enough now we can just pause them"):
+# every room portal's best spot unchanged since 2026-11-26, 15 to 129 misses in a row from changing for most rooms; a
+# miss can't tell a bad spot from a lagging or cut connection (only the server's unanswered portal is left uncounted),
+# so more counts could move a good spot more likely than improve it, and each runner's counts only made commits
+# ("spots learned") to carry. The spots are read as before (best first, the map data's, a step either side); nothing
+# is written. MM_LEARN_PORTALS=1 turns it back on, e.g. after a game update moves the portals.
+LEARN_PORTALS = os.environ.get("MM_LEARN_PORTALS") == "1"
 STUCK_CHANNELS = 3          # channels in a row we couldn't change to: the client restarted (login.restart_or_stop)
 JUMP_SETTLE_S = 0.9   # after the jump on arrival, the camera's rise: the room isn't looked at before this
 LATE_PASSES = 3   # at most this many more passes through a room for shops the server listed late (batches 0.5 s
@@ -411,7 +419,10 @@ def portal_dots(key):
 
 
 def record_portal(key, dot, entered):
-    """Count whether Up worked standing on this dot position (refines portal_dots over time)."""
+    """Count whether Up worked standing on this dot position (refines portal_dots over time); paused unless
+    LEARN_PORTALS."""
+    if not LEARN_PORTALS:
+        return
     data = _portal_data()
     counts = data.setdefault(str(key), {}).setdefault(f"{dot:.1f}", [0, 0])
     counts[0 if entered else 1] += 1
