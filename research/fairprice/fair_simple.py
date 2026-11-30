@@ -13,7 +13,8 @@ For a stat scroll or NX item at time t (log10 prices; only sales known and asks 
           once, whatever its quantity, weighing half as much as the sale H sales newer, H = max(5, a tenth of the
           item's sales in the 24 h before t); its last max(6 H, 20) sales (fat fingers included)
   A     = 10th percentile of the live asks, interpolated between the two offers around it (2026-11-22): each
-          listing's latest reading, read under 6 h before t and not seen gone by t; each listing once
+          listing's latest reading, read under 6 h before t and not seen gone by t; each listing once; kept within
+          S / 1.5 .. S x 1.5 (ASK_BAND, owner 2026-11-30: mispriced listings alone in the book)
   raw   = 0.8 S + 0.2 A  when >= 3 asks are live,  else  S + log10(1.05), or S itself for a stat scroll or equipment
           (THIN_GROUP); an equipment item's H is twice the above (HL_SCALE_GROUP); both from the fit by kind of item of
           2026-11-22, below at the constants;  A's weight 0.2 for every item (owner,
@@ -98,6 +99,11 @@ S_DAY = 1.0
 ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
 ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
                       # the rest from 2026-11-15, 0.6 from 2026-10-16, 0.4 until then)
+ASK_BAND = np.log10(1.5)   # A kept within S / 1.5 .. S x 1.5, so the asks move fair by at most 8% (owner, 2026-11-30: Gloves
+                           # Accuracy Scroll: Intermediate's only live listings were mispriced at 1.3-1.7M, 12x its ~120k sales, and A
+                           # took fair to ~190k for days. Every sale since 11-10 against the fair just before it (991k sales, 744
+                           # items; scratch askcap.py on the live lean code): miss 10.90% -> 10.88%, never worse by group or half;
+                           # an upside-only cap, leaving such asks out of the book, or sales 3x off left out of S scored the same or worse)
 ASK_W_GROUP = {}      # A's weight by group, none now (was {'stat scroll': 0.5, 'NX': 0.8}, owner 2026-11-15)
 MIN_ASKS = 3          # fewer live asks: fair = S x 1.05 (THIN_GROUP: x 1 for stat scrolls and equipment)
 THIN_BOOK = np.log10(1.05)
@@ -349,6 +355,7 @@ class FairModel:
                     pos = ASK_Q * (len(x) - 1)   #  x[int(ASK_Q n)] was the cheapest ask itself, until 2026-11-22)
                     lo = int(pos)
                     A = x[lo] + (x[min(lo + 1, len(x) - 1)] - x[lo]) * (pos - lo)
+                    A = min(max(A, S - ASK_BAND), S + ASK_BAND)
             out[i] = (1 - w) * S + w * A if A is not None else S + thin
         return out
 

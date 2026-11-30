@@ -14,6 +14,7 @@ HALF_LIFE_SHARE = 0.1
 S_DAY = 1.0
 ASK_Q = 0.10
 ASK_W = 0.2
+ASK_BAND = np.log10(1.5)
 MIN_ASKS = 3
 THIN_BOOK = np.log10(1.05)
 EQUIPMENT = "other equipment"
@@ -84,6 +85,7 @@ def raw_fair(ts, lp, qt, qlp, qvu, qid, ticks, group):
                 pos = ASK_Q * (len(x) - 1)
                 a = int(pos)
                 A = x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a)
+                A = min(max(A, S - ASK_BAND), S + ASK_BAND)
         out[i] = (1 - w) * S + w * A if A is not None else S + thin
     return out
 
