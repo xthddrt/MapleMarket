@@ -69,6 +69,11 @@ class OwnersTurn(Stuck):
     """Something only the owner may answer (a password, a code): stopped at once, alerted."""
 
 
+class EmailAsked(OwnersTurn):
+    """Google's "Email or phone" page after the account choice (it forgot the account): everything restarted and the
+    sign-in tried again first, up to EMAIL_RESTARTS times in a fix (run); then the owner's, as any OwnersTurn."""
+
+
 class LauncherPageError(Stuck):
     """The launcher's page didn't load (its window titled "Error 404": 2026-11-24 02:15, :7's VPN exit passed no
     traffic): no more tries, everything restarted at once (owner: "when you see launcher can't open error message you
@@ -314,6 +319,14 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
 SIGNIN_PAGE_TITLE = lambda t: "google" in _page(t) or "nexon" in _page(t)   # noqa: E731
 GOOGLE_STALL_S = 40   # Google's sign-in page open this long while PLAY is waited for, nothing asked of the owner: again
 EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the owner enters it"
+# ... but first everything restarted (the display, the sandbox, a new VPN exit) and the sign-in tried again, this many
+# times (owner, 2026-11-29: "you completely restart the wayland and try again. not just the client. and i say you should
+# try this 3 times before showing account input needed blue dot on the pc tab for me to manually intervene"). The page
+# came right after a restart onto a new exit both times it was seen that day (linux-home-2-C :7 at 22:59, its account
+# clicked while Google's "Choose an account" page was still loading; work-1 :6 at 20:57), and a full restart onto
+# another exit got through with nothing typed both times (:7 at 23:13, work-1 at 23:05). The retries' log lines aren't
+# the PCs tab's "needs sign-in" (central_server.SIGNIN_WAIT): only the hand-over after the last one is.
+EMAIL_RESTARTS = 3
 
 
 def _signin_page():
@@ -454,6 +467,12 @@ def new_vpn_exit(disp, log):
     return ok
 
 
+def _own_display():
+    """The game on a display of its own, in a sandbox (linux/own_display.sh): restart_everything can be done."""
+    return bool(LINUX and gio.linux.NESTED and os.environ.get("MM_SANDBOX")
+                and os.environ.get("DISPLAY", "").startswith(":"))
+
+
 def restart_everything(log, new_exit=False):
     """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
     sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
@@ -462,7 +481,7 @@ def restart_everything(log, new_exit=False):
     everything including wayland"). new_exit: the VPN tunnel taken down between, so the sandbox starts on a new exit
     (new_vpn_exit). False when not on such a display (nothing done)."""
     sandbox, disp = os.environ.get("MM_SANDBOX"), os.environ.get("DISPLAY", "")
-    if not (LINUX and gio.linux.NESTED and sandbox and disp.startswith(":")):
+    if not _own_display():
         return False
     log(f"  account fix: restarting everything: the sandbox (the game, the launcher, Chrome) and the display {disp}")
     gio.linux.note_closing()
@@ -675,7 +694,7 @@ def sign_in_with_google(account, log):
         if "email or phone" in joined:
             # (Google forgot the account after its choice and asked for the address again: the owner's, 2026-11-29)
             _shot(img, "google_asks_email")
-            raise OwnersTurn(EMAIL_ASKED)
+            raise EmailAsked(EMAIL_ASKED)
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
@@ -714,7 +733,7 @@ def play(log):
             else:
                 google_since = google_since or time.time()
                 if "email or phone" in joined:
-                    raise OwnersTurn(EMAIL_ASKED)
+                    raise EmailAsked(EMAIL_ASKED)
                 if any(s in joined for s in STOP_WORDS):
                     raise OwnersTurn("Google asks for more than the account choice (while PLAY was waited for): "
                                      "stopped, nothing typed")
@@ -951,6 +970,8 @@ def wait_for_owner_signin(account, ip, log, wait_s=None, alert_s=None):
     try:
         sign_in_with_google(account, log)
     except OwnersTurn as e:   # (Google's verification: the owner's to do)
+        if _email_restart_left(e):
+            raise
         log(f"  account fix: {e}; waiting for the owner")
     except Stuck as e:   # (a step of ours that failed: the owner's only while Google's page is there to finish)
         if not _signin_page_open():
@@ -992,6 +1013,8 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
                     _find_and_click(_launcher_windows, lambda w: w.strip() == "cancel", "CANCEL", log, timeout=15)
                     sign_in_with_google(account, log)
                 except OwnersTurn as e:
+                    if _email_restart_left(e):
+                        raise
                     log(f"  account fix: {e}; waiting for the owner")
                 except Stuck as e:   # (CANCEL not there, or the sign-in again failed: the launcher started again)
                     raise Stuck(f"the launcher isn't going as expected (it missed the browser's hand-back, then {e})") \
@@ -1019,7 +1042,7 @@ def _owner_verifies(account, err, log):
     phone changed, and Google asked "Verify it's you" on 3 of 4 restarts on the same exit; each time the runner gave
     up, sat out 5 login tries and 30 min, and the owner's verification then waited for that). Re-raised when no
     sign-in page is open (nothing for the owner to finish) or for Maintenance."""
-    if isinstance(err, Maintenance) or not _signin_page_open():
+    if isinstance(err, Maintenance) or _email_restart_left(err) or not _signin_page_open():
         raise err
     msg = (f"Google asks {account} for its own check ({err}): verify on the game's display "
            f"{os.environ.get('DISPLAY', '')}; the runner waits, then plays")
@@ -1066,6 +1089,30 @@ def _launch(account, log):
             end_leftover_game(log)   # (a game PLAY started that never showed its window: else the next PLAY only spins)
 
 
+def _email_restart_left(err):
+    """Google's "Email or phone" page with a full restart still to try in this fix (run): not the owner's yet."""
+    return isinstance(err, EmailAsked) and _state.get("email_restarts_left", 0) > 0
+
+
+def _launch_restarting(account, log):
+    """_launch; Google's "Email or phone" page answered by everything restarted (the display, the sandbox, a new VPN
+    exit) and the launch again, while this fix has EMAIL_RESTARTS left (_state, set by run); after the last, _launch
+    hands the page to the owner (alerted and waited for) as before."""
+    while True:
+        try:
+            return _launch(account, log)
+        except EmailAsked:
+            left = _state.get("email_restarts_left", 0)
+            if left <= 0:
+                raise
+            _state["email_restarts_left"] = left - 1
+            log(f"  account fix: Google asked for the account's address again (Email or phone): everything restarted "
+                f"onto a new VPN exit and the sign-in tried again, nothing typed (restart {EMAIL_RESTARTS - left + 1} "
+                f"of {EMAIL_RESTARTS} before the owner is asked)")
+            if not restart_everything(log, new_exit=True):
+                raise
+
+
 def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new_exit=False, force=False):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
     finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts, unless force (login.exit_drift: the
@@ -1107,11 +1154,12 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
         if fresh and not (restart_everything(log, new_exit=True) if new_exit else restart_everything(log)) \
                 and unclosed is not None:
             raise unclosed
+        _state["email_restarts_left"] = EMAIL_RESTARTS if _own_display() else 0
         if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)
         try:
-            hwnd = _launch(account, log)
+            hwnd = _launch_restarting(account, log)
         except OwnersTurn:
             raise
         except Stuck as e:
@@ -1119,7 +1167,7 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
                 raise
             log(f"  account fix: {e}: starting again with everything fresh")
             try:
-                hwnd = _launch(account, log)
+                hwnd = _launch_restarting(account, log)
             except OwnersTurn:
                 raise
             except Stuck as e2:
