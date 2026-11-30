@@ -235,6 +235,16 @@ try:
         if orders.scrape_only():
             print("=== scrape-only (config scrape_only): scraping and sending buy orders; no buying, store or swaps",
                   flush=True)
+        # (its account by name at every start, for the website's PCs tab (central_server.pc_accounts reads "the
+        #  account X" from each PC's log): a run that finds the game open never signs in, so never named it; owner,
+        #  2026-11-29: "update the pc tab in the website so it replaces the lucasleemewtwo account")
+        try:
+            import sync_client
+            _account = sync_client.load_config().get("google_account")
+        except (Exception, SystemExit):   # noqa: BLE001  (no config: nothing to name)
+            _account = None
+        if _account:
+            print(f"  this display plays the account {_account} (config google_account)", flush=True)
         hwnd = None
         turn_errors = 0
         if dual:
