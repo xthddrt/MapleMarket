@@ -2055,14 +2055,35 @@ def park_cursor(hwnd, anchor):
     the thumb's lower end, which says whether there's more below, stays visible."""
     left, top, _, _ = client_rect(hwnd)
     x, y = park_spot(anchor)
-    x, y = x + random.randint(-2, 2), y + random.randint(-1, 2)
+    if rush():   # (a buy trip: anywhere on the track between its arrows, PARK_TRACK_MARGIN clear of them)
+        x, y = x + random.randint(-2, 2), anchor[1] + random.randint(SCROLL_TRACK[0] + PARK_TRACK_MARGIN,
+                                                                     SCROLL_TRACK[1] - PARK_TRACK_MARGIN)
+    else:
+        x, y = x + random.randint(-2, 2), y + random.randint(-1, 2)
     move_mouse(left + x, top + y)
     time.sleep(random.uniform(0.02, 0.06))
+
+
+# A buy trip parks anywhere on the scrollbar's track, not always at its top (owner, 2026-11-30: "you can place it on the
+# scroll bar anywhere between the up and down arrow. only placing it at the top right is too narrow"). The buy path
+# reads no thumb (the server's list gives the slot, a page turn is seen in the rows), and the game draws the hand there
+# over the thumb as well: 139 of 139 fast-buy shops at the top spot, which the first page's thumb covers, showed it.
+# A scraper's read and our own store keep the top spot: their thumb_position needs the thumb's lower end in view.
+PARK_TRACK_MARGIN = 8   # px kept clear of the up and down arrows (the track's ends, SCROLL_TRACK)
 
 
 def park_spot(anchor):
     """Where the cursor waits while a shop is read: on the scrollbar track, near its top."""
     return anchor[0] + SCROLL_DOWN[0], anchor[1] + SCROLL_TRACK[0] + 14
+
+
+def parked_at(anchor, x, y):
+    """True when the cursor (client point x, y) is where park_cursor leaves it: at park_spot, or on a buy trip anywhere
+    on the track between its arrows."""
+    px, py = park_spot(anchor)
+    if abs(x - px) <= 4 and abs(y - py) <= 4:
+        return True
+    return rush() and abs(x - px) <= 4 and anchor[1] + SCROLL_TRACK[0] <= y <= anchor[1] + SCROLL_TRACK[1]
 
 
 # The game draws its own cursor (a white hand) into its picture, a moment after the mouse moves: the
@@ -2301,8 +2322,7 @@ def scroll_list_down(hwnd, anchor, pages=1):
     wheel works. pages: that many notches at once (a buy order whose slot the server's list gave)."""
     left, top, _, _ = client_rect(hwnd)
     cx, cy = gio.cursor_pos()
-    px, py = park_spot(anchor)
-    if abs(cx - (left + px)) > 4 or abs(cy - (top + py)) > 4:
+    if not parked_at(anchor, cx - left, cy - top):
         park_cursor(hwnd, anchor)   # (it's normally already there: parked when the shop opened)
     require_game_in_front()
     gio.wheel_down(pages)
@@ -2359,8 +2379,7 @@ def scan_live(hwnd, room=None, db=None):
         scrollbar's (state, offset), "unknown" while something still covers the track."""
         nonlocal frame, anchor
         cx, cy = cursor_point()
-        px, py = park_spot(anchor)
-        if abs(cx - px) > 4 or abs(cy - py) > 4:
+        if not parked_at(anchor, cx, cy):
             park_cursor(hwnd, anchor)
         deadline, seen = time.time() + LIST_CLEAR_WAIT_S, False
         while True:
