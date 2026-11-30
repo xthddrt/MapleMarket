@@ -8,7 +8,7 @@
   /* the look of deviation.html */
   :root {
     --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
-    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --on-ink: #121212; color-scheme: dark;
+    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --on-ink: #121212; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -31,6 +31,7 @@
   td.line { white-space: normal; min-width: 260px; max-width: 520px; color: var(--muted); font-size: 12px; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
   .live .dot { background: var(--ok); } .quiet .dot { background: var(--warn); } .down .dot { background: var(--bad); }
+  .signin .dot { background: var(--sign); } td.signin { color: var(--sign); font-weight: 600; } tr.signin td.line { color: var(--ink); }
   tr.down td { opacity: .7; }
   .err { color: var(--bad); }
 </style>
@@ -62,6 +63,7 @@ function render() {
   if (!data) return;
   const n = k => data.pcs.filter(p => p.status === k).length;
   document.getElementById("sum").innerHTML =
+    (n("signin") ? `<span><b style="color:var(--sign)">${n("signin")}</b> need${n("signin") === 1 ? "s" : ""} your sign-in</span>` : "") +
     `<span><b style="color:var(--ok)">${n("live")}</b> live</span><span><b style="color:var(--warn)">${n("quiet")}</b> quiet</span>` +
     `<span><b style="color:var(--bad)">${n("down")}</b> down</span>` +
     (data.stale ? `<span>stalest channel <b>${ago(data.stale.worst_at)}</b> <span class="muted">(ch ${data.stale.worst_channel})</span></span>` +
@@ -69,10 +71,10 @@ function render() {
     `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min · a channel is as old as its 3rd-stalest room's last read (or a room left 20 min behind), as the scrapers pick the next channel</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td>
-    <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status}</td>
-    <td>${ago(p.log_at)}</td><td class="l line">${esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${hrs(p.active_12h)}</td><td>${hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
+    <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status === "signin" ? "needs sign-in" : p.status}</td>
+    <td>${ago(p.log_at)}</td><td class="l line">${p.status === "signin" ? `<b>Sign in on its display</b> (waiting ${ago(p.signin_at)}): ${esc(p.signin_line)}` : esc(p.line)}</td><td>${ago(p.room_at)}</td><td>${p.visits_1h || "—"}</td><td>${hrs(p.active_12h)}</td><td>${hrs(p.active_24h)}</td><td>${p.starts_12h ? `${p.keeper_12h ? `<b style="color:var(--bad)">${p.keeper_12h} unplanned</b>` : "0 unplanned"} <span class="muted">· ${p.starts_12h} in all</span>` : "—"}</td>
     <td>${p.orders_24h || "—"}${p.order_at ? ` <span class="muted">(${ago(p.order_at)})</span>` : ""}</td></tr>`).join("");
-  document.getElementById("note").textContent = `Live: a log line in the last ${data.live_s / 60} min (up to ` +
+  document.getElementById("note").textContent = `Needs sign-in: the PC waits for you to sign in on its display (a new VPN exit, Google's check or its "Email or phone" page), shown however recent its log is, until it's back in the game. Live: a log line in the last ${data.live_s / 60} min (up to ` +
     `${data.waiting_s / 60} min while its last line says it waits for buy orders in its store, or a sale from it); quiet: in the last ` +
     `${data.quiet_s / 60} min; down: none since. Every PC streams its log here; active: the hours in 5-minute slots with a room visited; restarts: unplanned = its keeper had to start it again (gone, stuck, a GPU hang), in all = every start (deploys too); shops read count the scraping only.`;
 }

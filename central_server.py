@@ -1380,8 +1380,36 @@ PCS_WAITING_S = 3600   # ... or this long while its last line says it waits for 
                        # from it (the buyer logs nothing else then)
 
 
-def pc_status(log_at, line, now):
-    """live / quiet / down by how long ago a PC's last log line came, and what it said."""
+# A PC waiting for the owner's own sign-in (owner, 2026-11-29: "have it in the pc tab log that need manual sign in.
+# instead of just green live"): its log's last owner-wait line (a new VPN exit, Google's check or its address page, a
+# page only the owner can finish; account_recover_mac) with nothing after it saying the game is back or a new run began.
+# Shown as "signin" ahead of live / quiet / down: while it waits it can look live, or down once it goes quiet.
+SIGNIN_WAIT = ("ALERT google_verify", "; waiting for the owner", "only the owner can give", "the owner enters it",
+               "Google asks for more")   # (not a new VPN exit's first "waiting for the owner": the runner tries itself
+#                                            first and mostly signs in alone a minute later; only when it handed over)
+SIGNIN_DONE = ("Room %", "%back in the game%", "%account fix: signed in%", "Started 20%", "%account fix: PLAY%",
+               "%account fix: done%")
+PCS_SIGNIN_S = 3 * 3600   # an owner wait older than this isn't shown as one (the runner's own wait gives up after 2 h)
+
+
+def pc_signin_wait(db, machine, since_id):
+    """(when, its line masked) of this PC's owner wait still open (pc_log from since_id on), or None."""
+    row = db.execute("SELECT id, at, line FROM pc_log WHERE machine = ? AND id >= ? AND ("
+                     + " OR ".join("line LIKE ?" for _ in SIGNIN_WAIT) + ") ORDER BY id DESC LIMIT 1",
+                     (machine, since_id, *[f"%{w}%" for w in SIGNIN_WAIT])).fetchone()
+    if row is None:
+        return None
+    done = db.execute("SELECT 1 FROM pc_log WHERE machine = ? AND id > ? AND ("
+                      + " OR ".join("line LIKE ?" for _ in SIGNIN_DONE) + ") LIMIT 1",
+                      (machine, row[0], *SIGNIN_DONE)).fetchone()
+    return None if done else (row[1], _mask(row[2]))
+
+
+def pc_status(log_at, line, now, signin=None):
+    """signin when the PC waits for the owner's sign-in (pc_signin_wait), else live / quiet / down by how long ago its
+    last log line came, and what it said."""
+    if signin:
+        return "signin"
     age = _secs(log_at, now)
     if age < PCS_LIVE_S or (re.search(r"waiting for buy orders|our store sold", line or "") and age < PCS_WAITING_S):
         return "live"
@@ -1520,6 +1548,10 @@ def _pcs_make():
             p = pcs.get(machine)
             if p is not None and at and datetime.fromisoformat(at).astimezone(timezone.utc) >= hour:
                 p["visits_1h"] += 1
+        waits_from = _first_since(db, "pc_log", "at", (now - timedelta(seconds=PCS_SIGNIN_S)).strftime(_TS))
+        for machine, p in pcs.items():
+            w = pc_signin_wait(db, machine, waits_from)
+            p["signin_at"], p["signin_line"] = w if w else (None, None)
     finally:
         db.close()
     odb = _ops_ro()
@@ -1531,8 +1563,8 @@ def _pcs_make():
     finally:
         odb.close()
     for p in pcs.values():
-        p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS))
-    order = {"live": 0, "quiet": 1, "down": 2}
+        p["status"] = pc_status(p["log_at"], p["line"], now.strftime(_TS), p.get("signin_at"))
+    order = {"signin": 0, "live": 1, "quiet": 2, "down": 3}   # (one waiting for the owner first: it needs them)
     view = {"now": now.strftime(_TS), "stale": stale, "live_s": PCS_LIVE_S, "quiet_s": PCS_QUIET_S, "waiting_s": PCS_WAITING_S,
             "pcs": sorted(pcs.values(), key=lambda p: (order[p["status"]], p["name"].lower()))}
     _PCS[:] = [time.time(), view]
