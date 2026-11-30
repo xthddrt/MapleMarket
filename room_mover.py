@@ -2612,6 +2612,19 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         room = queue.pop(0)
         if not queue and LAST_ROOM_HOOK[0]:
             LAST_ROOM_HOOK[0]()
+        # The VPN exit changed its address under the tunnel: the game server drops us with it. Everything restarted at
+        # once (the sandbox too: its zone and region follow the new exit), not after a minute at a room's exit portal
+        # (exit_watch.py; owner, 2026-11-29: "Yes, build it"). Before check_connected: a login on the old sandbox won't do.
+        import exit_watch
+        drift = exit_watch.drifted()
+        if drift:
+            exit_watch.acknowledge(drift[1])
+            why = (f"the VPN exit changed by itself ({exit_watch.masked(drift[0])} -> {exit_watch.masked(drift[1])}): "
+                   "the game's connection goes with it")
+            log(f"=== {why}: restarting everything now")
+            room_crawler.login.restart_or_stop(why, log, fresh=True)   # (login.GameRestarted: the runner's next turn)
+            log("  the restart after the exit change couldn't be done (alerted): stopping this channel")
+            return None
         room_crawler.login.check_connected()   # (cut off since the last room: log back in now, not after this one fails)
         stop_now = os.path.join(sr.ROOT, "stop_now.txt")   # (a stop between rooms, keys let go: a runner ended from
         if os.path.exists(stop_now):                       #  outside mid-walk kept Left held, 2026-10-15 08:46)
