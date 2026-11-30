@@ -331,8 +331,8 @@ checks.append(("known_shops: only seller 1 (2: other channel, 3: relisted, 4: 30
 
 # freshness: shops read before count as read
 # and shops still full at the end (no PC can get in) are left out of the count (owner, 2026-11-16)
-db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, finished_at, shops_found, shops_logged, shops_known)")
-db.executemany("INSERT INTO crawls VALUES (?, 'x', ?, ?, ?)",
+db.execute("CREATE TABLE crawls (id INTEGER PRIMARY KEY, finished_at, shops_found, shops_logged, shops_known, finished_all)")
+db.executemany("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known) VALUES (?, 'x', ?, ?, ?)",
                [(1, 10, 3, 5), (2, 10, 3, 4), (3, 10, 8, None), (4, 3, 0, 2), (5, 6, 2, 2), (6, 6, 2, 1), (7, 1, 0, 0)])
 db.execute("CREATE TABLE IF NOT EXISTS crawl_shops (crawl_id, x, y, outcome, scan_id)")
 db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)",
@@ -341,10 +341,16 @@ checks.append(("room_mover.FRESH_SQL: 3 opened + 5 read before of 10 is fresh; 3
                "of 3 with 1 full is; 2 + 2 of 6 with 2 full is; 2 + 1 of 6 with 1 full and 1 not opened isn't; "
                "a room whose only shop is full is",
                [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls ORDER BY id")], [1, 0, 1, 1, 1, 0, 1]))
-db.execute("INSERT INTO crawls VALUES (8, 'x', 6, 3, 1)")   # (2 of its 6 being set up: 3 + 1 of 4)
+db.execute("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known) VALUES (8, 'x', 6, 3, 1)")   # (2 of its 6 being set up: 3 + 1 of 4)
 db.executemany("INSERT INTO crawl_shops (crawl_id, outcome) VALUES (?, ?)", [(8, "being_set_up"), (8, "being_set_up")])
 checks.append(("... shops being set up (not open yet, not clicked; 2026-11-23) are left out of the count like full ones",
                db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id = 8").fetchone()[0], 1))
+
+db.executemany("INSERT INTO crawls (id, finished_at, shops_found, shops_logged, shops_known, finished_all) VALUES "
+               "(?, 'x', 0, 0, 0, ?)", [(9, 1), (10, 0), (11, None)])
+checks.append(("... no shops seen: fresh when the visit finished completely (or older rows without the mark), not when it "
+               "was cut short (channel 20 room 15, 2026-11-29: 0 of ~18 seen, the room 7.5 h stale and taken as read)",
+               [r[0] for r in db.execute(f"SELECT {rm.FRESH_SQL} FROM crawls WHERE id >= 9 ORDER BY id")], [1, 0, 1]))
 
 # an empty room (the server listed no shops): saved as a complete crawl that found none, the room fresh
 db.execute("DROP TABLE crawls")

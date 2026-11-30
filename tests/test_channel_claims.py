@@ -104,23 +104,31 @@ import room_mover as rm   # noqa: E402
 import sqlite3  # noqa: E402
 import sync_client  # noqa: E402
 own = sqlite3.connect(":memory:")
-own.execute("CREATE TABLE crawls (channel, room, started_at, finished_at, shops_found, shops_logged, channel_confirmed)")
+own.execute("CREATE TABLE crawls (channel, room, started_at, finished_at, shops_found, shops_logged, channel_confirmed, "
+            "finished_all)")
 T = lambda h, m=0: f"2026-10-14T{h:02d}:{m:02d}:00Z"
 rows = [(1, r, T(10), T(10), 20, 20, 1) for r in (1, 2, 3, 4)] + [(1, 5, T(2), T(2), 20, 20, 1)]   # ch1: one stale room
 rows += [(2, r, T(10), T(10), 20, 20, 1) for r in (1, 2)] + [(2, r, T(6, m), T(6, m), 20, 20, 1) for r, m in ((3, 0), (4, 5), (5, 10))]
 rows += [(4, r, T(10), T(10), 20, 20, 1) for r in (1, 2, 3, 4)] + [(4, 5, T(9, 30), T(9, 30), 20, 20, 1)]   # ch4: one room 30 min behind
 rows += [(3, r, T(10), T(10), 20, 15, 1) for r in (1, 2, 3, 4, 5)]   # ch3: 15 of 20 shops read (75%): fresh
-own.executemany("INSERT INTO crawls VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+# ch5: rooms 1-4 at 10:00, room 5's last read 03:00, then an empty visit cut short at 10:00 (0 shops seen, not complete):
+# not a read, the room stays 03:00 (channel 20 room 15, 2026-11-29)
+rows += [(5, r, T(10), T(10), 20, 20, 1) for r in (1, 2, 3, 4)] + [(5, 5, T(3), T(3), 20, 20, 1)]
+own.executemany("INSERT INTO crawls (channel, room, started_at, finished_at, shops_found, shops_logged, channel_confirmed) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+own.execute("INSERT INTO crawls VALUES (5, 5, ?, ?, 0, 0, 1, 0)", (T(10), T(10)))
 saved_conf = sync_client.configured
 sync_client.configured = lambda: False
-ages = rm.channel_ages([1, 2, 3, 4], [1, 2, 3, 4, 5], db=own, log=lambda *a: None)
+ages = rm.channel_ages([1, 2, 3, 4, 5], [1, 2, 3, 4, 5], db=own, log=lambda *a: None)
 sync_client.configured = saved_conf
 jd = lambda h, m=0: rm._jd(T(h, m))
 checks.append(("channel ages: ch1 one room 8 h behind the rest -> that room's (02:00; owner 2026-10-16 'A': a room left "
                "behind ages the channel); ch2 three stale within 20 min of each other -> its 3rd-stalest, 06:10; ch3 75% "
-               "read: fresh; ch4 one room 30 min behind -> that room's, 09:30 (LAGGING_ROOM_S 20 min, owner 2026-11-28)",
+               "read: fresh; ch4 one room 30 min behind -> that room's, 09:30 (LAGGING_ROOM_S 20 min, owner 2026-11-28); ch5 an "
+               "empty visit cut short isn't a read -> 03:00",
                {c: round(a[0], 4) for c, a in ages.items()},
-               {1: round(jd(2), 4), 2: round(jd(6, 10), 4), 3: round(jd(10), 4), 4: round(jd(9, 30), 4)}))
+               {1: round(jd(2), 4), 2: round(jd(6, 10), 4), 3: round(jd(10), 4), 4: round(jd(9, 30), 4),
+                5: round(jd(3), 4)}))
 checks.append(("...ch1's and ch4's passes skip the rooms as fresh as their 3rd-stalest (only the room behind); ch2/ch3 no window",
                (1 in rm.LAGGING, 2 in rm.LAGGING, 3 in rm.LAGGING, 4 in rm.LAGGING), (True, False, False, True)))
 saved = (sync_client.configured, sync_client.load_config, sync_client.post)

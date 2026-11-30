@@ -835,3 +835,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    and equips 60k or higher and stars"; never anything untradable or time-limited: every pet and dated item counts as
    time-limited (out of trade_items.buy_ids), a copy whose shop packet carries an expiry date is skipped, and an item the
    game refuses to list is labelled untradable for every PC (nx_trade.refused) and never listed by our store again.
+70. **A channel's staleness, one rule (2026-11-29; channel_age.py)**: "most stale channel displayed on pc should
+   reconcile with how our channel staleness is chosen for most stale for next scraper". The PCs tab's stalest and
+   median channel use the scrapers' rule (a channel is as stale as its 3rd-stalest room, or a room left 20 min behind;
+   a room is fresh after a finished visit that read 75% of its shops), no longer the stalest room's last 100% read. A
+   visit that saw no shops is a read only when it finished completely: one cut short (channel 20 room 15, 0 of ~18
+   seen) left the room taken as read for 7.5 h.

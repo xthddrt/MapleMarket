@@ -47,6 +47,7 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = os.environ.setdefault("MARKET_ROOT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "central"))
 os.environ.setdefault("MARKET_DB", os.path.join(ROOT, "central.db"))
+import channel_age     # noqa: E402
 import review_server   # noqa: E402  (reads MARKET_ROOT / MARKET_DB)
 # The public page: Sales and Quotes only (the full checking tool, review.html, is for a scraping PC's own data)
 review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
@@ -1434,20 +1435,35 @@ def pcs_view():
     return _PCS[1]
 
 
-def channel_staleness(visits, now, since):
+def fresh_rooms(db, days=3):
+    """[(channel, room, last fresh visit as UTC 'Z' time, None)]: every room's last finished visit in the last `days`
+    that left it fresh (channel_age.fresh_sql: most of its shops read; finished crawls only, one that failed part-way
+    doesn't make its room fresh) and wasn't on another channel. /api/coverage (the PCs' channel picker) and the PCs tab
+    both read this. (Times compared as times and sent in UTC: the PCs store them with their own offset.)"""
+    return db.execute(
+        "SELECT c.channel, c.room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.finished_at))), NULL "
+        "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND " + channel_age.fresh_sql("c") + " "
+        "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
+        "AND julianday(c.started_at) >= julianday('now') - ? GROUP BY c.channel, c.room", (days,)).fetchall()
+
+
+def channel_staleness(rooms, now, since):
     """How stale the market's channels are (owner, 2026-11-28: "a very good metric for channel staleness. so most stale
-    channel, median staleness"): a channel is as stale as its stalest room's last complete visit (rooms 1-20; one not
-    visited in the window counts as the window's start). visits: (channel, room, started_at). {"worst_channel",
+    channel, median staleness"), by the scrapers' own rule for the stalest channel (channel_age.age: its 3rd-stalest
+    room, or a room left 20 min behind; owner, 2026-11-29: "most stale channel displayed on pc should reconcile with how
+    our channel staleness is chosen for most stale for next scraper"; it was the stalest room's last complete visit).
+    rooms: fresh_rooms' rows; rooms 1-20 of channels 1-40, one with no fresh visit counts as `since`. {"worst_channel",
     "worst_at", "median_at"} (the times as UTC; the page shows them as ages)."""
     last = {}
-    for ch, room, at in visits:
-        t = datetime.fromisoformat(str(at).replace("Z", "+00:00")).astimezone(timezone.utc)
-        if 1 <= (room or 0) <= 20 and t > last.get((ch, room), t - timedelta(1)):
-            last[(ch, room)] = t
-    oldest = {ch: min(last.get((ch, r), since) for r in range(1, 21)) for ch in range(1, 41)}
-    by_age = sorted(oldest.items(), key=lambda kv: kv[1])
-    return {"worst_channel": by_age[0][0], "worst_at": by_age[0][1].strftime(_TS),
-            "median_at": sorted(oldest.values())[len(oldest) // 2].strftime(_TS)}
+    for ch, room, at, *_ in rooms:
+        if at and 1 <= (room or 0) <= 20:
+            t = datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()
+            last[(ch, room)] = max(last.get((ch, room), t), t)
+    floor = since.timestamp()
+    ages = {ch: channel_age.age([max(last.get((ch, r), floor), floor) for r in range(1, 21)])[0] for ch in range(1, 41)}
+    by_age = sorted(ages.items(), key=lambda kv: kv[1])
+    utc = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime(_TS)   # noqa: E731
+    return {"worst_channel": by_age[0][0], "worst_at": utc(by_age[0][1]), "median_at": utc(sorted(ages.values())[len(ages) // 2])}
 
 
 def _pcs_make():
@@ -1473,9 +1489,7 @@ def _pcs_make():
                 "line LIKE 'Started 20%' GROUP BY machine", (_first_since(db, "pc_log", "at", half), half)):
             if machine in pcs:
                 pcs[machine].update(starts_12h=n, keeper_12h=keeper or 0)
-        stale = channel_staleness(db.execute(
-            "SELECT channel, room, started_at FROM crawls WHERE id >= ? AND finished_all = 1 AND julianday(started_at) >= "
-            "julianday(?)", (_first_since(db, "crawls", "started_at", day), day)), now, now - timedelta(days=1))
+        stale = channel_staleness(fresh_rooms(db), now, now - timedelta(days=3))
         accounts = pc_accounts(db)
         for p in pcs.values():
             p["account"] = accounts.get(p["machine"])
@@ -2603,23 +2617,7 @@ class Handler(review_server.Handler):
                 return self.send({"error": "unauthorized"}, code=401)
             db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
             try:
-                # (finished crawls only: one that failed part-way doesn't make its room fresh; times compared as
-                # times and sent in UTC: the PCs store them with their own offset)
-                rows = db.execute(
-                    "SELECT c.channel, c.room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.finished_at))), NULL "
-                    "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND c.finished_at IS NOT NULL "
-                    # (and only crawls that read most of the room's shops: room_mover.FRESH_SQL, 75%; owner 2026-10-14,
-                    # was 80%)
-                    # (shops a PC had read before and didn't open again, shops_known, count as read: owner 2026-11-15)
-                    "AND (COALESCE(c.shops_found, 0) = 0 OR "
-                    # (shops still full at the end, crawl_shops outcome 'full', left out of the count: owner 2026-11-16;
-                    #  and those still being set up, as room_mover.FRESH_SQL: the crawl calls them so, not 'full', since
-                    #  2026-11-26)
-                    "COALESCE(c.shops_logged, 0) + COALESCE(c.shops_known, 0) >= 0.75 * (c.shops_found - "
-                    "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = c.id "
-                    "AND f.outcome IN ('full', 'being_set_up')))) "
-                    "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
-                    "AND julianday(c.started_at) >= julianday('now') - 3 GROUP BY c.channel, c.room").fetchall()
+                rows = fresh_rooms(db)
                 active = db.execute(
                     "SELECT c.channel, o.machine, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.started_at))) FROM crawls c "
                     "JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "

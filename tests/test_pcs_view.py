@@ -21,13 +21,23 @@ checks = [
     ("every room 10 min ago: the stalest and the median 10 min",
      cs.channel_staleness(all_rooms, now, now - timedelta(days=1)),
      {"worst_channel": 1, "worst_at": "2026-11-28T11:50:00Z", "median_at": "2026-11-28T11:50:00Z"}),
-    ("one room of ch 13 3 h ago (an older visit of another room doesn't count): ch 13, 09:00",
+    ("one room of ch 13 3 h ago, left behind (an older visit of another room doesn't count): ch 13, 09:00",
      cs.channel_staleness([v for v in all_rooms if v[:2] != (13, 2)] + [(13, 2, "2026-11-28T09:00:00-00:00"),
                                                                          (7, 3, "2026-11-28T10:00:00Z")],
                           now, now - timedelta(days=1))["worst_at"], "2026-11-28T09:00:00Z"),
     ("a room not visited in the window: as old as the window",
      cs.channel_staleness([v for v in all_rooms if v[:2] != (5, 20)], now, now - timedelta(days=1))[
          "worst_channel"], 5),
+    # (the scrapers' rule, channel_age.age; owner, 2026-11-29: "most stale channel displayed on pc should reconcile with
+    #  how our channel staleness is chosen for most stale for next scraper")
+    ("one room of ch 9 10 min behind the rest (under 20 min): not the channel's age, which stays 11:50",
+     cs.channel_staleness([v for v in all_rooms if v[:2] != (9, 4)] + [(9, 4, "2026-11-28T11:40:00Z")],
+                          now, now - timedelta(days=1))["worst_at"], "2026-11-28T11:50:00Z"),
+    ("three rooms of ch 22 at 10:00, 10:10 and 10:20: its 3rd-stalest, 10:20",
+     cs.channel_staleness([v for v in all_rooms if v[0] != 22 or v[1] > 3] +
+                          [(22, 1, "2026-11-28T10:00:00Z"), (22, 2, "2026-11-28T10:10:00Z"), (22, 3, "2026-11-28T10:20:00Z")],
+                          now, now - timedelta(days=1)), {"worst_channel": 22, "worst_at": "2026-11-28T10:20:00Z",
+                                                          "median_at": "2026-11-28T11:50:00Z"}),
 ]
 bad = 0
 for name, got, want in checks:

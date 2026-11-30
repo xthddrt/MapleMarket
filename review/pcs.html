@@ -66,7 +66,7 @@ function render() {
     `<span><b style="color:var(--bad)">${n("down")}</b> down</span>` +
     (data.stale ? `<span>stalest channel <b>${ago(data.stale.worst_at)}</b> <span class="muted">(ch ${data.stale.worst_channel})</span></span>` +
                   `<span>median channel <b>${ago(data.stale.median_at)}</b></span>` : "") +
-    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min · a channel is as old as its stalest room's last full read</span>`;
+    `<span class="muted">updated ${ago(data.now)} ago · refreshes every 2 min · a channel is as old as its 3rd-stalest room's last read (or a room left 20 min behind), as the scrapers pick the next channel</span>`;
   document.getElementById("rows").innerHTML = data.pcs.map(p => `<tr class="${p.status}">
     <td class="l"><b>${esc(p.name)}</b></td>
     <td class="l">${esc(p.account || "—")}</td><td class="l ${p.status}"><span class="dot"></span>${p.status}</td>

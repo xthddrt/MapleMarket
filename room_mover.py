@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 
 import shop_reader as sr
+import channel_age
 
 # Free Market Entrance, from Map0_000.wz 080002000.img (portal x, floor y), the 2026-11 layout
 ENTRANCE_PORTALS = {1: (524, 3), 2: (674, 3), 3: (827, 3), 4: (1028, 3), 5: (1189, 3), 6: (1344, 3),
@@ -2539,22 +2540,15 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
 
 # A crawl refreshes its room only when it read most of the room's shops (owner, 2026-10-14: rooms left part way, for a
 # buy order, a disconnect or a stop, were counted fresh and stayed stale unseen; 107 finished crawls in 2 days had read
-# under 60% of their shops, e.g. 0 of 20 when left for an order). The same rule in central_server's /api/coverage.
-FRESH_SHARE = 0.75   # (owner, 2026-10-14: "a stale room is if less than 75% of its store scraped"; was 0.8)
-STALE_ROOMS = 3      # a channel's age for --next oldest is its 3rd-stalest room's (owner, 2026-10-14: "a channel is stale
-                     # if it has 3 or more rooms that are stale"; was the stalest room's: a channel left with one stale
-                     # room was picked again and again, channel 17 three times in 4 h, 11 rooms each to refresh one)
-LAGGING_ROOM_S = 20 * 60   # a room this much older than a channel's STALE_ROOMS-th makes the channel as stale as it
-# (was 3 h, set with rooms read every few hours. With 10 PCs every room is read about every 11 min, and on 2026-11-28 room 17
-#  of channel 1 (full) stayed at 22:05 while mini-4's passes at 22:24 and 22:33 skipped it: the PCs tab showed channel 1
-#  40 min old and no runner went back for the room; owner: "lets do what you suggested". The pass still reads only the
-#  rooms left behind, LAGGING; a room that can't be read lifts its channel once every 20 min or so, not on every pick)
+# under 60% of their shops, e.g. 0 of 20 when left for an order); a channel is as stale as its 3rd-stalest room, or a room
+# left 20 min behind the rest. The rule is channel_age's, shared with central_server's /api/coverage and its PCs tab.
+FRESH_SHARE = channel_age.FRESH_SHARE
+STALE_ROOMS = channel_age.STALE_ROOMS
+LAGGING_ROOM_S = channel_age.LAGGING_ROOM_S
 LAGGING = {}   # {channel: minutes}: a channel aged by a room left behind: rooms crawled this recently are skipped in its pass
 # (shops read before and not opened again count as read; shops still full at the end (crawl_shops outcome 'full': no PC
 # can get in) are left out of the room's count: owner 2026-11-16, channel 21 room 18 stayed 28 h stale on 1 full shop of 3)
-FRESH_SQL = ("finished_at IS NOT NULL AND (COALESCE(shops_found, 0) = 0 OR "
-             f"COALESCE(shops_logged, 0) + COALESCE(shops_known, 0) >= {FRESH_SHARE} * (shops_found - "
-             "(SELECT COUNT(*) FROM crawl_shops f WHERE f.crawl_id = crawls.id AND f.outcome IN ('full', 'being_set_up'))))")
+FRESH_SQL = channel_age.fresh_sql()   # (an empty visit cut short is not fresh: channel_age.fresh_sql)
 ROOMS_TODO = [None]   # rooms this pass (main) had to do, all its channels together: 0 = every room was fresh, nothing due;
 #                      None: no channel reached (an error, a refusal)
 ROOM_FRESH_MIN = float(os.environ.get("MM_ROOM_FRESH_MIN", 5))   # a room crawled completely this recently in the same channel is skipped when the channel starts (monitor-filter's full audit sets 0: it must scrape every run)
@@ -2864,7 +2858,9 @@ def channel_ages(channels, rooms, db=None, log=print):
         # so its channel stayed 'never' and was picked again and again, channel 29 room 6 eleven times in a row,
         # 2026-11-12 02:28-02:32; for the order a visit is a visit, the room list still skips only fresh rooms)
         "SELECT channel, room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(finished_at))) FROM crawls "
+        # (but not an empty visit cut short, as channel_age.fresh_sql: that PC's own copy would keep the room fresh for it)
         "WHERE channel IS NOT NULL AND room IS NOT NULL AND finished_at IS NOT NULL "
+        "AND NOT (COALESCE(shops_found, 0) = 0 AND finished_all IS 0) "
         "AND COALESCE(channel_confirmed, 1) != 0 GROUP BY channel, room").fetchall()
     if db is None:
         con.close()
@@ -2877,16 +2873,16 @@ def channel_ages(channels, rooms, db=None, log=print):
         ts = sorted(last.get((ch, r), 0.0) for r in rooms)
         # (for ties: rooms never crawled, and the newest crawl of any room; see pick_oldest)
         TIE_DETAIL[ch] = (sum(1 for t in ts if not t), ts[-1] if ts else 0.0)
-        nth = ts[min(STALE_ROOMS, len(ts)) - 1] if ts else 0.0   # (the STALE_ROOMS-th oldest room's last fresh crawl)
-        if ts and nth - ts[0] > LAGGING_ROOM_S:
+        at, lagging = channel_age.age(ts)   # (the STALE_ROOMS-th oldest room's last fresh crawl, or a room left behind)
+        if lagging:
             # (owner, 2026-10-16, "A": a room left LAGGING_ROOM_S behind the rest makes the channel as stale as it (rooms
             # 2-3 come last in a pass, a cut pass misses them, and with only two stale the channel looked fresh: ch12
             # r2-3 11 h old, the rest 7 h); the pass then crawls only the rooms left behind (LAGGING), not all 11 again)
+            nth = ts[min(STALE_ROOMS, len(ts)) - 1]
             LAGGING[ch] = (time.time() - nth) / 60 + 1
-            out[ch] = (ts[0], ch in busy)
         else:
             LAGGING.pop(ch, None)
-            out[ch] = (nth, ch in busy)
+        out[ch] = (at, ch in busy)
     return out
 
 
