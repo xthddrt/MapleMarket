@@ -58,6 +58,12 @@ cur = cs.DB.execute("INSERT INTO crawls (started_at, channel, room, shops_found)
 cs.DB.execute("INSERT INTO origin (machine, tbl, local_id, central_id) VALUES ('busy', 'crawls', 99, ?)", (cur.lastrowid,)); cs.DB.commit()
 cs.ACTIVE_S, active_s = 60, cs.ACTIVE_S   # (the crawl alone no longer makes it taken: the claim decides)
 checks.append(("...one that crawled there since its first claim keeps it", claim("desk1", [34, 5]), 5))
+# (owner, 2026-11-29: "channel 17 at 65min how come nobody is scraping that next": linux2 crawled channel 17 once after
+#  claiming it, then its game was lost, and the claim held 30 min): the crawl must be recent, not merely since the claim
+cs.DB.execute("UPDATE crawls SET started_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-9 minutes')")
+cs.ops().execute("UPDATE channel_claims SET first_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes') WHERE machine = 'busy'")
+cs.DB.commit(); cs.ops().commit()
+checks.append(("...but one whose last crawl there is 9 min old (stuck since): another PC gets it", claim("desk2", [34, 5]), 34))
 cs.ACTIVE_S = active_s
 claim("busy", [35])
 moved = cs.ops().execute("SELECT channel, first_at >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 minutes') FROM channel_claims "

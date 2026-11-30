@@ -983,7 +983,8 @@ def _ops_ro():
 
 def live_claims(db):
     """The claims still in force [(channel, machine, claimed_at)]: within CLAIM_S, and young (CLAIM_IDLE_S) or their PC
-    has started a crawl in that channel since (the claims from ops.db, the crawls from the main database). Young and
+    has started a crawl in that channel since and within the last CLAIM_IDLE_S (the claims from ops.db, the crawls from
+    the main database). Young and
     since count from the PC's FIRST claim of that channel (first_at): a PC asking for the same channel again and again
     without crawling it (linux-B, 2026-11-27 02:56-07:56: its game wouldn't change channel, it asked for channel 33 every
     40 s, and every renewal kept the claim young) holds it CLAIM_IDLE_S, then not."""
@@ -997,9 +998,14 @@ def live_claims(db):
         central = _central_ro()
         try:
             for ch, m, at, _ in old:
+                # (a crawl there in the last CLAIM_IDLE_S, not merely since the claim: a PC that crawled once and then
+                #  stuck held its channel the whole CLAIM_S; owner, 2026-11-29: "channel 17 at 65min how come nobody is
+                #  scraping that next": linux2 read rooms 17-13 at 02:33 UTC, lost its game to a VPN exit drift, and
+                #  kept channel 17 to 03:03)
                 if central.execute("SELECT 1 FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND o.central_id = c.id "
                                    "WHERE o.machine = ? AND c.channel = ? AND julianday(c.started_at) >= "
-                                   "julianday(?) - 60 / 86400.0 LIMIT 1", (m, ch, at)).fetchone():
+                                   "julianday(?) - 60 / 86400.0 AND julianday(c.started_at) >= julianday('now') - ? / 86400.0 "
+                                   "LIMIT 1", (m, ch, at, CLAIM_IDLE_S)).fetchone():
                     out.append((ch, m, at))
         finally:
             central.close()
