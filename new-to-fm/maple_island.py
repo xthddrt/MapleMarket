@@ -41,6 +41,13 @@ REST_UNTIL = 0.70
 DEX_UP, AP_OK = (763, 474), (745, 465)   # (no SP at level-ups; owner, 2026-11-28: "you don't have to add the sp skill")
 STR_UP = (760, 452)    # (measured on the Stat window, 2026-11-27 19:5x: STR's max button; (763, 456) hit its edge, nothing sent)
 HP_UP = (760, 373)     # (the HP row's max button, 79 px above STR's on the Stat window screenshot, 2026-11-27 20:38)
+# The Stat window opens where this client last left it (the Wine prefix's registry, uiWnd*: a copied prefix keeps another
+# client's places), so it is found by its title bar (TEMPLATES/ui-stat.png, "CHARACTER STAT") and its buttons are clicked
+# from there, at their centres. The fixed HP_UP sat 1 px under the button's top edge: with the click's 2 px wobble, half
+# the clicks fell above it (linux-B :6, 2026-11-29 22:55, CobbleCinder level 2: "AP NOT SENT"; the window stood 4 px
+# lower than the owner's). Measured there: the HP row's all-AP button's centre from the template's top-left.
+HP_FROM_BAR = (163, 99)
+STAT_FOUND = 0.8       # template score for "the Stat window is open" (1.00 on it, 0.36 on the game without it)
 AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "instead of str, add the stat of level up to
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
@@ -421,21 +428,57 @@ class Player:
         return [b for t, o, b in self.st.mine if o == op and t >= since]
 
     # ---- logic 3 ----
+    def stat_window(self):
+        """Where the Stat window's title bar (TEMPLATES/ui-stat.png) stands, display coordinates of its top-left, or None
+        when it isn't open."""
+        cv2 = self.cv2
+        hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
+        rect = self.sr.client_rect(hwnd)
+        g = cv2.cvtColor(self.gio.capture(hwnd, rect), cv2.COLOR_BGR2GRAY)
+        bar = cv2.imread(os.path.join(TEMPLATES, "ui-stat.png"), cv2.IMREAD_GRAYSCALE)
+        _, v, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, bar, cv2.TM_CCOEFF_NORMED))
+        return (rect[0] + x, rect[1] + y) if v >= STAT_FOUND else None
+
     def level_up(self, level):
-        """All AP to AP_STAT (HP), the owner's way; checked by our own C 0x13b (its stat mask)."""
+        """All AP to AP_STAT (HP), the owner's way: S (the Stat window), the HP row's all-AP button, then the "How many AP
+        would you like to use for HP?" box, which holds all of them already: Enter (its OK). Steered by the packets
+        (owner, 2026-11-29: "try to use packet as much as possible"): the AP to spend and whether it went in are the
+        server's (S 0x7e, the stat change: AP 0), what we asked is our own C 0x13b (its stat mask: HP 0x800); up to 3
+        tries while the server still says AP is left. The window is found by its title bar wherever this client keeps it
+        (stat_window). True when the server says no AP is left."""
+        st = self.st
         t0 = time.time() - 0.5
-        self.tap("s")
-        self.wait(0.8)
-        self.click(AP_STAT[1])
-        self.wait(0.7)
-        self.click(AP_OK)
-        self.wait(0.8)
-        self.tap("s")
+        opened = False
+        for _ in range(3):
+            st.poll()
+            if not st.stats.get("ap"):
+                break
+            at = self.stat_window()
+            if at is None:   # (S opens it; it may take a moment to draw)
+                self.tap("s")
+                opened = True
+                for _ in range(10):
+                    self.wait(0.2)
+                    at = self.stat_window()
+                    if at:
+                        break
+            if at is None:
+                self.log(f"level {level}: the Stat window didn't show (S pressed)")
+                continue
+            self.click((at[0] + HP_FROM_BAR[0], at[1] + HP_FROM_BAR[1]))
+            self.wait(0.7)
+            self.tap("enter")   # (the box's OK: its number is all the AP already)
+            end = time.time() + 5   # (the server's answer through the tunnel)
+            while time.time() < end and st.stats.get("ap"):
+                self.wait(0.1)
+        if opened and self.stat_window():
+            self.tap("s")
         ap = self.sent(0x13B, t0)
-        spent = sp.ap_spend(ap[-1]) if ap else []
-        self.log(f"level {level}: AP {spent if ap else 'NOT SENT'}" +
-                 ("" if not ap or all(m == AP_STAT[2] for m, _ in spent) else f" (NOT {AP_STAT[0]}!)"))
-        return bool(ap)
+        spent = [x for b in ap for x in sp.ap_spend(b)]
+        left = st.stats.get("ap")
+        self.log(f"level {level}: AP {spent if ap else 'NOT SENT'}; the server says AP {left} left" +
+                 ("" if all(m == AP_STAT[2] for m, _ in spent) else f" (NOT {AP_STAT[0]}!)"))
+        return not left
 
     def heal(self):
         t0 = time.time() - 0.2
