@@ -179,6 +179,20 @@ try:
     ar._find_and_click, ar.CHOOSER_RECLICK_S, ar.GOOGLE_STALL_S = saved_fc2
     checks.append(("'Choose an account' still up in the owner's wait: the account clicked again once, then EmailAsked",
                    (len(clicks), chooser), (1, ("EmailAsked", "Google's account choice didn't go throug"))))
+    # (no full restart left: the wait says it's the owner's, and the PCs tab shows "needs sign-in")
+    saved_od = ar._own_display
+    ar._own_display = lambda: True
+    for left in (0, 2):
+        ar._state["email_restarts_left"] = left
+        ar._google_words = lambda: "sign in with google choose an account"
+        waited = []
+        try:
+            saved["_await_owner"](ACCOUNT, waited.append, "msg", "new_vpn_exit", "on the new exit", "why", 0.05, 3600)
+        except ar.OwnersTurn:
+            pass
+        checks.append((f"the owner's wait with {left} full restarts left: the PCs tab's 'needs sign-in'",
+                       flagged(waited), left == 0))
+    ar._own_display = saved_od
     ar.time.sleep = saved_sleep
     for k, v in saved_aw.items():
         setattr(ar, k, v)

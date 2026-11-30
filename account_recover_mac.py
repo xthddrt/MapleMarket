@@ -339,7 +339,7 @@ EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the
 # asks for too ("Verify it's you", a code), and 5 times (owner, 2026-11-29: "you should be restarting wayland 5 times
 # until none goes through then you call for me", "try it where any verification you restart it"; :6 at 23:38, on a new
 # exit: "Verify it's you", the account's recovery phone recently changed).
-EMAIL_RESTARTS = 5
+EMAIL_RESTARTS = int(os.environ.get("MM_EMAIL_RESTARTS", 5))   # (0: the owner's at once, owner 2026-11-30: "i'll do it")
 # Google's page that never hands back (SigninStalled): everything restarted at once (the display, the sandbox, Chrome;
 # the same VPN exit), not the launcher quit and opened again, this many times, then given up (alerted) (owner,
 # 2026-11-29: "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up"). linux-home-2-C :7
@@ -1010,6 +1010,12 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
     end, next_alert = time.time() + wait_s, time.time() + alert_s
     returning_since, redone, idle_since = None, 0, None
     chooser_since, reclicked = None, False   # (Google's "Choose an account" still up after the account's click)
+    if LINUX and _own_display() and _state.get("email_restarts_left", 0) <= 0:
+        # (every full restart used: the owner's now, whatever the page shows; the PCs tab's "needs sign-in" reads this
+        #  line, central_server.SIGNIN_WAIT. Owner, 2026-11-30: "after 5 full restarts ... it is a manual intervention
+        #  needed ... make sure that is when it shows on the pc tab blue for manual intervention")
+        log(f"  account fix: no full restart left ({EMAIL_RESTARTS} done): Google's sign-in is the owner's; "
+            "waiting for the owner")
     handed_at = None   # (the browser's hand-back first seen, for the log: how long the launcher takes, RETURN_STUCK_S)
     took = lambda: f", {time.time() - handed_at:.0f} s after the browser's hand-back" if handed_at else ""  # noqa: E731
     while time.time() < end:
