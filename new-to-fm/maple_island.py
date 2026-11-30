@@ -387,6 +387,29 @@ class Vision:
         return True
 
 
+def join_owner_way(ter, way, mine, x, pid, px):
+    """The owner's ledges to walk from here (platform mine, at x) to the portal (platform pid, at px).
+    Standing on one of the owner's ledges (the first: a map just entered the owner's way): from it on, one platform at a time
+    as the owner went (owner, 2026-11-29: "instead of going to top platform you should have just done one step at a
+    time until portal"; 10000013, Victoria Road's thicket: joined at the owner's last ledge [3] by the planner's
+    estimate, its own jumps toward platforms 2, 3 and 5 fell back onto 7 eight times in 43 s, hit by snails all the
+    while; the owner walked 6 -> 5 -> 2 -> 3). Off the owner's ledges (a restart or a revive): joined where it's quickest
+    from here, never back to its start (revived in Lith Harbor away from the ship, it walked left to the owner's
+    first ledge), the rest by the owner's ledges after it."""
+    ledges = [w["platform"] for w in way]
+    if mine is not None and mine in ledges:   # (on one of the owner's ledges: on from it, every ledge after it)
+        return way[ledges.index(mine):]
+    cost = []
+    for i, w in enumerate(way):
+        path = ter.path((mine, x), (w["platform"], w["leave_x"])) if mine is not None else None
+        # (time to it, then on along the owner's ledges after it to the portal: the way it will be walked)
+        legs = [(w["platform"], w["leave_x"])] + [(v["platform"], v["leave_x"]) for v in way[i + 1:]] + [(pid, px)]
+        rest = [ter.path(a, b) for a, b in zip(legs, legs[1:])]
+        if path is not None and all(r is not None for r in rest):
+            cost.append((ter.seconds(path) + sum(ter.seconds(r) for r in rest), i))
+    return way[min(cost)[1]:] if cost else []
+
+
 class Player:
     """Keys and clicks on the display, the owner's way (shop_reader's person-paced clicks, game_io's keys)."""
 
@@ -1343,17 +1366,10 @@ class Player:
             self.tap("right" if p["x"] >= way[0]["enter_x"] else "left", 0.05)   # (a small step toward the portal)
             self.wait(0.1)
             st.poll()
-        if way and st.pos is not None:   # (joined where it's quickest from here, never back to its start: revived in
-            x = st.pos[0]                #  Lith Harbor away from the ship, it walked left to the owner's first ledge)
+        if way and st.pos is not None:
+            x = st.pos[0]
             mine = ter.plat_of.get(st.pos[2]) or ter.platform_at(x, st.pos[1] - 2)
-            cost = []
-            for i, w in enumerate(way):
-                path = ter.path((mine, x), (w["platform"], w["leave_x"])) if mine is not None else None
-                # (time to it, and then on to the portal by the planner: the owner's ledge that best leads on)
-                rest = ter.path((w["platform"], w["leave_x"]), (pid, p["x"]))
-                if path is not None and rest is not None:
-                    cost.append((ter.seconds(path) + ter.seconds(rest), i))
-            way = way[min(cost)[1]:] if cost else []
+            way = join_owner_way(ter, way, mine, x, pid, p["x"])
             self.log(f"map {old}: the owner's ledges from {[w['platform'] for w in way]}")
         via = [(w["platform"], w["leave_x"]) for w in way if w["platform"] != pid]
         for attempt in range(4):
