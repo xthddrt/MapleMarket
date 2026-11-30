@@ -68,7 +68,13 @@ kept, conns, _ = run("none none 6.6.6.6")
 checks.append(("two none in the fastest place: the next fastest place (Toronto, 693 ms)", (kept, conns),
                ("6.6.6.6", [W, W, T])))
 kept, conns, _ = run("7.7.7.7 8.8.8.9", taken="7.7.7.7")
-checks.append(("another tunnel's exit: not kept, connected again", (kept, conns), ("8.8.8.9", [W, W])))
+checks.append(("an exit in $taken (since 2026-11-30 only one that reached nothing earlier in this connect): not kept, "
+               "connected again", (kept, conns), ("8.8.8.9", [W, W])))
+# (owner, 2026-11-30: "i don't care if the scraper runners share ip address. you don't have to do avoid vpn": no other
+#  tunnel's exit and no dropped one is left out; connect starts with nothing taken)
+checks.append(("connect leaves out no exit: another tunnel's and a dropped one are fine",
+               (bool(re.search(r'^\s*taken=""\s*$', SCRIPT, re.M)), "others_ips" in SCRIPT, "AVOID" in SCRIPT),
+               (True, False, False)))
 kept, conns, _ = run("7.7.7.7 8.8.8.9", dead="7.7.7.7")
 checks.append(("an exit that reaches nothing: not kept, connected again", (kept, conns), ("8.8.8.9", [W, W])))
 kept, conns, _ = run("none none none none 9.9.9.9")

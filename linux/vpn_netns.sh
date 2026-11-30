@@ -14,16 +14,11 @@
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh); notes its exit IP in the history
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
-#   sudo linux/vpn_netns.sh down N [new]        disconnect and remove the namespace; new: its exit IP not had again for AVOID_S
+#   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace ("new" after it: accepted, nothing more)
 set -eu
 cmd=${1:-}; N=${2:-}
 case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
 NS=mm$N; H=mmv${N}h; I=mmv${N}n; NET=10.199.$N; CONF=/root/mystvpn-$NS
-# A new exit asked for (`down N new`: account_recover_mac.new_vpn_exit, Google asked for more on this one): its IP left
-# out of the next connects this long. Without it the "new" exit was the old one: none of 3 places at the game's 100 ms,
-# so the fastest again, Montreal's same IP for :5 at 23:53, 23:55 and 23:58, and :6's Calgary one 3 times (2026-11-29;
-# owner: "are we choosing a new vpn ip address? because isn't that what sometimes allows the account to sign in")
-AVOID=$CONF/avoid_ips; AVOID_S=3600
 USERID=${SUDO_UID:-1000}
 # (resolvconf, from wg-quick inside the namespace, reached this PC's systemd-resolved and set the tunnel's DNS on the
 #  PC's link of the same number: the Wi-Fi's too, 2026-11-21; or failed, "Link 14 not known". A no-op one instead: the
@@ -37,13 +32,6 @@ in_ns() {   # a command in the namespace with the no-op resolvconf
         exec ip netns exec "$@"' _ "$NOOP/resolvconf" "$NS" "$@" 9>&-   # (not connect's lock: nothing it starts keeps it)
 }
 myst() { in_ns env XDG_CONFIG_HOME="$CONF" mystvpn "$@"; }
-others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
-    for o in $(ip netns list | awk '{print $1}' | grep -x 'mm[0-9]*'); do
-        [ "$o" = "$NS" ] && continue
-        ip netns exec "$o" env XDG_CONFIG_HOME="/root/mystvpn-$o" mystvpn status 2>/dev/null |
-            awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}'
-    done
-}
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
 # (a wg-quick that failed half-way leaves its interface and catch-all routes: every request in the namespace, mystvpn's
 #  own too, then times out until it is removed; :6, 2026-11-26 07:43)
@@ -266,7 +254,11 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # had again exactly when it was the saved connection (resume), else by another connect in its place (final_connect:
          # up to FINAL_TRIES, the next fastest place's after two that gave none).
          n_places=$(wc -l <<< "$places"); ip=""; cur=""; measured=0; attempts=0
-         taken=$(others_ips; awk -v t="$(( $(date +%s) - AVOID_S ))" '$1 >= t {print $2}' "$AVOID" 2>/dev/null || true)
+         # (no exit IP is left out any more, neither another tunnel's nor one dropped after Google asked: owner, 2026-11-30,
+         #  "i don't care if the scraper runners share ip address. you don't have to do avoid vpn". The avoid list had
+         #  left :5 with no exit at 01:45: US washington's one IP refused 3 times while Mysterium answered 429 to the rest.
+         #  Only an exit that reached nothing in this connect is passed over, below)
+         taken=""
          best_ms=99999; best_place=""; best_saved=0; best_ip=""; unavailable=""; k=0; ranked=""
          while read -r pcc pcity <&3; do   # (fd 3: mystvpn and sudo in the loop don't eat the list)
              [ "$measured" -ge "$TRIES" ] || [ "$attempts" -ge "$ATTEMPTS_MAX" ] && break
@@ -329,11 +321,7 @@ status) myst status || true
             curl -s --max-time 10 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|loc)=' | tr '\n' ' ')" ;;
 check) tunnel_up && { note_ip; true; } ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
-down) if [ "${3:-}" = new ]; then   # (the exit IP now noted to be left out: AVOID)
-          old=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}' || true)
-          [ -n "$old" ] && mkdir -p "$CONF" && echo "$(date +%s) $old" >> "$AVOID"
-      fi
-      myst disconnect 2>/dev/null || true
+down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
       ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true ;;
