@@ -74,6 +74,12 @@ class EmailAsked(OwnersTurn):
     sign-in tried again first, up to EMAIL_RESTARTS times in a fix (run); then the owner's, as any OwnersTurn."""
 
 
+class SigninStalled(Stuck):
+    """Google's sign-in page left open GOOGLE_STALL_S with no hand-back and nothing asked (the account clicked, the page
+    never moving on): on a display of its own, everything restarted at once, up to STALL_RESTARTS times in a fix (run);
+    not the launcher opened again."""
+
+
 class LauncherPageError(Stuck):
     """The launcher's page didn't load (its window titled "Error 404": 2026-11-24 02:15, :7's VPN exit passed no
     traffic): no more tries, everything restarted at once (owner: "when you see launcher can't open error message you
@@ -327,6 +333,14 @@ EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the
 # another exit got through with nothing typed both times (:7 at 23:13, work-1 at 23:05). The retries' log lines aren't
 # the PCs tab's "needs sign-in" (central_server.SIGNIN_WAIT): only the hand-over after the last one is.
 EMAIL_RESTARTS = 3
+# Google's page that never hands back (SigninStalled): everything restarted at once (the display, the sandbox, Chrome;
+# the same VPN exit), not the launcher quit and opened again, this many times, then given up (alerted) (owner,
+# 2026-11-29: "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up"). linux-home-2-C :7
+# at 23:26, on an exit losing 15% of its packets (2.5-4.5 s a request to Google): the account was clicked on "Choose an
+# account" (its row highlighted) and the page never moved on, 4 times; each launcher try (~1 min) left one more of its
+# tabs open in the same Chrome. The runner's own full restart, a fresh Chrome on the same exit, got through at once
+# (back in the game 23:31:20, nothing typed).
+STALL_RESTARTS = 5
 
 
 def _signin_page():
@@ -738,8 +752,8 @@ def play(log):
                     raise OwnersTurn("Google asks for more than the account choice (while PLAY was waited for): "
                                      "stopped, nothing typed")
                 if time.time() - google_since >= GOOGLE_STALL_S:
-                    raise Stuck(f"Google's sign-in page still open after {GOOGLE_STALL_S} s, no hand-back to the "
-                                "launcher")
+                    raise SigninStalled(f"Google's sign-in page still open after {GOOGLE_STALL_S} s, no hand-back "
+                                        "to the launcher")
         wins = _launcher_windows()
         if not wins:
             if LINUX and not reopened and not _launcher_running():
@@ -1081,6 +1095,8 @@ def _launch(account, log):
         except LauncherPageError:
             raise   # (run: everything restarted at once)
         except Stuck as e:
+            if isinstance(e, SigninStalled) and _state.get("stall_restarts_left") is not None:
+                raise   # (everything restarted at once, _launch_restarting: not the launcher again)
             if attempt == LAUNCH_TRIES:
                 raise Stuck(f"{e} ({LAUNCH_TRIES} tries, the launcher quit and opened again each time)")
             log(f"  account fix: {e}: quitting the launcher and starting again from opening it "
@@ -1097,10 +1113,22 @@ def _email_restart_left(err):
 def _launch_restarting(account, log):
     """_launch; Google's "Email or phone" page answered by everything restarted (the display, the sandbox, a new VPN
     exit) and the launch again, while this fix has EMAIL_RESTARTS left (_state, set by run); after the last, _launch
-    hands the page to the owner (alerted and waited for) as before."""
+    hands the page to the owner (alerted and waited for) as before. Google's page that never hands back
+    (SigninStalled): everything restarted (the same exit) and the launch again, STALL_RESTARTS times; then given up."""
     while True:
         try:
             return _launch(account, log)
+        except SigninStalled as e:
+            left = _state.get("stall_restarts_left")
+            if left is None:   # (not on a display of its own: _launch's launcher tries were its retries)
+                raise
+            if left <= 0:
+                raise SigninStalled(f"{e}, after {STALL_RESTARTS} full restarts: given up") from e
+            _state["stall_restarts_left"] = left - 1
+            log(f"  account fix: {e}: everything restarted (the display, the sandbox, Chrome) and the sign-in tried "
+                f"again (restart {STALL_RESTARTS - left + 1} of {STALL_RESTARTS})")
+            if not restart_everything(log):
+                raise
         except EmailAsked:
             left = _state.get("email_restarts_left", 0)
             if left <= 0:
@@ -1155,12 +1183,13 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new
                 and unclosed is not None:
             raise unclosed
         _state["email_restarts_left"] = EMAIL_RESTARTS if _own_display() else 0
+        _state["stall_restarts_left"] = STALL_RESTARTS if _own_display() else None
         if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
             log(f"  waiting {pause_s:g} s before starting the game again")
             time.sleep(pause_s)
         try:
             hwnd = _launch_restarting(account, log)
-        except OwnersTurn:
+        except (OwnersTurn, SigninStalled):   # (SigninStalled: its full restarts done, _launch_restarting)
             raise
         except Stuck as e:
             if not restart_everything(log):

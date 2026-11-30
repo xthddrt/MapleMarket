@@ -1,0 +1,178 @@
+"""The sign-in retried by restarting everything (account_recover_mac.run), on a display of its own:
+- Google's "Email or phone" page after the account choice: everything restarted onto a new VPN exit and the sign-in
+  tried again, up to EMAIL_RESTARTS times, before it's the owner's (owner, 2026-11-29: "you completely restart the
+  wayland and try again. not just the client. and i say you should try this 3 times before showing account input needed
+  blue dot on the pc tab for me to manually intervene"); the PCs tab's "needs sign-in" (central_server.pc_signin_wait,
+  on the log lines run wrote) only after the last.
+- Google's page never handing back (the account clicked, the page not moving on: SigninStalled): everything restarted
+  at once on the same exit, not the launcher opened again, up to STALL_RESTARTS times, then given up (owner, 2026-11-29:
+  "yes lets do that full restart and instead of 3 tries lets make it 5 until you give up").
+Offline: the launcher, Google's pages and the restarts faked.
+
+    python tests/test_signin_restarts.py      ends with FAILURES: n
+"""
+import os
+import sqlite3
+import sys
+import tempfile
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import account_recover_mac as ar  # noqa: E402
+import central_server as cs  # noqa: E402
+
+ACCOUNT = "someone@gmail.com"
+NAMES = ("_cfg", "close_game", "close_launcher", "open_launcher", "end_leftover_game", "vpn_dead", "_own_display",
+         "restart_everything", "new_exit", "sign_in_with_google", "play", "note_signed_in", "_signin_page_open",
+         "_await_owner", "close_signin_browser", "GUARD_FILE", "LINUX")
+saved = {n: getattr(ar, n) for n in NAMES}
+saved_gio = (ar.gio.find_window, ar.gio.input_permission_warning)
+saved_alerts, saved_hwnd = sys.modules.get("alerts"), ar.sr.GAME_HWND
+tmp = tempfile.mkdtemp()
+STALL = ar.SigninStalled("Google's sign-in page still open after 40 s, no hand-back to the launcher")
+
+
+def fix(emails=0, own_display=True, exit_is_new=False, plays=()):
+    """run() with Google's email page shown on the first `emails` sign-ins (sign_in_with_google), and the PLAY waits
+    (play) going as `plays` says, in turn: "email" (Google's email page seen), "stall" (Google's page never handing
+    back), then the game. Returns {hwnd, restarts (new_exit of each), launchers opened, owner waits, lines}."""
+    lines, n = [], {"sign": 0, "play": 0, "owner": 0, "launcher": 0}
+    restarts = []
+
+    def sign_in(account, log):
+        n["sign"] += 1
+        if n["sign"] <= emails:
+            raise ar.EmailAsked(ar.EMAIL_ASKED)
+
+    def play(log):
+        n["play"] += 1
+        what = plays[n["play"] - 1] if n["play"] <= len(plays) else "game"
+        if what == "email":
+            raise ar.EmailAsked(ar.EMAIL_ASKED)
+        if what == "stall":
+            raise STALL
+        return "game window"
+
+    def restart(log, new_exit=False):
+        restarts.append(new_exit)
+        return True
+
+    def owner(*a, **k):
+        n["owner"] += 1   # (the owner signs in: _await_owner returns)
+
+    def launcher(log):
+        n["launcher"] += 1
+
+    ar._cfg = lambda: {"google_account": ACCOUNT}
+    ar.close_game = ar.close_launcher = ar.end_leftover_game = lambda log: None
+    ar.open_launcher = launcher
+    ar.close_signin_browser = ar.note_signed_in = lambda *a, **k: None
+    ar.vpn_dead = lambda: False
+    ar._own_display = lambda: own_display
+    ar.restart_everything = restart
+    ar.new_exit = lambda account, ip=None: "99.240.1.2" if exit_is_new else None
+    ar.sign_in_with_google, ar.play = sign_in, play
+    ar._signin_page_open = lambda: True
+    ar._await_owner = owner
+    ar.GUARD_FILE = os.path.join(tmp, "client_restart.json")
+    ar.LINUX = True
+    ar.gio.find_window = lambda title: None
+    ar.gio.input_permission_warning = lambda: None
+    hwnd = ar.run(lines.append, why="the VPN exit changed by itself", fresh=False)
+    return {"hwnd": hwnd, "restarts": restarts, "launchers": n["launcher"], "owner": n["owner"], "lines": lines}
+
+
+def flagged(lines):
+    """The PCs tab's "needs sign-in" on these log lines (central_server.pc_signin_wait)."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE pc_log (id INTEGER PRIMARY KEY, machine TEXT, at TEXT, line TEXT)")
+    db.executemany("INSERT INTO pc_log (machine, at, line) VALUES ('pc', '2026-11-30T05:00:00Z', ?)",
+                   [(x,) for x in lines])
+    return cs.pc_signin_wait(db, "pc", 0) is not None
+
+
+def pick(r, *keys):
+    return tuple(len(r[k]) if k == "restarts" else r[k] for k in keys)
+
+
+checks = []
+try:
+    sys.modules["alerts"] = types.SimpleNamespace(record=lambda *a, **k: None)
+
+    # -- Google's "Email or phone" page
+    r = fix(emails=1)
+    checks.append(("email page once: one full restart onto a new exit, signed in by itself, the owner not asked",
+                   (r["hwnd"], r["restarts"], r["owner"]), ("game window", [True], 0)))
+    checks.append(("... the restart's line names it (restart 1 of 3)",
+                   any("restart 1 of 3" in x for x in r["lines"]), True))
+    checks.append(("... and the PCs tab doesn't show 'needs sign-in' for it", flagged(r["lines"]), False))
+
+    r = fix(emails=3)
+    checks.append(("email page 3 times: 3 full restarts, the 4th sign-in through, the owner not asked",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 0)))
+    checks.append(("... the PCs tab never flags it", flagged(r["lines"]), False))
+
+    r = fix(emails=10)
+    checks.append(("email page every time: 3 full restarts, then the owner's (alerted, waited for)",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 1)))
+    before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
+    checks.append(("... the PCs tab: not flagged during the 3 restarts, flagged at the hand-over",
+                   (flagged(before), flagged(r["lines"][:len(before) + 1])), (False, True)))
+
+    r = fix(emails=10, exit_is_new=True)
+    checks.append(("on a new VPN exit each time (wait_for_owner_signin): 3 restarts, then the owner waited for",
+                   pick(r, "hwnd", "restarts", "owner") + (sum("; waiting for the owner" in x for x in r["lines"]),),
+                   ("game window", 3, 1, 1)))
+
+    r = fix(plays=["email", "email"])
+    checks.append(("the email page seen while PLAY is waited for: restarted the same way",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 2, 0)))
+
+    r = fix(emails=1, own_display=False)
+    checks.append(("not on a display of its own (nothing to restart): the owner's at once, as before",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 0, 1)))
+
+    r = fix()
+    checks.append(("no email page, no stall: no restart, no owner, the launcher opened once",
+                   pick(r, "hwnd", "restarts", "owner", "launchers"), ("game window", 0, 0, 1)))
+
+    # -- Google's page never handing back (SigninStalled)
+    r = fix(plays=["stall"])
+    checks.append(("a stalled sign-in: everything restarted at once on the same exit, not the launcher again; through",
+                   (r["hwnd"], r["restarts"], r["launchers"]), ("game window", [False], 2)))
+    checks.append(("... its line names it (restart 1 of 5), and the PCs tab doesn't flag it",
+                   (any("restart 1 of 5" in x for x in r["lines"]), flagged(r["lines"])), (True, False)))
+
+    r = fix(plays=["stall"] * 5)
+    checks.append(("stalled 5 times: 5 full restarts, the 6th through",
+                   pick(r, "hwnd", "restarts", "launchers"), ("game window", 5, 6)))
+
+    r = fix(plays=["stall"] * 6)
+    checks.append(("stalled 6 times: 5 full restarts, then given up (alerted), no 6th restart and no launcher tries",
+                   pick(r, "hwnd", "restarts", "launchers") + (any("5 full restarts: given up" in x for x in r["lines"]),),
+                   (None, 5, 6, True)))
+
+    r = fix(plays=["stall", "email", "stall"])
+    checks.append(("stall, email page, stall: each answered by its own kind of restart (same exit, new exit, same)",
+                   (r["hwnd"], r["restarts"]), ("game window", [False, True, False])))
+
+    r = fix(plays=["stall"], own_display=False)
+    checks.append(("not on a display of its own: a stall is the launcher's try again, as before (no restart)",
+                   pick(r, "hwnd", "restarts", "launchers"), ("game window", 0, 2)))
+finally:
+    for k, v in saved.items():
+        setattr(ar, k, v)
+    ar.gio.find_window, ar.gio.input_permission_warning = saved_gio
+    ar.sr.GAME_HWND = saved_hwnd
+    if saved_alerts is None:
+        sys.modules.pop("alerts", None)
+    else:
+        sys.modules["alerts"] = saved_alerts
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f": got {got!r}, want {want!r}")
+print("FAILURES:", bad)
+sys.exit(1 if bad else 0)
