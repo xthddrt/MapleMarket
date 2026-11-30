@@ -77,7 +77,10 @@ reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --cl
 # 35.164.63.25:443; the channel servers are beside it), asked as the sandbox's user through the tunnel; 9999: no answer.
 # A new exit over GAME_MS_MAX is passed over in `connect` (2026-11-29: mm5's Vancouver exit 137-175 ms cut :5 to 456 rooms an
 # hour; its Montreal one, 73-78 ms, 580; this PC without a VPN 38 ms; Toronto 86-90, Calgary 112-124)
-GAME_MS_MAX=100      # a new exit IP: at most this
+GAME_MS_MAX=200      # a new exit IP: at most this, the first one kept (owner, 2026-11-30: "200ms is good enough"; at 100 none
+# of ~75 exits measured that night on HOME-1 passed (129-1047 ms; 4 in 10 at 200 or under), so every connect measured all
+# TRIES and connected again to the fastest, 4-6 connects an attempt: Mysterium's 429 on each, 15 s apiece (myst_connect),
+# and :5 out of the game for 40 min. The game's ms counts lost packets too: the median + 100 per delayed ask past the first)
 GAME_MS_KNOWN=9998   # an IP this display had before (a new one asks the owner to sign in): kept at any speed the game
 # answers (9999: no answer). Owner, 2026-11-30: "so why did we even remove this. i thought that was a key piece of our vpn
 # work previously. to save the ip used", then "Any speed". Before 2026-11-29 06:17 a known exit was kept whatever its speed

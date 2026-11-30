@@ -85,15 +85,17 @@ syntax = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh
 checks.append(("vpn_netns.sh parses (bash -n)", (syntax.returncode, syntax.stderr), (0, "")))
 
 # The saved (known) exit kept at any speed the game answers (owner, 2026-11-30: "Any speed"): a known IP at 200 and at 800
-# ms kept, a new one at 200 ms passed over, a known one the game doesn't answer through (9999) passed over; fewer connects
+# ms kept, a new one up to 200 ms kept, a known one the game doesn't answer through (9999) passed over; fewer connects
 FAST = re.search(r"^fast_enough\(\) \{.*?^\}\n", SCRIPT, re.S | re.M).group(0)
 consts = "\n".join(re.search(rf"^{k}=\d+", SCRIPT, re.M).group(0) for k in ("GAME_MS_MAX", "GAME_MS_KNOWN"))
 def kept_at(ip, ms):
     sh = f"{consts}\nmine='1.1.1.1'\ngame_ms() {{ echo {ms} x; }}\n{FAST}fast_enough {ip} && echo yes || echo no"
     return subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout.strip()
-checks.append(("known exit at 200 ms and 800 ms kept, a new one at 200 ms not, a known one with no game answer not",
-               (kept_at("1.1.1.1", 200), kept_at("1.1.1.1", 800), kept_at("2.2.2.2", 200), kept_at("1.1.1.1", 9999)),
-               ("yes", "yes", "no", "no")))
+# (a new exit's bar 200 ms since 2026-11-30, owner: "200ms is good enough"; was 100)
+checks.append(("known exit at 200 ms and 800 ms kept, a new one at 200 ms kept and at 201 not, a known one with no "
+               "game answer not",
+               (kept_at("1.1.1.1", 200), kept_at("1.1.1.1", 800), kept_at("2.2.2.2", 200), kept_at("2.2.2.2", 201),
+                kept_at("1.1.1.1", 9999)), ("yes", "yes", "yes", "no", "no")))
 checks.append(("connects per attempt: at most 4 measured + 3 re-picks (was 6 + 4)",
                (re.search(r"^ATTEMPTS_MAX=(\d+)", SCRIPT, re.M).group(1), TRIES), ("4", "3")))
 
