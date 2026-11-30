@@ -173,11 +173,20 @@ def sell_held(hwnd, log=print):
     """Before a store opens (store.open_own; owner, 2026-11-25): what we sell to an NPC (store.npc_bound) sold there
     when it brings store.NPC_TRIP_MIN or more. The mesos it brought (0: no trip)."""
     import store
-    inv = {tab: store.server_tab(tab) for tab in ("use", "setup", "etc")}
+    import store_policy
+    import sync_client
+    inv = {tab: store.server_tab(tab) for tab in store.STOCK_TABS}
     if any(v is None for v in inv.values()):
         return 0   # (not the game server's data: no trip on a screen read)
     inv["equip"] = store.server_tab("equip") or []
-    items = store.npc_bound(inv)
+    # (the store's plan first: an NPC buy it lists, in a slot nothing else needs, stays; owner, 2026-11-29)
+    try:
+        feed = {r["item_id"]: r for r in sync_client.get(sync_client.load_config(), "/api/feed", timeout=60)["items"]}
+        listing = store.plan(inv, feed, store_policy._buys(), split=store.partner_held_ids())[0]
+    except Exception as e:   # noqa: BLE001  (no plan: no trip, so nothing the store would list goes to the NPC)
+        log(f"  the NPC trip waits: no store plan ({type(e).__name__}: {e})")
+        return 0
+    items = store.npc_bound(inv, listing)
     value = sum(units * npc for _, _, units, npc in items)
     if value < store.NPC_TRIP_MIN:
         if items:

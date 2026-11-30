@@ -617,14 +617,16 @@ def bought_for():
     return _BOUGHT_FOR["npc"], _BOUGHT_FOR["listed"]
 
 
-def npc_bound(inventory):
+def npc_bound(inventory, listing=()):
     """[(tab, name, units, NPC price each)] of what we hold that we sell to an NPC (npc_sell), from plan()'s inventory:
-    the Equip, Use, Setup and Etc tabs."""
+    the Equip, Use, Setup and Etc tabs; not what plan()'s listing puts in the store (an NPC buy listed in a slot nothing
+    else needed: owner, 2026-11-29, "if it ever gets listed then list it")."""
     import buyer
+    kept = {(e["tab"], e["slot"]) for e in listing}
     return [(tab, s["name"], s.get("count") or 1, buyer.npc_price(s["item_id"]))
             for tab in ("equip", "use", "setup", "etc") for s in inventory.get(tab) or []
             if s.get("item_id") is not None and s["item_id"] not in trade_items.HOLD_IDS
-            and npc_sell(tab, s["item_id"], s.get("copy"))]
+            and (tab, s.get("slot")) not in kept and (npc_only(s.get("copy")) or npc_sell(tab, s["item_id"], s.get("copy")))]
 
 
 UNSOLD_H = 24   # held this long unsold: priced down to the cheapest identical offer (equip_fair)
@@ -1012,20 +1014,23 @@ def plan(inventory, feed, buys, listed=(), split=()):
             # evening, "the rule that you can't list anything that is split between accounts ... is now gone ... these
             # split scrolls should naturally converge" with the buyers' swaps; `split` is kept for its callers, unused)
             if tab == "equip":   # (a copy's fair is its own, by its stats: never the feed's clean normal copy's)
+                if npc_only(s.get("copy")):   # (the owner's one-off: only to an NPC, never listed)
+                    notes.append(f"{s['name']}: sold to an NPC (config.local.json's npc_only)")
+                    continue
                 fair_copy = equip_fair(iid, s.get("copy"), bought_at.get(iid), ours)
+                npc = npc_sell(tab, iid, s.get("copy"))
                 if fair_copy is None:
-                    notes.append(f"{s['name']}: " + (("sold to an NPC (" + ("config.local.json's npc_only" if npc_only(s.get("copy")) else
-                                                                          "bought to sell there") + ")")
-                                                     if npc_sell(tab, iid, s.get("copy")) else
+                    notes.append(f"{s['name']}: " + ("sold to an NPC (bought to sell there)" if npc else
                                                      "no price for this copy in the equipment table: not listed"))
                     continue
                 row = {"fair": fair_copy}
             else:
-                if npc_sell(tab, iid):   # (bought to sell to an NPC: sold there, never listed)
+                row = feed.get(iid)
+                npc = npc_sell(tab, iid)
+                if npc and row is None:   # (bought to sell to an NPC and no market price: sold there)
                     import buyer
                     notes.append(f"{s['name']}: sold to an NPC, bought to sell there ({buyer.npc_price(iid):,} each)")
                     continue
-                row = feed.get(iid)
             if row is None:
                 notes.append(f"{s['name']}: no fair price in the feed: not listed")
                 continue
@@ -1048,7 +1053,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
                         "proceeds": round(count * price * (1 - FEE)),
-                        "kind": kind})
+                        "kind": kind, "npc": npc})
     # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
     # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
     # (owner, 2026-10-16 evening: "if you can list the nx under 100k you do have ... top 18 only means top for remaining
@@ -1076,16 +1081,24 @@ def plan(inventory, feed, buys, listed=(), split=()):
         if e["one"] is not None:
             taken.add(e["one"])
         cands.append(e)
-    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars in the slots left)
-    gear = [e for e in cands if is_gear(e)]
-    rest = [e for e in cands if not is_gear(e)]
+    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars in the slots left; last,
+    # what was bought to sell to an NPC, only in the slots nothing else needs, and sold to the NPC when it gets none:
+    # owner, 2026-11-29, "if it ever gets listed then list it. but it is the bottom of the barrel priority vs nx and
+    # scrolls then equipments + stars. so you would never list it if you can list anything else")
+    npc_ = [e for e in cands if e["npc"]]
+    gear = [e for e in cands if is_gear(e) and not e["npc"]]
+    rest = [e for e in cands if not is_gear(e) and not e["npc"]]
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]
+    left = slots - len(chosen)
+    chosen += npc_[:left]
     for e in rest[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
     for e in gear[room:]:
         notes.append(f"{e['name']}: not listed (equipment and stars: only in the slots the NX and scrolls leave)")
+    for e in npc_[left:]:
+        notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of

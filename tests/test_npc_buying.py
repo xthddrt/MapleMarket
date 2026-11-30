@@ -108,6 +108,28 @@ src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buyer
 checks.append(("buy_order_now logs the order's purpose and serial",
                '"purpose": order.get("purpose"), "serial": order.get("serial")}' in src, True))
 
+# the store's slots: an NPC buy with a market price is listed only in a slot nothing else needs (owner, 2026-11-29: "if it
+# ever gets listed then list it. but it is the bottom of the barrel priority vs nx and scrolls then equipments + stars")
+sync_client.get = lambda cfg, path, timeout=0: {"items": []}   # (the trip's feed: none here unless a test says so)
+store.partner_held_ids = lambda: set()
+ore = {"slot": 0, "name": "Black Crystal Ore", "count": 45, "item_id": 4020008}
+scrolls = [{"slot": i + 1, "name": f"Scroll {i}", "count": 1, "item_id": 2040000 + i} for i in range(18)]
+feed = {4020008: {"fair": 3119.0}, **{2040000 + i: {"fair": 50_000.0 + i} for i in range(18)}}
+store_policy._buys = lambda: []
+got, notes = store.plan({"etc": [ore], "use": scrolls[:3]}, feed, [])
+checks.append(("an NPC buy with a market price and slots to spare: listed (after the scrolls)",
+               [e["name"] for e in got][-1:] + [e["npc"] for e in got if e["item_id"] == 4020008], ["Black Crystal Ore", True]))
+got, notes = store.plan({"etc": [ore], "use": scrolls}, feed, [])
+checks.append(("... 18 scrolls take every slot: not listed, sold to the NPC",
+               (4020008 in [e["item_id"] for e in got], any("bought to sell to an NPC: only in slots" in n for n in notes)),
+               (False, True)))
+store.server_tab = lambda tab: {"etc": [dict(ore, count=60)], "use": scrolls[:3]}.get(tab, [])
+sync_client.get = lambda cfg, path, timeout=0: {"items": [dict(r, item_id=i) for i, r in feed.items()]}
+trips = []
+checks.append(("the NPC trip: an NPC buy the store will list stays (no trip)",
+               (npc_trip.sell_held(None, log=lambda m: None), trips), (0, [])))
+sync_client.get = lambda cfg, path, timeout=0: {"items": []}
+
 # the trip before a store: from 25,000 at the NPC
 trips = []
 inv = lambda n: (lambda tab: {"etc": [{"slot": 0, "name": "Orihalcon Ore", "count": n, "item_id": 4010005}]}.get(tab, []))
