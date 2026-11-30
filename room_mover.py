@@ -918,6 +918,17 @@ RUSH_UP_WITHIN = 2.5    # minimap pixels before the portal's spot: from here Up 
                         #  its learned spot 93.5, where standing at 94.5 had failed: the walking dot lags the character, so
                         #  the Ups came past the portal's zone; neighbouring portals are ~10 px apart)
 RUSH_PASS = 1.5         # this far past the spot without getting through: stop (then the careful way)
+# A room's portal (owner, 2026-11-30: "i only want 3 up presses ... be more accurate in how you press them"): right after
+# we arrive on the Entrance (out of a room, a channel change) the game ignores Up for ~0.25-0.5 s, so a rush that began
+# on or by a portal spent its taps then and walked off it: straight back into the room just left missed 103 of 173 on
+# the scrapers 11-29..30, and order 572 (a channel change 3 px from room 2's). Live on :6, back into the room just left,
+# 8 tries each: today's 2 of 8 (4.4 s to the room), 3 taps from at once 3 of 8, 0.2 s then 3 taps 0.15 s apart 8 of 8
+# (0.72 s; in on the 2nd or 3rd), taps every 0.04 s 8 of 8 (on the 6th-12th). A held Up never took (0 of 11): the game
+# acts on the key going down, and a real keyboard repeats a held key.
+RUSH_UP_AFTER_S = 0.2   # no Up this soon after the rush starts
+RUSH_STAND = 1.5        # this close at the start: we're on the portal: no walk, the taps where we stand
+RUSH_TAPS = 3           # Ups of a rush at a room's portal
+RUSH_STAND_GAP_S = (0.14, 0.16)   # tap start to tap start, standing
 RUSH_UP_GAP_S = (0.06, 0.10)   # between two Ups of a rush: a quick person's taps (~7 a second), not one on every look (~20
                                # a second: 6 in 0.3 s where one took us in, 2026-11-29; owner: "reduce useless inputs");
                                # the portal's ~60 px zone takes ~0.37 s to walk through: 3-4 Ups in it
@@ -952,6 +963,25 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         return False
     if ok_floor is not None and not ok_floor(pos):
         log("  not on the portal's floor: no rush")
+        return False
+    if packets and abs(target - pos[0]) <= RUSH_STAND:   # (on a room's portal already: no walk, 3 taps after the wait)
+        time.sleep(RUSH_UP_AFTER_S)
+        for _ in range(RUSH_TAPS):
+            t_tap = time.time()
+            sr.key_down("up")
+            time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))
+            sr.key_up("up")
+            gap = random.uniform(*RUSH_STAND_GAP_S)
+            while time.time() < t_tap + gap:
+                if arrived(sr.grab(hwnd)):
+                    return True
+                time.sleep(0.01)
+        end = time.time() + 0.6
+        while time.time() < end:
+            if arrived(sr.grab(hwnd)):
+                return True
+            time.sleep(0.03)
+        log(f"  rush missed: on the spot ({pos[0]} for {target}), {RUSH_TAPS} Ups from {RUSH_UP_AFTER_S:g} s")
         return False
     if abs(target - pos[0]) < 0.25:   # (on it already)
         sr.press_key("up")
@@ -993,7 +1023,8 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
                 log("  not on the portal's floor: the rush stopped")
                 why = "off the portal's floor"
                 break
-            if to_go <= RUSH_UP_WITHIN and time.time() >= next_up:
+            if to_go <= RUSH_UP_WITHIN and time.time() >= next_up and (not packets or (
+                    len(ups) < RUSH_TAPS and time.time() - t_hold >= RUSH_UP_AFTER_S)):
                 ups.append(d[0])
                 sr.key_down("up")
                 time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))   # (was 0.03 s every tap)
