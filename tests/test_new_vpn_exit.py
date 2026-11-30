@@ -105,6 +105,18 @@ try:
     ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, wait_s=60, alert_s=3600)
     checks.append(("... the launcher missed the hand-back: CANCEL and Continue with Google again, then PLAY",
                    list(events), ["open", "google again", "CANCEL", "google again", "CANCEL", "google again"]))
+    # a hand-back the launcher takes its time over (Mini-5, 2026-11-29: 39 s and 59 s after "Returning to the
+    # Launcher"; at 30 s the CANCEL cut one short) is waited for, and the log says how long it took
+    events.clear()
+    logs.clear()
+    ar.RETURN_STUCK_S = saved[8]
+    plays = iter([False, False, True])
+    ar._launcher_shows_play = lambda: next(plays)
+    ar.wait_for_owner_signin("a@x", "24.64.249.97", logs.append, wait_s=60, alert_s=3600)
+    checks.append(("... a slow hand-back (under RETURN_STUCK_S): no CANCEL, PLAY, its time in the log",
+                   (list(events), "s after the browser's hand-back)" in logs[-1]), (["open", "google again"], True)))
+    checks.append(("RETURN_STUCK_S: longer than the slowest hand-back seen (59 s), with room", saved[8] >= 90, True))
+    ar.RETURN_STUCK_S = 0   # (the missed hand-backs below: redone at once)
     # the owner signed in and PLAY started the game: the launcher's PLAY only spins now, so the open game ends the wait
     # (2026-11-25 on :6: it waited for PLAY with the game open)
     ar._browser_says_returning = lambda: False

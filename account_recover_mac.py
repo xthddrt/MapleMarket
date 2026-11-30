@@ -788,7 +788,12 @@ def _last_restart():
 SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
 OWNER_SIGNIN_WAIT_S = 2 * 3600
 OWNER_SIGNIN_ALERT_S = 10 * 60
-RETURN_STUCK_S = 30    # the browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back
+# The browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back. 120 s, was 30: the
+# launcher takes the hand-back 40-60 s after that page on Mini-5's VPN exit (2026-11-29: 39 s at 09:44, 59 s at 20:25,
+# from Chrome's history and the exit's sign-in time), so at 30 s the CANCEL cut short a sign-in that was going through,
+# and its Continue with Google, not back in 30 s, restarted the sandbox and the display (20:17-20:22, ~7 min lost). A
+# real miss (2026-11-24 11:10 on :5: 9 min) is still redone. The log says how long each hand-back took.
+RETURN_STUCK_S = 120
 RETURN_REDO_MAX = 3    # ... CANCEL and Continue with Google again this many times, then the launcher started again
 LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
 
@@ -895,26 +900,29 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
     import alerts
     end, next_alert = time.time() + wait_s, time.time() + alert_s
     returning_since, redone, idle_since = None, 0, None
+    handed_at = None   # (the browser's hand-back first seen, for the log: how long the launcher takes, RETURN_STUCK_S)
+    took = lambda: f", {time.time() - handed_at:.0f} s after the browser's hand-back" if handed_at else ""  # noqa: E731
     while time.time() < end:
         # (2026-11-25 on :6: the owner signed in and the game opened; the launcher's PLAY then only spins, and this
         #  waited for it: owner, "when its stuck get it up and running asap")
         if gio.find_window(GAME_TITLE):
-            log(f"  account fix: signed in {where} (the game is open)")
+            log(f"  account fix: signed in {where} (the game is open{took()})")
             return
         if _launcher_shows_play():
-            log(f"  account fix: signed in {where} (the launcher shows PLAY)")
+            log(f"  account fix: signed in {where} (the launcher shows PLAY{took()})")
             return
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
         if _browser_says_returning():
             returning_since, idle_since = returning_since or time.time(), None
+            handed_at = handed_at or returning_since
             if time.time() - returning_since >= RETURN_STUCK_S:
                 if redone >= RETURN_REDO_MAX:
                     raise Stuck(f"the launcher isn't going as expected (it missed the browser's hand-back "
                                 f"{redone + 1} times)")
                 log("  account fix: the browser handed back but the launcher still waits: CANCEL, Continue with Google "
                     "again")
-                redone, returning_since = redone + 1, None
+                redone, returning_since, handed_at = redone + 1, None, None
                 try:
                     _find_and_click(_launcher_windows, lambda w: w.strip() == "cancel", "CANCEL", log, timeout=15)
                     sign_in_with_google(account, log)
