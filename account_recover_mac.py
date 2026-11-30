@@ -299,7 +299,9 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
         bad = next((s for s in stop_words if s in joined), None)
         if bad:
             _shot(img, f"stuck_{what.replace(' ', '_')}")
-            raise OwnersTurn(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
+            # (Google's check already up at the account's choice: restarted onto a new exit as any check, EmailAsked;
+            #  :6 at 23:47, the "Verify it's you" page left open from the try before)
+            raise EmailAsked(f"{what}: the page asks for something only the owner can give ('{bad}'): stopped, nothing "
                              "typed")
         if ready and _letters(ready) not in _letters(joined):   # (OCR drops spaces: 'Chooseanaccount')
             time.sleep(POLL_S)

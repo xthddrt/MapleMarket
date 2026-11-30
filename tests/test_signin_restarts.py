@@ -133,6 +133,22 @@ try:
     checks.append(("... its lines say a check, and the PCs tab doesn't flag it",
                    (any("Google asked for a check of its own" in x for x in r["lines"]), flagged(r["lines"])),
                    (True, False)))
+    # (the check already up when the account is to be clicked: _find_and_click's stop word, the same kind)
+    saved_fc = {n: getattr(ar, n) for n in ("_front", "_grab", "_words", "_shot")}
+    ar._front, ar._shot = (lambda *a: None), (lambda *a: None)
+    ar._grab = lambda wins: (None, 0, 0)
+    ar._words = lambda img: [("Verify", 0, 0), ("it's", 0, 0), ("you", 0, 0), ("verification", 0, 0), ("code", 0, 0)]
+    try:
+        ar._find_and_click(lambda: [{"title": "Sign in"}], lambda w: False, "the account x", print,
+                           stop_words=ar.STOP_WORDS, timeout=1)
+        got = None
+    except ar.OwnersTurn as e:
+        got = type(e).__name__
+    for k, v in saved_fc.items():
+        setattr(ar, k, v)
+    checks.append(("a check already up at the account's choice: EmailAsked (restarted), not the owner's at once",
+                   got, "EmailAsked"))
+
     r = fix(emails=10, ask=CHECK)
     before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
     checks.append(("a check every time: 5 restarts, then the owner's, flagged only at the hand-over",
