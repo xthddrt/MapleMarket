@@ -1332,16 +1332,30 @@ def room_dots():
 def record_entrance(room, pos, log=print):
     """Note where we arrived in the room (its entrance): pos read right after coming in (the minimap still open), saved
     only once the room is confirmed (2026-11-23 00:38: the Entrance's own spot was saved as room 9's after a missed
-    entry, and every way back to room 9's entrance failed for 3.5 h)."""
+    entry, and every way back to room 9's entrance failed for 3.5 h). A known spot is replaced only by a new one read on
+    two arrivals in a row: 2026-11-30 03:00 on :6, room 8's arrival was read off the Entrance's minimap (the server's map
+    awaited 15 s, the fade not begun) and saved; every way back failed, and each restart logged in inside room 8, where
+    no arrival read it again: 3.5 h stopped (rooms 17 and 13 had the same misread, set right by their next arrival)."""
     if pos is None:
         return
+
+    def near(spot):
+        return spot is not None and abs(spot[0] - pos[0]) <= AT_ENTRANCE_X and abs(spot[1] - pos[1]) <= AT_ENTRANCE_Y
+
     dots = room_dots()
-    old = dots.get(str(room), {}).get("entrance")
-    if old is None or abs(old[0] - pos[0]) > AT_ENTRANCE_X or abs(old[1] - pos[1]) > AT_ENTRANCE_Y:
+    spot = dots.setdefault(str(room), {})
+    old, seen = spot.get("entrance"), spot.pop("new_entrance", None)
+    if near(old):
+        if seen is None:
+            return
+    elif old is None or near(seen):
         if old is not None:
-            log(f"  room {room}: arrived at minimap {pos}, not {old} as before; using the new spot")
-        dots.setdefault(str(room), {})["entrance"] = [round(pos[0], 1), round(pos[1], 1)]
-        _write_json(ROOM_DOTS, dots)
+            log(f"  room {room}: arrived at minimap {pos} again, not {old} as before; using the new spot")
+        spot["entrance"] = [round(pos[0], 1), round(pos[1], 1)]
+    else:
+        log(f"  room {room}: arrived at minimap {pos}, not {old} as before; kept till an arrival reads it again")
+        spot["new_entrance"] = [round(pos[0], 1), round(pos[1], 1)]
+    _write_json(ROOM_DOTS, dots)
 
 
 def walk_to_x(hwnd, target, log=print):
