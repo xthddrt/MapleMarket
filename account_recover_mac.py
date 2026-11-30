@@ -1017,6 +1017,17 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
         if _launcher_shows_play():
             log(f"  account fix: signed in {where} (the launcher shows PLAY{took()})")
             return
+        # (Google asking more after the 20 s look of sign_in_with_google, a slow exit: home-1-B :5 at 23:43, "Email or
+        #  phone" a minute after the account's click, then the owner waited for. While this fix has full restarts left,
+        #  any such page restarts onto a new exit as there, owner, 2026-11-29: "any verification you restart it")
+        if LINUX and _state.get("email_restarts_left", 0) > 0:
+            joined = _google_words()
+            if joined and "returning" not in joined:
+                if "email or phone" in joined:
+                    raise EmailAsked(EMAIL_ASKED)
+                if any(w in joined for w in STOP_WORDS):
+                    raise EmailAsked("Google asks for more than the account choice (while the owner was waited for): "
+                                     "stopped, nothing typed")
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
         if _browser_says_returning():

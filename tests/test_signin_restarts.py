@@ -149,6 +149,29 @@ try:
     checks.append(("a check already up at the account's choice: EmailAsked (restarted), not the owner's at once",
                    got, "EmailAsked"))
 
+    # (the page showing only while the owner is waited for, after sign_in_with_google's 20 s look: home-1-B :5 23:43)
+    names = ("_google_words", "_launcher_shows_play", "_browser_says_returning", "_signin_page_open", "LINUX")
+    saved_aw = {k: getattr(ar, k) for k in names}
+    saved_sleep, looks = ar.time.sleep, []
+    ar.gio.find_window = lambda title: None
+    ar._launcher_shows_play = ar._browser_says_returning = lambda *a: False
+    ar._signin_page_open, ar.LINUX, ar.time.sleep = (lambda: True), True, (lambda s: None)
+    got = []
+    for left, page in ((2, "sign in email or phone forgot email?"), (2, "verify it's you get code"), (0, "email or phone")):
+        ar._state["email_restarts_left"] = left
+        ar._google_words = lambda page=page: looks.append(page) or page
+        try:
+            saved["_await_owner"](ACCOUNT, print, "msg", "new_vpn_exit", "on the new exit", "why", 0.2, 3600)
+            got.append(None)
+        except ar.OwnersTurn as e:
+            got.append(type(e).__name__)
+    ar.time.sleep = saved_sleep
+    for k, v in saved_aw.items():
+        setattr(ar, k, v)
+    checks.append(("the owner's wait, restarts left: the email page or a check seen there is EmailAsked (restarted); "
+                   "none left: the owner's wait as before, Google's page not looked at",
+                   (got, looks.count("email or phone")), (["EmailAsked", "EmailAsked", "OwnersTurn"], 0)))
+
     r = fix(emails=10, ask=CHECK)
     before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
     checks.append(("a check every time: 5 restarts, then the owner's, flagged only at the hand-over",
