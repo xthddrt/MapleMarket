@@ -1,6 +1,8 @@
-"""Google's sign-in after the account choice (account_recover_mac.sign_in_with_google; owner, 2026-11-23 on :7): asked
-for the address again, the address from Chrome's suggestion and Next; the password after it left to the owner; Google's
-"Sign in to continue to Nexon account" title not taken for the hand-back. Offline: the pages faked.
+"""Google's sign-in after the account choice (account_recover_mac.sign_in_with_google, play): asked for the address
+again, the owner's (owner, 2026-11-29: "when it asks for email that is when you prompt me to enter it"), nothing typed;
+Google's "Sign in to continue to Nexon account" title not taken for the hand-back; while PLAY is waited for, Google's
+page looked at in front: the address asked, the owner's; open GOOGLE_STALL_S asking nothing, started again. Offline: the
+pages faked.
 
     python tests/test_google_address_page.py      ends with FAILURES: n
 """
@@ -12,7 +14,8 @@ import account_recover_mac as ar  # noqa: E402
 
 ACCOUNT = "someone@gmail.com"
 saved = {n: getattr(ar, n) for n in ("_launcher_windows", "_windows", "_chrome_signin", "_find_and_click", "_grab",
-                                     "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play")}
+                                     "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play",
+                                     "_google_words", "GOOGLE_STALL_S")}
 saved["sleep"], saved["LINUX"] = ar.time.sleep, ar.LINUX
 
 
@@ -49,16 +52,47 @@ def run(pages):
 
 checks = []
 try:
-    got = run(["Sign in Email or phone Forgot email? Next", "Welcome Enter your password Next"])
-    checks.append(("asked for the address: the field, the suggested address, Next; then the password: the owner's",
-                   got, (["Continue with Google", f"the account {ACCOUNT}", "the address field",
-                          f"the suggested address {ACCOUNT}", "Next"], "owner's turn")))
+    got = run(["Sign in Email or phone Forgot email? Next"])
+    checks.append(("asked for the address again: the owner's (alerted and waited for by _launch), nothing typed",
+                   got, (["Continue with Google", f"the account {ACCOUNT}"], "owner's turn")))
     got = run(["Sign in to continue to Nexon account Email or phone Next"])
-    checks.append(("... Google's page whose title names Nexon is not the hand-back: the address given",
-                   got[0][-1], "Next"))
+    checks.append(("... Google's page whose title names Nexon is not the hand-back: still the owner's", got[1],
+                   "owner's turn"))
+    got = run(["Welcome Enter your password Next"])
+    checks.append(("a password asked: the owner's", got[1], "owner's turn"))
     got = run(["Returning to the Launcher."])
     checks.append(("Nexon's 'Returning to the Launcher': done, nothing more clicked", got,
                    (["Continue with Google", f"the account {ACCOUNT}"], "returned")))
+
+    # play(): Google's page still open while PLAY is waited for (the launcher raised over it hid it, :5 2026-11-29)
+    def play_with(page_words, stall_s=40):
+        ar.LINUX = True
+        ar.GOOGLE_STALL_S = stall_s
+        ar.gio.find_window = lambda title: None
+        ar._launcher_windows = lambda: [{"title": "Nexon Global Launcher"}]
+        ar._google_words = lambda: page_words
+        ar._words = lambda img: []   # (the launcher's page: no PLAY)
+        ar.LAUNCHER_WAIT_S = 0.5
+        try:
+            ar.play(lambda m: None)
+            return "returned"
+        except ar.OwnersTurn as e:
+            return f"owner's turn: {e}"
+        except ar.Stuck as e:
+            return "Stuck: started again" if "still open" in str(e) else f"Stuck: {e}"
+
+    real_find, real_wait = ar.gio.find_window, ar.LAUNCHER_WAIT_S
+    try:
+        checks.append(("play: Google's page asks for the address: the owner's, at once (not 180 s of no PLAY)",
+                       play_with("sign in email or phone forgot email? next"), f"owner's turn: {ar.EMAIL_ASKED}"))
+        checks.append(("play: Google's page asks nothing of the owner and stays: started again after GOOGLE_STALL_S",
+                       play_with("sign in to continue to nexon account choose an account", stall_s=0),
+                       "Stuck: started again"))
+        checks.append(("play: the browser handing back ('Returning'): no early stop, the PLAY wait as before",
+                       play_with("returning to the launcher"),
+                       "Stuck: the launcher's PLAY button didn't show (its page didn't load)"))
+    finally:
+        ar.gio.find_window, ar.LAUNCHER_WAIT_S = real_find, real_wait
 finally:
     for n, v in saved.items():
         if n == "sleep":

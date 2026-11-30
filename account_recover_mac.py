@@ -304,6 +304,33 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
     raise Stuck(f"{what}: not seen in {timeout} s")
 
 
+# Google's sign-in page left open (owner, 2026-11-29: "see how the launching process is stalling ... make it not stall
+# so much i want launch to be fast. but don't over fit"; then "when it asks for email that is when you prompt me to
+# enter it ... that just needs manual intervention for now"): its "Email or phone" page (Google forgot the account after
+# its choice) stalled 6 launches on linux-home-2 that day, 90-200 s each, unseen: the launcher, raised over Chrome, hid
+# it while PLAY was waited for 180 s (:5 at 19:02 and 20:52, the white launcher on :5), and the address click missed the
+# box's shrunk label (:7, 3 times). Now it's looked at in front, and it's the owner's: alerted and waited for
+# (_owner_verifies), the launcher left open.
+SIGNIN_PAGE_TITLE = lambda t: "google" in _page(t) or "nexon" in _page(t)   # noqa: E731
+GOOGLE_STALL_S = 40   # Google's sign-in page open this long while PLAY is waited for, nothing asked of the owner: again
+EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the owner enters it"
+
+
+def _signin_page():
+    return _windows(_is_browser, SIGNIN_PAGE_TITLE)
+
+
+def _google_words():
+    """The words of the sign-in browser's page, brought in front (the launcher raised over it hid it), or None when no
+    Google or Nexon page is open."""
+    wins = _signin_page()
+    if not wins:
+        return None
+    _front(wins[0])
+    img, _, _ = _grab(wins[:1])
+    return " ".join(w for w, _, _ in _words(img)).lower()
+
+
 # ---------- the steps ----------
 
 def _press_close_button(hwnd):
@@ -637,24 +664,18 @@ def sign_in_with_google(account, log):
     _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
                     # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
                     stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
-    signin_page = lambda: _windows(_is_browser, lambda t: "google" in _page(t) or "nexon" in _page(t))  # noqa: E731
-    end, address_given = time.time() + 20, False
+    end = time.time() + 20
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
-        wins = signin_page()
+        wins = _signin_page()
         if not wins:
             break
+        _front(wins[0])   # (the launcher, raised over Chrome, hid Google's next page: 2026-11-29)
         img, _, _ = _grab(wins[:1])
         joined = " ".join(w for w, _, _ in _words(img)).lower()
-        if "email or phone" in joined and not address_given:
-            # (Google forgot the account after its choice and asked for the address again: the address from Chrome's
-            #  own suggestion under the field, then Next; the password after it stays the owner's. Owner, 2026-11-23,
-            #  :7: "you need to enter the gmail login and then the passcode")
-            _find_and_click(signin_page, lambda w: w.strip() == "email", "the address field", log)
-            _find_and_click(signin_page, lambda w: is_account(w, account), f"the suggested address {account}", log,
-                            timeout=10)
-            _find_and_click(signin_page, lambda w: w.strip() == "next", "Next", log, timeout=10)
-            address_given, end = True, time.time() + 20
-            continue
+        if "email or phone" in joined:
+            # (Google forgot the account after its choice and asked for the address again: the owner's, 2026-11-29)
+            _shot(img, "google_asks_email")
+            raise OwnersTurn(EMAIL_ASKED)
         if any(s in joined for s in STOP_WORDS):
             _shot(img, "stuck_google")
             raise OwnersTurn("Google asks for more than the account choice: stopped, nothing typed")
@@ -673,14 +694,33 @@ def _whats_new_close(ws):
 
 
 def play(log):
-    """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window."""
+    """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window. Google's
+    sign-in page still open meanwhile (no hand-back): looked at every 5 s, in front: the address or a check asked for,
+    OwnersTurn (the owner's: _launch waits for them); open GOOGLE_STALL_S with nothing asked, Stuck (started again)
+    instead of the whole LAUNCHER_WAIT_S (180 s on a game display)."""
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
+    google_since, google_look = None, 0.0
     while time.time() < end:
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
             log("  account fix: the game is open already")
             gio.activate(hwnd)
             return hwnd
+        if LINUX and time.time() - google_look >= 5:
+            google_look = time.time()
+            joined = _google_words()
+            if joined is None or "returning" in joined:
+                google_since = None
+            else:
+                google_since = google_since or time.time()
+                if "email or phone" in joined:
+                    raise OwnersTurn(EMAIL_ASKED)
+                if any(s in joined for s in STOP_WORDS):
+                    raise OwnersTurn("Google asks for more than the account choice (while PLAY was waited for): "
+                                     "stopped, nothing typed")
+                if time.time() - google_since >= GOOGLE_STALL_S:
+                    raise Stuck(f"Google's sign-in page still open after {GOOGLE_STALL_S} s, no hand-back to the "
+                                "launcher")
         wins = _launcher_windows()
         if not wins:
             if LINUX and not reopened and not _launcher_running():
@@ -1004,9 +1044,13 @@ def _launch(account, log):
             open_launcher(log)
             try:
                 sign_in_with_google(account, log)
-            except OwnersTurn as e:   # (Google's "Verify it's you": the owner's, waited for here)
+            except OwnersTurn as e:   # (Google's "Verify it's you", or its address asked again: the owner's, waited for here)
                 _owner_verifies(account, e, log)
-            hwnd = play(log)
+            try:
+                hwnd = play(log)
+            except OwnersTurn as e:   # (Google's page seen asking the owner while PLAY was waited for, 2026-11-29)
+                _owner_verifies(account, e, log)
+                hwnd = play(log)
             note_signed_in(account)   # (signed in by itself on this exit: kept as signed in)
             return hwnd
         except OwnersTurn:
