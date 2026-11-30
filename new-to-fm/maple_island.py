@@ -48,6 +48,13 @@ HP_UP = (760, 373)     # (the HP row's max button, 79 px above STR's on the Stat
 # lower than the owner's). Measured there: the HP row's all-AP button's centre from the template's top-left.
 HP_FROM_BAR = (163, 99)
 STAT_FOUND = 0.8       # template score for "the Stat window is open" (1.00 on it, 0.36 on the game without it)
+# An NPC's dialog box stands where its text puts it, not at the owner's place: Shanks's on linux-B :6 (2026-11-29 23:30)
+# stood 13 px higher, and Yes at the owner's (867, 496) fell under the button ("Shanks: 1 pages ... stuck"); the
+# controls guide's OK at first login missed the same way. Every NPC box has END CHAT at its bottom left
+# (TEMPLATES/ui-npc-endchat.png: 1.00 on it, 0.59 at best anywhere else), and its other buttons at fixed places from it:
+# the centres of YES and of the rightmost one (NO, or OK / NEXT alone) from the template's top-left.
+NPC_BUTTONS = {"yes": (433, 6), "no": (486, 6), "ok": (486, 6), "next": (486, 6)}
+NPC_FOUND = 0.8
 AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "instead of str, add the stat of level up to
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
@@ -438,6 +445,20 @@ class Player:
         bar = cv2.imread(os.path.join(TEMPLATES, "ui-stat.png"), cv2.IMREAD_GRAYSCALE)
         _, v, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, bar, cv2.TM_CCOEFF_NORMED))
         return (rect[0] + x, rect[1] + y) if v >= STAT_FOUND else None
+
+    def npc_button(self, which):
+        """The display point of an NPC dialog's button (NPC_BUTTONS: "yes", "no", "ok", "next") found from its END CHAT
+        button, or None when no NPC box is open."""
+        import cv2
+        hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
+        rect = self.sr.client_rect(hwnd)
+        g = cv2.cvtColor(self.gio.capture(hwnd, rect), cv2.COLOR_BGR2GRAY)
+        t = cv2.imread(os.path.join(TEMPLATES, "ui-npc-endchat.png"), cv2.IMREAD_GRAYSCALE)
+        _, v, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))
+        if v < NPC_FOUND:
+            return None
+        dx, dy = NPC_BUTTONS[which]
+        return rect[0] + x + dx, rect[1] + y + dy
 
     def level_up(self, level):
         """All AP to AP_STAT (HP), the owner's way: S (the Stat window), the HP row's all-AP button, then the "How many AP
@@ -1401,7 +1422,20 @@ class Player:
             self.log("Shanks: no dialog after the double-click")
             return None
         self.wait(0.5)
-        self.click((867, 496))   # (Yes)
+        # Yes, where the box stands (npc_button); the packets tell whether it took: Shanks's next page (S 0x55b) or the
+        # ship (set_field). Up to 3 tries; the owner's (867, 496) only when no box is found.
+        pages = len(texts())
+        for _ in range(3):
+            p = self.npc_button("yes")
+            self.click(p or (867, 496))
+            for _ in range(40):
+                self.wait(0.05)
+                if len(texts()) > pages or st.map != old:
+                    break
+            if len(texts()) > pages or st.map != old:
+                break
+            self.log(f"Shanks: Yes at {p or (867, 496)} {'(the box found there)' if p else '(no box found: the owner spot)'}"
+                     " brought no page: again")
         for _ in range(3):
             self.wait(0.6)
             new = self.wait_map(old, 0.2)
