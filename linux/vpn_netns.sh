@@ -78,12 +78,17 @@ reaches() { ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --cl
 # A new exit over GAME_MS_MAX is passed over in `connect` (2026-11-29: mm5's Vancouver exit 137-175 ms cut :5 to 456 rooms an
 # hour; its Montreal one, 73-78 ms, 580; this PC without a VPN 38 ms; Toronto 86-90, Calgary 112-124)
 GAME_MS_MAX=100      # a new exit IP: at most this
-GAME_MS_KNOWN=130    # an IP this display had before (a new one asks the owner to sign in): at most this
+GAME_MS_KNOWN=250    # an IP this display had before (a new one asks the owner to sign in): at most this. Was 130 (owner,
+# 2026-11-30: "Yes, build it", keeping each tunnel's saved exit unless dead or very slow): from 2026-11-29 06:00 a
+# reconnect dropped the saved exit at 130 ms+ (most on this Wi-Fi: 130-230) for the fastest of 3 new ones. Every new IP
+# is a Google sign-in (33 on 10 PCs 21:00-00:40 that night, 0 the night before), often "Verify it's you", and the new
+# exits moved address within 10-90 min (15 drifts; none the night before, when each tunnel had kept one IP for days)
 PLACES_OWN=3         # the display's own last cities tried first (the account stays in 2-3 places)
 TRIES=3              # exits measured at most in one connect, then the fastest of them is kept (owner, 2026-11-29: "just pick
                      # the best of 3 tries. if you can't find one that meets the 100ms")
-ATTEMPTS_MAX=6       # connects at most, those that gave no exit or a dead one included
-FINAL_TRIES=4        # none fast enough: connects at most to get one of the measured places' exits back (final_connect)
+ATTEMPTS_MAX=4       # connects at most, those that gave no exit or a dead one included (was 6: with FINAL_TRIES up to 10
+                     # connects per attempt, on every PC at once: Mysterium's 429, 2026-11-30)
+FINAL_TRIES=3        # none fast enough: connects at most to get one of the measured places' exits back (final_connect; was 4)
 FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto")
 # (the places after the display's own: the game's servers are in Oregon; measured 2026-11-29 from Regina: Quebec 82 ms,
 #  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet)
