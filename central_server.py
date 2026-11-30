@@ -1440,11 +1440,15 @@ def fresh_rooms(db, days=3):
     that left it fresh (channel_age.fresh_sql: most of its shops read; finished crawls only, one that failed part-way
     doesn't make its room fresh) and wasn't on another channel. /api/coverage (the PCs' channel picker) and the PCs tab
     both read this. (Times compared as times and sent in UTC: the PCs store them with their own offset.)"""
+    # (from the window's first crawl by its id: the PCs tab makes this every minute and /api/coverage at every PC's
+    #  pick, and the crawls have no index by start: a read of the whole table each time, 200+ MB on the server)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return db.execute(
         "SELECT c.channel, c.room, strftime('%Y-%m-%dT%H:%M:%SZ', MAX(julianday(c.finished_at))), NULL "
-        "FROM crawls c WHERE c.channel IS NOT NULL AND c.room IS NOT NULL AND " + channel_age.fresh_sql("c") + " "
+        "FROM crawls c WHERE c.id >= ? AND c.channel IS NOT NULL AND c.room IS NOT NULL AND " + channel_age.fresh_sql("c") + " "
         "AND COALESCE(c.channel_confirmed, 1) != 0 "          # (a crawl known to be on another channel)
-        "AND julianday(c.started_at) >= julianday('now') - ? GROUP BY c.channel, c.room", (days,)).fetchall()
+        "AND julianday(c.started_at) >= julianday('now') - ? GROUP BY c.channel, c.room",
+        (_first_since(db, "crawls", "started_at", since), days)).fetchall()
 
 
 def channel_staleness(rooms, now, since):
