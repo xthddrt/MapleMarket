@@ -2184,56 +2184,6 @@ def open_store(hwnd):
     return False
 
 
-# SOLD ITEMS (owner, 2026-11-29: "always click the sold item green button at the top after each full listing. that way
-# its easy for me to glance to see what is selling"): the green button above OPEN STORE opens a panel right of the store
-# (what sold, to whom, and the store's total), updated as things sell. The button toggles it (a click on an open panel
-# closes it, :8 11:03) and sends the game server nothing, so the panel's corner is looked for on the screen first.
-SOLD_ITEMS_BTN = (41, 8)        # from the store window's anchor (x 4..79, y 1..14; STORE_BTN_JITTER)
-SOLD_PANEL = _template("store_sold_panel.png")   # the panel's top strip (its close x at the right end)
-SOLD_PANEL_AT = (388, -61)      # ... its top-left from the anchor (:8: 1.0 shown, 0.24 closed)
-SOLD_PANEL_MIN = 0.8
-SOLD_WAIT_S = (0.7, 1.3)        # a person's look at the opened store before the click (owner: "a little more time")
-# where the hand rests after it: the store's chat log, off the item list, its scroll bar and the buttons (x 95..363,
-# y 97..307 from the anchor, 25 px in; owner, 2026-11-29: "the final place you move your mouse shouldn't be on the
-# scroll bar")
-SOLD_REST = ((120, 330), (130, 270))
-
-
-def sold_shown(frame, anchor):
-    """True if the SOLD ITEMS panel stands beside our store window at anchor."""
-    th, tw = SOLD_PANEL.shape[:2]
-    x0, y0 = anchor[0] + SOLD_PANEL_AT[0] - 12, anchor[1] + SOLD_PANEL_AT[1] - 12
-    if x0 < 0 or y0 < 0:
-        return False
-    area = frame[y0:y0 + th + 24, x0:x0 + tw + 24]
-    if area.shape[0] < th or area.shape[1] < tw:
-        return False
-    return cv2.minMaxLoc(cv2.matchTemplate(area, SOLD_PANEL, cv2.TM_CCOEFF_NORMED))[1] >= SOLD_PANEL_MIN
-
-
-def show_sold(hwnd, log=print):
-    """The SOLD ITEMS panel shown beside our open store: clicked only when it isn't (one click; never twice, which would
-    close it). True if it's shown after."""
-    a = sr.find_anchor(sr.grab(hwnd))
-    if a is None:
-        return False
-    if sold_shown(sr.grab(hwnd), a):
-        return True
-    time.sleep(random.uniform(*SOLD_WAIT_S))
-    sr.click(hwnd, a[0] + SOLD_ITEMS_BTN[0], a[1] + SOLD_ITEMS_BTN[1], jitter_x=STORE_BTN_JITTER[0],
-             jitter_y=STORE_BTN_JITTER[1])
-    time.sleep(random.uniform(0.15, 0.35))
-    left, top = sr.client_rect(hwnd)[:2]   # (the hand off the buttons: it hides the anchor's picture)
-    sr.move_mouse(left + a[0] + random.randint(*SOLD_REST[0]), top + a[1] + random.randint(*SOLD_REST[1]))
-    end = time.time() + 1.0
-    while time.time() < end:
-        if sold_shown(sr.grab(hwnd), a):
-            return True
-        time.sleep(0.1)
-    log("   SOLD ITEMS clicked, its panel not seen")
-    return False
-
-
 # ---------- stage 4b: a free spot, from what the crawls saw (owner, 2026-10-11 night: "you have a crap ton of saved
 # screenshots of rooms ... that should tell you if a room has space ... and then try that space") ----------
 # From the room's entrance (the view every crawl's look had: room_crawler.look_round after room_mover.enter_room), the
