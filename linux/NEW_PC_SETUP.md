@@ -13,10 +13,44 @@ Steps marked **owner** need the owner's hands: passwords, approvals, the token.
   sudo cp linux/i915-preempt-timeout.service /etc/systemd/system/ && sudo systemctl enable --now i915-preempt-timeout.service
   ```
   Check: `cat /sys/class/drm/card*/engine/rcs0/preempt_timeout_ms` prints `5000`. See the GPU hang under step 6.
+- **Network, for the lowest latency** (owner, 2026-11-29: "make sure we are doing this for all new setups"):
+  - **A wired Ethernet cable to the router**, whenever the PC can have one. Linux-A, linux-B, Mini-4, Mini-5 and
+    richard-linux-6 are wired: the router answers in about 1 ms, and AWS Oregon, where the game's servers are, in
+    about 40 ms.
+  - **On Wi-Fi, turn power saving off.** With it on, the card dozes between packets, and a game's few packets a second
+    keep waking it. linux-home-2's Realtek RTL8852BE (`rtw89`) answered the router in 17-109 ms on 1 ping in 3, and
+    the game's servers took 110 ms typical, then 3-6 ms and 45 ms with power saving off. Ubuntu turns it on by
+    default (`/etc/NetworkManager/conf.d/default-wifi-powersave-on.conf`). To turn it off, now and for every network:
+    ```
+    sudo apt install iw
+    ```
+    ```
+    printf '[connection]\nwifi.powersave = 2\n' | sudo tee /etc/NetworkManager/conf.d/wifi-powersave-off.conf
+    ```
+    ```
+    sudo iw dev $(nmcli -t -f DEVICE,TYPE dev | awk -F: '$2=="wifi"{print $1; exit}') set power_save off
+    ```
+    The `iw` line applies it now without dropping the connection; the file keeps it for every reconnect. A Realtek
+    card on `rtw89` also needs its driver's own power saving off, from the next reboot:
+    ```
+    printf 'options rtw89_core disable_ps_mode=y\noptions rtw89_pci disable_aspm_l1=y disable_aspm_l1ss=y\n' | sudo tee /etc/modprobe.d/rtw89-no-powersave.conf
+    ```
+    Intel cards (`iwlwifi`, HOME-1, the Wi-Fi fallback on richard-linux-6) already have the driver's own power saving
+    off (`power_save=N`); only the NetworkManager file and the `iw` line are needed. A weak signal adds jitter too:
+    -67 dBm or better is good, so move the PC or router closer if it reads worse.
+  - **Check it** (read-only; it changes nothing):
+    ```
+    linux/latency_check.sh
+    ```
+    Good: Wi-Fi power saving off, power profile performance, router avg under 5 ms with none over 15, AWS Oregon about
+    35-45 ms without a VPN. It also times each display's VPN tunnel. On every PC that's the slow part: residential
+    exits came out at 180-210 ms typical on 2026-11-29, with spikes of 1-2 s and some lost packets. `linux/vpn_netns.sh`
+    picks the best of 3 exits (100 ms is the goal it rarely meets). The script times a neutral AWS server, never
+    the game's own servers, so this PC's real address is never paired with the accounts' VPN exits there.
 - Passwordless sudo for this user. The sandbox and VPN scripts run `sudo -n`.
 - Packages:
   ```
-  sudo apt install git xwayland x11-utils bubblewrap passt winetricks python3.12-venv python3.12-dev build-essential
+  sudo apt install git xwayland x11-utils bubblewrap passt winetricks python3.12-venv python3.12-dev build-essential iw
   ```
 - Wine 11 (`winehq-stable`, installed to `/opt/wine-stable`) and Google Chrome (`/usr/bin/google-chrome`).
 - Mesa 25.2.8 from Ubuntu 24.04's updates (`libgl1-mesa-dri`, `mesa-vulkan-drivers`; `sudo apt upgrade`). The game draws
