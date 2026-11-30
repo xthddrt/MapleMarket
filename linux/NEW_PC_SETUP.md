@@ -50,8 +50,9 @@ Steps marked **owner** need the owner's hands: passwords, approvals, the token.
 - Passwordless sudo for this user. The sandbox and VPN scripts run `sudo -n`.
 - Packages:
   ```
-  sudo apt install git xwayland x11-utils bubblewrap passt winetricks python3.12-venv python3.12-dev build-essential iw
+  sudo apt install git xwayland x11-utils bubblewrap passt winetricks python3.12-venv python3.12-dev build-essential iw xdotool
   ```
+  (`xdotool`: focusing, clicking and typing into a display's windows from a shell. linux-B lacked it on 2026-11-29.)
 - Wine 11 (`winehq-stable`, installed to `/opt/wine-stable`) and Google Chrome (`/usr/bin/google-chrome`).
 - Mesa 25.2.8 from Ubuntu 24.04's updates (`libgl1-mesa-dri`, `mesa-vulkan-drivers`; `sudo apt upgrade`). The game draws
   through Vulkan (DXVK, step 3.3).
@@ -243,15 +244,63 @@ Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. Uploads are
 
 ## More displays on the same PC (`:6` to `:9`)
 
-Each display needs its own:
+Each display has its own checkout, Wine prefix, Chrome folder, sandbox identity, VPN tunnel, Google account and
+`machine` name. Nothing is shared with another account's display. This is how linux-B's `:6` was set up on
+2026-11-29 for a brand-new account (`N` = 6 below), with `:5` retired. Each display uses about 4 GB of RAM.
 
-- **Checkout:**
-  ```
-  git -C ~/MapleMarket worktree add ~/MapleMarket-N <branch>
-  ```
-  Link `.venv` from `~/MapleMarket`.
-- **Wine prefix:** copy an existing one to `~/.wine-nexon-N`. In the copy, delete `NexonLauncher`'s cookies, storage and caches, and the `maple_*` device marks in `user.reg`.
-- **Chrome folder:** `~/.config/google-chrome-maple-<display>`, signed in once by the owner.
-- **Google account, `machine` name and VPN namespace.**
+1. **Checkout:** a worktree of main on a branch of its own. The runner's pull fast-forwards it to main.
+   ```
+   git -C ~/MapleMarket fetch origin
+   git -C ~/MapleMarket worktree add -b display-N ~/MapleMarket-N origin/main
+   ln -s ~/MapleMarket/.venv ~/MapleMarket-N/.venv
+   ```
+2. **Wine prefix:** a copy, with the other account's traces taken out (2.9 GB; the game stays installed):
+   ```
+   cp -a ~/.wine-nexon ~/.wine-nexon-N
+   cd ~/.wine-nexon-N/drive_c/users/$USER/AppData/Roaming/NexonLauncher
+   rm -rf Network "Local Storage" "Session Storage" WebStorage databases IndexedDB blob_storage sentry lockfile
+   ```
+   - **Keep `Cache` and `Code Cache`.** Without them, the first launcher start downloads its whole page again through
+     the VPN: minutes of a white or black window on `:6`. The sandbox clears `Cache/Cache_Data` by itself when the
+     exit's region changes.
+   - In `~/.wine-nexon-N/user.reg`, delete the game's device marks, the `"maple_*"` values (4 on linux-B; `maple_ur`
+     runs over several lines). Also delete the old account's per-character keys,
+     `[Software\\Wizet\\MapleStoryClassic\\g*_*]` and `[...\\l_*]` (3 on linux-B), which are named by character ID.
+   - Then check that nothing mentions the old account: `grep -rl <old email> ~/.wine-nexon-N` prints nothing.
+3. **`config.local.json`** in `~/MapleMarket-N`: a copy of the PC's, with `"wine_prefix": "~/.wine-nexon-N"`,
+   `"machine": "<pc>-N"` (linux-B's is `linux-B-6`) and `"google_account"` set to the new account. Mode 600.
+4. **VPN tunnel `mmN`:** `sudo linux/vpn_netns.sh up N`, then sign its Mysterium in. Either the owner approves
+   `sudo linux/vpn_netns.sh auth N` in a browser, or, when a display is retired, its sign-in moves over:
+   `sudo linux/vpn_netns.sh down OLD`, then `sudo mv /root/mystvpn-mmOLD/mystvpn /root/mystvpn-mmN/`. Move it, never
+   copy it: one sign-in in two tunnels at once breaks both. Leave `exit-history` behind, so the new account doesn't
+   prefer the old one's IPs. The sandbox's start connects the exit (the fastest of 3, packet loss counted).
+5. **Chrome folder:** `~/.config/google-chrome-maple-N`, chosen by the display number. The owner signs it in during
+   the launcher's first Google sign-in. Never copy a signed-in profile there.
+6. **Check:** `MM_DISPLAY=:N linux/setup_own_display.sh` lists what's left.
+7. **First start, the owner signing in:**
+   ```
+   cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mm-launcher-N linux/own_display.sh linux/nexon-launcher
+   ```
+   A new Google login with no Nexon account gets Nexon's "Create Your New Account" pages: country, date of birth, a
+   name of 2-64 characters, the terms. Those are the owner's to fill in. A new account then goes to the FM with
+   `new-to-fm/` (its README), and the runner starts through the keeper with `MM_DISPLAY=:N`.
 
-Start it with `MM_DISPLAY=:<display>` in front of the setup and keeper commands. Each display uses about 4 GB of RAM.
+What to expect, and what isn't normal:
+
+- **Timings on a good exit:** the launcher's window appears within ~10 s and its page within ~1 min. Google's pages
+  answer within a few seconds. Much slower means the tunnel:
+  - run `sudo linux/tunnel_check.sh` (read-only: loss on the path to Mysterium's gateway, through the tunnel, lost DNS
+    queries, Google's response times);
+  - and reconnect: stop the sandbox (`DISPLAY=:N linux/sandbox.sh --stop`), then `sudo linux/vpn_netns.sh down N`,
+    `up N`, `connect N`.
+  On 2026-11-29 every PC's tunnels lost 10-37% of pings, mostly before the exit, at Mysterium's gateways.
+- **DNS through the tunnel** (749ff30, automatic): the sandbox's resolver retries after 1 s, 4 times
+  (`options timeout:1 attempts:4`). The namespace asks 1.1.1.1 and 8.8.8.8 (`timeout:1 attempts:3 rotate`). With
+  glibc's default 5 s, every lost query stalled pages 5-15 s and the launcher showed "Error 404" / "Something went
+  terribly wrong". A tunnel set up before 749ff30 keeps its old `/etc/netns/mmN/resolv.conf` until its next `up`.
+- **Keyboard focus:** a display has no window manager, so clicking a window doesn't give it the keyboard. On `:6` the
+  owner's typing went to Chrome while the launcher's country box was clicked. Give it by hand:
+  `DISPLAY=:N xdotool windowfocus <window id>` (ids: `DISPLAY=:N xwininfo -root -tree`).
+- **A launcher stuck on an empty list or a white page:** reload it with Ctrl+R (focus it first), or restart it with the
+  start command above. Its page comes from `nxl.nxfs.nexon.com` through the tunnel.
+
