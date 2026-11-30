@@ -346,7 +346,8 @@ EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the
 # asks for too ("Verify it's you", a code), and 5 times (owner, 2026-11-29: "you should be restarting wayland 5 times
 # until none goes through then you call for me", "try it where any verification you restart it"; :6 at 23:38, on a new
 # exit: "Verify it's you", the account's recovery phone recently changed).
-EMAIL_RESTARTS = int(os.environ.get("MM_EMAIL_RESTARTS", 5))   # (0: the owner's at once, owner 2026-11-30: "i'll do it")
+EMAIL_RESTARTS = int(os.environ.get("MM_EMAIL_RESTARTS", 3))   # (0: the owner's at once, owner 2026-11-30: "i'll do it")
+# (3, was 5: owner, 2026-11-30: "lower the ask for email from 5 to 3 tries")
 # Google's own check (CheckAsked): a full restart helped it only rarely (two factor, a phone, "Verify it's you": the same
 # page again on new exits, :5 and :6 2026-11-29/30), so one, then the owner's at once
 CHECK_RESTARTS = min(1, EMAIL_RESTARTS)

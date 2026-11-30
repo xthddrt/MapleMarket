@@ -1,6 +1,6 @@
 """The sign-in retried by restarting everything (account_recover_mac.run), on a display of its own:
 - Google's "Email or phone" page after the account choice: everything restarted onto a new VPN exit and the sign-in
-  tried again, up to EMAIL_RESTARTS (5) times, before it's the owner's (owner, 2026-11-29: "you completely restart the
+  tried again, up to EMAIL_RESTARTS (3, was 5) times, before it's the owner's (owner, 2026-11-29: "you completely restart the
   wayland and try again. not just the client. and i say you should try this 3 times before showing account input needed
   blue dot on the pc tab for me to manually intervene"; then "restarting wayland 5 times", "any verification you restart
   it"); the PCs tab's "needs sign-in" (central_server.pc_signin_wait, on the log lines run wrote) only after the last.
@@ -105,26 +105,26 @@ try:
     r = fix(emails=1)
     checks.append(("email page once: one full restart onto a new exit, signed in by itself, the owner not asked",
                    (r["hwnd"], r["restarts"], r["owner"]), ("game window", [True], 0)))
-    checks.append(("... the restart's line names it (restart 1 of 5)",
-                   any("restart 1 of 5" in x for x in r["lines"]), True))
+    checks.append(("... the restart's line names it (restart 1 of 3)",
+                   any("restart 1 of 3" in x for x in r["lines"]), True))
     checks.append(("... and the PCs tab doesn't show 'needs sign-in' for it", flagged(r["lines"]), False))
 
-    r = fix(emails=5)
-    checks.append(("email page 5 times: 5 full restarts, the 6th sign-in through, the owner not asked",
-                   pick(r, "hwnd", "restarts", "owner"), ("game window", 5, 0)))
+    r = fix(emails=3)
+    checks.append(("email page 3 times: 3 full restarts, the 4th sign-in through, the owner not asked",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 0)))
     checks.append(("... the PCs tab never flags it", flagged(r["lines"]), False))
 
     r = fix(emails=10)
-    checks.append(("email page every time: 5 full restarts, then the owner's (alerted, waited for)",
-                   pick(r, "hwnd", "restarts", "owner"), ("game window", 5, 1)))
+    checks.append(("email page every time: 3 full restarts, then the owner's (alerted, waited for)",
+                   pick(r, "hwnd", "restarts", "owner"), ("game window", 3, 1)))
     before = r["lines"][:next(i for i, x in enumerate(r["lines"]) if "ALERT google_verify" in x)]
-    checks.append(("... the PCs tab: not flagged during the 5 restarts, flagged at the hand-over",
+    checks.append(("... the PCs tab: not flagged during the 3 restarts, flagged at the hand-over",
                    (flagged(before), flagged(r["lines"][:len(before) + 1])), (False, True)))
 
     r = fix(emails=10, exit_is_new=True)
-    checks.append(("on a new VPN exit each time (wait_for_owner_signin): 5 restarts, then the owner waited for",
+    checks.append(("on a new VPN exit each time (wait_for_owner_signin): 3 restarts, then the owner waited for",
                    pick(r, "hwnd", "restarts", "owner") + (sum("; waiting for the owner" in x for x in r["lines"]),),
-                   ("game window", 5, 1, 1)))
+                   ("game window", 3, 1, 1)))
 
     # -- Google's own check ("Verify it's you", two factor, a phone): ONE full restart, then the owner's at that step
     #    (owner, 2026-11-30: "for those just do at most 1 restart and if still same outcome, immediately stop at that
@@ -141,7 +141,7 @@ try:
                    pick(r, "hwnd", "owner") + (r["restarts"], flagged(before), flagged(r["lines"][:len(before) + 1])),
                    ("game window", 1, [True], False, True)))
     r = fix(emails=1, ask=CHECK, exit_is_new=True)
-    checks.append(("a check, then the email page on the new exit: each kind its own restarts (1 + up to 5)",
+    checks.append(("a check, then the email page on the new exit: each kind its own restarts (1 + up to 3)",
                    pick(r, "hwnd") + (r["restarts"],), ("game window", [True])))
     # (the check already up when the account is to be clicked: _find_and_click's stop word, the same kind)
     saved_fc = {n: getattr(ar, n) for n in ("_front", "_grab", "_words", "_shot")}
