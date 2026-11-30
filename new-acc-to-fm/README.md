@@ -23,6 +23,8 @@ screen, keys, packet offsets), `fight_review.py` / `fight_loop.py` / `upkeep.py`
 `data/` (the owner's ledges per map `owner_paths.json`, the island quests, screen templates, the three logics).
 Each has `--selfcheck` or `--show` where it makes sense; `MM_TRACE=1` logs every movement step.
 
-**Needs, outside git:** the owner's recordings in `captures/level15/` (seg1b, seg2a-setup, seg2c-route, seg2e: the screen
-checks and the route replay read them; captures/ is ignored, ~7.5 GB, with login packets), the display's packet
-recording `~/client-server/captures/sandbox-9-*.jsonl` (live state), and the game's map file in the display's Wine prefix.
+**Needs:** the owner's screens and route as kept in git, `data/ref/` (`export_refs.py`, run once where the owner's
+recordings `captures/level15/` are: ~7.5 GB, not in git; a script falls back to those recordings when `data/ref` is
+missing or older than its own steps), the display's own packet recording (client-server's
+`~/client-server/captures/sandbox-<N>-*.jsonl`, or the checkout's `captures/packets/proxy-*.jsonl` from its sandbox's
+packet_proxy), and the game's map file in the display's Wine prefix.

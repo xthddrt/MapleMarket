@@ -4,7 +4,8 @@ points stop rising (the stat is at 4); STR ► 8 times, DEX ► once (12/5/4/4: 
 12 str and 5 dex instead of 12 dex and 5 str"; it was 5/12/4/4); the name; OK; OK in the "are you sure" box.
 The runner's own person-paced glides, presses and typing (shop_reader, store.type_text).
 
-Where it is: each screen is checked against the owner's recording (captures/level15/seg1b-*/screen.mkv) before a click.
+Where it is: each screen is checked against the owner's recording (captures/level15/seg1b-*/screen.mkv) before a click:
+its frames as kept in git, new-acc-to-fm/data/ref/create (export_refs.py), so a PC without the recording runs it too.
 The numbers: counted, not read. The screen opens with 0 points (both of the owner's times); a press that changes the
 points counter moved a point; all four at 4 frees exactly 9 (25 - 16), and STR +8, DEX +1 spend them, so the counter
 ends as it started. Anything else and it stops before OK. The packets then confirm it (C 0x8a/S 0x14 hold the stats).
@@ -25,7 +26,8 @@ import cv2
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-REF_DIR = sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg1b-*")))[-1]
+REF_DIR = (sorted(glob.glob(os.path.join(ROOT, "captures", "level15", "seg1b-*"))) or [None])[-1]
+REF_SAVED = os.path.join(ROOT, "new-acc-to-fm", "data", "ref", "create")   # (export_refs.py: the frames below, in git)
 REF_ORIGIN = (4, 30)   # the game window's place on the display in that recording; every point below is the display's
 CREATE, NAME_BOX, OK, SURE_OK = (1036, 315), (926, 328), (894, 580), (665, 433)
 ROWS = {"STR": 397, "DEX": 420, "INT": 443, "LUK": 466}
@@ -45,7 +47,15 @@ SAME = 0.7   # correlation for "this screen": a live frame of the sign 0.87 agai
 MOVED = 6    # mean grey change of the points counter after a press that moved a point
 
 
-def refs():
+def refs(recording=False):
+    """{screen: the owner's frame (grey, the display's size)}: from data/ref/create (export_refs.py) when it has them all
+    for these REF_AT times, else (or with recording) from the recording itself."""
+    saved = os.path.join(REF_SAVED, "frames.json")
+    if not recording and os.path.exists(saved) and json.load(open(saved)) == REF_AT:
+        return {k: cv2.imread(os.path.join(REF_SAVED, f"{k}.png"), cv2.IMREAD_GRAYSCALE) for k in REF_AT}
+    if REF_DIR is None:
+        raise SystemExit("STOPPED: no owner's frames: neither new-acc-to-fm/data/ref/create for these screens nor "
+                         "captures/level15/seg1b-* (new-acc-to-fm/export_refs.py, where the recording is, makes them)")
     t0 = json.loads(open(os.path.join(REF_DIR, "markers.jsonl")).readline())["t"] / 1e9
     day = datetime.datetime.fromtimestamp(t0)
     want = {}
@@ -98,7 +108,9 @@ def main():
     sr.HUMAN = True
     hwnd = sr.find_game_window()
     r = refs()
-    r["taken"] = cv2.imread(os.path.join(ROOT, "new-to-fm", "data", "ref", "create", "taken.png"), cv2.IMREAD_GRAYSCALE)
+    r["taken"] = next((g for g in (cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in (
+        os.path.join(REF_SAVED, "taken.png"), os.path.join(ROOT, "new-to-fm", "data", "ref", "create", "taken.png")))
+        if g is not None), None)   # (none: a taken name isn't recognised, and the run stops after OK as for any surprise)
 
     def look():
         left, top, _, _ = sr.client_rect(hwnd)
@@ -186,7 +198,8 @@ def main():
         end, got = time.time() + 6, None
         while got is None and time.time() < end:
             g, o = look()
-            got = "sure" if same(g, o, r["sure"], SURE) >= SAME else "taken" if same(g, o, r["taken"], TAKEN) >= SAME else None
+            got = "sure" if same(g, o, r["sure"], SURE) >= SAME else "taken" if r["taken"] is not None and \
+                same(g, o, r["taken"], TAKEN) >= SAME else None
             time.sleep(0.2)
         if got == "sure":
             print(f"  the are-you-sure box: '{name}' is free", flush=True)

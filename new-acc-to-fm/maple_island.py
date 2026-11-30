@@ -4,7 +4,9 @@ read packet and screen and iterate as you improve this part of the code"; new-ac
 segment 2e and new-acc-to-fm/data/logic{1,2,3}-*.md).
 
 The game's state from its messages, live: client-server's proxy writes every message of the display's sandbox, decoded,
-to ~/client-server/captures/sandbox-<N>-*.jsonl as it goes (the same numbers proxy-decode gives); State follows it.
+to ~/client-server/captures/sandbox-<N>-*.jsonl as it goes (the same numbers proxy-decode gives); State follows it. On a
+PC without client-server, the display's own packet_proxy recording (packet_shop's "packet_capture_dir", the checkout's
+captures/packets/proxy-*.jsonl: the same messages, its JSON with spaces).
 Fighting and looting (logic 2), AP/SP and healing (logic 3), the quests (logic 1) on top.
 
     DISPLAY=:9 MM_NESTED=1 python new-acc-to-fm/maple_island.py fight [--until-level N] [--minutes M]
@@ -26,7 +28,8 @@ import stat_packets as sp
 import terrain
 import re
 
-WANTED = re.compile(rb'"opcode":"0x(db|2fc|3d7|55b|e1|1a5|7e|3c4|3d0|3cf|3ee|46c|46f|2dc|13b|13d|110|329|153|199)"')   # (the rest:
+MESSAGE = re.compile(rb'\{"kind": ?"message"')   # (client-server's JSON has no spaces, packet_proxy's has)
+WANTED = re.compile(rb'"opcode": ?"0x(db|2fc|3d7|55b|e1|1a5|7e|3c4|3d0|3cf|3ee|46c|46f|2dc|13b|13d|110|329|153|199)"')   # (the rest:
 # not decoded; their mob moves of others alone are thousands a minute)
 
 REACH_PX = 85          # attack a mob on our height this close (the owner's first hits: median 65, 90% within 85)
@@ -92,7 +95,11 @@ class State:
 
     def __init__(self, display=":9"):
         n = display.lstrip(":")
-        files = [f for f in glob.glob(os.path.expanduser(f"~/client-server/captures/sandbox-{n}-*.jsonl"))]
+        files = glob.glob(os.path.expanduser(f"~/client-server/captures/sandbox-{n}-*.jsonl")) or glob.glob(os.path.join(
+            os.path.expanduser(ps._setting("packet_capture_dir", os.path.join(ROOT, "captures", "packets"))), "proxy-*.jsonl"))
+        if not files:
+            raise SystemExit(f"STOPPED: no packet recording of display :{n} (~/client-server/captures/sandbox-{n}-*.jsonl, "
+                             "or this checkout's captures/packets/proxy-*.jsonl): is its sandbox running?")
         self.path = max(files, key=os.path.getmtime)
         self.f, self.rest = open(self.path, "rb"), b""
         self.map, self.me, self.name, self.pos, self.login_at, self.map_at = None, None, None, None, 0, 0
@@ -112,7 +119,7 @@ class State:
         lines = data.split(b"\n")
         self.rest = lines.pop()
         for line in lines:
-            if line.startswith(b'{"kind":"message"') and WANTED.search(line[:200]):
+            if MESSAGE.match(line) and WANTED.search(line[:200]):
                 try:
                     self.apply(json.loads(line))
                 except (ValueError, struct.error, KeyError, IndexError):
@@ -1471,7 +1478,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=10)
     a = ap.parse_args()
     disp = os.environ.get("DISPLAY", "")
-    st = State(disp if disp[1:2] in "56789" and disp[1:2] else ":9").poll()
+    st = State(disp if re.fullmatch(r":\d+", disp) else ":9").poll()   # (was :5-:9 only: :11-:13 read :9's)
     print(f"map {st.map}, me {st.me} {st.name}, at {st.pos and st.pos[:3]}, stats {st.stats}, top HP {st.top_hp}, "
           f"{len(st.mobs)} mobs, {len(st.drops)} drops", flush=True)
     if a.what == "to-fm":
