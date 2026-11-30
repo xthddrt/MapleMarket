@@ -1174,6 +1174,12 @@ def leave_room(hwnd, log=print, keep_minimap=False, again_s=None):
         back_to_room_entrance(hwnd, here, log, keep_minimap)   # rock and its portal first, no Up where we stand)
     t_up = time.time()
     if not up_into_new_map(hwnd, log=log, again_s=again_s, by_server=not keep_minimap):
+        # The VPN exit moved under the tunnel (its own look now): the game server has dropped us, no Up takes us
+        # anywhere, so everything restarted at once on a new exit, not a minute of walks and Ups first (:5 2026-11-29
+        # 20:37, room 19; exit_watch.py). GameRestarted once back in; no drift (None) or it couldn't: as before.
+        import login
+        if login.restart_on_drift(log) is False:
+            return False
         # Not on the portal (the game was logged back in, or the character was moved): walk back to the
         # room's entrance, then Up again.
         room = known_location() if isinstance(known_location(), int) else where_am_i(hwnd, fresh=True, log=log)
@@ -2609,14 +2615,10 @@ def sweep(hwnd, rooms, crawl=None, log=print):
         # The VPN exit changed its address under the tunnel: the game server drops us with it. Everything restarted at
         # once (the sandbox too: its zone and region follow the new exit), not after a minute at a room's exit portal
         # (exit_watch.py; owner, 2026-11-29: "Yes, build it"). Before check_connected: a login on the old sandbox won't do.
-        import exit_watch
-        drift = exit_watch.drifted()
-        if drift:
-            exit_watch.acknowledge(drift[1])
-            why = (f"the VPN exit changed by itself ({exit_watch.masked(drift[0])} -> {exit_watch.masked(drift[1])}): "
-                   "the game's connection goes with it")
-            log(f"=== {why}: restarting everything now")
-            room_crawler.login.restart_or_stop(why, log, fresh=True)   # (login.GameRestarted: the runner's next turn)
+        # On a new exit and past the restart guard (login.exit_drift: the node that moved moves again; :5 2026-11-29 20:38
+        # was refused, "restarted less than 5 min ago"). The watch's last look only here: no wait before every room.
+        # (login.GameRestarted once back in: the runner's next turn; None: no drift)
+        if room_crawler.login.restart_on_drift(log, look=False) is False:
             log("  the restart after the exit change couldn't be done (alerted): stopping this channel")
             return None
         room_crawler.login.check_connected()   # (cut off since the last room: log back in now, not after this one fails)

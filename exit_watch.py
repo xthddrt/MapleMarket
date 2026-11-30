@@ -9,6 +9,14 @@ the sandbox's user, like linux/vpn_netns.sh's status) and compares it with the o
 (~/.config/maple-sandbox-<N>/exit-region.json, written by linux/sandbox_exit.py). room_mover.sweep asks drifted()
 before each room and restarts everything (the sandbox too, so its zone and region follow the new exit).
 
+A stall asks too, with a look of its own (check_now; login.exit_drift): the first Up at a room's exit that takes us
+nowhere (room_mover.leave_room), and every stuck restart (login.restart_or_stop). A drift is then restarted at once,
+past the restart guard, on a new exit: the tunnel taken down so the sandbox's start connects another (Mini-5 :5,
+2026-11-29: the exit moved mid-room at ~20:37, the runner walked and pressed Up at room 19's portal for a minute, and
+the restart that came was refused, "restarted less than 5 min ago: stopped for the owner"; the same node had moved
+4 times that day, 38.135 -> 24.157 -> 70.31 -> 24.68.x.x, the last 4 min after a restart on it. Owner: "is there
+something we can build that can watch for these vpn exit change addresses and immediately restart rather than stall").
+
 Only on a game display with its own VPN (Linux, DISPLAY :N, MM_SANDBOX set, config vpn_netns not false): elsewhere
 drifted() is always None. An address that can't be read is no change.
 """
@@ -88,6 +96,19 @@ def drifted():
     time it's asked (a display without its own VPN: never)."""
     _start()
     return _state["drift"]
+
+
+def check_now():
+    """drifted(), from a look made now rather than the watch's last one (up to CHECK_S old): for a runner that is
+    stuck, where a moved exit is the likely cause (login.exit_drift). None where there's no watch."""
+    _start()
+    n = _display()
+    if _state["thread"] is None or n is None:
+        return None
+    try:
+        return poll_once(n, seen_exit, start_exit)
+    except Exception:   # noqa: BLE001  (a look that failed is no change)
+        return None
 
 
 def acknowledge(ip):

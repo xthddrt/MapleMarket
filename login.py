@@ -107,19 +107,29 @@ def drop_in_a_row(now=None):
     return False
 
 
-def restart_client(why, log=print, pause_s=0, fresh=False):
+def restart_client(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
     """The owner's client restart (account_recover: close the game and the launcher, sign in with Google, PLAY): the
     new game window, or None (it couldn't: alerted). The Mac's own steps: account_recover_mac. pause_s: a wait between
     closing and starting again (client_refresh's 12-hour restart: 2 minutes). fresh: everything restarted before PLAY
-    (Linux, the game's own display: the sandbox and the display; account_recover_mac.restart_everything)."""
+    (Linux, the game's own display: the sandbox and the display; account_recover_mac.restart_everything). new_exit: the
+    VPN tunnel connected again on the way (a moved exit, exit_drift). force: past the restart guard. Any restart while
+    the VPN exit has moved (a stall, a lost connection) is done as that one: on a new exit, past the guard."""
+    if not new_exit:
+        d = exit_drift()
+        if d:
+            log(f"  {why}: {d[0]}")
+            log(f"=== {d[0]}: restarting everything now, on a new VPN exit")
+            why, fresh, new_exit, force = d[0], True, True, d[1]
     try:
         account_recover = recover_module()
     except ImportError as e:
         log(f"  {why}; the game can't be restarted by itself on this PC ({e}): stopping for the owner")
         return None
     try:
-        # (fresh only where run takes it: account_recover_mac; Windows' account_recover restarts as before)
-        fresh_kw = {"fresh": True} if fresh and account_recover.__name__ == "account_recover_mac" else {}
+        # (fresh, new_exit and force only where run takes them: account_recover_mac; Windows' account_recover as before)
+        fresh_kw = {}
+        if (fresh or new_exit or force) and getattr(account_recover, "__name__", "") == "account_recover_mac":
+            fresh_kw = {k: True for k, v in (("fresh", fresh), ("new_exit", new_exit), ("force", force)) if v}
         hwnd = account_recover.run(log, why, pause_s=pause_s, **fresh_kw)
         if hwnd:
             _forget_place()   # (a new game: it may come up already in the game, its login screens never seen)
@@ -129,11 +139,55 @@ def restart_client(why, log=print, pause_s=0, fresh=False):
         return None
 
 
-def restart_or_stop(why, log=print, pause_s=0, fresh=False):
+# The VPN exit's address changed under the tunnel (exit_watch.py): the game's connection went with it, so a stall's cause
+# is known. Everything is restarted at once, on a new exit (the tunnel taken down: the sandbox's start connects another,
+# the fastest of 3; a residential node that moved once moves again, Mini-5 2026-11-29: 4 times that day, the last 4 min
+# after a restart on it), past the restart guard (MM_RESTART_GUARD_MIN), which had stopped :5 "for the owner" at 20:38
+# with the cause known. At most DRIFT_FORCED_MAX such in DRIFT_FORCED_S, then the guard as for any restart (owner,
+# 2026-11-29: "is there something we can build that can watch for these vpn exit change addresses and immediately
+# restart rather than stall").
+DRIFT_FORCED_MAX = 3
+DRIFT_FORCED_S = 3600
+_drift_forced = []
+
+
+def exit_drift(look=True):
+    """(why, force) when this display's VPN exit changed its address since the sandbox started (exit_watch), taken as
+    handled (not reported again); None otherwise or with no watch (no VPN of its own, not Linux). look: a look of its
+    own through the tunnel (up to ~4 s) when the watch's last (every 20 s) saw nothing: for a stall. force: past the
+    restart guard, while under DRIFT_FORCED_MAX in DRIFT_FORCED_S."""
+    try:
+        import exit_watch
+        drift = exit_watch.drifted() or (exit_watch.check_now() if look else None)
+    except Exception:   # noqa: BLE001  (no watch here: nothing known)
+        return None
+    if not drift:
+        return None
+    exit_watch.acknowledge(drift[1])
+    now = time.time()
+    _drift_forced[:] = [t for t in _drift_forced if now - t < DRIFT_FORCED_S]
+    force = len(_drift_forced) < DRIFT_FORCED_MAX
+    if force:
+        _drift_forced.append(now)
+    return (f"the VPN exit changed by itself ({exit_watch.masked(drift[0])} -> {exit_watch.masked(drift[1])}): "
+            "the game's connection goes with it"), force
+
+
+def restart_on_drift(log=print, look=True):
+    """exit_drift, and if so everything restarted on a new exit: GameRestarted once back in the game. None: no drift.
+    False: the restart couldn't be done (alerted)."""
+    d = exit_drift(look)
+    if not d:
+        return None
+    log(f"=== {d[0]}: restarting everything now, on a new VPN exit")
+    return restart_or_stop(d[0], log, fresh=True, new_exit=True, force=d[1])
+
+
+def restart_or_stop(why, log=print, pause_s=0, fresh=False, new_exit=False, force=False):
     """Stuck and nothing else fixed it (owner, 2026-10-14: "run this protocol anytime you just get stuck and nothing
     is fixing it"): the client restarted, then the login, then GameRestarted (the runner's next turn). False: it
-    couldn't (alerted): the caller stops as before."""
-    hwnd = restart_client(why, log, pause_s, fresh=fresh)
+    couldn't (alerted): the caller stops as before. new_exit, force: as in restart_client."""
+    hwnd = restart_client(why, log, pause_s, fresh=fresh, new_exit=new_exit, force=force)
     if hwnd is None:
         return False
     if ensure_in_game(hwnd, log):

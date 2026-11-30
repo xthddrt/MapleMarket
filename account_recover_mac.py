@@ -407,18 +407,41 @@ def end_leftover_game(log):
         time.sleep(POLL_S)
 
 
-def restart_everything(log):
+def new_vpn_exit(disp, log):
+    """The display's VPN tunnel (mm<N>) taken down, its sandbox already stopped: the sandbox's next start finds it down
+    and connects a new exit (linux/sandbox.sh: vpn_netns.sh up, then connect: the fastest of 3, the account's own
+    cities first). For an exit that moved its address under the tunnel (login.exit_drift): the old one is gone for the
+    game anyway, and its node moves again (Mini-5 2026-11-29). True when taken down; False (nothing done) without a VPN
+    of its own (config vpn_netns false) or when it couldn't be (the sandbox then starts on the tunnel as it is)."""
+    n = disp[1:] if disp.startswith(":") else ""
+    if not n.isdigit() or _cfg().get("vpn_netns", True) is False:
+        return False
+    try:
+        r = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "down", n],
+                           capture_output=True, text=True, timeout=90)
+        ok, why = r.returncode == 0, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+    except (OSError, subprocess.SubprocessError) as e:
+        ok, why = False, f"{type(e).__name__}: {e}"
+    log(f"  account fix: the VPN tunnel mm{n} taken down: the sandbox's start connects a new exit" if ok else
+        f"  account fix: the VPN tunnel mm{n} couldn't be taken down ({why[:120]}): the sandbox starts on it as it is")
+    return ok
+
+
+def restart_everything(log, new_exit=False):
     """Linux, the game on a display of its own (linux/own_display.sh): the sandbox ended (the game, the launcher, the
     sign-in Chrome and Wine's server in it) and the display too, then waited for the display to be back (own_display.sh
     opens it again within 5 s; the scraper's X connection reconnects, game_io/linux._d; the sandbox starts again with
     the launcher). For a launch that failed every try (owner, 2026-11-17: "if it gets stuck like this to restart
-    everything including wayland"). False when not on such a display (nothing done)."""
+    everything including wayland"). new_exit: the VPN tunnel taken down between, so the sandbox starts on a new exit
+    (new_vpn_exit). False when not on such a display (nothing done)."""
     sandbox, disp = os.environ.get("MM_SANDBOX"), os.environ.get("DISPLAY", "")
     if not (LINUX and gio.linux.NESTED and sandbox and disp.startswith(":")):
         return False
     log(f"  account fix: restarting everything: the sandbox (the game, the launcher, Chrome) and the display {disp}")
     gio.linux.note_closing()
     subprocess.run([sandbox, "--stop"], capture_output=True, timeout=30)
+    if new_exit:
+        new_vpn_exit(disp, log)
     subprocess.run(["pkill", "-TERM", "-u", str(os.getuid()), "-f", f"^Xwayland {disp}( |$)"], capture_output=True)
     up = lambda: subprocess.run(["xdpyinfo", "-display", disp], capture_output=True).returncode == 0  # noqa: E731
     end = time.time() + 10
@@ -788,11 +811,13 @@ def _last_restart():
 SIGNED_EXITS_FILE = os.path.join(ROOT, "logs", "signed_in_exits.json")   # {account: {exit ip: when first signed in}}
 OWNER_SIGNIN_WAIT_S = 2 * 3600
 OWNER_SIGNIN_ALERT_S = 10 * 60
-# The browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back. 120 s, was 30: the
-# launcher takes the hand-back 40-60 s after that page on Mini-5's VPN exit (2026-11-29: 39 s at 09:44, 59 s at 20:25,
-# from Chrome's history and the exit's sign-in time), so at 30 s the CANCEL cut short a sign-in that was going through,
-# and its Continue with Google, not back in 30 s, restarted the sandbox and the display (20:17-20:22, ~7 min lost). A
-# real miss (2026-11-24 11:10 on :5: 9 min) is still redone. The log says how long each hand-back took.
+# The browser's "Returning to the Launcher" this long with no PLAY: the launcher missed the hand-back. 120 s, was 30,
+# for a slow exit: on Mini-5 :5 at 20:16 (2026-11-29, a residential exit that kept moving its address, ~290 ms to the
+# game with 5 s spikes) Nexon's own callback page took 60 s to load, the CANCEL at 30 s may have cut the hand-back short,
+# and its Continue with Google, not back in 30 s, restarted the sandbox and the display (~7 min lost). On a good exit the
+# hand-back takes ~8 s (20:34 that day, the log line below), so the longer wait costs only on a real miss (2026-11-24
+# 11:10 on :5: 9 min), which is still redone. The log says how long each hand-back took. (2cb0766 gave 40-60 s as the
+# usual time: those were to the recorded sign-in, which comes after PLAY and the game's window, not to PLAY.)
 RETURN_STUCK_S = 120
 RETURN_REDO_MAX = 3    # ... CANCEL and Continue with Google again this many times, then the launcher started again
 LAUNCHER_STALL_S = 60  # no PLAY, no game and no sign-in page for the owner this long: the launcher started again
@@ -997,17 +1022,19 @@ def _launch(account, log):
             end_leftover_game(log)   # (a game PLAY started that never showed its window: else the next PLAY only spins)
 
 
-def run(log=print, why="the account isn't verified", pause_s=0, fresh=False):
+def run(log=print, why="the account isn't verified", pause_s=0, fresh=False, new_exit=False, force=False):
     """The whole fix (see account_recover.run). Returns the new game window, or None (alerted; the owner's to
-    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts. fresh: everything restarted (the
-    sandbox and the display, restart_everything) after the game and launcher are closed, before the launcher opens
-    (login.drop_in_a_row: the game's connection dropping again and again)."""
+    finish). At most once per GUARD_S, kept in GUARD_FILE across runner restarts, unless force (login.exit_drift: the
+    VPN exit moved, a known cause, not a restart loop). fresh: everything restarted (the sandbox and the display,
+    restart_everything) after the game and launcher are closed, before the launcher opens (login.drop_in_a_row: the
+    game's connection dropping again and again). new_exit: with fresh, the VPN tunnel taken down on the way, so the
+    sandbox's start connects a new exit."""
     account = _cfg().get("google_account")   # (None: fine while the launcher stays signed in; see sign_in_with_google)
     # (no game open: always started again through the launcher, no guard, as account_recover's 0703342; owner,
     # 2026-10-15: "if you don't see game then you go to the step where you relaunch nexon launcher". The guard only
     # stops a restart loop on an open game; the login loop's rounds already space the tries half an hour apart)
     game_open = gio.find_window(GAME_TITLE) is not None
-    if game_open and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
+    if game_open and not force and time.time() - max(_state["last"], _last_restart()) < GUARD_S:
         _alert(f"{why}, but the game was restarted less than {GUARD_S // 60} min ago: stopped for the owner", log)
         return None
     warning = gio.input_permission_warning()
@@ -1033,7 +1060,8 @@ def run(log=print, why="the account isn't verified", pause_s=0, fresh=False):
                 raise
             unclosed = e   # (restart_everything below ends it with the sandbox)
         close_launcher(log)
-        if fresh and not restart_everything(log) and unclosed is not None:
+        if fresh and not (restart_everything(log, new_exit=True) if new_exit else restart_everything(log)) \
+                and unclosed is not None:
             raise unclosed
         if pause_s:   # (client_refresh's 12-hour restart: owner, 2026-10-15, "wait for 2 minutes then start it again")
             log(f"  waiting {pause_s:g} s before starting the game again")
