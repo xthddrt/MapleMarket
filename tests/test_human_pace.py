@@ -1,6 +1,6 @@
 """The buy-order runner's pace (shop_reader.HUMAN; owner, 2026-11-25: "slow it down ... the only faster actions i want
 are when you go and actually execute the buy order"): glides, clicks, keys and typing at a person's times, the
-scraper's on the way to a purchase (RUSH). Input and sleeps stubbed, no game. Ends with "FAILURES: n"."""
+fastest people's on the way to a purchase (RUSH, tests/test_rush_pace.py). Input and sleeps stubbed, no game. Ends with "FAILURES: n"."""
 import os
 import sys
 
@@ -47,7 +47,9 @@ c = click_waits()
 checks.append(("a click at a person's pace: look + glide + rest on it, ~0.6-1.05 s", 0.55 <= c <= 1.1, True))
 sr.RUSH = True
 r = click_waits()
-checks.append(("...on the way to a purchase (RUSH): the scraper's, under 0.5 s", r < 0.5, True))
+# (RUSH: the fastest people's pace since 2026-11-30, tests/test_rush_pace.py: a look, a glide of 583 px ~0.32 s, a rest
+#  of 0.10-0.14 s; was the scraper's, under 0.5 s)
+checks.append(("...on the way to a purchase (RUSH): the fastest people's, ~0.55-0.85 s", 0.5 <= r <= 0.9, True))
 sr.RUSH = False
 sr._last_key[:] = [None, 0.0]
 slept.clear()

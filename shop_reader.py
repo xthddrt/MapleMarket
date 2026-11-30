@@ -399,6 +399,30 @@ BUYER_PACE = [1.0]   # every glide, press, rest before a press and key of this p
 HUMAN_PACE = [1.0]   # the look, glide, key and typing times above times this; the rest on a point before a press isn't
                      # (the game must see the cursor there first; it is for a placed point the cursor rests on already): store.add_listing's LIST_PACE while it fills the store
 _last_key = [None, 0.0]
+# A buy order's trip (RUSH): as fast as the fastest people manage every time (the top 10%), never faster (owner,
+# 2026-11-30: "slowed down to what is concievably the fastest human consistently can do. not average human. the top 90
+# percentile fast human"). Order 523's own inputs (xinput on :8, 00:29): glides of 580 px in 0.24 s (~3,700 px/s at
+# peak), the channel's double-click 0.18 s after Enter (its glide begun 1 ms after it, before the window showed), the row
+# glide 6 ms after the shop's double-click, a 5-15 ms rest on a placed point, Down and Shift in the same millisecond, Up
+# held 32-49 ms. Every one of these times BUYER_PACE, as the rest of the buy-order runner's inputs.
+RUSH_GLIDE = (0.07, 0.05, 0.45)   # 0.07 s + 0.05 s per bit of log2(distance / 20 px + 1), capped: 100 px 0.20 s,
+                                  # 300 px 0.27 s, 580 px 0.32 s (~2,800 px/s at peak); was the scraper's (0.24 s)
+RUSH_LOOK_S = (0.15, 0.22)        # seeing a new window or target before the first input on it (was none)
+RUSH_HOVER_S = (0.06, 0.10)       # resting on the point before a press, a placed one too (was 0.005-0.015 placed)
+RUSH_KEY_S = (0.055, 0.09)        # a key held (was the scraper's 0.04-0.08; the rush's Up 0.03-0.06)
+RUSH_DROP_GAP_S = (0.025, 0.06)   # Down held, then Shift: never in the same moment
+
+
+def rush():
+    """On the way to a buy order's purchase (RUSH): the fastest people's pace."""
+    return RUSH and not FAST
+
+
+def react():
+    """A buy trip's reaction to a new window or target (RUSH_LOOK_S); nothing otherwise (a person's pace looks before
+    each click and key already, the scraper doesn't)."""
+    if rush():
+        time.sleep(random.uniform(*RUSH_LOOK_S) * BUYER_PACE[0])
 
 
 def human():
@@ -436,11 +460,13 @@ def move_mouse(x, y, keep_inside=True, margin=MOUSE_MARGIN, duration=None):
         return
     if duration is None and human():
         duration = min(HUMAN_GLIDE[2], HUMAN_GLIDE[0] + HUMAN_GLIDE[1] * math.log2(dist / 20 + 1)) * HUMAN_PACE[0]
+    elif duration is None and rush():
+        duration = min(RUSH_GLIDE[2], RUSH_GLIDE[0] + RUSH_GLIDE[1] * math.log2(dist / 20 + 1))
     duration = (duration or min(GLIDE_MAX_S, GLIDE_MIN_S + dist / GLIDE_PX_PER_S)) * random.uniform(0.85, 1.15) * BUYER_PACE[0]
     # Bend the path by pushing control points off the straight line: one to one side; a person's (human) two, each to
     # either side (an arc or an S), and the speed's peak early or late (skew), the same time taken (owner, 2026-11-27)
     side = lambda f, b: (sx + dx * f - dy / dist * b, sy + dy * f + dx / dist * b)   # noqa: E731
-    if human():
+    if human() or rush():
         b1, b2 = (random.uniform(-0.18, 0.18) * dist for _ in range(2))
         skew = random.uniform(0.75, 1.35)
     else:   # (the scraper's path as before: a quadratic curve bent at its middle, as the cubic it equals)
@@ -478,7 +504,8 @@ def press_key(key):
         again = _last_key[0] == key and time.time() - _last_key[1] < 0.6
         time.sleep(random.uniform(*(HUMAN_REPEAT_S if again else HUMAN_LOOK_S)) * HUMAN_PACE[0] * BUYER_PACE[0])
     key_down(key)
-    time.sleep((random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(0.04, 0.08)) * BUYER_PACE[0])
+    time.sleep((random.uniform(*HUMAN_KEY_S) * HUMAN_PACE[0] if human() else random.uniform(*RUSH_KEY_S) if rush()
+                else random.uniform(0.04, 0.08)) * BUYER_PACE[0])
     key_up(key)
     _last_key[:] = [key, time.time()]
 
@@ -556,6 +583,8 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     global _last_click
     if human():
         time.sleep(human_s(*HUMAN_LOOK_S) * HUMAN_PACE[0] * BUYER_PACE[0])   # (a person sees the target, then moves)
+    elif not placed:
+        react()   # (a buy trip: the target seen first; a placed point was looked at before the cursor went there)
     left, top, _, _ = client_rect(hwnd)
     if FAST:
         jitter_x = jitter_y = 0
@@ -574,6 +603,7 @@ def click(hwnd, x, y, double=False, jitter_x=2, jitter_y=2, margin=MOUSE_MARGIN,
     # (a placed point the cursor already rests on: its hover at HUMAN_PACE too, the game saw it there)
     time.sleep(FAST_HOVER_S if FAST and not human() and not there else BUYER_PACE[0] * (
         human_s(*HUMAN_HOVER_S, floor=HUMAN_HOVER_S[0]) * (HUMAN_PACE[0] if there else 1) if human()
+        else random.uniform(*RUSH_HOVER_S) if there and rush()
         else random.uniform(*PLACED_HOVER_S) if there else random.uniform(0.1, 0.14)))
     if not double:
         # Two single clicks on the same spot within the double-click time count as a double-click

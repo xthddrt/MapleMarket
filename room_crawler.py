@@ -1532,6 +1532,7 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     # packet driven. but have a fall back for the ocr version"): (slot index, items left); False: not in this
     # shop; None: no server data, the row read on the screen as before.
     by_server = by_server or {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
+    sr.react()   # (a buy trip: the shop seen open first, not the hand off 6 ms after the double-click: order 523)
     sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
     # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
     #  row under the cursor didn't read as the offer, 2026-11-24)

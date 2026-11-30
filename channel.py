@@ -102,6 +102,8 @@ def _key(vk):
     """Press a key held ~0.15 s: shorter taps were sometimes missed right after the game came to the front."""
     if sr.human():
         time.sleep(random.uniform(*sr.HUMAN_LOOK_S) * sr.BUYER_PACE[0])
+    else:
+        sr.react()   # (a buy trip: the menu or the map seen first, not Enter 0.13 s after Esc)
     sr.key_down(vk)
     time.sleep(random.uniform(0.13, 0.2))
     sr.key_up(vk)
@@ -174,6 +176,7 @@ def open_window(hwnd, log=print, aim=None):
         _key("enter")
         AIMED[0] = None
         if aim is not None and LAST_ANCHOR[0] is not None:
+            sr.react()   # (a buy trip: the hand moves once Enter is seen to open the window, not 1 ms after it)
             x, y, w, h = button_box(LAST_ANCHOR[0], aim)
             px, py = x + w // 2 + random.randint(-8, 8), y + h // 2
             left, top, _, _ = sr.client_rect(hwnd)

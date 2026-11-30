@@ -745,6 +745,8 @@ def _drop_floor(hwnd, to, timeout=2.0):
     shift"; as _drop in a room). True once our dot is on it."""
     sr.key_down("down")
     try:
+        if sr.rush():   # (Down, then Shift: order 523 pressed both in the same millisecond)
+            time.sleep(random.uniform(*sr.RUSH_DROP_GAP_S) * sr.BUYER_PACE[0])
         sr.press_key("shift")
         end = time.time() + timeout
         while time.time() < end:
@@ -994,7 +996,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
             if to_go <= RUSH_UP_WITHIN and time.time() >= next_up:
                 ups.append(d[0])
                 sr.key_down("up")
-                time.sleep(random.uniform(0.03, 0.06))   # (was 0.03 s every tap: the same hold dozens of times a rush)
+                time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))   # (was 0.03 s every tap)
                 sr.key_up("up")
                 next_up = time.time() + random.uniform(*RUSH_UP_GAP_S)
     finally:
