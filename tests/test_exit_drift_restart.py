@@ -130,7 +130,7 @@ try:
     got = arm.new_vpn_exit(":5", logs.append)
     checks.append(("new_vpn_exit: the display's tunnel taken down",
                    (got, ran[-1][:2], ran[-1][2].endswith(os.path.join("linux", "vpn_netns.sh")), ran[-1][3:]),
-                   (True, ["sudo", "-n"], True, ["down", "5"])))
+                   (True, ["sudo", "-n"], True, ["down", "5", "new"])))
     subprocess.run = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stderr="sudo: a password is required\n")
     checks.append(("... it can't be: False, said, the sandbox starts on it as it is",
                    (arm.new_vpn_exit(":5", logs.append), "couldn't be taken down" in logs[-1]), (False, True)))

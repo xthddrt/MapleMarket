@@ -165,6 +165,20 @@ try:
             got.append(None)
         except ar.OwnersTurn as e:
             got.append(type(e).__name__)
+    # (the account's click lost: "Choose an account" stays; clicked again once, then a restart onto a new exit)
+    clicks, saved_fc2 = [], (ar._find_and_click, ar.CHOOSER_RECLICK_S, ar.GOOGLE_STALL_S)
+    ar._find_and_click = lambda *a, **k: clicks.append(a[2])
+    ar.CHOOSER_RECLICK_S, ar.GOOGLE_STALL_S = 0, 0.05
+    ar._state["email_restarts_left"] = 2
+    ar._google_words = lambda: "sign in with google choose an account bob someone@gmail.com use another account"
+    try:
+        saved["_await_owner"](ACCOUNT, print, "msg", "new_vpn_exit", "on the new exit", "why", 5, 3600)
+        chooser = None
+    except ar.OwnersTurn as e:
+        chooser = (type(e).__name__, str(e)[:40])
+    ar._find_and_click, ar.CHOOSER_RECLICK_S, ar.GOOGLE_STALL_S = saved_fc2
+    checks.append(("'Choose an account' still up in the owner's wait: the account clicked again once, then EmailAsked",
+                   (len(clicks), chooser), (1, ("EmailAsked", "Google's account choice didn't go throug"))))
     ar.time.sleep = saved_sleep
     for k, v in saved_aw.items():
         setattr(ar, k, v)

@@ -327,6 +327,7 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
 # (_owner_verifies), the launcher left open.
 SIGNIN_PAGE_TITLE = lambda t: "google" in _page(t) or "nexon" in _page(t)   # noqa: E731
 GOOGLE_STALL_S = 40   # Google's sign-in page open this long while PLAY is waited for, nothing asked of the owner: again
+CHOOSER_RECLICK_S = 15   # "Choose an account" still up this long after the account's click (owner's wait): clicked again
 EMAIL_ASKED = "Google asks for the account's address again (Email or phone): the owner enters it"
 # ... but first everything restarted (the display, the sandbox, a new VPN exit) and the sign-in tried again, this many
 # times (owner, 2026-11-29: "you completely restart the wayland and try again. not just the client. and i say you should
@@ -477,7 +478,9 @@ def new_vpn_exit(disp, log):
     if not n.isdigit() or _cfg().get("vpn_netns", True) is False:
         return False
     try:
-        r = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "down", n],
+        # ("new": the exit IP left out of the next connects, linux/vpn_netns.sh AVOID; the fastest place gave the same
+        #  one back each time otherwise)
+        r = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "down", n, "new"],
                            capture_output=True, text=True, timeout=90)
         ok, why = r.returncode == 0, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
     except (OSError, subprocess.SubprocessError) as e:
@@ -1006,6 +1009,7 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
     import alerts
     end, next_alert = time.time() + wait_s, time.time() + alert_s
     returning_since, redone, idle_since = None, 0, None
+    chooser_since, reclicked = None, False   # (Google's "Choose an account" still up after the account's click)
     handed_at = None   # (the browser's hand-back first seen, for the log: how long the launcher takes, RETURN_STUCK_S)
     took = lambda: f", {time.time() - handed_at:.0f} s after the browser's hand-back" if handed_at else ""  # noqa: E731
     while time.time() < end:
@@ -1028,6 +1032,26 @@ def _await_owner(account, log, msg, kind, where, why, wait_s, alert_s):
                 if any(w in joined for w in STOP_WORDS):
                     raise EmailAsked("Google asks for more than the account choice (while the owner was waited for): "
                                      "stopped, nothing typed")
+                # (the account's click lost, made while the page still loaded: home-1-C :6 at 23:53, "Choose an
+                #  account" open 4 min with 3 of its tabs, waited for the owner): clicked again once after
+                #  CHOOSER_RECLICK_S; still there after GOOGLE_STALL_S, a restart onto a new exit as for a check
+                if "hooseanaccount" in _letters(joined):
+                    chooser_since = chooser_since or time.time()
+                    if not reclicked and time.time() - chooser_since >= CHOOSER_RECLICK_S:
+                        reclicked = True
+                        try:
+                            _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account} "
+                                            "again (the first click didn't go through)", log, timeout=10,
+                                            stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
+                        except OwnersTurn:
+                            raise
+                        except Stuck:
+                            pass
+                    elif time.time() - chooser_since >= GOOGLE_STALL_S:
+                        raise EmailAsked("Google's account choice didn't go through (its page open "
+                                         f"{GOOGLE_STALL_S} s, the account clicked twice)")
+                else:
+                    chooser_since = None
         # (2026-11-24 11:10 on :5: the owner signed in, Chrome said "Returning to the Launcher" and the launcher kept
         #  "Please log in on your browser" for 9 min; CANCEL and Continue with Google again went through in 47 s)
         if _browser_says_returning():
