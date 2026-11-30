@@ -216,6 +216,7 @@ if ! up; then
             sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
     [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
+        touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, not 5 min)
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
         exit 1; }
     # Where this exit really is (owner, 2026-11-22: "fix the region and time zone to follow the live exit"): asked of the exit itself, from inside

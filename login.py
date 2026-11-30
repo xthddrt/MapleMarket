@@ -241,6 +241,20 @@ WAIT_AFTER_TRIES_S = 30 * 60   # tries if it doesn't log in to wait 0.5 hour the
 # out 30 min twice that day after the owner had already verified)
 WAIT_NO_MAINTENANCE_S = 5 * 60
 BETWEEN_TRIES_S = 30
+# ... and 2 min when the round's sandbox couldn't start for want of its VPN (linux/sandbox.sh's logs/sandbox-N.novpn,
+# touched then; owner, 2026-11-30: "make sure we are retrying in a timely manner say every 2 min if no vpn and sandbox
+# can't be up"; :6 at 00:10 sat out 5 min with no tunnel, Mysterium answering 429)
+WAIT_NO_VPN_S = 2 * 60
+
+
+def _no_vpn_since(t):
+    """True when this display's sandbox was refused for want of its VPN at or after t (sandbox.sh's mark)."""
+    import os
+    n = os.environ.get("DISPLAY", "").lstrip(":")
+    try:
+        return os.path.getmtime(os.path.join(sr.ROOT, "logs", f"sandbox-{n}.novpn")) >= t
+    except (OSError, AttributeError):
+        return False
 
 
 def ensure_in_game(hwnd, log=print):
@@ -285,7 +299,7 @@ def ensure_in_game(hwnd, log=print):
             time.sleep(BETWEEN_TRIES_S)
             continue
         down = maintenance.seen_since(round_start)
-        wait_s = WAIT_AFTER_TRIES_S if down else WAIT_NO_MAINTENANCE_S
+        wait_s = WAIT_AFTER_TRIES_S if down else WAIT_NO_VPN_S if _no_vpn_since(round_start) else WAIT_NO_MAINTENANCE_S
         msg = (f"not in the game after {TRIES_BEFORE_WAIT} login tries in a row "
                f"({'the game is down for maintenance' if down else 'no maintenance seen'}): waiting {wait_s // 60} min, "
                "then trying again")

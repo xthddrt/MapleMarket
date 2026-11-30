@@ -47,6 +47,23 @@ others_ips() {   # (the exit IPs of this PC's other connected mm* tunnels)
 tunnel_up() { [ -e "/run/netns/$NS" ] && ip netns exec "$NS" wg show all fwmark 2>/dev/null | grep -q 0x4d56; }
 # (a wg-quick that failed half-way leaves its interface and catch-all routes: every request in the namespace, mystvpn's
 #  own too, then times out until it is removed; :6, 2026-11-26 07:43)
+# Mysterium's "HTTP status 429 (Too Many Requests)": a back-to-back run of connects (each place, the final tries, the
+# sandbox's starts a few seconds apart) got only that for every place, "exit IP 'none'" (:6 2026-11-30 00:04-00:08,
+# no sandbox for 5 min; owner: "fix this no vpn thing"). The same connect again every RATE_WAIT_S (owner: "not too fast
+# but not too slow ... maybe 15 seconds"), RATE_TRIES in all; still 429: exit 9, the whole connect stopped (no more
+# places: each would get 429 too), for the next start to try.
+RATE_WAIT_S=15; RATE_TRIES=4
+myst_connect() {
+    local out
+    for _ in $(seq "$RATE_TRIES"); do
+        out=$(myst connect "$@" 2>&1) && { printf '%s\n' "$out"; return 0; }
+        grep -qiE "429|too many requests" <<< "$out" || { printf '%s\n' "$out"; return 1; }
+        echo "$NS: Mysterium: too many requests (429): the same connect again in $RATE_WAIT_S s" >&2
+        sleep "$RATE_WAIT_S"
+    done
+    echo "$NS: Mysterium still answers 429 (too many requests): connecting stopped, the next start tries again" >&2
+    return 9
+}
 clear_wg() { for w in $(ip -n "$NS" -br link show type wireguard 2>/dev/null | awk '{print $1}'); do ip -n "$NS" link del "$w"; done; }
 # (the tunnel's own UDP still carries the inner socket's uid: marked, it passes the kill switch)
 mark_wg() { for w in $(ip -n "$NS" -br link show type wireguard | awk '{print $1}'); do ip netns exec "$NS" wg set "$w" fwmark 0x4d56; done; }
@@ -78,7 +95,7 @@ FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" 
 # IP none ... disconnected"; the next start a minute later got one; owner: "Yes, fix and merge").
 # $1: lines "ms country city" (city "-": none). Prints the exit IP kept, nothing when none came up. Reads $taken.
 final_connect() {
-    local tried=0 ms cc city ip
+    local tried=0 ms cc city ip rc
     while read -r ms cc city <&4; do   # (fd 4: mystvpn in the loop doesn't eat the list)
         [ -n "$cc" ] || continue
         [ "$city" = - ] && city=""
@@ -88,8 +105,9 @@ final_connect() {
             myst disconnect >/dev/null 2>&1 || true
             clear_wg
             ip=""
-            myst connect --ip-type residential --country "$cc" ${city:+--city "$city"} >/dev/null 2>&1 &&
-                ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
+            rc=0; myst_connect --ip-type residential --country "$cc" ${city:+--city "$city"} >/dev/null || rc=$?
+            [ "$rc" = 9 ] && return 9
+            [ "$rc" = 0 ] && ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
             if [ -n "$ip" ] && ! grep -qxF "$ip" <<< "$taken"; then
                 mark_wg
                 if reaches; then
@@ -262,8 +280,9 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
              myst disconnect >/dev/null 2>&1 || true
              clear_wg
              ip=""; cur=""; attempts=$((attempts + 1))
-             out=$(myst connect --ip-type residential --country "$pcc" ${pcity:+--city "$pcity"} 2>&1) &&
-                 ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
+             rc=0; out=$(myst_connect --ip-type residential --country "$pcc" ${pcity:+--city "$pcity"}) || rc=$?
+             [ "$rc" = 9 ] && { myst disconnect >/dev/null 2>&1; exit 9; }
+             [ "$rc" = 0 ] && ip=$(myst status 2>/dev/null | awk '/^Connected:/{c=$2} /^IP address:/{if (c == "yes") print $3}')
              if grep -qi "not currently available" <<< "$out"; then
                  echo "$NS: $pcc $pcity: not available now: the next place" >&2
                  unavailable=$(printf '%s\n%s' "$unavailable" "$pcc $pcity"); attempts=$((attempts - 1)); continue
