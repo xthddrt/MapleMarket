@@ -431,7 +431,7 @@ class Player:
     def stat_window(self):
         """Where the Stat window's title bar (TEMPLATES/ui-stat.png) stands, display coordinates of its top-left, or None
         when it isn't open."""
-        cv2 = self.cv2
+        import cv2
         hwnd = self.sr.GAME_HWND or self.sr.find_game_window()
         rect = self.sr.client_rect(hwnd)
         g = cv2.cvtColor(self.gio.capture(hwnd, rect), cv2.COLOR_BGR2GRAY)
