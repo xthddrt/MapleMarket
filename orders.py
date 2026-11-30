@@ -95,34 +95,47 @@ def _warn(msg):
 
 
 # ---------- a scraping PC: send ----------
-SEND_RETRY_S = (3, 10)   # waits before sending a buy order again after a failed send
+# A buy order goes the moment it's seen, on a thread of its own: never behind the minute's upload (sync_client, its own
+# process) nor the scraper's next step, and from this PC's own line (the runner is outside the sandbox and its VPN). On
+# the server it goes into ops.db under ops_lock, not behind the uploads' write_lock on central.db.
+# A send that fails is sent again, whatever the failure but the server's own refusal: the server keeps one order per
+# offer while it's open or claimed (central_server.post_orders: the same channel, room, seller, slot, item and price give
+# back the same id), so a send that did arrive and only lost its answer (a timeout, a 500, a reset) makes no second
+# order. Was: only a send that surely never arrived (502, 503, refused) was sent again, after 3 and 10 s; any other
+# failure lost the order until the scraper read that shop again, maybe hours later, and one try could hang 120 s (owner,
+# 2026-11-29: "buy orders are most important to get right. and sent fast and immediately and correct").
+SEND_TIMEOUT_S = 20          # one try's limit (the server answers in ~0.1 s; 30 s at its slowest, 2026-11-29 07:05, and
+                             # the order a timed-out try carried is still made: the next try gets its id)
+SEND_RETRY_S = (2, 5, 15, 30)   # waits before each try again: ~2.5 min of a server down, restarting or overloaded
 
 
-def _never_arrived(e):
-    """True for a send that certainly never reached the server's app: the connection refused, or the proxy's 502 / 503
-    (the app down, e.g. restarting)."""
+def _retryable(e):
+    """False only for the server's own refusal of the order (a 4xx but 408 and 429): sent again, it's refused again."""
     import urllib.error
     if isinstance(e, urllib.error.HTTPError):
-        return e.code in (502, 503)
-    return isinstance(e, urllib.error.URLError) and isinstance(e.reason, ConnectionRefusedError)
+        return e.code >= 500 or e.code in (408, 429)
+    return True   # (no answer: refused, reset, timed out, a name that didn't resolve, a proxy's page that isn't JSON)
 
 
 def send(order):
     """Send one buy order (in the background: the scraper doesn't wait for the server)."""
     def go():
+        tries = 0
         try:
-            for wait in SEND_RETRY_S + (None,):   # (the server restarting, e.g. a deploy: tried again)
+            for wait in SEND_RETRY_S + (None,):
+                tries += 1
                 try:
-                    r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [order]})
+                    r = sync_client.post(sync_client.load_config(), "/api/orders", {"orders": [order]},
+                                         timeout=SEND_TIMEOUT_S)
                     break
                 except Exception as e:   # noqa: BLE001
-                    if wait is None or not _never_arrived(e):   # (only when it surely never reached the server: a
-                        raise                                   #  resend can't make a second order)
+                    if wait is None or not _retryable(e):
+                        raise
                     time.sleep(wait)
-            _log({"sent": order, "ids": r.get("ids")})
+            _log({"sent": order, "ids": r.get("ids"), **({"tries": tries} if tries > 1 else {})})
         except Exception as e:   # (logged; the next visit of the shop sends it again if it's still there)
-            _log({"send_failed": order, "error": f"{type(e).__name__}: {e}"})
-            _warn(f"couldn't send a buy order ({type(e).__name__}: {e})")
+            _log({"send_failed": order, "error": f"{type(e).__name__}: {e}", "tries": tries})
+            _warn(f"couldn't send a buy order after {tries} tries ({type(e).__name__}: {e})")
     threading.Thread(target=go, daemon=True).start()
 
 
