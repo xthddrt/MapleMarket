@@ -22,9 +22,13 @@ def mu_nu(M, mf):
     return th["mu_hi"] * M / (M + th["M_half"]), th["nu_ref"] * (1e6 / M) ** th["alpha"]
 
 
-LIST_AT = 0.98   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-11-25: "lets do 2% under fair
-                 # and lets do rounded down to 9s with 3 leading digits", then 2, then 3 again on 2026-11-27, store_price; research/sell_price/README.md: sale speed is flat
-                 # under fair and falls off a cliff above it, and a price right at fair is over the going price half the time)
+LIST_AT = 0.99   # our store lists at this x fair, rounded down (store.sell_price; owner, 2026-12-01: "lets update our selling
+                 # logic it is now 1% discount rounded down 3 digits + 999s"; was 0.98 from 2026-11-25, "lets do 2% under fair
+                 # and lets do rounded down to 9s with 3 leading digits", then 2, then 3 again on 2026-11-27, store_price).
+                 # Why 1%: 2 million single-unit rows, 2026-11-11 to 12-01, by price / fair in 1% steps: a row at 0.98-0.99
+                 # sells as fast as one at 0.97-0.98 (middle hours: scrolls 1.9 against 1.8, NX 1.8 against 1.7, Etc 1.6
+                 # against 1.8); just under fair NX takes 2.7 h, and right over fair every kind falls off (2.4-3.9 h).
+                 # research/sell_price/README.md: the cliff at fair, in coarser steps)
 
 
 def store_price(fair, loc):
@@ -48,7 +52,7 @@ def margin(mf, fair, price):
 
 def list_profit(fair, price, units=1):
     """What units bought at price each bring when our store sells them at its real list price (store_price at LIST_AT:
-    2% under fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
+    LIST_AT under fair, rounded down), after the fee: the expected profit logged with a buy and sent with an order (owner,
     2026-11-28: "Only fix the profit"; it was counted at fair, ~4% high). The bids stay on fair; margin() is the old
     rules' own (SAVED's loc 1.0) and decides nothing under USE_S_CURVE."""
     return units * ((1 - SAVED["fee"]) * store_price(fair, LIST_AT) - price)

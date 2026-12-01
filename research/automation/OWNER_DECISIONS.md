@@ -869,3 +869,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    to find a shop spot in rooms 1-6 portal spot as top priority. so it used to be room 1 to 7, lets make it just 1 to 6
    now" (store.DOOR_ROOMS). (3) The store's order "equip+stars, nx, scrolls, etc": the Etc items and other stackables
    after the stat scrolls, not among them (store.plan's last sort; the choice of the slots unchanged).
+74. **The store lists at 1% under fair (2026-12-01)**: "ok lets update our selling logic it is now 1% discount rounded
+   down 3 digits + 999s". buy_rule.LIST_AT 0.99 (was 0.98, decision of 2026-11-25); the rounding as before (three
+   leading digits, then 9s, always down). Why: asked whether the 2% buys much speed ("2% discount is HUGE in terms of
+   speed of sale. almost 2x faster is that correct?"), 2.06 million single-unit rows of the traded items, 2026-11-11
+   to 12-01, by price / fair in 1% steps (the share already sold when the shop was first read): a row at 0.98-0.99
+   sells as fast as one at 0.97-0.98 (middle hours: scrolls 1.9 against 1.8, NX 1.8 against 1.7, Etc 1.6 against 1.8);
+   just under fair NX takes 2.7 h; right over fair every kind falls off (2.4 h scrolls and Etc, 3.9 h NX). The
+   expected profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.

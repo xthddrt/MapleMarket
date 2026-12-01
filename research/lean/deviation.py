@@ -107,7 +107,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
         k = bisect.bisect_right(at, XD.iso_ms(t)) if L else 0
         if k:
             _, F, sig = L[k - 1]
-        sell = BR.store_price(F, BR.LIST_AT)   # (what our store lists at: 2% under fair, rounded down)
+        sell = BR.store_price(F, BR.LIST_AT)   # (what our store lists at: LIST_AT x fair, rounded down)
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,

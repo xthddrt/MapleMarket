@@ -201,25 +201,25 @@ try:
     try:
         store._BOUGHT_FOR["mtime"] = -1
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
-        check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 349,999) brings more back than any; "
+        check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 352,999) brings more back than any; "
               "the stars and the ore get none",
               (sorted(e["item_id"] for e in got) == list(range(2040000, 2040018)),
                [n.split(":")[0] for n in notes if "only in the slots the NX and scrolls leave" in n]),
               (True, ["Mushmom Spore", "Subi Throwing Stars"]))
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("15 scrolls: the 3 slots left go to the Mushmom Spore and the stars (second tier), then the NPC buy, its "
-              "45 nets 2,958 each in our store against 2,000 at the NPC (third tier)",
+              "45 nets 2,987 each in our store against 2,000 at the NPC (third tier)",
               sorted(e["item_id"] for e in got if e["item_id"] < 2040000 or e["item_id"] > 2049999), sorted([SPORE, STARS, ORE2]))
         got, notes = store.plan(inv(16), feed2, buys + [npc_buy])
         check("16 scrolls: the Mushmom Spore and the stars, the NPC buy none (sold to the NPC)",
               (sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999),
                any(n.startswith("Black Crystal Ore: not listed (bought to sell to an NPC") for n in notes)),
               (sorted([SPORE, STARS]), True))
-        NPCP[ORE2] = 3_000   # (now the NPC pays more than our store nets: 2,958)
+        NPCP[ORE2] = 3_000   # (now the NPC pays more than our store nets: 2,987)
         got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
         check("... an NPC buy that nets less in our store than at the NPC (3,000): never listed, even with a slot free",
               (ORE2 in [e["item_id"] for e in got], [n for n in notes if n.startswith("Black Crystal Ore")]),
-              (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,000 each there, 2,958 in our store)"]))
+              (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,000 each there, 2,987 in our store)"]))
     finally:
         buyer.npc_price = _np
 finally:
