@@ -529,6 +529,9 @@ def cursor_pos():
 
 
 def set_cursor_pos(x, y):
+    # (a button held while the cursor moves drags what it's on: 2026-11-30 21:45 on :8, a real mouse's held button was let
+    #  go only at the click, after the glide to CLOSE STORE had dragged our store's window up-left: the click missed it)
+    _let_go_stuck()
     _fake(X.MotionNotify, x=int(x), y=int(y))
 
 
@@ -570,6 +573,13 @@ def _release_real_buttons():
 
 
 def mouse_down():
+    _let_go_stuck()
+    _fake(X.ButtonPress, 1)
+
+
+def _let_go_stuck():
+    """A button held on this display that our own presses didn't make let go (or waited on), before a press or a move:
+    a leftover fake press by our release, a real mouse's by turning its pointer off and on."""
     stuck = _stuck_button()
     if stuck:
         # (a fake press left by a process stopped mid-click: 2026-11-15 23:04, the scraper stopped with SIGTERM, then the
@@ -592,7 +602,6 @@ def mouse_down():
             raise RuntimeError(f"mouse button {stuck} stayed held down on the game's display for {STUCK_WAIT_S // 60} min: "
                                "click once inside its window, then start the scraper again")
         print("  the mouse button was let go: carrying on", flush=True)
-    _fake(X.ButtonPress, 1)
 
 
 def mouse_up():

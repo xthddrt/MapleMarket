@@ -1,6 +1,7 @@
 """game_io.linux.mouse_down: a mouse button left held by a fake press of a stopped process (2026-11-15 23:04: the scraper
 stopped mid-click, then the game's quit box ignored OK) is let go with a fake release at once, not waited on for 10 min;
-one that stays held (the real mouse's) is still waited on. Offline: the X display is faked.
+one that stays held (the real mouse's) is still waited on; a cursor move lets a held button go first (it would drag
+the window under it). Offline: the X display is faked.
 
     python tests/test_stuck_button.py      ends with FAILURES: n
 """
@@ -51,6 +52,18 @@ try:
         raised = True
     checks.append(("the real mouse's held button: still waited on, then an error; no press of ours", (raised, list(sent)),
                    (True, [(X.ButtonRelease, 1)])))
+    # (2026-11-30 21:45 on :8: a real mouse's held button let go only at the click, after the glide had dragged our
+    #  store's window up-left; every move lets it go first now)
+    sent.clear()
+    held[0] = 1
+    linux.STUCK_WAIT_S = 600
+    linux._release_real_buttons = lambda: held.__setitem__(0, None)
+    linux.set_cursor_pos(10, 20)
+    checks.append(("a move with the real mouse's button held: let go before the cursor moves (no drag)", list(sent),
+                   [(X.ButtonRelease, 1), (X.MotionNotify, 0)]))
+    sent.clear()
+    linux.set_cursor_pos(11, 21)
+    checks.append(("... a move with nothing held: just the move", list(sent), [(X.MotionNotify, 0)]))
 finally:
     (linux._stuck_button, linux._fake, linux.STUCK_WAIT_S, linux.time.sleep, linux._release_real_buttons,
      linux.subprocess.run) = saved

@@ -2075,10 +2075,19 @@ def close_store(hwnd):
     except Exception as e:   # noqa: BLE001  (logging never holds up the close)
         print(f"  store sales not logged before closing: {type(e).__name__}: {e}")
     stamp = time.strftime("%m%d_%H%M%S")
-    sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=STORE_BTN_JITTER[0], jitter_y=STORE_BTN_JITTER[1])
-    _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while the box comes)
-    k, at = wait_for(hwnd, [CLOSE_CONFIRM])
-    if at is None:
+    for again in (False, True):
+        if again:   # (no box: the window moved since it was seen, found again and clicked once more; 2026-11-30 21:45 on
+            a = sr.find_anchor(sr.grab(hwnd))   # :8, a held mouse button dragged it up-left and the click missed it)
+            if a is None:
+                return True
+        sr.click(hwnd, a[0] + CLOSE_STORE_BTN[0], a[1] + CLOSE_STORE_BTN[1], jitter_x=STORE_BTN_JITTER[0],
+                 jitter_y=STORE_BTN_JITTER[1])
+        if not again:
+            _closed_shot(f, stamp, "open")   # (our store up, at its spot: the frame from before the click, saved while
+        k, at = wait_for(hwnd, [CLOSE_CONFIRM])   # the box comes)
+        if at is not None:
+            break
+    else:
         return False
     if sr.gio.WINE:   # (the Mac, Linux: OK hovered then pressed, as the open box's; its picture the Mac's own,
         import trade  #   store_close_confirm_mac.png: Windows' scored 0.56 there, Brahma 2026-10-16 16:08)
