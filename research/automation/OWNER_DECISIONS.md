@@ -841,3 +841,15 @@ this file behind the live code); each cites the commit that carries the owner's 
    a room is fresh after a finished visit that read 75% of its shops), no longer the stalest room's last 100% read. A
    visit that saw no shops is a read only when it finished completely: one cut short (channel 20 room 15, 0 of ~18
    seen) left the room taken as read for 7.5 h.
+71. **Seven Etc items traded (2026-11-30 23cee80; adds to 69's scope)**: "the items are: Mushmom Spore, Ancient Scroll,
+   Scroll Crafting Catalyst, Armor Crafting Catalyst, Flaming Feather, Two-Handed Weapon Crafting Catalyst, One-Handed
+   Weapon Crafting Catalyst. So only those items are traded and included, everything else isn't" (trade_items.ETC_IDS).
+   Bought on their own S-curve, "the one we just fitted for ETC items 2% one" (buy_rule.S_CURVE_ETC: 0.6812 / 0.8061 /
+   28,698 / 2.992 under the 0.80 cap; fitted by HOME-2 on the website's per-item history of the 122 stackable Etc items
+   with 10+ sales, 11-11 to 11-30, not by a script in the repo), at a stackable's minimum fair of 10,000; sent as buy
+   orders and shown on the Deviation tab as kind Etc. The fair model's groups and the scroll / NX refit leave them out.
+   The store's slots go in three tiers, each by mesos back: "nx and scrolls first if there nx and scrolls to sell, then
+   equipments, stars/bullets and etc are the second group. and of course third group is items originally bought to sell
+   to npc but if fair is higher than npc price and you have a space then list it" (built as: an NPC buy is listed only
+   when its list price less the 3% fee is over the NPC price). Held Use and Set-up items that aren't stat scrolls:
+   "Second tier, as built" (the owner's answer to HOME-2).
