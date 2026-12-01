@@ -1615,6 +1615,14 @@ def buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=Non
     confirmed by the game's own messages (_server_bought), else by our mesos on the screen (_confirm_bought)."""
     outcome = None
     for attempt in range(RUSH_TRIES):
+        if attempt and listed:
+            # (the server's list was asked before the first try only: a row another buyer took meanwhile shows greyed;
+            #  2026-11-30 23:13 order 626, Butterfly Ball Mask: double-clicked twice more after it greyed, 7 s lost)
+            f = sr.grab(hwnd)
+            rows = sr.row_images(f, sr.find_anchor(f) or anchor)
+            if row < len(rows) and sr.row_is_sold(rows[row]):
+                _tr("sold before the click: the row greyed after a try that opened no box", f, row=row)
+                return "sold before the click"
         frames, t_try = [], time.time()
         f0 = sr.grab(hwnd)
         before = _coin_box(f0, sr.find_anchor(f0) or anchor)

@@ -223,6 +223,17 @@ checks.append(("rush: the row read as another offer, even after a try: not click
 # (owner, 2026-11-26: "if packets fully agree then you should buy": the server's list says the row is the offer)
 checks.append(("rush: the server's list has the offer there, the row read as another: clicked all the same",
                rush("rush_row_read", False, dict(AXE, price=99_999), listed=True), ("no confirmation box", 1)))
+# (2026-11-30 23:13 order 626: the server's list had the row unsold, another buyer took it as we clicked: no box, and the
+#  greyed row was double-clicked twice more; now the next try sees it greyed and stops)
+_mask = [cv2.imread(os.path.join(_shop, n + ".png")) for n in ("rush_listed_unsold", "rush_listed_greyed")]
+sr.grab = lambda hwnd: _mask[1 if clicks else 0]
+real_shot, buyer._shot = buyer._shot, lambda *a, **k: None
+clicks.clear()
+out = buyer.buy_row_rush(None, sr.find_anchor(_mask[0]), 2, expect=dict(AXE, item_name="Butterfly Ball Mask", price=25_000),
+                         listed=True)
+checks.append(("rush: listed, no box, the row greyed by then: not clicked again", (out, len(clicks)),
+               ("sold before the click", 1)))
+buyer._shot = real_shot
 sr.grab, sr.click, rc.popup_ok_button, buyer.POPUP_WAIT_S = real
 real_lines = sr.exact_lines
 sr.exact_lines = lambda row: ("Orange Hard-Rimmed GI...", "1 for 70,000 mesos")   # (order 155: its cut "Gl..." read so)
