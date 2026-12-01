@@ -411,6 +411,16 @@ RUSH_LOOK_S = (0.15, 0.22)        # seeing a new window or target before the fir
 RUSH_HOVER_S = (0.06, 0.10)       # resting on the point before a press, a placed one too (was 0.005-0.015 placed)
 RUSH_KEY_S = (0.055, 0.09)        # a key held (was the scraper's 0.04-0.08; the rush's Up 0.03-0.06)
 RUSH_DROP_GAP_S = (0.025, 0.06)   # Down held, then Shift: never in the same moment
+# Top speed (owner, 2026-12-01: "i want a timing set where it is the 99.9 percentile human speed as our top speed ... if
+# the expected profit of any single buy order is 200k or higher, to use that top speed instead"): a trip with such an
+# order (buyer.top_speed) has BUYER_PACE = TOP_PACE, so every person-bound time of it (glides, the look at a new
+# target, the rest before a press, the double-click's gap, keys, typing, the settle before Enter, the drop's gap, the
+# rush's Up taps) is this share of the top 10%'s. 0.7: people's speeds spread about lognormally, sigma ~0.2, so the
+# fastest 0.1% (z 3.09) are exp(-0.2 x (3.09 - 1.28)) = 0.70 of the fastest 10% (z 1.28). Not scaled, the game's own
+# limits: a press held 80-130 ms (shorter, the game missed double-clicks), the Up taps' timing after arriving, and every
+# wait for the game (a window, a box, a map, a page).
+TOP = False
+TOP_PACE = 0.7
 
 
 def rush():
@@ -561,7 +571,7 @@ def press():
     # 2026-11-12 15:05; at 40-90 ms the game missed whole double-clicks on a channel and on shops under load)
     nested = getattr(getattr(gio, "linux", None), "NESTED", False)
     hold = random.uniform(0.08, 0.13) if nested else FAST_PRESS_S if FAST else random.uniform(0.04, 0.09)
-    time.sleep(hold if FAST else hold * BUYER_PACE[0])
+    time.sleep(hold if FAST else hold * (1.0 if TOP else BUYER_PACE[0]))   # (TOP: the game's limit, not a person's)
     gio.mouse_up()
 
 
@@ -2326,6 +2336,17 @@ def scroll_list_down(hwnd, anchor, pages=1):
         park_cursor(hwnd, anchor)   # (it's normally already there: parked when the shop opened)
     require_game_in_front()
     gio.wheel_down(pages)
+
+
+def scroll_list_up(hwnd, anchor):
+    """One notch of the wheel up: the list one page back (a buy order bought out of the list's order:
+    room_crawler.buy_in_shop, the most profitable first)."""
+    left, top, _, _ = client_rect(hwnd)
+    cx, cy = gio.cursor_pos()
+    if not parked_at(anchor, cx - left, cy - top):
+        park_cursor(hwnd, anchor)
+    require_game_in_front()
+    gio.wheel_up()
 
 
 class ScanInterrupted(Exception):

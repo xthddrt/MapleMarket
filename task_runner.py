@@ -586,6 +586,7 @@ try:
                         room_mover.serve_orders(hwnd, print, stay=True, before_trip=close_ours)
                     finally:
                         sr.RUSH = False
+                        buyer.top_speed(())
                         room_mover.SCREEN_CLEAR[0] = False   # (never carried past this trip)
                     if closed:   # (no trip: the store still stands, nothing to do again)
                         own_store = False

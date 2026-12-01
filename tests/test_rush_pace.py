@@ -118,6 +118,37 @@ t = clock[0]
 channel._key("esc")
 checks.append(("the scraper's channel key: no look added", abs(at("down") - t) < 0.001, True))
 
+# Top speed (owner, 2026-12-01): a trip with an order worth 200k+ at TOP_PACE (0.7) of every person-bound time; the press
+# held as before (the game's limit); back to the runner's pace once the buying is done
+import buyer  # noqa: E402
+sr.RUSH, sr.BUYER_PACE[0] = True, 1.075
+checks.append(("an order of 199,999 only: not top speed", (buyer.top_speed([{"expected_profit": 199_999}]), sr.TOP,
+                                                         sr.BUYER_PACE[0]), (False, False, 1.075)))
+checks.append(("one of 200,000 in the batch: top speed, every input x 0.7",
+               (buyer.top_speed([{"expected_profit": 5_000}, {"expected_profit": 200_000}]), sr.TOP, sr.BUYER_PACE[0]),
+               (True, True, 0.7)))
+base = min(sr.RUSH_GLIDE[2], sr.RUSH_GLIDE[0] + sr.RUSH_GLIDE[1] * math.log2(580 / 20 + 1))
+got = [glide_s(580) for _ in range(40)]
+checks.append(("top speed: a glide of 580 px in 0.7 of the trip's (0.22 s, not 0.32)",
+               all(0.7 * 0.85 * base - 0.02 <= x <= 0.7 * 1.15 * base + 0.02 for x in got), True))
+pos[0] = [100, 100]
+events.clear()
+t = clock[0]
+sr.click(None, 600, 300)
+first_move = next(t_ for t_, e in events if e[0] == "move")
+checks.append(("top speed: the look before the hand moves 0.7 of the trip's",
+               0.7 * sr.RUSH_LOOK_S[0] - 0.001 <= first_move - t <= 0.7 * sr.RUSH_LOOK_S[1] + 0.01, True))
+holds = []
+for _ in range(30):
+    events.clear()
+    sr.press()
+    holds.append(at("release") - at("press"))
+checks.append(("top speed: a press held 40 ms or more as before (the game misses shorter ones)", min(holds) >= 0.04, True))
+checks.append(("top speed: no calm pauses alone in a shop", buyer._alone(), False))
+buyer.after_buy_pause()
+checks.append(("the buying done: the runner's own pace back", (sr.TOP, sr.BUYER_PACE[0], sr.RUSH), (False, 1.075, False)))
+sr.BUYER_PACE[0] = 1.0
+
 bad = 0
 for name, got_, want_ in checks:
     ok = got_ == want_

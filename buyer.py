@@ -1552,8 +1552,25 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
                                  # everything you need from store exit speed can be slower")
 
 
+TOP_PROFIT = 200_000   # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP)
+_PACE = [None]         # the runner's own pace while TOP is on
+
+
+def top_speed(orders):
+    """A trip's pace: shop_reader.TOP (BUYER_PACE = TOP_PACE) when any of its orders is worth TOP_PROFIT or more, the
+    runner's own pace back otherwise (orders empty: the trip's buying done). True when on."""
+    on = any((o.get("expected_profit") or 0) >= TOP_PROFIT for o in orders)
+    if on and not sr.TOP:
+        _PACE[0], sr.BUYER_PACE[0] = sr.BUYER_PACE[0], sr.TOP_PACE
+    elif sr.TOP and not on:
+        sr.BUYER_PACE[0] = _PACE[0]
+    sr.TOP = on
+    return on
+
+
 def after_buy_pause():
     sr.RUSH = False   # (the buying done: a person's pace from here, shop_reader.human)
+    top_speed(())
     time.sleep(random.uniform(*AFTER_BUY_PAUSE_S) * sr.BUYER_PACE[0])
 
 
@@ -1575,7 +1592,7 @@ QTY_PACE = 0.925     # a buy of more than 1, from its quantity box to the end: e
 
 
 def _alone():
-    if os.path.exists(os.path.join(ROOT, CALM_OFF)):
+    if sr.TOP or os.path.exists(os.path.join(ROOT, CALM_OFF)):   # (top speed: no calm pauses)
         return False
     try:
         import packet_shop
@@ -1839,7 +1856,7 @@ def _buy_row_rush(hwnd, anchor, row, bundles=1, price=None, left=None, expect=No
     _tr("first box", f)
     qty = int(bundles) * int(expect["bundle_size"] if expect and expect.get("bundle_size") else 1)
     if qty > 1:   # (its quantity box: from here to the end of the buy at QTY_PACE)
-        quick[0], sr.BUYER_PACE[0] = True, QTY_PACE
+        quick[0], sr.BUYER_PACE[0] = True, min(QTY_PACE, sr.BUYER_PACE[0])   # (top speed's if faster)
     first = settled(ok, first)
     if qty > 1:   # (the box asks how many ITEMS: a "7 for 50,000" lot is 7, owner 2026-10-12; it holds a selected 1)
         for _ in range(4):

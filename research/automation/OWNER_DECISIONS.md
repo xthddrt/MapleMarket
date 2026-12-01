@@ -853,3 +853,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    to npc but if fair is higher than npc price and you have a space then list it" (built as: an NPC buy is listed only
    when its list price less the 3% fee is over the NPC price). Held Use and Set-up items that aren't stat scrolls:
    "Second tier, as built" (the owner's answer to HOME-2).
+72. **Top speed for big orders; the most profitable first with company (2026-12-01)**: "i want a timing set where it is the
+   99.9 percentile human speed as our top speed. and i want to have it where if the expected profit of any single buy
+   order is 200k or higher, to use that top speed instead" (the normal trip pace stays the top 10%'s, 2026-11-30). Built
+   as buyer.TOP_PROFIT = 200,000: a batch with such an order runs its whole trip, our store's close included, at
+   shop_reader.TOP_PACE = 0.7 of the top 10%'s person-bound times (people's speeds about lognormal, sigma ~0.2: the
+   fastest 0.1% are exp(-0.2 x 1.81) = 0.70 of the fastest 10%), no calm pauses, until the buying is done. The game's own
+   limits are not scaled: a press held 80-130 ms, the Up taps' timing after arriving, every wait for the game. And "if
+   there is another player in the shop you go for the highest profit item first": room_crawler.next_order, by expected
+   profit while anyone else is in the shop or that isn't known (the list turned back up a page if need be); alone, by
+   the list's order as before.

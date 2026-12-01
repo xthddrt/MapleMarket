@@ -131,6 +131,43 @@ for shop_of, want in (("duckbill", ([], [(155, "sold before we got there")], [])
           + ("ended as gone, nothing read" if shop_of == "duckbill" else "to the careful way"),
           (list(seen), list(gone), [o["id"] for o in left]), want)
 
+# Anyone else in the shop, or not known (owner, 2026-12-01: "if there is another player in the shop you go for the highest
+# profit item first"): the order expected to make the most first, back up a page for the next if need be; alone: by
+# the list's order, as before
+saved["scroll_list_up"] = sr.scroll_list_up
+saved_p["FEED"] = packet_shop.FEED
+slots = {301: 1, 302: 7}   # (page 1 row 1; page 2 row 1)
+packet_shop.order_slot = lambda since, o, newest=False: (slots[o["id"]], 1)
+packet_shop.opened_seller = lambda since: "duckbill"
+buyer.row_matches = lambda row, expect: True
+sr.scroll_list_down = lambda hwnd, a, n: page.__setitem__(0, page[0] + n)
+sr.scroll_list_up = lambda hwnd, a: page.__setitem__(0, page[0] - 1)
+order_seen = []   # (its own list: the checks above hold seen itself)
+buyer.buy_order_now = lambda hwnd, anchor, o, r, q, room, listed=False: order_seen.append((o["id"], r, listed)) or "bought"
+two = [dict(base, id=301, slot=2, item_name="A", price=1000, units=1, expected_profit=50_000),
+       dict(base, id=302, slot=8, item_name="B", price=2000, units=1, expected_profit=600_000)]
+
+
+class Feed:
+    def __init__(self, alone):
+        self.alone = alone
+
+    def alone_in_shop(self):
+        return self.alone
+
+    def fresh(self):   # (no recording to wait on for the shop's answer: the screen's, stubbed)
+        return False
+
+
+for feed, want in ((Feed(False), [(302, 1, True), (301, 1, True)]), (None, [(302, 1, True), (301, 1, True)]),
+                   (Feed(True), [(301, 1, True), (302, 1, True)])):
+    packet_shop.FEED = feed
+    page[0], order_seen[:] = 0, []
+    left = rc.fast_order_visit(None, 5, two)
+    who = "alone" if feed and feed.alone else "someone else in" if feed else "not known"
+    check(f"two orders, {who}: " + ("by the list's order" if who == "alone" else "the 600k one first, then back up a page"),
+          (list(order_seen), left, page[0]), (want, [], 1 if who == "alone" else 0))
+
 # The careful way (crawl_room for what the fast buy couldn't reach), packets first too: in the shop it opened, the
 # orders the server's list has are bought by slot (buy_in_shop), one gone from it ended so; what the list can't tell,
 # and another shop's orders, stay for the screen's reading

@@ -1519,6 +1519,16 @@ def shop_answer(hwnd, t0, timeout=SHOP_OPEN_WAIT_S):
     return wait_for_shop(hwnd, open_=True, timeout=QUICK_FULL_EVERY_S)   # (no answer: one last look)
 
 
+def next_order(todo, feed):
+    """The order bought next in this shop (todo: in the list's order): the first, fewest page turns; but while anyone
+    else is in the shop, or that isn't known, the one expected to make the most (owner, 2026-12-01: "if there is another
+    player in the shop you go for the highest profit item first"; 2026-11-30 23:13, Elizabeth Fan, 556k, sold 4 s after
+    the shop opened while we bought slots 1 and 2)."""
+    if feed is not None and feed.alone_in_shop():
+        return todo[0]
+    return max(todo, key=lambda o: o.get("expected_profit") or 0)
+
+
 def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     """Buy orders' offers in the shop open now (its sign clicked at t0, time.time() before the click), the fast buy's
     way: each order's slot by the server's list of the shop, the list turned to its page one notch at a time, that row
@@ -1542,7 +1552,9 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
     marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
     todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
-    for i, o in enumerate(todo):
+    while todo:
+        o = next_order(todo, packet_shop.FEED)
+        todo.remove(o)
         got = by_server[o["id"]]
         if got is False and packet_shop.opened_seller(t0) == o["seller"]:
             # (the order's own shop, by the server's list, has no such offer: gone before we got here; nothing to look
@@ -1559,16 +1571,17 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
         k = got[0] if got else o["slot"] - 1
         buyer.clear_box(hwnd)   # (a box left by the last buy blocks this one: Esc, never OK)
         if sr.find_anchor(sr.grab(hwnd)) is None:   # (the shop window closed under us: the careful way, for this and the rest)
-            print(f"  fast buy: the shop window is gone; reading the room for {len(todo) - i} order(s)", flush=True)
-            left_over += todo[i:]
+            print(f"  fast buy: the shop window is gone; reading the room for {len(todo) + 1} order(s)", flush=True)
+            left_over += [o] + todo
             break
         want = k // per_page
-        while page < want:   # one wheel notch = one page; wait for the list to redraw (two grabs alike)
+        while page != want:   # one wheel notch = one page (back up: the most profitable first); wait for the list to
+            step = 1 if want > page else -1   # redraw (two grabs alike)
             before, prev, moved = rows, None, False
             # (one notch at a time, each seen to move the list: the server's list then decides the row unread, so the
             #  page shown must be its page; every notch at once (2026-11-24) left a notch not taken to the row's
             #  reading, and that reading lost order 155, 2026-11-26: owner, "if packets fully agree then you should buy")
-            sr.scroll_list_down(hwnd, anchor, 1)
+            sr.scroll_list_down(hwnd, anchor, 1) if step > 0 else sr.scroll_list_up(hwnd, anchor)
             marks.append(("wheel", time.time()))
             for _ in range(25):
                 time.sleep(0.04)
@@ -1583,7 +1596,7 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
                     moved = True
                     break
                 prev = new
-            rows, page, on_page = sr.row_images(f, anchor), page + 1, on_page and moved
+            rows, page, on_page = sr.row_images(f, anchor), page + step, on_page and moved
             marks.append(("page", time.time()))
         r = k % per_page
         expect = {"item_name": o["item_name"], "price": o["price"], "bundle_size": o["bundle_size"]}

@@ -980,7 +980,7 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
         for _ in range(RUSH_TAPS):
             t_tap = time.time()
             sr.key_down("up")
-            time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))
+            time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))) * (sr.TOP_PACE if sr.TOP else 1))
             sr.key_up("up")
             gap = random.uniform(*RUSH_STAND_GAP_S)
             while time.time() < t_tap + gap:
@@ -1038,9 +1038,10 @@ def rush_through_portal(hwnd, target, arrived, log=print, floor=None, dot_of=Non
                     len(ups) < RUSH_TAPS and time.time() - t_hold >= RUSH_UP_AFTER_S)):
                 ups.append(d[0])
                 sr.key_down("up")
-                time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06))))   # (was 0.03 s every tap)
+                time.sleep(random.uniform(*(sr.RUSH_KEY_S if sr.rush() else (0.03, 0.06)))   # (was 0.03 s every tap)
+                           * (sr.TOP_PACE if sr.TOP else 1))
                 sr.key_up("up")
-                next_up = time.time() + random.uniform(*RUSH_UP_GAP_S)
+                next_up = time.time() + random.uniform(*RUSH_UP_GAP_S) * (sr.TOP_PACE if sr.TOP else 1)
     finally:
         sr.key_up(direction)
         sr.key_up("up")
@@ -2569,6 +2570,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
             batch = go + tests
         sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
+        if buyer.top_speed(batch):
+            log(f"  top speed: an order worth {buyer.TOP_PROFIT:,}+ (every input x {sr.TOP_PACE})")
         if batch and before_trip is not None and not tripped:
             before_trip()
         tripped = tripped or bool(batch)
