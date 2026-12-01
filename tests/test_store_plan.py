@@ -13,16 +13,19 @@ import buy_rule  # noqa: E402
 store._live_factors = lambda: None   # (the LIST_EXTRA prices; factors in the feed: the last check)
 
 store.STORE_LOCATION = os.path.join(tempfile.mkdtemp(), "store_location.json")   # (not this PC's store's location)
-NAMES = {"Cheap Bulk": 1, "Dear Single": 2, "Big Margin": 3, "Hat NX": 4}
+# (the three "scrolls" stat scrolls by id: the store's first tier is NX and the stat scrolls, owner 2026-11-30; they were
+#  made-up ids 1-3, which the store now ranks with the Etc items in the second tier)
+S1, S2, S3 = 2040001, 2040002, 2040003
+NAMES = {"Cheap Bulk": S1, "Dear Single": S2, "Big Margin": S3, "Hat NX": 4}
 store.traded_names = lambda: NAMES
 inventory = {"use": [{"slot": 0, "name": "Cheap Bulk", "count": 10, "why": "ok"},     # 10 x 9,999: ~97k back, 2k profit
                      {"slot": 1, "name": "Dear Single", "count": 1, "why": "ok"},     # 1 x 59,999: ~58k back, 8k profit
                      {"slot": 2, "name": "Big Margin", "count": 1, "why": "ok"}],     # 1 x 29,999: ~29k back, 24k profit
              "deco": [{"slot": 0, "name": "Hat NX", "count": 1, "why": "ok"}]}        # 1 x 19,999: ~19k back
-fair = {1: 10_700, 2: 64_000, 3: 32_000, 4: 21_400}
+fair = {S1: 10_700, S2: 64_000, S3: 32_000, 4: 21_400}
 feed = {i: {"item_id": i, "fair": f} for i, f in fair.items()}
-cost = {1: 9_500, 2: 50_000, 3: 5_000, 4: 10_000}
-units = {1: 10, 2: 1, 3: 1, 4: 1}
+cost = {S1: 9_500, S2: 50_000, S3: 5_000, 4: 10_000}
+units = {S1: 10, S2: 1, S3: 1, 4: 1}
 buys = [{"outcome": "bought", "item_id": i, "units": units[i], "cost": cost[i] * units[i]} for i in fair]
 checks = []
 store.SELL_NX = True   # (NX listed, owner 2026-10-16; the day of scrolls only and the hold list: checked after)
@@ -39,7 +42,7 @@ store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("store order: NX before the scrolls, each by price each, the dearest first (owner, 2026-10-14)",
                [e["name"] for e in chosen], ["Hat NX", "Dear Single", "Big Margin", "Cheap Bulk"]))
-chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != 1])
+chosen, _ = store.plan(inventory, feed, [b for b in buys if b["item_id"] != S1])
 checks.append(("held but never bought by the buyer (owner, 2026-11-25: \"list all the item of value we have\"): every unit "
                "listed, cost 0", [(e["count"], e["cost_each"]) for e in chosen if e["name"] == "Cheap Bulk"], [(10, 0)]))
 # Equipment (owner, 2026-11-25: bought, so listed): an Equip tab's piece by its own copy's fair, never the feed's
