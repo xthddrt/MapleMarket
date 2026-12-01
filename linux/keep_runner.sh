@@ -2,7 +2,8 @@
 # Keep this folder's runner alive on its display (MM_DISPLAY, default :5) for $1 hours (default 12): start it again when
 # its process is gone; stop and start it when its crawl log hasn't moved in STALL_MIN minutes; stop the runner, the
 # sandbox and the display's Xwayland and start them again when that Xwayland had a GPU hang and draws only black. At
-# most MAX_RESTARTS restarts, 10 min apart, then it gives up. Not after a stop on purpose (stop_now.txt, the uploader's
+# most MAX_RESTARTS restarts in a row that didn't get a room read, 10 min apart, then it gives up (a restart after which
+# the runner read a room counts the restarts from 0 again). Not after a stop on purpose (stop_now.txt, the uploader's
 # when the disk is full, or stop_after_pass.txt): the keeper ends too. At the end the runner is left running.
 #
 #   systemd-run --user --scope -q --unit=mm6-keeper-$(date +%H%M%S) bash -c \
@@ -45,6 +46,20 @@ gpu_hung() {   # a GPU hang in this Xwayland process (its pid: hangs of an earli
 all_black() {   # every pixel of the display 0 (a screenshot that fails isn't black)
   .venv/bin/python -c "import sys; from PIL import ImageGrab; sys.exit(ImageGrab.grab(xdisplay='$D').getbbox() is not None)" 2>/dev/null
 }
+# (linux-B :6, 2026-11-30 22:28 to 2026-12-01 04:03: its Xwayland hung on the GPU about once an hour, and every restart
+#  worked, 200 to 360 rooms read after each; the 7th hang, at 04:02, found the 6 restarts used up and the keeper gave up
+#  for good: the display stayed black, the runner tried Esc every few seconds, no shop read for 3 h. Owner, 2026-12-01:
+#  "add a fix so you don't stall for 3h again". The limit is for restarts that don't help (each one a sign-in more):
+#  only those in a row count.)
+worked() {   # a room read since the last restart: a crawl log of a runner started after it ("Done: ..." per room)
+  local since f t
+  since=$(date -d "@$last" '+%Y%m%d%H%M%S')
+  for f in logs/crawl_*.log; do
+    t=${f//[!0-9]/}   # (crawl_2026-12-01_015918.log: the runner's start)
+    [ -n "$t" ] && [ "$t" -ge "$since" ] && grep -q -m1 '^Done: ' "$f" && return 0
+  done
+  return 1
+}
 say "watching $D until $(date -d @$END '+%F %T')"
 while [ "$(date +%s)" -lt "$END" ]; do
   sleep 60
@@ -77,7 +92,8 @@ while [ "$(date +%s)" -lt "$END" ]; do
     [ "$age" -gt $(( STALL_MIN * 60 )) ] && why="crawl log $crawl quiet for $(( age / 60 )) min"
   fi
   [ -z "$why" ] && continue
-  if [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts already: giving up"; exit 1; fi
+  if [ $n -gt 0 ] && worked; then say "rooms were read after the last restart: restarts counted from 0 again"; n=0; fi
+  if [ $n -ge $MAX_RESTARTS ]; then say "$why; $n restarts in a row without a room read: giving up"; exit 1; fi
   if [ $(( $(date +%s) - last )) -lt 600 ]; then say "$why; last restart under 10 min ago, waiting"; continue; fi
   say "$why: restarting"
   runner_up && .venv/bin/python tools/stop_runner.py >> "$LOG" 2>&1
@@ -88,6 +104,6 @@ while [ "$(date +%s)" -lt "$END" ]; do
     for _ in $(seq 20); do xwayland >/dev/null || break; sleep 0.5; done
     pkill -KILL -u "$(id -u)" -f "^Xwayland $D( |\$)"
   fi
-  start "$why"; n=$((n + 1)); last=$(date +%s)
+  last=$(date +%s); start "$why"; n=$((n + 1))   # (last before the start: the runner's crawl log is named after it)
 done
 say "${1:-12} h done; the runner is left running"
