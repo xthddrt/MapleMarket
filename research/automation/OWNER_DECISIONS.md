@@ -863,3 +863,9 @@ this file behind the live code); each cites the commit that carries the owner's 
    there is another player in the shop you go for the highest profit item first": room_crawler.next_order, by expected
    profit while anyone else is in the shop or that isn't known (the list turned back up a page if need be); alone, by
    the list's order as before.
+73. **Three buyer tweaks (2026-12-01)**: (1) "when we are in shop the mouse goes to the scroll bar even when the item to
+   buy is on the first page ... just directly buy": the first buy on the list's first page by the server's list goes
+   straight to its row (room_crawler.buy_in_shop); the scrollbar only for a page turn or a row to read. (2) "lets try
+   to find a shop spot in rooms 1-6 portal spot as top priority. so it used to be room 1 to 7, lets make it just 1 to 6
+   now" (store.DOOR_ROOMS). (3) The store's order "equip+stars, nx, scrolls, etc": the Etc items and other stackables
+   after the stat scrolls, not among them (store.plan's last sort; the choice of the slots unchanged).

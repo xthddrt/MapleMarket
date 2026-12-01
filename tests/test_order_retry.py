@@ -167,6 +167,16 @@ for feed, want in ((Feed(False), [(302, 1, True), (301, 1, True)]), (None, [(302
     who = "alone" if feed and feed.alone else "someone else in" if feed else "not known"
     check(f"two orders, {who}: " + ("by the list's order" if who == "alone" else "the 600k one first, then back up a page"),
           (list(order_seen), left, page[0]), (want, [], 1 if who == "alone" else 0))
+# (owner, 2026-12-01: "the mouse goes to the scroll bar even when the item to buy is on the first page ... just directly
+#  buy"): the first buy on page 1 by the server's list: the cursor not parked on the scrollbar first; on page 2: parked
+parks = []
+sr.park_cursor = lambda *a, **k: parks.append(1)
+packet_shop.FEED = Feed(True)
+for only, want in ((two[:1], 0), (two[1:], 1)):
+    page[0], parks[:] = 0, []
+    rc.fast_order_visit(None, 5, only)
+    check(f"the first buy on page {1 + slots[only[0]['id']] // 6}: " + ("straight to its row" if not want else "parked first"),
+          len(parks), want)
 
 # The careful way (crawl_room for what the fast buy couldn't reach), packets first too: in the shop it opened, the
 # orders the server's list has are bought by slot (buy_in_shop), one gone from it ended so; what the list can't tell,

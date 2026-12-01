@@ -1115,8 +1115,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # first (owner, 2026-11-25: "equip first, then nx then scroll. and in order of expensive to cheap"; 2026-10-14: "most
     # expensive per scroll cost ... for buyers to easily go through the scroll list"; NX first before); the choice of
     # the slots above is unchanged; throwing stars with the equipment, owner, 2026-11-27: "the throwing stars group it
-    # with equips")
-    chosen.sort(key=lambda e: (0 if is_gear(e) else {"NX": 1}.get(e["kind"], 2), -e["price"], -e["proceeds"]))
+    # with equips"); the Etc items and other stackables after the scrolls, not among them (owner, 2026-12-01: "stackables
+    # should all just get listed at the very bottom and end. so it goes equip+stars, nx, scrolls, etc")
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    chosen.sort(key=lambda e: (0 if is_gear(e) else 1 if e["kind"] == "NX" else 2 if lo <= e["item_id"] <= hi else 3,
+                               -e["price"], -e["proceeds"]))
     return chosen, notes
 
 
@@ -3044,7 +3047,8 @@ def server_rooms():
         return None
 
 
-DOOR_ROOMS = range(1, 8)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7")
+DOOR_ROOMS = range(1, 7)   # a store at the door: in these rooms (owner, 2026-11-26: "in rooms 1 to 7"; 2026-12-01: "lets
+#                            make it just 1 to 6 now")
 DOOR_FRESH_MIN = 60        # ... seen free this lately: of the door spots free at a look, 46% were still free at the
                            # room's next look 30-90 min later, 15% at 90-180 min (12,588 looks, 2026-11-18..26)
 

@@ -65,6 +65,17 @@ checks.append(("store order: equipment (throwing stars with it), then NX, then s
                "2026-11-25: \"equip first, then nx then scroll. and in order of expensive to cheap\"; 2026-11-27: \"the "
                "throwing stars group it with equips\")", [e["name"] for e in chosen],
                ["Subi Throwing-Stars", "Red Hat", "Hat NX", "Dear Single", "Cheap Bulk"]))
+# (owner, 2026-12-01: "stackables should all just get listed at the very bottom and end. so it goes equip+stars, nx,
+#  scrolls, etc"): an Etc item dearer than a scroll still after every scroll
+NAMES["Mushmom Spore"] = 4000048
+store.SLOTS = 6
+chosen, _ = store.plan({"use": inventory["use"][:2] + [_star], "deco": inventory["deco"],
+                        "etc": [{"slot": 0, "name": "Mushmom Spore", "count": 1, "why": "ok"}]},
+                       {**feed, 2070000: {"item_id": 2070000, "fair": 90_000}, 4000048: {"item_id": 4000048, "fair": 40_000}},
+                       buys)
+checks.append(("store order: the Etc items last, after the scrolls (equip+stars, NX, scrolls, Etc)", [e["name"] for e in chosen],
+               ["Subi Throwing-Stars", "Hat NX", "Dear Single", "Cheap Bulk", "Mushmom Spore"]))
+del NAMES["Mushmom Spore"]
 store.SLOTS = 4
 # One of each non-stackable item until it sells (owner, 2026-11-27, after two identical Rowers listed side by side): two
 # identical equipment copies -> one listed; a copy of the item with other stats -> listed too

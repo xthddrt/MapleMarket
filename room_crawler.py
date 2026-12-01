@@ -1543,15 +1543,22 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
     # shop; None: no server data, the row read on the screen as before.
     by_server = by_server or {o["id"]: packet_shop.order_slot(t0, o) for o in shop_orders}
     sr.react()   # (a buy trip: the shop seen open first, not the hand off 6 ms after the double-click: order 523)
-    sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
-    # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
-    #  row under the cursor didn't read as the offer, 2026-11-24)
-    f = sr.parked_screen(hwnd, anchor)[0]
+    todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
+    first = by_server[next_order(todo, packet_shop.FEED)["id"]]
+    if first and first[0] < sr.VISIBLE_ROWS and first[1] > 0:
+        # (the first buy on the list's first page by the server's list, unsold: nothing to read, no page to turn, so the
+        #  hand goes straight to its row, not to the scrollbar first; owner, 2026-12-01: "the mouse goes to the scroll
+        #  bar even when the item to buy is on the first page ... just directly buy")
+        f, mark = sr.grab(hwnd), "shown"
+    else:
+        sr.park_cursor(hwnd, anchor)   # (off the list: the game draws its cursor into the screenshot)
+        # (read only once the game shows the cursor there: test order 71's sign was where its row came up, and the
+        #  row under the cursor didn't read as the offer, 2026-11-24)
+        f, mark = sr.parked_screen(hwnd, anchor)[0], "parked"
     rows = sr.row_images(f, anchor)
     per_page, page = max(1, len(rows)), 0
     on_page = True   # every wheel notch so far seen to move the list: the page shown is page (the row is k % per_page)
-    marks = [("parked", time.time())]   # (where the seconds before the row go: printed with the buy)
-    todo = sorted(shop_orders, key=lambda o: (by_server[o["id"]] or (o["slot"] - 1,))[0])
+    marks = [(mark, time.time())]   # (where the seconds before the row go: printed with the buy)
     while todo:
         o = next_order(todo, packet_shop.FEED)
         todo.remove(o)

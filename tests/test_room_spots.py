@@ -62,8 +62,9 @@ try:
     # door spot is taken
     door = lambda ch, room, free, age, d: dict(row(ch, room, free, age), door=d)
     store.server_rooms = lambda: [row(4, 7, 3, 5), dict(door(30, 6, 3, 10, 70), shops=3), door(1, 4, 1, 50, 190), door(2, 5, 1, 59, 70),
-                                  door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None)]
-    checks.append(("a free door spot in rooms 1-7 first, the best channel first, only almost full rooms, then the 2-4 free spot rooms",
+                                  door(3, 8, 3, 1, 70), door(5, 6, 3, 130, 70), door(6, 6, 3, 2, None),
+                                  door(7, 7, 1, 5, 70)]   # (room 7: no longer a door room, owner 2026-12-01: "just 1 to 6")
+    checks.append(("a free door spot in rooms 1-6 first, the best channel first, only almost full rooms, then the 2-4 free spot rooms",
                    store.roomy_places(), [(2, 5), (1, 4), (3, 8), (6, 6), (4, 7), (5, 6)]))
     # (owner, 2026-11-27: "a higher priority for closer to portal spots"): the door rooms are remembered, so there only a
     # door spot is taken, and a last spot that wasn't by the door isn't gone back to while there are door rooms to try
