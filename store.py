@@ -278,12 +278,13 @@ _traded_names_stamp = [None]   # the buy log's mtime traded_names was worked out
 
 
 def traded_name_ids():
-    """{name: [item_id, ...]} of the items we trade: 56 traded NX names belong to two items each (2026-10-12)."""
+    """{name: [item_id, ...]} of the items we trade (the owner's Etc items too, 2026-11-30): 56 traded NX names belong
+    to two items each (2026-10-12)."""
     if not _traded_name_ids:
         import sqlite3
         import trade_items
         db = sqlite3.connect(f"file:{sr.DB_PATH}?mode=ro", uri=True)
-        ids = trade_items.tradeable_ids(db)
+        ids = trade_items.tradeable_ids(db, etc=True)
         for iid, name in db.execute("SELECT item_id, name FROM game_items ORDER BY item_id"):
             if iid in ids:
                 _traded_name_ids.setdefault(name, []).append(iid)
@@ -1049,6 +1050,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
             #  items by the item; owner, 2026-11-27: "if there is duplicate non-stackable items (equip, use, nx, etc.) then
             #  you only list 1 of the item until its sold"; NX alone since 2026-10-15)
             single = ((iid, _copy_key(s.get("copy"))) if tab == "equip" else iid if kind == "NX" or tab == "setup" else None)
+            if npc:   # (bought to sell to an NPC: listed only if it brings more in our store, its list price less the fee,
+                import buyer   #  than at the NPC; owner, 2026-11-30: "items originally bought to sell to npc but if fair
+                at_npc = buyer.npc_price(iid)   # is higher than npc price and you have a space then list it")
+                if price * (1 - FEE) <= at_npc:
+                    notes.append(f"{s['name']}: sold to an NPC, bought to sell there ({at_npc:,} each there, "
+                                 f"{price * (1 - FEE):,.0f} in our store)")
+                    continue
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price, "one": single,
                         "fair": row["fair"], "cost_each": round(cost_each),
                         "profit": round(count * (price * (1 - FEE) - cost_each)),
@@ -1081,13 +1089,17 @@ def plan(inventory, feed, buys, listed=(), split=()):
         if e["one"] is not None:
             taken.add(e["one"])
         cands.append(e)
-    # (the NX, scrolls and the rest first, the most mesos back first; then equipment and stars in the slots left; last,
-    # what was bought to sell to an NPC, only in the slots nothing else needs, and sold to the NPC when it gets none:
-    # owner, 2026-11-29, "if it ever gets listed then list it. but it is the bottom of the barrel priority vs nx and
-    # scrolls then equipments + stars. so you would never list it if you can list anything else")
+    # (three tiers, each the most mesos back first (owner, 2026-11-30: "the listing logic for this is nx and scrolls first
+    # if there nx and scrolls to sell, then equipments, stars/bullets and etc are the second group. and of course third
+    # group is items originally bought to sell to npc but if fair is higher than npc price and you have a space then list
+    # it"): the NX and the stat scrolls; then in the slots left equipment, stars and bullets, the Etc items and anything
+    # else; last, what was bought to sell to an NPC, only in the slots nothing else needs (and only if it nets more here
+    # than there, above), and sold to the NPC when it gets none (owner, 2026-11-29: "the bottom of the barrel priority vs
+    # nx and scrolls then equipments + stars. so you would never list it if you can list anything else"). Until
+    # 2026-11-30 the Etc items, the bullets and the rest were in the first tier.)
     npc_ = [e for e in cands if e["npc"]]
-    gear = [e for e in cands if is_gear(e) and not e["npc"]]
-    rest = [e for e in cands if not is_gear(e) and not e["npc"]]
+    gear = [e for e in cands if not first_tier(e) and not e["npc"]]
+    rest = [e for e in cands if first_tier(e) and not e["npc"]]
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]
@@ -1096,7 +1108,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     for e in rest[slots:]:
         notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
     for e in gear[room:]:
-        notes.append(f"{e['name']}: not listed (equipment and stars: only in the slots the NX and scrolls leave)")
+        notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
     for e in npc_[left:]:
         notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest
@@ -1109,8 +1121,14 @@ def plan(inventory, feed, buys, listed=(), split=()):
 
 
 def is_gear(e):
-    """A listing of equipment or throwing stars (207xxxx): in the slots the NX and scrolls leave, shown first."""
-    return e["kind"] == "equip" or e["item_id"] // 10000 == 207
+    """A listing of equipment, throwing stars or bullets (trade_items.RECHARGE): shown first."""
+    return e["kind"] == "equip" or e["item_id"] // 10000 in trade_items.RECHARGE
+
+
+def first_tier(e):
+    """A listing in the store's first tier (owner, 2026-11-30): an NX item (not stars or bullets) or a stat scroll."""
+    lo, hi = trade_items.STAT_SCROLL_IDS
+    return (e["kind"] == "NX" and not is_gear(e)) or lo <= e["item_id"] <= hi
 
 
 # ---------- stage 3: filling the store (before it's opened) ----------

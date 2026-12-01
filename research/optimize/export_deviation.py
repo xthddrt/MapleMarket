@@ -1,5 +1,6 @@
 """The website's Deviation tab (owner, 2026-10-17: "add Quotes by deviation from fair as another tab"): every distinct
-offer of the items we buy, the rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
+offer of the items we buy (the owner's seven Etc items among them since 2026-11-30, kind "E", on their own S-curve), the
+rechargeable stars and bullets and the owner's EXTRA_IDS (owner, 2026-11-19: "add all
 stars/bullet class of items so it will now include scrolls, nx and stars and bullets and others which i will add at my
 discretion") seen in the last WINDOW_H hours, with how many standard deviations it is below fair, its ROI
 if bought and sold at our list price; and every sale of those items seen in the same hours, listed before or not
@@ -43,7 +44,7 @@ EXTRA_IDS = {}
 iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 # the live buyer's minimum fairs (the page's buys; owner, 2026-11-26): a stackable's and a piece's (NX, star sets), buy_rule's
 # (equipment's own 60,000, equip_feed.MIN_FAIR, is the Equipment tab's; it was used here by mistake from 11-28 to 11-29)
-LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": BR.PIECE_MIN_FAIR}
+LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": BR.PIECE_MIN_FAIR, "E": BR.STACK_MIN_FAIR}   # (an Etc item: a stackable's)
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
 COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold"]
@@ -54,7 +55,20 @@ COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list"
 #  buy_rule.new_nx_share, owner 2026-11-25; the page's bids are on fair x cut)
 # (only what review/deviation.html reads, owner 2026-11-24: "remove all the excess"; the old rule's roi_slot, limit, disc,
 #  buys and lesser went: the page works out its S-curve and live bids itself)
-# kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS
+# kinds: "S" stackable, "N" NX piece (the feed's), "R" stars / bullets, "O" EXTRA_IDS, "E" the owner's Etc items
+# (trade_items.ETC_IDS, 2026-11-30: "in deviations tab, include etc items that we trade and which offers we would have
+# bought"), bought on their own S-curve (buy_rule.S_CURVE_ETC)
+
+
+def live_curve():
+    """The live buyer's S-curves for the page (meta "live_curve"; OWNER_DECISIONS 56): the cap "hi" and each kind's floor,
+    half-way, steepness and top: "S" a stackable's, "N" a non-stackable's, "E" the owner's Etc items' (2026-11-30). None
+    when the S-curve isn't the live rule."""
+    if not getattr(BR, "USE_S_CURVE", False):
+        return None
+    side = lambda st: dict(zip(("lo", "top", "mid", "g"), BR.s_curve(st)))
+    return {"hi": BR.S_CEILING, "S": side(True), "N": side(False),
+            "E": dict(zip(("lo", "top", "mid", "g"), BR.s_curve(True, next(iter(trade_items.ETC_IDS)))))}
 
 
 def fair_line(key):
@@ -77,7 +91,7 @@ def stackable(db):
 
 def items(db, buy):
     """{item_id: {fair, sigma_log10, sales_24h, kind}} of the items shown, from the Fair tab's items.json: the items we
-    buy (S / N), every star and bullet (R) and EXTRA_IDS (O)."""
+    buy (S / N; the owner's Etc items E), every star and bullet (R) and EXTRA_IDS (O)."""
     table = json.load(open(os.path.join(FAIR, "items.json"), encoding="utf-8"))
     fw, first_ms = table["items"], (table.get("meta") or {}).get("first_ms")
     stack_ids = stackable(db)
@@ -88,6 +102,7 @@ def items(db, buy):
             continue
         iid = int(k)
         kind = ("R" if iid // 10000 in RECHARGE else "O" if iid in EXTRA_IDS
+                else "E" if iid in buy and trade_items.is_etc(iid)
                 else ("S" if iid in stack_ids else "N") if iid in buy else None)
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
@@ -187,10 +202,8 @@ def build(db_path, hours=WINDOW_H):
     meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
             "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56)
-            "live_curve": ({"hi": BR.S_CEILING, **{k: {**dict(zip(("lo", "mid", "g"), BR.S_CURVE[st])), "top": getattr(BR, "S_TOP", {}).get(st, BR.S_CEILING)}
-                                                                for k, st in (("S", True), ("N", False))}}
-                           if getattr(BR, "USE_S_CURVE", False) else None),
+            # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56), the Etc items' too
+            "live_curve": live_curve(),
             "live_min": LIVE_MIN, "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 

@@ -109,11 +109,12 @@ _TRADED = []
 
 
 def traded_ids():
-    """The traded items' ids (stat scrolls, NX: trade_items.py), from this PC's database (once)."""
+    """The traded items' ids (stat scrolls, NX, stars, the owner's Etc items: trade_items.py), from this PC's database
+    (once)."""
     if not _TRADED:
         import sqlite3
         import trade_items
-        _TRADED.append(set(trade_items.tradeable_ids(sqlite3.connect(os.path.join(ROOT, "market.db")))))
+        _TRADED.append(set(trade_items.tradeable_ids(sqlite3.connect(os.path.join(ROOT, "market.db")), etc=True)))
     return _TRADED[0]
 
 

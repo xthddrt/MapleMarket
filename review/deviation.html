@@ -79,10 +79,11 @@
     <h2>S-curve buy rule</h2>
     <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
       of fair that rises with fair, from its kind's floor for cheap items toward its top for dear ones, half-way between them
-      at the half-way fair, and never over the <b>cap</b> (0.80 × fair). Stackables (scrolls) and non-stackables (NX, stars)
-      each have their own curve.
-      Under its kind's <b>minimum fair</b> (stackable 10,000, non-stackable 40,000) nothing is a buy, whatever the price:
-      not worth a trip.</p>
+      at the half-way fair, and never over the <b>cap</b> (0.80 × fair). Stackables (scrolls), non-stackables (NX, stars)
+      and the owner's seven <b>Etc</b> items (Mushmom Spore, Ancient Scroll, Flaming Feather and the four crafting
+      catalysts) each have their own curve.
+      Under its kind's <b>minimum fair</b> (stackable and Etc 10,000, non-stackable 40,000) nothing is a buy, whatever the
+      price: not worth a trip.</p>
     <section class="rule" id="rule-curve">
       <div class="rfields">
         <label>Cap × fair (never over, both)<input id="cceil" type="number" step="0.05" min="0" max="1"></label>
@@ -94,10 +95,15 @@
         <label>Non-stackable: top × fair<input id="ctopN" type="number" step="0.05" min="0" max="2"></label>
         <label>Non-stackable: half-way fair<input id="cmidN" type="number" step="1000" min="1"></label>
         <label>Non-stackable: steepness<input id="cgamN" type="number" step="0.05" min="0.05"></label>
+        <label>Etc: floor × fair<input id="cflE" type="number" step="0.05" min="0" max="2"></label>
+        <label>Etc: top × fair<input id="ctopE" type="number" step="0.05" min="0" max="2"></label>
+        <label>Etc: half-way fair<input id="cmidE" type="number" step="1000" min="1"></label>
+        <label>Etc: steepness<input id="cgamE" type="number" step="0.05" min="0.05"></label>
       </div>
       <p class="rnote">Share of fair = the lower of the cap and floor + (top − floor) ÷ (1 + (half-way ÷ fair)<sup>steepness</sup>).
         Change any box to try it on these offers; <b>Refit</b> fits each kind's floor, top, half-way fair and steepness again
-        on the newest data, for the curve under the cap in the box (the cheapest 2% of the mesos; owner, 2026-11-27).</p>
+        on the newest data, for the curve under the cap in the box (the cheapest 2% of the mesos; owner, 2026-11-27). The
+        Etc curve isn't refit here: its boxes start at the live buyer's numbers (the 2% fit on the Etc items of 2026-11-30).</p>
     </section>
     <div class="rulefoot"><button class="btn" id="refit">Refit from the latest data</button>
       <button class="btn" id="reset">Back to the fitted numbers</button><span id="fitinfo" class="muted"></span></div>
@@ -112,7 +118,7 @@
   <div class="card">
     <div class="bar">
       <label>Item <input id="q" type="search" placeholder="e.g. White Label Ring"></label>
-      <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option><option value="R">Stars / bullets</option><option value="O">Other</option></select></label>
+      <label>Kind <select id="kind"><option value="">All</option><option value="S">Scrolls</option><option value="N">NX</option><option value="R">Stars / bullets</option><option value="E">Etc</option><option value="O">Other</option></select></label>
       <label>At least σ below fair <input id="minsd" type="number" step="0.5" placeholder="any"></label>
       <label>Show <select id="show"><option value="">Every offer</option><option value="alt">Everything the S-curve buys</option>
         <option value="add">What the S-curve buys and the live buyer doesn't</option>
@@ -139,8 +145,9 @@
     quarter of each item's offers below fair, against the Fair tab's fair just before them. <b>Refit</b> asks the refit PC (research/optimize/refit_watch.py) to fetch the newest
     data and fit again (about 10 minutes); the page takes the new numbers when it's done. Details:
     research/optimize/DEVIATION_SCURVE.md.
-    Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX), the
-    stars and bullets (a set is one unit at its full price, whatever its charge) and any item the owner added, each only
+    Fair and σ are the Fair price tab's when the offer was first seen. Offers: the items we buy (stat scrolls, NX, the
+    owner's seven Etc items), the stars and bullets (a set is one unit at its full price, whatever its charge) and any
+    item the owner added, each only
     with 10+ known sales; one row per seller's listing at one price, the first time it was seen; no seller names.
     <b>Sold</b> (under Show): every sale of those items a visit saw in the same hours, listed before or not, one row a sale
     at the price and units it sold at, against the fair when it was seen sold; "would have bought": at or under the S-curve
@@ -154,7 +161,8 @@ const COLS = [
   ["my_cbid", "S-curve bid"], ["my_buys", "S-curve buys"], ["live_bid", "Live bid"], ["live_buys", "Live buys"], ["s24", "Sales 24 h"], ["sold", "Sold"]];
 // The S-curve's numbers when the website has no fit of its own yet (/api/deviation/curve, written by a refit): the fit
 // of 2026-11-26 (research/optimize/fit_bid_scurve.py; DEVIATION_SCURVE.md)
-const BUILTIN = {hi: 0.80, S: {lo: 0.28, top: 0.81, mid: 10900, g: 1.62}, N: {lo: 0.74, top: 0.88, mid: 587300, g: 2.44}};   // (hi: the cap)
+const BUILTIN = {hi: 0.80, S: {lo: 0.28, top: 0.81, mid: 10900, g: 1.62}, N: {lo: 0.74, top: 0.88, mid: 587300, g: 2.44},
+                 E: {lo: 0.6812, top: 0.8061, mid: 28698, g: 2.992}};   // (hi: the cap; E: the owner's Etc items, 2026-11-30)
 let FITTED = BUILTIN, FIT = null;   // (FIT: the website's curve.json, null: the built-in numbers)
 // The live buyer's S-curve (buy_rule.S_CURVE, OWNER_DECISIONS 56): the export's meta.live_curve, else these (the same
 // numbers on 2026-11-26). Its numbers change at the owner's request, not with a refit.
@@ -162,8 +170,11 @@ let LIVE_CURVE = BUILTIN;
 // The least fair a kind is bought at, whatever the price (owner, 2026-11-26: "for stackables the minimum is 10k. and
 // nonstackables is 40k which is what it already is"): the export's meta.live_min (buy_rule.STACK_MIN_FAIR, the buyer's
 // PIECE_MIN_FAIR), else these. Both the S-curve's buys and the live buyer's keep to it.
-let LIVE_MIN = {S: 10000, N: 40000};
-const minFair = r => r.kind === "S" ? LIVE_MIN.S : LIVE_MIN.N;
+let LIVE_MIN = {S: 10000, N: 40000, E: 10000};
+const minFair = r => r.kind === "S" ? LIVE_MIN.S : r.kind === "E" ? LIVE_MIN.E ?? LIVE_MIN.S : LIVE_MIN.N;
+// The Etc curve (kind E): the refit doesn't fit it, so the boxes start at the live buyer's (an export before 2026-11-30:
+// none, the built-in numbers)
+const etcOf = C => C.E || LIVE_CURVE.E || BUILTIN.E;
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, LIVE = {fee: 0.03};   // (cheapest against fair first: owner, 2026-11-19)
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -174,14 +185,14 @@ function curveRule() {   // (a box left empty or out of range: the fitted number
   const hi = num("cceil", FITTED.hi);
   const side = (k, d) => { const top = num("ctop" + k, d.top ?? hi);
     return {lo: Math.min(num("cfl" + k, d.lo), top), top, mid: num("cmid" + k, d.mid) || d.mid, g: num("cgam" + k, d.g) || d.g}; };
-  return {hi, S: side("S", FITTED.S), N: side("N", FITTED.N)};
+  return {hi, S: side("S", FITTED.S), N: side("N", FITTED.N), E: side("E", etcOf(FITTED))};
 }
 // the share of fair at this offer's fair: a stackable's (kind S: the stat scrolls) or a non-stackable's (NX pieces, stars
 // / bullets and the owner's items: one to a slot, as the live buyer's slot charge takes them)
 // (a new NX item: the trigger's fair is fair x cut, the export's column; buy_rule.new_nx_share, owner 2026-11-25)
 const tfair = r => r.fair * (r.cut ?? 1);
 // (each kind's S toward its top, never over the cap C.hi; a curve without a top, before 2026-11-27: the cap is its top)
-const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : C.N;
+const curveShare = (r, C) => { const p = r.kind === "S" ? C.S : r.kind === "E" ? etcOf(C) : C.N;
   return Math.min(C.hi, p.lo + ((p.top ?? C.hi) - p.lo) / (1 + Math.pow(p.mid / tfair(r), p.g))); };
 function recompute() {
   const C = curveRule();
@@ -194,7 +205,7 @@ function recompute() {
   summary(C);
   apply();
 }
-const KIND_LABEL = {S: "Scroll", N: "NX", R: "Stars / bullets", O: "Other"};
+const KIND_LABEL = {S: "Scroll", N: "NX", R: "Stars / bullets", E: "Etc", O: "Other"};
 function totals(rows) {
   const keep = 1 - LIVE.fee; let n = 0, spent = 0, atFair = 0, atList = 0;
   for (const r of rows) {
@@ -219,11 +230,13 @@ function summary(C) {
     row("S-curve", Y) + row("Live buyer", L) +
     `<tr><td class="l">S-curve − live</td>${delta(Y.n, L.n)}${delta(Y.spent, L.spent)}${delta(Y.atFair, L.atFair)}<td></td>${delta(Y.atList, L.atList)}<td></td></tr>` +
     row("&nbsp;&nbsp;only the S-curve buys", A) + row("&nbsp;&nbsp;only the live buyer buys", D);
-  const fv = (X, k, f) => f === "top" ? (X[k].top ?? X.hi) : X[k][f];
-  const same = C.hi === LIVE_CURVE.hi && ["S", "N"].every(k => ["lo", "top", "mid", "g"].every(f => fv(C, k, f) === fv(LIVE_CURVE, k, f)));
+  const fv = (X, k, f) => { const p = k === "E" ? etcOf(X) : X[k]; return f === "top" ? (p.top ?? X.hi) : p[f]; };
+  const same = C.hi === LIVE_CURVE.hi && ["S", "N", "E"].every(k => ["lo", "top", "mid", "g"].every(f => fv(C, k, f) === fv(LIVE_CURVE, k, f)));
   $("ruletext").textContent = (same ? "These are the live buyer's numbers. " : "The live buyer's numbers differ from these (see Live bid). ") +
     `The S-curve buys an offer at or under: never over ${C.hi.toFixed(2)} × fair; stackable from ${C.S.lo.toFixed(2)} toward ${fv(C, "S", "top").toFixed(2)}, ` +
-    `half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; non-stackable from ${C.N.lo.toFixed(2)} toward ${fv(C, "N", "top").toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}. Only at a fair of ${fmt(LIVE_MIN.S)} or more (stackable), ${fmt(LIVE_MIN.N)} or more (non-stackable).`;
+    `half-way at ${fmt(C.S.mid)}, steepness ${C.S.g}; non-stackable from ${C.N.lo.toFixed(2)} toward ${fv(C, "N", "top").toFixed(2)}, half-way at ${fmt(C.N.mid)}, steepness ${C.N.g}; ` +
+    `Etc from ${C.E.lo.toFixed(2)} toward ${fv(C, "E", "top").toFixed(2)}, half-way at ${fmt(C.E.mid)}, steepness ${C.E.g}. ` +
+    `Only at a fair of ${fmt(LIVE_MIN.S)} or more (stackable), ${fmt(LIVE_MIN.E ?? LIVE_MIN.S)} or more (Etc), ${fmt(LIVE_MIN.N)} or more (non-stackable).`;
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, ms = parseFloat($("minsd").value), sh = $("show").value;
@@ -254,8 +267,8 @@ function draw() {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
 function setCurve(C) { $("cceil").value = C.hi;
-  for (const k of ["S", "N"]) { $("cfl" + k).value = C[k].lo; $("ctop" + k).value = C[k].top ?? C.hi; $("cmid" + k).value = C[k].mid;
-                                $("cgam" + k).value = C[k].g; } }
+  for (const k of ["S", "N", "E"]) { const p = k === "E" ? etcOf(C) : C[k];
+    $("cfl" + k).value = p.lo; $("ctop" + k).value = p.top ?? C.hi; $("cmid" + k).value = p.mid; $("cgam" + k).value = p.g; } }
 
 // ---- the website's fitted numbers (/api/deviation/curve: fit_bid_scurve.py's --out, uploaded by a refit)
 function fromFit(j) {
@@ -307,7 +320,8 @@ $("refit").onclick = () => {
 
 ["q", "kind", "minsd"].forEach(id => $(id).addEventListener("input", apply));
 $("show").addEventListener("input", recompute);   // (the totals too: they are the offers', or under a Sold view the sales')
-["cceil", "cflS", "ctopS", "cmidS", "cgamS", "cflN", "ctopN", "cmidN", "cgamN"].forEach(id => $(id).addEventListener("input", recompute));
+["cceil", "cflS", "ctopS", "cmidS", "cgamS", "cflN", "ctopN", "cmidN", "cgamN", "cflE", "ctopE", "cmidE", "cgamE"]
+  .forEach(id => $(id).addEventListener("input", recompute));
 $("reset").onclick = () => { setCurve(FITTED); recompute(); };
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };

@@ -116,9 +116,7 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
     meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
             "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "live_curve": ({"hi": BR.S_CEILING, **{k: {**dict(zip(("lo", "mid", "g"), BR.S_CURVE[s])), "top": getattr(BR, "S_TOP", {}).get(s, BR.S_CEILING)}
-                                                                for k, s in (("S", True), ("N", False))}}
-                           if getattr(BR, "USE_S_CURVE", False) else None),
+            "live_curve": XD.live_curve(),   # (each kind's, the owner's Etc items' "E" too)
             "live_min": XD.LIVE_MIN, "fee": mf["fee"]}
     return {"meta": meta, "cols": XD.COLS, "rows": out, "timed": timed}
 

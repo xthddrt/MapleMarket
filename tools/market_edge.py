@@ -53,7 +53,7 @@ def judge(sale, feed, tab):
     stackable = row["kind"] == "stackable"
     if not stackable and (row.get("fair") or 0) < buyer.PIECE_MIN_FAIR:
         return None
-    return ("dev", row["fair"]) if buy_rule.is_buy(None, stackable, buy_rule.trigger_fair(row, t_ms), each, 0) else None
+    return ("dev", row["fair"]) if buy_rule.is_buy(None, stackable, buy_rule.trigger_fair(row, t_ms), each, 0, item_id=iid) else None
 
 
 def main():

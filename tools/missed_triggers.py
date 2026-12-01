@@ -178,12 +178,12 @@ def main():
     for (seller, item, each, bundle), reads in offers.items():
         gname = id_name.get(int(item))   # (a Lesser scroll's own slot charge: OWNER_DECISIONS 46)
         hits = [r for r in reads if fair_at.get((item, r[0])) and
-                buy_rule.is_buy(MF, str(item) in stack, fair_at[(item, r[0])], each, M, name=gname)]
+                buy_rule.is_buy(MF, str(item) in stack, fair_at[(item, r[0])], each, M, name=gname, item_id=item)]
         if not hits:
             continue
         first = hits[0]
         fair = fair_at[(item, first[0])]
-        lim = buy_rule.limit_price(MF, str(item) in stack, fair, M, gname)
+        lim = buy_rule.limit_price(MF, str(item) in stack, fair, M, gname, item_id=item)
         found = {d for d in dec.get((seller, item), []) if any(abs(d[0] - r[0]) * 1440 <= MATCH_MIN for r in reads)}
         found |= {d for r in reads for d in by_slot.get((r[2], item, r[14] + 1), []) if abs(d[0] - r[0]) * 1440 <= 5}
         lines = [d for d in sorted(found) if not d[2].startswith(NOT_A_BUY)]
