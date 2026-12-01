@@ -483,6 +483,14 @@ def _login_try(hwnd, log=print, may_restart=True):
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
                 return True
+            if may_click("front"):
+                # (nothing of the game's seen: maybe another window over it. 2026-12-01 02:38 on :6, after PLAY: the game
+                #  sat at its login server under the launcher, every look read the launcher, 5 tries of 120 s, till the
+                #  login server dropped it ("You have been disconnected from the login server") at 02:54)
+                try:
+                    sr.bring_to_front(hwnd)
+                except Exception:   # noqa: BLE001  (not in front: the next look tries again)
+                    pass
             time.sleep(POLL_S)   # loading
             continue
         if now != last:
