@@ -46,7 +46,9 @@ def run(screens, restart_returns="new-window"):
     login.time.sleep = lambda s: None
     try:
         import chat_box
+        import quick_slots
         chat_box.keep_minimized = lambda hwnd, log, **k: None
+        quick_slots.keep_hidden = lambda hwnd, log, **k: None
         try:
             result = login._login_try("hwnd", log=lambda *a: None)
         except login.GameRestarted:

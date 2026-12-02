@@ -47,8 +47,10 @@ try:
     login._forget_place = lambda: None
     login.time.sleep = lambda s: None
     import chat_box
-    saved_chat = chat_box.keep_minimized
+    import quick_slots
+    saved_chat = (chat_box.keep_minimized, quick_slots.keep_hidden)
     chat_box.keep_minimized = lambda hwnd, log=print, **k: None
+    quick_slots.keep_hidden = lambda hwnd, log=print, **k: None
     for known, want in ((True, ["game"]), (None, ["login", "world", "channels", "character", "game"])):
         frames = iter(["login", "world", "channels", "character", "game"])
         sr.grab = lambda hwnd: next(frames)
@@ -75,7 +77,7 @@ try:
         login._login_try(1, log=lambda m: None, may_restart=False)
         checks.append((f"the login's channel, {what}", len(picks) == 1 and picks[0] in want, True))
     login.TARGET_CHANNEL[0] = None
-    chat_box.keep_minimized = saved_chat
+    chat_box.keep_minimized, quick_slots.keep_hidden = saved_chat
 
     # -- logout with our own store open: no Esc (Esc there asks to close the store; :8, 2026-11-25 11:03)
     import channel, store  # noqa: E401,E402

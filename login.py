@@ -479,6 +479,9 @@ def _login_try(hwnd, log=print, may_restart=True):
                     log(f"  login: back in the game ({_hms()})")
                 import chat_box
                 chat_box.keep_minimized(hwnd, log, wait_s=10)   # (a login opens it; owner, 2026-10-13: always minimized)
+                import quick_slots
+                quick_slots.keep_hidden(hwnd, log, wait_s=3)   # (a login shows them; owner, 2026-12-01: "just like
+                #                                                 closing the chatbox you should close this too")
                 _close_launcher(log)
                 if restarted:
                     raise GameRestarted("the game was started again (account_recover)")
