@@ -219,8 +219,24 @@ def holdings(inv, rep, fair_of, now, group_of=None):
             continue
         lot = lots.get(r["item_id"])
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
+        worth = round(fair * r["units"]) if fair else None
+        r["fair_of"] = "item"
+        if group_of is not None and group_of(r["item_id"]) == "equipment" and lot and all(x[3] for x in lot):
+            # (each copy at its own stats' value: the equipment rule's fair for them at its buy. Owner, 2026-12-02: the
+            #  tab had Serpent's Tongue at 125,229, the item's fair over every stat version, paid 150,000: "why did we buy
+            #  a over priced equipment", "it must not be correctly listed then"; that copy, WATK 71 with 7 slots, was
+            #  valued 482,744 by 20 identical sales, 350k-600k. Units held beyond the lots: the item's fair)
+            have, left = [], r["units"]
+            for x in reversed(lot):   # (the newest held: the oldest are sold first)
+                take = min(left, x[1])
+                if take:
+                    have.append((take, x[3]))
+                    left -= take
+            worth = round(sum(n * f for n, f in have) + (left * fair if left and fair else 0))
+            if not left or fair:
+                fair, r["fair_of"] = worth / r["units"], "copy" if not left else "copies and item"
         held = lot[0][0] if lot else None
-        r.update(fair=fair, worth=round(fair * r["units"]) if fair else None, paid=lot[0][2] if lot else None,
+        r.update(fair=fair, worth=worth, paid=lot[0][2] if lot else None,
                  held_h=round((now - held) / 3600, 1) if held else None)
         # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
         #  item is actually listed for": the hours it stood in our store since its oldest unit was bought (buyer_report's

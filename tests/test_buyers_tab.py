@@ -91,6 +91,36 @@ h0 = buyers.holdings(inv, dict(rep, listed=[], listed_since=None), lambda i: 10,
 checks.append(("...a report without the log (an older buyer_report): no listed hours",
                [(r["listed_h"], r["listed_partial"]) for r in h0["items"]], [(None, False), (None, False)]))
 
+# holdings' Fair for equipment: each copy at the buy rule's fair for its stats (owner, 2026-12-02: Serpent's Tongue shown at
+# 125,229, the item's fair over every stat version, though that copy, WATK 71 and 7 slots, was valued 482,744)
+kinds = {1432006: "equipment", 2040001: "stat scroll", 1302000: "equipment"}.get
+inv2 = {"taken_at": iso(T0), "items": json.dumps([{"item_id": 1432006, "name": "Serpent's Tongue", "units": 1, "where": "equip"},
+                                                  {"item_id": 2040001, "name": "Scroll", "units": 2, "where": "use"},
+                                                  {"item_id": 1302000, "name": "Sword", "units": 2, "where": "equip"}])}
+rep2 = {"buys": [{"at": iso(T0 - H), "item_id": 1432006, "name": "Serpent's Tongue", "units": 1, "price_each": 150000,
+                  "fair": 482743.98},
+                 {"at": iso(T0 - H), "item_id": 2040001, "name": "Scroll", "units": 2, "price_each": 10, "fair": 99},
+                 {"at": iso(T0 - 3 * H), "item_id": 1302000, "name": "Sword", "units": 1, "price_each": 5, "fair": 900},
+                 {"at": iso(T0 - 2 * H), "item_id": 1302000, "name": "Sword", "units": 1, "price_each": 5, "fair": 300},
+                 {"at": iso(T0 + H), "item_id": 1302000, "name": "Sword", "units": 1, "price_each": 5, "fair": 700}],
+        "sales": [{"at": iso(T0 + 2 * H), "item_id": 1302000, "name": "Sword", "units": 1, "net": 800}]}
+fairs = {1432006: 125229, 2040001: 50, 1302000: 100}.get
+h2 = {r["name"]: (r["units"], round(r["fair"]), r["worth"], r["fair_of"])
+      for r in buyers.holdings(inv2, rep2, fairs, T0 + 3 * H, kinds)["items"]}
+checks.append(("holdings, equipment: each copy at its own fair from its buy (the oldest sold first); not equipment: the "
+               "item's fair",
+               h2, {"Serpent's Tongue": (1, 482744, 482744, "copy"), "Scroll": (2, 50, 100, "item"),
+                    "Sword": (2, 500, 1000, "copy")}))
+inv3 = {"taken_at": iso(T0), "items": json.dumps([{"item_id": 1302000, "name": "Sword", "units": 2, "where": "equip"}])}
+rep3 = {"buys": [{"at": iso(T0 - H), "item_id": 1302000, "name": "Sword", "units": 1, "price_each": 5, "fair": 700}],
+        "sales": []}
+r3 = buyers.holdings(inv3, rep3, fairs, T0 + H, kinds)["items"][0]
+checks.append(("...a unit without a buy record: at the item's fair beside the copy's",
+               (r3["units"], r3["worth"], r3["fair"], r3["fair_of"]), (2, 800, 400.0, "copies and item")))
+r4 = buyers.holdings(inv3, {"buys": [dict(rep3["buys"][0], fair=None)], "sales": []}, fairs, T0 + H, kinds)["items"][0]
+checks.append(("...a buy without its fair: the item's fair, as before", (r4["fair"], r4["worth"], r4["fair_of"]),
+               (100, 200, "item")))
+
 # buyers.view: the dot and status of an account taking orders, one in shop sell only mode, one not taking orders, one down
 db = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
 db.executescript("""

@@ -190,7 +190,7 @@ function render() {
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : h.items.some(r => r.listed_partial) ? `* held from before its store openings were logged (${when(h.listed_since)}): listed hours count from then.` : "";
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
-      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
+      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
         <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td><td>${listed(r)}</td></tr>`).join("") +
       `<tr><td class="l"><b>Total</b></td><td class="l muted">${slotLine(h)}</td><td><b>${fmt(h.slots)}</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
@@ -203,6 +203,7 @@ function render() {
     <b>sold while we were inside</b> = it was up when we came in and someone else's buy took it; <b>relisted</b> = the same item was there at another price (the bait trick);
     <b>shop gone</b> = we got to the room and the seller's shop didn't open. Seen → order: the scraper's sighting to the order; order → in shop / bought: from the order.
     Active = seconds with real keyboard or mouse input, 10 s gaps joined. An account's dot: green takes buy orders; amber is up but takes none (shop sell only mode, or its login limit near); red is down.
+    Holdings, Fair: equipment at each copy's own value (the buy rule's fair for its stats when bought; dotted underline), everything else the item's fair.
     Holdings, Listed = the hours an item stood in our store since its oldest unit was bought (each store opening's list, until it closed, sold out or logged out), and that as a share of the time held. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
     profit as if sold at our list price (1% under fair, after the 3% fee). A listing that came and sold between two scraper visits is never seen.`;
 }
