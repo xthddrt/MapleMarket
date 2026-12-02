@@ -43,6 +43,7 @@ scrolls and nx situation it all can be shown in 1 graph"; "yes build it and impl
 Pure Python: the scraping PCs run it on every equipment offer."""
 import json
 import math
+import os
 import time
 
 TIP = {"STR": "STR", "DEX": "DEX", "INT": "INT", "LUK": "LUK", "MaxHP": "HP", "MaxMP": "MP", "Weapon Attack": "WATK",
@@ -66,6 +67,26 @@ DEMAND_K, DEMAND_D = 0.14, 3   # the demand discount (the list side's): fair x (
 # of sample 0.99-1.02 of the discounted fair at every count). The cheapest other listing and the cheapest unsold copy are
 # cut the same way where they count (owner: "i also want to undercut rivals ... i really don't want to hold inventory")
 STALE_H, STALE_N = 24, 3   # (the old buy rule's stale cap, gone 2026-11-28: only its replays in research/ read these)
+# Equipment too little traded to buy (owner, 2026-12-02: "for the filter lets build this at 2M and just one time remove all
+# the currently filtered equipments out of the tradable list. but not a recurring updated one. i'll manually update it when i
+# want"): the items in equip_excluded.json, made once by tools/equip_exclude.py (under 2,000,000 mesos of market sales in the
+# 14 days before 2026-12-02, all variants together), never bought here. Made again only by hand; no file: none excluded.
+EXCLUDED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "equip_excluded.json")
+_excluded = [None, ""]   # (the items, and why: the file's cutoff, window and date)
+
+
+def excluded():
+    """{item_id: [name, mesos, sales]} of the equipment never bought (equip_excluded.json; {} without it)."""
+    if _excluded[0] is None:
+        try:
+            with open(EXCLUDED_FILE, encoding="utf-8") as f:
+                d = json.load(f)
+            _excluded[0] = {int(k): v for k, v in d["excluded"].items()}
+            _excluded[1] = (f"under {d.get('cutoff_mesos', 0):,} mesos traded in the {d.get('days', 0):g} days before "
+                            f"{str(d.get('made', ''))[:10]}")
+        except (OSError, ValueError, KeyError):
+            _excluded[0] = {}
+    return _excluded[0]
 
 
 def key_of(final, left):
@@ -174,7 +195,11 @@ def price(group, seller, serial, now_ms=None):
 
 
 def decide(table, item_id, stats, price_each, seller, serial, now_ms=None):
-    """(buy?, why, the price dict or None) for one equipment copy offered at price_each (now_ms: now, for a test)."""
+    """(buy?, why, the price dict or None) for one equipment copy offered at price_each (now_ms: now, for a test). An
+    excluded item (equip_excluded.json) never: no price dict either, as for a copy the table doesn't price (the buyer's
+    NPC check still sees it: buyer.npc_offer)."""
+    if int(item_id) in excluded():
+        return False, f"too little traded ({_excluded[1]}: equip_excluded.json)", None
     key = copy_key(stats)
     if key is None:
         return False, "its stats or slots left not read", None
