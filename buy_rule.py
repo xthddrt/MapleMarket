@@ -225,7 +225,7 @@ def ratio_buy(fair, price):
 # numbers only; these change at the owner's request ("we will save one and update at my manual request", 2026-10-17).
 # It replaces the margin rule (slot charge, K_REF, CAP), SIGMA_BUY and RATIO_BUY, kept below for USE_S_CURVE = False.
 # The item checks stay (the buy list, MIN_SALES known sales, NX tradable after a transaction, our mesos).
-USE_S_CURVE = True
+USE_S_CURVE = False   # (the live rule until 2026-12-01; THE N / (N + A) - C RULE below replaces it, USE_NAC)
 # (Refit 2026-11-27 at the cheapest 2% of the mesos, fitted UNDER THE CAP, owner: "i like the fit of C: fit with the cap
 #  in the fit. at 2%. please update all the buy trigger codes and website and everything with that new fit" (OWNER_DECISIONS
 #  62; research/optimize/scurve_cap_fit.py): every offer is bought at or under min(S_CEILING, the kind's S), S's floor, top,
@@ -255,9 +255,10 @@ S_TOP_ETC = 0.8061
 # it already is"; OWNER_DECISIONS 57): a stackable under this fair is never a buy, whatever its price. Under 10k the rule
 # made about 19 shop visits a day for 74k at our list, single units all, each visit closing our store for 1.7 minutes
 # (research/optimize/stackable_floor/README.md). A piece's minimum is the buyer's (buyer.PIECE_MIN_FAIR, 40,000).
-STACK_MIN_FAIR = 10_000
-PIECE_MIN_FAIR = 40_000   # an NX piece's or a star set's least fair worth a trip (owner, 2026-11-26; 11-29: "nx 40k or
-                          # higher"): the buyer's and the Deviation tab's one number (equipment's own: equip_feed.MIN_FAIR)
+# Gone with the N / (N + A) - C rule (owner, 2026-12-01, the agreed approach: "no S-curve, no least fair"): a cheap
+# item now has to clear C, the least a lot must earn, instead (was 10,000 a stackable, 40,000 a piece, 2026-11-26 to 12-01).
+STACK_MIN_FAIR = 0
+PIECE_MIN_FAIR = 0        # (the buyer's and the Deviation tab's one number; equipment's own: equip_feed.MIN_FAIR, 0 too)
 
 
 def s_curve(stackable, item_id=None):
@@ -317,11 +318,73 @@ def trigger_fair(row, now_ms=None):
     return row["fair"] * new_nx_share(row.get("first_seen_ms"), now_ms or time.time() * 1000)
 
 
-def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
+# THE BUY RULE, N / (N + A) - C (owner, 2026-12-01: "Yes, build it", the agreed approach of
+# research/equip_scrolled/assess_2026-11-30_scurve/FINAL_APPROACH.md, replacing the S-curves of 2026-11-19 to 12-01): a lot
+# of u units at p each is a buy when
+#     u x (RULE_CAP x fair x N / (N + A) - p) >= C
+# fair: the trigger's fair (trigger_fair: a new NX item's cut); N: the item's sales, each weighing half as much every
+# RULE_HALF_D days (the feed's n4; equipment: its identical copies', equip_feed.price); A and C per kind, C per setup (one
+# account or two: ACCOUNTS). Every number from the refit (FINAL_APPROACH.md section 4): A, what 3 offers in 4 at least
+# brought back of fair by N (the 25th percentile); C, the fewest buy trips keeping 95% of the most gained in the replay
+# of the store(s), each kind beside the others' picks. Replay of 11-11 to 11-27 (16.2 days): one account 45 trips a day,
+# +45.16M; two accounts 84, +51.36M; the S-curves 55, +33.58M. Change only at the owner's request (a refit).
+USE_NAC = True
+RULE_CAP = 0.80          # never a bid over this x fair
+RULE_HALF_D = 4.0        # N's half-life in days
+RULE_A = {"scroll": 30, "nx": 4, "etc": 0, "equip": 5}
+RULE_C = {1: {"scroll": 6_000, "nx": 2_000, "etc": 4_000, "equip": 8_000},      # one account: one store of 18 slots
+          2: {"scroll": 4_000, "nx": 250, "etc": 1_000, "equip": 4_000}}       # two: both stores open (C prices store room)
+ACCOUNTS = 1             # the stores we sell from now: which C
+# middle hours a listing at 0.99 x fair takes to sell = c x N^-b by kind (the 50/50 of the market's curve and ours, the
+# refit's step 3): the store's choice of what takes its slots, the most profit an hour first (store.plan)
+SALE_HOURS = {"scroll": (26.33, 0.510), "nx": (4.65, 0.227), "etc": (169.35, 0.784), "equip": (17.85, 0.479)}
+
+
+def rule_kind(stackable, item_id=None):
+    """The rule's kind of an item: 'etc' (the owner's Etc items, trade_items.ETC_IDS), 'scroll' (any other stackable),
+    'nx' (an NX piece, stars and bullets); equipment is 'equip' (equip_feed.decide)."""
+    import trade_items
+    return "etc" if trade_items.is_etc(item_id) else "scroll" if stackable else "nx"
+
+
+def rule_share(kind, n):
+    """N / (N + A) of the kind (1 when A is 0); None without N."""
+    if n is None:
+        return None
+    a = RULE_A[kind]
+    return 1.0 if a <= 0 else max(0.0, float(n)) / (max(0.0, float(n)) + a)
+
+
+def rule_bid(kind, fair, n, units=1, accounts=None):
+    """The highest price each that makes a lot of `units` a buy (0: none; no N or no fair: 0)."""
+    sh = rule_share(kind, n)
+    if sh is None or not fair or fair <= 0 or units <= 0:
+        return 0.0
+    return max(0.0, RULE_CAP * fair * sh - RULE_C[accounts or ACCOUNTS][kind] / units)
+
+
+def lot_buy(kind, fair, n, units, price, accounts=None):
+    """True if a lot of `units` at `price` each is a buy: units x (RULE_CAP x fair x N / (N + A) - price) >= C."""
+    sh = rule_share(kind, n)
+    return bool(sh is not None and fair and fair > 0 and price and price > 0 and units and units > 0
+                and units * (RULE_CAP * fair * sh - price) >= RULE_C[accounts or ACCOUNTS][kind])
+
+
+def sale_hours(kind, n):
+    """Middle hours a listing at 0.99 x fair takes to sell (SALE_HOURS; N under 1 taken as 1)."""
+    c, b = SALE_HOURS[kind]
+    return c * max(1.0, float(n or 0.0)) ** -b
+
+
+def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None, n=None, units=1):
     """True if one unit at this price is a buy: at or under the S-curve's bid (item_id: the Etc curve for an item of
     trade_items.ETC_IDS), a stackable only at a fair of STACK_MIN_FAIR or more (USE_S_CURVE). Without it: the factors when
     the feed has them, else the margin trigger above; or, with the item's sigma_log10, SIGMA_BUY standard deviations or
-    more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge)."""
+    more below fair; or at or under RATIO_BUY x fair. name: the item's game name (a Lesser scroll's slot charge).
+    USE_NAC (the live rule): a lot of `units` at price each by the N / (N + A) - C rule (n: the item's N, the feed's n4;
+    None: no buy)."""
+    if USE_NAC:
+        return lot_buy(rule_kind(stackable, item_id), fair, n, units, price)
     if USE_S_CURVE:
         return bool(fair and fair > 0 and price and price > 0 and price <= s_share(stackable, fair, item_id) * fair
                     and (not stackable or fair >= STACK_MIN_FAIR))
@@ -335,10 +398,13 @@ def is_buy(mf, stackable, fair, price, M, sigma=None, name=None, item_id=None):
     return margin(mf, fair, price) >= slot_charge(stackable, M, fair, name) + k_of(M) * price
 
 
-def limit_price(mf, stackable, fair, M, name=None, item_id=None):
+def limit_price(mf, stackable, fair, M, name=None, item_id=None, n=None, units=1):
     """The highest price per unit the trigger buys at (0: never a buy): the S-curve's bid (item_id: the Etc curve for an
     item of trade_items.ETC_IDS), 0 for a stackable under STACK_MIN_FAIR (USE_S_CURVE); else with the
-    factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit."""
+    factors (USE_FACTORS), b(fair) x fair (0: below the model's range), else the margin rule's limit. USE_NAC: the
+    N / (N + A) - C rule's highest price each for a lot of `units` (n: the item's N)."""
+    if USE_NAC:
+        return rule_bid(rule_kind(stackable, item_id), fair, n, units)
     if USE_S_CURVE:
         return (s_share(stackable, fair, item_id) * fair if fair and fair > 0 and (not stackable or fair >= STACK_MIN_FAIR)
                 else 0.0)
@@ -349,11 +415,12 @@ def limit_price(mf, stackable, fair, M, name=None, item_id=None):
     return max(0.0, min(CAP * fair, ((1 - mf["fee"]) * store_price(fair, mf["loc"]) - a) / (1 + k_of(M))))
 
 
-def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None):
+def units_trigger(mf, stackable, qty, fair, price, M, sigma=None, name=None, item_id=None, n=None):
     """THE BUY DECISION (every PC, the money account and the ones sending orders alike): the units of an offer to buy.
-    An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if one unit is a buy (owner, 2026-10-12:
-    "there should be no limit"; only our mesos limit it, buyer.on_page). item_id: an Etc item's own curve (s_curve)."""
-    if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id):
+    An NX piece: 1 if it's a buy. A stat scroll or an Etc item: the WHOLE offer if the whole lot is a buy (owner,
+    2026-10-12: "there should be no limit"; only our mesos limit it, buyer.on_page). n: the item's N (the feed's n4), the
+    N / (N + A) - C rule's (USE_NAC; None: no buy). item_id: an Etc item's own A and C."""
+    if not is_buy(mf, stackable, fair, price, M, sigma, name, item_id, n=n, units=int(qty) if stackable else 1):
         return 0
     return int(qty) if stackable else 1
 
@@ -368,6 +435,8 @@ def units_any_stack(mf, stackable, qty, fair, price, M):
 
 def describe(mf, M):
     """One line for logs: the trigger's numbers at M."""
+    if USE_NAC:
+        return rule_describe()
     if USE_S_CURVE:
         return s_describe()
     return f"M {M:,.0f}: k {k_of(M):.3f}, slot charge {A_PIECE:,} a piece / {A_SCROLL_UNIT:,} a scroll unit"
@@ -381,3 +450,23 @@ def s_describe():
             f"non-stackable floor {nl:g}, top {S_TOP[False]:g}, half-way {nm:,.0f}, steepness {ng:g}; "
             f"the owner's Etc items floor {S_CURVE_ETC[0]:g}, top {S_TOP_ETC:g}, half-way {S_CURVE_ETC[1]:,.0f}, "
             f"steepness {S_CURVE_ETC[2]:g}")
+
+
+def rule_describe():
+    """The N / (N + A) - C rule in one line (logs, the tabs)."""
+    c = RULE_C[ACCOUNTS]
+    return (f"buy a lot of u at p each when u x ({RULE_CAP:g} x fair x N / (N + A) - p) >= C, N the sales weighing half every "
+            f"{RULE_HALF_D:g} days; " + "; ".join(f"{k} A {RULE_A[k]:g}, C {c[k]:,}" for k in ("scroll", "nx", "etc", "equip"))
+            + f" ({ACCOUNTS} account{'s' if ACCOUNTS > 1 else ''})")
+
+
+if __name__ == "__main__":
+    # self-check of the N / (N + A) - C rule: a scroll lot of 10 at 50,000 on a fair of 100,000 with N 270: 0.80 x 100,000
+    # x 270 / 300 = 72,000 a unit, 10 x 22,000 = 220,000 >= 6,000; one unit at 71,000 clears 1,000 < 6,000: no buy
+    assert lot_buy("scroll", 100_000, 270, 10, 50_000) and not lot_buy("scroll", 100_000, 270, 1, 71_000)
+    assert abs(rule_bid("scroll", 100_000, 270, 10) - (72_000 - 600)) < 1e-6 and rule_bid("scroll", 100_000, None) == 0.0
+    assert rule_share("etc", 0) == 1.0 and not lot_buy("nx", 100_000, None, 1, 1)   # (Etc's A 0; no N: no buy)
+    assert units_trigger(SAVED, True, 10, 100_000, 50_000, 0, n=270) == 10 and units_trigger(SAVED, False, 3, 100_000, 50_000, 0, n=270) == 1
+    assert units_trigger(SAVED, True, 10, 100_000, 50_000, 0) == 0   # (a feed without n4: nothing bought)
+    assert abs(sale_hours("scroll", 1) - 26.33) < 1e-9 and sale_hours("equip", 100) < sale_hours("equip", 1)
+    print("buy_rule self-check ok:", rule_describe())

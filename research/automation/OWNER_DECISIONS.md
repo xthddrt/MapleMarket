@@ -877,3 +877,22 @@ this file behind the live code); each cites the commit that carries the owner's 
    sells as fast as one at 0.97-0.98 (middle hours: scrolls 1.9 against 1.8, NX 1.8 against 1.7, Etc 1.6 against 1.8);
    just under fair NX takes 2.7 h; right over fair every kind falls off (2.4 h scrolls and Etc, 3.9 h NX). The
    expected profit of a buy and the Deviation tab's list price follow LIST_AT; the bids stay on fair.
+75. **One fair formula for every item, the champion (2026-12-01)**: "i want equipment and nx and scrolls and etc to all
+   have the exact same fair price formula ... as simple as possible and consistent across all items"; "lets save this as
+   the fair pricing current champion". fair = 0.5 x S + 0.5 x A (log prices) when 1+ ask, else S; S the weighted middle
+   of the last max(6 H, 20) sales, half weight every H sales back, H = max(5, a tenth of the day's sales), 3+ sales; A
+   the 10th percentile of the asks up now (latest reading in 6 h), the priced copy or listing left out, held within
+   S / 1.5 .. S x 1.5. Equipment copies by their identical copies. No smoothing, no +5% thin book, no demand discount,
+   cheapest-ask cap, unsold-copy cap or seller exclusion. Every sale 11-11 to 12-01 by mesos: 11.02% against live's
+   11.27%, better in every kind (research/fairprice/unified). The Fair tab (research/lean/fairmodel.py, fair.VERSION 4)
+   and the equipment table (equip_feed.price, research/lean/equip.py) run it.
+76. **The buy rule N / (N + A) - C (2026-12-01; replaces 56's S-curves, 57's least fairs, 62, 68 and 71's Etc curve)**:
+   "Yes, build it" (research/equip_scrolled/assess_2026-11-30_scurve/FINAL_APPROACH.md). A lot of u units at p each is a
+   buy when u x (0.80 x fair x N / (N + A) - p) >= C; N the item's sales each weighing half every 4 days (the feed's n4;
+   equipment: the identical copies'); A scrolls 30, NX 4, Etc 0, equipment 5 (what 3 offers in 4 at least brought back,
+   the 25th percentile); C one account 6,000 / 2,000 / 4,000 / 8,000, two accounts 4,000 / 250 / 1,000 / 4,000 (the
+   fewest buy trips keeping 95% of the most gained, each kind scored beside the others' picks; buy_rule.ACCOUNTS picks the
+   set, 1 now). No least fair. The store lists every kind at 0.99 x fair (74), equipment too with no 24 h cut ("Yes,
+   same for all"), and a store holding more than its slots lists the most profit an hour on the shelf first
+   (buy_rule.SALE_HOURS, the 50/50 sale-time estimate). Replay 11-11 to 11-27: one account 45 trips a day, +45.16M; two
+   accounts 84, +51.36M; the S-curves 55, +33.58M. Refresh: FINAL_APPROACH.md section 4 (pull the data, A, sale time, C).

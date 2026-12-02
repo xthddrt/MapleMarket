@@ -32,12 +32,15 @@ store.SELL_NX = True   # (NX listed, owner 2026-10-16; the day of scrolls only a
 real = store.SLOTS
 store.SLOTS = 2
 chosen, notes = store.plan(inventory, feed, buys)
-checks.append(("2 slots: the most mesos back (bulk 10 x, the dear single), not the biggest profit",
-               sorted(e["name"] for e in chosen), ["Cheap Bulk", "Dear Single"]))
+# (since 2026-12-01 the slots go to the most profit an hour on the shelf: each listing's profit over the middle hours a
+#  listing of its kind takes to sell, buy_rule.sale_hours; no N in these feed rows: N 1. The NX hat (10k profit, an NX
+#  sells in ~5 h) and the big margin (26k, a scroll in ~26 h) earn the most an hour)
+checks.append(("2 slots: the most profit an hour (the NX hat, the big margin), not the most mesos back",
+               sorted(e["name"] for e in chosen), ["Big Margin", "Hat NX"]))
 store.SLOTS = 3
 chosen, _ = store.plan(inventory, feed, buys)
-checks.append(("3 slots: then the big margin (29k back) over the NX hat (19k back)",
-               sorted(e["name"] for e in chosen), ["Big Margin", "Cheap Bulk", "Dear Single"]))
+checks.append(("3 slots: then the dear single (11k profit) over the bulk (7k)",
+               sorted(e["name"] for e in chosen), ["Big Margin", "Dear Single", "Hat NX"]))
 store.SLOTS = 4
 chosen, _ = store.plan(inventory, feed, buys)
 checks.append(("store order: NX before the scrolls, each by price each, the dearest first (owner, 2026-10-14)",
@@ -115,9 +118,9 @@ _g["a"], _g["w"] = [[50_000, "seller", "cccccccccc"]] + [[120_000, "f%d" % k, "1
 _rower = [round(_fair_of(1002000, _copy, None, ours)) for ours in ((), ("cccccccccc000000", "aaaaaaaaaa000000"))]
 checks.append(("an identical copy we hold, still its seller's live ask in the table: left out of the other's price",
                (_rower[0] < 100_000, _rower[1]), (True, round(10 ** (0.5 * 5 + 0.5 * 5.079181246047625)))))
-checks.append(("held 24 h+ unsold (owner, 2026-11-27): the lowest of fair, the cheapest offer now and the cheapest unsold one "
-               "of the last 3 days (97,000); under 24 h its fair (100,000); no buy known: held long; a cheaper live offer",
-               _got, [100_000, 97_000, 97_000, 96_000]))
+checks.append(("no cut after 24 h since 2026-12-01: the champion fair at any age, 0.5 x the sales (100,000) and 0.5 x the "
+               "live ask (120,000; our own copy at 80,000 left out); a cheaper live ask (96,000) moves it",
+               _got, [109_545, 109_545, 109_545, 97_980]))
 _buyer.equip_table, _ps.copy_stats, store.equip_fair = _tab, _stats, _fair_of
 # The lone buyer scrapes while it holds nothing to sell (owner, 2026-11-25: "if there isn't any items at all the buyer
 # trigger runner also scrapes until the first buy"): nothing = every tab empty by the server's data, never "not known"
@@ -189,8 +192,8 @@ buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in 
 store.LIQUIDATION_TOP = False   # (the kind order these cases check: the rule before OWNER_DECISIONS 28)
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
-checks.append(("2 slots: the NX under 100k (50k) first, then the best scroll (30k); not the 400k NX nor the 9k scroll",
-               sorted(e["name"] for e in chosen), ["Cheap NX", "Mid Scroll"]))
+checks.append(("2 slots: the most profit an hour, both NX (an NX sells in hours, a scroll in a day); not the scrolls",
+               sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX"]))
 store.SLOTS = 4
 chosen, notes = store.plan(inv2, feed2, buys2)
 checks.append(("4 slots: every scroll before the 400k NX; it gets the slot left", sorted(e["name"] for e in chosen),
@@ -198,7 +201,7 @@ checks.append(("4 slots: every scroll before the 400k NX; it gets the slot left"
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2, split={2040556})
 checks.append(("a scroll the other account holds some of too (split) is listed all the same (owner, 2026-10-16 evening)",
-               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Mid Scroll"], False)))
+               (sorted(e["name"] for e in chosen), any("split" in n for n in notes)), (["Cheap NX", "Dear NX"], False)))
 store.LIQUIDATION_TOP = True   # OWNER_DECISIONS 28: the most value (units x our list price) first, whatever the kind
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
@@ -291,11 +294,11 @@ _feed = {**{5000000 + k: {"item_id": 5000000 + k, "fair": 20_000 + k} for k in r
          2070000: {"item_id": 2070000, "fair": 700_000}}
 _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(n)}, _feed, [], listed=listed)[0]
                                     if store.is_gear(e))
-checks.append(("20 NX: 18 NX listed, no equipment or stars",
-               (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))
-checks.append(("17 NX: and the one most valuable piece of equipment (900k)", _pick(17), ["Gear 0"]))
-checks.append(("16 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
-               _pick(16), ["Gear 0", "Subi Throwing-Stars"]))
+# (since 2026-12-01 by profit an hour: the 700k stars and each piece of equipment earn more an hour than a 20k NX, so they
+#  take their slots first and 14 NX the rest)
+checks.append(("20 NX: the stars and the three pieces first (the most profit an hour), 14 NX in the rest",
+               (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)),
+               (18, ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"])))
 checks.append(("5 NX: and every piece of equipment and the stars (room for them all)", _pick(5),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
 checks.append(("... with one piece already in the store (filled again after a stop): the rest",

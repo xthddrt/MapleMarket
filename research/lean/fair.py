@@ -42,8 +42,8 @@ import fairmodel as M  # noqa: E402
 import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visits)
 import trade_items  # noqa: E402
 
-VERSION = 3   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
-              #  2026-11-30: every line drawn again)
+VERSION = 4   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
+              #  2026-11-30; 4: the champion fair, 0.5 / 0.5, 1+ ask, no smoothing, 2026-12-01: every line drawn again)
 OVERLAP_H = 2.0       # (owner, 2026-11-29: "the refresh which uses last 12 hours ... is overkill". Every PC uploads its scans
                       #  in order; in the 2 weeks to 11-29 99.9% arrived within 30 min of the newest scan, crawls end in
                       #  seconds, sales come ~10 min after their scan. The only later ones, 91 scans in 5 episodes 5-8 h
@@ -659,7 +659,8 @@ def _item_rows(item, w, r, s, fin, eq, q2l, cut_old, cut_new, t_end, last):
            "last_sale": ms(tab[-1, 0]) if len(tab) else None, "last_price": rnd(tab[-1, 1], 6) if len(tab) else None,
            "offers_now": int(len(set(lcode.tolist()))), "ask_now": ask_now, "listed_now": listed,
            "listed_days": rnd(listed / per_day, 4) if per_day > 0 else None,
-           "first_seen": ms(t_first if t_first is not None else T), "timed": n_timed}
+           "first_seen": ms(t_first if t_first is not None else T), "timed": n_timed,
+           "n4": rnd(float((0.5 ** ((T - tab[:, 0]) / 4.0)).sum()), 4) if len(tab) else 0.0}   # (N, buy_rule.RULE_HALF_D)
     return hist or None, recent, row
 
 

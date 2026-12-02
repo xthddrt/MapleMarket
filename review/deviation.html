@@ -136,7 +136,10 @@
     curve's share of fair × fair; an offer at or under it is a buy (<b>S-curve buys</b>). <b>New NX cut</b>: an NX item
     first seen lately has its fair cut for both bids, as the live buyer does: by half at first sight, the cut halving
     every 12 hours (a new item's fair starts high and falls within a day; owner, 2026-11-25). <b>Live bid</b> and <b>Live
-    buys</b>: the live buyer's S-curve (buy_rule.py; its numbers change at the owner's request, not with a refit). Rows: <b>green</b> both buy; <b>amber "ADDS"</b> only
+    buys</b>: the live buyer's rule (buy_rule.py), since 2026-12-01 N / (N + A) − C: a lot of u units at p each is bought when
+    u × (0.80 × fair × N ÷ (N + A) − p) ≥ C, N the item's sales each weighing half every 4 days (the Fair tab's at its last
+    refresh), A and C per kind; the bid shown is the highest price each for the offer's own lot. The S-curve boxes below
+    are the rule before, kept to compare. Rows: <b>green</b> both buy; <b>amber "ADDS"</b> only
     the S-curve; <b>grey "DROPS"</b> only the live buyer.
     The S-curve (owner, 2026-11-19; the live buyer's rule since, replacing the margin rule and the σ and × fair triggers): the
     cap (0.80 × fair) is the owner's ("i will never buy an item unless price/fair is 0.8 or less", 2026-11-27); each kind's
@@ -171,6 +174,16 @@ let LIVE_CURVE = BUILTIN;
 // nonstackables is 40k which is what it already is"): the export's meta.live_min (buy_rule.STACK_MIN_FAIR, the buyer's
 // PIECE_MIN_FAIR), else these. Both the S-curve's buys and the live buyer's keep to it.
 let LIVE_MIN = {S: 10000, N: 40000, E: 10000};
+// The live buyer's rule since 2026-12-01 (buy_rule.USE_NAC): a lot of u units at p each is a buy when
+// u x (cap x fair x N / (N + A) - p) >= C, A and C per kind (the export's meta.live_rule; N its row's n4). None: the S-curve.
+let LIVE_RULE = null;
+const ruleKind = r => ({S: "S", E: "E", N: "N", R: "R"})[r.kind];
+function ruleBid(r) {   // (the highest price each that makes the offer's lot a buy; null: no N or no fair)
+  const k = ruleKind(r);
+  if (!LIVE_RULE || !k || r.n4 == null || !(r.fair > 0)) return null;
+  const A = LIVE_RULE.A[k], C = LIVE_RULE.C[k], u = k === "S" || k === "E" ? Math.max(1, r.units || 1) : 1;
+  return Math.max(0, LIVE_RULE.cap * tfair(r) * (A > 0 ? r.n4 / (r.n4 + A) : 1) - C / u);
+}
 const minFair = r => r.kind === "S" ? LIVE_MIN.S : r.kind === "E" ? LIVE_MIN.E ?? LIVE_MIN.S : LIVE_MIN.N;
 // The Etc curve (kind E): the refit doesn't fit it, so the boxes start at the live buyer's (an export before 2026-11-30:
 // none, the built-in numbers)
@@ -199,8 +212,8 @@ function recompute() {
   for (const r of DATA) {
     r.my_cbid = r.fair > 0 ? curveShare(r, C) * tfair(r) : null;
     r.my_buys = r.my_cbid != null && r.fair >= minFair(r) && r.price <= r.my_cbid ? 1 : 0;
-    r.live_bid = r.fair > 0 ? curveShare(r, LIVE_CURVE) * tfair(r) : null;
-    r.live_buys = r.live_bid != null && r.fair >= minFair(r) && r.price <= r.live_bid ? 1 : 0;
+    r.live_bid = LIVE_RULE ? ruleBid(r) : r.fair > 0 ? curveShare(r, LIVE_CURVE) * tfair(r) : null;
+    r.live_buys = r.live_bid != null && (LIVE_RULE ? r.live_bid > 0 : r.fair >= minFair(r)) && r.price <= r.live_bid ? 1 : 0;
   }
   summary(C);
   apply();
@@ -331,6 +344,7 @@ Promise.all([fetch("/api/deviation").then(r => r.ok ? r.json() : Promise.reject(
   LIVE = {fee: m.fee ?? 0.03};
   if (m.live_curve) LIVE_CURVE = m.live_curve;
   if (m.live_min) LIVE_MIN = m.live_min;
+  if (m.live_rule) LIVE_RULE = m.live_rule;
   setCurve(FITTED);
   $("meta").innerHTML = `<b>${fmt(m.n)}</b> offers of the items we buy, seen ${esc(m.since.replace("T", " "))} to ` +
     `${esc(m.until.replace("T", " "))} (the last ${m.hours} h)` + (m.n_sold != null ? `, and <b>${fmt(m.n_sold)}</b> sales of them seen in those hours ` +

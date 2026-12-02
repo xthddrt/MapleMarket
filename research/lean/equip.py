@@ -2,6 +2,11 @@
 makes in one pass over the whole snapshot (the Equipment deviation tab, the buyer's price table, the Fair price tab's
 equipment factors and labels), from the rows of the last day and what is kept of the ones before.
 
+SINCE 2026-12-01 a copy's fair is THE CHAMPION FAIR every item has (equip_feed.price; research/fairprice/unified):
+0.5 S + 0.5 A, S the weighted middle of the group's last max(6 H, 20) sales (half weight every H sales back, H = max(5, a
+tenth of the day's sales)), A the 10th percentile of its live asks (1 or more) held within S / 1.5 .. S x 1.5, only the
+copy itself left out; each row's buy limit is the N / (N + A) - C rule's (buy_rule.py). What follows is the rule before.
+
 The rule is that file's (its docstring): a copy's group is its item, stats and slots left; its fair price at a time is
 half the weighted median of the group's last LAST_N sales before it (less its own seller's and copy's; 3 or more) and
 half the 10th percentile of the group's live asks by other sellers (3 or more; an ask over EF.ASK_MAX x those sales'
@@ -44,7 +49,8 @@ REPO = os.path.dirname(RESEARCH)
 for _p in (os.path.join(RESEARCH, "equip_scrolled"), REPO):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
+import data as ED  # noqa: E402
+import buy_rule as BR_  # noqa: E402  (the live rule's numbers, for the Equipment page)  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 import equip_feed as EF  # noqa: E402
 
 WINDOW_H = 24      # the Equipment deviation tab's hours
@@ -53,7 +59,8 @@ REPRICE_H = 4      # every row of the last REPRICE_H hours priced again at each 
                    #  (99.9% of scans arrive within 30 min) or a copy back in its shop after a read without it (0.27% of the
                    #  copies of 3 days to 11-29 came back more than 4 h later; the whole pass counts those as listed between).
                    #  The tab's older rows are kept as priced (e_tab) and shown from there.)
-LAST_N = 20
+LAST_N = 30   # (the champion's window for a group under 50 sales a day, max(6 H, 20) at H 5; was 20 until 2026-12-01.
+              #  shortcut: a group selling 50+ a day gets 30, not 6 H; upgrade if such groups matter for buying)
 LIVE_H = 6
 H = 3600 * 1000
 BASE_N = 50
@@ -663,11 +670,13 @@ def _price(self, lo, hi, sales, fresh):
         for i, k in zip(g.tolist(), np.searchsorted(ts, A_["t"][g]).tolist()):
             if k < EF.IDENT_MIN or not mine[i]:
                 continue
-            e = sold[max(0, k - LAST_N):k]
-            e = e[(A_["seller"][e] != A_["seller"][i]) & ~((A_["serial"][e] == A_["serial"][i]) & (A_["serial"][i] >= 0))]
+            e = sold[:k]   # (the champion: only the copy itself left out; half weight every H sales, the last max(6 H, 20))
+            e = e[~((A_["serial"][e] == A_["serial"][i]) & (A_["serial"][i] >= 0))]
             ns[i] = len(e)
             if len(e) >= EF.IDENT_MIN:
-                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / EF.IDENT_HL))
+                hl = max(EF.HL_MIN, EF.HL_SHARE * int((A_["t"][e] > A_["t"][i] - 24 * H).sum()))
+                e = e[-int(max(6 * hl, 20)):]
+                S[i] = wmedian(y[e], 0.5 ** (np.arange(len(e))[::-1] / hl))
     ident = ns >= EF.IDENT_MIN
     c1, base, fb = np.full(n, np.nan), np.full(n, np.nan), np.zeros(n, int)
     hist = {}
@@ -677,13 +686,11 @@ def _price(self, lo, hi, sales, fresh):
     for i in np.flatnonzero(ident).tolist():
         item, c = int(A_["item"][i]), int(A_["cell"][i])
         P, W, C = live(item, int(A_["t"][i]), int(A_["serial"][i]))
-        p = P[(C == c) & (W != A_["seller"][i])]
-        keep_ = p <= S[i] + ASK_LOG_MAX   # (an ask over EF.ASK_MAX x the sales: no offer, equip_feed.price)
-        nx[i], p = len(p) - int(keep_.sum()), p[keep_]
+        p = P[C == c]   # (every live ask of the group but the copy's own: live() leaves out its serial)
         if len(p):
             c1[i] = p.min()
-        if len(p) >= EF.MIN_ASKS:
-            A[i], na[i] = pct(p, EF.ASK_Q), len(p)
+        if len(p) >= EF.MIN_ASKS:   # (held within S / 1.5 .. S x 1.5: the champion's band)
+            A[i], na[i] = min(max(pct(p, EF.ASK_Q), S[i] - EF.ASK_BAND), S[i] + EF.ASK_BAND), len(p)
         tg, yg = hist.get(item, ((), ()))
         k = np.searchsorted(tg, A_["t"][i])
         if k:
@@ -724,8 +731,7 @@ def _evidence(w, i):
     ev = {"s5": round(10 ** float(w["S"][i]))}
     if w["na"][i]:
         P, W, C = w["live"](int(R["item"][i]), int(R["t"][i]), int(R["serial"][i]))
-        p = np.sort(P[(C == R["cell"][i]) & (W != R["seller"][i])])
-        p = p[p <= w["S"][i] + ASK_LOG_MAX]
+        p = np.sort(P[C == R["cell"][i]])   # (the champion's asks: every one but the copy's own)
         ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(w["A"][i]))
     if w["nx"][i]:
         ev["x"] = int(w["nx"][i])   # (asks over EF.ASK_MAX x the sales, left out)
@@ -806,10 +812,11 @@ def _write(self, out, hours=WINDOW_H):
         g = sales_at[item].get(c, [])
         k = bisect.bisect_left(g, (ti,))
         P, W, C = w["live"](item, ti, int(R["serial"][i]))
-        m = (C == c) & (W != R["seller"][i])
+        m = C == c   # (the copy's own ask left out by live(); its seller's other copies count)
         sv = stood(item, c, ti, seller, serial)
         grp = {"s": [[p, sl, sr, ts] for ts, p, sl, sr in g[max(0, k - LAST_N):k]],
-               "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [[sv, "", None]] if sv is not None else []}
+               "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [[sv, "", None]] if sv is not None else [],
+               "n4": sum(0.5 ** ((ti - x[0]) / (EF.HALF_D * 24 * H)) for x in g[:k]), "n4_ms": ti}   # (N from every earlier sale)
         return EF.price(grp, seller, serial, now_ms=ti), sv
     # this run's rows of the tab priced and kept (e_tab), the ones it prices again taken out first; then every kept row
     # of the last `hours` written as the tab shows it now (its kind, label and spread as they are now)
@@ -859,7 +866,8 @@ def _write(self, out, hours=WINDOW_H):
     meta = {"since": local(since), "until": local(until), "hours": hours, "n": len(out_rows), "n_timed": timed, "n_unpriced": unpriced,
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": 0.03, "spread": spread,
             "sales": st.execute("SELECT COUNT(*) FROM e_sale").fetchone()[0] + n_fresh,
-            "listed": st.execute("SELECT COUNT(*) FROM e_copy").fetchone()[0] + int((mine & ~real & (t > keep)).sum()), "last_n": LAST_N}
+            "listed": st.execute("SELECT COUNT(*) FROM e_copy").fetchone()[0] + int((mine & ~real & (t > keep)).sum()), "last_n": LAST_N,
+            "rule": {"cap": BR_.RULE_CAP, "A": BR_.RULE_A["equip"], "C": BR_.RULE_C[BR_.ACCOUNTS]["equip"], "half_d": BR_.RULE_HALF_D}}   # (the page's bid)
     os.makedirs(out, exist_ok=True)
     tmp = os.path.join(out, "quotes.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
@@ -884,18 +892,21 @@ def _write(self, out, hours=WINDOW_H):
     # live asks now
     t_cut = int(t[mine].max()) + 1 if mine.any() else w["hi"] + 1
 
-    def groups_of(item, last, count):
+    n4_at = lambda ts: 0.5 ** ((t_cut - ts) / (EF.HALF_D * 24 * H))   # noqa: E731  (a sale's weight in N at the table's time)
+
+    def groups_of(item, last, count, n4):
         """An item's groups with enough sales, this run's sales not kept yet added: '"<item>":{...}' or None."""
         for i in fresh.get(item, ()):
             c = int(R["cell"][i])
             count[c] = count.get(c, 0) + 1
+            n4[c] = n4.get(c, 0.0) + n4_at(int(t[i]))
             last.setdefault(c, []).append([round(float(R["price"][i])), names[int(R["seller"][i])], skeys.get(int(R["serial"][i])),
                                            int(t[i])])
         groups = {}
         for c, rows in last.items():
             if count[c] >= EF.IDENT_MIN:
                 final, L = self.finals[(item, c)]
-                groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": [], "w": []})
+                groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": [], "w": [], "n4": round(n4.get(c, 0.0), 4), "n4_ms": t_cut})
         if groups:   # each copy listed in the last STOOD_D days, at its latest listing, not seen sold since (equip_feed.price)
             sold = dict(st.execute("SELECT serial, MAX(t) FROM e_sale WHERE item = ? AND serial IS NOT NULL GROUP BY serial", (item,)))
             for c, p, seller, serial, ta in st.execute("SELECT cell, price, seller, serial, MAX(t) FROM e_ask WHERE item = ? "
@@ -922,14 +933,17 @@ def _write(self, out, hours=WINDOW_H):
         return f'"{item}":' + js(dict(groups.values())) if groups else None
     tmp = os.path.join(out, "equip_feed.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:
+        import buy_rule
         fh.write('{"meta":' + js({"snapshot_ms": t_cut - 1, "generated_ms": int(datetime.now().timestamp() * 1000), "curve": EF.CURVE,
+                                  "rule": {"cap": buy_rule.RULE_CAP, "A": buy_rule.RULE_A["equip"], "C": buy_rule.RULE_C[buy_rule.ACCOUNTS]["equip"],
+                                           "half_d": buy_rule.RULE_HALF_D},
                                   "min_fair": EF.MIN_FAIR, "cons_n": EF.CONS_N, "last_n": LAST_N}) + ',"items":{')
-        cur, last, count, n, done = None, {}, {}, 0, set()
+        cur, last, count, n4, n, done = None, {}, {}, {}, 0, set()
 
         def flush():
             nonlocal n
             if cur is not None and cur in self.typ:
-                got = groups_of(cur, last, count)
+                got = groups_of(cur, last, count, n4)
                 if got:
                     fh.write(("," if n else "") + got)
                     n += 1
@@ -937,15 +951,16 @@ def _write(self, out, hours=WINDOW_H):
         for item, c, p, seller, serial, ts in st.execute("SELECT item, cell, price, seller, serial, t FROM e_sale ORDER BY item, cell, t, sid"):
             if item != cur:
                 flush()
-                cur, last, count = item, {}, {}
+                cur, last, count, n4 = item, {}, {}, {}
             count[c] = count.get(c, 0) + 1
+            n4[c] = n4.get(c, 0.0) + n4_at(ts)
             rows = last.setdefault(c, [])
             rows.append([round(p), seller, serial, ts])
             if len(rows) > LAST_N:
                 rows.pop(0)
         flush()
         for item in sorted(set(fresh) - done):   # (an item whose every sale is of this run)
-            cur, last, count = item, {}, {}
+            cur, last, count, n4 = item, {}, {}, {}
             flush()
         fh.write("}}")
     os.replace(tmp, os.path.join(out, "equip_feed.json"))

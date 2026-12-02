@@ -47,7 +47,10 @@ iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": BR.PIECE_MIN_FAIR, "E": BR.STACK_MIN_FAIR}   # (an Etc item: a stackable's)
 WINDOW_H = 24
 OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
-COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "sold"]
+COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "n4", "sold"]
+# (n4: the item's N, its sales each weighing half every 4 days, at the Fair tab's table time: the live rule's N since
+#  2026-12-01 (buy_rule.USE_NAC). shortcut: the table's N for every offer of the window, not N at the offer's own time;
+#  upgrade if the tab's live bids need to match the buyer's to the mesos)
 # (sold: 1 for a sale seen in the window, at the price and units it sold at, its fair and sigma those when it was seen
 #  sold; 0 for an offer seen listed. Owner, 2026-11-26: "all sold including what we haven't seen before and ones we would
 #  have bought": most bargains are bought before a visit sees them listed, so they are seen only sold)
@@ -69,6 +72,18 @@ def live_curve():
     side = lambda st: dict(zip(("lo", "top", "mid", "g"), BR.s_curve(st)))
     return {"hi": BR.S_CEILING, "S": side(True), "N": side(False),
             "E": dict(zip(("lo", "top", "mid", "g"), BR.s_curve(True, next(iter(trade_items.ETC_IDS)))))}
+
+
+def live_rule():
+    """The live buyer's N / (N + A) - C rule for the page (meta "live_rule"; since 2026-12-01): the cap and each kind's A and
+    C by the page's kinds ("S" a stat scroll, "N" an NX piece, "R" stars and bullets, "E" the owner's Etc items); None
+    when it isn't the live rule."""
+    if not getattr(BR, "USE_NAC", False):
+        return None
+    k = {"S": "scroll", "N": "nx", "R": "nx", "E": "etc"}
+    c = BR.RULE_C[BR.ACCOUNTS]
+    return {"cap": BR.RULE_CAP, "A": {p: BR.RULE_A[q] for p, q in k.items()}, "C": {p: c[q] for p, q in k.items()},
+            "half_d": BR.RULE_HALF_D, "accounts": BR.ACCOUNTS}
 
 
 def fair_line(key):
@@ -106,7 +121,7 @@ def items(db, buy):
                 else ("S" if iid in stack_ids else "N") if iid in buy else None)
         if kind:
             out[iid] = {"fair": r["fair"], "sigma_log10": math.log10(1 + r["sigma_pct"] / 100),
-                        "sales_24h": r.get("sales_24h"), "kind": kind,
+                        "sales_24h": r.get("sales_24h"), "kind": kind, "n4": r.get("n4"),
                         # (a new NX piece: cut for the trigger; stars and bullets not, as buy_rule.trigger_fair)
                         "new_seen": BR.first_seen_new(r.get("first_seen"), first_ms) if kind == "N" else None}
     return out
@@ -197,13 +212,13 @@ def build(db_path, hours=WINDOW_H):
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-                    round(BR.new_nx_share(r.get("new_seen"), iso_ms(t)), 3), was_sold])
+                    round(BR.new_nx_share(r.get("new_seen"), iso_ms(t)), 3), r.get("n4"), was_sold])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
             "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
             # the live buyer's S-curve (the page's Live bid / Live buys; OWNER_DECISIONS 56), the Etc items' too
-            "live_curve": live_curve(),
+            "live_curve": live_curve(), "live_rule": live_rule(),
             "live_min": LIVE_MIN, "fee": mf["fee"]}   # (the page's what-if controls start from these)
     return {"meta": meta, "cols": COLS, "rows": out, "timed": timed}
 

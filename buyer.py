@@ -17,7 +17,9 @@ have enough Mesos.", or another one when the seller is changing the shop) -> Esc
 (room_crawler.dismiss_popup). After a buy attempt Esc no longer leaves the shop: room_crawler.leave_shop then clicks
 LEAVE STORE (it tries Esc first, then LEAVE STORE). Every attempt and its outcome go to logs/buys.jsonl.
 
-THE BUY TRIGGER (owner, 2026-11-19, OWNER_DECISIONS 56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
+THE BUY TRIGGER since 2026-12-01: buy_rule.units_trigger with the N / (N + A) - C rule (buy_rule.USE_NAC; the feed's n4 is
+N; equipment: equip_feed.decide, the same rule on the copy's champion fair). Until then (owner, 2026-11-19, OWNER_DECISIONS
+56): buy_rule.units_trigger with the S-curve (buy_rule.USE_S_CURVE):
 a unit is bought at or under fair x buy_rule.s_share(stackable, fair, item_id), the Deviation tab's rule (the owner's
 Etc items, trade_items.ETC_IDS, on their own Etc curve: buy_rule.S_CURVE_ETC, 2026-11-30), a stackable only at a
 fair of buy_rule.STACK_MIN_FAIR (10,000) or more and a piece at PIECE_MIN_FAIR (40,000) or more (owner, 2026-11-26). Until 2026-11-19 (and
@@ -243,7 +245,7 @@ def order_units(order):
     want = buy_rule.units_trigger(mf, stackable, int(order.get("units") or order["bundle_size"]), fair, each,
                                   trading_mesos(mf), row.get("sigma_log10"), game_name(order.get("item_id"),
                                                                                        order.get("item_name")),
-                                  item_id=order.get("item_id"))   # (an Etc item: its own curve, buy_rule.s_curve)
+                                  item_id=order.get("item_id"), n=row.get("n4"))   # (N / (N + A) - C: the feed's N)
     if want <= 0 or (stackable and want < order["bundle_size"]):
         return 0, (f"declined by the buy rule here (the feed or M changed since it was sent?): margin "
                    f"{buy_rule.list_profit(row['fair'], each):,.0f} at {each:,.0f} (fair {row['fair']:,.0f}"
@@ -662,7 +664,7 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
             M = trading_mesos(mf)
             stackable = row["kind"] == "stackable"
             want = buy_rule.units_trigger(mf, stackable, int(available), buy_rule.trigger_fair(row), each, M, row.get("sigma_log10"),
-                                          game_name(it["item_id"], it["item_name"]), item_id=it["item_id"])
+                                          game_name(it["item_id"], it["item_name"]), item_id=it["item_id"], n=row.get("n4"))
             if want <= 0 or (stackable and want < it["bundle_size"]):
                 near_miss(it, first_slot, row, mf, stackable, each, M)
                 continue
@@ -704,7 +706,9 @@ def on_page(page, first_slot, hwnd, anchor, seller, room):
                                                          game_name(it["item_id"], it["item_name"]))),
                        rule_limit=round(buy_rule.limit_price(mf, row["kind"] == "stackable", buy_rule.trigger_fair(row), M,
                                                              game_name(it["item_id"], it["item_name"]),
-                                                             item_id=it["item_id"]), 1),
+                                                             item_id=it["item_id"], n=row.get("n4"),
+                                                             units=int(available) if row["kind"] == "stackable" else 1), 1),
+                       rule_n=row.get("n4"),
                        rule_units=want, margin_each=round(buy_rule.list_profit(row["fair"], each), 1),
                        expected_profit=round(buy_rule.list_profit(row["fair"], each, units)))
             _z = buy_rule.sd_below(row["fair"], each, row.get("sigma_log10"))   # (OWNER_DECISIONS 38)
@@ -855,8 +859,9 @@ def near_miss(it, first_slot, row, mf, stackable, each, M):
     "not acted on, i don't understand why were they not": the live feed's fair, the limit it gives and the feed's age,
     so every "why not" can be answered afterwards, tools/missed_triggers.py; the server keeps these lines)."""
     try:
+        units = int((it.get("quantity") or 0) or it["bundle_size"]) if stackable else 1
         lim = buy_rule.limit_price(mf, stackable, buy_rule.trigger_fair(row), M, game_name(it["item_id"], it["item_name"]),
-                                   item_id=it["item_id"])
+                                   item_id=it["item_id"], n=row.get("n4"), units=units)
         if not lim or each > NEAR_MISS * lim:
             return
         age = (time.time() * 1000 - _feed["meta"]["snapshot_ms"]) / 60000

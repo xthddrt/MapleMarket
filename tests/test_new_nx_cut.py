@@ -20,12 +20,13 @@ checks = [("first sight: half the fair", tf(nx(0)), 100_000),
           ("an NX item known all along (no first sight in the feed)", tf({"kind": "NX piece", "fair": 200_000, "first_seen_ms": None}), 200_000),
           ("a feed from before the field", tf({"kind": "NX piece", "fair": 200_000}), 200_000),
           ("a new stat scroll: no cut", tf({"kind": "stackable", "fair": 9_000, "first_seen_ms": NOW}), 9_000),
-          # this morning's order 88: Dark Musician Headphones at 124,000, fair 214,071, first seen 2.2 h before
-          ("a buy by the plain fair", buy_rule.is_buy(None, False, 214_071, 124_000, None), True),
+          # this morning's order 88: Dark Musician Headphones at 124,000, fair 214,071, first seen 2.2 h before (N 100: the
+          # N / (N + A) - C rule since 2026-12-01)
+          ("a buy by the plain fair", buy_rule.is_buy(None, False, 214_071, 124_000, None, n=100), True),
           ("... not by a 2.2 h old item's", buy_rule.is_buy(None, False, buy_rule.trigger_fair(
-              {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 124_000, None), False),
+              {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 124_000, None, n=100), False),
           ("... a deep enough offer still is", buy_rule.is_buy(None, False, buy_rule.trigger_fair(
-              {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 60_000, None), True)]
+              {"kind": "NX piece", "fair": 214_071, "first_seen_ms": NOW - 2.2 * H}, NOW), 60_000, None, n=100), True)]
 D0 = NOW - 20 * 24 * H   # our data's first scan
 checks += [("new: first seen after the data's first 3 days", buy_rule.first_seen_new(D0 + 4 * 24 * H, D0), D0 + 4 * 24 * H),
            ("first seen while our data was starting: traded all along, not new", buy_rule.first_seen_new(D0 + 2 * 24 * H, D0), None),

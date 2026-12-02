@@ -97,7 +97,10 @@ HALF_LIFE_MIN = 5.0   # H = max(HALF_LIFE_MIN, HALF_LIFE_SHARE x the item's sale
 HALF_LIFE_SHARE = 0.1
 S_DAY = 1.0
 ASK_Q = 0.10          # the ask quantile in A (0.20 until 2026-10-16)
-ASK_W = 0.2           # A's weight in raw (S's: 1 - ASK_W), every item (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
+ASK_W = 0.5           # A's weight in raw (S's: 1 - ASK_W), every item: THE CHAMPION FAIR (owner, 2026-12-01, "lets save this as
+                      # the fair pricing current champion"; research/fairprice/unified/README.md: one formula for every item,
+                      # equipment copies too: 0.5 / 0.5, 1+ ask, A held within S / 1.5 .. S x 1.5, no +5% thin book, no smoothing;
+                      # every sale 11-11 to 12-01 by mesos 11.02% against 11.27%, better in every kind). Was 0.2 (owner, 2026-11-19; 0.5 stat scrolls / 0.8 NX / 0.6
                       # the rest from 2026-11-15, 0.6 from 2026-10-16, 0.4 until then)
 ASK_BAND = np.log10(1.5)   # A kept within S / 1.5 .. S x 1.5, so the asks move fair by at most 8% (owner, 2026-11-30: Gloves
                            # Accuracy Scroll: Intermediate's only live listings were mispriced at 1.3-1.7M, 12x its ~120k sales, and A
@@ -105,8 +108,8 @@ ASK_BAND = np.log10(1.5)   # A kept within S / 1.5 .. S x 1.5, so the asks move 
                            # items; scratch askcap.py on the live lean code): miss 10.90% -> 10.88%, never worse by group or half;
                            # an upside-only cap, leaving such asks out of the book, or sales 3x off left out of S scored the same or worse)
 ASK_W_GROUP = {}      # A's weight by group, none now (was {'stat scroll': 0.5, 'NX': 0.8}, owner 2026-11-15)
-MIN_ASKS = 3          # fewer live asks: fair = S x 1.05 (THIN_GROUP: x 1 for stat scrolls and equipment)
-THIN_BOOK = np.log10(1.05)
+MIN_ASKS = 1          # fewer live asks: fair = S (the champion; was 3, and S x 1.05 under them but for stat scrolls and equipment)
+THIN_BOOK = 0.0
 # By kind of item, fitted again on 2026-11-22 after the data fixes of that day (owner: "re-assess with our improved data
 # what fair formulation is most optimal ... split it by scrolls, nx, stars and clean equipments and all others ... if
 # you settle on say 10% ask then just interpolate between the offers ... test what is the best fit for the items
@@ -122,8 +125,8 @@ THIN_BOOK = np.log10(1.05)
 #   - equipment: twice the half-life fits better on each of the 7 days (25.60 -> 25.48%, +-0.03); NX worse on each
 #   - the 10th percentile interpolated between the offers: the same or better in every group (at most 0.02)
 EQUIPMENT = 'other equipment'    # (export_fair.py's group of an equipment item: its clean normal copy's line)
-THIN_GROUP = {'stat scroll': 0.0, EQUIPMENT: 0.0}   # what is added to S under MIN_ASKS live asks; others THIN_BOOK
-HL_SCALE_GROUP = {EQUIPMENT: 2.0}                   # the sales' half-life as a multiple of H; others 1
+THIN_GROUP = {}       # what is added to S under MIN_ASKS live asks, by group; others THIN_BOOK (the champion: nothing)
+HL_SCALE_GROUP = {}   # the sales' half-life as a multiple of H, by group; others 1 (was x2 for equipment items until 2026-12-01)
 AGE_CAP = 6.0 / 24    # an ask reading older than this is not live
 N_MISS = 50           # sales in sigma_item
 MIN_ITEM_SALES = 10   # fewer: sigma_group (= buy_rule.MIN_SALES: an item under it is never a sigma-trigger buy)
@@ -136,8 +139,8 @@ SIGMA_MIN = 0.005     # sigma's floor (owner, 2026-11-15: the Deviation tab mark
                       # real sigma then was 0.006
 SCROLLS, NX = 'stat scroll', 'NX'
 TICK = 15.0 / 1440    # the smoother's clock (days)
-ALPHA = 0.25          # level: share of a tick's surprise taken (0.10 until 2026-11-19)
-BETA = 0.05           # trend: share of the level's move
+ALPHA = 1.0           # level: share of a tick's surprise taken. The champion has no smoothing: 1.0 / 0.0 make the fair the
+BETA = 0.0            # last tick's raw (was 0.25 / 0.05 from 2026-11-19 to 12-01, 0.10 before)
 SNAP = np.log10(1.5)  # raw this far from the fair the smoother expected: fair = raw, trend 0 (owner, 2026-11-24, Tania Cloak
                       # after maintenance: 50k -> 850k in an hour, the trend carried the fair to 1.19M with no sale or raw over
                       # 1.0M / 887k; this cut its peak to 874k. Every sale 11-17 to 11-24 22:11, fair just before it, mean miss:

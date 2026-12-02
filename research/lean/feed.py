@@ -5,7 +5,7 @@ price feed ... literally as minimal of a run for updated price for buy trigger a
 No model run of its own: each item's fair, sigma and sales counts are the table's (fair.py, this run's), in the file
 research/optimize/export_feed.py wrote (central/feed_web/items.json, a row an item by item_id). Added from the game's
 item table: whether it stacks (strategy.stackable's rule, as the Deviation tab's) and how many fit a slot. What the
-buy rule reads of a row: fair, kind, n_sales (buy_rule.py's S-curve; buyer.py); the rest is logged beside a buy.
+buy rule reads of a row: fair, kind, n_sales, n4 (buy_rule.py's N / (N + A) - C rule; buyer.py); the rest is logged beside a buy.
 
 Not as export_feed.py's: an item we don't trade has the Fair tab's price (it had the older fair_v3's), an equipment
 item its clean normal copy's (equipment is bought from the equipment table, equip_feed.json, never from this file);
@@ -66,10 +66,11 @@ def build(db, st, fair_out):
             "stock_cap": None, "slot_units": (slot.get(iid) or None) if kind == "stackable" else 1,
             "avg_units_12h": fair.rnd(r["units_24h"] / 2, 4), "net_24h": None, "roi_24h": None, "sales_24h": r["sales_24h"],
             "n_sales": r["sales"], "last_sale_ms": r["last_sale"], "stat_typical": None,
+            "n4": r.get("n4"),   # (N: the sales each weighing half every 4 days, buy_rule's N / (N + A) - C rule; none: no buy)
             "first_seen_ms": buy_rule.first_seen_new(r["first_seen"], table["meta"]["first_ms"])})   # (buy_rule.trigger_fair)
     m = table["meta"]
     meta = {"generated_ms": m["generated_ms"], "snapshot_ms": m["snapshot_ms"], "fair_model": "the Fair price tab's (research/lean)",
-            "rule": "buy_rule.py's S-curve on fair (buy_limit and sell_at here: logged only)",
+            "rule": "buy_rule.py's N / (N + A) - C rule on fair and n4 (buy_limit and sell_at here: logged only)",
             "b": R["B_KIND"], "sell_frac": R["SELL_FRAC"], "sell_loc": R["SELL_LOC"], "cap_frac": R["CAP_FRAC"],
             "min_edge": R["MIN_EDGE"], "min_roi_kind": R["MIN_ROI_KIND"], "min_sales": buy_rule.MIN_SALES,
             "buy_filter_net": R["BUY_FILTER_NET"], "buy_filter_slot_gain": R["BUY_FILTER_SLOT_GAIN"],

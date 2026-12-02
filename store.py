@@ -648,8 +648,13 @@ def npc_only(copy):
     return bool(copy and copy.get("serial") and equip_feed.serial_key(copy["serial"]) in keys)
 
 
+_equip_n = {}   # (item, serial) -> the copy's N when equip_fair last priced it
+
+
 def equip_fair(item_id, copy, bought_at=None, ours=()):
-    """What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
+    """SINCE 2026-12-01: the copy's champion fair (equip_feed.price's "fair"; owner: "Yes, same for all"), at any age: no
+    cut after UNSOLD_H hours; bought_at is not used. Until then, as follows.
+    What an equipment copy we hold is worth to sell, by the Equipment tab's table (buyer.equip_table; equip_feed.price
     on the sales of copies with its stats and slots left, its own earlier sale, the one we bought it in, left out by
     its serial): its fair, or with under 10 such sales the lower of that and the cheapest identical copy another seller
     lists now (equip_feed's "sell"; owner, 2026-11-26: a Steel Slain listed at 1,199,999 beside an identical one at
@@ -673,11 +678,10 @@ def equip_fair(item_id, copy, bought_at=None, ours=()):
         group = {k: ([e for e in v if equip_feed.serial_key(e[2]) not in mine] if k in ("s", "a", "w") else v)
                  for k, v in group.items()}
     p = equip_feed.price(group, None, copy.get("serial")) if group else None
-    if not p or (bought_at is not None and time.time() - bought_at < UNSOLD_H * 3600):
-        return p["sell"] if p else None
-    # shortcut: "seen since we bought" is the table's unsold copies of the last 3 days (they carry no time), so one listed
-    # just before the buy counts too; copies seen and then sold count only through fair. Upgrade: times in the table's "w".
-    return min(x for x in (p["fair"], p["c1"], p["stood"]) if x is not None)
+    # (since 2026-12-01 the champion fair, listed like every item at 0.99 x fair, and no cut after UNSOLD_H hours (owner:
+    #  "Yes, same for all"); its N for the slot choice, plan's per_hour)
+    _equip_n[(item_id, (copy or {}).get("serial"))] = p["N"] if p else None
+    return p["fair"] if p else None
 
 
 def _copy_key(copy):
@@ -1058,10 +1062,13 @@ def plan(inventory, feed, buys, listed=(), split=()):
                     notes.append(f"{s['name']}: sold to an NPC, bought to sell there ({at_npc:,} each there, "
                                  f"{price * (1 - FEE):,.0f} in our store)")
                     continue
+            rk = "equip" if kind == "equip" else "nx" if kind == "NX" else buy_rule.rule_kind(True, iid)
+            n4 = _equip_n.get((iid, (s.get("copy") or {}).get("serial"))) if kind == "equip" else row.get("n4")
+            profit = round(count * (price * (1 - FEE) - cost_each))
             out.append({"tab": tab, "slot": s["slot"], "name": s["name"], "item_id": iid, "count": count, "price": price, "one": single,
-                        "fair": row["fair"], "cost_each": round(cost_each),
-                        "profit": round(count * (price * (1 - FEE) - cost_each)),
+                        "fair": row["fair"], "cost_each": round(cost_each), "profit": profit,
                         "proceeds": round(count * price * (1 - FEE)),
+                        "per_hour": profit / buy_rule.sale_hours(rk, n4),   # (the profit an hour on the shelf: the slot choice)
                         "kind": kind, "npc": npc})
     # (which items get the slots, owner 2026-10-16: "1. scrolls ... first ... 2. nx under 100k ... 3. nx above 100k only
     # if that can save a swap" (the swap plan decides that: central_server.fill_plan); each group by mesos back)
@@ -1069,10 +1076,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # scrolls"; NX at 100k+: "Only if slots are left". So: NX under NX_BIG first, then the scrolls, then NX at NX_BIG+)
     group = lambda e: (1 if trade_items.STAT_SCROLL_IDS[0] <= e["item_id"] <= trade_items.STAT_SCROLL_IDS[1]
                        else 0 if e["fair"] < NX_BIG else 2)
-    if LIQUIDATION_TOP:   # (OWNER_DECISIONS 28: "That shop lists the top 18 items in terms of liquidation value")
-        out.sort(key=lambda e: (-e["proceeds"], -e["profit"]))
-    else:
-        out.sort(key=lambda e: (group(e), -e["proceeds"], -e["profit"]))
+    # (since 2026-12-01 the most profit an hour on the shelf first (owner, the agreed approach: "a store holding more than
+    #  18 items lists the ones that earn the most per hour on the shelf first"): each listing's profit over the middle
+    #  hours a listing of its kind and N takes to sell, buy_rule.sale_hours; what was bought to sell to an NPC last, as
+    #  before. Was: the tiers below by mesos back, LIQUIDATION_TOP and NX_BIG before them.)
+    out.sort(key=lambda e: (-e["per_hour"], -e["proceeds"]))
     slots = SLOTS - len(listed)
     # (one of each non-stackable item per store (e["one"]), counting what's already listed; owner, 2026-10-15, NX: "if we
     # have multiple of nx items even if they would each individually fall into the top 18, we can only list 1 per shop. i
@@ -1099,17 +1107,12 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # nx and scrolls then equipments + stars. so you would never list it if you can list anything else"). Until
     # 2026-11-30 the Etc items, the bullets and the rest were in the first tier.)
     npc_ = [e for e in cands if e["npc"]]
-    gear = [e for e in cands if not first_tier(e) and not e["npc"]]
-    rest = [e for e in cands if first_tier(e) and not e["npc"]]
+    rest = [e for e in cands if not e["npc"]]   # (the most profit an hour first, out's order)
     chosen = rest[:slots]
-    room = slots - len(chosen)
-    chosen += gear[:room]
     left = slots - len(chosen)
     chosen += npc_[:left]
     for e in rest[slots:]:
-        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most mesos back if sold")
-    for e in gear[room:]:
-        notes.append(f"{e['name']}: not listed (equipment, stars and bullets, Etc: only in the slots the NX and scrolls leave)")
+        notes.append(f"{e['name']}: not in the {SLOTS} slots with the most profit an hour on the shelf")
     for e in npc_[left:]:
         notes.append(f"{e['name']}: not listed (bought to sell to an NPC: only in slots nothing else needs): sold to the NPC")
     # (the store's order: equipment first, then NX, then the scrolls (and the rest), each by its price each, the dearest

@@ -153,6 +153,9 @@ let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   /
 const FITTED = {lo: 0.3001, hi: 0.8444, mid: 419784, g: 4.932, cap: 0.80};   // (2026-11-28 evening, on the list-fair base: equip_feed.CURVE)
 const MIN_FAIR = 60000;   // (equip_feed.MIN_FAIR, on our list fair: 60,000 since 2026-11-28)
 const CHANCE_A = 2;   // (equip_feed.CHANCE_A: the chance a copy sells, N / (N + 2): even odds at two recent sales)
+// The live rule since 2026-12-01 (buy_rule.USE_NAC, the export's meta.rule): bid = cap x fair x N / (N + A) - C, the copy's
+// fair the champion one (no cheapest-unsold cap, no least fair); null: the S-curve boxes as before
+let RULE = null;
 const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
@@ -168,6 +171,14 @@ function recompute() {
   const C = curveRule();
   for (const r of DATA) {
     // (the base, as equip_feed.price: our list fair, no higher than the cheapest unsold copy, times the chance it sells)
+    if (RULE) {   // (the N / (N + A) - C rule on the champion fair)
+      r.chance = RULE.A > 0 ? r.N / (r.N + RULE.A) : 1;
+      r.fu = r.fair * r.chance;
+      r.bid = r.fair > 0 ? Math.max(0, RULE.cap * r.fu - RULE.C) : null;
+      r.profit = (1 - FEE) * r.fair - r.price;
+      r.pick = r.src === "sales" && r.n >= 3 && r.bid > 0 && r.price <= r.bid ? 1 : 0;
+      continue;
+    }
     r.chance = r.N / (r.N + CHANCE_A);
     r.fu = ($("stood").checked && r.w != null ? Math.min(r.fair, r.w) : r.fair) * r.chance;
     r.bid = r.fu > 0 ? shareOf(C, r.fu) * r.fu : null;
@@ -175,7 +186,9 @@ function recompute() {
     r.pick = r.src === "sales" && r.n >= 3 && r.fair >= MIN_FAIR && r.bid != null && r.price <= r.bid ? 1 : 0;   // (only a fair from 3+ identical sales)
   }
   const sh = f => shareOf(C, f).toFixed(2);
-  $("ruletext").textContent = `Buys a copy with 3+ identical sales and our list fair of ${fmt(MIN_FAIR)} or more, at or under this share of its base: ${sh(3e4)} at a base of 30k, ${sh(1e5)} at 100k, ` +
+  $("ruletext").textContent = RULE ? `The live rule (since 2026-12-01): buys a copy with 3+ identical sales at or under ${RULE.cap} × fair × N ÷ (N + ${RULE.A}) − ${fmt(RULE.C)}, ` +
+    `fair the champion one (half the sales, half the 10th-percentile ask), N its identical sales each weighing half every ${RULE.half_d} days. The S-curve boxes are the rule before.`
+    : `Buys a copy with 3+ identical sales and our list fair of ${fmt(MIN_FAIR)} or more, at or under this share of its base: ${sh(3e4)} at a base of 30k, ${sh(1e5)} at 100k, ` +
     `${sh(C.mid)} at ${fmt(C.mid)}, ${sh(3e6)} at 3m`;
   apply();
 }
@@ -270,7 +283,7 @@ function toggle(tr) {
 }
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
-  FEE = m.fee ?? 0.03; LAST_N = m.last_n || 1e9; SALES = j.sales || {}; CELLS = j.cells || {};
+  FEE = m.fee ?? 0.03; LAST_N = m.last_n || 1e9; SALES = j.sales || {}; CELLS = j.cells || {}; RULE = m.rule || null;
   const every = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
   // only what we trade: copies priced from 3+ identical sales (owner, 2026-11-21: "in the equipments tab i still see some
   // sort of fair from and it include other stuff we don't trade")

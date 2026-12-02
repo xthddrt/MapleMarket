@@ -126,7 +126,8 @@ orders.sends_orders = lambda: True
 buyer.traded = lambda item_id: True
 buyer.DRY_LOG = os.path.join(TMP, "would_buy.jsonl")
 row = {"item_id": 2040001, "kind": "stackable", "fair": 100000.0, "buy_limit": 70000.0, "sell_at": 100000.0,
-       "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 100, "n_sales": 50}
+       "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 100, "n_sales": 50,
+       "n4": 270.0}   # (N, the N / (N + A) - C rule's since 2026-12-01)
 buyer.feed = lambda: {2040001: row}
 buyer._feed["meta"] = {"snapshot_ms": 0, "buy_filter_net": 10_000, "buy_filter_slot_gain": 5_000, "buy_filter_roi": 0.25}
 buyer.settings = lambda: (False, False)
@@ -140,7 +141,7 @@ checks.append(("a buy on a PC without the mesos: one order with where the shop i
                [{k: o[k] for k in want} for o in sent], [want]))
 import buy_rule  # noqa: E402
 checks.append(("...its buy_limit the rule's limit that decided it, not the feed's 70,000 (order 319, 2026-11-28)",
-               round(sent[0]["buy_limit"]), round(buy_rule.limit_price(None, True, buy_rule.trigger_fair(row), 0))))
+               round(sent[0]["buy_limit"]), round(buy_rule.limit_price(None, True, buy_rule.trigger_fair(row), 0, n=270.0, units=1))))
 sent.clear()
 buyer.on_page([dict(item, price=90_000)], 0, None, (0, 0), "Bob", 3)
 checks.append(("an offer over the limit: no order", sent, []))
