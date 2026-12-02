@@ -770,6 +770,8 @@ def open_ops_db(main=None):
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT);
     """)
+    if "chosen_at" not in [r[1] for r in db.execute("PRAGMA table_info(traders)")]:
+        db.execute("ALTER TABLE traders ADD COLUMN chosen_at TEXT")   # (the traders table made before chosen_at, 2026-12-01)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
