@@ -152,22 +152,87 @@ checks.append(("...twice timed out: unclaimed, with why", rm.claim_channel([3]),
 sync_client.configured, sync_client.load_config, sync_client.post = saved
 rm.channel_ages =lambda channels, rooms, db=None, log=print: {1: (100.0, False), 2: (50.0, False), 3: (10.0, False)}
 logs = []
-rm.claim_channel = lambda order: (2, None) if order[:1] == [3] else (None, "?")
+claim_fn = rm.claim_channel   # (the real one, for the checks of its tries below)
+rm.claim_channel = lambda order, **kw: (2, None) if order[:1] == [3] else (None, "?")
 checks.append(("the mover takes the server's channel (2, though 3 is stalest: 3 is another PC's)",
                rm.pick_oldest([1, 2, 3], [1], log=logs.append), 2))
-rm.claim_channel = lambda order: (None, "URLError: down")
+rm.claim_channel = lambda order, **kw: (None, "URLError: down")
 checks.append(("the server can't answer: the mover's own pick, one of the stalest at random, with a warning",
                (rm.pick_oldest([1, 2, 3], [1], log=logs.append) in (1, 2, 3), "NOT claimed" in logs[-1]), (True, True)))
 import channel  # noqa: E402
 saved = (channel.change_channel, rm.to_entrance)
 went = []
 channel.change_channel, rm.to_entrance = (lambda hwnd, ch: went.append(ch) or True), (lambda hwnd: True)
+quiet_late, rm.late_claim = rm.late_claim, lambda ch, log=print: None   # (its own checks below)
 for first in ((None, "TimeoutError: timed out"), None):   # (the background pick's failed claim, or the loop's own)
     for _ in range(100):
         got = rm.enter_stalest(0, list(range(1, 41)), log=lambda *a: None, first_claim=first)
 channel.change_channel, rm.to_entrance = saved
+rm.late_claim = quiet_late
 checks.append(("enter_stalest unclaimed: goes to one of the 5 stalest at random, each of them over 200 tries",
                (sorted(set(went)), got[0] == went[-1]), ([1, 2, 3, 4, 5], True)))
+# (owner, 2026-12-02: "investigate the scrapers in the last 6 hours and any overlaps ... fix it": the server stalls at
+#  :57-:59 every hour; 03:58 richard-linux-6 and mini-5-6 in channel 5, 04:58 linux-home-2 and -B in channel 36, 05:58
+#  richard-linux-6 and linux-home-2 swapping channels 21 and 3)
+real_claim = claim_fn   # (room_mover.claim_channel itself, kept before the stand-ins above)
+saved = (sync_client.configured, sync_client.load_config, sync_client.post)
+posts = []
+def timing_out(cfg, path, body, timeout=None):
+    posts.append(timeout)
+    raise TimeoutError("timed out")
+sync_client.configured, sync_client.load_config, sync_client.post = (lambda: True), (lambda: {"machine": "pc"}), timing_out
+checks.append(("claim_channel(tries=1, wait=5): one request of 5 s, then unclaimed", (real_claim([3], wait=5, tries=1), posts[:]),
+               ((None, "TimeoutError: timed out"), [5])))
+posts.clear()
+checks.append(("...the default: twice CLAIM_WAIT_S", (real_claim([3])[0], posts[:]), (None, [rm.CLAIM_WAIT_S] * 2)))
+sync_client.configured, sync_client.load_config, sync_client.post = saved
+asked, late, logs = [], [], []
+saved_change = (channel.change_channel, rm.to_entrance)
+channel.change_channel, rm.to_entrance = (lambda hwnd, ch: True), (lambda hwnd: True)
+late_fn, rm.late_claim = rm.late_claim, lambda ch, log=print: late.append(ch)
+rm.claim_channel = lambda order, **kw: asked.append((order[:], kw)) or (7, None)
+checks.append(("the background pick's claim timed out: asked once more at the change (CLAIM_REASK_S, once), its "
+               "channel taken, claimed: no late claim",
+               (rm.enter_stalest(0, [3, 7, 9], log=logs.append, first_claim=(None, "TimeoutError: timed out"))[0], asked[:],
+                late[:], any("NOT claimed" in x for x in logs)),
+               (7, [([3, 7, 9], {"wait": rm.CLAIM_REASK_S, "tries": 1}), ([7, 9], {})], [], False)))
+# (the server handed out 7, not 3: 7 confirmed in its turn, as a background claim of a later channel always was)
+asked.clear()
+checks.append(("...a background claim that worked: not asked again",
+               (rm.enter_stalest(0, [7, 9], log=logs.append, first_claim=(7, None))[0], asked[:]), (7, [])))
+rm.claim_channel = lambda order, **kw: (None, "TimeoutError: timed out")
+got = rm.enter_stalest(0, [3, 7, 9], log=logs.append, first_claim=(None, "TimeoutError: timed out"))[0]
+checks.append(("...still timing out: unclaimed, and the channel entered is claimed in the background", late, [got]))
+rm.late_claim = late_fn
+for answer, said in (((5, None), "claimed on the server after all"),
+                     ((None, "every channel is taken by another PC ([5])"), "another PC holds it")):
+    seen, msgs = [], []
+    rm.claim_channel = lambda order, answer=answer, **kw: seen.append((order, kw)) or answer
+    rm.late_claim(5, msgs.append).result(timeout=5)
+    checks.append((f"late_claim: asks for that channel alone, waiting LATE_CLAIM_WAIT_S; says '{said}'",
+                   (seen, any(said in m for m in msgs)), ([([5], {"wait": rm.LATE_CLAIM_WAIT_S, "tries": 1})], True)))
+seen, msgs = [], []
+rm.claim_channel = lambda order, **kw: (None, "this PC doesn't upload")
+rm.late_claim(5, msgs.append).result(timeout=5)
+checks.append(("...a PC that doesn't upload: nothing said", msgs, []))
+channel.change_channel, rm.to_entrance = saved_change
+# the server's coverage not answering: its last reading (up to COVERAGE_FALLBACK_S old) stands in, said so
+import time  # noqa: E402
+saved = sync_client.get
+sync_client.get = lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out"))
+cached = {"rooms": [[21, 1, "2026-12-02T11:55:00Z", "linux-home-2"]], "active": [[21, "linux-home-2", "2026-12-02T11:55:00Z"]]}
+rm._COVERAGE[:] = [time.time() - 160, cached]
+msgs = []
+checks.append(("coverage: the server times out, its reading of 160 s ago stands in, said so",
+               (rm.coverage({}, msgs.append) is cached, any("stands in" in m for m in msgs)), (True, True)))
+rm._COVERAGE[:] = [time.time() - rm.COVERAGE_FALLBACK_S - 5, cached]
+try:
+    rm.coverage({}, msgs.append); raised = False
+except TimeoutError:
+    raised = True
+checks.append(("...one older than COVERAGE_FALLBACK_S: the error, as before (this PC's own crawls only)", raised, True))
+rm._COVERAGE[:] = [0.0, None]
+sync_client.get = saved
 picks = {rm.unclaimed_order(list(range(1, 41)))[0] for _ in range(300)}
 checks.append(("...over 300 such picks of 40 channels: each of the 5 stalest, never a later one (2026-11-24: two PCs "
                "whose claims failed or one that failed both took the stalest)", sorted(picks), [1, 2, 3, 4, 5]))
