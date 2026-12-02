@@ -768,13 +768,16 @@ def open_ops_db(main=None):
             machine TEXT, PRIMARY KEY (channel, room));
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
-            slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER);
+            slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
+            holds TEXT);
     """)
     tcols = [r[1] for r in db.execute("PRAGMA table_info(traders)")]
     if "chosen_at" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN chosen_at TEXT")   # (the traders table made before chosen_at, 2026-12-01)
     if "top" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN top INTEGER")   # (... and before the top buyer, 2026-12-01)
+    if "holds" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN holds TEXT")   # (... and before the kinds held back, 2026-12-01)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -922,6 +925,10 @@ def _account_machine(account):
 # config says "top_buyer" (its beat's "top"; Counterfeits, the owner's pick) gets every order its mesos cover whole,
 # whoever bought last; one it can't goes to another live account that can, which is the buyer (no store) until the top
 # buyer next buys. Before any purchase the top buyer is the buyer. No live top buyer: the switch above, as before.
+# Kinds held back (owner, 2026-12-01: "counterfeit account can get buy orders for everything except nx. but is still
+# priority. until i release that hold on nx buys"): an account's config "hold_kinds" (its beat's "holds", e.g. ["NX"],
+# trade_items.tradeable_ids' groups) are never routed to it, even alone; another live account takes them by the rules
+# above, and with none they wait unclaimed. Its roles and its priority for the other kinds stay as they are.
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -929,13 +936,45 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "top")
+            "chosen_at", "top", "holds")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
     except sqlite3.OperationalError:   # (no table yet: an ops.db from before traders)
         return []
-    return [dict(zip(cols, r)) for r in rows]
+    out = [dict(zip(cols, r)) for r in rows]
+    for t in out:
+        try:
+            t["holds"] = [str(k) for k in json.loads(t["holds"] or "[]")]
+        except (TypeError, ValueError):
+            t["holds"] = []
+    return out
+
+
+NOBODY = ""   # (route_order: no live account may take it now: it waits unclaimed)
+_GROUPS = {"groups": None, "at": 0.0}
+
+
+def item_group(item_id):
+    """An item's group as trade_items.tradeable_ids gives it ("NX", "stat scroll", "stars", "etc"; None: another kind),
+    from the main database's game_items, read again every 10 min. trade_items not here (a server deployed before it):
+    None, so no hold applies here (the runner holds them back itself, traders.held)."""
+    if _GROUPS["groups"] is None or time.time() - _GROUPS["at"] > 600:
+        groups = _GROUPS["groups"] or {}
+        try:
+            import trade_items
+            db = _central_ro()
+            try:
+                groups = trade_items.tradeable_ids(db, etc=True)
+            finally:
+                db.close()
+        except Exception:   # noqa: BLE001  (kept as it was; tried again in 10 min)
+            pass
+        _GROUPS.update(groups=groups, at=time.time())
+    try:
+        return _GROUPS["groups"].get(int(item_id))
+    except (TypeError, ValueError):
+        return None
 
 
 def _trader_buyer(live):
@@ -969,32 +1008,44 @@ def _affords(t, cost):
 
 
 def route_order(o, live):
-    """The account an open order goes to now, or None: anyone's (no two live traders). An order handed to one account
-    (for_account) stays its."""
+    """The account an open order goes to now; None: anyone's (fewer than two live traders, none holding its kind back);
+    NOBODY: every live one holds its kind back (it waits). An order handed to one account (for_account) stays its."""
     if o.get("for_account"):
         return o["for_account"]
+    kind = item_group(o.get("item_id")) if any(t["holds"] for t in live) else None
+    able = [t for t in live if not kind or kind not in t["holds"]]
+    if not able:
+        return NOBODY
     if len(live) < 2:
         return None
     buyer = _trader_buyer(live)
     cost = order_cost(o)
-    top = _top_trader(live)
-    first = top or next(t for t in live if t["account"] == buyer)   # (a top buyer first, whoever bought last)
-    if _affords(first, cost):
+    top = _top_trader(able)
+    # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
+    first = top or next((t for t in able if t["account"] == buyer), None)
+    if first is not None and _affords(first, cost):
         return first["account"]
-    can = sorted((t for t in live if t["account"] != first["account"] and _affords(t, cost)),
+    can = sorted((t for t in able if t is not first and _affords(t, cost)),
                  key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))
-    return can[0]["account"] if can else buyer   # (nobody can: the buyer goes on and reports it can't afford it)
+    if can:
+        return can[0]["account"]
+    return (first or able[0])["account"]   # (nobody can: it goes on and reports it can't afford it)
 
 
 def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "note", "top")
+            "chosen_at", "note", "top", "holds")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
         rows = []
+    for t in rows:
+        try:
+            t["holds"] = json.loads(t["holds"] or "[]")
+        except (TypeError, ValueError):
+            t["holds"] = []
     live = _live_traders(db)
     buyer = _trader_buyer(live)
     roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
@@ -1014,16 +1065,17 @@ def trader_beat(body):
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, machine, top FROM traders WHERE account = ?", (account,)).fetchone()
+        old = db.execute("SELECT mesos, available, machine, top, holds FROM traders WHERE account = ?", (account,)).fetchone()
         top = int(bool(body.get("top")))
-        db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top) "
-                   "VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE "
-                   "SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = excluded.available, "
-                   "in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, held = "
-                   "excluded.held, note = excluded.note, top = excluded.top",
+        holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))
+        db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top, "
+                   "holds) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
+                   "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
+                   "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
+                   "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    top))
+                    top, holds))
         live = _live_traders(db)
         if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
             # (two live and neither marked yet: the buyer (the top buyer, else by fewest items), made once and kept until a
@@ -1033,7 +1085,7 @@ def trader_beat(body):
         db.commit()
         state = trader_state(db, account)
     if (old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
-            or bool(old[3]) != bool(top)):
+            or bool(old[3]) != bool(top) or (old[4] or "[]") != holds):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 
@@ -1073,16 +1125,22 @@ def claim_orders(body):
                 db.row_factory = None
                 live = _live_traders(db)
                 db.row_factory = sqlite3.Row
-                if len(live) >= 2:
-                    # (two or more buyer/seller accounts: only the orders that go to this one now, route_order; a
-                    #  claim naming no account, or one not live, gets none of them)
-                    mine_now = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND "
-                                                            "(for_account IS NULL OR for_account = ?) ORDER BY id",
-                                                            (account,))]
-                    mine_now = [r for r in mine_now if account is not None and route_order(r, live) == account]
-                    if not mine_now:
+                if live:
+                    # (buyer/seller accounts live: only the orders that go to this one now, route_order (anyone's, None,
+                    #  when fewer than two are live; never a kind it holds back); with two or more, a claim naming no
+                    #  account, or one not live, gets none of them. Only the columns routing needs read first: an order
+                    #  nobody may take waits open)
+                    cols = ("id", "channel", "room", "for_account", "price", "bundle_size", "units", "item_id")
+                    cand = [dict(zip(cols, r)) for r in db.execute(
+                        f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND (for_account IS NULL OR "
+                        "for_account = ?) ORDER BY id", (account,))]
+                    goes = lambda r: (lambda to: to == account if to is not None else len(live) < 2)(route_order(r, live))
+                    cand = [r for r in cand if (account is not None or len(live) < 2) and goes(r)]
+                    if not cand:
                         return {"orders": []}
-                    rows = [r for r in mine_now if (r["channel"], r["room"]) == (mine_now[0]["channel"], mine_now[0]["room"])]
+                    ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (cand[0]["channel"], cand[0]["room"])]
+                    rows = [dict(r) for r in db.execute(
+                        f"SELECT * FROM buy_orders WHERE id IN ({', '.join('?' * len(ids))}) ORDER BY id", ids)]
                 else:
                     first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
                                        "OR for_account = ?) ORDER BY id LIMIT 1", (account,)).fetchone()
@@ -2939,15 +2997,17 @@ class Handler(review_server.Handler):
                         f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
                         "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
                     live = _live_traders(db)
-                    if len(live) >= 2:
-                        # (two or more buyer/seller accounts: only the orders that go to this account now count for it,
-                        #  route_order: the seller's poll stays quiet while the buyer can afford them)
-                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units")
+                    if live:
+                        # (buyer/seller accounts live: only the orders that go to this account now count for it,
+                        #  route_order: the seller's poll stays quiet while the buyer can afford them, and nobody's for
+                        #  a kind it holds back)
+                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id")
                         age = "" if max_age is None else " AND julianday(created_at) >= julianday('now') - ? / 86400.0"
                         rs = [dict(zip(cols, r)) for r in db.execute(
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
                             (account,) + (() if max_age is None else (float(max_age),)))]
-                        n = sum(1 for r in rs if account is not None and route_order(r, live) == account)
+                        n = sum(1 for r in rs if (lambda to: to == account and account is not None if to is not None
+                                                  else len(live) < 2)(route_order(r, live)))
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
                     # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed

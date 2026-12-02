@@ -2531,6 +2531,16 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         batch = queue.pop(0) if queue else orders.claim()
         if not batch:
             break
+        # A kind this buyer/seller account holds back (traders.py: config hold_kinds; owner, 2026-12-01: "everything
+        # except nx ... until i release that hold"): handed to another account, never bought here, before
+        # our own rule or login limit could close it
+        import traders
+        hold = [o for o in batch if traders.held(o)]
+        if hold:
+            traders.hand_held(hold, log)
+            batch = [o for o in batch if o not in hold]
+            if not batch:
+                continue
         import money_swap
         import online   # (the lone buyer's login limit, 16 h in any 24 h: no order once under NEED_S of it is left)
         if not money_swap.dual():

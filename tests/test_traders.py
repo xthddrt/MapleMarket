@@ -33,9 +33,9 @@ def order(price, units=1, bundle=1, room=5, **kw):
     return cs.post_orders({"orders": [o]})["ids"][0]
 
 
-def beat(account, machine, mesos, held=0, available=True, slots=18, top=False):
+def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=()):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
-                           "in_game": True, "slots": slots, "store_open": False, "top": top})
+                           "in_game": True, "slots": slots, "store_open": False, "top": top, "holds": list(holds)})
 
 
 def pending(account):
@@ -258,6 +258,55 @@ cfg["top_buyer"] = True
 traders.beat(log=lambda *a: None)
 checks.append(("the runner's beat carries its config's top_buyer",
                db.execute("SELECT top FROM traders WHERE account = ?", (C,)).fetchone()[0], 1))
+
+# --- kinds held back (owner, 2026-12-01: "counterfeit account can get buy orders for everything except nx. but is still
+#     priority. until i release that hold on nx buys")
+import time  # noqa: E402
+NX, SCROLL = 5000001, 2040001
+cs._GROUPS.update(groups={NX: "NX", SCROLL: "stat scroll"}, at=time.time() + 10 ** 9)   # (the game data's groups)
+clear()
+beat(B, MB, 5_000_000, held=3)
+st = beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"])
+h1 = order(500_000, item_id=NX)
+h2 = order(400_000, item_id=SCROLL, room=6)
+checks.append(("Counterfeits top buyer holding NX back: an NX order it could afford goes to Brahma, a scroll to it",
+               (pending(B), pending(C), claim(B, MB), claim(C, MC)), (1, 1, [h1], [h2])))
+checks.append(("... its holds are on record", next(t["holds"] for t in st["traders"] if t["account"] == C), ["NX"]))
+beat(B, MB, 5_000_000, held=3, available=False)
+h3 = order(300_000, item_id=NX, room=7)
+h4 = order(300_000, item_id=SCROLL, room=8)
+checks.append(("Counterfeits alone: an NX order waits (not counted, not claimed), a scroll is its",
+               (pending(C), claim(C, MC), db.execute("SELECT status FROM buy_orders WHERE id = ?", (h3,)).fetchone()[0]),
+               (1, [h4], "open")))
+beat(B, MB, 5_000_000, held=3)
+checks.append(("Brahma back: the waiting NX order is its", claim(B, MB), [h3]))
+beat(C, MC, 2_000_000, held=10, slots=12, top=True)
+h5 = order(300_000, item_id=NX, room=9)
+checks.append(("the hold released (no hold_kinds): NX goes to the top buyer again", (pending(C), pending(B)), (1, 0)))
+claim(C, MC)
+# the runner side: an NX order that reaches Counterfeits anyway (handed to it) goes on to Brahma, or is closed
+json.dump({"machine": MC, "server": BASE, "token": "t0ken"}, open(cfgp, "w"))
+cfg.update(hold_kinds=["NX"])
+buyer._trade.update({NX: "NX", SCROLL: "stat scroll"})
+traders.beat(log=lambda *a: None)
+checks.append(("the runner: held() true for NX, false for a scroll; its beat carries the holds",
+               (traders.held({"item_id": NX}), traders.held({"item_id": SCROLL}),
+                db.execute("SELECT holds FROM traders WHERE account = ?", (C,)).fetchone()[0]), (True, False, '["NX"]')))
+h6 = order(1_000_000, item_id=NX, room=11)
+db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ?, for_account = ? WHERE id = ?", (MC, C, h6))
+db.commit()
+traders.hand_held([{"id": h6, "item_id": NX, "item_name": "NX hat", "price": 1_000_000}], log=lambda *a: None)
+row = db.execute("SELECT status, for_account FROM buy_orders WHERE id = ?", (h6,)).fetchone()
+checks.append(("hand_held: handed to Brahma (it takes NX and can afford it)", tuple(row), ("open", B)))
+beat(B, MB, 5_000_000, held=3, available=False)
+traders.beat(log=lambda *a: None)
+h7 = order(1_000_000, item_id=NX, room=12)
+db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ?, for_account = ? WHERE id = ?", (MC, C, h7))
+db.commit()
+traders.hand_held([{"id": h7, "item_id": NX, "item_name": "NX hat", "price": 1_000_000}], log=lambda *a: None)
+row = db.execute("SELECT status, result FROM buy_orders WHERE id = ?", (h7,)).fetchone()
+checks.append(("hand_held with no other account: done, not bought, saying why",
+               (row[0], "holds NX buys back" in row[1]), ("done", True)))
 
 fails = 0
 for what, got, want in checks:

@@ -23,6 +23,10 @@ config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
     "store_slots": 12                 its store permit's slots (18 if not given)
     "top_buyer": true                 this account is the top buyer (one account only)
+    "hold_kinds": ["NX"]              kinds this account doesn't buy for now (trade_items.tradeable_ids' groups: "NX",
+                                      "stat scroll", "stars", "etc"; owner, 2026-12-01: "counterfeit account can get buy
+                                      orders for everything except nx. but is still priority. until i release that hold
+                                      on nx buys"): never routed to it, even alone; handed on if one comes (held)
 
 The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1; owner, 2026-12-01: "for now we will just stay with
 the 1 account buy triggers ... as i plan on only having 1 account list items for now"). A server without traders
@@ -67,6 +71,24 @@ def slots():
         return DEFAULT_SLOTS
 
 
+def holds():
+    """The kinds this account holds back (config "hold_kinds")."""
+    return [str(k) for k in _cfg().get("hold_kinds") or []]
+
+
+def order_kind(o):
+    """An order's item group as trade_items gives it ("NX", "stat scroll", "stars", "etc"), or None."""
+    import buyer
+    iid = o.get("item_id")
+    return buyer._trade.get(iid) if iid is not None and buyer.traded(iid) else None
+
+
+def held(o):
+    """True if this account holds back the order's kind."""
+    h = holds()
+    return bool(h) and order_kind(o) in h
+
+
 def _mesos():
     import buyer
     return buyer.LAST_MESOS[0]
@@ -79,7 +101,7 @@ def beat(log=print):
         return False
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
-            "top": bool(_cfg().get("top_buyer")), **STATUS}
+            "top": bool(_cfg().get("top_buyer")), "holds": holds(), **STATUS}
     try:
         st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
     except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
@@ -175,13 +197,14 @@ def split_whole(batch, mesos):
     return sorted(go, key=lambda o: order[id(o)]), sorted(cant, key=lambda o: order[id(o)])
 
 
-def hand_to(cost):
-    """Another live account whose last mesos cover `cost` (the fewest items held first), or None."""
+def hand_to(cost, kind=None):
+    """Another live account whose last mesos cover `cost` and that doesn't hold `kind` back (the fewest items held
+    first), or None."""
     st = state() or {}
     me = account()
     live = set(st.get("live") or [])
     rows = [t for t in st.get("traders") or [] if t["account"] in live and t["account"] != me
-            and (t.get("mesos") is None or t["mesos"] >= cost)]
+            and (t.get("mesos") is None or t["mesos"] >= cost) and (kind is None or kind not in (t.get("holds") or []))]
     rows.sort(key=lambda t: (t.get("held") or 0, -(t.get("mesos") or 0), t["account"]))
     return rows[0]["account"] if rows else None
 
@@ -207,6 +230,25 @@ def hand_on(cant, log=print):
     if handed:
         beat_now()
     return handed
+
+
+def hand_held(batch, log=print):
+    """Orders of a kind we hold back (held): each handed whole to another live account that takes it and can afford it,
+    else done "not bought" (it was ours only by a hand-on, or a server that can't tell the kind)."""
+    import orders
+    me = account()
+    for o in batch:
+        kind, cost = order_kind(o), order_cost(o)
+        to = hand_to(cost, kind)
+        if to is None:
+            orders.report([o], {o["id"]: f"not bought: {me} holds {kind} buys back (the owner's hold) and no other "
+                                         f"account can take it"})
+            log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): {kind}: held back here, no other account")
+            continue
+        orders.report([o], {o["id"]: f"not bought: {me} holds {kind} buys back (the owner's hold): handed to {to}"},
+                      passing=True, to_account=to)
+        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): {kind}: held back here, handed to {to}")
+    beat_now()
 
 
 def note_held():
