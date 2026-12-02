@@ -148,7 +148,7 @@
 </main>
 <script>
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
-  ["price", "Price"], ["fair", "Our list fair"], ["c1", "Cheapest other listing"], ["w", "Cheapest unsold, 3 d"], ["chance", "Chance it sells"], ["fu", "Base"], ["pf", "Price ÷ base"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
+  ["price", "Price"], ["fair", "Our list fair"], ["c1", "Cheapest other listing"], ["chance", "Chance it sells"], ["fu", "Base"], ["pf", "Price ÷ base"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
   ["profit", "Profit at fair"], ["pick", "S-curve buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
 let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
 // The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
@@ -223,7 +223,7 @@ function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
   $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
     <td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.w)}</td><td title="${r.N.toFixed(2)} recent identical sales (each half as much every 4 days)">${Math.round(100 * r.chance)}%</td><td>${fmt(r.fu)}</td>
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td title="${r.N.toFixed(2)} recent identical sales (each half as much every 4 days)">${Math.round(100 * r.chance)}%</td><td>${fmt(r.fu)}</td>
     <td>${(r.price / r.fu).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
     <td>${r.n}</td><td>${fmt(r.profit)}</td>
     <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");

@@ -10,9 +10,9 @@ copy itself left out; each row's buy limit is the N / (N + A) - C rule's (buy_ru
 The rule is that file's (its docstring): a copy's group is its item, stats and slots left; its fair price at a time is
 half the weighted median of the group's last LAST_N sales before it (less its own seller's and copy's; 3 or more) and
 half the 10th percentile of the group's live asks by other sellers (3 or more; an ask over EF.ASK_MAX x those sales'
-median left out), in logs. Each row of the tab also carries the buy cap equip_feed.price takes (its "w": the cheapest
-copy of the group another seller had listed in the STOOD_D days before it, not seen sold before it), so the tab's BUY is
-the rule's.
+median left out), in logs. Each row of the tab carried the buy cap equip_feed.price took (its "w": the cheapest copy of
+the group another seller had listed in the STOOD_D days before it, not seen sold before it) until 2026-12-01: the N / (N +
+A) - C rule has no such cap, so it is no longer worked out (owner: "Yes, remove it", to speed up the hourly refresh).
 
 Kept in state.db, up to the cut E (the newest scan less REPRICE_H; every row after it is priced again at each run):
   e_item   each item's type, its clean sales' stats (for its normal copy) and the normal copy its kept rows were made with
@@ -611,25 +611,7 @@ def _price(self, lo, hi, sales, fresh):
         o = np.lexsort((np.arange(len(rd["t"])), rd["t"], rd["serial"], rd["item"]))
         end = np.r_[np.flatnonzero((np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)), len(o) - 1]
         last = o[end]
-        # each seller's listing of a copy kept (e_ask), first to latest reading: the buy cap's asks, a relisted or
-        # marked-down copy at what it asks now
-        s0 = np.flatnonzero(np.r_[True, (np.diff(rd["item"][o]) != 0) | (np.diff(rd["serial"][o]) != 0)
-                                  | (np.diff(rd["seller"][o]) != 0) | (np.diff(rd["cell"][o]) != 0)])
-        s1 = o[np.r_[s0[1:] - 1, len(o) - 1]]
-        s0 = o[s0]
-        who, ser = {v: k_ for k_, v in sellers.items()}, {v: k_ for k_, v in serials.items()}
-        if lo is not None and not st.execute("SELECT 1 FROM e_ask LIMIT 1").fetchone():
-            # (the first run with this table, 2026-11-26: the copies of the days before this run's readings from their first
-            #  listings, what the cap was taken from until now, so it is no weaker while the table fills)
-            st.execute("INSERT OR IGNORE INTO e_ask SELECT item, serial, COALESCE(seller, ''), cell, t, t, price FROM e_copy "
-                       "WHERE t >= ? AND serial IS NOT NULL", (hi - (EF.STOOD_D + 1) * 24 * H,))
-        st.executemany(
-            "INSERT INTO e_ask VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item, serial, seller, cell) DO UPDATE SET "
-            "t0 = MIN(e_ask.t0, excluded.t0), t = excluded.t, price = excluded.price WHERE excluded.t >= e_ask.t",
-            ((int(rd["item"][z]), ser[int(rd["serial"][z])], who[int(rd["seller"][z])] or "", int(rd["cell"][z]), int(rd["t"][a]),
-              int(rd["t"][z]), 10 ** float(rd["y"][z])) for a, z in zip(s0.tolist(), s1.tolist())))
-        st.execute("DELETE FROM e_ask WHERE t < ?", (hi - (EF.STOOD_D + 1) * 24 * H,))
-        del s0, s1, who, ser
+        # (e_ask, each seller's listing of a copy, is no longer kept up: only the unsold-copy cap read it, gone 2026-12-01)
         j = np.searchsorted(sc, (rd["shop"][last] << 42) | rd["t"][last], "right")
         nxt = sc[np.minimum(j, len(sc) - 1)] if len(sc) else np.zeros(len(last), np.int64)
         g_last = np.where((j < len(sc)) & ((nxt >> 42) == rd["shop"][last]), nxt & ((1 << 42) - 1), np.iinfo(np.int64).max)
@@ -770,32 +752,6 @@ def _write(self, out, hours=WINDOW_H):
     half = lambda v: float(np.subtract(*np.percentile(v, [84, 16])) / 2) if len(v) else np.nan   # noqa: E731
     every = half(np.concatenate([np.frombuffer(v, float) for v in res.values() if len(v)]) if any(len(v) for v in res.values()) else [])
     sig = {g: half(np.frombuffer(res[g], float)) if len(res[g]) >= MIN_SIGMA_N else every for g in res}
-    stood_of, D_ = {}, EF.STOOD_D * 24 * H
-
-    def stood(item, c, ti, seller, serial):
-        """equip_feed.price's buy cap as of ti: the cheapest copy of the group another seller had listed then (listed so
-        since before ti, last read in the STOOD_D days before it or later), not seen sold between that reading and ti;
-        at its latest price (a copy marked down after ti: that price). None: none."""
-        if item not in stood_of:
-            sold = {}
-            for sr, ts in st.execute("SELECT serial, t FROM e_sale WHERE item = ? AND serial IS NOT NULL ORDER BY t", (item,)):
-                sold.setdefault(sr, []).append(ts)
-            by = {}
-            rows = st.execute("SELECT serial, cell, t0, t, price, seller FROM e_ask WHERE item = ? ORDER BY serial, t0", (item,)).fetchall()
-            for k, (sr, cc, t0, ta, p, sl) in enumerate(rows):
-                nxt = rows[k + 1][2] if k + 1 < len(rows) and rows[k + 1][0] == sr else float("inf")   # (the copy's next listing)
-                if sl not in OURS and ta >= since - D_:
-                    by.setdefault(cc, []).append((t0, nxt, ta, p, sl, sr, sold.get(sr, ())))
-            stood_of[item] = by
-        best = None
-        for t0, nxt, ta, p, sl, sr, ts in stood_of[item].get(c, ()):
-            if t0 < ti <= nxt and ta >= ti - D_ and sl != seller and sr != serial and (best is None or p < best):
-                if ta < ti:   # (read again after ti: still listed then)
-                    k = bisect.bisect_left(ts, ta)
-                    if k < len(ts) and ts[k] < ti:
-                        continue
-                best = p
-        return None if best is None else round(best)
     # the buy rule (equip_feed.price, owner 2026-11-28): the group's last LAST_N sales before the offer, its live asks by
     # other sellers and its cheapest unsold copy, as the buyer has them; our list fair ("sell") and N
     sales_at = {}
@@ -813,11 +769,10 @@ def _write(self, out, hours=WINDOW_H):
         k = bisect.bisect_left(g, (ti,))
         P, W, C = w["live"](item, ti, int(R["serial"][i]))
         m = C == c   # (the copy's own ask left out by live(); its seller's other copies count)
-        sv = stood(item, c, ti, seller, serial)
         grp = {"s": [[p, sl, sr, ts] for ts, p, sl, sr in g[max(0, k - LAST_N):k]],
-               "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [[sv, "", None]] if sv is not None else [],
+               "a": [[round(10 ** float(p)), names[int(ww)], None] for p, ww in zip(P[m], W[m])], "w": [],
                "n4": sum(0.5 ** ((ti - x[0]) / (EF.HALF_D * 24 * H)) for x in g[:k]), "n4_ms": ti}   # (N from every earlier sale)
-        return EF.price(grp, seller, serial, now_ms=ti), sv
+        return EF.price(grp, seller, serial, now_ms=ti), None   # (no unsold-copy cap since 2026-12-01: the row's w empty)
     # this run's rows of the tab priced and kept (e_tab), the ones it prices again taken out first; then every kept row
     # of the last `hours` written as the tab shows it now (its kind, label and spread as they are now)
     st.execute("BEGIN")
@@ -907,18 +862,6 @@ def _write(self, out, hours=WINDOW_H):
             if count[c] >= EF.IDENT_MIN:
                 final, L = self.finals[(item, c)]
                 groups[c] = (EF.key_of(final, L), {"s": rows[-LAST_N:], "a": [], "w": [], "n4": round(n4.get(c, 0.0), 4), "n4_ms": t_cut})
-        if groups:   # each copy listed in the last STOOD_D days, at its latest listing, not seen sold since (equip_feed.price)
-            sold = dict(st.execute("SELECT serial, MAX(t) FROM e_sale WHERE item = ? AND serial IS NOT NULL GROUP BY serial", (item,)))
-            for c, p, seller, serial, ta in st.execute("SELECT cell, price, seller, serial, MAX(t) FROM e_ask WHERE item = ? "
-                                                       "GROUP BY serial", (item,)):   # (each copy's newest listing: who lists it now)
-                if (c in groups and ta >= t_cut - EF.STOOD_D * 24 * H and seller not in OURS   # (our own stores': no offers to us)
-                        and sold.get(serial, -1) < ta):
-                    groups[c][1]["w"].append([round(p), seller, serial])
-            for _, g in groups.values():   # (only the cheapest counts: each seller's cheapest, 3 sellers cover the
-                by = {}                    #  offering seller and copy, which the buyer leaves out)
-                for a in sorted(g["w"], key=lambda a: a[0]):
-                    by.setdefault(a[1], a)
-                g["w"] = list(by.values())[:3]
         if groups and item in w["asks"]:
             T, P, S, G, W, C = w["asks"][item]
             lo_, hi_ = np.searchsorted(T, t_cut - LIVE_H * H), np.searchsorted(T, t_cut)
