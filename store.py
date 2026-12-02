@@ -941,6 +941,42 @@ UNTRADABLE = set()   # (item_id, tab, slot) the game refused to list: "This item
                      # (a White Bunny bought for order 450 tried 3 times a store, ~9 s each, 2026-11-29 07:31; owner:
                      # "no excess inputs for no gain"): left out of every plan for the rest of the run
 UNTRADABLE_SAID = "unavailable to trade"
+# The game's wait on selling NX after an account's first NX charge (a new account: Counterfeits, 2026-12-01, "players f
+# for 3 days 20 hrs 7 min after your first NX charge.", every NX listing refused): no NX in our store until it ends,
+# kept across runs in NX_WAIT_FILE (owner, 2026-12-02: "its still trying to list nx items ... fix it"; each opening
+# spent ~13 s twice on each NX piece)
+NX_CHARGE_SAID = "first NX charge"
+NX_WAIT_FILE = os.path.join(sr.ROOT, "logs", "nx_list_wait.json")
+_WAIT_UNITS = {"day": 86400, "hr": 3600, "hour": 3600, "min": 60}
+
+
+def nx_wait(said, now=None):
+    """The game refused an NX listing for the first-NX-charge wait (`said`: its box's text, "... for 3 days 20 hrs 7 min
+    after your first NX charge."): its end kept in NX_WAIT_FILE (a minute over what it says; a day if the time can't be
+    read, then tried again). Returns the end (epoch s)."""
+    now = time.time() if now is None else now
+    left = sum(int(n) * _WAIT_UNITS[u] for n, u in re.findall(r"(\d+)\s*(day|hour|hr|min)", said or ""))
+    until = now + (left or 86400) + 60
+    os.makedirs(os.path.dirname(NX_WAIT_FILE), exist_ok=True)
+    with open(NX_WAIT_FILE, "w", encoding="utf-8") as f:
+        json.dump({"until": until, "said": (said or "")[:200], "at": now}, f)
+    return until
+
+
+def nx_waiting(now=None):
+    """When the first-NX-charge wait on listing NX ends (epoch s), or None: none known, or over."""
+    try:
+        with open(NX_WAIT_FILE, encoding="utf-8") as f:
+            until = float(json.load(f).get("until") or 0)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return until if until > (time.time() if now is None else now) else None
+
+
+def is_nx_listing(tab, item_id):
+    """An NX piece for the first-NX-charge wait: the Deco and Cash tabs' items (and trade_items.NX_LIKE); stars and
+    bullets aren't NX there."""
+    return tab in ("deco", "cash") or item_id in trade_items.NX_LIKE
 
 
 def plan(inventory, feed, buys, listed=(), split=()):
@@ -959,6 +995,7 @@ def plan(inventory, feed, buys, listed=(), split=()):
     #  PC's labels and every other PC's, nx_trade.untradable; owner, 2026-11-29: "we shouldn't be trying to buy or sell
     #  anything that is untradable": a White Bunny was tried again at every runner start, the run's own list cleared)
     import nx_trade
+    nx_until = nx_waiting()   # (the game's first-NX-charge wait: no NX listed until it ends)
     untradable = [s for rows in inventory.values() for s in rows or [] if nx_trade.untradable(s.get("item_id")) is True]
     inventory = {tab: rows and [s for s in rows if (s.get("item_id"), tab, s.get("slot")) not in UNTRADABLE
                                 and s not in untradable]
@@ -1014,6 +1051,10 @@ def plan(inventory, feed, buys, listed=(), split=()):
                 continue
             if tab in ("deco", "cash") and not SELL_NX:   # (owner, 2026-10-15: "we only sell scrolls in shop now. no
                 notes.append(f"NX: {s['name']}: held, not sold (scrolls only)")   #  more NX items are sold only bought")
+                continue
+            if nx_until and is_nx_listing(tab, iid):
+                notes.append(f"{s['name']}: NX: the game won't take NX in this account's store until "
+                             f"{datetime.fromtimestamp(nx_until):%m-%d %H:%M} (its first NX charge's wait): not listed")
                 continue
             if iid in trade_items.HOLD_IDS:   # (owner, 2026-10-16: the items "we don't sell if we had a buy")
                 notes.append(f"{s['name']}: held, not sold (the owner's hold list)")

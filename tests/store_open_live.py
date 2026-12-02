@@ -225,7 +225,14 @@ if not already_open:
             # SELL box didn't open once and it was left out of the store for good; owner: "why did Thrifty miss 1
             # scroll?")
             tries[e["name"]] = tries.get(e["name"], 0) + 1
-            if store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run; and
+            if store.NX_CHARGE_SAID in why:   # (the game's wait after this account's first NX charge: no NX listed
+                until = store.nx_wait(why)     #  until it ends, here nor in any later store, store.nx_waiting)
+                dropped = [r["name"] for r in todo if store.is_nx_listing(r["tab"], r["item_id"])]
+                todo = [r for r in todo if not store.is_nx_listing(r["tab"], r["item_id"])]
+                print(f"   {e['name']}: the game won't list NX here until {time.strftime('%m-%d %H:%M', time.localtime(until))} "
+                      f"(its first NX charge's wait): NX left out" + (f", {', '.join(dropped)} too" if dropped else ""),
+                      flush=True)
+            elif store.UNTRADABLE_SAID in why:   # (the game won't take it: not again, nor in a later store this run; and
                 store.UNTRADABLE.add((e["item_id"], e["tab"], e["slot"]))   # never bought again, by any PC: nx_trade)
                 import nx_trade
                 nx_trade.refused(e["item_id"], e["name"], "our store's listing refused")
