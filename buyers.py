@@ -1,0 +1,471 @@
+"""The website's Buyers tab (owner, 2026-12-02: "some sort of running update on Buy Orders, and Inventory"): the buyer and
+seller accounts (status, mesos, holdings, hours online and with real input), every buy order with its packet verdict
+(buyer_report.py on each buyer PC), our flips' realized profit, and the market's edge against ours. Served by
+central_server.py (/buyers, /api/buyers, /api/buyers/chart, POST /api/buyers/report, /api/buyers/todo). Standard library
+plus buy_rule, equip_feed, trade_items and fair_item.
+
+Market edge (owner: "every single shop and offer and sale we saw, if it was something that we would have bought, it is
+recorded ... with profits assuming it sold at what we would have listed it for"): every listing and sale the scrapers
+record is judged once, as it comes in, by the buy rule and the fairs of that moment (edge_update, every 10 minutes);
+the ones it would buy are kept in edge.db's offers. Profit = what our store would net at its list price less the price
+(buy_rule.list_profit). Ours: our bought orders; the market's: the offers seen sold that weren't ours; left: the rest
+(still up, or taken down unsold). A listing that came and sold between two scraper visits is never seen.
+
+    python buyers.py --selfcheck
+"""
+import json
+import os
+import sqlite3
+import time
+from datetime import datetime, timezone
+
+SCHEMA = """
+    CREATE TABLE IF NOT EXISTS order_verdicts (order_id INTEGER PRIMARY KEY, machine TEXT, verdict TEXT, detail TEXT,
+        entered_at TEXT, bought_at TEXT, others TEXT, sold_after_s REAL, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS buyer_reports (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, body TEXT NOT NULL);
+"""
+EDGE_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS offers (key TEXT PRIMARY KEY, item_id INTEGER, name TEXT, kind TEXT, seller TEXT,
+        each REAL, units INTEGER, fair REAL, channel INTEGER, room INTEGER, first_seen TEXT, last_seen TEXT,
+        sold_at TEXT, sold_units INTEGER);
+    CREATE INDEX IF NOT EXISTS offers_seen ON offers(last_seen);
+    CREATE INDEX IF NOT EXISTS offers_sold ON offers(sold_at);
+    CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v);
+"""
+TS = "%Y-%m-%dT%H:%M:%SZ"
+LIVE_S = 120          # an account beating this recently is up
+ON_ORDER_S = 600      # a claimed order this recent is the trip it's on
+EDGE_CHUNK = 1500     # scans judged per read
+EDGE_START_H = 24     # the first run judges the scans of this many hours back
+MISSED = ("sold_before", "sold_inside", "relisted", "gone", "no_shop", "full", "not_bought_inside", "no_packets")
+
+
+def utc(ts):
+    """A stored time (with or without an offset, or 'Z') as unix seconds; None for none."""
+    if not ts:
+        return None
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime(TS) if t is not None else None
+
+
+def no_trip(result):
+    """The verdict of an order its result says we never went for (buyer_report.py's too), else None."""
+    r = (result or "").lower()
+    if "can't afford" in r or "cannot afford" in r:
+        return "no_mesos"
+    if r.startswith("skipped: seen"):
+        return "too_old"
+    if r.startswith("skipped") or "passed" in r or "login" in r or "declined" in r:
+        return "not_tried"
+    return None
+
+
+def from_result(o):
+    """An order's verdict before its buyer PC has judged it: from its status and result text."""
+    r = o.get("result") or ""
+    if o.get("status") in ("open", "claimed"):
+        return "waiting" if o.get("status") == "open" else "on_trip"
+    if r.startswith("bought"):
+        return "bought"
+    return no_trip(r) or "not_judged"
+
+
+# ---------- intake ----------
+
+def report(db, body):
+    """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales}."""
+    machine, account = str(body.get("machine") or ""), str(body.get("account") or "")
+    if not machine or not account:
+        raise ValueError("a report needs its machine and account")
+    now = time.strftime(TS, time.gmtime())
+    n = 0
+    for v in body.get("verdicts") or []:
+        db.execute("INSERT OR REPLACE INTO order_verdicts (order_id, machine, verdict, detail, entered_at, bought_at, "
+                   "others, sold_after_s, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   (int(v["id"]), machine, str(v.get("verdict") or "")[:30] or None, (v.get("detail") or None) and
+                    str(v["detail"])[:300], v.get("entered_at"), v.get("bought_at"),
+                    json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now))
+        n += 1
+    keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales")}
+    db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
+               (account, machine, now, json.dumps(keep, separators=(",", ":"))))
+    db.commit()
+    return {"verdicts": n}
+
+
+TODO_COLS = ("id", "created_at", "claimed_at", "done_at", "channel", "room", "seller", "item_id", "price", "units",
+             "result", "serial")
+
+
+def todo(db, machine, hours, every=False):
+    """GET /api/buyers/todo: the orders `machine` finished in the last `hours`, without a verdict yet (every: all)."""
+    rows = db.execute(f"SELECT {', '.join('o.' + c for c in TODO_COLS)} FROM buy_orders o LEFT JOIN order_verdicts v "
+                      "ON v.order_id = o.id WHERE o.status = 'done' AND o.claimed_by = ? AND julianday(o.done_at) >= "
+                      "julianday('now') - ? / 24.0 AND (? OR v.order_id IS NULL) ORDER BY o.id",
+                      (machine, float(hours), int(bool(every)))).fetchall()
+    return {"orders": [dict(zip(TODO_COLS, r)) for r in rows]}
+
+
+# ---------- the tab ----------
+
+def _clip(spans, lo, hi):
+    return sum(max(0.0, min(b, hi) - max(a, lo)) for a, b in spans or [])
+
+
+def fifo(buys, sales):
+    """Our flips: each store sale unit matched to the oldest unsold unit bought of its item. -> (flips [{item_id, name,
+    bought_at, sold_at, paid, net, profit, held_h}], held lots {item_id: [[bought_at, units, paid each, fair], ...]})."""
+    lots, flips = {}, []
+    events = sorted([(utc(b["at"]), 0, b) for b in buys] + [(utc(s["at"]), 1, s) for s in sales], key=lambda e: e[:2])
+    for t, is_sale, r in events:
+        iid = r["item_id"]
+        if not is_sale:
+            lots.setdefault(iid, []).append([t, int(r.get("units") or 1), float(r.get("price_each") or 0), r.get("fair")])
+            continue
+        units = int(r.get("units") or 1)
+        net_each = float(r.get("net") or r.get("paid") or 0) / max(units, 1)
+        q = lots.get(iid) or []
+        while units and q:
+            take = min(units, q[0][1])
+            flips.append({"item_id": iid, "name": r.get("name"), "bought_at": iso(q[0][0]), "sold_at": iso(t),
+                          "units": take, "paid": q[0][2], "net": net_each, "profit": round((net_each - q[0][2]) * take),
+                          "held_h": round((t - q[0][0]) / 3600, 1)})
+            q[0][1] -= take
+            units -= take
+            if not q[0][1]:
+                q.pop(0)
+    return flips, {k: v for k, v in lots.items() if v}
+
+
+def holdings(inv, rep, fair_of, now):
+    """What an account holds: its latest inventory record (taken as its store opens, everything in it) less its store's
+    sales since and plus its buys since, each item's worth at fair and how long its oldest unsold unit has been held."""
+    if not inv:
+        return None
+    taken = utc(inv["taken_at"])
+    items = {}
+    for it in json.loads(inv["items"] or "[]"):
+        if it.get("item_id") is None:
+            continue
+        r = items.setdefault(it["item_id"], {"item_id": it["item_id"], "name": it.get("name"), "units": 0})
+        r["units"] += int(it.get("units") or 1)
+    for s in (rep or {}).get("sales") or []:
+        if (utc(s["at"]) or 0) > taken and s["item_id"] in items:
+            items[s["item_id"]]["units"] -= int(s.get("units") or 1)
+    for b in (rep or {}).get("buys") or []:
+        if (utc(b["at"]) or 0) > taken:
+            r = items.setdefault(b["item_id"], {"item_id": b["item_id"], "name": b.get("name"), "units": 0})
+            r["units"] += int(b.get("units") or 1)
+    _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [])
+    out = []
+    for r in items.values():
+        if r["units"] <= 0:
+            continue
+        lot = lots.get(r["item_id"])
+        fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
+        r.update(fair=fair, worth=round(fair * r["units"]) if fair else None, paid=lot[0][2] if lot else None,
+                 held_h=round((now - lot[0][0]) / 3600, 1) if lot else None)
+        out.append(r)
+    out.sort(key=lambda r: -(r["worth"] or 0))
+    return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out),
+            "units": sum(r["units"] for r in out)}
+
+
+ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine", "channel", "room", "seller",
+              "item_id", "item_name", "price", "bundle_size", "units", "fair", "expected_profit", "status",
+              "claimed_by", "result", "serial")
+
+
+def view(ops, hours, fair_of, group_of, now=None):
+    """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
+    now = now or time.time()
+    lo = now - hours * 3600
+    traders = [dict(zip(("account", "machine", "at", "mesos", "in_game", "store_open", "slots", "held", "note"), r))
+               for r in ops.execute("SELECT account, machine, at, mesos, in_game, store_open, slots, held, note FROM "
+                                    "traders WHERE julianday(at) >= julianday('now') - 7 ORDER BY account")]
+    reports = {a: (m, at, json.loads(b)) for a, m, at, b in ops.execute("SELECT account, machine, at, body FROM buyer_reports")}
+    acct = {t["machine"]: t["account"] for t in traders}
+    acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
+    rows = ops.execute(f"SELECT {', '.join('o.' + c for c in ORDER_COLS)}, v.verdict, v.detail, v.entered_at, "
+                       "v.bought_at, v.others, v.sold_after_s FROM buy_orders o LEFT JOIN order_verdicts v ON "
+                       "v.order_id = o.id WHERE julianday(o.created_at) >= julianday('now') - ? / 24.0 ORDER BY o.id DESC",
+                       (hours,)).fetchall()
+    orders = []
+    for r in rows:
+        o = dict(zip(ORDER_COLS + ("verdict", "detail", "entered_at", "bought_at", "others", "sold_after_s"), r))
+        o["verdict"] = o["verdict"] or from_result(o)
+        o["account"] = acct.get(o["claimed_by"], o["claimed_by"])
+        o["kind"] = group_of(o["item_id"])
+        made = utc(o["created_at"])
+        gap = lambda t: round(utc(t) - made, 1) if t and made else None
+        o.update(to_shop_s=gap(o["entered_at"]), to_bought_s=gap(o["bought_at"]), claim_s=gap(o["claimed_at"]),
+                 done_s=gap(o["done_at"]), delay_s=round(made - utc(o["seen_at"]), 1) if o["seen_at"] and made else None,
+                 others=json.loads(o["others"]) if o["others"] else None)
+        orders.append(o)
+    missed = {}
+    for o in orders:
+        if o["verdict"] in MISSED:
+            m = missed.setdefault(o["verdict"], [0, 0])
+            m[0] += 1
+            m[1] += round(o["expected_profit"] or 0)
+    accounts, flips = [], []
+    for t in traders:
+        m, rep_at, rep = reports.get(t["account"], (t["machine"], None, {}))
+        beat = utc(t["at"])
+        trip = ops.execute("SELECT item_name FROM buy_orders WHERE status = 'claimed' AND claimed_by = ? AND "
+                           "julianday(claimed_at) >= julianday('now') - ? / 86400.0 ORDER BY id DESC LIMIT 1",
+                           (t["machine"], ON_ORDER_S)).fetchone()
+        status = ("down" if now - beat > LIVE_S else f"on a buy order: {trip[0]}" if trip else
+                  "logged out" if not t["in_game"] else "in its store" if t["store_open"] else "waiting in the FM")
+        inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
+                          (t["machine"],)).fetchone()
+        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now)
+        f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [])
+        f = [dict(x, account=t["account"]) for x in f if (utc(x["sold_at"]) or 0) >= lo]
+        flips += f
+        mine = [o for o in orders if o["account"] == t["account"]]
+        accounts.append(dict(t, status=status, live=now - beat <= LIVE_S, report_at=rep_at,
+                             online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
+                             online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
+                             active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),
+                             holdings=hold, taken=len(mine),
+                             bought=sum(o["verdict"] in ("bought", "bought_part") for o in mine),
+                             missed=sum(o["verdict"] in MISSED for o in mine),
+                             realized=sum(x["profit"] for x in f), flips=len(f)))
+    flips.sort(key=lambda x: x["sold_at"], reverse=True)
+    return {"now": iso(now), "hours": hours, "accounts": accounts, "orders": orders, "missed": missed, "flips": flips}
+
+
+# ---------- the market's edge ----------
+
+class Judge:
+    """The buy rule as the buyer runs it, on the server's feed and equipment table (market_edge.judge)."""
+
+    def __init__(self, central, feed, table):
+        import trade_items
+        self.feed, self.table = feed, table
+        self.groups = trade_items.buy_ids(central)
+        self.equip = {i for i, cat, cash in central.execute("SELECT item_id, category, is_cash FROM game_items")
+                      if cat == "Equip" and not cash}
+        try:
+            self.untradable = {int(i) for i, u in central.execute(
+                "SELECT item_id, MAX(untradable) FROM nx_trade_reads GROUP BY item_id") if u}
+        except sqlite3.OperationalError:
+            self.untradable = set()
+
+    def __call__(self, iid, each, seller, stats, serial, t_ms):
+        """(kind, fair) when the buy rule takes this offer at `each` a unit, else None."""
+        import buy_rule
+        import equip_feed
+        if iid in self.equip:
+            if not stats or not self.table:
+                return None
+            try:
+                ok, _, p = equip_feed.decide(self.table, iid, json.loads(stats), each, seller, serial, now_ms=t_ms)
+            except (ValueError, TypeError, KeyError):
+                return None
+            return ("equipment", p["sell"]) if ok else None
+        kind = self.groups.get(iid)
+        row = self.feed.get(iid)
+        if kind is None or iid in self.untradable or row is None or row.get("kind") == "equip piece":
+            return None
+        stackable = row.get("kind") == "stackable"
+        if not row.get("fair") or (not stackable and row["fair"] < buy_rule.PIECE_MIN_FAIR):
+            return None
+        ok = buy_rule.is_buy(None, stackable, buy_rule.trigger_fair(row, t_ms), each, 0, item_id=iid)
+        return (kind, row["fair"]) if ok else None
+
+
+def offer_key(seller, iid, each, serial):
+    return f"{(seller or '').lower()}|{iid}|{serial or round(each, 2)}"
+
+
+def _meta(edge, k, default=None):
+    r = edge.execute("SELECT v FROM meta WHERE k = ?", (k,)).fetchone()
+    return r[0] if r else default
+
+
+def edge_update(edge, central, judge, budget_s=120, ours=()):
+    """Judge the listings and sales the central database got since the last call (the first: EDGE_START_H back) into
+    edge.offers. ours: our accounts' names (their own store's listings skipped). -> (scans, sales) read."""
+    ours = {a.lower() for a in ours}
+    t_end = time.time() + budget_s
+    scan = _meta(edge, "scan_id")
+    if scan is None:
+        scan = (central.execute("SELECT MIN(id) FROM scans WHERE julianday(scanned_at) >= julianday('now') - ? / 24.0",
+                                (EDGE_START_H,)).fetchone()[0] or 1) - 1
+    top = central.execute("SELECT MAX(id) FROM scans").fetchone()[0] or 0
+    n_scans = 0
+    while scan < top and time.time() < t_end:
+        hi = min(scan + EDGE_CHUNK, top)
+        for sid, at, seller, ch, room, iid, name, price, bundle, qty, stats, serial in central.execute(
+                "SELECT s.id, s.scanned_at, s.seller, s.channel, s.room, l.item_id, l.item_name, l.price, l.bundle_size, "
+                "l.quantity, l.stats, l.serial FROM scans s JOIN listings l ON l.scan_id = s.id WHERE s.id > ? AND "
+                "s.id <= ? AND s.excluded IS NULL AND l.sold = 0 AND l.item_id IS NOT NULL AND l.price > 0",
+                (scan, hi)):
+            if (seller or "").lower() in ours:
+                continue
+            t = utc(at)
+            each = price / max(bundle or 1, 1)
+            got = t and judge(iid, each, seller, stats, serial, t * 1000)
+            if got:
+                _offer(edge, offer_key(seller, iid, each, serial), iid, name, got, seller, each, qty, ch, room, iso(t))
+        n_scans += hi - scan
+        scan = hi
+        edge.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('scan_id', ?)", (scan,))
+        edge.commit()
+    sale = _meta(edge, "sale_id")
+    if sale is None:
+        top_s = central.execute("SELECT MAX(id) FROM sales").fetchone()[0] or 0
+        sale = (central.execute("SELECT MIN(id) FROM sales WHERE id > ? AND julianday(seen_at) >= julianday('now') - ? "
+                                "/ 24.0", (top_s - 200_000, EDGE_START_H)).fetchone()[0] or top_s + 1) - 1
+    n_sales = 0
+    for sid, at, seller, ch, room, iid, name, price, bundle, qty, stats, serial in central.execute(
+            "SELECT id, seen_at, seller, channel, room, item_id, item_name, unit_price, bundle_size, quantity, stats, "
+            "serial FROM sales WHERE id > ? AND item_id IS NOT NULL AND unit_price > 0 ORDER BY id", (sale,)).fetchall():
+        sale, n_sales = sid, n_sales + 1
+        if (seller or "").lower() in ours:
+            continue
+        t = utc(at)
+        each = price / max(bundle or 1, 1)
+        key = offer_key(seller, iid, each, serial)
+        if edge.execute("SELECT 1 FROM offers WHERE key = ?", (key,)).fetchone() is None:
+            got = t and judge(iid, each, seller, stats, serial, t * 1000)
+            if not got:
+                continue
+            _offer(edge, key, iid, name, got, seller, each, qty, ch, room, iso(t))
+        edge.execute("UPDATE offers SET sold_at = COALESCE(sold_at, ?), sold_units = COALESCE(sold_units, 0) + ? "
+                     "WHERE key = ?", (iso(t), int(qty or 1), key))
+    edge.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('sale_id', ?)", (sale,))
+    edge.execute("DELETE FROM offers WHERE last_seen < ?", (iso(time.time() - 8 * 86400),))
+    edge.commit()
+    return n_scans, n_sales
+
+
+def _offer(edge, key, iid, name, got, seller, each, qty, ch, room, at):
+    edge.execute("INSERT INTO offers (key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, "
+                 "last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET last_seen = "
+                 "MAX(last_seen, excluded.last_seen), units = MAX(units, excluded.units)",
+                 (key, iid, name, got[0], seller, each, int(qty or 1), got[1], ch, room, at, at))
+
+
+def edge_view(edge, ops, hours, group_of, now=None):
+    """{by_kind: {kind: {ours: [units, profit], market: [...], left: [...]}}, top: the market's biggest [...], since}."""
+    import buy_rule
+    now = now or time.time()
+    lo = iso(now - hours * 3600)
+    prof = lambda fair, each, units: round(buy_rule.list_profit(fair, each, units)) if fair else 0
+    by = {}
+
+    def add(kind, side, units, p):
+        cell = by.setdefault(kind or "other", {s: [0, 0] for s in ("ours", "market", "left")})[side]
+        cell[0] += units
+        cell[1] += p
+    mine = set()
+    for seller, iid, price, bundle, serial, fair, result in ops.execute(
+            "SELECT seller, item_id, price, bundle_size, serial, fair, result FROM buy_orders WHERE result LIKE "
+            "'bought%' AND julianday(done_at) >= julianday(?)", (lo,)):
+        each = price / max(bundle or 1, 1)
+        units = int(result.split()[1]) if len(result.split()) > 1 and result.split()[1].isdigit() else 1
+        mine.add(offer_key(seller, iid, each, serial))
+        add(group_of(iid), "ours", units, prof(fair, each, units))
+    top = []
+    for key, iid, name, kind, seller, each, units, fair, ch, room, first, last, sold_at, sold_units in edge.execute(
+            "SELECT key, item_id, name, kind, seller, each, units, fair, channel, room, first_seen, last_seen, sold_at, "
+            "sold_units FROM offers WHERE last_seen >= ? OR sold_at >= ?", (lo, lo)):
+        if key in mine:
+            continue
+        if sold_at and sold_at >= lo:
+            u = min(sold_units or units or 1, units or 1)
+            p = prof(fair, each, u)
+            add(kind, "market", u, p)
+            top.append({"sold_at": sold_at, "first_seen": first, "item_id": iid, "name": name, "kind": kind,
+                        "seller": seller, "each": each, "units": u, "fair": fair, "profit": p, "channel": ch, "room": room})
+        elif not sold_at:
+            add(kind, "left", units or 1, prof(fair, each, units or 1))
+    top.sort(key=lambda r: -r["profit"])
+    return {"by_kind": by, "top": top[:30], "since": _meta(edge, "since")}
+
+
+# ---------- an order's chart ----------
+
+def chart(ops, central, fair_dir, table, order_id, is_equip):
+    """GET /api/buyers/chart?order=: the last 7 days of the order's item: the fair line and its sales (no quote points;
+    equipment: only the copies with the same stats, and their fair now). {name, fair: [[t ms, fair]], sales: [[t ms,
+    each, units]], order: {at, price, fair}, note}."""
+    import equip_feed
+    import fair_item
+    o = ops.execute("SELECT item_id, item_name, price, bundle_size, fair, created_at, serial, seller FROM buy_orders "
+                    "WHERE id = ?", (int(order_id),)).fetchone()
+    if o is None:
+        return None
+    iid, name, price, bundle, fair, at, serial, seller = o
+    now_ms = time.time() * 1000
+    lo_ms = now_ms - 7 * 86_400_000
+    out = {"name": name, "order": {"at": utc(at) * 1000, "price": price / max(bundle or 1, 1), "fair": fair},
+           "fair": [], "sales": [], "note": None}
+    if is_equip(iid):
+        stats = central.execute("SELECT stats FROM listings WHERE serial = ? AND stats IS NOT NULL ORDER BY id DESC "
+                                "LIMIT 1", (serial,)).fetchone() if serial else None
+        key = equip_feed.copy_key(json.loads(stats[0])) if stats else None
+        if key is None:
+            out["note"] = "its copy's stats aren't known: no identical copies to show"
+            return out
+        for seen, each, b, qty, st in central.execute(
+                "SELECT seen_at, unit_price, bundle_size, quantity, stats FROM sales WHERE item_name = ? AND "
+                "julianday(seen_at) >= julianday('now') - 7", (name,)):
+            try:
+                same = st and equip_feed.copy_key(json.loads(st)) == key
+            except (ValueError, TypeError):
+                same = False
+            if same:
+                out["sales"].append([utc(seen) * 1000, each / max(b or 1, 1), qty or 1])
+        group = (((table or {}).get("items") or {}).get(str(iid)) or {}).get(key)
+        p = equip_feed.price(group, seller, serial) if group else None
+        if p:
+            out["fair"] = [[lo_ms, p["sell"]], [now_ms, p["sell"]]]
+        out["note"] = f"{len(out['sales'])} sales of copies with the same stats in 7 days; the line: their fair now"
+        return out
+    d = fair_item.assemble(fair_dir, str(iid))
+    if d is None:
+        out["note"] = "no fair history for this item"
+        return out
+    fair_item.trim(d, lo_ms)
+    out["fair"] = [[p[0], p[1]] for p in d["fair"] if p[1] is not None]
+    out["sales"] = [[r[0], r[3], r[4]] for r in d["sales"] if r[3] is not None]
+    return out
+
+
+def selfcheck():
+    flips, lots = fifo([{"at": "2026-12-01T00:00:00Z", "item_id": 1, "units": 2, "price_each": 100, "fair": 300},
+                        {"at": "2026-12-01T01:00:00Z", "item_id": 1, "units": 1, "price_each": 150, "fair": 300}],
+                       [{"at": "2026-12-01T02:00:00Z", "item_id": 1, "units": 3, "net": 870, "name": "x"},
+                        {"at": "2026-12-01T03:00:00Z", "item_id": 2, "units": 1, "net": 50}])
+    assert [(f["units"], f["paid"], f["profit"]) for f in flips] == [(2, 100, 380), (1, 150, 140)], flips
+    assert lots == {} and flips[0]["held_h"] == 2.0
+    _, lots = fifo([{"at": "2026-12-01T00:00:00Z", "item_id": 1, "units": 2, "price_each": 100}],
+                   [{"at": "2026-12-01T02:00:00Z", "item_id": 1, "units": 1, "net": 200}])
+    assert lots[1][0][1] == 1
+    assert no_trip("not bought: the money account can't afford it") == "no_mesos"
+    assert from_result({"status": "done", "result": "bought 1 at 5"}) == "bought"
+    assert from_result({"status": "open"}) == "waiting"
+    assert _clip([[0, 10], [20, 30]], 5, 25) == 10
+    h = holdings({"taken_at": "2026-12-01T00:00:00Z", "items": json.dumps([{"item_id": 1, "units": 1, "name": "a"},
+                                                                             {"item_id": 1, "units": 1}])},
+                 {"sales": [{"at": "2026-12-01T01:00:00Z", "item_id": 1, "units": 1}],
+                  "buys": [{"at": "2026-11-30T00:00:00Z", "item_id": 1, "units": 2, "price_each": 10}]},
+                 lambda i: 100, utc("2026-12-01T02:00:00Z"))
+    assert h["items"][0]["units"] == 1 and h["worth"] == 100 and h["items"][0]["held_h"] == 26.0, h
+    assert offer_key("Ab", 5, 10.0, None) == "ab|5|10.0" and offer_key("Ab", 5, 10.0, "ff") == "ab|5|ff"
+    print("selfcheck: ok")
+
+
+if __name__ == "__main__":
+    selfcheck()

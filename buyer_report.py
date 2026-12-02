@@ -1,0 +1,371 @@
+"""A buyer account's report for the website's Buyers tab (owner, 2026-12-02: "read the actual packets of all buy orders
+and come up with something accurate for me"): every buy order this PC took, judged from its own packet recording, with
+its times, and the account's hours logged in and with real keyboard or mouse input. Posted to the server (POST
+/api/buyers/report); run every 5 minutes by a timer (linux/buyer_report.timer). The first run judges the last 7 days.
+
+The verdict of an order, from the messages between its claim and its result:
+  bought / bought_part   our buy went through (all of the order's units or some)
+  sold_before            we opened the seller's shop and the item's slot was already sold (0 left)
+  sold_inside            it was up when we came in and someone else's buy took it while we were inside
+  relisted               the item wasn't at the order's price, the same item was there at another price (the bait
+                         trick, fm-bait-switch-scam: the shop closed and reopened higher)
+  gone                   the shop was open but the item wasn't in it any more (taken out, or the shop reopened without it)
+  full                   the shop was full: the server refused our visit
+  no_shop                we didn't get the seller's shop open (closed or moved by then)
+  no_mesos / too_old / not_tried   no trip: couldn't afford it, seen too long before, or another reason in the result
+  no_packets             no recording of the trip: the result's text only
+
+    .venv/bin/python buyer_report.py [--hours 168] [--dry] [--redo] [--orders file.json]
+    .venv/bin/python buyer_report.py --selfcheck
+
+On a buyer PC, from its runner's folder (a timer of its own, in its own cgroup; gone at a reboot, like the runners):
+    systemd-run --user --unit=mm-buyer-report-8 --on-calendar='*:0/5' -p MemoryMax=800M \
+        --working-directory=$PWD $PWD/.venv/bin/python buyer_report.py
+"""
+import argparse
+import bisect
+import glob
+import gzip
+import json
+import os
+import re
+import struct
+import sys
+import time
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)
+import packet_numbers  # noqa: E402
+import packet_shop as ps  # noqa: E402
+from buyers import no_trip  # noqa: E402
+
+PACKETS = os.path.join(ROOT, "captures", "packets")
+NAMES = ("shop_header", "shop_item_list", "mini_room_member", "set_field")
+CLIENT = ("mini_room_action", "shop_buy")
+GAP_S = 10          # inputs this close together are one stretch of activity
+SPAN_H = 26         # online and active stretches sent: the last this many hours (the tab shows 12 and 24)
+PAD_S = 15          # an order's messages: from its claim (or creation) to this long after its result
+
+
+def ns(iso):
+    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1e9) if iso else None
+
+
+def _opcodes():
+    """{numbers set name: {(direction, opcode): name}} of the messages read (a game build renumbers them)."""
+    out = {}
+    for s in packet_numbers.SETS:
+        m = out[s["name"]] = {}
+        for n in NAMES:
+            if n in s["server"]:
+                m[("server_to_client", s["server"][n])] = n
+        for n in CLIENT:
+            if n in s["client"]:
+                m[("client_to_server", s["client"][n])] = n
+    return out
+
+
+def recordings(lo_ns, hi_ns, folder=PACKETS):
+    """The recordings that may hold messages between lo_ns and hi_ns (written to after lo, begun before hi)."""
+    out = []
+    for f in glob.glob(os.path.join(folder, "proxy-*.jsonl*")):
+        if "-decoded" in f or os.path.getmtime(f) * 1e9 < lo_ns:
+            continue
+        try:
+            with (gzip.open if f.endswith(".gz") else open)(f, "rt") as fh:
+                first = json.loads(fh.readline() or "{}").get("time_ns")
+        except (OSError, ValueError, EOFError):
+            continue
+        if first is not None and first <= hi_ns:
+            out.append(f)
+    return out
+
+
+def events(files, lo_ns, hi_ns):
+    """[(time_ns, name, conn, body)] of the messages read, from every recording, by time."""
+    sets = _opcodes()
+    keys = sorted({f'"opcode": "{hex(op)}"'.encode() for m in sets.values() for (_, op) in m})
+    out = []
+    for f in files:
+        try:
+            fh = gzip.open(f, "rb") if f.endswith(".gz") else open(f, "rb")
+            with fh:
+                for line in fh:
+                    if b'"message"' not in line or not any(k in line for k in keys):
+                        continue
+                    try:
+                        r = json.loads(line)
+                        t = r["time_ns"]
+                        name = sets[packet_numbers.for_time(t)["name"]].get((r.get("direction"), int(r["opcode"], 16)))
+                        if name and lo_ns <= t <= hi_ns:
+                            out.append((t, name, (f, r.get("conn")), bytes.fromhex(r["body_hex"])))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        except (OSError, EOFError):   # (a recording cut short: what was read stays)
+            continue
+    out.sort(key=lambda e: e[0])
+    return out
+
+
+def visitors(b):
+    """The names in a shop's visitor slots as we enter it (its owner and we included), as shop_people walks them."""
+    n = struct.unpack_from("<H", b, 18)[0]
+    off = 18 + 2 + n + 4 + 8
+    off += 2 + struct.unpack_from("<H", b, off)[0] + 8
+    slots, names = struct.unpack_from("<I", b, off)[0], []
+    off += 4
+    for _ in range(slots):
+        off += 8
+        n = struct.unpack_from("<H", b, off)[0]
+        name, off = b[off + 2:off + 2 + n], off + 2 + n
+        off += 1
+        if b[off - 1]:
+            names.append(name.decode("latin-1"))
+            off = ps._skip_look(b, off, name)
+    return names
+
+
+def _bought_units(result):
+    m = re.match(r"bought (\d+)", result or "")
+    return int(m.group(1)) if m else None
+
+
+def _room(b):
+    """(channel, room) of a Free Market room's set_field, else None."""
+    try:
+        m = ps.map_id(b)
+        return (ps.channel_of(b), m - ps.FM_MAP) if ps.FM_MAP <= m <= ps.FM_MAP + 22 else None
+    except (struct.error, IndexError, TypeError):
+        return None
+
+
+def judge(o, ev, me=None):
+    """{verdict, detail, entered_at, bought_at, others, sold_after_s} of order o (a buy_orders row) from ev, the
+    messages (time_ns, name, conn, body) around its trip. me: our character's name (not one of the others)."""
+    out = {"id": o["id"], "verdict": None, "detail": None, "entered_at": None, "bought_at": None, "others": None,
+           "sold_after_s": None}
+    lo = ns(o.get("claimed_at") or o["created_at"]) - 2e9
+    hi = ns(o.get("done_at") or o["created_at"]) + PAD_S * 1e9
+    win = [e for e in ev if lo <= e[0] <= hi]
+    got = _bought_units(o.get("result"))
+    seller = (o.get("seller") or "").lower()
+    # the seller's shop opened: its header, then its item list on the same connection
+    opens, pending = [], {}
+    for t, name, conn, b in win:
+        if name == "shop_header" and len(b) > 40 and b[2] == 2 and struct.unpack_from("<I", b, 6)[0] == 0:
+            try:
+                h = ps.parse_header(b)
+            except ps.Unknown:
+                continue
+            try:
+                inside = visitors(b)
+            except (struct.error, IndexError, ps.Unknown):
+                inside = None
+            pending[conn] = (t, h, inside)
+        elif name == "shop_item_list" and len(b) >= 6 and b[2:6] == bytes(4) and pending.get(conn):
+            t0, h, inside = pending.pop(conn)
+            try:
+                items = ps.parse_items(b)
+            except ps.Unknown:
+                items = None
+            opens.append({"t": t0, "conn": conn, "seller": h["seller"], "inside": inside, "items": items})
+    refused = [struct.unpack_from("<I", b, 6)[0] for t, name, conn, b in win
+               if name == "shop_header" and len(b) >= 10 and b[2] == 2 and struct.unpack_from("<I", b, 6)[0] != 0]
+    shop = next((s for s in opens if s["seller"].lower() == seller), None)
+    if got is not None:
+        out["verdict"] = "bought" if got >= (o.get("units") or got) else "bought_part"
+    if shop is None:
+        if out["verdict"] is None:
+            out["verdict"] = no_trip(o.get("result")) or (
+                "full" if ps.FULL in refused else "no_packets" if not win else "no_shop")
+        if out["verdict"] == "no_shop":
+            here = [t for t, name, conn, b in win if name == "set_field" and _room(b) == (o.get("channel"), o.get("room"))]
+            out["entered_at"] = here[0] if here else None
+            out["detail"] = ("we got to the room; the seller's shop didn't open for us" if here
+                             else "we never got to the room")
+        return out
+    t_in = shop["t"]
+    out["entered_at"] = t_in
+    me_l = (me or "").lower()
+    others = [n for n in (shop["inside"] or []) if n.lower() not in (seller, me_l)]
+    leave = next((t for t, name, conn, b in win if t > t_in and name == "mini_room_action" and len(b) >= 6
+                  and struct.unpack_from("<I", b, 2)[0] == 3), hi)
+    buys = [(t, b[6]) for t, name, conn, b in win if t_in < t <= leave and name == "shop_buy" and len(b) >= 17
+            and struct.unpack_from("<I", b, 2)[0] == 3]   # (time, the slot clicked: 0 the first)
+    joins = []
+    for t, name, conn, b in win:
+        if t_in < t <= leave and name == "mini_room_member" and len(b) >= 6 and b[2:6] == bytes(4):
+            try:
+                joins += [n for n in ps.shop_members(b) if n.lower() not in (seller, me_l) and n not in others]
+            except ps.Unknown:
+                pass
+    out["others"] = sorted(set(others + joins)) or None
+    if out["verdict"] in ("bought", "bought_part"):
+        out["bought_at"] = buys[-1][0] if buys else None
+        return out
+    items = shop["items"] or []
+    want = [s for s in items if s["item_id"] == o.get("item_id")]
+    serial = (o.get("serial") or "").lower()
+    exact = [s for s in want if s["price"] == o.get("price") and (not serial or not s.get("serial")
+                                                                  or s["serial"].lower() == serial)]
+    up = [s for s in exact if s["bundles"] > 0]
+    who = ("; in the shop: " + ", ".join(others) if others else "") + (
+        "; came in after us: " + ", ".join(sorted(set(joins))) if joins else "")
+    if exact and not up:
+        out["verdict"], out["detail"] = "sold_before", (who[2:] or None)
+    elif up:
+        k = items.index(up[0])
+        # a later list of the same shop (the server sends it again after any buy) with that slot sold
+        for t, name, conn, b in win:
+            if t_in < t <= leave and conn == shop["conn"] and name == "shop_item_list" and b[2:6] == bytes(4):
+                try:
+                    now = ps.parse_items(b)
+                except ps.Unknown:
+                    continue
+                if k < len(now) and now[k]["item_id"] == up[0]["item_id"] and now[k]["bundles"] == 0:
+                    out["verdict"], out["sold_after_s"] = "sold_inside", round((t - t_in) / 1e9, 2)
+                    mine = [c for c in buys if c[0] < t]
+                    out["detail"] = (f"sold {out['sold_after_s']:.1f} s after we came in" + (
+                        "; our click on it came first" if any(sl == k for _, sl in mine) else
+                        f"; we were buying {len(mine)} other slot{'s' if len(mine) != 1 else ''} first" if mine
+                        else "; before our click") + who)
+                    break
+        if out["verdict"] is None:
+            out["verdict"] = "not_bought_inside"
+            out["detail"] = "the item was up and we didn't get it (" + ("our click on it didn't go through" if any(
+                sl == k for _, sl in buys) else "no click on it") + ")"
+    elif want:
+        out["verdict"] = "relisted"
+        out["detail"] = f"up at {', '.join(f'{s['price']:,}' for s in want)} instead of {o.get('price') or 0:,}"
+    else:
+        out["verdict"] = "gone"
+    return out
+
+
+def spans_from_seconds(secs, gap=GAP_S):
+    """[[start, end]] of the seconds (sorted unix seconds with an input) less than gap apart; each second lasts 1."""
+    out = []
+    for s in secs:
+        if out and s - out[-1][1] <= gap:
+            out[-1][1] = s + 1
+        else:
+            out.append([s, s + 1])
+    return out
+
+
+def active_spans(since, folder=os.path.join(ROOT, "logs")):
+    """The stretches with real keyboard or mouse input since `since` (unix s), from logs/inputs-*.txt (game_io/linux.py
+    notes a second with input)."""
+    secs = set()
+    for f in glob.glob(os.path.join(folder, "inputs-*.txt")):
+        if os.path.getmtime(f) < since:
+            continue
+        with open(f, encoding="ascii", errors="ignore") as fh:
+            secs.update(int(x) for x in fh.read().split() if x.isdigit() and int(x) >= since)
+    return spans_from_seconds(sorted(secs))
+
+
+BUY_KEYS = ("at", "item_id", "name", "units", "price_each", "fair", "order_id")
+SALE_KEYS = ("at", "item_id", "name", "units", "paid", "net")
+LOG_DAYS = 14   # buys and store sales sent: the last this many days (the tab's flips and held items)
+
+
+def log_rows(path, keys, keep=lambda r: True):
+    """The last LOG_DAYS of a JSON-lines log (logs/buys.jsonl, logs/store_sales.jsonl), only `keys` of each line."""
+    since, out = time.time() - LOG_DAYS * 86400, []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                at = datetime.fromisoformat(r["at"]).timestamp() if r.get("at") else 0
+                if at >= since and r.get("item_id") is not None and keep(r):
+                    out.append({k: r.get(k) for k in keys})
+    except OSError:
+        pass
+    return out
+
+
+def online_spans(since, root=ROOT):
+    """The stretches logged in since `since` (unix s), from the runner's logs/online.json (online.py)."""
+    import online
+    now = time.time()
+    try:
+        with open(os.path.join(root, "logs", "online.json"), encoding="utf-8") as f:
+            recs = json.load(f)
+    except (OSError, ValueError):
+        recs = {}
+    rec = recs.get(online._key()) or (next(iter(recs.values())) if len(recs) == 1 else {})
+    sp = [[a, b if b is not None else now] for a, b in (rec.get("spans") or [])]
+    if rec.get("in") and sp:
+        sp[-1][1] = now
+    return [[max(a, since), b] for a, b in sp if b >= since]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--hours", type=float, default=168, help="orders done in the last this many hours")
+    ap.add_argument("--redo", action="store_true", help="judge the orders already judged too")
+    ap.add_argument("--dry", action="store_true", help="print, don't post")
+    ap.add_argument("--orders", help="a JSON list of buy_orders rows instead of asking the server")
+    ap.add_argument("--root", default=ROOT, help="the runner's folder (its captures/packets and logs)")
+    ap.add_argument("--selfcheck", action="store_true")
+    a = ap.parse_args()
+    if a.selfcheck:
+        return selfcheck()
+    import sync_client
+    import traders
+    cfg = sync_client.load_config()
+    machine, account = cfg.get("machine"), traders.account()
+    if a.orders:
+        orders = [o for o in json.load(open(a.orders)) if o.get("claimed_by") == machine]
+    else:
+        orders = sync_client.get(cfg, f"/api/buyers/todo?machine={machine}&hours={a.hours}&all={int(a.redo)}",
+                                 timeout=60)["orders"]
+    orders = [o for o in orders if ns(o["done_at"]) < (time.time() - 60) * 1e9]   # (its last messages on disk first)
+    verdicts = []
+    if orders:
+        lo = min(ns(o.get("claimed_at") or o["created_at"]) for o in orders) - 5e9
+        hi = max(ns(o.get("done_at") or o["created_at"]) for o in orders) + PAD_S * 1e9
+        ev = events(recordings(lo, hi, os.path.join(a.root, "captures", "packets")), lo, hi)
+        at = [e[0] for e in ev]
+        for o in orders:
+            i = bisect.bisect_left(at, ns(o.get("claimed_at") or o["created_at"]) - 3e9)
+            j = bisect.bisect_right(at, ns(o.get("done_at") or o["created_at"]) + PAD_S * 1e9)
+            v = judge(o, ev[i:j], account)
+            for k in ("entered_at", "bought_at"):
+                v[k] = datetime.fromtimestamp(v[k] / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z" if v[k] else None
+            verdicts.append(v)
+    since = time.time() - SPAN_H * 3600
+    body = {"machine": machine, "account": account, "verdicts": verdicts, "since": since,
+            "buys": log_rows(os.path.join(a.root, "logs", "buys.jsonl"), BUY_KEYS, lambda r: r.get("outcome") == "bought"),
+            "sales": log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS),
+            "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
+    for f in glob.glob(os.path.join(a.root, "logs", "inputs-*.txt")):   # (a day a file: 3 days kept)
+        if os.path.getmtime(f) < time.time() - 3 * 86400:
+            os.remove(f)
+    if a.dry:
+        for v in verdicts:
+            print(json.dumps(v))
+        print(f"{len(verdicts)} verdicts; online {sum(b - a for a, b in body['online']) / 3600:.1f} h, active "
+              f"{sum(b - a for a, b in body['active']) / 3600:.2f} h in the last {SPAN_H} h")
+        return
+    got = sync_client.post(cfg, "/api/buyers/report", body, timeout=60)
+    print(f"{time.strftime('%H:%M:%S')} posted {len(verdicts)} verdicts: {got}")
+
+
+def selfcheck():
+    assert spans_from_seconds([1, 2, 3, 20, 31, 50]) == [[1, 4], [20, 32], [50, 51]]
+    o = {"id": 1, "created_at": "2026-12-02T00:00:00Z", "done_at": "2026-12-02T00:00:30Z", "seller": "S",
+         "result": "not bought: the money account can't afford it"}
+    assert judge(o, [])["verdict"] == "no_mesos"
+    o["result"] = "not seen: the shop or the offer wasn't there"
+    assert judge(o, [])["verdict"] == "no_packets"
+    print("selfcheck: ok")
+
+
+if __name__ == "__main__":
+    main()

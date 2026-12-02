@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buyers · MapleStory Market</title>
+<style>
+  /* the look of pcs.html */
+  :root {
+    --bg: #121212; --panel: #1a1a19; --ink: #f0efec; --muted: #c3c2b7; --line: #383835;
+    --ok: #0ca30c; --warn: #c98500; --bad: #e66767; --sign: #4ea1ff; --on-ink: #121212; --fair: #4ea1ff; --sale: #d9a441;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  .tabs button, .ctl button, select { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 6px 12px;
+                 border-radius: 6px; cursor: pointer; font: inherit; }
+  .tabs button.on, .ctl button.on { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  main { padding: 14px 16px 60px; max-width: 1500px; margin: 0 auto; }
+  h2 { font-size: 15px; margin: 22px 0 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; }
+  .muted { color: var(--muted); }
+  .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .accts { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .acct h3 { margin: 0 0 6px; font-size: 16px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; font-variant-numeric: tabular-nums; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .sum { display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline; }
+  .sum b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); margin-bottom: 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel); position: sticky; top: 0; }
+  th.l, td.l { text-align: left; }
+  td.wrap { white-space: normal; min-width: 220px; max-width: 420px; color: var(--muted); font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #222220; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .v { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+  .v.ok { color: var(--ok); border-color: var(--ok); } .v.warn { color: var(--warn); border-color: var(--warn); }
+  .v.bad { color: var(--bad); border-color: var(--bad); } .v.info { color: var(--sign); border-color: var(--sign); }
+  .old { color: var(--bad); font-weight: 600; }
+  .err { color: var(--bad); }
+  .chart svg { width: 100%; max-width: 900px; height: auto; display: block; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 4px 0 0; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 5px; }
+  details summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>MapleStory Market</h1>
+  <div class="tabs"><button onclick="location.href='/'">Sales</button><button onclick="location.href='/#quotes'">Quotes</button><button onclick="location.href='/fair'">Fair price</button><button onclick="location.href='/deviation'">Deviation</button><button onclick="location.href='/equip-deviation'">Equipment</button><button onclick="location.href='/pcs'">PCs</button><button class="on">Buyers</button></div>
+</header>
+<main>
+  <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
+  <div class="accts" id="accts"><span class="muted">Loading…</span></div>
+  <div class="card sum" id="sum"></div>
+  <h2>Missed orders by reason</h2>
+  <div class="tbl"><table><thead><tr><th class="l">Reason (from the buyer's packets)</th><th>Orders</th><th>Expected profit lost</th></tr></thead><tbody id="missed"></tbody></table></div>
+  <h2>Market edge: what the buy rule would take, ours against the market's</h2>
+  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div>
+  <details open><summary>The market's biggest trades we missed</summary>
+  <div class="tbl"><table><thead><tr><th class="l">Sold (seen)</th><th class="l">Item</th><th class="l">Kind</th><th>Price each</th><th>Fair</th><th>Units</th><th>Profit at our list price</th><th class="l">Seller</th><th>Ch / room</th><th class="l">First seen</th></tr></thead><tbody id="top"></tbody></table></div></details>
+  <h2>Buy orders <span class="muted" style="font-weight:400;font-size:12px">click a row for its item's last 7 days</span></h2>
+  <div class="tbl"><table><thead><tr><th class="l">Order</th><th class="l">Account</th><th class="l">Item</th><th>Price</th><th>Fair</th><th>Exp. profit</th><th class="l">Verdict</th><th class="l">What the packets show</th><th>Seen → order</th><th>Order → in shop</th><th>Order → bought</th><th class="l">Result (the buyer's)</th></tr></thead><tbody id="orders"></tbody></table></div>
+  <h2>Holdings</h2>
+  <div id="holds"></div>
+  <h2>Realized profit (our store's sales, each matched to the oldest unit bought)</h2>
+  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div>
+  <p class="muted" id="note"></p>
+</main>
+<script>
+const WINDOWS = [[3, "3 h"], [6, "6 h"], [12, "12 h"], [24, "24 h"], [168, "7 d"]];
+const VERDICT = {
+  bought: ["bought", "ok"], bought_part: ["bought part", "ok"], sold_before: ["sold before we got there", "warn"],
+  sold_inside: ["sold while we were inside", "bad"], relisted: ["relisted at another price", "warn"],
+  gone: ["taken off before we got there", "warn"], no_shop: ["shop gone when we got there", "warn"], full: ["shop full", "warn"],
+  not_bought_inside: ["up, but we didn't get it", "bad"], no_packets: ["no recording", ""], no_mesos: ["couldn't afford", ""],
+  too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
+  on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""]};
+const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
+let hours = 12, data = null, fetchedAt = 0, openChart = null;
+try { hours = +(localStorage.getItem("buyers.hours") || 12) || 12; } catch (e) {}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = v => v == null ? "—" : Math.round(v).toLocaleString();
+const secs = v => v == null ? "—" : v < 90 ? `${v.toFixed(1)} s` : v < 5400 ? `${(v / 60).toFixed(1)} min` : `${(v / 3600).toFixed(1)} h`;
+function when(ts) {
+  if (!ts) return "—";
+  const d = new Date(typeof ts === "number" ? ts : Date.parse(ts)), now = new Date();
+  const hm = d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  return d.toDateString() === now.toDateString() ? hm : `${d.toLocaleDateString([], {month: "short", day: "numeric"})} ${hm}`;
+}
+function ago(ts) {
+  if (!ts) return "—";
+  const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
+  return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+}
+const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(t)}</span>`; };
+
+function windows() {
+  $("win").innerHTML = WINDOWS.map(([h, t]) => `<button class="${h === hours ? "on" : ""}" data-h="${h}">${t}</button>`).join("");
+  $("win").querySelectorAll("button").forEach(b => b.onclick = () => {
+    hours = +b.dataset.h; try { localStorage.setItem("buyers.hours", hours); } catch (e) {} windows(); load(); });
+}
+
+function render() {
+  if (!data) return;
+  const W = WINDOWS.find(w => w[0] === hours)?.[1] || `${hours} h`;
+  $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`;
+  $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
+    const h = a.holdings;
+    return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : "--bad"})"></span>${esc(a.account)}
+      <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span></h3>
+      <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
+      <span>Mesos</span><span>${fmt(a.mesos)}</span>
+      <span>Holdings</span><span>${h ? `${fmt(h.units)} units, worth ${fmt(h.worth)} at fair <span class="muted">(as of ${when(h.taken_at)})</span>` : "—"}</span>
+      <span>Online, ${W}</span><span>${a.online_h.toFixed(1)} h <span class="muted">· ${a.online_24h.toFixed(1)} h in 24 h</span></span>
+      <span>Active, ${W}</span><span>${a.active_h.toFixed(2)} h <span class="muted">(real key / mouse input)</span></span>
+      <span>Orders, ${W}</span><span>${a.taken} taken · ${a.bought} bought · ${a.missed} missed</span>
+      <span>Realized, ${W}</span><span>${fmt(a.realized)} <span class="muted">on ${a.flips} sold</span></span>
+      <span>Its report</span><span class="muted">${a.report_at ? `${ago(a.report_at)} ago` : "none yet"}</span></div></div>`;
+  }).join("") : `<span class="muted">No buyer account has beaten in 7 days.</span>`;
+  const o = data.orders, bought = o.filter(x => x.verdict === "bought" || x.verdict === "bought_part");
+  const missedN = Object.values(data.missed).reduce((s, m) => s + m[0], 0), missedP = Object.values(data.missed).reduce((s, m) => s + m[1], 0);
+  $("sum").innerHTML = `<span><b>${o.length}</b> orders</span><span><b style="color:var(--ok)">${bought.length}</b> bought, expected profit <b>${fmt(bought.reduce((s, x) => s + (x.expected_profit || 0), 0))}</b></span>
+    <span><b style="color:var(--bad)">${missedN}</b> missed, <b>${fmt(missedP)}</b> lost</span>
+    <span class="muted">in the last ${W}</span>`;
+  $("missed").innerHTML = Object.entries(data.missed).sort((a, b) => b[1][1] - a[1][1]).map(([v, [n, p]]) =>
+    `<tr><td class="l">${tag(v)}</td><td>${n}</td><td>${fmt(p)}</td></tr>`).join("") || `<tr><td class="l muted" colspan="3">None missed.</td></tr>`;
+  const e = data.edge;
+  if (e) {
+    const rows = Object.entries(e.by_kind), all = {ours: [0, 0], market: [0, 0], left: [0, 0]};
+    rows.forEach(([, r]) => ["ours", "market", "left"].forEach(s => { all[s][0] += r[s][0]; all[s][1] += r[s][1]; }));
+    const line = (k, r, b) => `<tr><td class="l">${b ? "<b>" : ""}${esc(KINDS[k] || k)}${b ? "</b>" : ""}</td><td>${fmt(r.ours[0])}</td><td>${fmt(r.ours[1])}</td>
+      <td>${fmt(r.market[0])}</td><td>${fmt(r.market[1])}</td><td>${r.ours[1] + r.market[1] > 0 ? (100 * r.ours[1] / (r.ours[1] + r.market[1])).toFixed(1) + "%" : "—"}</td>
+      <td>${fmt(r.left[0])}</td><td>${fmt(r.left[1])}</td></tr>`;
+    $("edge").innerHTML = rows.sort((a, b) => (b[1].ours[1] + b[1].market[1]) - (a[1].ours[1] + a[1].market[1])).map(([k, r]) => line(k, r)).join("") + line("All", all, true);
+    $("top").innerHTML = e.top.map(t => `<tr><td class="l">${when(t.sold_at)}</td><td class="l">${esc(t.name)}</td><td class="l">${esc(KINDS[t.kind] || t.kind)}</td>
+      <td>${fmt(t.each)}</td><td>${fmt(t.fair)}</td><td>${fmt(t.units)}</td><td><b>${fmt(t.profit)}</b></td><td class="l">${esc(t.seller)}</td>
+      <td>${t.channel ?? "—"} / ${t.room ?? "—"}</td><td class="l muted">${when(t.first_seen)}</td></tr>`).join("") || `<tr><td class="l muted" colspan="10">None.</td></tr>`;
+  } else {
+    $("edge").innerHTML = `<tr><td class="l muted" colspan="8">Not worked out yet: the server judges the listings every 10 minutes.</td></tr>`;
+    $("top").innerHTML = "";
+  }
+  $("orders").innerHTML = o.map(x => {
+    const det = [x.detail, x.verdict === "sold_before" && x.others && !x.detail ? `in the shop: ${x.others.join(", ")}` : null].filter(Boolean).join("; ");
+    return `<tr class="click" data-id="${x.id}"><td class="l">${when(x.created_at)} <span class="muted">#${x.id}</span></td><td class="l">${esc(x.account || "—")}</td>
+      <td class="l">${esc(x.item_name)} <span class="muted">${esc(KINDS[x.kind] || x.kind || "")}${x.units > 1 ? ` · ×${x.units}` : ""}</span></td>
+      <td>${fmt(x.price)}</td><td>${fmt(x.fair)}</td><td>${fmt(x.expected_profit)}</td><td class="l">${tag(x.verdict)}</td>
+      <td class="wrap">${esc(det)}</td><td>${secs(x.delay_s)}</td><td>${secs(x.to_shop_s)}</td><td>${secs(x.to_bought_s)}</td>
+      <td class="wrap">${esc(x.result || x.status)}</td></tr>` + (openChart === x.id ? `<tr><td colspan="12" class="chart" id="chart-${x.id}"><span class="muted">Loading…</span></td></tr>` : "");
+  }).join("") || `<tr><td class="l muted" colspan="12">No orders in the last ${W}.</td></tr>`;
+  document.querySelectorAll("#orders tr.click").forEach(r => r.onclick = () => toggleChart(+r.dataset.id));
+  if (openChart) drawChart(openChart);
+  $("holds").innerHTML = data.accounts.map(a => {
+    const h = a.holdings;
+    if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th></tr></thead><tbody>` +
+      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td>${fmt(r.units)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
+        <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td></tr>`).join("") +
+      `<tr><td class="l"><b>Total</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td></tr></tbody></table></div>`;
+  }).join("");
+  const f = data.flips;
+  $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
+    <td>${x.units}</td><td>${fmt(x.paid)}</td><td>${fmt(x.net)}</td><td style="color:var(${x.profit >= 0 ? "--ok" : "--bad"})">${fmt(x.profit)}</td><td>${x.held_h.toFixed(1)} h</td></tr>`).join("") +
+    (f.length ? `<tr><td class="l" colspan="6"><b>Total, ${f.length} sold</b></td><td><b>${fmt(f.reduce((s, x) => s + x.profit, 0))}</b></td><td></td></tr>` : `<tr><td class="l muted" colspan="8">No sales matched to our buys in the last ${W}.</td></tr>`);
+  $("note").innerHTML = `Verdicts come from each buyer PC's own packet recording (buyer_report.py, every 5 min): <b>sold before we got there</b> = the item's slot was already sold when the shop opened for us;
+    <b>sold while we were inside</b> = it was up when we came in and someone else's buy took it; <b>relisted</b> = the same item was there at another price (the bait trick);
+    <b>shop gone</b> = we got to the room and the seller's shop didn't open. Seen → order: the scraper's sighting to the order; order → in shop / bought: from the order.
+    Active = seconds with real keyboard or mouse input, 10 s gaps joined. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
+    profit as if sold at our list price (1% under fair, after the 3% fee). A listing that came and sold between two scraper visits is never seen.`;
+}
+
+async function toggleChart(id) { openChart = openChart === id ? null : id; render(); }
+const charts = {};
+async function drawChart(id) {
+  const el = $(`chart-${id}`);
+  if (!el) return;
+  let c = charts[id];
+  if (!c) {
+    try { c = charts[id] = await (await fetch(`/api/buyers/chart?order=${id}`)).json(); }
+    catch (e) { el.innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`; return; }
+  }
+  if (!$(`chart-${id}`)) return;
+  if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
+  const W = 900, H = 240, L = 70, R = 12, T = 12, B = 26, now = Date.now(), t0 = now - 7 * 864e5;
+  const pts = c.sales.filter(s => s[0] >= t0), fair = c.fair;
+  const vals = pts.map(s => s[1]).concat(fair.map(f => f[1]), [c.order.price, c.order.fair].filter(v => v));
+  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>`; return; }
+  const sorted = vals.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  let lo = Math.min(q(0.02), c.order.price || Infinity), hi = Math.max(q(0.98), c.order.fair || 0);
+  const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
+  const x = t => L + (t - t0) / (now - t0) * (W - L - R), y = v => T + (1 - (Math.min(Math.max(v, lo), hi) - lo) / (hi - lo)) * (H - T - B);
+  let line = "";
+  fair.forEach((f, i) => { const xx = x(Math.max(f[0], t0)); line += i ? ` H${xx.toFixed(1)} V${y(f[1]).toFixed(1)}` : `M${xx.toFixed(1)} ${y(f[1]).toFixed(1)}`; });
+  if (fair.length) line += ` H${x(now).toFixed(1)}`;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => lo + k * (hi - lo));
+  const days = Array.from({length: 8}, (_, k) => t0 + k * 864e5);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.name)}: fair and sales, 7 days">
+    ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${fmt(v)}</text>`).join("")}
+    ${days.map(t => `<text x="${x(t)}" y="${H - 8}" fill="var(--muted)" font-size="11" text-anchor="middle">${new Date(t).toLocaleDateString([], {month: "short", day: "numeric"})}</text>`).join("")}
+    ${pts.map(s => `<circle cx="${x(s[0]).toFixed(1)}" cy="${y(s[1]).toFixed(1)}" r="${pts.length > 200 ? 2.5 : 4}" fill="var(--sale)" stroke="var(--panel)" stroke-width="${pts.length > 200 ? 1 : 2}"><title>${when(s[0])}: ${fmt(s[1])} each × ${s[2]}</title></circle>`).join("")}
+    <path d="${line}" fill="none" stroke="var(--fair)" stroke-width="2"/>
+    <path d="M${x(c.order.at)} ${y(c.order.price) - 7} l7 7 l-7 7 l-7 -7 z" fill="var(--bad)" stroke="var(--panel)" stroke-width="2"><title>our order: ${fmt(c.order.price)} each (fair then ${fmt(c.order.fair)})</title></path>
+  </svg><div class="legend"><span><i style="background:var(--fair)"></i>fair</span><span><i style="background:var(--sale);height:8px;width:8px;border-radius:50%"></i>sales (${pts.length})</span>
+  <span><i style="background:var(--bad);height:8px;width:8px;transform:rotate(45deg)"></i>our order's price</span><span>${esc(c.note || "")}</span></div>`;
+}
+
+async function load() {
+  try {
+    const r = await fetch(`/api/buyers?hours=${hours}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    data = await r.json(); fetchedAt = Date.now(); render();
+  } catch (e) {
+    $("accts").innerHTML = `<span class="err">Couldn't load: ${esc(e.message)}</span>`;
+  }
+}
+windows();
+$("again").onclick = load;
+load(); setInterval(load, 30 * 60 * 1000); setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`), 30000);
+</script>
+</body>
+</html>

@@ -54,6 +54,7 @@ review_server.PAGE = os.path.join(review_server.CODE, "review", "market.html")
 review_server.SCAN_OFFERS = False   # (the public page shows no seller's offers list: a click's detail ~0.1 s, not ~0.85)
 import sales           # noqa: E402
 import schema          # noqa: E402
+import buyers          # noqa: E402  (the Buyers tab)
 
 DB_PATH = os.environ["MARKET_DB"]
 IMAGES = os.path.join(ROOT, "images")
@@ -771,6 +772,7 @@ def open_ops_db(main=None):
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
             holds TEXT);
     """)
+    db.executescript(buyers.SCHEMA)   # (the Buyers tab: order verdicts, the buyer PCs' reports)
     tcols = [r[1] for r in db.execute("PRAGMA table_info(traders)")]
     if "chosen_at" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN chosen_at TEXT")   # (the traders table made before chosen_at, 2026-12-01)
@@ -2828,7 +2830,7 @@ class Handler(review_server.Handler):
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/rooms/spots",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
-                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat"):
+                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat", "/api/buyers/report"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -2887,6 +2889,9 @@ class Handler(review_server.Handler):
                 self.send(post_nx_trade(json.loads(data)))
             elif path == "/api/traders/beat":
                 self.send(trader_beat(json.loads(data)))
+            elif path == "/api/buyers/report":
+                with ops_lock:
+                    self.send(buyers.report(ops(), json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -3179,11 +3184,122 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
+        if url.path in ("/buyers", "/api/buyers", "/api/buyers/chart"):   # the Buyers tab (buyers.py)
+            if not self.authorized():
+                return None
+            if url.path == "/buyers":
+                return self.send(open(BUYERS_PAGE, "rb").read(), "text/html; charset=utf-8")
+            try:
+                return self.send(buyers_api(url))
+            except (ValueError, KeyError, sqlite3.Error) as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+        if url.path == "/api/buyers/todo":   # for the buyer PCs: the orders they took to judge (buyer_report.py)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            q = parse_qs(url.query)
+            db = _ops_ro()
+            try:
+                hours = float(q.get("hours", ["24"])[0])
+                return self.send(buyers.todo(db, q.get("machine", [""])[0],
+                                             min(hours, 24 * 14) if math.isfinite(hours) and hours > 0 else 24,
+                                             q.get("all", ["0"])[0] == "1"))
+            except ValueError as e:
+                return self.send({"error": f"{type(e).__name__}: {e}"}, code=400)
+            finally:
+                db.close()
         if url.path == "/pcs":   # the PCs tab: who is live (pcs.html, read per request)
             return self.send(open(PCS_PAGE, "rb").read(), "text/html; charset=utf-8")
         if url.path == "/api/pcs":
             return self.send(pcs_view())
         return super().do_GET()
+
+
+# ---------- the Buyers tab (buyers.py) ----------
+
+BUYERS_PAGE = os.path.join(review_server.CODE, "review", "buyers.html")
+EDGE_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "edge.db")
+EDGE_EVERY_S = 600
+_EQUIP_IDS = {"ids": None, "at": 0.0}
+
+
+def _equip_ids():
+    """The regular equipment's item ids (not NX), from game_items, read again every 10 min."""
+    if _EQUIP_IDS["ids"] is None or time.time() - _EQUIP_IDS["at"] > 600:
+        db = _central_ro()
+        try:
+            _EQUIP_IDS["ids"] = {i for i, cat, cash in db.execute("SELECT item_id, category, is_cash FROM game_items")
+                                 if cat == "Equip" and not cash}
+        finally:
+            db.close()
+        _EQUIP_IDS["at"] = time.time()
+    return _EQUIP_IDS["ids"]
+
+
+def _group_of(item_id):
+    """An item's kind on the Buyers tab: equipment, or item_group's (NX, stat scroll, stars, etc)."""
+    return "equipment" if item_id in _equip_ids() else item_group(item_id)
+
+
+def _load_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def buyers_api(url):
+    """GET /api/buyers?hours= (the tab, with the market's edge) and /api/buyers/chart?order= (an order's chart)."""
+    q = parse_qs(url.query)
+    db = _ops_ro()
+    try:
+        if url.path.endswith("/chart"):
+            central = _central_ro()
+            try:
+                table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+                return buyers.chart(db, central, review_server.FAIR, table, int(q.get("order", ["0"])[0]),
+                                    lambda i: i in _equip_ids()) or {"error": "no such order"}
+            finally:
+                central.close()
+        hours = float(q.get("hours", ["12"])[0])
+        hours = min(max(hours, 1.0), 24 * 7) if math.isfinite(hours) else 12.0
+        fairs = _feed_fair()
+        out = buyers.view(db, hours, lambda i: fairs.get(i) or None, _group_of)
+        out["edge"] = None
+        if os.path.exists(EDGE_DB_PATH):
+            edge = sqlite3.connect(f"file:{EDGE_DB_PATH}?mode=ro", uri=True)
+            try:
+                out["edge"] = buyers.edge_view(edge, db, hours, _group_of)
+            except sqlite3.OperationalError:   # (made but not filled yet)
+                pass
+            finally:
+                edge.close()
+        return out
+    finally:
+        db.close()
+
+
+def edge_loop():
+    """The Buyers tab's market edge: the listings and sales that came in judged every EDGE_EVERY_S (buyers.edge_update)."""
+    edge = sqlite3.connect(EDGE_DB_PATH, timeout=30, check_same_thread=False)
+    edge.execute("PRAGMA journal_mode=WAL")
+    edge.executescript(buyers.EDGE_SCHEMA)
+    while True:
+        try:
+            feed = _load_json(os.path.join(ROOT, "feed_web", "items.json")) or {}
+            table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
+            central, ro = _central_ro(), _ops_ro()
+            try:
+                ours = [r[0] for r in ro.execute("SELECT account FROM traders")]
+                judge = buyers.Judge(central, {r["item_id"]: r for r in feed.get("items") or []}, table)
+                n = buyers.edge_update(edge, central, judge, ours=ours)
+                print(f"buyers edge: {n[0]} scans and {n[1]} sales judged", flush=True)
+            finally:
+                central.close()
+                ro.close()
+        except Exception as e:   # noqa: BLE001  (tried again next time; never stops the server)
+            print(f"buyers edge: {type(e).__name__}: {e}", flush=True)
+        time.sleep(EDGE_EVERY_S)
 
 
 def main():
@@ -3207,6 +3323,7 @@ def main():
         print("warning: INGEST_TOKEN not set: uploads are refused", flush=True)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=review_server.keep_lists_fresh, daemon=True).start()   # (Sales and Quotes made ahead)
+    threading.Thread(target=edge_loop, daemon=True).start()   # (the Buyers tab's market edge)
     print(f"central server on {args.host}:{args.port}, data in {ROOT}", flush=True)
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 

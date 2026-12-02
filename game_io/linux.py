@@ -512,11 +512,31 @@ def _hold_for_owner():
 
 # ---------- mouse ----------
 
+# A buyer's seconds with input, one line each, in logs/inputs-YYYYMMDD.txt (UTC days): buyer_report.py's active time
+# (owner, 2026-12-02: "any time there is real keyboard or mouse activity ... that includes the buy order itself and any
+# post inputs like set up shop"). Buyer and seller accounts only (config "trade_account").
+INPUTS = [0, bool(_CFG.get("trade_account")) and not _CFG.get("scrape_only")]
+
+
+def _note_input():
+    s = int(time.time())
+    if s == INPUTS[0]:
+        return
+    INPUTS[0] = s
+    try:
+        with open(os.path.join(ROOT, "logs", time.strftime("inputs-%Y%m%d.txt", time.gmtime(s))), "a") as f:
+            f.write(f"{s}\n")
+    except OSError:
+        pass
+
+
 def _fake(kind, detail=0, x=0, y=0):
     if kind in (X.KeyPress, X.ButtonPress, X.MotionNotify):
         _hold_for_owner()
     xtest.fake_input(_d(), kind, detail, x=x, y=y)
     _d().sync()
+    if INPUTS[1]:
+        _note_input()
     if kind in (X.KeyPress, X.ButtonPress):
         _held.add((kind, detail))
     elif kind in (X.KeyRelease, X.ButtonRelease):
