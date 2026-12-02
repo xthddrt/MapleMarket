@@ -9,9 +9,11 @@
 #   sudo linux/vpn_netns.sh up N                the namespace (again after a reboot or a Wi-Fi change; idempotent)
 #   sudo linux/vpn_netns.sh auth N              sign that namespace's mystvpn in (browser approval)
 #   sudo linux/vpn_netns.sh connect N [CC [city]] connect it (residential; no CC: where its newest exit IP was); prefers an exit IP this tunnel's sandbox ran under before
-#                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up)
+#                                               (newest first: mystvpn cannot pick an IP, so it connects again until one comes up);
+#                                               only in VPN_COUNTRIES (below: Canada only since 2026-12-02)
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
-#   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up (linux/sandbox.sh); notes its exit IP in the history
+#   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up in one of VPN_COUNTRIES (linux/sandbox.sh); notes its exit IP in the history
+#   sudo linux/vpn_netns.sh allowed N CC        exit 0 only when country CC is one of VPN_COUNTRIES (linux/sandbox.sh, on the live exit)
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace ("new" after it: accepted, nothing more)
@@ -82,9 +84,30 @@ TRIES=3              # exits measured at most in one connect, then the fastest o
 ATTEMPTS_MAX=4       # connects at most, those that gave no exit or a dead one included (was 6: with FINAL_TRIES up to 10
                      # connects per attempt, on every PC at once: Mysterium's 429, 2026-11-30)
 FINAL_TRIES=3        # none fast enough: connects at most to get one of the measured places' exits back (final_connect; was 4)
-FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto")
+FAST_PLACES=("US oregon" "US washington" "US california" "US nevada" "US idaho" "US utah" "CA quebec" "CA montreal" "CA toronto"
+             "CA ottawa" "CA calgary" "CA vancouver")
 # (the places after the display's own: the game's servers are in Oregon; measured 2026-11-29 from Regina: Quebec 82 ms,
-#  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet)
+#  Montreal 73-78, Toronto 86-90, Ottawa 114, Calgary 112-124, Vancouver 131-175; US ones not measured yet. Only those
+#  in VPN_COUNTRIES are tried)
+# Exits only in these countries, Mysterium's codes, space-separated (owner, 2026-12-02, after three new scraper accounts
+# were banned 11-30 to 12-02: "lets only use vpn from Canada, nothing from USA going forward until i change it"). Every
+# connect leaves other countries out: the display's own last cities, FAST_PLACES, and a country given by hand (refused).
+# A tunnel up in another country fails `check` and is connected again (linux/sandbox.sh), and linux/sandbox.sh starts
+# no sandbox whose live exit is elsewhere (`allowed`). Was: Canada or the US (owner, 2026-11-29)
+VPN_COUNTRIES="CA"
+allowed_cc() { [ -n "${1:-}" ] && grep -qiwF -- "$1" <<< "$VPN_COUNTRIES"; }
+allowed_places() {   # stdin: lines "CC city"; stdout: those in VPN_COUNTRIES
+    local cc rest
+    while read -r cc rest; do allowed_cc "$cc" && printf '%s %s\n' "$cc" "$rest"; done
+    return 0
+}
+# The places a connect with no country tries, in order: this display's own last PLACES_OWN cities (newest first: the
+# account stays where it was), then FAST_PLACES; only those in VPN_COUNTRIES, each once
+connect_places() {
+    { tac "$HIST" 2>/dev/null | awk '!seen[$3" "$4]++ {print $3, $4}' | allowed_places | head -n "$PLACES_OWN"
+      printf '%s\n' "${FAST_PLACES[@]}" | allowed_places; } | awk '!seen[tolower($0)]++'
+}
+exit_cc() { myst status 2>/dev/null | awk '/^Connected:/{c=$2} c == "yes" && /^Country:/{print $2; exit}'; }   # (empty: not known)
 # None fast enough: an exit in the fastest place measured, again. Mysterium can't hand back a chosen IP, so each connect
 # there gives another exit in that place. Up to FINAL_TRIES connects, the measured places fastest first, two each; the
 # first unique exit that reaches out is kept. Was: one connect in the fastest place, and when that came back with no IP
@@ -231,7 +254,7 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # tunnels had come out on the same Calgary address): one another mm* tunnel has, connect again.
          # Fast first (owner, 2026-11-29: "the vpn doesn't have to be just canada, anything canada or usa is fine ... all i
          # care about is just fast. and you try to keep [each account] in the same city or same two three cities if
-         # possible"): no country given (a reconnect from linux/sandbox.sh, or `connect N`), the places tried in order are
+         # possible"; since 2026-12-02 only VPN_COUNTRIES, Canada): no country given (a reconnect from linux/sandbox.sh, or `connect N`), the places tried in order are
          # this display's own last PLACES_OWN cities (newest first: the account stays where it was), then FAST_PLACES; a
          # country given: that place only. A place's exit is kept when unique, reaching out and fast enough: a new IP at
          # GAME_MS_MAX or under, an IP this display had before at any speed the game answers (GAME_MS_KNOWN: a new sign-in costs more).
@@ -240,11 +263,16 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
          # (2026-11-26 07:40); the one that waited is done when the first left a tunnel that reaches out
          exec 9>"$CONF/connect.lock"
          flock -w 900 9 || { echo "$NS: another connect has run for 15 min" >&2; exit 1; }
-         if [ -z "${3:-}" ] && tunnel_up && reaches; then echo "$NS: connected, and it reaches out"; exit 0; fi
-         if [ -n "${3:-}" ]; then places="$3 ${4:--}"
-         else places=$( { tac "$HIST" 2>/dev/null | awk '!seen[$3" "$4]++ {print $3, $4}' | head -n "$PLACES_OWN"; printf '%s\n' "${FAST_PLACES[@]}"; } |
-                         awk '!seen[tolower($0)]++')
-              [ -n "$places" ] || { echo "$NS: no country given and no place to try" >&2; exit 2; }
+         if [ -z "${3:-}" ] && tunnel_up && reaches; then
+             cc_now=$(exit_cc)
+             if [ -z "$cc_now" ] || allowed_cc "$cc_now"; then echo "$NS: connected, and it reaches out"; exit 0; fi
+             echo "$NS: connected in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES): connecting again there" >&2
+         fi
+         if [ -n "${3:-}" ]; then
+              allowed_cc "$3" || { echo "$NS: $3 isn't one of VPN_COUNTRIES ($VPN_COUNTRIES, linux/vpn_netns.sh): not connected" >&2; exit 2; }
+              places="$3 ${4:--}"
+         else places=$(connect_places)
+              [ -n "$places" ] || { echo "$NS: no country given and no place to try in VPN_COUNTRIES ($VPN_COUNTRIES)" >&2; exit 2; }
          fi
          # At most TRIES exits measured (ATTEMPTS_MAX connects), one try per place in order, the list from the top again
          # when places run out; the first one fast enough is kept; none: the fastest of them (owner, 2026-11-29: "make it
@@ -319,11 +347,15 @@ connect) # Each tunnel its own exit IP (owner, 2026-11-21: "add a check so each 
 status) myst status || true
         echo "seen from inside (as uid $USERID): $(ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --clear-groups \
             curl -s --max-time 10 https://1.1.1.1/cdn-cgi/trace | grep -E '^(ip|loc)=' | tr '\n' ' ')" ;;
-check) tunnel_up && { note_ip; true; } ;;
+check) tunnel_up || exit 1
+       cc_now=$(exit_cc)   # (not known: passes; linux/sandbox.sh's `allowed` on the live exit still holds the start)
+       [ -z "$cc_now" ] || allowed_cc "$cc_now" || { echo "$NS: its exit is in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES)" >&2; exit 1; }
+       note_ip ;;
+allowed) allowed_cc "${3:-}" ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
       ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true ;;
-*) echo "usage: sudo $0 up|auth|connect|status|check|history|down <display 5-9> ..." >&2; exit 2 ;;
+*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|history|down <display 5-9> ..." >&2; exit 2 ;;
 esac
