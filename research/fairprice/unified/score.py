@@ -50,7 +50,7 @@ def items(parts, repo):
     print("the Fair tab's groups:", dict(sorted(groups.items(), key=lambda x: -x[1])))
     res = {}
     for kind, L in out.items():
-        P = np.concatenate([x[0] for x in L]); keys = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa")
+        P = np.concatenate([x[0] for x in L]); keys = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")
         res[kind] = ({k: P[:, c] for c, k in enumerate(keys)}, *(np.concatenate([x[c] for x in L]) for c in range(1, 5)))
     return res
 
@@ -58,7 +58,7 @@ def items(parts, repo):
 def equipment(E, excl):
     """(parts, log price, mesos, t, live fair) of the equipment sales; excl 'own' (the seller left out) or 'copy'."""
     R, cols = E["R"], E["cols"]; col = lambda k: R[:, cols.index(k)]   # noqa: E731
-    P = {k: col(f"{excl}_{k}") for k in ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa")}
+    P = {k: col(f"{excl}_{k}") for k in ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa") + tuple(x for x in ("St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2") if f"{excl}_{x}" in cols)}
     o = {k: col(f"own_{k}") for k in ("S5", "n", "k5", "A5")}
     live = np.where(o["k5"] >= 3, 0.5 * o["S5"] + 0.5 * np.nan_to_num(o["A5"]), o["S5"]) + np.log10(1 - 0.14 / np.sqrt(1 + col("n3")))
     return P, col("y"), col("mesos"), col("t"), live

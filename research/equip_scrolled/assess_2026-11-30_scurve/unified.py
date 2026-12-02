@@ -6,6 +6,7 @@ market_tts.py take each item's fair line from it, and the equipment rows and mar
     every 5 sales back, 3+ sales needed;  A = the 10th percentile of the asks up (the priced copy left out), held within
     S / 1.5 .. S x 1.5
 """
+import math
 import os
 import pickle
 
@@ -13,7 +14,10 @@ import numpy as np
 
 W, LAST_N, HL, MIN_SALES, BAND, LIVE_MS = 0.5, 20, 5.0, 3, np.log10(1.5), 6 * 3600e3
 DIR = os.environ.get("UNIFIED")
-S_MODE = os.environ.get("UNIFIED_S", "S5")   # S5: the last 20 sales, half every 5; Sa: half every H = max(5, a tenth of the 24 h's sales), the last max(6 H, 20)
+S_MODE = os.environ.get("UNIFIED_S", "S5")
+PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")
+ANCHOR = os.environ.get("UNIFIED_ANCHOR")   # (L1 / L3: the hold spans S and that recent price, score_level.py; none: around S)   # (items_hook.py's columns)
+LINE_BAND = [math.log10(float(x)) for x in os.environ.get("UNIFIED_BAND", "1.5,1.5").split(",")]   # (the ask's hold for line(): S / lo .. S x hi)   # S5: the last 20 sales, half every 5; Sa: half every H = max(5, a tenth of the 24 h's sales), the last max(6 H, 20)
 _lines = None
 
 
@@ -41,9 +45,20 @@ def line(iid):
     if _lines is None:
         P = pickle.load(open(os.path.join(DIR, "parts.pkl"), "rb")); _lines = {}
         for item, d in P.items():
-            p = d["P"].astype(float); S, n, A = p[:, 0 if S_MODE == "S5" else 1], p[:, 2], p[:, 3]
+            p = d["P"].astype(float); S, n, A = p[:, PARTS.index(S_MODE)], p[:, 2], p[:, 3]
             k = np.searchsorted(d["ts"], d["tk"], "left")      # (sales strictly before each tick)
-            f = np.where(n >= 1, (1 - W) * S + W * np.clip(np.nan_to_num(A), S - BAND, S + BAND), S)
+            Rr = p[:, PARTS.index(ANCHOR)] if ANCHOR else S
+            f = np.where(n >= 1, (1 - W) * S + W * np.clip(np.nan_to_num(A), np.minimum(S, Rr) - LINE_BAND[0], np.maximum(S, Rr) + LINE_BAND[1]), S)
+            if os.environ.get("UNIFIED_MID3"):   # (score_simple.py: the middle of the blend, the ask and the newest sale)
+                f = np.where(n >= 1, np.median(np.stack([f, np.nan_to_num(A), p[:, PARTS.index("L1")]]), axis=0), f)
+            if os.environ.get("UNIFIED_SAMEWAY"):   # (score_general.py: the newest sale and the ask both past the hold, the same way)
+                L1, An = p[:, PARTS.index("L1")], np.nan_to_num(A)
+                mv = (n >= 1) & (((An > S + BAND) & (L1 > S + BAND)) | ((An < S - BAND) & (L1 < S - BAND)))
+                f = np.where(mv, 0.5 * L1 + 0.5 * An, f)
+            if os.environ.get("UNIFIED_CONFIRM"):   # (score_confirm.py: the newest sale and the ask agree, both outside the hold)
+                L1, An = p[:, PARTS.index("L1")], np.nan_to_num(A)
+                mv = (n >= 1) & (np.abs(An - S) > BAND) & (np.abs(L1 - S) > BAND) & (np.abs(L1 - An) <= math.log10(1 + float(os.environ["UNIFIED_CONFIRM"])))
+                f = np.where(mv, 0.5 * L1 + 0.5 * An, f)
             ok = (k >= MIN_SALES) & np.isfinite(f)
             _lines[int(item)] = list(zip(((d["tk"][ok] - 2440587.5) * 86400e3).tolist(), (10 ** f[ok]).tolist()))
     return _lines.get(int(iid))

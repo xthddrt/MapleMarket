@@ -22,12 +22,14 @@ import time
 
 import numpy as np
 
-LEAN = "/home/bob/MapleMarket/research/lean"
+LEAN = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lean")   # (this checkout's: live = its fair model)
 sys.path.insert(0, LEAN)
 import fairmodel as M  # noqa: E402
 import fair as F  # noqa: E402
 
-PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "live")
+PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2", "U3n", "U3", "B3n", "B3", "B5n", "B5", "live")
+PURE = (0.5, 1.0, 2.0)   # (a simpler S: every sale weighing half as much every PURE days of age, nothing else; its last 3,000)
+TAUS = (2.0, 4.0, 1.0)   # (the stalled-fair test, 2026-12-01: Sa's sales also fading by age, half every TAU days; Sr7: only the last 7 days' sales when 3+)
 STORE = {}
 _orig = M.raw_fair
 _checked = [0]
@@ -40,6 +42,15 @@ def pct10(x):
         return np.nan
     pos = M.ASK_Q * (len(x) - 1); a = int(pos)
     return x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a)
+
+
+def far(x, S):
+    """The asks kept by the far-ask filters (score_far.py: an ask over K x S, or outside S / K .. S x K, left out instead of
+    held): (how many, 10th percentile) for: up to 3 x S; within S / 3 .. 3 x S; within S / 5 .. 5 x S (x sorted logs)."""
+    l3, l5 = np.log10(3.0), np.log10(5.0)
+    u3 = int(np.searchsorted(x, S + l3, side="right")); a3 = int(np.searchsorted(x, S - l3, side="left"))
+    a5, u5 = int(np.searchsorted(x, S - l5, side="left")), int(np.searchsorted(x, S + l5, side="right"))
+    return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5])
 
 
 def parts(ts, lp, qt, qlp, qvu, qid, ticks):
@@ -56,6 +67,10 @@ def parts(ts, lp, qt, qlp, qvu, qid, ticks):
         na = int(min(k, max(6 * H, M.N_SALES)))
         if (k, na, H) != wasa:
             Sa = M._wmed(lp[k - na:k], 0.5 ** (np.arange(na)[::-1] / H)); wasa = (k, na, H)
+        wc = 0.5 ** (np.arange(na)[::-1] / H); age = t - ts[k - na:k]
+        St = [M._wmed(lp[k - na:k], wc * 0.5 ** (age / tau)) for tau in TAUS]
+        r7 = age <= 7.0
+        Sr7 = M._wmed(lp[k - na:k][r7], wc[r7]) if r7.sum() >= 3 else Sa
         lo, hi = np.searchsorted(qt, t - M.AGE_CAP, side="right"), np.searchsorted(qt, t, side="left")
         x = np.zeros(0)
         if hi > lo:
@@ -64,7 +79,9 @@ def parts(ts, lp, qt, qlp, qvu, qid, ticks):
             idx = lo + (hi - lo - 1 - first)
             x = np.sort(qlp[idx[qvu[idx] > t]])
         k5, ka = int(np.searchsorted(x, S5 + DROP, side="right")), int(np.searchsorted(x, Sa + DROP, side="right"))
-        out[i] = (S5, Sa, len(x), pct10(x), k5, pct10(x[:k5]), ka, pct10(x[:ka]))
+        k0 = max(0, k - 3000); ag = t - ts[k0:k]
+        Sp = [M._wmed(lp[k0:k], 0.5 ** (ag / tau)) for tau in PURE]
+        out[i] = (S5, Sa, len(x), pct10(x), k5, pct10(x[:k5]), ka, pct10(x[:ka]), St[0], St[1], Sr7, St[2], lp[k - 1], float(np.median(lp[max(0, k - 3):k])), *Sp, *far(x, Sa))
     return out
 
 

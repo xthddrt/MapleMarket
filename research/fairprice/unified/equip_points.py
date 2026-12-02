@@ -16,7 +16,7 @@ from collections import defaultdict
 import numpy as np
 
 LIVE_MS, DROP, DAY = 6 * 3600e3, 1.0, 86400e3
-PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa")
+PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2", "age", "gap", "wage", "U3n", "U3", "B3n", "B3", "B5n", "B5")
 
 
 def wmed(y, w):
@@ -30,18 +30,36 @@ def pct10(x):
     return x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a)
 
 
+def far(x, S):
+    """The asks kept by the far-ask filters (score_far.py, as items_hook.py: an ask over K x S, or outside S / K .. S x K, left out instead of
+    held): (how many, 10th percentile) for: up to 3 x S; within S / 3 .. 3 x S; within S / 5 .. 5 x S (x sorted logs)."""
+    l3, l5 = np.log10(3.0), np.log10(5.0)
+    u3 = int(np.searchsorted(x, S + l3, side="right")); a3 = int(np.searchsorted(x, S - l3, side="left"))
+    a5, u5 = int(np.searchsorted(x, S - l5, side="left")), int(np.searchsorted(x, S + l5, side="right"))
+    return u3, pct10(x[:u3]), u3 - a3, pct10(x[a3:u3]), u5 - a5, pct10(x[a5:u5])
+
+
 def part_row(y, T, t, asks):
     """PARTS from the used earlier sales (log prices y at times T, oldest first) and the asks' log prices."""
     k = len(y); n5 = min(k, 20); S5 = wmed(y[-n5:], 0.5 ** (np.arange(n5)[::-1] / 5.0))
     H = max(5.0, 0.1 * int((T > t - DAY).sum())); na = int(min(k, max(6 * H, 20)))
     Sa = wmed(y[-na:], 0.5 ** (np.arange(na)[::-1] / H))
+    wc, age = 0.5 ** (np.arange(na)[::-1] / H), (t - T[-na:]) / DAY
+    St = [wmed(y[-na:], wc * 0.5 ** (age / tau)) for tau in (2.0, 4.0, 1.0)]
+    r7 = age <= 7.0
+    Sr7 = wmed(y[-na:][r7], wc[r7]) if r7.sum() >= 3 else Sa
     x = np.sort(asks); k5, ka = int(np.searchsorted(x, S5 + DROP, "right")), int(np.searchsorted(x, Sa + DROP, "right"))
-    return (S5, Sa, len(x), pct10(x), k5, pct10(x[:k5]), ka, pct10(x[:ka]))
+    ag = (t - T) / DAY
+    Sp = [wmed(y, 0.5 ** (ag / tau)) for tau in (0.5, 1.0, 2.0)]
+    m = min(k, 20); gap = (T[-1] - T[-m]) / max(m - 1, 1) / DAY   # (score_stale.py: days since the newest sale, the usual days between its last 20,
+    w4 = wc * 0.5 ** (age / 4.0); wage = float((w4 * age).sum() / w4.sum())   # and the mean age of St4's sales by their weight)
+    return (S5, Sa, len(x), pct10(x), k5, pct10(x[:k5]), ka, pct10(x[:ka]), St[0], St[1], Sr7, St[2], float(y[-1]), float(np.median(y[-3:])), *Sp, (t - T[-1]) / DAY, gap, wage, *far(x, Sa))
 
 
 if __name__ == "__main__":
     # self-check: three sales at 100 and two asks at 80: S 100, the 10th percentile of the asks 80
     r = part_row(np.log10([100.0, 100, 100]), np.zeros(3), 1.0, np.log10([80.0, 80]))
+    assert abs(10 ** r[8] - 100) < 1e-6 and abs(10 ** r[10] - 100) < 1e-6
     assert abs(10 ** r[0] - 100) < 1e-6 and r[2] == 2 and abs(10 ** r[3] - 80) < 1e-6 and r[4] == 2
     st = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True); sales = defaultdict(list); sold = {}
     for item, c, t, p, s, ser in st.execute("SELECT item, cell, t, price, seller, serial FROM e_sale WHERE price > 0 ORDER BY t, sid"):
