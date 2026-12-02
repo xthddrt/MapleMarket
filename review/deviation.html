@@ -76,7 +76,13 @@
 
 
   <div class="card">
-    <h2>S-curve buy rule</h2>
+    <h2>The live buy rule: N ÷ (N + A) − C</h2>
+    <p class="muted" style="margin:0 0 10px">Since 2026-12-01 the live buyer buys a lot of <b>u</b> units at <b>p</b> each when
+      u × (0.80 × fair × N ÷ (N + A) − p) ≥ C: <b>N</b> the item's sales, each weighing half as much every 4 days; <b>A</b>
+      and <b>C</b> per kind (stat scrolls A 30, C 6,000; NX and stars A 4, C 2,000; the owner's Etc items A 0, C 4,000; one
+      account). No minimum fair. The <b>Live bid</b> and <b>Live buys</b> columns are this rule; fair is the champion fair
+      (half the sales' weighted middle, half the 10th-percentile ask).</p>
+    <h2>The S-curve (the rule before, to compare)</h2>
     <p class="muted" style="margin:0 0 10px">An offer is a buy when its price is at or under its <b>S-curve bid</b>: a share
       of fair that rises with fair, from its kind's floor for cheap items toward its top for dear ones, half-way between them
       at the half-way fair, and never over the <b>cap</b> (0.80 × fair). Stackables (scrolls), non-stackables (NX, stars)

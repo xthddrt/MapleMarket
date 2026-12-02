@@ -56,7 +56,7 @@ DAY_MS = 86_400_000
 USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
 RECHARGE = (207, 233)
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
-FAIR_MODEL = ("simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item, A kept within S / 1.5 .. S x 1.5 (owner 2026-11-30); smoothed with ALPHA 0.25 (owner 2026-11-19), jumping straight to raw when raw is 50%+ from the expected fair (owner 2026-11-24); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)")
+FAIR_MODEL = ("the champion, one formula for every item (owner 2026-12-01; equipment items: readings without stats included, only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model): S the weighted middle of the item's last max(6 H, 20) sales, each sale once, half weight every H sales back, H = max(5, a tenth of the last 24 h's sales); A the 10th percentile of the asks read in the last 6 h and still up, held within S / 1.5 .. S x 1.5; fair = 0.5 S + 0.5 A (in logs) with 1 or more ask, else S; no smoothing (each 15-minute tick's own value); the buyer's N beside it, the sales each weighing half every 4 days")
 
 
 def _rss():
