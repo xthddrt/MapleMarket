@@ -489,7 +489,24 @@ try:
         # only: two money accounts hand the store over by their swaps (money_swap).
         import store
         import store_policy
+        import traders
+        # (this account's store permit, owner 2026-12-01: "its 18 for brahma and 12 for counterfeits"; config store_slots)
+        store.SLOTS = store_policy.SLOTS = traders.slots()
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
+        last_trader, next_close = 0.0, 0.0
+
+        def trader_tick():
+            # (two or more buyer/seller accounts, traders.py: what the server routes orders by, from this thread: our
+            #  mesos and items by the game server's data, the store, and whether we can take an order now)
+            traders.STATUS.update(store_open=own_store, in_game=not room_mover.LOGGED_OUT[0],
+                                  available=money_swap.dual() or online.available() >= online.NEED_S)
+            buyer.mesos_from_server()
+            traders.note_held()
+        if traders.account():
+            print(f"=== buyer/seller account {traders.account()} ({traders.slots()} store slots): routed by the server",
+                  flush=True)
+            trader_tick()
+            traders.start(print)
         last_online, capped = 0.0, None   # (capped: logged out at the login limit, True holding something to sell)
         offline = False   # (the client closed for the login limit: the runner ends, the keeper brings it back)
         if not money_swap.dual():
@@ -521,6 +538,9 @@ try:
             room_mover.LOG_IN[0] = log_back_in
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
+                if traders.account() and time.time() - last_trader >= traders.BEAT_S:
+                    last_trader = time.time()
+                    trader_tick()
                 if not money_swap.dual() and time.time() - last_online >= 30:
                     # The login limit (owner, 2026-11-25: "a buy order runner can't be active in terms of log in time more
                     # than 16 hours in any 24 hour period"): in the game, noted every 30 s; out (the store closed first)
@@ -588,11 +608,26 @@ try:
                         sr.RUSH = False
                         buyer.top_speed(())
                         room_mover.SCREEN_CLEAR[0] = False   # (never carried past this trip)
+                        if traders.account():   # (our mesos after the trip, and the buyer it made us: told at once)
+                            own_store = own_store and not closed
+                            trader_tick()
+                            traders.beat_now()
                     if closed:   # (no trip: the store still stands, nothing to do again)
                         own_store = False
                         print("=== back to waiting for buy orders", flush=True)
                         next_store = 0.0   # (what was bought goes into the store at once)
-                elif not money_swap.dual() and not own_store and time.time() >= next_store:
+                elif own_store and not traders.may_list() and time.time() >= next_close:
+                    # (two or more buyer/seller accounts and this one the buyer: no store of ours, owner 2026-12-01:
+                    #  "the buyer doesn't list a shop"; what it holds stays with it until it's the seller again)
+                    gone = store.close_store(hwnd)
+                    print("=== we're the buyer now: our store closed" + ("" if gone else ": IT DIDN'T CLOSE"), flush=True)
+                    store.close_inventory(hwnd)
+                    own_store = not gone
+                    next_close = 0.0 if gone else time.time() + 60   # (tried again in a minute, not at once)
+                    if traders.account():
+                        trader_tick()
+                        traders.beat_now()
+                elif not money_swap.dual() and not own_store and time.time() >= next_store and traders.may_list():
                     if room_mover.LOGGED_OUT[0]:
                         orders.wait(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
                         continue

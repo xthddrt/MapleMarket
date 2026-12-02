@@ -1,0 +1,212 @@
+"""Two or more buyer/seller accounts (owner, 2026-12-01): every account that buys on orders and runs our store
+(task_runner --orders-only) tells the server, every BEAT_S and right after each trip, its mesos (the game server's
+number), whether it can take an order now, its store's slots ("its 18 for brahma and 12 for counterfeits"), how many
+items it holds and whether its store is open (central_server.trader_beat). The server routes each buy order:
+
+- one live account: it is buyer and seller at once, as the lone buyer always was ("If there is only 1 account it is
+  always functionally the buyer and seller at the same time");
+- two or more: the buyer is whichever made the latest purchase ("whoever just made the next purchase is always the
+  buyer until switch"). An order goes to it while its mesos cover the WHOLE order, else whole to the other account
+  ("Whole order to seller"), whose purchase makes it the buyer: the switch. The server knows before anyone goes ("that
+  should be an immediate response to the server and not the buyer finds out they don't have enough mesos at the click
+  in the store"); an account whose mesos ran short since its last beat hands the order on itself before the trip
+  (hand_on). The buyer keeps no store ("the buyer doesn't list a shop"); the seller lists what it holds. No items
+  change hands between the accounts ("Keep, no trade").
+
+config.local.json, per PC:
+    "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
+    "store_slots": 12                 its store permit's slots (18 if not given)
+
+The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1; owner, 2026-12-01: "for now we will just stay with
+the 1 account buy triggers ... as i plan on only having 1 account list items for now"). A server without traders
+(an older one) answers nothing: then this account is buyer and seller, as before.
+"""
+import json
+import os
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 90 s, is six of them)
+STALE_S = 120             # no answer from the server for this long: this account is buyer and seller again
+DEFAULT_SLOTS = 18
+
+STATUS = {"store_open": False, "in_game": True, "available": True, "held": None, "note": None}   # (the runner's loop)
+_state = {"state": None, "at": 0.0, "thread": False, "warned": None}
+_now = threading.Event()   # (set: beat at once, beat_now)
+
+
+def _cfg():
+    try:
+        return json.load(open(os.path.join(ROOT, "config.local.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def account():
+    """This PC's buyer/seller account name, or None: not one (no "trade_account", a scraper, or not the money account)."""
+    c = _cfg()
+    if c.get("scrape_only") or not c.get("money_account"):
+        return None
+    a = c.get("trade_account")
+    return str(a) if a else None
+
+
+def slots():
+    """This account's store slots: config "store_slots", else DEFAULT_SLOTS."""
+    try:
+        return int(_cfg().get("store_slots") or DEFAULT_SLOTS)
+    except (TypeError, ValueError):
+        return DEFAULT_SLOTS
+
+
+def _mesos():
+    import buyer
+    return buyer.LAST_MESOS[0]
+
+
+def beat(log=print):
+    """Tell the server now; its answer (central_server.trader_state) kept. False: not sent."""
+    a = account()
+    if a is None:
+        return False
+    import sync_client
+    body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(), **STATUS}
+    try:
+        st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
+    except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
+        msg = f"{type(e).__name__}: {e}"
+        if _state["warned"] != msg:
+            _state["warned"] = msg
+            log(f"      traders: the server didn't take our beat ({msg})")
+        return False
+    _state["warned"] = None
+    old = role()
+    _state.update(state=st, at=time.time())
+    new = role()
+    if new != old:
+        log(f"=== {a} is now {'buyer and seller' if new == 'both' else 'the ' + new}"
+            + (f" (live: {', '.join(st.get('live') or [])})" if st.get("live") else ""))
+    return True
+
+
+def beat_now():
+    """A beat at once (after a trip: our new mesos, and the buyer the server named for it)."""
+    _now.set()
+
+
+def start(log=print):
+    """Beat every BEAT_S in the background (and at once on beat_now)."""
+    if _state["thread"] or account() is None:
+        return
+    _state["thread"] = True
+    beat(log)
+
+    def loop():
+        while True:
+            _now.wait(BEAT_S)
+            _now.clear()
+            try:
+                beat(log)
+            except Exception as e:   # noqa: BLE001  (never the end of the beats)
+                log(f"      traders: beat failed ({type(e).__name__}: {e})")
+    threading.Thread(target=loop, daemon=True).start()
+
+
+def state():
+    """The server's last answer, or None when it's older than STALE_S (or there is none)."""
+    if _state["state"] is None or time.time() - _state["at"] > STALE_S:
+        return None
+    return _state["state"]
+
+
+def role():
+    """"buyer", "seller" or "both" (one live account, or nothing known from the server)."""
+    st = state()
+    if account() is None or st is None:
+        return "both"
+    return st.get("you") or "both"
+
+
+def multi():
+    """True while two or more accounts are live: an order this one can't afford goes whole to another (hand_on)."""
+    st = state()
+    return account() is not None and st is not None and len(st.get("live") or []) >= 2
+
+
+def may_list():
+    """Our store may stand: not the buyer of two or more accounts."""
+    return role() != "buyer"
+
+
+def order_cost(o):
+    """An order's whole cost (central_server.order_cost)."""
+    bundle = o.get("bundle_size") or 1
+    return (o.get("price") or 0) * max(1, int(o.get("units") or bundle) // bundle)
+
+
+def split_whole(batch, mesos):
+    """(go, cant): the orders our mesos cover whole, in turn; the rest, whole, for another account."""
+    go, cant, left = [], [], mesos
+    for o in batch:
+        c = order_cost(o)
+        if c <= left:
+            go.append(o)
+            left -= c
+        else:
+            cant.append(o)
+    return go, cant
+
+
+def hand_to(cost):
+    """Another live account whose last mesos cover `cost` (the fewest items held first), or None."""
+    st = state() or {}
+    me = account()
+    live = set(st.get("live") or [])
+    rows = [t for t in st.get("traders") or [] if t["account"] in live and t["account"] != me
+            and (t.get("mesos") is None or t["mesos"] >= cost)]
+    rows.sort(key=lambda t: (t.get("held") or 0, -(t.get("mesos") or 0), t["account"]))
+    return rows[0]["account"] if rows else None
+
+
+def hand_on(cant, log=print):
+    """Orders we can't afford whole, each handed whole to another live account that can (open again for it only:
+    central_server.order_results' to_account); one nobody can afford is done "not bought". Returns the orders handed."""
+    import orders
+    me, mesos = account(), _mesos()
+    handed = []
+    for o in cant:
+        cost = order_cost(o)
+        to = hand_to(cost)
+        have = f"{mesos:,}" if mesos is not None else "?"
+        if to is None:
+            orders.report([o], {o["id"]: f"not bought: no account can afford it ({cost:,}; {me} has {have})"})
+            log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): no account can afford it ({cost:,})")
+            continue
+        orders.report([o], {o["id"]: f"not bought: {me} can't afford it ({cost:,}; {have} mesos): handed to {to}"},
+                      passing=True, to_account=to)
+        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): {me} can't afford it ({cost:,}): handed to {to}")
+        handed.append(o)
+    if handed:
+        beat_now()
+    return handed
+
+
+def note_held():
+    """Our item count for the beat (the main loop's thread: the game server's data is read there only): every
+    inventory slot the store could list from, and our open store's rows."""
+    import store
+    import store_policy
+    n = 0
+    for tab in store.STOCK_TABS + ("equip",):
+        rows = store.server_tab(tab)
+        if rows is None:
+            return   # (not known this way now: the last count stays)
+        n += len(rows)
+    if STATUS.get("store_open"):
+        try:
+            d = json.load(open(store_policy.OPEN_ROWS, encoding="utf-8"))
+            n += len(d.get("rows") or [])
+        except (OSError, ValueError):
+            pass
+    STATUS["held"] = n

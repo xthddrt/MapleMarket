@@ -2564,10 +2564,16 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         import money_swap
         if buyer.mesos_from_server():
             log(f"  our mesos: {buyer.LAST_MESOS[0]:,} (the game server's)")
+        import traders
         if buyer.LAST_MESOS[0] is not None and buyer.mesos_confirmed():
-            # (owner, 2026-10-15: partial buys: as many whole bundles as our mesos cover, the rest handed on)
+            # (owner, 2026-10-15: partial buys: as many whole bundles as our mesos cover, the rest handed on. Two or more
+            #  buyer/seller accounts, traders.py: an order we can't afford whole goes whole to another account, owner
+            #  2026-12-01: "Whole order to seller")
             tests = [o for o in batch if buyer.is_test_order(o)]
-            go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
+            if traders.multi():
+                go, cant = traders.split_whole([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
+            else:
+                go, cant, rest = split_affordable([o for o in batch if o not in tests], buyer.LAST_MESOS[0])
             batch = go + tests
         sr.RUSH = True   # (to the purchase at the scraper's speeds, the login too; a person's after: buyer.after_buy_pause)
         if buyer.top_speed(batch):
@@ -2580,7 +2586,7 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             #  can't afford, costs no login)
             LOG_IN[0](batch[0]["channel"])
         results = order_trip(hwnd, batch, log, db) if batch else {}
-        if money_swap.dual():   # (the game said "not enough mesos": that order to the swap too)
+        if money_swap.dual() or traders.multi():   # (the game said "not enough mesos": that order handed on too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
             cant += short
             batch = [o for o in batch if o not in short]
@@ -2603,6 +2609,9 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             # it at once (its shop closes for it: money_swap._serve_as_shop). Was: two buyers only, else a swap asked
             # for with the order, which the shop's first hour always refused, and the order was lost)
             pass_on(hwnd, cant, log)
+            cant = []
+        elif cant and traders.multi():   # (the other buyer/seller account goes for it: traders.hand_on)
+            traders.hand_on(cant, log)
             cant = []
         if cant:
             orders.report(cant, {o["id"]: "not bought: the money account can't afford it" for o in cant})

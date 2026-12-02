@@ -766,6 +766,9 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS room_spots (   -- a Free Market room's free store spots, as last counted (put_room_spots)
             channel INTEGER NOT NULL, room INTEGER NOT NULL, free INTEGER NOT NULL, shops INTEGER, at TEXT NOT NULL,
             machine TEXT, PRIMARY KEY (channel, room));
+        CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
+            account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
+            slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, note TEXT);
     """)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
@@ -878,14 +881,133 @@ def orders_changed():
 
 
 def _account_machine(account):
-    """The machine a money account runs on (its latest heartbeat), or None."""
-    if not account or MONEY is None:
+    """The machine a money account runs on (its latest heartbeat), or None. A buyer/seller account (traders) too."""
+    if not account:
+        return None
+    try:
+        row = ops().execute("SELECT machine FROM traders WHERE account = ?", (str(account),)).fetchone()
+    except sqlite3.Error:
+        row = None
+    if row and row[0]:
+        return row[0]
+    if MONEY is None:
         return None
     try:
         row = MONEY.execute("SELECT machine FROM money_accounts WHERE account = ?", (str(account),)).fetchone()
     except sqlite3.Error:
         return None
     return row[0] if row and row[0] else None
+
+
+# ---------- buyer/seller accounts (traders.py; owner, 2026-12-01) ----------
+# Every account that buys on orders and runs our store beats here (POST /api/traders/beat, every TRADER_BEAT_S and right
+# after each trip): its mesos (the game server's number), whether it can take an order now, its store's slots, how many
+# items it holds and whether its store is open. One live account is buyer and seller at once (as the lone buyer was).
+# With two or more, the buyer is whichever made the latest purchase ("whoever just made the next purchase is always the
+# buyer until switch"); every order goes to it while its mesos cover the WHOLE order, else whole to another live
+# account that can afford it (the fewest items held first), whose purchase makes it the buyer: the switch ("the buyer
+# keeps buying until they can't afford a buy order ... the server swaps the designations"). The buyer keeps no store
+# ("the buyer doesn't list a shop"); no items change hands between the accounts. Live: a beat within TRADER_LIVE_S
+# saying it can take orders (not out at its login limit). No live trader, or one: orders go to whoever claims them, as
+# before.
+TRADER_LIVE_S = 90
+
+
+def _live_traders(db):
+    """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
+    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at")
+    try:
+        rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
+                          "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
+    except sqlite3.OperationalError:   # (no table yet: an ops.db from before traders)
+        return []
+    return [dict(zip(cols, r)) for r in rows]
+
+
+def _trader_buyer(live):
+    """The buyer of the live accounts: the latest purchase's; none of them has bought yet: the fewest items held, then
+    the most mesos ("the one with less items should go and buy")."""
+    if not live:
+        return None
+    bought = [t for t in live if t["last_bought_at"]]
+    if bought:
+        return max(bought, key=lambda t: t["last_bought_at"])["account"]
+    return min(live, key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))["account"]
+
+
+def order_cost(o):
+    """An order's whole cost: every bundle it names at its price (room_mover.split_affordable's bundles)."""
+    bundle = o.get("bundle_size") or 1
+    return (o.get("price") or 0) * max(1, int(o.get("units") or bundle) // bundle)
+
+
+def _affords(t, cost):
+    return t["mesos"] is None or t["mesos"] >= cost   # (mesos not known yet: it checks them itself before the trip)
+
+
+def route_order(o, live):
+    """The account an open order goes to now, or None: anyone's (no two live traders). An order handed to one account
+    (for_account) stays its."""
+    if o.get("for_account"):
+        return o["for_account"]
+    if len(live) < 2:
+        return None
+    buyer = _trader_buyer(live)
+    cost = order_cost(o)
+    first = next(t for t in live if t["account"] == buyer)
+    if _affords(first, cost):
+        return buyer
+    can = sorted((t for t in live if t["account"] != buyer and _affords(t, cost)),
+                 key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))
+    return can[0]["account"] if can else buyer   # (nobody can: the buyer goes on and reports it can't afford it)
+
+
+def trader_state(db, account=None):
+    """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
+    for `account`, its own role ("you")."""
+    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
+            "note")
+    try:
+        rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
+    except sqlite3.OperationalError:
+        rows = []
+    live = _live_traders(db)
+    buyer = _trader_buyer(live)
+    roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
+    return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer if len(live) >= 2 else None,
+            "roles": roles, "you": roles.get(account), "live_s": TRADER_LIVE_S}
+
+
+def trader_beat(body):
+    """{"account", "machine", "mesos", "available", "in_game", "slots", "store_open", "held", "note"} -> trader_state for
+    that account. Open orders are told again when what routes them changed (mesos, can take orders)."""
+    account, machine = str(body.get("account") or ""), str(body.get("machine") or "")
+    if not account or not machine:
+        raise ValueError("a trader's beat needs its account and machine")
+    num = lambda k: None if body.get(k) is None else int(body[k])
+    with ops_lock:
+        db = ops()
+        old = db.execute("SELECT mesos, available, machine FROM traders WHERE account = ?", (account,)).fetchone()
+        db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note) "
+                   "VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE "
+                   "SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = excluded.available, "
+                   "in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, held = "
+                   "excluded.held, note = excluded.note",
+                   (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
+                    num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None)))
+        db.commit()
+        state = trader_state(db, account)
+    if old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True)):
+        orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
+    return state
+
+
+def _trader_bought(db, machine):
+    """A purchase by `machine` (an order's "bought" result): its account is the buyer from now (_trader_buyer)."""
+    try:
+        db.execute("UPDATE traders SET last_bought_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE machine = ?", (machine,))
+    except sqlite3.OperationalError:
+        pass
 
 
 def claim_orders(body):
@@ -912,13 +1034,27 @@ def claim_orders(body):
                     return {"orders": []}
                 rows = [r for r in open_ if (r["channel"], r["room"]) == (open_[0]["channel"], open_[0]["room"])]
             else:
-                first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
-                                   "OR for_account = ?) ORDER BY id LIMIT 1", (account,)).fetchone()
-                if first is None:
-                    return {"orders": []}
-                rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
-                                                    "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
-                                                    (first["channel"], first["room"], account))]
+                db.row_factory = None
+                live = _live_traders(db)
+                db.row_factory = sqlite3.Row
+                if len(live) >= 2:
+                    # (two or more buyer/seller accounts: only the orders that go to this one now, route_order; a
+                    #  claim naming no account, or one not live, gets none of them)
+                    mine_now = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND "
+                                                            "(for_account IS NULL OR for_account = ?) ORDER BY id",
+                                                            (account,))]
+                    mine_now = [r for r in mine_now if account is not None and route_order(r, live) == account]
+                    if not mine_now:
+                        return {"orders": []}
+                    rows = [r for r in mine_now if (r["channel"], r["room"]) == (mine_now[0]["channel"], mine_now[0]["room"])]
+                else:
+                    first = db.execute("SELECT channel, room FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
+                                       "OR for_account = ?) ORDER BY id LIMIT 1", (account,)).fetchone()
+                    if first is None:
+                        return {"orders": []}
+                    rows = [dict(r) for r in db.execute("SELECT * FROM buy_orders WHERE status = 'open' AND channel = ? AND "
+                                                        "room = ? AND (for_account IS NULL OR for_account = ?) ORDER BY id",
+                                                        (first["channel"], first["room"], account))]
         finally:
             db.row_factory = None
         for r in rows:
@@ -970,6 +1106,8 @@ def order_results(body):
                     continue
                 db.execute("UPDATE buy_orders SET status = 'done', result = ?, done_at = strftime('%Y-%m-%dT%H:%M:%SZ', "
                            "'now') WHERE id = ?", (new, int(r["id"])))
+                if new.startswith("bought") and machine:
+                    _trader_bought(db, machine)   # (its account is the buyer now: the latest purchase's)
             db.commit()
         except Exception:
             db.rollback()
@@ -2593,7 +2731,7 @@ class Handler(review_server.Handler):
                         "/api/orders/claim", "/api/orders/result", "/api/channels/claim", "/api/inventory",
                         "/api/rooms/spots",
                         "/api/money/beat", "/api/money/swap", "/api/money/step", "/api/money/shop", "/api/money/chain", "/api/money/start", "/api/money/preshop", "/api/money/maxshops", "/api/pclog",
-                        "/api/pcshot", "/api/notes", "/api/nx_trade"):
+                        "/api/pcshot", "/api/notes", "/api/nx_trade", "/api/traders/beat"):
             return super().do_POST()
         if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self.send({"error": "unauthorized"}, code=401)
@@ -2650,6 +2788,8 @@ class Handler(review_server.Handler):
                 self.send(post_note(json.loads(data)))
             elif path == "/api/nx_trade":
                 self.send(post_nx_trade(json.loads(data)))
+            elif path == "/api/traders/beat":
+                self.send(trader_beat(json.loads(data)))
             else:
                 self.send(replace_reference(json.loads(data)))
         except (ValueError, KeyError, zipfile.BadZipFile, sqlite3.Error) as e:
@@ -2759,6 +2899,16 @@ class Handler(review_server.Handler):
                     n = n_all if max_age is None else db.execute(
                         f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
                         "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
+                    live = _live_traders(db)
+                    if len(live) >= 2:
+                        # (two or more buyer/seller accounts: only the orders that go to this account now count for it,
+                        #  route_order: the seller's poll stays quiet while the buyer can afford them)
+                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units")
+                        age = "" if max_age is None else " AND julianday(created_at) >= julianday('now') - ? / 86400.0"
+                        rs = [dict(zip(cols, r)) for r in db.execute(
+                            f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
+                            (account,) + (() if max_age is None else (float(max_age),)))]
+                        n = sum(1 for r in rs if account is not None and route_order(r, live) == account)
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
                     # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
@@ -2834,6 +2984,14 @@ class Handler(review_server.Handler):
             db = sqlite3.connect(f"file:{MONEY_DB_PATH}?mode=ro", uri=True)
             try:
                 return self.send(activity_view(db, q.get("since", [None])[0], q.get("until", [None])[0]))
+            finally:
+                db.close()
+        if url.path == "/api/traders":   # the buyer/seller accounts: their beats, who's live, the buyer (traders.py)
+            if not TOKEN or self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                return self.send({"error": "unauthorized"}, code=401)
+            db = _ops_ro()
+            try:
+                return self.send(trader_state(db))
             finally:
                 db.close()
         if url.path == "/api/money":   # for the money accounts: the shop, their heartbeats, the open swap (money_swap.py)

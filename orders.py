@@ -195,8 +195,9 @@ def _for_me():
     no shop) also &race=1&machine=: an order the other buyer claimed still counts while this one can race for it
     (owner, 2026-10-14: order 334, desk1's poll dropped to 0 when desk2 claimed it and desk1 never went)."""
     import money_swap
+    import traders
     from urllib.parse import quote
-    a = money_swap.account()
+    a = money_swap.account() or traders.account()   # (a buyer/seller account: only the orders routed to it count)
     q = f"&account={quote(a)}" if a else ""
     if money_swap.races_orders():
         q += f"&race=1&machine={quote(str(_cfg().get('machine') or ''))}"
@@ -232,9 +233,10 @@ def claim():
     while True:
         try:
             import money_swap
+            import traders
             r = sync_client.post(sync_client.load_config(), "/api/orders/claim",
                                  {"machine": _cfg().get("machine"), "race": money_swap.races_orders(),
-                                  "max_age_s": max_age_s(), "account": money_swap.account() or None})
+                                  "max_age_s": max_age_s(), "account": money_swap.account() or traders.account() or None})
         except Exception as e:
             _warn(f"couldn't claim orders ({type(e).__name__}: {e})")
             return []
