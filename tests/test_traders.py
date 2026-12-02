@@ -278,6 +278,13 @@ h4 = order(300_000, item_id=SCROLL, room=8)
 checks.append(("Counterfeits alone: an NX order waits (not counted, not claimed), a scroll is its",
                (pending(C), claim(C, MC), db.execute("SELECT status FROM buy_orders WHERE id = ?", (h3,)).fetchone()[0]),
                (1, [h4], "open")))
+h3b = order(320_000, item_id=NX, room=13)
+db.execute("UPDATE buy_orders SET created_at = '2026-01-01T00:00:00Z' WHERE id = ?", (h3b,))
+db.commit()
+claim(C, MC)
+row = db.execute("SELECT status, result FROM buy_orders WHERE id = ?", (h3b,)).fetchone()
+checks.append(("... one nobody may take, past the claim's age limit, is closed by any claim (no backlog)",
+               (row[0], row[1].startswith("skipped: no live account takes its kind")), ("done", True)))
 beat(B, MB, 5_000_000, held=3)
 checks.append(("Brahma back: the waiting NX order is its", claim(B, MB), [h3]))
 beat(C, MC, 2_000_000, held=10, slots=12, top=True)
