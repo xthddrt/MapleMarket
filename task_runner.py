@@ -54,6 +54,16 @@ def _server_down(e):
 OFFLINE_FILE = os.path.join(ROOT, "logs", "offline_until")   # (epoch seconds: linux/keep_runner.sh reads it)
 
 
+def close_client():
+    """The game and the launcher closed (Linux: account_recover_mac's, as for the login limit)."""
+    import account_recover_mac as ar
+    for close in (ar.close_game, ar.close_launcher):
+        try:
+            close(print)
+        except Exception as e:   # noqa: BLE001  (the keeper's sandbox stop ends what's left)
+            print(f"  closing: {type(e).__name__}: {e}", flush=True)
+
+
 def close_client_for_limit():
     """The buy-order runner logged out for the login limit (online.py): the whole client closed (owner, 2026-11-25:
     "when the buyer runner is logged out. you should actually exit the entire client. so close the entire wayland"):
@@ -63,13 +73,8 @@ def close_client_for_limit():
     False: it stays on the login page, as before."""
     if not sys.platform.startswith("linux"):
         return False
-    import account_recover_mac as ar
     import online
-    for close in (ar.close_game, ar.close_launcher):
-        try:
-            close(print)
-        except Exception as e:   # noqa: BLE001  (the keeper's sandbox stop ends what's left)
-            print(f"  closing: {type(e).__name__}: {e}", flush=True)
+    close_client()
     until = online.back_at(online.BACK_S)
     with open(OFFLINE_FILE, "w", encoding="utf-8") as f:
         f.write(str(int(until)))
@@ -495,6 +500,16 @@ try:
         own_store, next_store, last_sales, store_since = False, 0.0, 0.0, 0.0
         last_trader, next_close = 0.0, 0.0
 
+        sell_mode = [None]   # (shop sell only mode as last logged: traders.sell_only)
+
+        def note_sell_mode():
+            on = traders.sell_only()
+            if on != sell_mode[0]:
+                if on or sell_mode[0] is not None:
+                    print(f"=== {traders.sell_only_note()} (config shop_sell_only): no buy orders, our store only" if on
+                          else "=== shop sell only mode off: buy orders taken again", flush=True)
+                sell_mode[0] = on
+
         def trader_tick():
             # (two or more buyer/seller accounts, traders.py: what the server routes orders by, from this thread: our
             #  mesos and items by the game server's data, the store, and whether we can take an order now)
@@ -536,10 +551,41 @@ try:
             room_mover.LOGGED_OUT[0] = False
         if not money_swap.dual():
             room_mover.LOG_IN[0] = log_back_in
+        note_sell_mode()
         while not os.path.exists(os.path.join(ROOT, "stop_after_pass.txt")):
             try:
+                if traders.sell_only_over():
+                    # (shop sell only mode's time is up, traders.sell_only_until: the account turned off. Owner,
+                    #  2026-12-02: "leave it in shop for 30 minutes to sell some items and then after that turn off the
+                    #  account")
+                    print(f"=== {traders.sell_only_note()}: the time is up: the account turned off", flush=True)
+                    sr.RUSH = False
+                    if not room_mover.LOGGED_OUT[0]:
+                        try:
+                            if own_store:
+                                store_policy.record_packet_sales(print)   # (its last sales, before it closes)
+                            if own_store or sr.find_anchor(sr.grab(hwnd)) is not None:
+                                print("  our store closed" + ("" if store.close_store(hwnd) else ": IT DIDN'T CLOSE"),
+                                      flush=True)
+                                store.close_inventory(hwnd)
+                            own_store = False
+                            room_mover.LOGGED_OUT[0] = login.logout(hwnd, print)
+                            if not room_mover.LOGGED_OUT[0]:
+                                print("  the logout didn't go through: the game closed anyway", flush=True)
+                        except Exception as e:   # noqa: BLE001  (the game is closed anyway: that logs it out)
+                            print(f"  {type(e).__name__}: {e}: the game closed anyway", flush=True)
+                        online.note(False)
+                    close_client()
+                    if traders.account():   # (the server told at once: out of the game, no store, no orders)
+                        traders.STATUS.update(store_open=False, in_game=False)
+                        traders.beat(print)
+                    with open(os.path.join(ROOT, "stop_after_pass.txt"), "w", encoding="utf-8") as f:
+                        f.write("shop sell only mode: the account turned off\n")
+                    print("=== the game closed: this runner ends, and its keeper (stop_after_pass.txt)", flush=True)
+                    continue
                 if traders.account() and time.time() - last_trader >= traders.BEAT_S:
                     last_trader = time.time()
+                    note_sell_mode()
                     trader_tick()
                 if not money_swap.dual() and time.time() - last_online >= 30:
                     # The login limit (owner, 2026-11-25: "a buy order runner can't be active in terms of log in time more
@@ -652,7 +698,9 @@ try:
                         #  login on the client step while idling"; it scraped while it held nothing for a morning
                         #  before that. An order's trip logs back in first, into the order's channel (log_back_in,
                         #  ~11 s); one it can't afford, or the rule declines, costs no login.)
-                        print("=== nothing to sell: logging out until a buy order comes", flush=True)
+                        print("=== nothing to sell: logging out " + ("(shop sell only mode: no buy order brings it back)"
+                                                                     if traders.sell_only() else "until a buy order comes"),
+                              flush=True)
                         room_mover.LOGGED_OUT[0] = login.logout(hwnd, print)
                         online.note(not room_mover.LOGGED_OUT[0])
                         if not room_mover.LOGGED_OUT[0]:

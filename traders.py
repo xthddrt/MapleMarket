@@ -37,6 +37,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 60 s, is four of them)
@@ -103,6 +104,8 @@ def beat(log=print):
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
             "top": bool(_cfg().get("top_buyer")), "holds": holds(), **STATUS}
+    if sell_only():   # (shop sell only mode: can't take orders, so the server routes none here and doesn't count it live)
+        body.update(available=False, note=sell_only_note())
     try:
         st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
     except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
@@ -184,6 +187,52 @@ def may_list():
     accounts."""
     return buyer_store() or role() != "buyer"
 
+
+
+# SHOP SELL ONLY MODE (owner, 2026-12-02: "lets leave it in shop for 30 minutes to sell some items and then after that
+# turn off the account. so still log and track everything but no more executing buy orders and server should consider
+# this not an active buyer", "add this as a mode ... call it shop sell only mode"): config "shop_sell_only": true. The
+# account takes no buy order (orders.pending and orders.claim: none for it) and its beat says it can't take one
+# (available false, note "shop sell only mode"): the server routes it nothing and leaves it out of the live accounts, so
+# another live account is the buyer and seller alone. Everything else goes on: our store sells what we hold and is set
+# up again, its sales logged (store_policy.record_packet_sales), the beat, the login limit, NPC trips. Holding nothing,
+# it logs out as usual and stays out (no buy order brings it back). Config "shop_sell_only_until" (optional; a time,
+# "2026-12-02T11:15" local or with its zone, or epoch seconds): then the account is turned off: its store's last sales
+# logged, the store closed, logged out, the game and launcher closed, and the runner and its keeper end
+# (task_runner, stop_after_pass.txt). Both read from the config as they're needed: no restart to turn it on or off.
+
+
+def sell_only():
+    """Shop sell only mode: config "shop_sell_only" (no buy orders; our store only)."""
+    return bool(_cfg().get("shop_sell_only"))
+
+
+def sell_only_until():
+    """When shop sell only mode turns the account off (config "shop_sell_only_until": an ISO time, local when it names no
+    zone, or epoch seconds), as epoch seconds; None: not given, or not a time."""
+    v = _cfg().get("shop_sell_only_until")
+    if v is None or v == "" or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return datetime.fromisoformat(str(v).strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def sell_only_over(now=None):
+    """True once shop sell only mode's time is up (sell_only_until passed): the account is turned off now."""
+    t = sell_only_until()
+    return sell_only() and t is not None and (time.time() if now is None else now) >= t
+
+
+def sell_only_note():
+    """The mode for the beat and the log: "shop sell only mode", and until when."""
+    t = sell_only_until()
+    v = _cfg().get("shop_sell_only_until")
+    return "shop sell only mode" + (f" until {time.strftime('%Y-%m-%d %H:%M', time.localtime(t))}" if t is not None else
+                                    f" (shop_sell_only_until {v!r} isn't a time: no end)" if v not in (None, "") else "")
 
 def order_cost(o):
     """An order's whole cost (central_server.order_cost)."""

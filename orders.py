@@ -215,6 +215,9 @@ FORCE_SERVE = [False]   # (money_swap: both accounts shops, the richer serves th
 
 def _serves():
     import money_swap
+    import traders
+    if traders.sell_only():   # (shop sell only mode: no buy order for this account, none claimed; traders.sell_only)
+        return False
     return FORCE_SERVE[0] or money_swap.serves_orders()
 
 
