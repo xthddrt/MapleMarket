@@ -246,12 +246,25 @@ def check_buying(cash, stock, feed, feed_meta):
 
 
 OPEN_ROWS = os.path.join(ROOT, "logs", "store_open_rows.json")   # the store's rows when it opened (save_open_rows)
+# every opening's rows, a line each (owner, 2026-12-02: "a metric of listed hours. so it logs the length of time the item
+# is actually listed for"): buyer_report.listed_spans makes each item's hours in our store from these, the closings
+# (store.CLOSED_LOG) and the sales (STORE_SALES), for the Buyers tab's holdings
+STORE_LISTED = os.path.join(ROOT, "logs", "store_listed.jsonl")
 
 
 def save_open_rows(rows, opened_ts=None):
-    """The store's rows as it opens: what its sales are counted against (units sold = opened with - left)."""
+    """The store's rows as it opens: what its sales are counted against (units sold = opened with - left); a line in
+    STORE_LISTED too (never in the way of the opening)."""
+    opened_ts = opened_ts or time.time()
     with open(OPEN_ROWS, "w", encoding="utf-8") as f:
-        json.dump({"opened_at": opened_ts or time.time(), "rows": rows}, f)
+        json.dump({"opened_at": opened_ts, "rows": rows}, f)
+    try:
+        with open(STORE_LISTED, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"opened_at": round(opened_ts, 3), "rows": [
+                {k: r.get(k) for k in ("item_id", "item_name", "price", "quantity", "sold")} for r in rows]},
+                ensure_ascii=False) + "\n")
+    except (OSError, TypeError, ValueError, AttributeError):
+        pass
 
 
 def open_rows(current):

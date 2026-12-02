@@ -1,0 +1,143 @@
+"""The Buyers tab's accounts, sections and holdings (owner, 2026-12-02: "yes show on buyers tab if a shop is on sell only
+mode", "at very top should be buy orders, then markets edge, markets miss reason, markets biggest trades missed, holdings
+and realized profits. and all of these should be togglable ... by default toggled off except for buy orders and
+holdings", "for holdings, i want another column not just oldest held but also a metric of listed hours"):
+store_policy.save_open_rows logging each opening, buyer_report.listed_spans from the logs, buyers.holdings' listed hours,
+buyers.view's status for an account in shop sell only mode, and the page's sections. Temp folders, no game, no server.
+
+    python tests/test_buyers_tab.py      ends with FAILURES: n
+"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+import buyer_report  # noqa: E402
+import buyers  # noqa: E402
+import store_policy  # noqa: E402
+
+checks = []
+T0 = 1_796_000_000.0   # (an hour's start, unix s)
+H = 3600
+loc = lambda t: datetime.fromtimestamp(t).isoformat(timespec="seconds")   # (the runner's local times, no zone)
+
+# store_policy: each opening a line in STORE_LISTED (its rows' ids, names, prices, units), the open rows as before
+tmp = tempfile.mkdtemp()
+store_policy.OPEN_ROWS = os.path.join(tmp, "store_open_rows.json")
+store_policy.STORE_LISTED = os.path.join(tmp, "store_listed.jsonl")
+store_policy.save_open_rows([{"item_id": 7, "item_name": "Scroll A", "price": 100, "quantity": 2, "sold": False}], T0)
+store_policy.save_open_rows([{"item_name": "Scroll B", "price": 50, "quantity": 1, "sold": False, "bundle_size": 1}], T0 + H)
+lines = [json.loads(x) for x in open(store_policy.STORE_LISTED)]
+checks.append(("save_open_rows: a line an opening, the open rows the latest",
+               (len(lines), lines[0], lines[1]["rows"][0], json.load(open(store_policy.OPEN_ROWS))["opened_at"]),
+               (2, {"opened_at": T0, "rows": [{"item_id": 7, "item_name": "Scroll A", "price": 100, "quantity": 2,
+                                               "sold": False}]},
+                {"item_id": None, "item_name": "Scroll B", "price": 50, "quantity": 1, "sold": False}, T0 + H)))
+store_policy.STORE_LISTED = os.path.join(tmp, "nowhere", "x.jsonl")
+try:
+    store_policy.save_open_rows([], T0)
+    checks.append(("...a log it can't write: the opening goes on", True, True))
+except OSError as e:
+    checks.append(("...a log it can't write: the opening goes on", repr(e), True))
+
+# buyer_report.listed_spans: opening 1 (A x2, B x1) closed at +2 h, A sold out at +1 h; opening 2 at +3 h (B, C) ended by
+# the logout at +4 h; opening 3 at +5 h (C) open now (+6 h), the same one in store_open_rows.json
+root = tempfile.mkdtemp()
+os.makedirs(os.path.join(root, "logs"))
+w = lambda name, recs: open(os.path.join(root, "logs", name), "w").write("".join(json.dumps(r) + "\n" for r in recs))
+w("store_listed.jsonl", [
+    {"opened_at": T0, "rows": [{"item_id": 7, "item_name": "Scroll A", "price": 100, "quantity": 2, "sold": False},
+                               {"item_id": None, "item_name": "Scroll B", "price": 50, "quantity": 1, "sold": False},
+                               {"item_id": 9, "item_name": "Sold Row", "price": 5, "quantity": 0, "sold": True}]},
+    {"opened_at": T0 + 3 * H, "rows": [{"item_id": 8, "item_name": "Scroll B", "price": 50, "quantity": 1},
+                                       {"item_id": 11, "item_name": "Scroll C", "price": 9, "quantity": 3}]},
+    {"opened_at": T0 + 5 * H, "rows": [{"item_id": 11, "item_name": "Scroll C", "price": 9, "quantity": 3}]}])
+w("store_open_rows.json", [{"opened_at": T0 + 5 * H + 0.4, "rows": [{"item_id": 11, "item_name": "Scroll C", "price": 9,
+                                                                    "quantity": 3}]}])
+w("store_closed.jsonl", [{"closed_at": loc(T0 + 2 * H), "opened_at": loc(T0)}])
+w("store_sales.jsonl", [{"at": loc(T0 + 0.5 * H), "item_id": 7, "name": "Scroll A", "units": 1},
+                        {"at": loc(T0 + H), "item_id": 7, "name": "Scroll A", "units": 1},
+                        {"at": loc(T0 + 5.5 * H), "item_id": 11, "name": "Scroll C", "units": 1}])
+json.dump({"k": {"spans": [[T0 - H, T0 + 4 * H], [T0 + 4.5 * H, None]], "in": True}},
+          open(os.path.join(root, "logs", "online.json"), "w"))
+spans, first = buyer_report.listed_spans(root, since=T0 - 10 * H, now=T0 + 6 * H)
+by = lambda x: (x[2], x[1])
+rel = sorted(([s[0], s[1], (s[2] - T0) / H, (s[3] - T0) / H] for s in spans), key=by)
+checks.append(("listed_spans: sold out at its last sale, closed, the next opening, the logout, now; a sold row never",
+               (rel, first), (sorted([[7, "Scroll A", 0.0, 1.0], [None, "Scroll B", 0.0, 2.0], [8, "Scroll B", 3.0, 4.0],
+                                      [11, "Scroll C", 3.0, 4.0], [11, "Scroll C", 5.0, 6.0]], key=by), T0)))
+spans2, _ = buyer_report.listed_spans(root, since=T0 + 3.5 * H, now=T0 + 6 * H)
+checks.append(("...only since `since`, cut there",
+               sorted([(s[2] - T0) / H, (s[3] - T0) / H] for s in spans2), [[3.5, 4.0], [3.5, 4.0], [5.0, 6.0]]))
+empty = tempfile.mkdtemp()
+checks.append(("...nothing logged: no spans, no start", buyer_report.listed_spans(empty), ([], None)))
+
+# buyers.holdings: Scroll C held since +2.5 h (bought), listed 1 h + 1 h since; Scroll B held from before the log
+now = T0 + 6 * H
+iso = buyers.iso
+inv = {"taken_at": iso(T0 - 2 * H), "items": json.dumps([{"item_id": 8, "name": "Scroll B", "units": 1}])}
+rep = {"buys": [{"at": iso(T0 + 2.5 * H), "item_id": 11, "name": "Scroll C", "units": 3, "price_each": 5, "fair": 9}],
+       "sales": [], "listed": spans, "listed_since": first}
+h = buyers.holdings(inv, rep, lambda i: 10, now)
+got = {r["name"]: (r["held_h"], r["listed_h"], r["listed_partial"]) for r in h["items"]}
+checks.append(("holdings: listed hours since its oldest unit bought; held from before the log: from the log's start",
+               (got, h["listed_since"]), ({"Scroll C": (3.5, 2.0, False), "Scroll B": (None, 3.0, True)}, iso(T0))))
+h0 = buyers.holdings(inv, dict(rep, listed=[], listed_since=None), lambda i: 10, now)
+checks.append(("...a report without the log (an older buyer_report): no listed hours",
+               [(r["listed_h"], r["listed_partial"]) for r in h0["items"]], [(None, False), (None, False)]))
+
+# buyers.view: the dot and status of an account taking orders, one in shop sell only mode, one not taking orders, one down
+db = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "ops.db"))
+db.executescript("""
+    CREATE TABLE buy_orders (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, machine TEXT, seen_at TEXT, channel INTEGER,
+        room INTEGER, seller TEXT, title TEXT, slot INTEGER, item_id INTEGER, item_name TEXT, price INTEGER,
+        bundle_size INTEGER, units INTEGER, buy_limit REAL, fair REAL, expected_profit REAL, status TEXT, claimed_by TEXT,
+        claimed_at TEXT, result TEXT, done_at TEXT, serial TEXT);
+    CREATE TABLE traders (account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER,
+        in_game INTEGER, slots INTEGER, store_open INTEGER, held INTEGER, note TEXT);
+    CREATE TABLE inventory (id INTEGER PRIMARY KEY, machine TEXT, taken_at TEXT, reason TEXT, mesos INTEGER, items TEXT,
+        received_at TEXT);
+""")
+db.executescript(buyers.SCHEMA)
+fresh = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+db.execute(f"INSERT INTO traders VALUES ('Brahma', 'pc1', {fresh}, 5, 1, 1, 18, 1, 0, NULL)")
+db.execute(f"INSERT INTO traders VALUES ('Counterfeits', 'pc2', {fresh}, 5, 0, 1, 12, 1, 0, "
+           "'shop sell only mode until 2026-12-02 11:46')")
+db.execute(f"INSERT INTO traders VALUES ('Third', 'pc3', {fresh}, 5, 0, 0, 18, 0, 0, NULL)")
+db.execute("INSERT INTO traders VALUES ('Gone', 'pc4', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hours'), 5, 0, 1, 18, 1, "
+           "0, 'shop sell only mode')")
+db.commit()
+v = buyers.view(db, 12, lambda i: None, lambda i: None)
+got = {a["account"]: (a["live"], a["up"], a["sell_only"], a["status"]) for a in v["accounts"]}
+checks.append(("view: takes orders: live; shop sell only: up, not live, its note in the status; not available: says so; "
+               "down: down", got,
+               {"Brahma": (True, True, False, "in its store"),
+                "Counterfeits": (False, True, True, "in its store · shop sell only mode until 2026-12-02 11:46: no buy orders"),
+                "Third": (False, True, False, "logged out · not taking buy orders"),
+                "Gone": (False, False, False, "down")}))
+
+# the page: the sections in the owner's order, each a toggle, only buy orders and holdings open the first time
+page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
+secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
+checks.append(("page: sections in order, each a toggle",
+               [k for k, _ in secs], ["orders", "edge", "missed", "top", "holds", "flips"]))
+checks.append(("...open the first time: buy orders and holdings only; the choice kept",
+               ("const OPEN_FIRST = {orders: true, holds: true};" in page, "localStorage.setItem(key, d.open" in page,
+                page.count("<details") == 6, "<h2" in page), (True, True, True, False)))
+checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
+               (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),
+               (True, True, True)))
+checks.append(("buyer_report sends the spans", "body[\"listed\"], body[\"listed_since\"] = listed_spans(a.root)" in
+               open(os.path.join(ROOT, "buyer_report.py"), encoding="utf-8").read(), True))
+
+bad = 0
+for name, got, want in checks:
+    ok = got == want
+    bad += not ok
+    print(("ok  " if ok else "FAIL"), name, "" if ok else f"| got {got!r} want {want!r}")
+print("FAILURES:", bad)

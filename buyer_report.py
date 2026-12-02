@@ -305,6 +305,94 @@ def online_spans(since, root=ROOT):
     return [[max(a, since), b] for a, b in sp if b >= since]
 
 
+def _jsonl(path):
+    """The lines of a JSON-lines log that read ([] without it)."""
+    out = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def _secs(t):
+    """Unix seconds of a log's time (ISO, local when it names no zone, or a number), or None."""
+    if t is None or t == "":
+        return None
+    if isinstance(t, (int, float)):
+        return float(t)
+    try:
+        return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def listed_spans(root=ROOT, since=None, now=None):
+    """Our store's listings as [item_id, name, from, to] (unix s) since `since` (owner, 2026-12-02: "a metric of listed
+    hours. so it logs the length of time the item is actually listed for"): each opening's rows
+    (logs/store_listed.jsonl, store_policy.save_open_rows; the store open now from logs/store_open_rows.json too), each
+    item from the opening until the first of: the store closed (logs/store_closed.jsonl), the next opening, logged out
+    (logs/online.json), its units all sold (logs/store_sales.jsonl), now. -> (spans, the first opening logged, or None:
+    nothing logged yet)."""
+    now = time.time() if now is None else now
+    since = now - LOG_DAYS * 86400 if since is None else since
+    logs = os.path.join(root, "logs")
+    opens = {}
+    for r in _jsonl(os.path.join(logs, "store_listed.jsonl")) + _jsonl(os.path.join(logs, "store_open_rows.json")):
+        t = _secs(r.get("opened_at"))
+        if t is not None and isinstance(r.get("rows"), list):
+            opens[round(t)] = r["rows"]   # (the same opening in both: one)
+    if not opens:
+        return [], None
+    times = sorted(opens)
+    ends = sorted(t for t in (_secs(r.get("closed_at")) for r in _jsonl(os.path.join(logs, "store_closed.jsonl"))) if t)
+    try:   # (logged out: the store went with it)
+        with open(os.path.join(logs, "online.json"), encoding="utf-8") as f:
+            for rec in json.load(f).values():
+                sp = rec.get("spans") or []
+                ends += [b for k, (_, b) in enumerate(sp) if b is not None and (k < len(sp) - 1 or not rec.get("in"))]
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    ends.sort()
+    sales = list((t, r.get("item_id"), r.get("name"), int(r.get("units") or 1))
+                   for r in _jsonl(os.path.join(logs, "store_sales.jsonl")) for t in [_secs(r.get("at"))] if t)
+    sales.sort(key=lambda x: x[0])   # (by time only: an item id and a name of None don't compare)
+    sale_at = [x[0] for x in sales]
+    spans = []
+    for k, t0 in enumerate(times):
+        end = times[k + 1] if k + 1 < len(times) else now
+        i = bisect.bisect_right(ends, t0)
+        if i < len(ends):
+            end = min(end, ends[i])
+        if end <= since:
+            continue
+        items, names = {}, {}
+        for r in opens[t0]:
+            units = int(r.get("quantity") or 0)
+            if r.get("sold") or units <= 0:
+                continue
+            key = r.get("item_id") if r.get("item_id") is not None else r.get("item_name")
+            it = items.setdefault(key, {"item_id": r.get("item_id"), "name": r.get("item_name"), "units": 0, "to": end})
+            it["units"] += units
+            names.setdefault(r.get("item_name"), it)
+        for t, iid, name, units in sales[bisect.bisect_left(sale_at, t0):bisect.bisect_left(sale_at, end)]:
+            it = items.get(iid) or names.get(name)
+            if it is not None and it["to"] == end:
+                it["units"] -= units
+                if it["units"] <= 0:   # (all its units sold: no longer in the store)
+                    it["to"] = t
+        for it in items.values():
+            a, b = max(t0, since), min(it["to"], now)
+            if b > a:
+                spans.append([it["item_id"], it["name"], round(a), round(b)])
+    return spans, float(times[0])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--hours", type=float, default=168, help="orders done in the last this many hours")
@@ -344,6 +432,7 @@ def main():
             "buys": log_rows(os.path.join(a.root, "logs", "buys.jsonl"), BUY_KEYS, lambda r: r.get("outcome") == "bought"),
             "sales": log_rows(os.path.join(a.root, "logs", "store_sales.jsonl"), SALE_KEYS),
             "online": online_spans(since, a.root), "active": active_spans(since, os.path.join(a.root, "logs"))}
+    body["listed"], body["listed_since"] = listed_spans(a.root)
     for f in glob.glob(os.path.join(a.root, "logs", "inputs-*.txt")):   # (a day a file: 3 days kept)
         if os.path.getmtime(f) < time.time() - 3 * 86400:
             os.remove(f)
@@ -351,7 +440,8 @@ def main():
         for v in verdicts:
             print(json.dumps(v))
         print(f"{len(verdicts)} verdicts; online {sum(b - a for a, b in body['online']) / 3600:.1f} h, active "
-              f"{sum(b - a for a, b in body['active']) / 3600:.2f} h in the last {SPAN_H} h")
+              f"{sum(b - a for a, b in body['active']) / 3600:.2f} h in the last {SPAN_H} h; listed "
+              f"{sum(s[3] - s[2] for s in body['listed']) / 3600:.1f} item-hours in {len(body['listed'])} spans")
         return
     got = sync_client.post(cfg, "/api/buyers/report", body, timeout=60)
     print(f"{time.strftime('%H:%M:%S')} posted {len(verdicts)} verdicts: {got}")

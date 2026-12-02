@@ -164,18 +164,32 @@ def holdings(inv, rep, fair_of, now):
             r = items.setdefault(b["item_id"], {"item_id": b["item_id"], "name": b.get("name"), "units": 0})
             r["units"] += int(b.get("units") or 1)
     _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [])
+    listed_since = (rep or {}).get("listed_since")
+    by_id, by_name = {}, {}
+    for iid, name, a, b in (rep or {}).get("listed") or []:
+        (by_id.setdefault(iid, []) if iid is not None else by_name.setdefault(name, [])).append((a, b))
     out = []
     for r in items.values():
         if r["units"] <= 0:
             continue
         lot = lots.get(r["item_id"])
         fair = fair_of(r["item_id"]) or (lot[-1][3] if lot else None)
+        held = lot[0][0] if lot else None
         r.update(fair=fair, worth=round(fair * r["units"]) if fair else None, paid=lot[0][2] if lot else None,
-                 held_h=round((now - lot[0][0]) / 3600, 1) if lot else None)
+                 held_h=round((now - held) / 3600, 1) if held else None)
+        # (owner, 2026-12-02: "not just oldest held but also a metric of listed hours. so it logs the length of time the
+        #  item is actually listed for": the hours it stood in our store since its oldest unit was bought (buyer_report's
+        #  listed spans); from the first opening logged when it's held from before that: listed_partial)
+        if listed_since is None:
+            r.update(listed_h=None, listed_partial=False)
+        else:
+            lo = max(held or 0, listed_since)
+            secs = sum(max(0, min(b, now) - max(a, lo)) for a, b in by_id.get(r["item_id"], []) + by_name.get(r["name"], []))
+            r.update(listed_h=round(secs / 3600, 1), listed_partial=held is None or held < listed_since)
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
     return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out),
-            "units": sum(r["units"] for r in out)}
+            "units": sum(r["units"] for r in out), "listed_since": iso(listed_since) if listed_since else None}
 
 
 ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine", "channel", "room", "seller",
@@ -187,9 +201,10 @@ def view(ops, hours, fair_of, group_of, now=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
     now = now or time.time()
     lo = now - hours * 3600
-    traders = [dict(zip(("account", "machine", "at", "mesos", "in_game", "store_open", "slots", "held", "note"), r))
-               for r in ops.execute("SELECT account, machine, at, mesos, in_game, store_open, slots, held, note FROM "
-                                    "traders WHERE julianday(at) >= julianday('now') - 7 ORDER BY account")]
+    traders = [dict(zip(("account", "machine", "at", "mesos", "in_game", "store_open", "slots", "held", "note",
+                         "available"), r))
+               for r in ops.execute("SELECT account, machine, at, mesos, in_game, store_open, slots, held, note, available "
+                                    "FROM traders WHERE julianday(at) >= julianday('now') - 7 ORDER BY account")]
     reports = {a: (m, at, json.loads(b)) for a, m, at, b in ops.execute("SELECT account, machine, at, body FROM buyer_reports")}
     acct = {t["machine"]: t["account"] for t in traders}
     acct.update({m: a for a, (m, _, _) in reports.items() if m not in acct})
@@ -222,8 +237,16 @@ def view(ops, hours, fair_of, group_of, now=None):
         trip = ops.execute("SELECT item_name FROM buy_orders WHERE status = 'claimed' AND claimed_by = ? AND "
                            "julianday(claimed_at) >= julianday('now') - ? / 86400.0 ORDER BY id DESC LIMIT 1",
                            (t["machine"], ON_ORDER_S)).fetchone()
-        status = ("down" if now - beat > LIVE_S else f"on a buy order: {trip[0]}" if trip else
+        up = now - beat <= LIVE_S
+        status = ("down" if not up else f"on a buy order: {trip[0]}" if trip else
                   "logged out" if not t["in_game"] else "in its store" if t["store_open"] else "waiting in the FM")
+        # (shop sell only mode, traders.sell_only; owner, 2026-12-02: "yes show on buyers tab if a shop is on sell only
+        #  mode": beating, but not taking orders, so the server routes it none and doesn't count it live; another
+        #  reason not to take them, e.g. the login limit near: "not taking buy orders")
+        sell_only = up and str(t.get("note") or "").startswith("shop sell only mode")
+        takes = up and t.get("available") is not None and bool(t["available"])
+        if up and not takes:
+            status += f" · {t['note']}: no buy orders" if sell_only else " · not taking buy orders"
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
         hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now)
@@ -231,7 +254,7 @@ def view(ops, hours, fair_of, group_of, now=None):
         f = [dict(x, account=t["account"]) for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
         mine = [o for o in orders if o["account"] == t["account"]]
-        accounts.append(dict(t, status=status, live=now - beat <= LIVE_S, report_at=rep_at,
+        accounts.append(dict(t, status=status, live=takes, up=up, sell_only=sell_only, report_at=rep_at,
                              online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
                              online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
                              active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),

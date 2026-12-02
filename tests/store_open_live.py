@@ -296,6 +296,7 @@ if not already_open:
         # (what its sales are counted against: the game server's own list of our store, else read on the screen; owner,
         #  2026-11-26: "everything that can be packeted be done as a primary")
         got = packet_shop.store_list(t_fill)
-        store_policy.save_open_rows([{"item_name": packet_shop.item_name(i), "price": p, "quantity": u, "sold": u == 0}
+        store_policy.save_open_rows([{"item_id": i, "item_name": packet_shop.item_name(i), "price": p, "quantity": u,
+                                      "sold": u == 0}
                                      for i, u, p in got] if got else store.store_all_rows(hwnd)[0])
     lap("open")

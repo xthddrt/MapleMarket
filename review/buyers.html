@@ -47,6 +47,12 @@
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin: 4px 0 0; flex-wrap: wrap; }
   .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin-right: 5px; }
   details summary { cursor: pointer; color: var(--muted); }
+  /* each section opens and closes (owner, 2026-12-02: "all of these should be togglable ... by default toggled off except
+     for buy orders and holdings"); what was last chosen is kept in the browser */
+  details.sec { margin: 22px 0 0; }
+  details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+  details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .star { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -58,18 +64,18 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <h2>Missed orders by reason</h2>
-  <div class="tbl"><table><thead><tr><th class="l">Reason (from the buyer's packets)</th><th>Orders</th><th>Expected profit lost</th></tr></thead><tbody id="missed"></tbody></table></div>
-  <h2>Market edge: what the buy rule would take, ours against the market's</h2>
-  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div>
-  <details open><summary>The market's biggest trades we missed</summary>
+  <details class="sec" data-sec="orders"><summary>Buy orders <span class="hint">click a row for its item's last 7 days</span></summary>
+  <div class="tbl"><table><thead><tr><th class="l">Order</th><th class="l">Account</th><th class="l">Item</th><th>Price</th><th>Fair</th><th>Exp. profit</th><th class="l">Verdict</th><th class="l">What the packets show</th><th>Seen → order</th><th>Order → in shop</th><th>Order → bought</th><th class="l">Result (the buyer's)</th></tr></thead><tbody id="orders"></tbody></table></div></details>
+  <details class="sec" data-sec="edge"><summary>Market edge: what the buy rule would take, ours against the market's</summary>
+  <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div></details>
+  <details class="sec" data-sec="missed"><summary>Missed orders by reason</summary>
+  <div class="tbl"><table><thead><tr><th class="l">Reason (from the buyer's packets)</th><th>Orders</th><th>Expected profit lost</th></tr></thead><tbody id="missed"></tbody></table></div></details>
+  <details class="sec" data-sec="top"><summary>The market's biggest trades we missed</summary>
   <div class="tbl"><table><thead><tr><th class="l">Sold (seen)</th><th class="l">Item</th><th class="l">Kind</th><th>Price each</th><th>Fair</th><th>Units</th><th>Profit at our list price</th><th class="l">Seller</th><th>Ch / room</th><th class="l">First seen</th></tr></thead><tbody id="top"></tbody></table></div></details>
-  <h2>Buy orders <span class="muted" style="font-weight:400;font-size:12px">click a row for its item's last 7 days</span></h2>
-  <div class="tbl"><table><thead><tr><th class="l">Order</th><th class="l">Account</th><th class="l">Item</th><th>Price</th><th>Fair</th><th>Exp. profit</th><th class="l">Verdict</th><th class="l">What the packets show</th><th>Seen → order</th><th>Order → in shop</th><th>Order → bought</th><th class="l">Result (the buyer's)</th></tr></thead><tbody id="orders"></tbody></table></div>
-  <h2>Holdings</h2>
-  <div id="holds"></div>
-  <h2>Realized profit (our store's sales, each matched to the oldest unit bought)</h2>
-  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div>
+  <details class="sec" data-sec="holds"><summary>Holdings</summary>
+  <div id="holds"></div></details>
+  <details class="sec" data-sec="flips"><summary>Realized profit <span class="hint">our store's sales, each matched to the oldest unit bought</span></summary>
+  <div class="tbl"><table><thead><tr><th class="l">Sold</th><th class="l">Account</th><th class="l">Item</th><th>Units</th><th>Paid each</th><th>Net each (after fee)</th><th>Profit</th><th>Held</th></tr></thead><tbody id="flips"></tbody></table></div></details>
   <p class="muted" id="note"></p>
 </main>
 <script>
@@ -82,6 +88,7 @@ const VERDICT = {
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
   on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
+const OPEN_FIRST = {orders: true, holds: true};   // (the sections open the first time; the rest closed)
 let hours = 12, data = null, fetchedAt = 0, openChart = null;
 try { hours = +(localStorage.getItem("buyers.hours") || 12) || 12; } catch (e) {}
 const $ = id => document.getElementById(id);
@@ -113,8 +120,9 @@ function render() {
   $("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`;
   $("accts").innerHTML = data.accounts.length ? data.accounts.map(a => {
     const h = a.holdings;
-    return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : "--bad"})"></span>${esc(a.account)}
-      <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span></h3>
+    // (green: takes buy orders; amber: up but not taking them, e.g. shop sell only mode; red: down)
+    return `<div class="card acct"><h3><span class="dot" style="background:var(${a.live ? "--ok" : a.up ? "--warn" : "--bad"})"></span>${esc(a.account)}
+      <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
       <span>Mesos</span><span>${fmt(a.mesos)}</span>
       <span>Holdings</span><span>${h ? `${fmt(h.units)} units, worth ${fmt(h.worth)} at fair <span class="muted">(as of ${when(h.taken_at)})</span>` : "—"}</span>
@@ -159,10 +167,15 @@ function render() {
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
     if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th></tr></thead><tbody>` +
+    const listed = r => r.listed_h == null ? "—" : `${r.listed_h.toFixed(1)} h` + (r.listed_partial ? `<span class="star">*</span>`
+      : r.held_h > 0 ? ` <span class="muted">(${Math.round(100 * Math.min(1, r.listed_h / r.held_h))}%)</span>` : "");
+    const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
+      : h.items.some(r => r.listed_partial) ? `* held from before its store openings were logged (${when(h.listed_since)}): listed hours count from then.` : "";
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
       h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td>${fmt(r.units)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
-        <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td></tr>`).join("") +
-      `<tr><td class="l"><b>Total</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td></tr></tbody></table></div>`;
+        <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td><td>${listed(r)}</td></tr>`).join("") +
+      `<tr><td class="l"><b>Total</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td><td></td></tr></tbody></table></div>` +
+      (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
   const f = data.flips;
   $("flips").innerHTML = f.map(x => `<tr><td class="l">${when(x.sold_at)}</td><td class="l">${esc(x.account)}</td><td class="l">${esc(x.name || x.item_id)}</td>
@@ -171,7 +184,8 @@ function render() {
   $("note").innerHTML = `Verdicts come from each buyer PC's own packet recording (buyer_report.py, every 5 min): <b>sold before we got there</b> = the item's slot was already sold when the shop opened for us;
     <b>sold while we were inside</b> = it was up when we came in and someone else's buy took it; <b>relisted</b> = the same item was there at another price (the bait trick);
     <b>shop gone</b> = we got to the room and the seller's shop didn't open. Seen → order: the scraper's sighting to the order; order → in shop / bought: from the order.
-    Active = seconds with real keyboard or mouse input, 10 s gaps joined. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
+    Active = seconds with real keyboard or mouse input, 10 s gaps joined. An account's dot: green takes buy orders; amber is up but takes none (shop sell only mode, or its login limit near); red is down.
+    Holdings, Listed = the hours an item stood in our store since its oldest unit was bought (each store opening's list, until it closed, sold out or logged out), and that as a share of the time held. Market edge: every listing and sale the scrapers saw that the buy rule would take, judged when it came in;
     profit as if sold at our list price (1% under fair, after the 3% fee). A listing that came and sold between two scraper visits is never seen.`;
 }
 
@@ -220,6 +234,13 @@ async function load() {
   }
 }
 windows();
+document.querySelectorAll("details.sec").forEach(d => {
+  const key = `buyers.open.${d.dataset.sec}`;
+  let open = !!OPEN_FIRST[d.dataset.sec];
+  try { const v = localStorage.getItem(key); if (v !== null) open = v === "1"; } catch (e) {}
+  d.open = open;
+  d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
+});
 $("again").onclick = load;
 load(); setInterval(load, 30 * 60 * 1000); setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`), 30000);
 </script>
