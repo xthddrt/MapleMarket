@@ -723,6 +723,24 @@ def change_floor(hwnd, to_floor, log=print, rush=True):
     return pos is not None
 
 
+def to_ground_floor(hwnd, log=print):
+    """The buyer of two accounts after its trip (owner, 2026-12-02: "if you are a buyer account and not the seller
+    account, after you finish a buy, go to the first floor of the fm main room, not just outside of the portal of the fm
+    room you just bought something in ... just shift drop until you are at main floor ... and you just wait there"): in
+    the Entrance, from the floor of the room it came out of, a drop (Down + Shift) a floor at a time down to the ground
+    floor (change_floor; a floor's down portal only if a drop missed). True on the ground floor; False not in the
+    Entrance by the game server's data (nothing pressed) or the way down failed."""
+    if server_location() != "entrance":
+        return False
+    pos = find_dot(hwnd)
+    if pos is None:
+        return False
+    if pos[1] == FLOORS[0]:
+        return True
+    log(f"=== the buyer waits on the ground floor: {FLOORS.index(pos[1])} drop(s) down from floor {FLOORS.index(pos[1])}")
+    return change_floor(hwnd, FLOORS[0], log)
+
+
 UP_HERE_S = 2.0      # Up where we stand: for this long at most
 UP_AGAIN_S = 0.5     # ... pressed again after this long without our dot leaving the floor (an Up the game ignored)
 

@@ -612,6 +612,11 @@ try:
                             own_store = own_store and not closed
                             trader_tick()
                             traders.beat_now()
+                    # (the buyer of two accounts, no buy order waiting: down to the Entrance's ground floor to wait, not
+                    #  by the portal of the room it bought in; owner, 2026-12-02. The role asked of the server now: the
+                    #  purchase just made may have made us the buyer)
+                    if traders.account() and traders.beat(print) and traders.role() == "buyer" and not orders.pending():
+                        room_mover.to_ground_floor(hwnd, print)
                     if closed:   # (no trip: the store still stands, nothing to do again)
                         own_store = False
                         print("=== back to waiting for buy orders", flush=True)
