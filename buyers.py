@@ -243,6 +243,16 @@ ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine",
               "claimed_by", "result", "serial")
 
 
+def store_listed(rep, rep_at):
+    """How many listings stood in our store at the account's last report (owner, 2026-12-02: "if in store, what the total
+    items listed is. so i know out of 18 or 12 how many slots are used"): its listed spans (buyer_report.listed_spans)
+    still up then, the ones ending at the report. None: no store openings logged on that account yet."""
+    if (rep or {}).get("listed_since") is None or not rep_at:
+        return None
+    t = utc(rep_at)
+    return sum(1 for s in rep.get("listed") or [] if s[3] is not None and s[3] >= t - 120)
+
+
 def view(ops, hours, fair_of, group_of, now=None):
     """GET /api/buyers?hours=: {now, hours, accounts, orders, missed, flips} (the edge: edge_view)."""
     now = now or time.time()
@@ -304,7 +314,7 @@ def view(ops, hours, fair_of, group_of, now=None):
                              online_h=round(_clip(rep.get("online"), lo, now) / 3600, 2),
                              online_24h=round(_clip(rep.get("online"), now - 86400, now) / 3600, 2),
                              active_h=round(_clip(rep.get("active"), lo, now) / 3600, 2),
-                             holdings=hold, taken=len(mine),
+                             holdings=hold, taken=len(mine), store_listed=store_listed(rep, rep_at),
                              bought=sum(o["verdict"] in ("bought", "bought_part") for o in mine),
                              missed=sum(o["verdict"] in MISSED for o in mine),
                              realized=sum(x["profit"] for x in f), flips=len(f)))
@@ -547,6 +557,10 @@ def selfcheck():
     assert {r["item_id"]: (r["slots"], r["units"]) for r in h["items"]} == {2040001: (1, 7), 1002000: (1, 1),
                                                                             1302000: (2, 2)}
     assert offer_key("Ab", 5, 10.0, None) == "ab|5|10.0" and offer_key("Ab", 5, 10.0, "ff") == "ab|5|ff"
+    t = utc("2026-12-02T18:40:58Z")
+    assert store_listed({"listed_since": 1, "listed": [[1, "a", t - 999, t], [2, "b", t - 999, t - 600],
+                                                       [3, "c", t - 50, t - 1]]}, "2026-12-02T18:40:58Z") == 2
+    assert store_listed({"listed": []}, "2026-12-02T18:40:58Z") is None
     print("selfcheck: ok")
 
 
