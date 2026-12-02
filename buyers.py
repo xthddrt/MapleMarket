@@ -148,32 +148,73 @@ def fifo(buys, sales):
     return flips, {k: v for k, v in lots.items() if v}
 
 
-def holdings(inv, rep, fair_of, now):
-    """What an account holds: its latest inventory record (taken as its store opens, everything in it) less its store's
-    sales since and plus its buys since, each item's worth at fair and how long its oldest unsold unit has been held."""
+SLOT_LIMIT = {"equip": 30, "use": 30, "etc": 30}   # (owner, 2026-12-02: "currently there is a 30 slot limit in equip,
+                                                   #  use, etc, but not decorations")
+TAB_OF_ID = {1: "equip", 2: "use", 3: "setup", 4: "etc", 5: "cash"}   # (an item id's millions: its inventory tab)
+STACKS = ("use", "setup", "etc")   # (the tabs whose items stack: a bought one joins its stack; stars and bullets don't)
+
+
+def _tab(iid, group_of=None):
+    """The inventory tab an item goes to: an NX look the Deco tab, else by its id."""
+    if iid // 1_000_000 == 1 and group_of is not None and group_of(iid) == "NX":
+        return "deco"
+    return TAB_OF_ID.get(iid // 1_000_000)
+
+
+def holdings(inv, rep, fair_of, now, group_of=None):
+    """What an account holds, by inventory slot (owner, 2026-12-02: "instead of units, it should first say slots. so
+    stackables that are all in one stack is a slot"): its latest inventory record (taken as its store opens, before
+    listing: everything back in its tabs) less its store's sales since and plus its buys since. Each item's slots,
+    units, worth at fair, how long its oldest unsold unit has been held; each tab's slots used (an item not identified
+    still takes one) against SLOT_LIMIT."""
     if not inv:
         return None
     taken = utc(inv["taken_at"])
-    items = {}
+    items, other = {}, {}
     for it in json.loads(inv["items"] or "[]"):
+        where = it.get("where") or "?"
         if it.get("item_id") is None:
+            other[where] = other.get(where, 0) + 1
             continue
-        r = items.setdefault(it["item_id"], {"item_id": it["item_id"], "name": it.get("name"), "units": 0})
+        r = items.setdefault(it["item_id"], {"item_id": it["item_id"], "name": it.get("name"), "units": 0,
+                                             "where": where, "stacks": []})
+        r["stacks"].append([where, int(it.get("units") or 1)])
         r["units"] += int(it.get("units") or 1)
+        if r["where"] == "store" and where != "store":
+            r["where"] = where
     for s in (rep or {}).get("sales") or []:
         if (utc(s["at"]) or 0) > taken and s["item_id"] in items:
-            items[s["item_id"]]["units"] -= int(s.get("units") or 1)
+            r, n = items[s["item_id"]], int(s.get("units") or 1)
+            r["units"] -= n
+            for st in sorted(r["stacks"], key=lambda st: st[0] != "store"):   # (sold from the store first, then the last)
+                take = min(n, st[1])
+                st[1] -= take
+                n -= take
     for b in (rep or {}).get("buys") or []:
         if (utc(b["at"]) or 0) > taken:
-            r = items.setdefault(b["item_id"], {"item_id": b["item_id"], "name": b.get("name"), "units": 0})
-            r["units"] += int(b.get("units") or 1)
+            iid, n = b["item_id"], int(b.get("units") or 1)
+            r = items.setdefault(iid, {"item_id": iid, "name": b.get("name"), "units": 0,
+                                       "where": _tab(iid, group_of) or "?", "stacks": []})
+            r["units"] += n
+            whole = [st for st in r["stacks"] if st[0] == r["where"] and st[1] > 0]
+            if r["where"] in STACKS and iid // 10000 not in (207, 233) and whole:
+                whole[0][1] += n
+            else:
+                r["stacks"] += [[r["where"], 1] for _ in range(n)] if r["where"] not in STACKS else [[r["where"], n]]
     _, lots = fifo((rep or {}).get("buys") or [], (rep or {}).get("sales") or [])
     listed_since = (rep or {}).get("listed_since")
     by_id, by_name = {}, {}
     for iid, name, a, b in (rep or {}).get("listed") or []:
         (by_id.setdefault(iid, []) if iid is not None else by_name.setdefault(name, [])).append((a, b))
-    out = []
+    out, tabs, store = [], dict(other), 0
     for r in items.values():
+        stacks = [st for st in r.pop("stacks") if st[1] > 0]
+        r["slots"] = len(stacks)
+        for where, _ in stacks:
+            if where == "store":
+                store += 1
+            else:
+                tabs[where] = tabs.get(where, 0) + 1
         if r["units"] <= 0:
             continue
         lot = lots.get(r["item_id"])
@@ -193,7 +234,8 @@ def holdings(inv, rep, fair_of, now):
         out.append(r)
     out.sort(key=lambda r: -(r["worth"] or 0))
     return {"taken_at": iso(taken), "items": out, "worth": sum(r["worth"] or 0 for r in out),
-            "units": sum(r["units"] for r in out), "listed_since": iso(listed_since) if listed_since else None}
+            "units": sum(r["units"] for r in out), "slots": sum(tabs.values()), "tabs": tabs, "limits": SLOT_LIMIT,
+            "store_slots": store, "listed_since": iso(listed_since) if listed_since else None}
 
 
 ORDER_COLS = ("id", "created_at", "seen_at", "claimed_at", "done_at", "machine", "channel", "room", "seller",
@@ -253,7 +295,7 @@ def view(ops, hours, fair_of, group_of, now=None):
             status += f" · {t['note']}: no buy orders" if sell_only else " · not taking buy orders"
         inv = ops.execute("SELECT taken_at, items FROM inventory WHERE machine = ? ORDER BY id DESC LIMIT 1",
                           (t["machine"],)).fetchone()
-        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now)
+        hold = holdings({"taken_at": inv[0], "items": inv[1]} if inv else None, rep, fair_of, now, group_of)
         f, _ = fifo(rep.get("buys") or [], rep.get("sales") or [])
         f = [dict(x, account=t["account"]) for x in f if (utc(x["sold_at"]) or 0) >= lo]
         flips += f
@@ -491,6 +533,19 @@ def selfcheck():
                   "buys": [{"at": "2026-11-30T00:00:00Z", "item_id": 1, "units": 2, "price_each": 10}]},
                  lambda i: 100, utc("2026-12-01T02:00:00Z"))
     assert h["items"][0]["units"] == 1 and h["worth"] == 100 and h["items"][0]["held_h"] == 26.0, h
+    assert h["items"][0]["slots"] == 1 and h["slots"] == 1, h
+    # slots: a stack is one slot; two copies of an NX look two; a sale empties a slot; a bought scroll joins its stack,
+    # a bought equipment piece takes its own; an item not identified still takes one
+    inv = {"taken_at": "2026-12-01T00:00:00Z", "items": json.dumps([
+        {"where": "use", "item_id": 2040001, "units": 5}, {"where": "deco", "item_id": 1002000, "units": 1},
+        {"where": "deco", "item_id": 1002000, "units": 1}, {"where": "etc", "item_id": None, "units": 3}])}
+    rep = {"sales": [{"at": "2026-12-01T01:00:00Z", "item_id": 1002000, "units": 1}],
+           "buys": [{"at": "2026-12-01T01:00:00Z", "item_id": 2040001, "units": 2},
+                    {"at": "2026-12-01T01:00:00Z", "item_id": 1302000, "units": 2}]}
+    h = holdings(inv, rep, lambda i: None, utc("2026-12-01T02:00:00Z"))
+    assert h["tabs"] == {"use": 1, "deco": 1, "etc": 1, "equip": 2} and h["slots"] == 5, h["tabs"]
+    assert {r["item_id"]: (r["slots"], r["units"]) for r in h["items"]} == {2040001: (1, 7), 1002000: (1, 1),
+                                                                            1302000: (2, 2)}
     assert offer_key("Ab", 5, 10.0, None) == "ab|5|10.0" and offer_key("Ab", 5, 10.0, "ff") == "ab|5|ff"
     print("selfcheck: ok")
 

@@ -108,6 +108,19 @@ function ago(ts) {
   const s = Math.max(0, (Date.parse(data.now) - Date.parse(ts)) / 1000 + (Date.now() - fetchedAt) / 1000);
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 }
+// Each tab's slots used (owner, 2026-12-02: "a breakdown of slots full per category in the early summary at top"): the
+// tabs with a limit (Equip, Use, Etc: 30) always, as used / limit, amber from 25, red when full; the others when used
+const TABS = [["equip", "Equip"], ["use", "Use"], ["setup", "Set-up"], ["etc", "Etc"], ["deco", "Deco"], ["cash", "Cash"]];
+function slotLine(h) {
+  const t = h.tabs || {}, lim = h.limits || {};
+  const part = ([k, name]) => {
+    const n = t[k] || 0, m = lim[k];
+    if (!m && !n) return "";
+    const c = m && n >= m ? "--bad" : m && n >= m - 5 ? "--warn" : null;
+    return `<span${c ? ` style="color:var(${c});font-weight:600"` : ""}>${name} ${n}${m ? `/${m}` : ""}</span>`;
+  };
+  return TABS.map(part).filter(Boolean).join(" · ") + (h.store_slots ? ` · <span class="muted">store ${h.store_slots}</span>` : "");
+}
 const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span class="v ${c}">${esc(t)}</span>`; };
 
 function windows() {
@@ -127,7 +140,8 @@ function render() {
       <span class="muted" style="font-size:12px;font-weight:400">${esc(a.machine)}</span>${a.sell_only ? ` <span class="v warn" style="font-size:11px">shop sell only</span>` : ""}</h3>
       <div class="kv"><span>Status</span><span><b>${esc(a.status)}</b></span>
       <span>Mesos</span><span>${fmt(a.mesos)}</span>
-      <span>Holdings</span><span>${h ? `${fmt(h.units)} units, worth ${fmt(h.worth)} at fair <span class="muted">(as of ${when(h.taken_at)})</span>` : "—"}</span>
+      <span>Holdings</span><span>${h ? `${fmt(h.slots)} slots <span class="muted">(${fmt(h.units)} units)</span>, worth ${fmt(h.worth)} at fair <span class="muted">(as of ${when(h.taken_at)})</span>` : "—"}</span>
+      <span>Slots full</span><span>${h ? slotLine(h) : "—"}</span>
       <span>Online, ${W}</span><span>${a.online_h.toFixed(1)} h <span class="muted">· ${a.online_24h.toFixed(1)} h in 24 h</span></span>
       <span>Active, ${W}</span><span>${a.active_h.toFixed(2)} h <span class="muted">(real key / mouse input)</span></span>
       <span>Orders, ${W}</span><span>${a.taken} taken · ${a.bought} bought · ${a.missed} missed</span>
@@ -173,10 +187,10 @@ function render() {
       : r.held_h > 0 ? ` <span class="muted">(${Math.round(100 * Math.min(1, r.listed_h / r.held_h))}%)</span>` : "");
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
       : h.items.some(r => r.listed_partial) ? `* held from before its store openings were logged (${when(h.listed_since)}): listed hours count from then.` : "";
-    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
-      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td>${fmt(r.units)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
+    return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
+      h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
         <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td><td>${listed(r)}</td></tr>`).join("") +
-      `<tr><td class="l"><b>Total</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td><td></td></tr></tbody></table></div>` +
+      `<tr><td class="l"><b>Total</b></td><td class="l muted">${slotLine(h)}</td><td><b>${fmt(h.slots)}</b></td><td><b>${fmt(h.units)}</b></td><td></td><td><b>${fmt(h.worth)}</b></td><td></td><td></td><td></td></tr></tbody></table></div>` +
       (foot ? `<p class="muted" style="margin:-8px 0 14px;font-size:12px">${foot}</p>` : "");
   }).join("");
   const f = data.flips;
