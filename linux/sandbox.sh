@@ -210,8 +210,9 @@ if ! up; then
     # send only through that tunnel; DNS to 1.1.1.1 through it (ip netns exec's /etc/netns/mm$N/resolv.conf: pasta's
     # -D 1.1.1.1 forwarded nothing, 2026-11-21). No tunnel, no sandbox (never this PC's own address).
     # A dropped tunnel (or a reboot) is connected again where it was, preferring its last IP (owner, 2026-11-22)
-    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
-        echo "$(date '+%F %T') :$N's VPN (mm$N) isn't connected: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
+    # (or is up in a country that isn't one of vpn_netns.sh's VPN_COUNTRIES: connected again in one that is)
+    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" 2>> "$MM/logs/sandbox-$N.log" || {
+        echo "$(date '+%F %T') :$N's VPN (mm$N) isn't connected, or not in an allowed country: connecting again" >> "$MM/logs/sandbox-$N.log"
         sudo -n "$MM/linux/vpn_netns.sh" up "$N" >> "$MM/logs/sandbox-$N.log" 2>&1 &&
             sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
     [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
@@ -238,6 +239,23 @@ if ! up; then
         cat "$STATE/exit.err" >&2
         echo "sandbox.sh: no sandbox for :$N: the location of its VPN exit can't be determined (above; logs/sandbox-$N.log). Check the tunnel: sudo linux/vpn_netns.sh status $N" >&2
         exit 1; }
+    # Only an exit the internet places in one of vpn_netns.sh's VPN_COUNTRIES (owner, 2026-12-02: "lets only use vpn from
+    # Canada, nothing from USA going forward until i change it"). `check` goes by the country mystvpn says; this is the live
+    # exit's own. Elsewhere: a new exit (down, up, connect: in an allowed country), once per start; still elsewhere: no start
+    if [ "$VPN" = 1 ] && ! sudo -n "$MM/linux/vpn_netns.sh" allowed "$N" "${EXIT_REGION%%;*}"; then
+        echo "$(date '+%F %T') :$N's VPN exit is in ${EXIT_REGION%%;*}, not an allowed country: a new exit" >> "$MM/logs/sandbox-$N.log"
+        { sudo -n "$MM/linux/vpn_netns.sh" down "$N" && sudo -n "$MM/linux/vpn_netns.sh" up "$N" &&
+            sudo -n "$MM/linux/vpn_netns.sh" connect "$N"; } >> "$MM/logs/sandbox-$N.log" 2>&1
+        exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
+        tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
+        [ $rc = 0 ] && read -r TZN EXIT_REGION <<< "$exitout"
+        if [ $rc != 0 ] || ! sudo -n "$MM/linux/vpn_netns.sh" allowed "$N" "${EXIT_REGION%%;*}"; then
+            echo "$(date '+%F %T') no sandbox for :$N: its VPN exit isn't in an allowed country" >> "$MM/logs/sandbox-$N.log"
+            touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, as for no tunnel)
+            echo "sandbox.sh: no sandbox for :$N: its VPN exit isn't in one of linux/vpn_netns.sh's VPN_COUNTRIES (logs/sandbox-$N.log)" >&2
+            exit 1
+        fi
+    fi
     # Location a browser kept from an earlier visit (OneTrust's cookie `geolocation=CA;SK`, this PC's real province, under an Ontario
     # exit; the launcher's cache had served the answer from before the VPN): out of both cookie jars and the launcher's cache
     # unless it is this exit's. A jar that can't be cleaned means no start (owner, 2026-11-22; linux/sandbox_cookies.py)
