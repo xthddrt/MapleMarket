@@ -143,7 +143,7 @@ beat(C, MC, 500_000)
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (B,))
 db.commit()
 st = cs.trader_state(db, C)
-checks.append(("a trader whose last beat is over 45 s old isn't live", (st["live"], st["you"]), ([C], "both")))
+checks.append(("a trader whose last beat is over TRADER_LIVE_S old isn't live", (st["live"], st["you"]), ([C], "both")))
 beat(B, MB, 4_400_000, held=11)
 
 # --- the runner side (traders.py) against the server

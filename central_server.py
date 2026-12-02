@@ -913,7 +913,8 @@ def _account_machine(account):
 # saying it can take orders (not out at its login limit). No live trader, or one: orders go to whoever claims them, as
 # before. Before either has bought, the one holding fewer items is made the buyer once (chosen_at) and stays it until a
 # purchase: not flipping as the seller's stock sells (HOME-1's review, 2026-12-01).
-TRADER_LIVE_S = 45   # (three beats: a crashed runner stops getting orders within 45 s; was 90, HOME-1's review)
+TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
+#  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
 
 def _live_traders(db):

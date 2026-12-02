@@ -27,7 +27,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 45 s, is three of them)
+BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 60 s, is four of them)
 STALE_S = 120             # no answer from the server for this long: this account is buyer and seller again
 DEFAULT_SLOTS = 18
 
