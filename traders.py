@@ -10,7 +10,8 @@ items it holds and whether its store is open (central_server.trader_beat). The s
   ("Whole order to seller"), whose purchase makes it the buyer: the switch. The server knows before anyone goes ("that
   should be an immediate response to the server and not the buyer finds out they don't have enough mesos at the click
   in the store"); an account whose mesos ran short since its last beat hands the order on itself before the trip
-  (hand_on). The buyer keeps no store ("the buyer doesn't list a shop"); the seller lists what it holds. No items
+  (hand_on). Both list what they hold for now (buyer_store, BUYER_STORE; owner, 2026-12-02: "both open shops"); with
+  it off the buyer keeps no store ("the buyer doesn't list a shop"). No items
   change hands between the accounts ("Keep, no trade").
 
 - the top buyer (owner, 2026-12-01: "one is always the buyer if possible ... every buy order they always check if one
@@ -164,9 +165,24 @@ def multi():
     return account() is not None and st is not None and len(st.get("live") or []) >= 2
 
 
+# THE BUYER'S STORE (owner, 2026-12-02: "its currently have the buyer not open a shop. lets have a toggle and the other
+# option is both open shops. which is what i want to have implemented for now"): True: every account lists what it holds
+# between orders, buyer or seller (the buyer's store closes for each trip and opens again after it, as the lone buyer's
+# always has); False: the buyer of two or more accounts keeps no store (owner, 2026-12-01: "the buyer doesn't list a
+# shop"), it waits on the Entrance's ground floor after a trip. A PC's config "buyer_store" (true / false) overrides it.
+BUYER_STORE = True
+
+
+def buyer_store():
+    """Whether the buyer opens a store too: config "buyer_store", else BUYER_STORE."""
+    v = _cfg().get("buyer_store")
+    return BUYER_STORE if v is None else bool(v)
+
+
 def may_list():
-    """Our store may stand: not the buyer of two or more accounts."""
-    return role() != "buyer"
+    """Our store may stand: always while the buyer keeps one too (buyer_store), else not as the buyer of two or more
+    accounts."""
+    return buyer_store() or role() != "buyer"
 
 
 def order_cost(o):

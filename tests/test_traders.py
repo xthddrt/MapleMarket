@@ -161,6 +161,10 @@ orders._cfg = lambda: dict(cfg)
 checks.append(("our own stores are never bought from: Counterfeits and Brahma, not another seller",
                (buyer.own_store("Counterfeits"), buyer.own_store(" counterfeits "), buyer.own_store("Brahma"),
                 buyer.own_store("Kjnt")), (True, True, True, False)))
+checks.append(("the buyer's store (BUYER_STORE on): the buyer may list too; config buyer_store false: it may not",
+               (lambda: (traders._state.update(state={"you": "buyer", "live": [B, C], "traders": []}, at=__import__("time").time()),
+                         traders.may_list(), cfg.update(buyer_store=False), traders.may_list(), cfg.pop("buyer_store"),
+                         traders.may_list(), traders._state.update(state=None, at=0.0))[1:6:2])(), (True, False, True)))
 checks.append(("config: the account and its slots", (traders.account(), traders.slots()), (C, 12)))
 checks.append(("a scraper is never a trader", (lambda: (cfg.update(scrape_only=True), traders.account(),
                                                         cfg.pop("scrape_only"))[1])(), None))
