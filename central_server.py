@@ -1822,6 +1822,60 @@ def channel_staleness(rooms, now, since):
     return {"worst_channel": by_age[0][0], "worst_at": utc(by_age[0][1]), "median_at": utc(sorted(ages.values())[len(ages) // 2])}
 
 
+PCS_UPTIME_DAYS = 4   # the uptime grid's history kept (the page shows today and the 2 days before, in the viewer's time)
+PCS_GAP_S = 1800      # a PC's log lines or room visits this close: live between them (a buyer waits quietly in its store
+                      # 25 min at times, 2026-12-02); further apart: down from PCS_LIVE_S after the first
+_UPTIME = {"log_id": None, "crawl_id": None, "mins": {}}   # read on from the last call: {machine: {minute: its runner stopped}}
+_UPTIME_LOCK = threading.Lock()
+
+
+def uptime_spans(mins, now_s):
+    """[[from, to], ...] epoch seconds a PC was live, from its minutes with a log line or a room visit {minute: a FINISHED
+    line in it}: joined when PCS_GAP_S apart at most and the runner didn't stop between; PCS_LIVE_S after the last."""
+    spans = []
+    for mi in sorted(mins):
+        t, stop = mi * 60, mins[mi]
+        if spans and not spans[-1][2] and t - spans[-1][1] <= PCS_GAP_S:
+            spans[-1][1:] = [t, stop]
+        else:
+            spans.append([t, t, stop])
+    return [[a, min(now_s, b + (60 if stop else PCS_LIVE_S))] for a, b, stop in spans]
+
+
+def pc_uptime(db, now):
+    """{machine: uptime_spans} over the last PCS_UPTIME_DAYS (owner, 2026-12-02: "this usage dot uptime thing for pc tab.
+    where i can see what was live at what time"): its log lines (pc_log keeps 50,000 lines a PC, half a day of a
+    scraper's) and its room visits (crawls, kept), by the minute, read on from the last call."""
+    cut = int(now.timestamp()) // 60 - PCS_UPTIME_DAYS * 1440
+    since = datetime.fromtimestamp(cut * 60, timezone.utc).strftime(_TS)
+    with _UPTIME_LOCK:
+        mins = _UPTIME["mins"]
+        top = db.execute("SELECT max(id) FROM pc_log").fetchone()[0] or 0
+        start = _UPTIME["log_id"] if _UPTIME["log_id"] is not None else _first_since(db, "pc_log", "at", since)
+        for machine, mi, stop in db.execute(
+                "SELECT machine, CAST(strftime('%s', at) AS INTEGER) / 60, max(line LIKE 'FINISHED %') FROM pc_log "
+                "WHERE id > ? AND id <= ? GROUP BY 1, 2", (start, top)):
+            if mi is not None and mi >= cut:
+                d = mins.setdefault(machine, {})
+                d[mi] = bool(d.get(mi) or stop)
+        _UPTIME["log_id"] = top
+        ctop = db.execute("SELECT max(id) FROM crawls").fetchone()[0] or 0
+        cstart = _UPTIME["crawl_id"] if _UPTIME["crawl_id"] is not None else _first_since(db, "crawls", "started_at", since)
+        for machine, at in db.execute("SELECT o.machine, c.started_at FROM crawls c JOIN origin o ON o.tbl = 'crawls' AND "
+                                      "o.central_id = c.id WHERE c.id > ? AND c.id <= ?", (cstart, ctop)):
+            try:
+                mi = int(datetime.fromisoformat(str(at).replace("Z", "+00:00")).timestamp()) // 60
+            except (TypeError, ValueError):
+                continue
+            if mi >= cut:
+                mins.setdefault(machine, {}).setdefault(mi, False)
+        _UPTIME["crawl_id"] = ctop
+        for d in mins.values():
+            for mi in [k for k in d if k < cut]:
+                del d[mi]
+        return {m: uptime_spans(d, int(now.timestamp())) for m, d in mins.items()}
+
+
 def _pcs_make():
     """The PCs view: each PC's last log line (pc_share.py streams every PC's log, the buyer's too) and when, its last
     room visit and the share of the last 12 / 24 h it was visiting rooms (crawls), the shops it read in the last hour
@@ -1894,6 +1948,9 @@ def _pcs_make():
             p = pcs.get(machine)
             if p is not None and at and datetime.fromisoformat(at).astimezone(timezone.utc) >= hour:
                 p["visits_1h"] += 1
+        up = pc_uptime(db, now)
+        for machine, p in pcs.items():
+            p["uptime"] = up.get(machine, [])
         waits_from = _first_since(db, "pc_log", "at", (now - timedelta(seconds=PCS_SIGNIN_S)).strftime(_TS))
         for machine, p in pcs.items():
             w = pc_signin_wait(db, machine, waits_from)

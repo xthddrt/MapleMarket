@@ -58,6 +58,12 @@ checks = [
                           [(22, 1, "2026-11-28T10:00:00Z"), (22, 2, "2026-11-28T10:10:00Z"), (22, 3, "2026-11-28T10:20:00Z")],
                           now, now - timedelta(days=1)), {"worst_channel": 22, "worst_at": "2026-11-28T10:20:00Z",
                                                           "median_at": "2026-11-28T11:50:00Z"}),
+    # (the uptime grid's spans, owner 2026-12-02: lines 10 min apart join, a 40-min gap splits, FINISHED ends a run)
+    ("uptime: 10:00 and 10:10 join, 10:50 after a 40-min gap starts again; 3 min after the last",
+     cs.uptime_spans({600: False, 610: False, 650: False}, 10**6), [[36000, 36780], [39000, 39180]]),
+    ("... a FINISHED line at 10:10 ends the run there (a minute), 10:20 starts again",
+     cs.uptime_spans({600: False, 610: True, 620: False}, 10**6), [[36000, 36660], [37200, 37380]]),
+    ("... not past now", cs.uptime_spans({600: False}, 36060), [[36000, 36060]]),
 ]
 bad = 0
 for name, got, want in checks:
