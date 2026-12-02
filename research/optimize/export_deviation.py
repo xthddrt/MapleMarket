@@ -83,6 +83,7 @@ def live_rule():
     k = {"S": "scroll", "N": "nx", "R": "nx", "E": "etc"}
     c = BR.RULE_C[BR.ACCOUNTS]
     return {"cap": BR.RULE_CAP, "A": {p: BR.RULE_A[q] for p, q in k.items()}, "C": {p: c[q] for p, q in k.items()},
+            "C_sets": {str(n): {p: cs[q] for p, q in k.items()} for n, cs in BR.RULE_C.items()},   # (each setup's C: the page's choice)
             "half_d": BR.RULE_HALF_D, "accounts": BR.ACCOUNTS}
 
 

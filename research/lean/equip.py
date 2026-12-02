@@ -822,7 +822,9 @@ def _write(self, out, hours=WINDOW_H):
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"), "fee": 0.03, "spread": spread,
             "sales": st.execute("SELECT COUNT(*) FROM e_sale").fetchone()[0] + n_fresh,
             "listed": st.execute("SELECT COUNT(*) FROM e_copy").fetchone()[0] + int((mine & ~real & (t > keep)).sum()), "last_n": LAST_N,
-            "rule": {"cap": BR_.RULE_CAP, "A": BR_.RULE_A["equip"], "C": BR_.RULE_C[BR_.ACCOUNTS]["equip"], "half_d": BR_.RULE_HALF_D}}   # (the page's bid)
+            "rule": {"cap": BR_.RULE_CAP, "A": BR_.RULE_A["equip"], "C": BR_.RULE_C[BR_.ACCOUNTS]["equip"], "half_d": BR_.RULE_HALF_D,
+                     "C_sets": {str(n): cs["equip"] for n, cs in BR_.RULE_C.items()}, "accounts": BR_.ACCOUNTS,
+                     "list_at": BR_.LIST_AT}}   # (the page's bid and our list price)
     os.makedirs(out, exist_ok=True)
     tmp = os.path.join(out, "quotes.json.tmp")
     with open(tmp, "w", encoding="utf-8") as fh:

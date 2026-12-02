@@ -252,12 +252,9 @@ check("export_deviation.items: the Etc items kind E, a scroll S, Iron Ore left o
 lean = open(os.path.join(ROOT, "research", "lean", "deviation.py"), encoding="utf-8").read()
 check("the lean refresh's Deviation tab: the same live rule", '"live_rule": XD.live_rule()' in lean, True)
 page = open(os.path.join(ROOT, "review", "deviation.html"), encoding="utf-8").read()
-m = re.search(r"E: \{lo: ([\d.]+), top: ([\d.]+), mid: (\d+), g: ([\d.]+)\}", page)
-check("the page's built-in Etc curve is buy_rule's", m and tuple(float(x) for x in m.groups()),
-      (BR.S_CURVE_ETC[0], BR.S_TOP_ETC, float(BR.S_CURVE_ETC[1]), BR.S_CURVE_ETC[2]))
-check("... an Etc kind to filter by, its own curve boxes, its bid from its own curve",
-      ('<option value="E">Etc</option>' in page, all(f'id="{b}E"' in page for b in ("cfl", "ctop", "cmid", "cgam")),
-       'r.kind === "E" ? etcOf(C)' in page), (True, True, True))
+check("the page: an Etc kind to filter by, its own A and C boxes, its rule numbers from the export's live_rule",
+      ('<option value="E">Etc</option>' in page, 'id="aE"' in page and 'id="cE"' in page, 'if (m.live_rule) LIVE_RULE = m.live_rule;' in page,
+       "S-curve" in page), (True, True, True, False))
 
 bad = 0
 for name, got, want in checks:
