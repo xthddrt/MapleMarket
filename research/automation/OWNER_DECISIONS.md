@@ -906,3 +906,11 @@ this file behind the live code); each cites the commit that carries the owner's 
    closer (the hold caught many 1.5-5x overpriced listings); Gloves Accuracy Scroll: Intermediate 135k -> 110k (it sells
    ~103k), Soft Chocolate Fondue Scepter 12.3M -> 14.0M (research/fairprice/unified/score_far.py). fairmodel.ASK_FAR,
    fair_simple.ASK_FAR, equip_feed.ASK_FAR (research/lean/equip.py); fair.VERSION 5 (every line drawn again).
+78. **75, 76 and 77 taken back: the S-curve buy rule and the fairs as they were before (2026-12-02)**: "please revert the
+   entire S-Curve/Fair Price logic upgrade which got implement to the N / N+A -C logic back to right what it was before",
+   after Brahma bought a Brown Skullcap at 15k on a 250k fair (its 100-300k sales were mesos transfers: one seller's
+   identical copies sold together; its asks 150-450). The code of 262c0b3, 2e829d2, b709660, d975a3c and 8b92be2 reverted:
+   decisions 56-74 stand again as they were at 84d7d03 (the S-curves, the least fairs, the Fair tab's 0.8 S + 0.2 A with
+   3+ asks held within S / 1.5 .. S x 1.5 and its smoothing, fair.VERSION 3, the equipment table's own fair with its
+   demand discount and caps, the 24 h equipment cut); the store still lists at 0.99 x fair (74). The research
+   (research/equip_scrolled/assess_2026-11-30_scurve, research/fairprice/unified) is kept.

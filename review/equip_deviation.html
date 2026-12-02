@@ -82,26 +82,35 @@
   <div class="card"><div id="meta" class="muted">Loading the offers…</div></div>
 
   <div class="card">
-    <h2>The buy rule: 0.80 × fair × N ÷ (N + A) − C</h2>
-    <p class="muted" style="margin:0 0 10px">A copy is a <b>BUY</b> when it has <b>3 or more earlier identical sales</b> (same
-      item, stats and slots left) and its price is at or under <b>cap × fair × N ÷ (N + A) − C</b>. <b>Fair</b>: the champion
-      fair of its identical copies, half the sales' weighted middle and half the 10th-percentile ask (counted when within
-      0.2× to 5× the sales, else left out and the fair is the sales' middle), the copy itself left out; the same formula as every other item. <b>N</b>: those identical sales, each
-      counting half as much every 4 days. <b>A</b>: how much a thin group is held back (at N = A the rule pays half of
-      0.80 × fair). <b>C</b>: the least a copy must clear to be worth a trip and a store slot. No minimum fair. The boxes
-      start at the live buyer's numbers (the refit's, FINAL_APPROACH.md): change any to see what it would buy instead.</p>
-    <section class="rule">
+    <h2>S-curve buy rule</h2>
+    <p class="muted" style="margin:0 0 10px">An offer is a <b>BUY</b> when its copy has <b>3 or more earlier identical
+      sales</b>, <b>our list fair of 60,000 or more</b>, and a price at or under its <b>bid</b>, the scrolls' and NX rule on
+      what we expect to get (owner, 2026-11-28: "the 0.8 cap is suppose to be for what final listed price/buy price minimum
+      discount is"): <b>our list fair</b> = what our store would list it at (÷ 0.98); <b>N</b> = its identical sales, each
+      counting half as much every 4 days; <b>base</b> = the lower of our list fair and the cheapest identical copy left
+      unsold in the last 3 days, times the <b>chance it sells</b>, N ÷ (N + 2); <b>bid</b> = the S-curve's share of the
+      base, never over the <b>cap</b> (0.80): never over 80% of what we expect to get. Nothing here buys anything: it shows
+      what the rule would have picked.</p>
+    <section class="rule" id="rule-curve">
       <div class="rfields">
-        <label>Cap × fair<input id="cap" type="number" step="0.05" min="0" max="1"></label>
-        <label>Setup (C)<select id="setup"><option value="1">One account</option><option value="2">Two accounts</option></select></label>
-        <label>A<input id="ra" type="number" step="0.5" min="0"></label>
-        <label>C<input id="rc" type="number" step="1000" min="0"></label>
+        <label>Floor × fair<input id="cfl" type="number" step="0.05" min="0" max="2"></label>
+        <label>Top × fair<input id="cceil" type="number" step="0.05" min="0" max="2"></label>
+        <label>Cap × fair (never over)<input id="ccap" type="number" step="0.05" min="0" max="1"></label>
+        <label>Half-way fair<input id="cmid" type="number" step="10000" min="1"></label>
+        <label>Steepness<input id="cgam" type="number" step="0.1" min="0.05"></label>
       </div>
+      <p class="rnote">Share of the base = the lower of the cap and floor + (top − floor) ÷ (1 + (half-way ÷ base)<sup>steepness</sup>).
+        Change any box to try it on these offers. The fitted numbers (owner, 2026-11-28: "refit the discount curve for the
+        2%"): the cheapest 2% of the mesos of price ÷ base, on every identical sale and the cheapest quarter of each item's
+        offers under it, list fair 60k+, fitted under the 0.80 cap (research/equip_scrolled/assess_2026-11-28_listed/onegraph.py).</p>
     </section>
-    <div class="rulefoot"><button class="btn" id="reset">Back to the live numbers</button><span id="ruletext"></span></div>
+    <div class="rulefoot"><label class="rhead" style="font-weight:500;font-size:13px"><input id="stood" type="checkbox" checked> Unsold cap:
+      the base is never above the cheapest identical copy another seller had listed in the <b>3 days</b> before and that we hadn't seen sold by then (each copy at its latest listing and price; owner, 2026-11-26)</label></div>
+    <div class="rulefoot"><button class="btn" id="reset">Back to the fitted numbers</button></div>
+    <div class="rulefoot"><span id="ruletext"></span></div>
     <div class="tblwrap" style="margin-top:12px"><table class="cmp" id="cmp"></table></div>
-    <p class="muted" style="margin:8px 0 0">Over the offers the filters below let through. <b>Profit at list</b>: each copy sold at
-      our list price (0.99 × its fair, rounded down), the 3% fee taken. Expected, not realised.</p>
+    <p class="muted" style="margin:8px 0 0">Over the offers the filters below let through. <b>Profit at fair</b>: each picked
+      copy sold at its base (our list fair, no higher than the cheapest unsold copy, times the chance it sells), the 3% fee taken. Expected, not realised, and only as good as the fair price: the rule only buys copies priced from 3 or more identical sales.</p>
   </div>
 
   <div class="card">
@@ -111,116 +120,107 @@
         <option>finished</option><option>slots left</option><option>no points</option></select></label>
       <label>Fair at least <input id="minfair" type="number" step="10000" min="0" placeholder="any"></label>
       <label>Fair at most <input id="maxfair" type="number" step="10000" min="0" placeholder="any"></label>
-      <label>N at least <input id="minn" type="number" step="0.5" min="0" placeholder="any"></label>
-      <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="live">What the live rule buys</option>
-        <option value="mine">What your boxes buy</option><option value="add">Your boxes buy, the live rule doesn't</option>
-        <option value="drop">The live rule buys, your boxes don't</option>
-        <option value="soldbuy">Sold, and the live rule would have bought (incl. never seen listed)</option>
-        <option value="sold">All sold (incl. never seen listed)</option></select></label>
+      <label>Show <select id="show"><option value="">Seen listed (could have bought)</option><option value="buy">What the S-curve buys</option><option value="soldbuy">Sold, and the S-curve would have bought (incl. never seen listed)</option><option value="sold">All sold (incl. never seen listed)</option></select></label>
       <span class="stat" id="stat"></span>
     </div>
   </div>
   <div class="tbl"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
   <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
-  <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Fair</b>: the
-    champion fair of identical copies when the copy was first seen; <b>Sales middle</b> (S) and <b>Ask</b> (A, the
-    10th-percentile ask, counted when within S ÷ 5 .. S × 5) are its two halves. <b>N</b>: the identical sales each counting half
-    as much every 4 days. <b>N ÷ (N + A)</b>: the share of 0.80 × fair the rule pays at that N. <b>Worth</b>: cap × fair ×
-    N ÷ (N + A). <b>Clears</b>: worth − price, against <b>C</b>. <b>Bid</b>: worth − C, the highest price it is bought at.
-    <b>Live</b>: the live buyer's numbers; <b>Boxes</b>: the numbers in the boxes. Rows: <b>green</b> both buy; <b>amber
-    "ADDS"</b> only the boxes; <b>grey "DROPS"</b> only the live rule. <b>Identical sales</b>: how many earlier sales of
-    identical copies there were. <b>σ %</b>: how far real sales of such copies land from this fair price (the middle two
-    thirds within it). <span id="spread"></span>
+  <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Our list fair</b>: what our store
+    would list that exact copy at (÷ 0.98), from the moment it was first seen, never from the copy itself or its seller's
+    other sales and offers of it: half the sales (each half as much as the one 5 sales newer), half the cheapest tenth of
+    3+ live asks, cut for slow sellers, no higher than the cheapest other listing under 10 sales (the Store's own price).
+    Only copies with 3 or more sales of identical copies (same item, stats and slots) among the last 20 by other sellers
+    are shown. <b>Chance it sells</b>: N ÷ (N + 2), N those sales each counting half as much every 4 days (hover it for N). <b>Identical sales</b>: how many of the last 20 it used.
+    <b>σ %</b>: how far real sales of such copies land from this fair price (measured: the middle two thirds of them are
+    within it). <span id="spread"></span>
     Offers: every equipment copy with the game server's stats first seen listed in the window, one row per copy, at its
     first price; our own offers and time-limited copies left out. Click a column to sort; click an offer to see it in full
-    (seller, shop, channel, room, when) and every sale its fair price was made from. Code: research/lean/equip.py,
-    equip_feed.py, buy_rule.py.</p>
+    (seller, shop, channel, room, when) and every sale its fair price was made from, each with its seller, shop, channel,
+    room and when ("seen sold": the visit that saw it sold; "sold after": the visit to that shop before, so it sold between the two).
+    Code: research/optimize/export_equip_deviation.py, refreshed with the Fair price tab.</p>
 </main>
 <script>
 const COLS = [["seen", "Seen", "l"], ["pc", "PC", "l"], ["ch", "Ch"], ["rm", "Room"], ["seller", "Seller", "l"], ["item", "Item", "l"], ["copy", "Copy", "l"], ["kind", "Kind", "l"],
-  ["price", "Price"], ["fair", "Fair"], ["s5", "Sales middle"], ["ap", "Ask"], ["c1", "Cheapest other listing"], ["pf", "Price ÷ fair"],
-  ["N", "N"], ["share", "N ÷ (N + A)"], ["worth", "Worth"], ["clears", "Clears"], ["C", "C"], ["bid", "Bid"], ["pick", "Live buys"],
-  ["my_bid", "Boxes: bid"], ["my_pick", "Boxes buy"], ["list", "Our list"], ["profit", "Profit at list"], ["sigma_pct", "σ %"],
-  ["n", "Identical sales"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
-let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;
-// the live buyer's numbers (the export's meta.rule, buy_rule.py); these until it loads
-let RULE = {cap: 0.80, A: 5, C: 8000, C_sets: {"1": 8000, "2": 4000}, accounts: 1, half_d: 4, list_at: 0.99};
-const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null || !isFinite(n) ? "–" : Math.round(n).toLocaleString("en-US");
+  ["price", "Price"], ["fair", "Our list fair"], ["c1", "Cheapest other listing"], ["w", "Cheapest unsold, 3 d"], ["chance", "Chance it sells"], ["fu", "Base"], ["pf", "Price ÷ base"], ["bid", "S-curve bid"], ["sigma_pct", "σ %"], ["n", "Identical sales"],
+  ["profit", "Profit at fair"], ["pick", "S-curve buys"], ["sold", "Sold"], ["s24", "Item sales 24 h"]];
+let DATA = [], VIEW = [], page = 0, sortKey = "pf", sortDir = 1, FEE = 0.03;   // (owner, 2026-11-19: fair from 3+ identical sales, price / fair lowest first) (2026-11-21: no fair minimum)
+// The S-curve (owner, 2026-11-20: "completely revamp the equipments tab so it follows suit with deviations tab such that the
+// buy trigger is what follows this exact s-curve ... remove the other 2 filters ... the buy filter is automatically also set
+// as 3-identical trades or more"; then, 2026-11-21: "go with 2% floor 0.2 ... 40k or more", then "push the 0.25/0.75 2% fit"): floor 0.25 and ceiling 0.75 the owner's, the half-way fair and steepness fitted on the model's fair, fair 40k or more only, to the cheapest 2% of the mesos by
+// research/optimize/fit_equip_scurve.py (research.db of 2026-11-21 06:09)
+// 2026-11-27: the cheapest 2% fitted under the 0.80 cap (owner: "i like the fit of C"; equip_feed.CURVE; OWNER_DECISIONS 62)
+const FITTED = {lo: 0.3001, hi: 0.8444, mid: 419784, g: 4.932, cap: 0.80};   // (2026-11-28 evening, on the list-fair base: equip_feed.CURVE)
+const MIN_FAIR = 60000;   // (equip_feed.MIN_FAIR, on our list fair: 60,000 since 2026-11-28)
+const CHANCE_A = 2;   // (equip_feed.CHANCE_A: the chance a copy sells, N / (N + 2): even odds at two recent sales)
+const PER = 200, $ = id => document.getElementById(id), fmt = n => n == null ? "–" : Math.round(n).toLocaleString("en-US");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const val = (r, k) => k === "pf" ? r.price / r.fair : k === "c1" ? (r[k] ?? Infinity) : r[k] ?? -Infinity;
+const val = (r, k) => k === "pf" ? r.price / r.fu : k === "c1" || k === "w" ? (r[k] ?? Infinity) : r[k];
 const num = (id, d) => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : d; };
-// our store's price: list_at x fair rounded down to 3 leading digits then 9s (buy_rule.store_price)
-const storePrice = f => { const p = Math.floor(f * (RULE.list_at ?? 0.99)), step = 10 ** Math.max(String(p).length - 3, 0);
-  return step === 1 ? Math.max(1, p) : Math.floor((p + 1) / step) * step - 1; };
-const boxRule = () => ({cap: num("cap", RULE.cap), A: num("ra", RULE.A), C: num("rc", RULE.C)});
-function rule(r, R) {   // (one rule's numbers for a copy)
-  const share = R.A > 0 ? r.N / (r.N + R.A) : 1, worth = R.cap * r.fair * share;
-  return {share, worth, clears: worth - r.price, bid: Math.max(0, worth - R.C), pick: r.fair > 0 && r.price <= worth - R.C ? 1 : 0};
+function curveRule() {   // (a box left empty or out of range: the fitted number; a floor over the top: the top)
+  const hi = num("cceil", FITTED.hi);
+  return {hi, lo: Math.min(num("cfl", FITTED.lo), hi), mid: num("cmid", FITTED.mid) || FITTED.mid, g: num("cgam", FITTED.g) || FITTED.g,
+          cap: num("ccap", FITTED.cap)};
 }
+function setBoxes(C) { $("cfl").value = C.lo; $("cceil").value = C.hi; $("cmid").value = C.mid; $("cgam").value = C.g; $("ccap").value = C.cap; }
+const shareOf = (C, f) => Math.min(C.cap, C.lo + (C.hi - C.lo) / (1 + Math.pow(C.mid / f, C.g)));   // (equip_feed.share)
 function recompute() {
-  const B = boxRule();
+  const C = curveRule();
   for (const r of DATA) {
-    const L = rule(r, RULE), Y = rule(r, B);
-    Object.assign(r, {share: L.share, worth: L.worth, clears: L.clears, C: RULE.C, bid: L.bid, pick: L.pick, my_bid: Y.bid, my_pick: Y.pick});
-    r.list = storePrice(r.fair); r.profit = (1 - FEE) * r.list - r.price;
-    r.s5 = (r.ev || {}).s5 ?? null; r.ap = (r.ev || {}).ap ?? null;
+    // (the base, as equip_feed.price: our list fair, no higher than the cheapest unsold copy, times the chance it sells)
+    r.chance = r.N / (r.N + CHANCE_A);
+    r.fu = ($("stood").checked && r.w != null ? Math.min(r.fair, r.w) : r.fair) * r.chance;
+    r.bid = r.fu > 0 ? shareOf(C, r.fu) * r.fu : null;
+    r.profit = (1 - FEE) * r.fu - r.price;
+    r.pick = r.src === "sales" && r.n >= 3 && r.fair >= MIN_FAIR && r.bid != null && r.price <= r.bid ? 1 : 0;   // (only a fair from 3+ identical sales)
   }
-  const same = B.cap === RULE.cap && B.A === RULE.A && B.C === RULE.C;
-  $("ruletext").textContent = (same ? "The boxes are the live buyer's numbers. " : "The boxes differ from the live buyer's. ") +
-    `Live: a copy at or under ${RULE.cap} × fair × N ÷ (N + ${RULE.A}) − ${fmt(RULE.C)} (${RULE.accounts === 2 ? "two accounts" : "one account"}), ` +
-    `N its identical sales each counting half every ${RULE.half_d ?? 4} days.`;
+  const sh = f => shareOf(C, f).toFixed(2);
+  $("ruletext").textContent = `Buys a copy with 3+ identical sales and our list fair of ${fmt(MIN_FAIR)} or more, at or under this share of its base: ${sh(3e4)} at a base of 30k, ${sh(1e5)} at 100k, ` +
+    `${sh(C.mid)} at ${fmt(C.mid)}, ${sh(3e6)} at 3m`;
   apply();
 }
-function totals(rows, key) { let n = 0, spent = 0, profit = 0; for (const r of rows) if (r[key]) { n++; spent += r.price; profit += r.profit; } return {n, spent, profit}; }
-function summary(rows) {   // (over the offers the filters below let through)
-  const L = totals(rows, "pick"), Y = totals(rows, "my_pick");
-  const A = totals(rows.filter(r => r.my_pick && !r.pick), "my_pick"), D = totals(rows.filter(r => r.pick && !r.my_pick), "pick");
-  const roi = t => t.spent > 0 ? (100 * t.profit / t.spent).toFixed(1) + "%" : "–";
-  const row = (lab, t) => `<tr><td class="l">${lab}</td><td>${fmt(t.n)}</td><td>${fmt(t.spent)}</td><td>${fmt(t.profit)}</td><td>${roi(t)}</td></tr>`;
-  $("cmp").innerHTML = `<tr><th class="l"></th><th>Copies</th><th>Mesos spent</th><th>Profit at list</th><th>ROI</th></tr>` +
-    row("Live rule", L) + row("Your boxes", Y) + row("&nbsp;&nbsp;only the boxes buy", A) + row("&nbsp;&nbsp;only the live rule buys", D);
+function summary(rows) {   // (over the offers the filters below let through: a fair price from one sale is not one from fifty)
+  let n = 0, spent = 0, profit = 0;
+  for (const r of rows) if (r.pick) { n++; spent += r.price; profit += r.profit; }
+  $("cmp").innerHTML = `<tr><th class="l"></th><th>Offers</th><th>Mesos spent</th><th>Profit at fair</th><th>ROI at fair</th>
+</tr>
+    <tr><td class="l">The S-curve buys</td><td>${fmt(n)}</td><td>${fmt(spent)}</td><td>${fmt(profit)}</td><td>${spent > 0 ? (100 * profit / spent).toFixed(1) + "%" : "–"}</td>
+</tr>`;
 }
 function apply() {
   const q = $("q").value.trim().toLowerCase(), kind = $("kind").value, mf = parseFloat($("minfair").value),
-        xf = parseFloat($("maxfair").value), mn = parseFloat($("minn").value), sh = $("show").value;
-  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) &&
-    (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf) && (isNaN(mn) || r.N >= mn));
+        xf = parseFloat($("maxfair").value), sh = $("show").value;
+  VIEW = DATA.filter(r => (!q || r.item.toLowerCase().includes(q) || (r.seller || "").toLowerCase().includes(q)) && (!kind || r.kind === kind) && (isNaN(mf) || r.fair >= mf) && (isNaN(xf) || r.fair <= xf));
+  // (owner, 2026-11-21: the tab shows what we could have bought, as the Deviation tab; every sold copy only under "All sold")
+  // (2026-11-26: "by default it only shows what we would have bought as well": the sold copies the rule picks, before all of them)
   VIEW = VIEW.filter(r => sh.startsWith("sold") ? r.sold : !r.sold);
   summary(VIEW);
-  if (sh === "live" || sh === "soldbuy") VIEW = VIEW.filter(r => r.pick);
-  else if (sh === "mine") VIEW = VIEW.filter(r => r.my_pick);
-  else if (sh === "add") VIEW = VIEW.filter(r => r.my_pick && !r.pick);
-  else if (sh === "drop") VIEW = VIEW.filter(r => r.pick && !r.my_pick);
+  if (sh === "buy" || sh === "soldbuy") VIEW = VIEW.filter(r => r.pick);
   VIEW.sort((a, b) => { const x = val(a, sortKey), y = val(b, sortKey);
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
   page = 0; draw();
 }
 function draw() {
   $("hd").innerHTML = COLS.map(([k, t, c]) => `<th class="${c || ""}" data-k="${k}">${t}${k === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
-  const cls = r => r.pick && r.my_pick ? "buy" : r.my_pick ? "add" : r.pick ? "drop" : "";
-  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${cls(r)}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
+  $("tb").innerHTML = VIEW.slice(page * PER, page * PER + PER).map((r, k) => `<tr class="row ${r.pick ? "buy" : ""}" data-k="${page * PER + k}" title="Click: the sales behind this fair price"><td class="l">${r.seen}</td><td class="l">${esc(r.pc ?? "–")}</td>
     <td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l item" title="${esc(r.item)}">${esc(r.item)}</td><td class="l item" title="${esc(r.copy)}">${esc(r.copy)}</td>
-    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.s5)}</td><td>${fmt(r.ap)}</td><td>${fmt(r.c1)}</td>
-    <td>${(r.price / r.fair).toFixed(2)}</td><td>${r.N.toFixed(1)}</td><td>${r.share.toFixed(2)}</td><td>${fmt(r.worth)}</td>
-    <td class="${r.clears < 0 ? "neg" : ""}">${fmt(r.clears)}</td><td>${fmt(r.C)}</td><td>${fmt(r.bid)}</td>
-    <td>${r.pick ? `<span class="pill${r.my_pick ? "" : " drop"}">${r.my_pick ? "BUY" : "DROPS"}</span>` : ""}</td>
-    <td>${fmt(r.my_bid)}</td><td>${r.my_pick ? `<span class="pill${r.pick ? "" : " add"}">${r.pick ? "BUY" : "ADDS"}</span>` : ""}</td>
-    <td>${fmt(r.list)}</td><td class="${r.profit < 0 ? "neg" : ""}">${fmt(r.profit)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
-    <td>${r.n}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");
+    <td class="l">${esc(r.kind)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td><td>${fmt(r.c1)}</td><td>${fmt(r.w)}</td><td title="${r.N.toFixed(2)} recent identical sales (each half as much every 4 days)">${Math.round(100 * r.chance)}%</td><td>${fmt(r.fu)}</td>
+    <td>${(r.price / r.fu).toFixed(2)}</td><td>${fmt(r.bid)}</td><td>${r.sigma_pct.toFixed(1)}%</td>
+    <td>${r.n}</td><td>${fmt(r.profit)}</td>
+    <td>${r.pick ? '<span class="pill">BUY</span>' : ""}</td><td>${r.sold ? "sold" : ""}</td><td>${r.s24}</td></tr>`).join("");
   const pages = Math.max(1, Math.ceil(VIEW.length / PER));
   $("pg").textContent = `Page ${page + 1} of ${pages}`;
   $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
-  $("stat").textContent = `${fmt(VIEW.length)} offers shown, ${fmt(VIEW.filter(r => r.pick).length)} bought by the live rule`;
+  $("stat").textContent = `${fmt(VIEW.length)} offers shown, ${fmt(VIEW.filter(r => r.pick).length)} picked`;
   document.querySelectorAll("#tb tr.row").forEach(tr => tr.onclick = () => toggle(tr));
   document.querySelectorAll("#hd th").forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = k === sortKey ? -sortDir : 1; sortKey = k; apply(); });
 }
-function setBoxes(setup) { $("cap").value = RULE.cap; $("setup").value = setup; $("ra").value = RULE.A;
-  $("rc").value = (RULE.C_sets && RULE.C_sets[setup]) ?? RULE.C; }
-["q", "kind", "minfair", "maxfair", "minn", "show"].forEach(id => $(id).addEventListener("input", apply));
-["cap", "ra", "rc"].forEach(id => $(id).addEventListener("input", recompute));
-$("setup").addEventListener("input", () => { setBoxes($("setup").value); recompute(); });
-$("reset").onclick = () => { setBoxes(String(RULE.accounts || 1)); recompute(); };
+["q", "kind", "minfair", "maxfair", "show"].forEach(id => $(id).addEventListener("input", apply));
+["cfl", "cceil", "cmid", "cgam", "ccap"].forEach(id => $(id).addEventListener("input", recompute));
+$("stood").addEventListener("change", recompute);
+$("reset").onclick = () => { setBoxes(FITTED); recompute(); };
+setBoxes(FITTED);
 $("prev").onclick = () => { page--; draw(); };
 $("next").onclick = () => { page++; draw(); };
 // ---- the evidence behind a fair price (owner, 2026-11-17: "if i click it it shows me all the sales data that was used to
@@ -243,22 +243,20 @@ function evidence(r) {
           `<th class="l">Shop</th><th class="l">Item</th><th class="l">Copy</th><th>Price</th><th>Fair</th></tr><tr><td class="l">${when(r.t)}</td>` +
           `<td class="l">${esc(r.pc ?? "–")}</td><td>${r.ch ?? "–"}</td><td>${r.rm ?? "–"}</td><td class="l">${esc(r.seller ?? "–")}</td><td class="l">${esc(r.shop ?? "–")}</td>` +
           `<td class="l">${esc(r.item)}</td><td class="l">${esc(r.copy)}</td><td>${fmt(r.price)}</td><td>${fmt(r.fair)}</td></tr></table>` +
-          `<p class="lead">Its identical sales: <b>N = ${r.N.toFixed(2)}</b> (each counting half as much every 4 days), so the rule pays ` +
-          `N ÷ (N + ${RULE.A}) = <b>${r.share.toFixed(2)}</b> of ${RULE.cap} × fair: worth ${fmt(r.worth)}; less C ${fmt(RULE.C)}, the bid is <b>${fmt(r.bid)}</b>` +
-          ` (${r.pick ? "this copy, at " + fmt(r.price) + ", is a buy" : "this copy, at " + fmt(r.price) + ", is not"}).</p>` +
-          (r.c1 != null ? `<p class="lead">The cheapest identical copy another listing asked then: <b>${fmt(r.c1)}</b>.</p>` : "") +
+          `<p class="lead">Its recent identical sales: <b>N = ${r.N.toFixed(2)}</b> (each sale counting half as much every 4 days), ` +
+          `so the chance it sells is N ÷ (N + 2) = <b>${Math.round(100 * r.chance)}%</b>; base ${fmt(r.fu)}, bid ${fmt(r.bid)}.</p>` +
+          (r.c1 != null ? `<p class="lead">The cheapest identical copy another seller listed then: <b>${fmt(r.c1)}</b>.</p>` : "") +
           (ev.b ? `<p class="lead">The item's clean normal price then: ${fmt(ev.b)}.</p>` : "");
-  // (the sales it used, as equip_feed.price: the group's earlier sales less this copy's own, the last max(6 H, 20), H = max(5, a
-  //  tenth of the group's sales in the 24 h before; the table holds the last LAST_N)
-  const group = before.filter(s => s[2] === r.cell && !same(s[4], r.kn));
-  const H = Math.max(5, 0.1 * group.filter(s => s[0] > r.t - 86400000).length);
-  const used = group.slice(-Math.max(6 * H, 20)).reverse();
+  // (the sales it used: the group's last 20 before it, less this seller's and this copy's; export_equip_deviation.py LAST_N)
+  const used = before.filter(s => s[2] === r.cell).slice(-LAST_N).filter(s => !same(s[3], r.sn) && !same(s[4], r.kn)).reverse();
   const asks = ev.a || [], A = ev.ap ?? null;
-  h += `<h3>How the fair was made</h3><p class="lead">The last ${used.length} sales of identical copies, the copy itself left out, each weighing half as much every ${H.toFixed(1)} sales back: ` +
-       `their weighted middle <b>${fmt(ev.s5)}</b>` + (A != null ? `, blended half and half with the 10th-percentile ask (${fmt(A)}, within 0.2× to 5× of it)` : ev.af != null ? `; the 10th-percentile ask (${fmt(ev.af)}) was over 5× off it, so left out` : ", no live ask") +
-       `: <b>${fmt(r.fair)}</b>.</p>`;
+  h += `<h3>How our list fair was made</h3><p class="lead">The last ${LAST_N} sales of identical copies, less this seller's and this copy's: ${used.length} left; ` +
+       `their weighted median ${fmt(ev.s5)}` + (A != null ? `, blended half and half with the cheapest tenth of the live asks (${fmt(A)})` : "") +
+       `, cut for slow sellers, no higher than the cheapest other listing under 10 sales: <b>${fmt(r.fair)}</b>. Never this copy's own sales or listings, nor its seller's.</p>` +
+       (r.w != null ? `<p class="lead">The cheapest identical copy another seller had listed in the 3 days before, not seen sold by then: <b>${fmt(r.w)}</b>` +
+                      (r.w < r.fair ? ` — the base starts from it, not our list fair (what it can sell for)` : "") + ".</p>" : "");
   h += `<h3>The sales of identical copies it used (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
-  if (asks.length) h += `<h3>Identical copies listed when it was seen: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
+  if (asks.length) h += `<h3>Identical copies listed when it was seen, other sellers: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;
   const recent = before.slice(-40).reverse();
   h += `<h3>The item's last ${recent.length} sales before this offer, any copy (identical copies in green)</h3>` + saleTable(recent, lab, s => s[2] === r.cell);
   return `<div class="ev">${h}</div>`;
@@ -273,10 +271,9 @@ function toggle(tr) {
 fetch("/api/equip-deviation").then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
   const m = j.meta;
   FEE = m.fee ?? 0.03; LAST_N = m.last_n || 1e9; SALES = j.sales || {}; CELLS = j.cells || {};
-  if (m.rule) RULE = m.rule;
-  setBoxes(String(RULE.accounts || 1));
   const every = j.rows.map(a => Object.fromEntries(j.cols.map((c, i) => [c, a[i]])));
-  // only what we trade: copies priced from 3+ identical sales
+  // only what we trade: copies priced from 3+ identical sales (owner, 2026-11-21: "in the equipments tab i still see some
+  // sort of fair from and it include other stuff we don't trade")
   DATA = every.filter(r => r.src === "sales" && r.n >= 3);
   $("meta").innerHTML = `Every equipment copy first seen listed (what we could have bought; <i>All sold</i> under Show: every copy seen sold, most bought before a visit saw them listed), from <b>${esc(m.since)}</b> to <b>${esc(m.until)}</b> (local, the last ${m.hours} h): ` +
     `<b>${fmt(m.n)}</b> offers, of which <b>${fmt(DATA.length)}</b> priced from 3 or more identical sales (the ones we trade) are shown. Fair prices from ${fmt(m.sales)} equipment sales and ${fmt(m.listed)} listed copies. ` +

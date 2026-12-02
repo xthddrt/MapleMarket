@@ -73,38 +73,46 @@ def offer(item_id, name, price):
 TF = dict(FEED)
 for iid, kind in ((SCROLL, "stackable"), (RING, "NX piece")):
     TF[iid] = {"item_id": iid, "kind": kind, "fair": 100_000.0, "buy_limit": 14_000.0, "sell_at": 100_000.0,
-               "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 1, "n_sales": 50,
-               "n4": 270.0}   # (N: the N / (N + A) - C rule's, the feed's n4 since 2026-12-01)
+               "sigma_log10": 0.15, "stock_cap": None, "net_24h": 50_000, "roi_24h": 0.3, "slot_units": 1, "n_sales": 50}
 checks.append(("traded list: ore (Etc) under its limit: not bought", decide([ore(600)], feed=TF), []))
 checks.append(("traded list: a typical Cutlus (regular equipment) under its limit: not bought",
                decide([cutlus(65_000, 30)], feed=TF), []))
 checks.append(("traded list: a stat scroll under its limit: bought",
                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=TF), [(0, 1, None)]))
-# No least fair since 2026-12-01 (the N / (N + A) - C rule, buy_rule.USE_NAC): a lot is a buy when
-# u x (0.80 x fair x N / (N + A) - price) >= C, whatever the fair. Stars at a fair of 39,999 (under the old 40,000) are
-# bought at 100; a scroll at a fair of 5,000 one unit at 100 clears 0.80 x 5,000 x 270 / 300 - 100 = 3,500 < C 6,000 (no
-# buy), two units clear 7,000 (a buy); a feed row without n4 (an older feed) buys nothing.
+# A piece (not stackable) is a buy only at a fair of 40,000 or more, as equipment (owner, 2026-11-25: "anything that
+# is not a stackable needs fair of 40k or more to be considered a buy trigger")
 STARS = 2070000   # Subi Throwing Stars: an NX piece in the feed (a set)
 _lowF = dict(TF)
 _lowF[STARS] = dict(TF[RING], item_id=STARS, fair=39_999.0, sell_at=39_999.0, buy_limit=10_000.0)
-_lowF[SCROLL] = dict(TF[SCROLL], fair=5_000.0, sell_at=5_000.0)
-checks.append(("stars with fair 39,999 at 100: a buy (no least fair); a scroll at fair 5,000: one unit at 100 no, two yes",
+_lowF[SCROLL] = dict(TF[SCROLL], fair=39_999.0, sell_at=39_999.0)
+checks.append(("a piece (Subi stars) with fair 39,999, at a quarter of it: not a buy; a stackable scroll at that fair still is",
                (decide([offer(STARS, "Subi Throwing Stars", 100)], feed=_lowF),
-                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)], feed=_lowF),
-                decide([dict(offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100), quantity=2)], feed=_lowF)),
-               ([(0, 1, None)], [], [(0, 2, None)])))
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 5_000)], feed=_lowF)), ([], [(0, 1, None)])))
 _saved_feed, _saved_rp = buyer.feed, buyer.rule_params
 buyer.feed = lambda: _lowF
 try:
-    got = buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
-                             "bundle_size": 1, "units": 1})
-    checks.append(("... and the buyer declines such an order (one unit at 100, fair 5,000) before any trip",
-                   (got[0], got[1].startswith("declined by the buy rule here")), (0, True)))
+    checks.append(("... and the buyer declines such an order sent by a PC on older code",
+                   buyer.order_units({"item_id": STARS, "item_name": "Subi Throwing Stars", "price": 100,
+                                      "bundle_size": 1, "units": 1}),
+                   (0, "a piece with fair 39,999, under 40,000: not worth a trip")))
 finally:
     buyer.feed = _saved_feed
-_old = {k: (dict(v, n4=None) if k == SCROLL else v) for k, v in TF.items()}
-checks.append(("a feed row without n4 (a feed made before 2026-12-01): nothing bought",
-               decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 13_000)], feed=_old), []))
+# A stackable is a buy only at a fair of 10,000 or more (owner, 2026-11-26: "for stackables the minimum is 10k";
+# buy_rule.STACK_MIN_FAIR)
+_cheap, _ten = dict(TF), dict(TF)
+_cheap[SCROLL] = dict(TF[SCROLL], fair=9_999.0, sell_at=9_999.0)
+_ten[SCROLL] = dict(TF[SCROLL], fair=10_000.0, sell_at=10_000.0)
+checks.append(("a stackable scroll with fair 9,999, at 100: not a buy; at fair 10,000 it is",
+               (decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)], feed=_cheap),
+                decide([offer(SCROLL, "Hat Accuracy Scroll: Intermediate", 100)], feed=_ten)), ([], [(0, 1, None)])))
+buyer.feed = lambda: _cheap
+try:
+    checks.append(("... and the buyer declines such an order sent by a PC on older code, before any trip",
+                   buyer.order_units({"item_id": SCROLL, "item_name": "Hat Accuracy Scroll: Intermediate", "price": 100,
+                                      "bundle_size": 1, "units": 1}),
+                   (0, "a stackable with fair 9,999, under 10,000: not worth a trip")))
+finally:
+    buyer.feed = _saved_feed
 # NX items: bought only once their tooltip was read without "Untradable after transaction" (nx_trade.py, owner 2026-10-13)
 import nx_trade
 import tempfile

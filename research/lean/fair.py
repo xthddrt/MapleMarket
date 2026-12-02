@@ -42,9 +42,8 @@ import fairmodel as M  # noqa: E402
 import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visits)
 import trade_items  # noqa: E402
 
-VERSION = 5   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
-              #  2026-11-30; 4: the champion fair, 0.5 / 0.5, 1+ ask, no smoothing, 2026-12-01; 5: A counted in full within
-              #  S / 5 .. S x 5, ignored outside, fairmodel.ASK_FAR, 2026-12-01: every line drawn again)
+VERSION = 3   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
+              #  2026-11-30: every line drawn again)
 OVERLAP_H = 2.0       # (owner, 2026-11-29: "the refresh which uses last 12 hours ... is overkill". Every PC uploads its scans
                       #  in order; in the 2 weeks to 11-29 99.9% arrived within 30 min of the newest scan, crawls end in
                       #  seconds, sales come ~10 min after their scan. The only later ones, 91 scans in 5 episodes 5-8 h
@@ -57,7 +56,7 @@ DAY_MS = 86_400_000
 USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
 RECHARGE = (207, 233)
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
-FAIR_MODEL = ("the champion, one formula for every item (owner 2026-12-01; equipment items: readings without stats included, only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model): S the weighted middle of the item's last max(6 H, 20) sales, each sale once, half weight every H sales back, H = max(5, a tenth of the last 24 h's sales); A the 10th percentile of the asks read in the last 6 h and still up, counted in full within S / 5 .. S x 5 and ignored outside; fair = 0.5 S + 0.5 A (in logs) with 1 or more ask, else S; no smoothing (each 15-minute tick's own value); the buyer's N beside it, the sales each weighing half every 4 days")
+FAIR_MODEL = ("simple, every item (owner 2026-10-17; equipment: readings without stats included; since 2026-11-21 only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model); S the weighted median of the item's sales, each sale once, a sale weighing half as much as the one H sales newer, H = max(5, a tenth of the last 24 h's sales); raw 0.8 S + 0.2 A, every item, A kept within S / 1.5 .. S x 1.5 (owner 2026-11-30); smoothed with ALPHA 0.25 (owner 2026-11-19), jumping straight to raw when raw is 50%+ from the expected fair (owner 2026-11-24); sigma the item's own, both sides (half the 16th-84th percentile gap of its last 50 sales' misses; owner 2026-11-15), its group's only under 10 sales (causal: each hour from the 3 days of the group's sales before it)")
 
 
 def _rss():
@@ -660,8 +659,7 @@ def _item_rows(item, w, r, s, fin, eq, q2l, cut_old, cut_new, t_end, last):
            "last_sale": ms(tab[-1, 0]) if len(tab) else None, "last_price": rnd(tab[-1, 1], 6) if len(tab) else None,
            "offers_now": int(len(set(lcode.tolist()))), "ask_now": ask_now, "listed_now": listed,
            "listed_days": rnd(listed / per_day, 4) if per_day > 0 else None,
-           "first_seen": ms(t_first if t_first is not None else T), "timed": n_timed,
-           "n4": rnd(float((0.5 ** ((T - tab[:, 0]) / 4.0)).sum()), 4) if len(tab) else 0.0}   # (N, buy_rule.RULE_HALF_D)
+           "first_seen": ms(t_first if t_first is not None else T), "timed": n_timed}
     return hist or None, recent, row
 
 

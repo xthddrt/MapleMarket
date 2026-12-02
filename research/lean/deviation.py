@@ -111,13 +111,12 @@ def build(db, st, fair_out, hours=XD.WINDOW_H):
         out.append([t[5:16].replace("T", " "), m, name, kind, round(each), round(F),
                     round(math.log10(each / F) / float(sig), 2), round(100 * (10 ** float(sig) - 1), 1), round(sell),
                     round(100 * (0.97 * sell - each) / each, 1), r.get("sales_24h") or 0, units,
-                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3), r.get("n4"), was_sold])
+                    round(BR.new_nx_share(r.get("new_seen"), XD.iso_ms(t)), 3), was_sold])
     out.sort(key=lambda x: x[6])
     meta = {"since": since, "until": last[:16], "hours": hours, "n": sum(1 for x in out if not x[-1]),
             "n_sold": sum(x[-1] for x in out),
             "generated": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "live_curve": XD.live_curve(),   # (each kind's, the owner's Etc items' "E" too; None since 2026-12-01)
-            "live_rule": XD.live_rule(),     # (the N / (N + A) - C rule, since 2026-12-01)
+            "live_curve": XD.live_curve(),   # (each kind's, the owner's Etc items' "E" too)
             "live_min": XD.LIVE_MIN, "fee": mf["fee"]}
     return {"meta": meta, "cols": XD.COLS, "rows": out, "timed": timed}
 
