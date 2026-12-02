@@ -146,13 +146,18 @@ def order_cost(o):
 
 
 def split_whole(batch, mesos):
-    """(go, cant): the orders our mesos cover whole, in turn; the rest, whole, for another account."""
-    go, cant, left = [], [], mesos
+    """(go, cant): the orders our mesos cover whole, in turn; the rest, whole, for another account. Orders for one
+    listing (one seller's slot: a repriced listing, orders 427 and 428) share one budget, as in
+    room_mover.split_affordable: only one of them can be bought, so the other isn't handed on for a listing we buy."""
+    go, cant, left, spent = [], [], mesos, {}
     for o in batch:
         c = order_cost(o)
-        if c <= left:
+        key = (o["seller"], o.get("slot")) if o.get("seller") else ("id", o.get("id"))
+        avail = left + spent.get(key, 0)
+        if c <= avail:
             go.append(o)
-            left -= c
+            spent[key] = max(spent.get(key, 0), c)
+            left = avail - spent[key]
         else:
             cant.append(o)
     return go, cant

@@ -170,6 +170,10 @@ go, cant = traders.split_whole([{"id": 1, "price": 300_000}, {"id": 2, "price": 
                                 {"id": 3, "price": 100_000}], 500_000)
 checks.append(("split_whole: whole orders while the mesos last (300k, then 300k doesn't fit, then 100k)",
                ([o["id"] for o in go], [o["id"] for o in cant]), ([1, 3], [2])))
+go, cant = traders.split_whole([{"id": 4, "price": 300_000, "seller": "S", "slot": 3},
+                                {"id": 5, "price": 320_000, "seller": "S", "slot": 3}], 400_000)
+checks.append(("split_whole: two orders for one listing share its budget (only one can be bought): none handed on",
+               ([o["id"] for o in go], [o["id"] for o in cant]), ([4, 5], [])))
 checks.append(("hand_to: Brahma can afford 4M, nobody 5M", (traders.hand_to(4_000_000), traders.hand_to(5_000_000)),
                (B, None)))
 o10 = order(2_000_000, room=9)
