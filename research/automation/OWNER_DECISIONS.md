@@ -896,3 +896,13 @@ this file behind the live code); each cites the commit that carries the owner's 
    same for all"), and a store holding more than its slots lists the most profit an hour on the shelf first
    (buy_rule.SALE_HOURS, the 50/50 sale-time estimate). Replay 11-11 to 11-27: one account 45 trips a day, +45.16M; two
    accounts 84, +51.36M; the S-curves 55, +33.58M. Refresh: FINAL_APPROACH.md section 4 (pull the data, A, sale time, C).
+77. **The fair's asks counted in full from 0.2x to 5x the sales, the +-50% hold gone (2026-12-01; changes 75)**: "it was the
+   gloves for accuracy scroll ... that item's asks was a bimodal thing where people were trying to scam for gloves for attack
+   60%. but this chocolate fondue scepter asks were just all strictly higher"; "yes build it and have it replace the 50%
+   filter. lets actually do .2x to 5x for the fully allowed range". A (the 10th-percentile ask) is counted in full when
+   within S / 5 .. S x 5, and ignored outside (fair = S); before, it was held within S / 1.5 .. S x 1.5, so a scam listing
+   at 12x still lifted the fair 22% and a real move was capped at the same 22%. Every sale 11-11 to 12-01 by mesos 10.97% ->
+   10.95% (NX 6.71 -> 6.68%, equipment 15.90 -> 15.84%, stat scrolls 9.90 -> 9.91%); sale by sale more moved farther than
+   closer (the hold caught many 1.5-5x overpriced listings); Gloves Accuracy Scroll: Intermediate 135k -> 110k (it sells
+   ~103k), Soft Chocolate Fondue Scepter 12.3M -> 14.0M (research/fairprice/unified/score_far.py). fairmodel.ASK_FAR,
+   fair_simple.ASK_FAR, equip_feed.ASK_FAR (research/lean/equip.py); fair.VERSION 5 (every line drawn again).

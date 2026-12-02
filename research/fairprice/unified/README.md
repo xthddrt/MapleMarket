@@ -11,6 +11,7 @@ Owner: "i want equipment and nx and scrolls and etc to all have the exact same f
         H = the larger of 5 and a tenth of the sales in the 24 h before (3+ sales needed)
     A = the 10th percentile of the asks now up (each listing's latest reading in the last 6 h, not gone; the copy or
         listing being priced left out), held within S / 1.5 .. S x 1.5
+        (since fair.VERSION 5, 2026-12-01: counted in full within S / 5 .. S x 5, ignored outside; score_far.py)
 
 "Item" is the item for scrolls, NX and Etc, and the identical copies (same stats and slots left) for equipment.
 

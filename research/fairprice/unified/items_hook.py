@@ -91,8 +91,9 @@ def raw_fair(ts, lp, qt, qlp, qvu, qid, ticks, group):
     P = parts(ts, lp, qt, qlp, qvu, qid, ticks)
     if _checked[0] < 300:   # (the parts rebuild live's raw where live's formula applies: Sa, 3+ asks, 0.8 / 0.2, clamped)
         ok = (P[:, 2] >= M.MIN_ASKS) & (group not in M.HL_SCALE_GROUP)   # (an equipment item's H is twice: not checked)
-        A = np.clip(P[:, 3], P[:, 1] - M.ASK_BAND, P[:, 1] + M.ASK_BAND)
-        assert np.allclose(live[ok], (1 - M.ASK_W) * P[ok, 1] + M.ASK_W * A[ok], atol=1e-9, equal_nan=True), f["item"]
+        far = np.abs(np.nan_to_num(P[:, 3]) - P[:, 1]) > M.ASK_FAR   # (fair.VERSION 5: an ask 5 x off ignored)
+        want = np.where(far, P[:, 1], (1 - M.ASK_W) * P[:, 1] + M.ASK_W * P[:, 3])
+        assert np.allclose(live[ok], want[ok], atol=1e-9, equal_nan=True), f["item"]
         _checked[0] += 1
     d = STORE.setdefault(f["item"], {"group": group, "ticks": [], "P": []})
     d["ticks"].append(np.asarray(ticks, float)); d["P"].append(np.c_[P, live].astype(np.float32))

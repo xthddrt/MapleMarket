@@ -42,8 +42,9 @@ import fairmodel as M  # noqa: E402
 import sales as SALES  # noqa: E402  (the server's own chaining of a shop's visits)
 import trade_items  # noqa: E402
 
-VERSION = 4   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
-              #  2026-11-30; 4: the champion fair, 0.5 / 0.5, 1+ ask, no smoothing, 2026-12-01: every line drawn again)
+VERSION = 5   # (2: the smoother's snap, fairmodel.SNAP, 2026-11-24; 3: A within S / 1.5 .. S x 1.5, fairmodel.ASK_BAND,
+              #  2026-11-30; 4: the champion fair, 0.5 / 0.5, 1+ ask, no smoothing, 2026-12-01; 5: A counted in full within
+              #  S / 5 .. S x 5, ignored outside, fairmodel.ASK_FAR, 2026-12-01: every line drawn again)
 OVERLAP_H = 2.0       # (owner, 2026-11-29: "the refresh which uses last 12 hours ... is overkill". Every PC uploads its scans
                       #  in order; in the 2 weeks to 11-29 99.9% arrived within 30 min of the newest scan, crawls end in
                       #  seconds, sales come ~10 min after their scan. The only later ones, 91 scans in 5 episodes 5-8 h
@@ -56,7 +57,7 @@ DAY_MS = 86_400_000
 USABLE = "s.excluded IS NULL AND s.complete IS NOT 0"
 RECHARGE = (207, 233)
 KIND = {"sold": "s", "partial": "p", "sold_on_first_sight": "f", "partial_on_first_sight": "pf"}
-FAIR_MODEL = ("the champion, one formula for every item (owner 2026-12-01; equipment items: readings without stats included, only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model): S the weighted middle of the item's last max(6 H, 20) sales, each sale once, half weight every H sales back, H = max(5, a tenth of the last 24 h's sales); A the 10th percentile of the asks read in the last 6 h and still up, held within S / 1.5 .. S x 1.5; fair = 0.5 S + 0.5 A (in logs) with 1 or more ask, else S; no smoothing (each 15-minute tick's own value); the buyer's N beside it, the sales each weighing half every 4 days")
+FAIR_MODEL = ("the champion, one formula for every item (owner 2026-12-01; equipment items: readings without stats included, only copies priced from 3+ identical sales, each brought to the item's clean normal copy by the equipment model): S the weighted middle of the item's last max(6 H, 20) sales, each sale once, half weight every H sales back, H = max(5, a tenth of the last 24 h's sales); A the 10th percentile of the asks read in the last 6 h and still up, counted in full within S / 5 .. S x 5 and ignored outside; fair = 0.5 S + 0.5 A (in logs) with 1 or more ask, else S; no smoothing (each 15-minute tick's own value); the buyer's N beside it, the sales each weighing half every 4 days")
 
 
 def _rss():

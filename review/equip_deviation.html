@@ -85,8 +85,8 @@
     <h2>The buy rule: 0.80 × fair × N ÷ (N + A) − C</h2>
     <p class="muted" style="margin:0 0 10px">A copy is a <b>BUY</b> when it has <b>3 or more earlier identical sales</b> (same
       item, stats and slots left) and its price is at or under <b>cap × fair × N ÷ (N + A) − C</b>. <b>Fair</b>: the champion
-      fair of its identical copies, half the sales' weighted middle and half the 10th-percentile ask (held within ±50% of
-      the sales), the copy itself left out; the same formula as every other item. <b>N</b>: those identical sales, each
+      fair of its identical copies, half the sales' weighted middle and half the 10th-percentile ask (counted when within
+      0.2× to 5× the sales, else left out and the fair is the sales' middle), the copy itself left out; the same formula as every other item. <b>N</b>: those identical sales, each
       counting half as much every 4 days. <b>A</b>: how much a thin group is held back (at N = A the rule pays half of
       0.80 × fair). <b>C</b>: the least a copy must clear to be worth a trip and a store slot. No minimum fair. The boxes
       start at the live buyer's numbers (the refit's, FINAL_APPROACH.md): change any to see what it would buy instead.</p>
@@ -124,7 +124,7 @@
   <div class="pager"><button class="btn" id="prev">Previous</button><span id="pg"></span><button class="btn" id="next">Next</button></div>
   <p class="muted"><b>Copy</b>: its stats against the item's normal clean copy, and its upgrade slots left. <b>Fair</b>: the
     champion fair of identical copies when the copy was first seen; <b>Sales middle</b> (S) and <b>Ask</b> (A, the
-    10th-percentile ask held within S ÷ 1.5 .. S × 1.5) are its two halves. <b>N</b>: the identical sales each counting half
+    10th-percentile ask, counted when within S ÷ 5 .. S × 5) are its two halves. <b>N</b>: the identical sales each counting half
     as much every 4 days. <b>N ÷ (N + A)</b>: the share of 0.80 × fair the rule pays at that N. <b>Worth</b>: cap × fair ×
     N ÷ (N + A). <b>Clears</b>: worth − price, against <b>C</b>. <b>Bid</b>: worth − C, the highest price it is bought at.
     <b>Live</b>: the live buyer's numbers; <b>Boxes</b>: the numbers in the boxes. Rows: <b>green</b> both buy; <b>amber
@@ -255,7 +255,7 @@ function evidence(r) {
   const used = group.slice(-Math.max(6 * H, 20)).reverse();
   const asks = ev.a || [], A = ev.ap ?? null;
   h += `<h3>How the fair was made</h3><p class="lead">The last ${used.length} sales of identical copies, the copy itself left out, each weighing half as much every ${H.toFixed(1)} sales back: ` +
-       `their weighted middle <b>${fmt(ev.s5)}</b>` + (A != null ? `, blended half and half with the 10th-percentile ask (${fmt(A)}, held within ±50% of it)` : ", no live ask") +
+       `their weighted middle <b>${fmt(ev.s5)}</b>` + (A != null ? `, blended half and half with the 10th-percentile ask (${fmt(A)}, within 0.2× to 5× of it)` : ev.af != null ? `; the 10th-percentile ask (${fmt(ev.af)}) was over 5× off it, so left out` : ", no live ask") +
        `: <b>${fmt(r.fair)}</b>.</p>`;
   h += `<h3>The sales of identical copies it used (${esc(r.copy)}), newest first</h3>` + saleTable(used, lab);
   if (asks.length) h += `<h3>Identical copies listed when it was seen: the cheapest ${asks.length} of ${ev.an}</h3><p class="lead">${asks.map(fmt).join(", ")}</p>`;

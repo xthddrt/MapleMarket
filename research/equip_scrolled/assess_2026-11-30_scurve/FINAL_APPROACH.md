@@ -4,7 +4,7 @@ Built and live from 2026-12-01 (OWNER_DECISIONS 75 and 76). Where the numbers li
 
 | What | Where |
 |---|---|
-| Fair, items | `research/lean/fairmodel.py` (ASK_W 0.5, MIN_ASKS 1, ASK_BAND, no smoothing: ALPHA 1, BETA 0), `research/lean/fair.py` (VERSION: bump it when the formula changes, the next refresh draws every line again) |
+| Fair, items | `research/lean/fairmodel.py` (ASK_W 0.5, MIN_ASKS 1, ASK_FAR, no smoothing: ALPHA 1, BETA 0), `research/lean/fair.py` (VERSION: bump it when the formula changes, the next refresh draws every line again) |
 | Fair, equipment copies | `equip_feed.price`, `research/lean/equip.py` |
 | N | the Fair tab's `n4` (fair.py) into the feed (feed.py); equipment: the table's `n4` per group (equip.py) |
 | A, C, setup, sale hours | `buy_rule.RULE_A`, `RULE_C`, `ACCOUNTS`, `SALE_HOURS` (a refresh changes these, at the owner's request) |
@@ -19,7 +19,8 @@ Scrolls, NX, Etc and equipment all use it. For equipment, "the item" means its i
     S = the weighted middle of the last max(6 H, 20) sales, each weighing half as much every H sales back,
         H = the larger of 5 and a tenth of the item's sales in the last 24 h.  3+ sales needed.
     A = the 10th-percentile price of the asks up now (each listing's latest reading in the last 6 h, not gone),
-        the copy or listing being priced left out, held within S / 1.5 .. S x 1.5
+        the copy or listing being priced left out; counted in full within S / 5 .. S x 5, ignored outside
+        (owner, 2026-12-01: ".2x to 5x for the fully allowed range"; was held within S / 1.5 .. S x 1.5)
 
 - It replaces the Fair tab's model and the equipment table's.
 - Dropped from live: the Fair tab's 15-minute smoothing, its +5% when few asks are up, and its 20% ask weight with 3+ asks needed. From equipment: the demand discount, the cheapest-ask cap, leaving out the seller's other sales and copies, the 10 x ask filter and the unsold-copy cap.

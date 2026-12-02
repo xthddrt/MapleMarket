@@ -18,6 +18,7 @@ S_MODE = os.environ.get("UNIFIED_S", "S5")
 PARTS = ("S5", "Sa", "n", "A", "k5", "A5", "ka", "Aa", "St2", "St4", "Sr7", "St1", "L1", "L3", "Sp05", "Sp1", "Sp2")
 ANCHOR = os.environ.get("UNIFIED_ANCHOR")   # (L1 / L3: the hold spans S and that recent price, score_level.py; none: around S)   # (items_hook.py's columns)
 LINE_BAND = [math.log10(float(x)) for x in os.environ.get("UNIFIED_BAND", "1.5,1.5").split(",")]   # (the ask's hold for line(): S / lo .. S x hi)   # S5: the last 20 sales, half every 5; Sa: half every H = max(5, a tenth of the 24 h's sales), the last max(6 H, 20)
+FAR = math.log10(float(os.environ["UNIFIED_FAR"])) if os.environ.get("UNIFIED_FAR") else None   # (fair.VERSION 5: the ask in full within S / K .. S x K, ignored outside)
 _lines = None
 
 
@@ -36,6 +37,8 @@ def fair_log(sales_lp, asks_lp, sales_t=None, t=None):
     if not len(a):
         return S
     pos = 0.1 * (len(a) - 1); k = int(pos); A = a[k] + (a[min(k + 1, len(a) - 1)] - a[k]) * (pos - k)
+    if FAR is not None:
+        return S if abs(A - S) > FAR else (1 - W) * S + W * A
     return (1 - W) * S + W * min(max(A, S - BAND), S + BAND)
 
 
@@ -49,6 +52,8 @@ def line(iid):
             k = np.searchsorted(d["ts"], d["tk"], "left")      # (sales strictly before each tick)
             Rr = p[:, PARTS.index(ANCHOR)] if ANCHOR else S
             f = np.where(n >= 1, (1 - W) * S + W * np.clip(np.nan_to_num(A), np.minimum(S, Rr) - LINE_BAND[0], np.maximum(S, Rr) + LINE_BAND[1]), S)
+            if FAR is not None:
+                f = np.where((n >= 1) & (np.abs(np.nan_to_num(A) - S) <= FAR), (1 - W) * S + W * np.nan_to_num(A), S)
             if os.environ.get("UNIFIED_MID3"):   # (score_simple.py: the middle of the blend, the ask and the newest sale)
                 f = np.where(n >= 1, np.median(np.stack([f, np.nan_to_num(A), p[:, PARTS.index("L1")]]), axis=0), f)
             if os.environ.get("UNIFIED_SAMEWAY"):   # (score_general.py: the newest sale and the ask both past the hold, the same way)

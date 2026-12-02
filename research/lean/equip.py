@@ -4,7 +4,7 @@ equipment factors and labels), from the rows of the last day and what is kept of
 
 SINCE 2026-12-01 a copy's fair is THE CHAMPION FAIR every item has (equip_feed.price; research/fairprice/unified):
 0.5 S + 0.5 A, S the weighted middle of the group's last max(6 H, 20) sales (half weight every H sales back, H = max(5, a
-tenth of the day's sales)), A the 10th percentile of its live asks (1 or more) held within S / 1.5 .. S x 1.5, only the
+tenth of the day's sales)), A the 10th percentile of its live asks (1 or more) counted within S / 5 .. S x 5 (ignored outside), only the
 copy itself left out; each row's buy limit is the N / (N + A) - C rule's (buy_rule.py). What follows is the rule before.
 
 The rule is that file's (its docstring): a copy's group is its item, stats and slots left; its fair price at a time is
@@ -672,8 +672,10 @@ def _price(self, lo, hi, sales, fresh):
         p = P[C == c]   # (every live ask of the group but the copy's own: live() leaves out its serial)
         if len(p):
             c1[i] = p.min()
-        if len(p) >= EF.MIN_ASKS:   # (held within S / 1.5 .. S x 1.5: the champion's band)
-            A[i], na[i] = min(max(pct(p, EF.ASK_Q), S[i] - EF.ASK_BAND), S[i] + EF.ASK_BAND), len(p)
+        if len(p) >= EF.MIN_ASKS:   # (counted within S / 5 .. S x 5, ignored outside: equip_feed.ASK_FAR)
+            a, na[i] = pct(p, EF.ASK_Q), len(p)
+            if abs(a - S[i]) <= EF.ASK_FAR:
+                A[i] = a
         tg, yg = hist.get(item, ((), ()))
         k = np.searchsorted(tg, A_["t"][i])
         if k:
@@ -715,7 +717,11 @@ def _evidence(w, i):
     if w["na"][i]:
         P, W, C = w["live"](int(R["item"][i]), int(R["t"][i]), int(R["serial"][i]))
         p = np.sort(P[C == R["cell"][i]])   # (the champion's asks: every one but the copy's own)
-        ev["a"], ev["an"], ev["ap"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p), round(10 ** float(w["A"][i]))
+        ev["a"], ev["an"] = [round(10 ** v) for v in p[:ASKS_SHOWN]], len(p)
+        if np.isfinite(w["A"][i]):
+            ev["ap"] = round(10 ** float(w["A"][i]))
+        elif len(p):   # (its 10th percentile 5 x off the sales: ignored, the fair is S)
+            ev["af"] = round(10 ** float(pct(p, EF.ASK_Q)))
     if w["nx"][i]:
         ev["x"] = int(w["nx"][i])   # (asks over EF.ASK_MAX x the sales, left out)
     if np.isfinite(w["base"][i]):

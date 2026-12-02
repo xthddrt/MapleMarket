@@ -14,7 +14,7 @@ HALF_LIFE_SHARE = 0.1
 S_DAY = 1.0
 ASK_Q = 0.10
 ASK_W = 0.5  # (the champion fair, owner 2026-12-01: research/fairprice/unified/README.md)
-ASK_BAND = np.log10(1.5)
+ASK_FAR = np.log10(5.0)   # (A counted in full within S / 5 .. S x 5, ignored outside: fair_simple.ASK_FAR)
 MIN_ASKS = 1
 THIN_BOOK = 0.0
 EQUIPMENT = "other equipment"
@@ -85,7 +85,8 @@ def raw_fair(ts, lp, qt, qlp, qvu, qid, ticks, group):
                 pos = ASK_Q * (len(x) - 1)
                 a = int(pos)
                 A = x[a] + (x[min(a + 1, len(x) - 1)] - x[a]) * (pos - a)
-                A = min(max(A, S - ASK_BAND), S + ASK_BAND)
+                if abs(A - S) > ASK_FAR:   # (outside S / 5 .. S x 5: ignored, fair = S)
+                    A = None
         out[i] = (1 - w) * S + w * A if A is not None else S + thin
     return out
 

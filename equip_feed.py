@@ -138,7 +138,7 @@ def serial_key(serial):
 
 HL_MIN, HL_SHARE, S_DAY_MS = 5.0, 0.1, 86_400_000   # the champion's S: half weight every H sales back, H = max(5, a tenth of
 #                                                   the group's sales in the day before), over its last max(6 H, 20) sales
-W_ASK, ASK_BAND = 0.5, math.log10(1.5)             # fair = 0.5 S + 0.5 A, A held within S / 1.5 .. S x 1.5
+W_ASK, ASK_FAR = 0.5, math.log10(5.0)              # fair = 0.5 S + 0.5 A, A counted within S / 5 .. S x 5, else fair = S
 
 
 def price(group, seller, serial, now_ms=None):
@@ -148,8 +148,9 @@ def price(group, seller, serial, now_ms=None):
     on the Fair tab:
         S    = the weighted middle of the group's last max(6 H, 20) sales, each weighing half as much every H sales back,
                H = max(5, a tenth of its sales in the day before)
-        A    = the 10th percentile of the group's live asks, held within S / 1.5 .. S x 1.5
-        fair = 0.5 S + 0.5 A (logs) with 1+ ask, else S; 3+ sales needed
+        A    = the 10th percentile of the group's live asks, counted in full within S / 5 .. S x 5 and ignored outside
+               (owner, 2026-12-01: "lets actually do .2x to 5x for the fully allowed range"; was held within S / 1.5 .. S x 1.5)
+        fair = 0.5 S + 0.5 A (logs) with such an ask, else S; 3+ sales needed
     Only the copy itself is left out (its serial), not its seller's other sales and copies. The buy fair and the list
     fair are this one number (sell = fair): no demand discount, cheapest-ask cap or unsold-copy cap (all 2026-11-26 to
     12-01). N: the group's sales each weighing half as much every HALF_D days (the table's n4 at its snapshot, decayed
@@ -169,10 +170,10 @@ def price(group, seller, serial, now_ms=None):
     y = [math.log10(p) for p, _ in used][-int(max(6 * H, 20)):]
     S = wmedian(y, [0.5 ** ((len(y) - 1 - k) / H) for k in range(len(y))])
     asks = [math.log10(p) for p, s, c in group["a"] if p and p > 0 and (serial is None or serial_key(c) != serial)]
-    if len(asks) >= MIN_ASKS:
-        A = min(max(percentile(asks, ASK_Q), S - ASK_BAND), S + ASK_BAND)
+    A = percentile(asks, ASK_Q) if len(asks) >= MIN_ASKS else None
+    if A is not None and abs(A - S) <= ASK_FAR:
         fair = 10 ** ((1 - W_ASK) * S + W_ASK * A)
-    else:
+    else:   # (no ask, or the 10th percentile 5 x off the sales: a scam or mistaken listing, ignored)
         fair = 10 ** S
     if group.get("n4") is not None and group.get("n4_ms") is not None:
         N = float(group["n4"]) * 0.5 ** (max(0.0, now - group["n4_ms"]) / (HALF_D * 86_400_000))
@@ -215,11 +216,14 @@ def self_check():
     assert p["n"] == 4 and abs(p["fair"] - 300) < 1e-6 and p["sell"] == p["fair"] and p["H"] == 5
     assert price(g, "x", "04")["n"] == 3 and price(g, "x", "03")["n"] == 3 and price(g, "a", "03")["n"] == 3   # (only the copy left out)
     assert price({"s": g["s"][:3], "a": []}, "x", "03") is None   # (under 3 sales)
-    # an ask: 0.5 S + 0.5 A (logs), A held within S / 1.5 .. S x 1.5; the copy's own ask left out
+    # an ask: 0.5 S + 0.5 A (logs), A counted within S / 5 .. S x 5, ignored outside; the copy's own ask left out
     p = price(dict(g, a=[[150, "q", "09"]]), "x", None)
-    assert abs(p["fair"] - math.sqrt(300 * 200)) < 1e-6 and p["c1"] == 150 and p["na"] == 1
+    assert abs(p["fair"] - math.sqrt(300 * 150)) < 1e-6 and p["c1"] == 150 and p["na"] == 1   # (S / 2: in full; was held at S / 1.5)
     assert abs(price(dict(g, a=[[280, "q", "09"]]), "x", None)["fair"] - math.sqrt(300 * 280)) < 1e-6
     assert abs(price(dict(g, a=[[280, "q", "09"]]), "x", "09")["fair"] - 300) < 1e-6
+    assert abs(price(dict(g, a=[[1_400, "q", "09"]]), "x", None)["fair"] - math.sqrt(300 * 1_400)) < 1e-6   # (4.7 x: in full)
+    assert abs(price(dict(g, a=[[1_600, "q", "09"]]), "x", None)["fair"] - 300) < 1e-6   # (5.3 x: ignored)
+    assert abs(price(dict(g, a=[[50, "q", "09"]]), "x", None)["fair"] - 300) < 1e-6   # (1 / 6: ignored)
     # a busy group: H = a tenth of the day's sales; the window max(6 H, 20)
     D_ = 86_400_000
     busy = {"s": [[1_000, f"s{k}", f"{k:03}", 10 * D_ - (200 - k) * 60_000] for k in range(200)] + [[9_000_000, "z", "999", 10 * D_ - 1]], "a": []}
