@@ -83,7 +83,8 @@ def from_result(o):
 # ---------- intake ----------
 
 def report(db, body):
-    """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales}."""
+    """POST /api/buyers/report (buyer_report.py): {machine, account, verdicts: [...], online, active, buys, sales, listed,
+    listed_since} (listed: the holdings' listed hours, buyer_report.listed_spans)."""
     machine, account = str(body.get("machine") or ""), str(body.get("account") or "")
     if not machine or not account:
         raise ValueError("a report needs its machine and account")
@@ -96,7 +97,7 @@ def report(db, body):
                     str(v["detail"])[:300], v.get("entered_at"), v.get("bought_at"),
                     json.dumps(v["others"][:10]) if v.get("others") else None, v.get("sold_after_s"), now))
         n += 1
-    keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales")}
+    keep = {k: body.get(k) for k in ("since", "online", "active", "buys", "sales", "listed", "listed_since")}
     db.execute("INSERT OR REPLACE INTO buyer_reports (account, machine, at, body) VALUES (?, ?, ?, ?)",
                (account, machine, now, json.dumps(keep, separators=(",", ":"))))
     db.commit()

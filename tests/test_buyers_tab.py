@@ -121,6 +121,20 @@ checks.append(("view: takes orders: live; shop sell only: up, not live, its note
                 "Third": (False, True, False, "logged out · not taking buy orders"),
                 "Gone": (False, False, False, "down")}))
 
+# the report as the server keeps it: the listed spans with it, so the tab's holdings have them (they were dropped at first:
+# buyers.report kept only since/online/active/buys/sales, and the column stayed "—")
+db.execute("INSERT INTO inventory (machine, taken_at, reason, items) VALUES ('pc1', ?, 'store opening', ?)",
+           (iso(T0 - 2 * H), json.dumps([{"item_id": 8, "name": "Scroll B", "units": 1}])))
+db.commit()
+buyers.report(db, {"machine": "pc1", "account": "Brahma", "verdicts": [], "online": [], "active": [], "buys": [],
+                   "sales": [], "listed": [[8, "Scroll B", T0, T0 + 2 * H]], "listed_since": T0})
+kept = json.loads(db.execute("SELECT body FROM buyer_reports WHERE account = 'Brahma'").fetchone()[0])
+hb = next(a for a in buyers.view(db, 12, lambda i: 10, lambda i: None, now=T0 + 6 * H)["accounts"]
+          if a["account"] == "Brahma")["holdings"]
+checks.append(("report kept with its listed spans; the view's holdings use them",
+               (kept.get("listed"), kept.get("listed_since"), hb["listed_since"], [(r["name"], r["listed_h"]) for r in hb["items"]]),
+               ([[8, "Scroll B", T0, T0 + 2 * H]], T0, iso(T0), [("Scroll B", 2.0)])))
+
 # the page: the sections in the owner's order, each a toggle, only buy orders and holdings open the first time
 page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read()
 secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
