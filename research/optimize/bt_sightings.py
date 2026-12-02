@@ -24,7 +24,7 @@ from data import load_events  # noqa: E402
 CHEAP = 0.80
 SCRAPING_MIN = 30   # scans in an hour for a machine to count as scraping it (a shop's few reads don't)
 FROM_H = 48       # the steady market: from day 2 (days 0-1: fair lagged a fast-rising market, few scans)
-OURS = ('AMWF', 'Thrift', 'Thrifty', 'Brahma')   # our own shops: their listings are no deals for us
+OURS = ('AMWF', 'Thrift', 'Thrifty', 'Brahma', 'Counterfeits')   # our own shops: their listings are no deals for us
 
 
 def main():

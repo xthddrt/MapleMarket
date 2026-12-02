@@ -67,7 +67,7 @@ BASE_N = 50
 MIN_SIGMA_N = 30
 ASKS_SHOWN = 8
 ASK_LOG_MAX = math.log10(EF.ASK_MAX)
-OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
+OURS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits")   # (our own stores, as export_deviation.OURS)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: our list fair, equip_feed.price's sell; N its weights)

@@ -46,7 +46,7 @@ iso_ms = lambda s: int(datetime.fromisoformat(s).timestamp() * 1000)
 # (equipment's own 60,000, equip_feed.MIN_FAIR, is the Equipment tab's; it was used here by mistake from 11-28 to 11-29)
 LIVE_MIN = {"S": BR.STACK_MIN_FAIR, "N": BR.PIECE_MIN_FAIR, "E": BR.STACK_MIN_FAIR}   # (an Etc item: a stackable's)
 WINDOW_H = 24
-OURS = ("AMWF", "Thrifty", "Thrift", "Brahma")
+OURS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits")   # (our own stores: Counterfeits, :8, 2026-12-01)
 COLS = ["seen", "pc", "item", "kind", "price", "fair", "sd", "sigma_pct", "list", "roi", "s24", "units", "cut", "n4", "sold"]
 # (n4: the item's N, its sales each weighing half every 4 days, at the Fair tab's table time: the live rule's N since
 #  2026-12-01 (buy_rule.USE_NAC). shortcut: the table's N for every offer of the window, not N at the offer's own time;

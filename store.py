@@ -867,9 +867,11 @@ PLANNED_KINDS = [None]   # the kinds ("equip", "NX", "scroll", "other") of the l
 
 
 def store_name():
-    """The name typed for our store: "Items" whatever it lists (owner, 2026-11-28: "the shop name should just be:
-    Items"; was 2026-11-25 "Eq Nx Scroll" for the kinds listed, 2026-10-16 "Scrolls", "NX", "NX and Scrolls", ...)."""
-    return STORE_NAME
+    """The name typed for our store: this account's config "store_name" (owner, 2026-12-01: "lets have different shop
+    name for each buyer seller account for counterfeits lets have it be \"Low\""), else "Items" whatever it lists (owner,
+    2026-11-28: "the shop name should just be: Items"; was 2026-11-25 "Eq Nx Scroll" for the kinds listed, 2026-10-16
+    "Scrolls", "NX", "NX and Scrolls", ...)."""
+    return str(_local_cfg().get("store_name") or STORE_NAME)
 
 
 def note_plan(listings):
@@ -2246,10 +2248,31 @@ def _tag_picture(n):
     return None
 
 
-NAME_TAGS = {n: t for n in ("AMWF", "Thrifty", "Brahma") if (t := _tag_picture(n)) is not None}   # (owner, 2026-10-12:
-#   two store accounts; Brahma the third, 2026-10-16; white letters, binarised)
+NAME_TAGS = {n: t for n in ("AMWF", "Thrifty", "Brahma", "Counterfeits") if (t := _tag_picture(n)) is not None}   # (owner,
+#   2026-10-12: two store accounts; Brahma the third, 2026-10-16; Counterfeits, :8 on linux-home-2-D, 2026-12-01: its
+#   store found no spot, "our name tag isn't in view", without one; white letters, binarised)
 STATUS_BAR_NAME = (735, 768, 300, 520)   # rows, columns of the status bar's character name (below the level)
-_ME = ["AMWF"]
+
+
+def _local_cfg():
+    """config.local.json as it stands ({} when there is none or it can't be read): never sync_client.load_config's
+    exit for a config without the server's details."""
+    try:
+        import sync_client
+        with open(sync_client.CONFIG, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _me_first():
+    """Whose name tag to look for before the status bar has told: this PC's buyer/seller account (config trade_account)
+    when there's a picture of it, else AMWF (as before)."""
+    a = _local_cfg().get("trade_account")
+    return a if a in NAME_TAGS else "AMWF"
+
+
+_ME = [_me_first()]
 
 
 def our_name(frame):
