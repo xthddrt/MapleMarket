@@ -1667,7 +1667,8 @@ def _mask(text):
 PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the owner's PC, its displays A, B, ...
     "linux4": "home-1-A", "linux": "home-1-B", "linux2": "home-1-C", "linux3": "home-1-D",
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
-    "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C",
+    "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2-D",
+    "linux-home-2-E": "home-2-E",
     "richard-linux-6": "work-1",
     "mini-5-6": "mini-5.1"}   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
 PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
