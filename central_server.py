@@ -768,7 +768,7 @@ def open_ops_db(main=None):
             machine TEXT, PRIMARY KEY (channel, room));
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
-            slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, note TEXT);
+            slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT);
     """)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
@@ -909,13 +909,15 @@ def _account_machine(account):
 # keeps buying until they can't afford a buy order ... the server swaps the designations"). The buyer keeps no store
 # ("the buyer doesn't list a shop"); no items change hands between the accounts. Live: a beat within TRADER_LIVE_S
 # saying it can take orders (not out at its login limit). No live trader, or one: orders go to whoever claims them, as
-# before.
-TRADER_LIVE_S = 90
+# before. Before either has bought, the one holding fewer items is made the buyer once (chosen_at) and stays it until a
+# purchase: not flipping as the seller's stock sells (HOME-1's review, 2026-12-01).
+TRADER_LIVE_S = 45   # (three beats: a crashed runner stops getting orders within 45 s; was 90, HOME-1's review)
 
 
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
-    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at")
+    cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
+            "chosen_at")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -925,13 +927,14 @@ def _live_traders(db):
 
 
 def _trader_buyer(live):
-    """The buyer of the live accounts: the latest purchase's; none of them has bought yet: the fewest items held, then
-    the most mesos ("the one with less items should go and buy")."""
+    """The buyer of the live accounts: the latest purchase's (or the latest made buyer before any purchase, chosen_at);
+    none of either: the fewest items held, then the most mesos ("the one with less items should go and buy")."""
     if not live:
         return None
-    bought = [t for t in live if t["last_bought_at"]]
-    if bought:
-        return max(bought, key=lambda t: t["last_bought_at"])["account"]
+    latest = lambda t: max(t["last_bought_at"] or "", t.get("chosen_at") or "")
+    marked = [t for t in live if latest(t)]
+    if marked:
+        return max(marked, key=latest)["account"]
     return min(live, key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"]))["account"]
 
 
@@ -966,7 +969,7 @@ def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "note")
+            "chosen_at", "note")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
@@ -995,6 +998,11 @@ def trader_beat(body):
                    "excluded.held, note = excluded.note",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None)))
+        live = _live_traders(db)
+        if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
+            # (two live and neither marked yet: the buyer by fewest items, made once and kept until a purchase)
+            db.execute("UPDATE traders SET chosen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account = ?",
+                       (_trader_buyer(live),))
         db.commit()
         state = trader_state(db, account)
     if old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True)):

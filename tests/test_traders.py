@@ -80,6 +80,11 @@ beat(B, MB, 5_000_000, held=10, slots=18)
 st = beat(C, MC, 1_000_000, held=2, slots=12)
 checks.append(("two live, no purchase yet: the one with fewer items held is the buyer (Counterfeits, 2 against 10)",
                (st["buyer"], st["roles"]), (C, {B: "seller", C: "buyer"})))
+beat(C, MC, 1_000_000, held=25, slots=12)
+st = beat(B, MB, 5_000_000, held=10, slots=18)
+checks.append(("before any purchase the first buyer is kept, even when it then holds more (25 against 10): no flipping",
+               st["buyer"], C))
+beat(C, MC, 1_000_000, held=2, slots=12)
 checks.append(("each account's store slots are on record (18 Brahma, 12 Counterfeits)",
                {t["account"]: t["slots"] for t in st["traders"]}, {B: 18, C: 12}))
 o3 = order(500_000)
@@ -138,7 +143,7 @@ beat(C, MC, 500_000)
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (B,))
 db.commit()
 st = cs.trader_state(db, C)
-checks.append(("a trader whose last beat is over 90 s old isn't live", (st["live"], st["you"]), ([C], "both")))
+checks.append(("a trader whose last beat is over 45 s old isn't live", (st["live"], st["you"]), ([C], "both")))
 beat(B, MB, 4_400_000, held=11)
 
 # --- the runner side (traders.py) against the server
@@ -170,10 +175,14 @@ go, cant = traders.split_whole([{"id": 1, "price": 300_000}, {"id": 2, "price": 
                                 {"id": 3, "price": 100_000}], 500_000)
 checks.append(("split_whole: whole orders while the mesos last (300k, then 300k doesn't fit, then 100k)",
                ([o["id"] for o in go], [o["id"] for o in cant]), ([1, 3], [2])))
-go, cant = traders.split_whole([{"id": 4, "price": 300_000, "seller": "S", "slot": 3},
-                                {"id": 5, "price": 320_000, "seller": "S", "slot": 3}], 400_000)
-checks.append(("split_whole: two orders for one listing share its budget (only one can be bought): none handed on",
-               ([o["id"] for o in go], [o["id"] for o in cant]), ([4, 5], [])))
+same = [{"id": 11, "seller": "Bob", "slot": 2, "price": 300_000}, {"id": 12, "seller": "Bob", "slot": 2, "price": 400_000},
+        {"id": 13, "seller": "Ann", "slot": 0, "price": 100_000}]
+go, cant = traders.split_whole(same, 350_000)
+checks.append(("split_whole: two orders for one listing (300k, 400k) with 350k: both go together, none handed on",
+               ([o["id"] for o in go], [o["id"] for o in cant]), ([11, 12], [13])))
+go, cant = traders.split_whole(same, 250_000)
+checks.append(("... with 250k: that listing's two handed on together, the 100k one goes",
+               ([o["id"] for o in go], [o["id"] for o in cant]), ([13], [11, 12])))
 checks.append(("hand_to: Brahma can afford 4M, nobody 5M", (traders.hand_to(4_000_000), traders.hand_to(5_000_000)),
                (B, None)))
 o10 = order(2_000_000, room=9)

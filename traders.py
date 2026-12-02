@@ -27,7 +27,7 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 90 s, is six of them)
+BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 45 s, is three of them)
 STALE_S = 120             # no answer from the server for this long: this account is buyer and seller again
 DEFAULT_SLOTS = 18
 
@@ -147,20 +147,24 @@ def order_cost(o):
 
 def split_whole(batch, mesos):
     """(go, cant): the orders our mesos cover whole, in turn; the rest, whole, for another account. Orders for one
-    listing (one seller's slot: a repriced listing, orders 427 and 428) share one budget, as in
-    room_mover.split_affordable: only one of them can be bought, so the other isn't handed on for a listing we buy."""
-    go, cant, left, spent = [], [], mesos, {}
+    listing (one seller's slot: a listing repriced, two orders for it, e.g. 427/428 on 2026-10-15) go or are handed on
+    together, as one: only one of them can be bought, so none goes to another account for a listing we travel to
+    (HOME-1's review, 2026-12-01). A listing goes when its cheapest order is covered; it sets aside the dearest of its
+    orders we can cover (room_mover.split_affordable's shared budget)."""
+    groups = {}
     for o in batch:
-        c = order_cost(o)
-        key = (o["seller"], o.get("slot")) if o.get("seller") else ("id", o.get("id"))
-        avail = left + spent.get(key, 0)
-        if c <= avail:
-            go.append(o)
-            spent[key] = max(spent.get(key, 0), c)
-            left = avail - spent[key]
+        key = (o.get("seller"), o.get("slot"))
+        groups.setdefault(key if None not in key else ("order", id(o)), []).append(o)   # (no listing named: its own)
+    go, cant, left = [], [], mesos
+    for os_ in groups.values():
+        costs = [order_cost(o) for o in os_]
+        if min(costs) <= left:
+            go += os_
+            left -= max(c for c in costs if c <= left)
         else:
-            cant.append(o)
-    return go, cant
+            cant += os_
+    order = {id(o): k for k, o in enumerate(batch)}   # (each list in the batch's own order)
+    return sorted(go, key=lambda o: order[id(o)]), sorted(cant, key=lambda o: order[id(o)])
 
 
 def hand_to(cost):

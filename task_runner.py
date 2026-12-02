@@ -627,7 +627,7 @@ try:
                     if traders.account():
                         trader_tick()
                         traders.beat_now()
-                elif not money_swap.dual() and not own_store and time.time() >= next_store and traders.may_list():
+                elif not money_swap.dual() and not own_store and time.time() >= next_store:
                     if room_mover.LOGGED_OUT[0]:
                         orders.wait(0.3)   # (out of the game, holding nothing: only a buy order brings it back in)
                         continue
@@ -650,6 +650,13 @@ try:
                         online.note(not room_mover.LOGGED_OUT[0])
                         if not room_mover.LOGGED_OUT[0]:
                             next_store = time.time() + STORE_RETRY_S   # (tried again then; in the game meanwhile)
+                        continue
+                    if not traders.may_list():
+                        # (the buyer of two accounts, holding something: no store, owner 2026-12-01: "the buyer doesn't
+                        #  list a shop"; it waits in the game for orders. Holding nothing it logs out above, as the
+                        #  lone buyer does, saving its login hours: HOME-1's review. Looked at again in a minute: made the
+                        #  seller, its store opens then)
+                        next_store = time.time() + 60
                         continue
                     if in_game or login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
