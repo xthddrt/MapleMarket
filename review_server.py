@@ -769,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
                 days = float(query.get("days", [""])[0] or 0) or None
             except ValueError:
                 days = None
+            if days is not None and not (math.isfinite(days) and days > 0):   # (nan, inf, negative: the whole item)
+                days = None
             if path and url.path.endswith("item") and os.path.isdir(os.path.join(folder, "hist")):
                 # (the lean refresh's files, research/lean/fair.py: an item's history file and its recent rows, put
                 #  together here as the one file export_fair.py wrote)
