@@ -90,9 +90,11 @@ const VERDICT = {
   too_old: ["too old to go", ""], not_tried: ["not tried", ""], waiting: ["waiting for a buyer", "info"],
   on_trip: ["on the trip now", "info"], not_judged: ["not judged yet", ""]};
 const KINDS = {NX: "NX", "stat scroll": "Scrolls", stars: "Stars", etc: "Etc", equipment: "Equipment", other: "Other"};
-const OPEN_FIRST = {orders: true, holds: true};   // (the sections open the first time; the rest closed)
-let hours = 12, data = null, fetchedAt = 0, openChart = null;
-try { hours = +(localStorage.getItem("buyers.hours") || 12) || 12; } catch (e) {}
+// (the sections open by default: Buy orders only, Holdings hidden too; owner, 2026-12-02: "auto hide holdings tab"; the
+//  window 3 h by default: "make default window 3h". A section or window the viewer picks is kept in the browser)
+const OPEN_FIRST = {orders: true};
+let hours = 3, data = null, fetchedAt = 0, openChart = null;
+try { hours = +(localStorage.getItem("buyers.window") || 3) || 3; } catch (e) {}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const fmt = v => v == null ? "—" : Math.round(v).toLocaleString();
@@ -126,7 +128,7 @@ const tag = v => { const [t, c] = VERDICT[v] || [v || "—", ""]; return `<span 
 function windows() {
   $("win").innerHTML = WINDOWS.map(([h, t]) => `<button class="${h === hours ? "on" : ""}" data-h="${h}">${t}</button>`).join("");
   $("win").querySelectorAll("button").forEach(b => b.onclick = () => {
-    hours = +b.dataset.h; try { localStorage.setItem("buyers.hours", hours); } catch (e) {} windows(); load(); });
+    hours = +b.dataset.h; try { localStorage.setItem("buyers.window", hours); } catch (e) {} windows(); load(); });
 }
 
 function render() {
@@ -185,10 +187,10 @@ function render() {
   $("holds").innerHTML = data.accounts.map(a => {
     const h = a.holdings;
     if (!h) return `<p class="muted">${esc(a.account)}: no inventory record yet.</p>`;
-    const listed = r => r.listed_h == null ? "—" : `${r.listed_h.toFixed(1)} h` + (r.listed_partial ? `<span class="star">*</span>`
+    const listed = r => r.listed_h == null ? "—" : `${r.listed_h.toFixed(1)} h` + (r.listed_partial ? ""
       : r.held_h > 0 ? ` <span class="muted">(${Math.round(100 * Math.min(1, r.listed_h / r.held_h))}%)</span>` : "");
     const foot = h.listed_since == null ? `Listed: not logged on this account yet (its runner logs each store opening from its next start on this version).`
-      : h.items.some(r => r.listed_partial) ? `* held from before its store openings were logged (${when(h.listed_since)}): listed hours count from then.` : "";
+      : "";   // (no note for an item held from before the log began: owner, 2026-12-02, "remove the star disclaimer i don't need it")
     return `<div class="tbl"><table><thead><tr><th class="l">${esc(a.account)} <span class="muted">as of ${when(h.taken_at)}, less its sales since</span></th><th class="l">Tab</th><th>Slots</th><th>Units</th><th>Fair</th><th>Worth</th><th>Paid each</th><th>Oldest held</th><th title="hours it stood in our store since its oldest unit was bought (share of the time held)">Listed</th></tr></thead><tbody>` +
       h.items.map(r => `<tr><td class="l">${esc(r.name || r.item_id)}</td><td class="l muted">${esc((TABS.find(x => x[0] === r.where) || [0, r.where])[1])}</td><td>${fmt(r.slots)}</td><td>${fmt(r.units)}</td><td${r.fair_of && r.fair_of !== "item" ? ` title="equipment: each copy at the buy rule's fair for its own stats, when it was bought${r.fair_of === "copies and item" ? "; units without a buy record at the item's fair" : ""}" style="text-decoration:underline dotted"` : ""}>${fmt(r.fair)}</td><td>${fmt(r.worth)}</td><td>${fmt(r.paid)}</td>
         <td class="${r.held_h > 24 ? "old" : ""}">${r.held_h == null ? "—" : r.held_h.toFixed(1) + " h"}</td><td>${listed(r)}</td></tr>`).join("") +
@@ -258,11 +260,12 @@ async function load() {
 }
 windows();
 document.querySelectorAll("details.sec").forEach(d => {
-  const key = `buyers.open.${d.dataset.sec}`;
-  let open = !!OPEN_FIRST[d.dataset.sec];
+  const key = `buyers.sec.${d.dataset.sec}`, first = !!OPEN_FIRST[d.dataset.sec];
+  let open = first;
   try { const v = localStorage.getItem(key); if (v !== null) open = v === "1"; } catch (e) {}
   d.open = open;
-  d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
+  // (only a choice that differs from the default is kept: the page's own setting above fires "toggle" too)
+  d.addEventListener("toggle", () => { try { d.open === first ? localStorage.removeItem(key) : localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) {} });
 });
 $("again").onclick = load;
 load(); setInterval(load, 30 * 60 * 1000); setInterval(() => data && ($("upd").textContent = `updated ${ago(data.now)} ago · refreshes every 30 min`), 30000);

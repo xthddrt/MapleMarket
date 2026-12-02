@@ -170,8 +170,11 @@ page = open(os.path.join(ROOT, "review", "buyers.html"), encoding="utf-8").read(
 secs = re.findall(r'<details class="sec" data-sec="(\w+)"><summary>([^<]+)', page)
 checks.append(("page: sections in order, each a toggle",
                [k for k, _ in secs], ["orders", "edge", "missed", "top", "holds", "flips"]))
-checks.append(("...open the first time: buy orders and holdings only; the choice kept",
-               ("const OPEN_FIRST = {orders: true, holds: true};" in page, "localStorage.setItem(key, d.open" in page,
+checks.append(("...open by default: buy orders only (owner, 2026-12-02: \"auto hide holdings tab\"); a choice kept only "
+               "when it differs; the window 3 h by default; no star on Listed",
+               ("const OPEN_FIRST = {orders: true};" in page and "d.open === first ? localStorage.removeItem(key)" in page
+                and "let hours = 3," in page and '<span class="star">*</span>' not in page,
+                "localStorage.setItem(key, d.open" in page,
                 page.count("<details") == 6, "<h2" in page), (True, True, True, False)))
 checks.append(("...holdings' Listed column; the account's dot amber and a badge in shop sell only mode",
                (">Listed</th>" in page, 'a.live ? "--ok" : a.up ? "--warn" : "--bad"' in page, "shop sell only</span>" in page),

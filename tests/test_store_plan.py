@@ -187,6 +187,7 @@ feed2 = {10: {"item_id": 10, "fair": 400_000}, 11: {"item_id": 11, "fair": 50_00
          2040556: {"item_id": 2040556, "fair": 30_000}}
 buys2 = [{"outcome": "bought", "item_id": i, "units": 1, "cost": 1000} for i in feed2]
 store.LIQUIDATION_TOP = False   # (the kind order these cases check: the rule before OWNER_DECISIONS 28)
+store.KIND_TIERS = True   # (and the kind tiers, before 2026-12-02)
 store.SLOTS = 2
 chosen, notes = store.plan(inv2, feed2, buys2)
 checks.append(("2 slots: the NX under 100k (50k) first, then the best scroll (30k); not the 400k NX nor the 9k scroll",
@@ -210,6 +211,7 @@ checks.append(("liquidation top, 3 slots: then the 30k scroll; the 9k scroll is 
                sorted(e["name"] for e in chosen), ["Cheap NX", "Dear NX", "Mid Scroll"]))
 store.traded_names = lambda: NAMES
 store.SLOTS = real
+store.KIND_TIERS = False
 
 # The cost of what we hold: each item's newest buys, as many units as held (owner, 2026-10-14: "some scrolls have been
 # bought at multiple different shops with different unit price points"; the all-time average counted sold units too)
@@ -291,11 +293,19 @@ _feed = {**{5000000 + k: {"item_id": 5000000 + k, "fair": 20_000 + k} for k in r
          2070000: {"item_id": 2070000, "fair": 700_000}}
 _pick = lambda n, listed=(): sorted(e["name"] for e in store.plan({**_gear, "deco": _nx(n)}, _feed, [], listed=listed)[0]
                                     if store.is_gear(e))
-checks.append(("20 NX: 18 NX listed, no equipment or stars",
+# (now: one tier by liquidation value, owner 2026-12-02: "going forward both stores just list their highest liquidatable
+#  value items. instead of nx scrolls first": the 900k, 700k, 500k and 300k pieces before any ~20k NX)
+checks.append(("by liquidation value (the default): 20 NX ~20k each, the 4 pieces of equipment and stars (300k-900k) "
+               "listed first, 14 NX in the slots left",
+               (store.KIND_TIERS, len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)),
+               (False, 18, ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"])))
+store.KIND_TIERS = True   # (the tiers before 2026-12-02: these three checks)
+checks.append(("tiers: 20 NX: 18 NX listed, no equipment or stars",
                (len(store.plan({**_gear, "deco": _nx(20)}, _feed, [])[0]), _pick(20)), (18, [])))
-checks.append(("17 NX: and the one most valuable piece of equipment (900k)", _pick(17), ["Gear 0"]))
-checks.append(("16 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
+checks.append(("tiers: 17 NX: and the one most valuable piece of equipment (900k)", _pick(17), ["Gear 0"]))
+checks.append(("tiers: 16 NX: and the 2 most valuable of equipment and stars (900k, the 700k stars), not 500k or 300k",
                _pick(16), ["Gear 0", "Subi Throwing-Stars"]))
+store.KIND_TIERS = False
 checks.append(("5 NX: and every piece of equipment and the stars (room for them all)", _pick(5),
                ["Gear 0", "Gear 1", "Gear 2", "Subi Throwing-Stars"]))
 checks.append(("... with one piece already in the store (filled again after a stop): the rest",

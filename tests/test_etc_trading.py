@@ -200,6 +200,20 @@ try:
                              {"slot": 1, "name": "Black Crystal Ore", "count": 45, "item_id": ORE2}]}
     try:
         store._BOUGHT_FOR["mtime"] = -1
+        # (now: one tier, the most mesos back if sold whatever the kind; owner, 2026-12-02: "going forward both stores just
+        #  list their highest liquidatable value items. instead of nx scrolls first")
+        got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
+        out_ = [n.split(":")[0] for n in notes if "slots with the most mesos back" in n]
+        check("by liquidation value (the default): the Mushmom Spore (3 x 352,999) gets a slot, then 17 of the 18 scrolls "
+              "(~49,500 each); the stars (44,550), one scroll and the NPC buy left out",
+              (store.KIND_TIERS, SPORE in [e["item_id"] for e in got],
+               sum(2040000 <= e["item_id"] <= 2040017 for e in got), STARS in [e["item_id"] for e in got],
+               ORE2 in [e["item_id"] for e in got], len(got), "Subi Throwing Stars" in out_, len(out_)),
+              (False, True, 17, False, False, 18, True, 2))
+        got, notes = store.plan(inv(15), feed2, buys + [npc_buy])
+        check("... 15 scrolls: the Spore, the 15, the stars, and the NPC buy in the slot left",
+              sorted(e["item_id"] for e in got if not 2040000 <= e["item_id"] <= 2049999), sorted([SPORE, STARS, ORE2]))
+        store.KIND_TIERS = True   # (the tiers before 2026-12-02: these checks below)
         got, notes = store.plan(inv(18), feed2, buys + [npc_buy])
         check("18 scrolls: they take every slot, though the Mushmom Spore (3 x 352,999) brings more back than any; "
               "the stars and the ore get none",
@@ -222,6 +236,7 @@ try:
               (False, ["Black Crystal Ore: sold to an NPC, bought to sell there (3,000 each there, 2,987 in our store)"]))
     finally:
         buyer.npc_price = _np
+        store.KIND_TIERS = False
 finally:
     store_policy._buys, store.partner_held_ids = _sp
 

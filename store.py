@@ -856,6 +856,11 @@ SLOTS = 18          # listings a store gets (owner, 2026-11-28: "go back to 18";
 NX_BIG = 100_000   # NX at or over this fair get a store slot after the scrolls and the cheaper NX (owner, 2026-10-16)
 LIQUIDATION_TOP = True   # the 18 by liquidation value (units x our list price), whatever the kind (OWNER_DECISIONS 28;
                          # False: NX under NX_BIG, then scrolls, then NX at NX_BIG+, OWNER_DECISIONS 20)
+KIND_TIERS = False   # the store's slots by kind first (True: the NX and stat scrolls, then in the slots they leave the
+# equipment, stars and bullets and Etc; owner, 2026-11-30). False: the highest liquidation value whatever the kind (owner,
+# 2026-12-02: "going forward both stores just list their highest liquidatable value items. instead of nx scrolls first";
+# Counterfeits' Serpent's Tongue, ~480k back if sold, waited unlisted while scrolls at 10-20k took the slots). Either way
+# what was bought to sell to an NPC only gets the slots nothing else needs
 SELL_NX = True    # (owner, 2026-10-16: "we buy and sell nx and stat scrolls", but trade_items.HOLD_IDS: held, never
                   #  listed; 2026-10-15 for a day: scrolls only, NX held)
 STORE_NAME = "Items"   # our store's name (store_name)
@@ -1142,8 +1147,11 @@ def plan(inventory, feed, buys, listed=(), split=()):
     # nx and scrolls then equipments + stars. so you would never list it if you can list anything else"). Until
     # 2026-11-30 the Etc items, the bullets and the rest were in the first tier.)
     npc_ = [e for e in cands if e["npc"]]
-    gear = [e for e in cands if not first_tier(e) and not e["npc"]]
-    rest = [e for e in cands if first_tier(e) and not e["npc"]]
+    if KIND_TIERS:
+        gear = [e for e in cands if not first_tier(e) and not e["npc"]]
+        rest = [e for e in cands if first_tier(e) and not e["npc"]]
+    else:   # (one tier: every kind by the mesos it brings back if sold, the most first; KIND_TIERS above)
+        gear, rest = [], sorted((e for e in cands if not e["npc"]), key=lambda e: (-e["proceeds"], -e["profit"]))
     chosen = rest[:slots]
     room = slots - len(chosen)
     chosen += gear[:room]
