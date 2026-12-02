@@ -33,9 +33,9 @@ def order(price, units=1, bundle=1, room=5, **kw):
     return cs.post_orders({"orders": [o]})["ids"][0]
 
 
-def beat(account, machine, mesos, held=0, available=True, slots=18):
+def beat(account, machine, mesos, held=0, available=True, slots=18, top=False):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
-                           "in_game": True, "slots": slots, "store_open": False})
+                           "in_game": True, "slots": slots, "store_open": False, "top": top})
 
 
 def pending(account):
@@ -214,6 +214,50 @@ traders._state.update(state=None, at=0.0)
 json.dump({"machine": MC, "server": "http://127.0.0.1:9", "token": "t0ken"}, open(cfgp, "w"))
 checks.append(("no server answer: buyer and seller (the lone buyer's ways)",
                (traders.beat(log=lambda *a: None), traders.role(), traders.may_list()), (False, "both", True)))
+
+# --- the top buyer (owner, 2026-12-01: "one is always the buyer if possible"; Counterfeits)
+clear()
+beat(B, MB, 5_000_000, held=3, slots=18)
+st = beat(C, MC, 1_000_000, held=10, slots=12, top=True)
+checks.append(("top buyer marked: before any purchase it is the buyer, though it holds more (10 against 3)",
+               (st["mode"], st["top"], st["buyer"], st["roles"]), ("top", C, C, {B: "seller", C: "buyer"})))
+t1 = order(600_000)
+checks.append(("an order the top buyer can afford (600k of 1M): its", (pending(C), pending(B)), (1, 0)))
+claim(C, MC)
+cs.order_results({"results": [{"id": t1, "result": "bought 1 at 600000"}], "machine": MC})
+beat(C, MC, 400_000, held=11, slots=12, top=True)
+t2 = order(900_000)
+checks.append(("one it can't (900k of 400k): whole to the other account", (pending(B), pending(C)), (1, 0)))
+claim(B, MB)
+cs.order_results({"results": [{"id": t2, "result": "bought 1 at 900000"}], "machine": MB})
+st = cs.trader_state(db, C)
+checks.append(("... whose purchase makes it the buyer: it stays buyer, the top buyer lists",
+               (st["buyer"], st["roles"]), (B, {B: "buyer", C: "seller"})))
+t3 = order(300_000)
+checks.append(("the next order the top buyer can afford (300k of 400k): back to it, whoever bought last",
+               (pending(C), pending(B)), (1, 0)))
+claim(C, MC)
+cs.order_results({"results": [{"id": t3, "result": "bought 1 at 300000"}], "machine": MC})
+st = beat(C, MC, 100_000, held=12, slots=12, top=True)
+checks.append(("... its purchase makes it the buyer again, the other lists", st["roles"], {B: "seller", C: "buyer"}))
+t4 = order(9_000_000)
+checks.append(("one neither can afford: to the buyer, which reports it", (pending(C), pending(B)), (1, 0)))
+claim(C, MC)
+st = beat(C, MC, 100_000, held=12, slots=12, top=False)
+t5 = order(200_000)
+checks.append(("no top buyer marked any more: the switch version (the buyer Counterfeits can't afford 200k: to Brahma)",
+               (st["mode"], pending(B), pending(C)), ("switch", 1, 0)))
+claim(B, MB)
+beat(C, MC, 100_000, held=12, slots=12, top=True)
+beat(B, MB, 4_000_000, held=3, available=False)
+t6 = order(5_000_000)
+checks.append(("the top buyer alone (Brahma out): buyer and seller, every order its", (cs.trader_state(db, C)["you"],
+               claim(C, MC)), ("both", [t6])))
+json.dump({"machine": MC, "server": BASE, "token": "t0ken"}, open(cfgp, "w"))
+cfg["top_buyer"] = True
+traders.beat(log=lambda *a: None)
+checks.append(("the runner's beat carries its config's top_buyer",
+               db.execute("SELECT top FROM traders WHERE account = ?", (C,)).fetchone()[0], 1))
 
 fails = 0
 for what, got, want in checks:

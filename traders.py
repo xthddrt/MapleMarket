@@ -13,9 +13,16 @@ items it holds and whether its store is open (central_server.trader_beat). The s
   (hand_on). The buyer keeps no store ("the buyer doesn't list a shop"); the seller lists what it holds. No items
   change hands between the accounts ("Keep, no trade").
 
+- the top buyer (owner, 2026-12-01: "one is always the buyer if possible ... every buy order they always check if one
+  of the accounts which you designate as top buyer has enough mesos. if it does it goes and buys and continues to buy
+  and the other account lists items. if it doesn't then the other account buys and stays buyer"; Counterfeits): with
+  one account's config saying "top_buyer", every order goes to it while its mesos cover it whole, whoever bought last;
+  one it can't goes to the other, which is the buyer until the top buyer next buys. No top buyer: the switch above.
+
 config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
     "store_slots": 12                 its store permit's slots (18 if not given)
+    "top_buyer": true                 this account is the top buyer (one account only)
 
 The buy triggers stay the one-account ones (buy_rule.ACCOUNTS 1; owner, 2026-12-01: "for now we will just stay with
 the 1 account buy triggers ... as i plan on only having 1 account list items for now"). A server without traders
@@ -71,7 +78,8 @@ def beat(log=print):
     if a is None:
         return False
     import sync_client
-    body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(), **STATUS}
+    body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
+            "top": bool(_cfg().get("top_buyer")), **STATUS}
     try:
         st = sync_client.post(sync_client.load_config(), "/api/traders/beat", body, timeout=10)
     except Exception as e:   # noqa: BLE001  (an older server, or out of reach: buyer and seller here, role())
