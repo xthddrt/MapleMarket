@@ -1541,11 +1541,14 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux4": "home-1-A", "linux": "home-1-B", "linux2": "home-1-C", "linux3": "home-1-D",
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C",
-    "richard-linux-6": "work-1"}
-PCS_RETIRED = {"linux3", "richard-linux", "linux-B"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
+    "richard-linux-6": "work-1",
+    "mini-5-6": "mini-5.1"}   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
+PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account
 #   (lucasleemewtwo, Google's recovery-phone checks) stopped; linux-B-6 (:6) took its place as mini-2 (owner, 2026-11-29:
 #   "update the pc tab in the website so it replaces the lucasleemewtwo account which is now going to not be running")
+#   mini-5: its :5 account (yadecuche) was banned by Nexon on 2026-11-30; mini-5-6 (:6, zenithplays250, moved from home-2-C)
+#   took its place as mini-5.1 (owner, 2026-12-01: "fully retire the last wayland", "on the pc tab name this mini-5.1")
 PC_ACCOUNTS = os.path.join(ROOT, "pc_accounts.json")   # {machine: its Google account}, on the server only (not in git): for a
                                                      # PC whose log hasn't named its account (pc_account)
 _ACCOUNTS = [0, {}]   # (the last pc_log id read for accounts, {machine: account})
