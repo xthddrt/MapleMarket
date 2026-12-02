@@ -917,10 +917,12 @@ def for_shop(rec, it, row, room, seller, units, ref=None):
 
 
 def own_store(seller):
-    """True if the seller is one of our money accounts (money_swap.ACCOUNTS: AMWF, Thrifty): its store sells our own
-    stock, buying it back pays the 3% fee for nothing (review L5, 2026-10-12)."""
+    """True if the seller is one of our own characters (money_swap.ACCOUNTS and trade_items.OUR_SELLERS: AMWF, Thrifty,
+    Brahma, Counterfeits): its store sells our own stock, buying it back pays the 3% fee for nothing (review L5,
+    2026-10-12)."""
     import money_swap
-    return (seller or "").strip().lower() in {a.lower() for a in money_swap.ACCOUNTS}
+    import trade_items
+    return (seller or "").strip().lower() in {a.lower() for a in tuple(money_swap.ACCOUNTS) + trade_items.OUR_SELLERS}
 
 
 def clear_box(hwnd):

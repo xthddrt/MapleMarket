@@ -158,6 +158,9 @@ orders.ORDER_LOG = os.path.join(TMP, "orders.jsonl")
 cfg = {"machine": MC, "money_account": True, "trade_account": C, "store_slots": 12}
 traders._cfg = lambda: dict(cfg)
 orders._cfg = lambda: dict(cfg)
+checks.append(("our own stores are never bought from: Counterfeits and Brahma, not another seller",
+               (buyer.own_store("Counterfeits"), buyer.own_store(" counterfeits "), buyer.own_store("Brahma"),
+                buyer.own_store("Kjnt")), (True, True, True, False)))
 checks.append(("config: the account and its slots", (traders.account(), traders.slots()), (C, 12)))
 checks.append(("a scraper is never a trader", (lambda: (cfg.update(scrape_only=True), traders.account(),
                                                         cfg.pop("scrape_only"))[1])(), None))

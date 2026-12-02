@@ -52,6 +52,7 @@ for _p in (os.path.join(RESEARCH, "equip_scrolled"), REPO):
 import data as ED  # noqa: E402
 import buy_rule as BR_  # noqa: E402  (the live rule's numbers, for the Equipment page)  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 import equip_feed as EF  # noqa: E402
+import trade_items  # noqa: E402  (OUR_SELLERS)
 
 WINDOW_H = 24      # the Equipment deviation tab's hours
 REPRICE_H = 4      # every row of the last REPRICE_H hours priced again at each run (owner, 2026-11-29: "Equipment window 4 h";
@@ -67,7 +68,7 @@ BASE_N = 50
 MIN_SIGMA_N = 30
 ASKS_SHOWN = 8
 ASK_LOG_MAX = math.log10(EF.ASK_MAX)
-OURS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits")   # (our own stores, as export_deviation.OURS)
+OURS = trade_items.OUR_SELLERS   # (our own stores, as export_deviation.OURS)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold", "w", "N"]   # (fair: our list fair, equip_feed.price's sell; N its weights)

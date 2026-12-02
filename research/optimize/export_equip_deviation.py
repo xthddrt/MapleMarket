@@ -51,6 +51,7 @@ import mm_paths  # noqa: E402
 import data as ED  # noqa: E402  (research/equip_scrolled/data.py: the stats' names, the scroll families, the middle copy)
 sys.path.insert(0, REPO)
 import equip_feed as EF  # noqa: E402
+import trade_items  # noqa: E402  (OUR_SELLERS)
 
 OUT = os.path.join(REPO, "central", "equip_deviation_web")
 FACTORS = os.path.join(REPO, "central", "equip_fair.pkl")
@@ -61,7 +62,7 @@ H = 3600 * 1000
 BASE_N = 50         # the item's clean normal price: the median of its last 50 clean normal sales (fundamental.clean_price)
 MIN_SIGMA_N = 30    # a kind of copy with fewer priced sales takes every priced sale's sigma
 ASKS_SHOWN = 8      # the cheapest identical listings shown beside a fair price (the evidence; the 10th percentile is among them)
-OURS = ("AMWF", "Thrifty", "Thrift", "Brahma", "Counterfeits")      # (as export_deviation.py)
+OURS = trade_items.OUR_SELLERS      # (as export_deviation.py)
 KINDS = ("clean", "clean, odd stats", "finished", "slots left", "no points")
 COLS = ["seen", "pc", "ch", "rm", "item", "copy", "kind", "price", "fair", "sd", "sigma_pct", "src", "n", "s24",
         "iid", "t", "cell", "sn", "kn", "ev", "seller", "shop", "c1", "sold"]
