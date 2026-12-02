@@ -763,16 +763,28 @@ class Handler(BaseHTTPRequestHandler):
             folder = FAIR
             path = os.path.join(folder, "items.json") if url.path.endswith("items") else backtest_file(query.get("key", [""])[0], folder)
             data = None
+            # (?days=N: only what a chart of the last N days needs, fair_item.trim; owner, 2026-12-02: the tab opens on 7
+            #  days "so less history is loaded each time")
+            try:
+                days = float(query.get("days", [""])[0] or 0) or None
+            except ValueError:
+                days = None
             if path and url.path.endswith("item") and os.path.isdir(os.path.join(folder, "hist")):
                 # (the lean refresh's files, research/lean/fair.py: an item's history file and its recent rows, put
                 #  together here as the one file export_fair.py wrote)
                 got = fair_item.assemble(folder, os.path.basename(path)[:-5])
+                if got is not None and days:
+                    fair_item.trim(got, fair_item.since_for(got, days))
                 data = json.dumps(got, separators=(",", ":"), ensure_ascii=False).encode() if got is not None else None
             elif path:
                 try:   # (a refresh can switch or remove the folder while this reads: then 404, not an error)
                     with open(path, "rb") as fh:
                         data = fh.read()
-                except OSError:
+                    if days and url.path.endswith("item"):
+                        got = json.loads(data)
+                        data = json.dumps(fair_item.trim(got, fair_item.since_for(got, days)), separators=(",", ":"),
+                                          ensure_ascii=False).encode()
+                except (OSError, ValueError, KeyError):
                     pass
             self.send(data if data is not None else {"error": "not found"}, code=200 if data is not None else 404)
         elif url.path in ("/api/deviation/curve", "/api/deviation/refit"):   # the S-curve's fit and its refit's state

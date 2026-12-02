@@ -87,3 +87,37 @@ def line_since(out, key, since_ms):
                 if pts and pts[0][0] <= since_ms:
                     break
     return pts
+
+
+DAY_MS = 86_400_000
+
+
+def trim(d, since_ms):
+    """assemble's item cut to what a chart from since_ms on needs (owner, 2026-12-02: the Fair tab "by default 7 days so
+    less history is loaded each time"; the busiest item, Orange Potion, was 10.3 MB whole): the quote points, sales and
+    time-limited rows from since_ms, the fair line from its last point before it, the offers still seen at or after it,
+    each one's equipment columns with it. In place; returns d."""
+    keep = lambda rows, at: [i for i, r in enumerate(rows) if r[at] is not None and r[at] >= since_ms]
+    kq, ks = keep(d["q"], 0), keep(d["sales"], 0)
+    ko = [i for i, r in enumerate(d["quotes"]) if r[1] is None or r[1] >= since_ms]   # (no last sight: still up)
+    f = d["fair"]
+    k = next((i for i, p in enumerate(f) if p[0] >= since_ms), len(f))
+    d["fair"] = f[max(0, k - 1):]
+    d["q"] = [d["q"][i] for i in kq]
+    d["sales"] = [d["sales"][i] for i in ks]
+    d["quotes"] = [d["quotes"][i] for i in ko]
+    d["timed"] = [r for r in d.get("timed") or [] if r[0] >= since_ms]
+    eq = d.get("eq")
+    if eq:
+        for name, idx in (("qf", kq), ("qd", kq), ("qp", kq), ("sf", ks), ("sd", ks), ("sp", ks), ("of", ko), ("od", ko)):
+            if name in eq:
+                eq[name] = [eq[name][i] for i in idx]
+    d["since_ms"] = since_ms
+    return d
+
+
+def since_for(d, days):
+    """The cut for a chart of the last `days` days from the export's time, an hour more (the chart's window ends at the
+    data's snapshot, a little before the export; each sale carries its own sold-after time, the fair line its point
+    before the cut)."""
+    return int(d["generated_ms"] - float(days) * DAY_MS - 3_600_000)

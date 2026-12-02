@@ -85,7 +85,7 @@
 const API = "/api/fair";
 const RANGES = [["24 h", 1], ["3 days", 3], ["7 days", 7], ["14 days", 14], ["All", null]];
 const S = {items: [], meta: null, sort: {k: "mesos_24h", dir: -1}, f: {q: "", cat: "", kind: "", priced: false}, view: [], sel: null,
-           ctx: false, log: false, robust: true, adj: true, rings: false, noEdge: true, range: 14, cache: {}, item: null, reloaded: null};
+           ctx: false, log: false, robust: true, adj: true, rings: false, noEdge: true, range: 7, cache: {}, item: null, reloaded: null};
 
 const chg = v => v == null ? "–" : `<span class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${v > 0 ? "+" : ""}${v.toLocaleString(undefined, {maximumFractionDigits: 1})}%</span>`;
 // [key, label, cell, class, first-click direction]
@@ -219,7 +219,7 @@ const vsFair = (pe, fv) => fv ? chg(100 * (pe / fv - 1)) : "–";
 const copyCell = (cf, cd) => `<td>${esc(cd || "–")}${cf ? ` <span class="muted">×${cf.toFixed(2)}</span>` : ""}</td>`;
 function salesTable(d) {
   const E = d.eq, rows = d.sales.map((r, i) => [r, i]).reverse();
-  return `<details style="margin-top:10px"><summary class="muted">Every sale (${fmt(rows.length)})</summary>
+  return `<details style="margin-top:10px"><summary class="muted">Every sale${d.since_ms ? ` since ${when(d.since_ms)}` : ""} (${fmt(rows.length)})</summary>
     <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>Seen</th><th>Kind</th><th class="num">Price each</th><th class="num">Qty</th>
     <th class="num">Total</th>${E ? "<th>Copy (stats, × typical)</th><th class=\"num\">Copy fair then</th>" : ""}<th class="num">Fair then</th><th class="num">vs fair</th><th class="num">Ch</th><th class="num">Rm</th><th>Sold after</th></tr></thead>
     <tbody>${rows.map(([[t, sa, k, pe, n, b, ch, rm, fv, fl], i]) => `<tr><td>${when(t)}</td><td>${esc(KIND[k] || k)}${fl.includes("a") ? ' <span class="muted">qty assumed</span>' : ""}</td>
@@ -228,7 +228,7 @@ function salesTable(d) {
 }
 function quotesTable(d, fairNow) {
   const E = d.eq && d.eq.of ? d.eq : null, rows = d.quotes.map((r, i) => [r, i]).reverse();
-  return `<details style="margin-top:6px"><summary class="muted">Every offer seen (${fmt(rows.length)})</summary>
+  return `<details style="margin-top:6px"><summary class="muted">Every offer seen${d.since_ms ? ` since ${when(d.since_ms)}` : ""} (${fmt(rows.length)})</summary>
     <div class="tbl" style="max-height:40vh;margin-top:6px"><table><thead><tr><th>First seen</th><th>Last seen</th><th class="num">Price each</th><th class="num">Qty</th>
     ${E ? "<th>Copy (stats, × typical)</th>" : ""}<th class="num">vs ${E ? "its copy's " : ""}fair now</th><th class="num">Ch</th><th class="num">Rm</th></tr></thead>
     <tbody>${rows.map(([[t0, t1, pe, n, b, ch, rm], i]) => `<tr><td>${when(t0)}</td><td>${t1 ? when(t1) : '<span class="pos">still up</span>'}</td>
@@ -252,9 +252,12 @@ const salesDots = d => { if (!d.s) d.s = (d.sales || []).map(r => [r[0], r[1], r
 
 async function showItem(key) {
   const n = ++seq;
-  if (!S.cache[key]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading ${esc(key)} …</span>`; }
+  // (only the range shown is loaded, the server's ?days=; owner, 2026-12-02: "by default 7 days so less history is
+  //  loaded each time and that wont slow the webpage down"; "All" loads the whole history. One copy kept per range)
+  const ck = key + "|" + S.range;
+  if (!S.cache[ck]) { S.item = null; $("#detail").innerHTML = `<span class="muted">Loading ${esc(key)} …</span>`; }
   let d;
-  try { d = S.cache[key] || (S.cache[key] = salesDots(await fetchItem(API, key))); }
+  try { d = S.cache[ck] || (S.cache[ck] = salesDots(await fetchItem(API, key, S.range))); }
   catch (e) { if (n === seq) $("#detail").innerHTML = `<p class="flag">Couldn't load the chart of ${esc(key)}: ${esc(e.message)}.</p>`; return; }
   if (n !== seq) return;
   const r = S.items.find(x => x.key === key);

@@ -25,8 +25,9 @@ async function getJSON(url) {
 }
 // An item's series from the same export as the items.json shown: every file carries the export's generated_ms;
 // when they differ (the export was replaced since the page loaded), items.json is loaded again first.
-async function fetchItem(api, key) {
-  const url = `${api}/item?key=${encodeURIComponent(key)}`;
+async function fetchItem(api, key, days) {
+  // (days: only the last days the chart shows, the server's ?days=: the Fair tab, 2026-12-02)
+  const url = `${api}/item?key=${encodeURIComponent(key)}` + (days ? `&days=${days}` : "");
   let d = await getJSON(url);
   if (d.generated_ms !== S.meta.generated_ms) {
     await reloadItems();
