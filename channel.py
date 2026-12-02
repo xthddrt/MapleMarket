@@ -137,15 +137,21 @@ MENU_AREA = (870, 500, 1070, 720)   # client x0, y0, x1, y1 where the game menu 
 CURSOR_REST = (683, 160)            # where the cursor goes when it's in MENU_AREA (the sky over the Entrance)
 
 
-def cursor_off_menu(hwnd):
+def cursor_off_menu(hwnd, to=None):
     """Move the cursor out of where the game menu opens (2026-10-14 14:31: left on the menu's 'GAME MENU' title, it hid
-    the title from menu_open, and 'Esc didn't open the game menu' cost three channels in a row)."""
+    the title from menu_open, and 'Esc didn't open the game menu' cost three channels in a row). to: the client point to
+    go to instead of CURSOR_REST (the next channel's button: owner, 2026-12-02, "the mouse moves very high then back to
+    the channel itself"). True if the cursor moved."""
     left, top, _, _ = sr.client_rect(hwnd)
     cx, cy = sr.gio.cursor_pos()
     x0, y0, x1, y1 = MENU_AREA
-    if left + x0 <= cx <= left + x1 and top + y0 <= cy <= top + y1:
-        sr.move_mouse(left + CURSOR_REST[0], top + CURSOR_REST[1])
-        time.sleep(0.15)
+    if not (left + x0 <= cx <= left + x1 and top + y0 <= cy <= top + y1):
+        return False
+    if to is None or (x0 <= to[0] <= x1 and y0 <= to[1] <= y1):
+        to = CURSOR_REST
+    sr.move_mouse(left + to[0], top + to[1])
+    time.sleep(0.15)
+    return to != CURSOR_REST
 
 
 LAST_ANCHOR = [None]   # where the Change Channel window last opened (it opens in the same place)
@@ -154,8 +160,13 @@ AIMED = [None]         # (that anchor, the point on the aimed channel's button t
 
 def open_window(hwnd, log=print, aim=None):
     """Open the Change Channel window (Esc, then Enter on CHANGE CHANNEL). Returns its anchor, or None. aim: a channel
-    whose button the cursor goes to while the window opens (where it opened last time)."""
-    cursor_off_menu(hwnd)
+    whose button the cursor goes to while the window opens (where it opened last time): straight there, if the cursor
+    has to leave the menu's place anyway."""
+    aim_at, AIMED[0] = None, None   # (not the last change's point, if the window is open already)
+    if aim is not None and LAST_ANCHOR[0] is not None:
+        x, y, w, h = button_box(LAST_ANCHOR[0], aim)
+        aim_at = (x + w // 2 + random.randint(-8, 8), y + h // 2)
+    placed = cursor_off_menu(hwnd, to=aim_at)   # (on the aimed button already: no move after Enter)
     f = sr.grab(hwnd)
     anchor = find_window(f)
     if anchor:
@@ -175,13 +186,13 @@ def open_window(hwnd, log=print, aim=None):
         sr.key_up("alt")
         _key("enter")
         AIMED[0] = None
-        if aim is not None and LAST_ANCHOR[0] is not None:
-            sr.react()   # (a buy trip: the hand moves once Enter is seen to open the window, not 1 ms after it)
-            x, y, w, h = button_box(LAST_ANCHOR[0], aim)
-            px, py = x + w // 2 + random.randint(-8, 8), y + h // 2
-            left, top, _, _ = sr.client_rect(hwnd)
-            sr.move_mouse(left + px, top + py)
-            AIMED[0] = (LAST_ANCHOR[0], (px, py))
+        if aim_at is not None:
+            if not placed:
+                sr.react()   # (a buy trip: the hand moves once Enter is seen to open the window, not 1 ms after it)
+                left, top, _, _ = sr.client_rect(hwnd)
+                sr.move_mouse(left + aim_at[0], top + aim_at[1])
+                placed = True
+            AIMED[0] = (LAST_ANCHOR[0], aim_at)
         anchor, f = _wait_for(hwnd, find_window, 2.0)
         if anchor:
             LAST_ANCHOR[0] = anchor
