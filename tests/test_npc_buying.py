@@ -8,6 +8,7 @@ order (buyer.on_page -> npc_offer), the buyer's check of it (order_units), the i
     python tests/test_npc_buying.py      ends with FAILURES: n
 """
 import os
+import time
 import sys
 import tempfile
 
@@ -103,6 +104,18 @@ checks.append(("... a copy whose serial config.local.json's npc_only holds (the 
                "sold to an NPC", (store.equip_fair(1040067, {"serial": "3cb6049d40d06903"}),
                                   store.npc_sell("equip", 1040067, {"serial": "3cb6049d40d06903"})), (None, True)))
 checks.append(("... another copy of the item: not", store.npc_only({"serial": "1111111111aaaaaa"}), False))
+import npc_trip  # noqa: E402
+_tab = store.server_tab
+store.server_tab = lambda tab: [{"item_id": 1040067, "copy": {"serial": "3cb6049d40d06903"}}] if tab == "equip" else []
+npc_trip._FORCED_AT[0] = 0.0
+held_now = npc_trip.owner_held()
+npc_trip._FORCED_AT[0] = time.time()
+held_again = npc_trip.owner_held()
+store.server_tab = lambda tab: [{"item_id": 1040067, "copy": {"serial": "1111111111aaaaaa"}}] if tab == "equip" else []
+npc_trip._FORCED_AT[0] = 0.0
+checks.append(("an npc_only copy held forces an NPC trip (whatever it brings), not again within 30 min, none without one",
+               (held_now, held_again, npc_trip.owner_held()), (True, False, False)))
+store.server_tab = _tab
 # the buyer keeps an order's purpose and serial with its buy (what the store reads back)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "buyer.py"), encoding="utf-8").read()
 checks.append(("buy_order_now logs the order's purpose and serial",

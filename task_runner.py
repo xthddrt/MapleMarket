@@ -656,6 +656,9 @@ try:
                         #  list a shop"; it waits in the game for orders. Holding nothing it logs out above, as the
                         #  lone buyer does, saving its login hours: HOME-1's review. Looked at again in a minute: made the
                         #  seller, its store opens then)
+                        import npc_trip
+                        if npc_trip.owner_held():   # (the owner's npc_only copies: to the NPC even with no store of ours)
+                            npc_trip.sell_held(hwnd, print)
                         next_store = time.time() + 60
                         continue
                     if in_game or login.ensure_in_game(hwnd, print):

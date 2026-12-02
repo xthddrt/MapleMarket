@@ -169,9 +169,24 @@ def _recover(hwnd, log):
         rm.back_into_market(hwnd, log)
 
 
+FORCED_EVERY_S = 1800   # an npc_only copy held: a trip whatever it brings, at most this often (one the NPC won't take
+_FORCED_AT = [0.0]      #  isn't tried again every minute)
+
+
+def owner_held():
+    """True while we hold an equipment copy of config.local.json's npc_only (the owner's one-offs) and a trip for it is
+    due (FORCED_EVERY_S since the last forced one)."""
+    import store
+    if time.time() - _FORCED_AT[0] < FORCED_EVERY_S:
+        return False
+    return any(store.npc_only(s.get("copy")) for s in store.server_tab("equip") or [])
+
+
 def sell_held(hwnd, log=print):
     """Before a store opens (store.open_own; owner, 2026-11-25): what we sell to an NPC (store.npc_bound) sold there
-    when it brings store.NPC_TRIP_MIN or more. The mesos it brought (0: no trip)."""
+    when it brings store.NPC_TRIP_MIN or more, or at once whatever it brings while we hold an npc_only copy (owner,
+    2026-12-02, orders 795, 796, 797 and 799: "they are garbage ... whichever account owns them on the next run they
+    should go to npc and directly liquidate them"). The mesos it brought (0: no trip)."""
     import store
     import store_policy
     import sync_client
@@ -188,11 +203,15 @@ def sell_held(hwnd, log=print):
         return 0
     items = store.npc_bound(inv, listing)
     value = sum(units * npc for _, _, units, npc in items)
-    if value < store.NPC_TRIP_MIN:
+    forced = bool(items) and owner_held()   # (nothing the NPC would take: no trip, forced or not)
+    if value < store.NPC_TRIP_MIN and not forced:
         if items:
             log(f"  to sell to an NPC: {len(items)} items, {value:,} there (a trip from {store.NPC_TRIP_MIN:,})")
         return 0
-    log(f"=== to the NPC first: {len(items)} items, {value:,} there: " + ", ".join(f"{u} x {n}" for _, n, u, _ in items))
+    if forced:
+        _FORCED_AT[0] = time.time()
+    log(f"=== to the NPC first{' (an npc_only copy held: whatever it brings)' if forced and value < store.NPC_TRIP_MIN else ''}: "
+        f"{len(items)} items, {value:,} there: " + ", ".join(f"{u} x {n}" for _, n, u, _ in items))
     try:
         got = trip(hwnd, items, log)
     except Failed as e:
