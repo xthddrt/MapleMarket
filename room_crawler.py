@@ -1569,6 +1569,7 @@ def buy_in_shop(hwnd, anchor, shop_orders, t0, room, by_server=None):
             print(f"  fast buy: {o['seller']}'s shop has no {o['item_name']} at {o['price']:,} by the server's list: "
                   "gone before we got here")
             buyer.order_gone(o, "sold before we got there (the server's list of its shop has no such offer)")
+            buyer.miss_shot(hwnd, o["id"], "gone by the server's list")   # (its shop's window on screen)
             continue
         if got is False:   # (another seller's shop opened: the order's shop looked for in the room)
             print(f"  fast buy: the server's list of this shop has no {o['item_name']} at {o['price']:,}; reading the "

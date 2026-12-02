@@ -71,8 +71,13 @@ clear()
 st = beat(C, MC, 50_000)
 checks.append(("one live account: it is buyer and seller ('both'), no buyer named", (st["you"], st["buyer"]), ("both", None)))
 o2 = order(400_000)
-checks.append(("one live account: an order it can't afford still goes to it (it reports it can't afford it)",
-               claim(C, MC), [o2]))
+# (owner, 2026-12-02: "if it is not acted upon by any account it stays as a buy order outstanding. any time any account
+#  either has the mesos or meets the criteria to puruse it they should"; was: it went to it, which closed it)
+checks.append(("one live account: an order it can't afford (400k on 50k) waits open, not counted, not given",
+               (pending(C), claim(C, MC), db.execute("SELECT status FROM buy_orders WHERE id = ?", (o2,)).fetchone()[0]),
+               (0, [], "open")))
+beat(C, MC, 500_000)
+checks.append(("... its mesos up to 500k: its poll counts it, its claim gets it", (pending(C), claim(C, MC)), (1, [o2])))
 clear()
 
 # --- two live, none has bought yet: the one holding fewer items is the buyer
@@ -114,8 +119,9 @@ checks.append(("an order not bought doesn't change the buyer", cs.trader_state(d
 
 # --- nobody can afford it: the buyer still gets it (and reports it can't)
 o6 = order(9_000_000)
-checks.append(("an order neither can afford (9M): to the buyer, which reports it", (pending(B), pending(C)), (1, 0)))
-claim(B, MB)
+checks.append(("an order neither can afford (9M): waits open, nobody's poll counts it, nobody's claim gets it",
+               (pending(B), pending(C), claim(B, MB), claim(C, MC)), (0, 0, [], [])))
+cs.order_results({"results": [{"id": o6, "result": "test: closed"}], "machine": MB})
 
 # --- mesos not known yet: counted as enough (the runner checks them itself before the trip)
 beat(B, MB, None, held=11)
@@ -138,7 +144,10 @@ st = beat(C, MC, 500_000, available=False)
 checks.append(("Counterfeits can't take orders (its login limit): Brahma alone, buyer and seller",
                (st["live"], cs.trader_state(db, B)["you"], st["you"]), ([B], "both", None)))
 o9 = order(7_000_000)
-checks.append(("... every order to whoever claims (Brahma), affordable or not", claim(B, MB), [o9]))
+checks.append(("... Brahma alone: an order it can't afford (7M on 4.4M) waits open", claim(B, MB), []))
+beat(B, MB, 8_000_000, held=11)
+checks.append(("... and is its once its mesos cover it (8M)", claim(B, MB), [o9]))
+cs.order_results({"results": [{"id": o9, "result": "test: closed"}], "machine": MB})
 beat(C, MC, 500_000)
 db.execute("UPDATE traders SET at = '2026-01-01T00:00:00Z' WHERE account = ?", (B,))
 db.commit()
@@ -195,24 +204,34 @@ checks.append(("hand_to: Brahma can afford 4M, nobody 5M", (traders.hand_to(4_00
 o10 = order(2_000_000, room=9)
 db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ? WHERE id = ?", (MC, o10))
 db.commit()
-o10row = dict(zip(("id", "item_name", "price"), (o10, "Item 2000000", 2_000_000)))
-handed = traders.hand_on([o10row], log=lambda *a: None)
-row = db.execute("SELECT status, for_account FROM buy_orders WHERE id = ?", (o10,)).fetchone()
-checks.append(("hand_on: an order Counterfeits can't afford goes whole to Brahma", ([o["id"] for o in handed], tuple(row)),
-               ([o10], ("open", B))))
+traders.release([{"id": o10, "item_name": "Item 2000000", "price": 2_000_000}], log=lambda *a: None)
+row = db.execute("SELECT status, for_account, claimed_by, result FROM buy_orders WHERE id = ?", (o10,)).fetchone()
+checks.append(("release: an order Counterfeits (500k) can't afford is open again for anyone",
+               (row[:3], row[3].startswith("open again: Counterfeits can't afford it (2,000,000; 500,000 mesos)")),
+               (("open", None, None), True)))
+checks.append(("... Brahma (4.4M) counts and takes it, Counterfeits not", (pending(C), pending(B), claim(C, MC),
+                                                                            claim(B, MB)), (0, 1, [], [o10])))
 o11 = order(6_000_000, room=10)
 db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ? WHERE id = ?", (MC, o11))
 db.commit()
-traders.hand_on([{"id": o11, "item_name": "Item 6000000", "price": 6_000_000}], log=lambda *a: None)
-row = db.execute("SELECT status, result FROM buy_orders WHERE id = ?", (o11,)).fetchone()
-checks.append(("hand_on: one nobody can afford is done, not bought", (row[0], row[1].startswith("not bought: no account")),
-               ("done", True)))
+traders.release([{"id": o11, "item_name": "Item 6000000", "price": 6_000_000}], log=lambda *a: None)
+checks.append(("release: one nobody can afford (6M) waits open, not done", (db.execute(
+    "SELECT status FROM buy_orders WHERE id = ?", (o11,)).fetchone()[0], pending(B), pending(C)), ("open", 0, 0)))
+cs.order_results({"results": [{"id": o11, "result": "test: closed"}], "machine": MB})
 # Brahma goes away: Counterfeits alone
 db.execute("UPDATE traders SET available = 0 WHERE account = ?", (B,))
 db.commit()
 traders.beat(log=lambda *a: None)
 checks.append(("Brahma gone: Counterfeits is buyer and seller, not 'multi'", (traders.role(), traders.multi()),
                ("both", False)))
+# order 788 (2026-12-01 23:29 CST): Counterfeits alone and short, Brahma back 20 s later: the order waits for Brahma
+o12 = order(2_000_000, room=11)
+checks.append(("Counterfeits alone (500k): a 2M order waits open, not given to it", (pending(C), claim(C, MC)), (0, [])))
+beat(B, MB, 4_400_000, held=11)
+checks.append(("... Brahma back (4.4M): its poll counts it, its claim gets it", (pending(B), claim(B, MB)), (1, [o12])))
+db.execute("UPDATE traders SET available = 0 WHERE account = ?", (B,))
+db.commit()
+traders.beat(log=lambda *a: None)
 # an older server (no /api/traders/beat): buyer and seller, as before
 traders._state.update(state=None, at=0.0)
 json.dump({"machine": MC, "server": "http://127.0.0.1:9", "token": "t0ken"}, open(cfgp, "w"))
@@ -245,8 +264,8 @@ cs.order_results({"results": [{"id": t3, "result": "bought 1 at 300000"}], "mach
 st = beat(C, MC, 100_000, held=12, slots=12, top=True)
 checks.append(("... its purchase makes it the buyer again, the other lists", st["roles"], {B: "seller", C: "buyer"}))
 t4 = order(9_000_000)
-checks.append(("one neither can afford: to the buyer, which reports it", (pending(C), pending(B)), (1, 0)))
-claim(C, MC)
+checks.append(("one neither can afford (9M): waits open, nobody's poll counts it", (pending(C), pending(B)), (0, 0)))
+cs.order_results({"results": [{"id": t4, "result": "test: closed"}], "machine": MC})
 st = beat(C, MC, 100_000, held=12, slots=12, top=False)
 t5 = order(200_000)
 checks.append(("no top buyer marked any more: the switch version (the buyer Counterfeits can't afford 200k: to Brahma)",
@@ -255,8 +274,9 @@ claim(B, MB)
 beat(C, MC, 100_000, held=12, slots=12, top=True)
 beat(B, MB, 4_000_000, held=3, available=False)
 t6 = order(5_000_000)
-checks.append(("the top buyer alone (Brahma out): buyer and seller, every order its", (cs.trader_state(db, C)["you"],
-               claim(C, MC)), ("both", [t6])))
+checks.append(("the top buyer alone (Brahma out): buyer and seller; a 5M order on its 100k waits open, not its",
+               (cs.trader_state(db, C)["you"], claim(C, MC)), ("both", [])))
+cs.order_results({"results": [{"id": t6, "result": "test: closed"}], "machine": MC})
 json.dump({"machine": MC, "server": BASE, "token": "t0ken"}, open(cfgp, "w"))
 cfg["top_buyer"] = True
 traders.beat(log=lambda *a: None)
@@ -311,6 +331,48 @@ traders.hand_held([{"id": h7, "item_id": NX, "item_name": "NX hat", "price": 1_0
 row = db.execute("SELECT status, result FROM buy_orders WHERE id = ?", (h7,)).fetchone()
 checks.append(("hand_held with no other account: done, not bought, saying why",
                (row[0], "holds NX buys back" in row[1]), ("done", True)))
+
+# --- an order not got stays open within its hour (owner, 2026-12-02: "if a buy order was not acted on for whatever reason.
+#     or acted on and not completed and is still active, then it just stays as an outstanding buy order which whichever
+#     account can get it should go to get it within the 60 minutes its last seen")
+checks.append(("still_open: failed, error, no box, can't afford, the login limit: open; bought, sold, not seen, too old, "
+               "declined, our own store: done",
+               [orders.still_open(r) for r in ("failed: couldn't get into room 16", "error: TimeoutError: x",
+                                                "not bought: no confirmation box", "not bought: the money account can't afford it",
+                                                "not bought: the login limit (16 h in any 24 h): 15.8 h", "bought 1 at 5",
+                                                "not bought: sold before the click", "not bought: sold before we got there (x)",
+                                                "not seen: the shop or the offer wasn't there when the money account looked",
+                                                "skipped: seen 91 min before", "declined by the buy rule here",
+                                                "not bought: our own money account's store")],
+               [True] * 5 + [False] * 7))
+clear()
+beat(B, MB, 9_000_000)
+r1 = order(100_000, room=13, seen_at="2026-12-02T10:00:00Z")
+r1b = order(100_000, room=13, seen_at="2026-12-02T10:40:00-06:00")
+checks.append(("the same offer seen again: the same order, its last sighting moved on (its hour from then)",
+               (r1b, db.execute("SELECT seen_at FROM buy_orders WHERE id = ?", (r1,)).fetchone()[0]),
+               (r1, "2026-12-02T10:40:00-06:00")))
+for k in range(cs.MAX_TRIES):
+    db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ? WHERE id = ?", (MB, r1))
+    db.commit()
+    cs.order_results({"results": [{"id": r1, "result": "open again: failed: couldn't get into room 13", "release": True}],
+                      "machine": MB})
+row = db.execute("SELECT status, result FROM buy_orders WHERE id = ?", (r1,)).fetchone()
+checks.append((f"opened again {cs.MAX_TRIES - 1} times, then done at the {cs.MAX_TRIES}rd try",
+               (row[0], row[1].endswith(f"({cs.MAX_TRIES} tries)")), ("done", True)))
+r2 = order(100_000, room=14)
+db.execute("UPDATE buy_orders SET status = 'claimed', claimed_by = ?, claimed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', "
+           "'-11 minutes') WHERE id = ?", (MC, r2))
+db.commit()
+beat(B, MB, 9_000_000)
+row = db.execute("SELECT status, claimed_by, result FROM buy_orders WHERE id = ?", (r2,)).fetchone()
+checks.append(("a claim with no result 11 min on (its runner stopped mid-trip): open again at the next beat",
+               (row[0], row[1], row[2].startswith("open again: its trip never reported")), ("open", None, True)))
+src = open(os.path.join(ROOT, "room_mover.py"), encoding="utf-8").read()
+checks.append(("room_mover: a trip's misses that may still be up and the login limit's are opened again",
+               ("again = [o for o in whole if orders.still_open(results.get(o[\"id\"]))]" in src,
+                "traders.release(batch, log, {o[\"id\"]: f\"{traders.account()}: {why}\" for o in batch})" in src),
+               (True, True)))
 
 fails = 0
 for what, got, want in checks:

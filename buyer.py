@@ -998,6 +998,8 @@ def buy_order_now(hwnd, anchor, order, row, quantity, room, listed=False):
     finally:
         _TRACE[0] = None
     _end_trace(trace, rec["outcome"], hwnd)
+    if rec["outcome"] != "bought":
+        miss_shot(hwnd, order["id"], rec["outcome"], (trace.first if trace else None,))
     if rec["outcome"] == "bought":
         held_recent(order["item_id"])   # (loads _bought if it isn't yet)
         _bought.append((time.time(), order["item_id"], units))
@@ -1195,6 +1197,28 @@ def _saver():
 
 threading.Thread(target=_saver, daemon=True, name="trigger-shots").start()
 
+# A buy order not bought, on screen (owner, 2026-12-02: "make sure when we are getting new error or missing trades we are
+# taking screenshot for investigation"): the page at its offer (if we got that far) and the screen as it ended, in
+# captures/<day>/failed/<time>_order<id>_<n>_<why>.png; pc_share sends those to the server (kept a week, as every failure
+# shot) and the Buyers tab shows them with the order. Only misses: a bought order keeps none (SAVE_SHOP_IMAGES, the owner's
+# 2026-11-24 "don't have it screenshot anything that isn't going to be saved in server").
+MISS_SHOTS = True
+_SHOT_IDS = set()   # the orders shot already (one set of pictures an order)
+
+
+def miss_shot(hwnd, order_id, why, frames=()):
+    """A buy order not bought (why): frames taken before (its offer's page) and the screen now, saved as failure shots.
+    Never in the way of the trip."""
+    if not MISS_SHOTS or order_id is None or order_id in _SHOT_IDS:
+        return
+    _SHOT_IDS.add(order_id)
+    try:
+        shots = [f for f in frames if f is not None] + ([sr.grab(hwnd)] if hwnd is not None else [])
+        for n, f in enumerate(shots, 1):
+            _SAVE_Q.put((sr.capture_path("failed", what=f"order{order_id}_{n}_{str(why)[:40]}"), f))
+    except Exception:   # noqa: BLE001
+        pass
+
 
 class Trace:
     """One buy trigger's record (see TRIGGER_DIR above)."""
@@ -1205,7 +1229,7 @@ class Trace:
         self.dir = os.path.join(sr.CAPTURE_DIR, now.strftime("%Y-%m-%d"), TRIGGER_DIR,
                                 f"{now.strftime('%H%M%S_%f')[:10]}_{kind}_{name}")
         os.makedirs(self.dir, exist_ok=True)
-        self.t0, self.n = time.time(), 0
+        self.t0, self.n, self.first = time.time(), 0, None   # (first: the opening screen, kept for a miss: miss_shot)
         with open(os.path.join(self.dir, "trigger.json"), "w", encoding="utf-8") as fh:
             json.dump(info, fh, indent=1, default=str)
 
@@ -1239,7 +1263,9 @@ def _new_trace(kind, info, hwnd=None, what="trigger: the page as read"):
     """A new trigger record, its first picture the screen now (the page just read); None if it can't be made."""
     try:
         t = Trace(kind, info)
-        t.step(what, sr.grab(hwnd) if hwnd is not None and sr.SAVE_SHOP_IMAGES else None)
+        frame = sr.grab(hwnd) if hwnd is not None and (sr.SAVE_SHOP_IMAGES or MISS_SHOTS and kind == "order") else None
+        t.first = frame if MISS_SHOTS else None
+        t.step(what, frame)
         return t
     except Exception:   # noqa: BLE001
         return None

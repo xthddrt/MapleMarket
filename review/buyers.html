@@ -53,6 +53,8 @@
   details.sec > summary { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
   details.sec > summary .hint { font-weight: 400; font-size: 12px; color: var(--muted); }
   .star { color: var(--muted); }
+  .shots { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .shots img { height: 160px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; display: block; }
 </style>
 </head>
 <body>
@@ -64,7 +66,7 @@
   <div class="ctl"><span class="muted">Window</span><span id="win"></span><button id="again">Refresh now</button><span class="muted" id="upd"></span></div>
   <div class="accts" id="accts"><span class="muted">Loading…</span></div>
   <div class="card sum" id="sum"></div>
-  <details class="sec" data-sec="orders"><summary>Buy orders <span class="hint">click a row for its item's last 7 days</span></summary>
+  <details class="sec" data-sec="orders"><summary>Buy orders <span class="hint">click a row for its item's last 7 days and, for a miss, its screenshots</span></summary>
   <div class="tbl"><table><thead><tr><th class="l">Order</th><th class="l">Account</th><th class="l">Item</th><th>Price</th><th>Fair</th><th>Exp. profit</th><th class="l">Verdict</th><th class="l">What the packets show</th><th>Seen → order</th><th>Order → in shop</th><th>Order → bought</th><th class="l">Result (the buyer's)</th></tr></thead><tbody id="orders"></tbody></table></div></details>
   <details class="sec" data-sec="edge"><summary>Market edge: what the buy rule would take, ours against the market's</summary>
   <div class="tbl"><table><thead><tr><th class="l">Kind</th><th>Ours, units</th><th>Ours, profit</th><th>Market's, units</th><th>Market's, profit</th><th>Our share of profit</th><th>Seen, not sold, units</th><th>Its profit</th></tr></thead><tbody id="edge"></tbody></table></div></details>
@@ -201,10 +203,14 @@ async function drawChart(id) {
   }
   if (!$(`chart-${id}`)) return;
   if (c.error) { el.innerHTML = `<span class="err">${esc(c.error)}</span>`; return; }
+  const sh = c.shots || {}, src = n => `/api/buyers/shot?machine=${encodeURIComponent(sh.machine)}&name=${encodeURIComponent(n)}`;
+  const o = data.orders.find(x => x.id === id), missed = o && !["bought", "bought_part", "waiting", "on_trip"].includes(o.verdict);
+  const shots = (sh.names || []).length ? `<div class="shots">${sh.names.map(n => `<a href="${src(n)}" target="_blank" title="${esc(n)}"><img src="${src(n)}" alt="${esc(n)}" loading="lazy"></a>`).join("")}</div>`
+    : missed ? `<div class="muted" style="margin-top:6px">No screenshots of this order (misses are shot from 2026-12-02 on, kept a week).</div>` : "";
   const W = 900, H = 240, L = 70, R = 12, T = 12, B = 26, now = Date.now(), t0 = now - 7 * 864e5;
   const pts = c.sales.filter(s => s[0] >= t0), fair = c.fair;
   const vals = pts.map(s => s[1]).concat(fair.map(f => f[1]), [c.order.price, c.order.fair].filter(v => v));
-  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>`; return; }
+  if (!vals.length) { el.innerHTML = `<span class="muted">${esc(c.note || "No sales or fair line in 7 days.")}</span>${shots}`; return; }
   const sorted = vals.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
   let lo = Math.min(q(0.02), c.order.price || Infinity), hi = Math.max(q(0.98), c.order.fair || 0);
   const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
@@ -221,7 +227,7 @@ async function drawChart(id) {
     <path d="${line}" fill="none" stroke="var(--fair)" stroke-width="2"/>
     <path d="M${x(c.order.at)} ${y(c.order.price) - 7} l7 7 l-7 7 l-7 -7 z" fill="var(--bad)" stroke="var(--panel)" stroke-width="2"><title>our order: ${fmt(c.order.price)} each (fair then ${fmt(c.order.fair)})</title></path>
   </svg><div class="legend"><span><i style="background:var(--fair)"></i>fair</span><span><i style="background:var(--sale);height:8px;width:8px;border-radius:50%"></i>sales (${pts.length})</span>
-  <span><i style="background:var(--bad);height:8px;width:8px;transform:rotate(45deg)"></i>our order's price</span><span>${esc(c.note || "")}</span></div>`;
+  <span><i style="background:var(--bad);height:8px;width:8px;transform:rotate(45deg)"></i>our order's price</span><span>${esc(c.note || "")}</span></div>${shots}`;
 }
 
 async function load() {

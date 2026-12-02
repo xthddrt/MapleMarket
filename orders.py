@@ -61,6 +61,17 @@ def sends_orders():
     return bool(c.get("scrape_only")) or (bool(c.get("send_buy_orders", True)) and not c.get("money_account"))
 
 
+def still_open(result):
+    """True for an order's result that may leave its offer still up, so the order stays open for any account (owner,
+    2026-12-02: "if a buy order was not acted on for whatever reason. or acted on and not completed and is still active,
+    then it just stays as an outstanding buy order which whichever account can get it should go to get it within the 60
+    minutes its last seen"): failed, an error, no box, can't afford, the login limit. Not: bought, sold (before we got
+    there or the click), not seen there, too old (skipped), declined by the buy rule, our own store."""
+    r = (result or "").lower()
+    return not (r.startswith(("bought", "skipped", "declined")) or "sold" in r or "not seen" in r
+                or "own money account" in r)
+
+
 def max_age_s():
     """Orders seen longer ago than this aren't served: config order_max_age_min, 60 by default (owner, 2026-10-14: 1 h,
     was 30 min; 2026-10-13: "stale after 30 min"; 2026-10-12: 3 min). The newest are served first (the server's
@@ -263,11 +274,13 @@ def claim():
             return fresh
 
 
-def report(batch, results, passing=False, to_account=None, units=None):
+def report(batch, results, passing=False, to_account=None, units=None, release=False):
     """results: {order id: text}. passing: this account couldn't afford them and leaves them to the other buyer (two
     buyers, neither the shop: the orders stay open for it; central_server.order_results). Returns {order id (str):
-    [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told)."""
-    extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {})}
+    [machines that have passed it]} for passed orders ({} otherwise, or if the server couldn't be told). release: we
+    can't afford them: open again for any account that can (central_server._goes_to)."""
+    extra = {**({"pass": True} if passing else {}), **({"to_account": to_account} if passing and to_account else {}),
+             **({"release": True} if release else {})}
     units = units or {}   # ({order id: units left}: a partly bought order's whole bundles handed on, 2026-10-15)
     body = {"results": [dict({"id": o["id"], "result": results.get(o["id"], "no result")}, **extra,
                              **({"units": units[o["id"]]} if o["id"] in units else {})) for o in batch],

@@ -9,8 +9,8 @@ items it holds and whether its store is open (central_server.trader_beat). The s
   buyer until switch"). An order goes to it while its mesos cover the WHOLE order, else whole to the other account
   ("Whole order to seller"), whose purchase makes it the buyer: the switch. The server knows before anyone goes ("that
   should be an immediate response to the server and not the buyer finds out they don't have enough mesos at the click
-  in the store"); an account whose mesos ran short since its last beat hands the order on itself before the trip
-  (hand_on). Both list what they hold for now (buyer_store, BUYER_STORE; owner, 2026-12-02: "both open shops"); with
+  in the store"); an order an account can't afford (its mesos short since its last beat) is opened again for any
+  account that can, now or later in its hour (release). Both list what they hold for now (buyer_store, BUYER_STORE; owner, 2026-12-02: "both open shops"); with
   it off the buyer keeps no store ("the buyer doesn't list a shop"). No items
   change hands between the accounts ("Keep, no trade").
 
@@ -163,7 +163,7 @@ def role():
 
 
 def multi():
-    """True while two or more accounts are live: an order this one can't afford goes whole to another (hand_on)."""
+    """True while two or more accounts are live (an order this one can't afford is opened again for another: release)."""
     st = state()
     return account() is not None and st is not None and len(st.get("live") or []) >= 2
 
@@ -274,27 +274,23 @@ def hand_to(cost, kind=None):
     return rows[0]["account"] if rows else None
 
 
-def hand_on(cant, log=print):
-    """Orders we can't afford whole, each handed whole to another live account that can (open again for it only:
-    central_server.order_results' to_account); one nobody can afford is done "not bought". Returns the orders handed."""
+def release(batch, log=print, said=None):
+    """Orders we didn't get whose offer may still be up (orders.still_open; said: {order id: why}, default: we can't
+    afford it): open again for any account, now or when one comes within its hour, the server giving each only to an
+    account whose last mesos cover it (central_server._goes_to; owner, 2026-12-02: "if it is not acted upon by any
+    account it stays as a buy order outstanding. any time any account either has the mesos or meets the criteria to
+    pursue it they should"). Was: handed to another live account, else closed (order 788, 2026-12-01: Rower at 145,000,
+    closed "can't afford" by Counterfeits 20 s before Brahma was back from a restart). Our beat goes first, so the
+    server has our mesos now and doesn't give back what we can't afford."""
     import orders
     me, mesos = account(), _mesos()
-    handed = []
-    for o in cant:
-        cost = order_cost(o)
-        to = hand_to(cost)
-        have = f"{mesos:,}" if mesos is not None else "?"
-        if to is None:
-            orders.report([o], {o["id"]: f"not bought: no account can afford it ({cost:,}; {me} has {have})"})
-            log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): no account can afford it ({cost:,})")
-            continue
-        orders.report([o], {o["id"]: f"not bought: {me} can't afford it ({cost:,}; {have} mesos): handed to {to}"},
-                      passing=True, to_account=to)
-        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): {me} can't afford it ({cost:,}): handed to {to}")
-        handed.append(o)
-    if handed:
-        beat_now()
-    return handed
+    beat(log)
+    have = f"{mesos:,}" if mesos is not None else "?"
+    said = said or {o["id"]: f"{me} can't afford it ({order_cost(o):,}; {have} mesos)" for o in batch}
+    orders.report(batch, {k: f"open again: {v}" for k, v in said.items()}, release=True)
+    for o in batch:
+        log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): {said[o['id']]}: open again for any account "
+            "that can")
 
 
 def hand_held(batch, log=print):

@@ -70,6 +70,9 @@ def no_trip(result):
 def from_result(o):
     """An order's verdict before its buyer PC has judged it: from its status and result text."""
     r = o.get("result") or ""
+    seen = utc(o.get("seen_at") or o.get("created_at"))
+    if o.get("status") == "open" and seen and time.time() - seen > 3600:
+        return "too_old"   # (nobody could take it within its hour: it stays open, not counted, and is never gone for)
     if o.get("status") in ("open", "claimed"):
         return "waiting" if o.get("status") == "open" else "on_trip"
     if r.startswith("bought"):
@@ -479,6 +482,7 @@ def selfcheck():
     assert no_trip("not bought: the money account can't afford it") == "no_mesos"
     assert from_result({"status": "done", "result": "bought 1 at 5"}) == "bought"
     assert from_result({"status": "open"}) == "waiting"
+    assert from_result({"status": "open", "created_at": "2026-01-01T00:00:00Z"}) == "too_old"
     assert _clip([[0, 10], [20, 30]], 5, 25) == 10
     h = holdings({"taken_at": "2026-12-01T00:00:00Z", "items": json.dumps([{"item_id": 1, "units": 1, "name": "a"},
                                                                              {"item_id": 1, "units": 1}])},

@@ -231,7 +231,12 @@ def judge(o, ev, me=None):
                         f"; we were buying {len(mine)} other slot{'s' if len(mine) != 1 else ''} first" if mine
                         else "; before our click") + who)
                     break
-        if out["verdict"] is None:
+        if out["verdict"] is None and not any(sl == k for _, sl in buys) and no_trip(o.get("result")):
+            # (not gone for on purpose: order 800, 2026-12-02 00:07 CST, its 11,111 short after the other order in the
+            #  same shop took 15,555 of our 25,445)
+            out["verdict"] = no_trip(o.get("result"))
+            out["detail"] = f"in the shop with it up; not clicked: {o.get('result')}"
+        elif out["verdict"] is None:
             out["verdict"] = "not_bought_inside"
             out["detail"] = "the item was up and we didn't get it (" + ("our click on it didn't go through" if any(
                 sl == k for _, sl in buys) else "no click on it") + ")"

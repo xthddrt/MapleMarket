@@ -2564,6 +2564,9 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
         if not money_swap.dual():
             if online.available() < online.NEED_S:
                 why = online.why()
+                if traders.account() is not None:   # (open again for an account that can go: traders.release)
+                    traders.release(batch, log, {o["id"]: f"{traders.account()}: {why}" for o in batch})
+                    continue
                 orders.report(batch, {o["id"]: f"not bought: {why}" for o in batch})
                 for o in batch:
                     log(f"  order {o['id']} ({o['item_name']} at {o['price']:,}): not bought: {why}")
@@ -2614,12 +2617,19 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             #  can't afford, costs no login)
             LOG_IN[0](batch[0]["channel"])
         results = order_trip(hwnd, batch, log, db) if batch else {}
+        for o in batch:   # (every miss on screen once: the ones not shot in the shop yet, as the trip ended)
+            if not (results.get(o["id"]) or "").startswith("bought"):
+                buyer.miss_shot(hwnd, o["id"], results.get(o["id"]) or "no result")
         if money_swap.dual() or traders.multi():   # (the game said "not enough mesos": that order handed on too)
             short = [o for o in batch if buyer.out_of_mesos((results.get(o["id"]) or "").replace("not bought: ", ""))]
             cant += short
             batch = [o for o in batch if o not in short]
         part = [o for o in batch if o["id"] in rest and (results.get(o["id"]) or "").startswith("bought")]
         whole = [o for o in batch if o not in part]
+        again = [o for o in whole if orders.still_open(results.get(o["id"]))] if traders.account() is not None else []
+        if again:   # (not got, its offer maybe still up: open again for any account within its hour, orders.still_open)
+            traders.release(again, log, {o["id"]: results.get(o["id"]) or "no result" for o in again})
+            whole = [o for o in whole if o not in again]
         if whole:
             orders.report(whole, results)
         for o in whole:
@@ -2638,8 +2648,8 @@ def _serve_orders(hwnd, log=print, first=None, stay=False, before_trip=None):
             # for with the order, which the shop's first hour always refused, and the order was lost)
             pass_on(hwnd, cant, log)
             cant = []
-        elif cant and traders.multi():   # (the other buyer/seller account goes for it: traders.hand_on)
-            traders.hand_on(cant, log)
+        elif cant and traders.account() is not None:   # (open again for any account that can afford it, live now or
+            traders.release(cant, log)                  #  back later: traders.release; was only while two were live)
             cant = []
         if cant:
             orders.report(cant, {o["id"]: "not bought: the money account can't afford it" for o in cant})

@@ -865,6 +865,9 @@ def post_orders(body):
                     "ORDER BY id DESC LIMIT 1",
                     (row["channel"], row["room"], row["seller"], row["slot"], row["item_id"], row["price"])).fetchone()
                 if same:
+                    # (seen again: its hour counts from now, owner 2026-12-02: "within the 60 minutes its last seen")
+                    db.execute("UPDATE buy_orders SET seen_at = ? WHERE id = ? AND ? IS NOT NULL AND (seen_at IS NULL OR "
+                               "julianday(?) > julianday(seen_at))", (row["seen_at"], same[0], row["seen_at"], row["seen_at"]))
                     ids.append(same[0])
                     continue
                 cur = db.execute(f"INSERT INTO buy_orders (created_at, {', '.join(ORDER_COLS)}) VALUES "
@@ -1009,6 +1012,32 @@ def _affords(t, cost):
     return t["mesos"] is None or t["mesos"] >= cost   # (mesos not known yet: it checks them itself before the trip)
 
 
+MAX_TRIES = 3          # an order opened again (release) this many times is done
+CLAIM_STALE_S = 600    # a claimed order with no result this long after its claim (its runner stopped mid-trip) is open again
+
+
+def reopen_stale_claims(db):
+    """Claimed orders with no result CLAIM_STALE_S after their claim: open again for any account (owner, 2026-12-02:
+    "acted on and not completed and is still active, then it just stays as an outstanding buy order"). The number."""
+    n = db.execute("UPDATE buy_orders SET status = 'open', claimed_by = NULL, claimed_at = NULL, for_account = NULL, "
+                   "result = 'open again: its trip never reported (claimed ' || claimed_by || ')' WHERE status = 'claimed' "
+                   "AND julianday(claimed_at) < julianday('now') - ? / 86400.0", (CLAIM_STALE_S,)).rowcount
+    return n
+
+
+def _goes_to(o, live, account):
+    """True if open order o goes to `account` now: route_order's (anyone's while fewer than two are live), and, one not
+    handed to it (for_account), only while its last mesos cover it (owner, 2026-12-02: "if it is not acted upon by any
+    account it stays as a buy order outstanding. any time any account either has the mesos or meets the criteria to
+    pursue it they should": an order nobody can afford waits open for the first that can, within its hour; was: it went
+    to someone anyway, who closed it "can't afford", order 788 20 s before Brahma was back from a restart)."""
+    to = route_order(o, live)
+    if not (to == account and account is not None if to is not None else len(live) < 2):
+        return False
+    me = next((t for t in live if t["account"] == account), None)
+    return bool(o.get("for_account")) or me is None or _affords(me, order_cost(o))
+
+
 def route_order(o, live):
     """The account an open order goes to now; None: anyone's (fewer than two live traders, none holding its kind back);
     NOBODY: every live one holds its kind back (it waits). An order handed to one account (for_account) stays its."""
@@ -1078,6 +1107,7 @@ def trader_beat(body):
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
                     top, holds))
+        stale = reopen_stale_claims(db)
         live = _live_traders(db)
         if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
             # (two live and neither marked yet: the buyer (the top buyer, else by fewest items), made once and kept until a
@@ -1086,7 +1116,7 @@ def trader_beat(body):
                        (_trader_buyer(live),))
         db.commit()
         state = trader_state(db, account)
-    if (old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
+    if (stale or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
             or bool(old[3]) != bool(top) or (old[4] or "[]") != holds):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
@@ -1136,8 +1166,7 @@ def claim_orders(body):
                     cand = [dict(zip(cols, r)) for r in db.execute(
                         f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND (for_account IS NULL OR "
                         "for_account = ?) ORDER BY id", (account,))]
-                    goes = lambda r: (lambda to: to == account if to is not None else len(live) < 2)(route_order(r, live))
-                    cand = [r for r in cand if (account is not None or len(live) < 2) and goes(r)]
+                    cand = [r for r in cand if _goes_to(r, live, account)]
                     if not cand:
                         return {"orders": []}
                     ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (cand[0]["channel"], cand[0]["room"])]
@@ -1169,6 +1198,7 @@ def order_results(body):
     2 buyers and one tries to buy something ... and does not have enough mesos, that becomes a buy trigger for the other
     buyer account"): the order stays claimed (the other can still take it), the account added to its passed_by; with
     "to_account" (the first pass): open again for that account only (for_account), shop or buyer (owner, 2026-10-15).
+    "release": this account can't afford it: open again for any account (_goes_to: one whose mesos cover it).
     -> {"done": n, "passed": {order id: [machines that passed it]}}."""
     passed = {}
     machine = str(body.get("machine") or "")
@@ -1179,6 +1209,18 @@ def order_results(body):
                 new = str(r["result"])[:500]
                 old = db.execute("SELECT status, result, passed_by FROM buy_orders WHERE id = ?", (int(r["id"]),)).fetchone()
                 if old and old[0] == "done" and str(old[1] or "").startswith("bought") and not new.startswith("bought"):
+                    continue
+                if r.get("release") and not (old and old[0] == "done"):
+                    # (not got, its offer maybe still up: open again for any account, _goes_to gives it to one that can;
+                    #  after MAX_TRIES it's done, so a shop we can't buy from doesn't take every trip for its hour)
+                    who = json.loads((old[2] if old else None) or "[]") + [machine or "?"]
+                    if len(who) >= MAX_TRIES:
+                        db.execute("UPDATE buy_orders SET status = 'done', result = ?, passed_by = ?, done_at = "
+                                   f"{UTC_NOW} WHERE id = ?", (f"{new} ({len(who)} tries)", json.dumps(who), int(r["id"])))
+                        continue
+                    db.execute("UPDATE buy_orders SET status = 'open', for_account = NULL, claimed_by = NULL, claimed_at = "
+                               "NULL, result = ?, passed_by = ? WHERE id = ?", (new, json.dumps(who), int(r["id"])))
+                    passed[str(r["id"])] = who
                     continue
                 if r.get("pass") and not (old and old[0] == "done"):
                     who = json.loads((old[2] if old else None) or "[]")
@@ -2999,7 +3041,7 @@ class Handler(review_server.Handler):
                     n_all, oldest = db.execute(f"SELECT COUNT(*), MIN(created_at) FROM buy_orders WHERE status = 'open' AND "
                                                f"{mine}", (account,)).fetchone()
                     n = n_all if max_age is None else db.execute(
-                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(created_at) >= "
+                        f"SELECT COUNT(*) FROM buy_orders WHERE status = 'open' AND {mine} AND julianday(COALESCE(seen_at, created_at)) >= "
                         "julianday('now') - ? / 86400.0", (account, float(max_age))).fetchone()[0]
                     live = _live_traders(db)
                     if live:
@@ -3007,12 +3049,12 @@ class Handler(review_server.Handler):
                         #  route_order: the seller's poll stays quiet while the buyer can afford them, and nobody's for
                         #  a kind it holds back)
                         cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id")
-                        age = "" if max_age is None else " AND julianday(created_at) >= julianday('now') - ? / 86400.0"
+                        age = "" if max_age is None else (" AND julianday(COALESCE(seen_at, created_at)) >= julianday('now') - "
+                                                          "? / 86400.0")   # (its hour from its last sighting)
                         rs = [dict(zip(cols, r)) for r in db.execute(
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
                             (account,) + (() if max_age is None else (float(max_age),)))]
-                        n = sum(1 for r in rs if (lambda to: to == account and account is not None if to is not None
-                                                  else len(live) < 2)(route_order(r, live)))
+                        n = sum(1 for r in rs if _goes_to(r, live, account))
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).
                     # Was: only 'open' ones counted, so the slower buyer's poll dropped to 0 the moment the other claimed
@@ -3184,11 +3226,19 @@ class Handler(review_server.Handler):
             finally:
                 db.close()
             return self.send(body)
-        if url.path in ("/buyers", "/api/buyers", "/api/buyers/chart"):   # the Buyers tab (buyers.py)
+        if url.path in ("/buyers", "/api/buyers", "/api/buyers/chart", "/api/buyers/shot"):   # the Buyers tab (buyers.py)
             if not self.authorized():
                 return None
             if url.path == "/buyers":
                 return self.send(open(BUYERS_PAGE, "rb").read(), "text/html; charset=utf-8")
+            if url.path == "/api/buyers/shot":   # (an order's screenshot: a buyer PC's failure shot)
+                q = parse_qs(url.query)
+                name = os.path.basename(q.get("name", [""])[0])
+                try:
+                    with open(os.path.join(PC_SHOTS, _machine(q.get("machine", [""])[0]), name), "rb") as f:
+                        return self.send(f.read(), "image/jpeg", cache="private, max-age=86400")
+                except (OSError, ValueError):
+                    return self.send({"error": "no such screenshot"}, code=404)
             try:
                 return self.send(buyers_api(url))
             except (ValueError, KeyError, sqlite3.Error) as e:
@@ -3257,8 +3307,16 @@ def buyers_api(url):
             central = _central_ro()
             try:
                 table = _load_json(os.path.join(ROOT, "equip_deviation_web", "equip_feed.json"))
-                return buyers.chart(db, central, review_server.FAIR, table, int(q.get("order", ["0"])[0]),
-                                    lambda i: i in _equip_ids()) or {"error": "no such order"}
+                oid = int(q.get("order", ["0"])[0])
+                out = buyers.chart(db, central, review_server.FAIR, table, oid, lambda i: i in _equip_ids())
+                if out is None:
+                    return {"error": "no such order"}
+                # (its screenshots, a miss's: buyer.miss_shot, sent by the buyer PC as failure shots)
+                m = db.execute("SELECT claimed_by FROM buy_orders WHERE id = ?", (oid,)).fetchone()[0]
+                d = os.path.join(PC_SHOTS, _machine(m)) if m else None
+                out["shots"] = {"machine": m, "names": sorted(n for n in (os.listdir(d) if d and os.path.isdir(d) else [])
+                                                               if f"_order{oid}_" in n)}
+                return out
             finally:
                 central.close()
         hours = float(q.get("hours", ["12"])[0])

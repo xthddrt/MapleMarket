@@ -54,6 +54,36 @@ checks.append(("game_io/linux.py: inputs noted for buyer accounts only",
                'INPUTS = [0, bool(_CFG.get("trade_account")) and not _CFG.get("scrape_only")]' in src and
                "    if INPUTS[1]:\n        _note_input()" in src, True))
 
+# a missed order's screenshots (buyer.miss_shot; owner, 2026-12-02: "when we are getting new error or missing trades we are
+# taking screenshot for investigation"): the opening frame and the screen now, once an order, as failure shots
+import time  # noqa: E402
+import numpy as np  # noqa: E402
+import buyer  # noqa: E402
+import shop_reader as sr  # noqa: E402
+shots = tempfile.mkdtemp()
+grab, cpath = sr.grab, sr.capture_path
+sr.grab = lambda hwnd: np.zeros((4, 4, 3), np.uint8)
+sr.capture_path = lambda kind, what=None, **k: os.path.join(shots, f"{kind}_{what}.png")
+try:
+    buyer.miss_shot(1, 801, "not bought: sold before the click", (np.ones((4, 4, 3), np.uint8),))
+    buyer.miss_shot(1, 801, "again")
+    for _ in range(50):
+        if len(os.listdir(shots)) >= 2:
+            break
+        time.sleep(0.05)
+    time.sleep(0.2)
+    checks.append(("miss_shot: the opening frame and the screen now, once an order, named for the order",
+                   sorted(os.listdir(shots)), ["failed_order801_1_not bought: sold before the click.png",
+                                               "failed_order801_2_not bought: sold before the click.png"]))
+finally:
+    sr.grab, sr.capture_path = grab, cpath
+src = open(os.path.join(ROOT, "buyer.py"), encoding="utf-8").read()
+checks.append(("buy_order_now: a miss is shot with its opening frame",
+               'miss_shot(hwnd, order["id"], rec["outcome"], (trace.first if trace else None,))' in src, True))
+src = open(os.path.join(ROOT, "room_mover.py"), encoding="utf-8").read()
+checks.append(("_serve_orders: every order not bought is shot as its trip ends",
+               'buyer.miss_shot(hwnd, o["id"], results.get(o["id"]) or "no result")' in src, True))
+
 fails = 0
 for name, got, want in checks:
     ok = got == want
