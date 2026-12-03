@@ -127,11 +127,16 @@ if ! up; then
     # Chrome hands Nexon's nxl:// link back to the launcher through xdg-open: the one handler that takes it, a list of
     # default programs that names only it, and the launcher's script. (All of ~/.local/share/applications and the
     # desktop's own mimeapps.list went inside: this PC's other programs and its default ones; code review, 2026-11-22)
+    # The handler file is this display's own, written here, not the PC's: Wine's or an old setup's can name one display's
+    # prefix (HOME-2, 2026-12-03: its WINEPREFIX was :5's, seen by every sandbox, and :6's nxl link would have gone to a
+    # prefix not there). Inside, WINEPREFIX is this display's (--setenv below), which linux/nexon-launcher takes.
     extra=()
-    nxl=$HOME/.local/share/applications/$(xdg-mime query default x-scheme-handler/nxl 2>/dev/null)
-    if [ -f "$nxl" ]; then
+    if [ -e "$HOME/.local/bin/nexon-launcher" ]; then
+        nxl=$HOME/.local/share/applications/nexon-launcher-nxl.desktop
+        printf '[Desktop Entry]\nType=Application\nName=Nexon Launcher (nxl links)\nExec=%s %%u\nMimeType=x-scheme-handler/nxl;\nNoDisplay=true\nTerminal=false\n' \
+            "$HOME/.local/bin/nexon-launcher" > "$STATE/nexon-launcher-nxl.desktop"
         printf '[Default Applications]\nx-scheme-handler/nxl=%s\n' "${nxl##*/}" > "$STATE/mimeapps.list"
-        extra+=(--ro-bind "$nxl" "$nxl" --ro-bind "$STATE/mimeapps.list" "$HOME/.config/mimeapps.list")
+        extra+=(--ro-bind "$STATE/nexon-launcher-nxl.desktop" "$nxl" --ro-bind "$STATE/mimeapps.list" "$HOME/.config/mimeapps.list")
     fi
     [ -e "$HOME/.local/bin/nexon-launcher" ] &&
         extra+=(--ro-bind "$HOME/.local/bin/nexon-launcher" "$HOME/.local/bin/nexon-launcher")

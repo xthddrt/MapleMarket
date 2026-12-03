@@ -17,8 +17,12 @@
 #        to DIR instead (git worktree move): on HOME-2, "move_display.sh 9" first frees ~/MapleMarket-5 for :5
 #   --dry-run   what it would do; nothing changes
 #
-# Refused while :N runs (its sandbox, or a runner, keeper, uploader or own_display.sh working in its checkout). Stopped half
-# way: run it again; each step done is skipped. After it, the display's runner starts from DIR (linux/NEW_PC_SETUP.md 4.7).
+# Refused while :N runs (its sandbox, or a runner, keeper, uploader or own_display.sh working in its checkout), and while any
+# program works in what moves or holds a file of it open (another display's buyer reading its database). The display's own
+# systemd timers that run from there (made with systemd-run: the buyer report) are stopped first and made again from DIR after.
+# Other checkouts' config paths into what moved (a buyer's "crawl_db") are made to name the new place, each change shown.
+# Stopped half way: run it again; each step done is skipped. After it, the display's runner starts from DIR
+# (linux/NEW_PC_SETUP.md 4.7).
 set -u
 usage() { sed -n '8,18p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
@@ -55,6 +59,43 @@ busy() {   # :N's sandbox up, or its runner, keeper, uploader, own_display.sh or
     done
     return 1
 }
+holders() {   # $@: what moves; any program working in it or holding a file of it open: listed, 0
+    local out; out=$(python3 "$WALLS" users "$@") && return 1
+    echo "  working in what moves, or holding its files open (stop them first):"
+    printf '%s\n' "$out" | awk -F'\t' '{printf "    pid %s: %s (%s)\n", $1, $2, $3}'
+    return 0
+}
+# (:N's systemd user units running from what moves: HOME-1's :8 buyer report, a transient timer every 5 minutes in its
+#  checkout, 2026-12-03. Transient ones are stopped before the move and made again from DIR after it; one from a unit file
+#  stops the move: its file names the old path)
+STOPS=() AGAIN=()
+plan_units() {   # $1 old, [--main]
+    local out unit timer active kind cmd
+    out=$(python3 "$WALLS" units "$N" "$1" "$TO" ${2:-}) && return 0
+    while IFS=$'\t' read -r unit timer active kind cmd; do
+        [ "$kind" = transient ] || die "$unit runs from $1 and comes from a unit file (systemctl --user cat $unit): change its paths to $TO by hand, then run this again; nothing moved"
+        say "$unit$( [ "$timer" != - ] && echo " (started by $timer)") runs from $1: stopped before the move, made again from $TO after it"
+        STOPS+=($( [ "$timer" != - ] && echo "$timer") "$unit") AGAIN+=("$cmd")
+    done <<< "$out"
+}
+stop_units() {   # (a transient timer's service goes when the timer stops: each on its own, a service gone already is no error)
+    local u; for u in "${STOPS[@]}"; do
+        if [ -n "$DRY" ]; then echo "  would: systemctl --user stop $u"
+        elif systemctl --user is-active -q "$u" || systemctl --user list-units --all --no-legend "$u" | grep -q .; then
+            systemctl --user stop "$u" 2>/dev/null; fi
+    done
+}
+start_units() {
+    local c
+    for c in "${AGAIN[@]}"; do
+        if [ -n "$DRY" ]; then echo "  would: $c"
+        elif bash -c "$c" >/dev/null 2>&1; then say "made again: $c"
+        else say "COULDN'T make it again; run it by hand: $c"; fi
+    done
+}
+repoint() {   # OLD NEW pairs: other checkouts' config paths into what moved (a buyer's crawl_db), made to name the new place
+    python3 "$WALLS" repoint "$@" ${DRY:+--dry-run} | while read -r l; do echo "  ${DRY:+would repoint: }${DRY:-repointed: }$l"; done
+}
 finish() {
     [ -n "$DRY" ] && { echo "dry run: nothing changed"; exit 0; }
     local got; got=$(python3 "$WALLS" checkout "$N" 2>/dev/null)
@@ -76,7 +117,13 @@ if [ -n "$FROM" ] && [ "$FROM" != "$MAIN" ]; then
     [ -e "$TO" ] && die "$TO exists (python3 linux/display_walls.py whose $TO): give another with --to DIR, or move that one first; nothing moved"
     [ -f "$FROM/.git" ] || die "$FROM isn't a worktree of $MAIN: nothing moved"
     why=$(busy "$FROM") && die ":$N is running: $why; nothing moved"
-    do_ git -C "$MAIN" worktree move "$FROM" "$TO" || die "git worktree move failed; nothing moved"
+    holders "$FROM" && die "programs use $FROM (above): stop them, then run this again; nothing moved"
+    plan_units "$FROM"
+    stop_units
+    do_ git -C "$MAIN" worktree move "$FROM" "$TO" ||
+        die "git worktree move failed; nothing moved. Stopped for it, to be started again from $FROM: ${STOPS[*]:-none}"
+    start_units
+    repoint "$FROM" "$TO"
     finish
 fi
 
@@ -103,6 +150,14 @@ if [ -e "$TO" ]; then
     say "$TO is this move's, half done: going on"
 fi
 why=$(busy "$MAIN") && die ":$N is running: $why; nothing moved"
+# (what moves: DATA and the top-level databases; the PC's checkout itself stays)
+items=("${DATA[@]}")
+for f in "$MAIN"/*.db "$MAIN"/*.db-wal "$MAIN"/*.db-shm "$MAIN"/*.db-journal "$MAIN"/market.db.before-*; do
+    [ -e "$f" ] && items+=("${f#"$MAIN"/}")
+done
+present=(); for i in "${items[@]}"; do [ -e "$MAIN/$i" ] && present+=("$MAIN/$i"); done
+[ ${#present[@]} -eq 0 ] || ! holders "${present[@]}" || die "programs use :$N's files in $MAIN (above): stop them, then run this again; nothing moved"
+plan_units "$MAIN" --main
 
 # -- 2. its checkout: a worktree of main on a branch of its own, the PC's .venv (code, read only)
 if [ ! -e "$TO/.git" ]; then
@@ -132,12 +187,9 @@ EOF
     fi
 fi
 
-# -- 4. its data, moved (one file system: a rename, nothing copied)
-items=("${DATA[@]}")
-for f in "$MAIN"/*.db "$MAIN"/*.db-wal "$MAIN"/*.db-shm "$MAIN"/*.db-journal "$MAIN"/market.db.before-*; do
-    [ -e "$f" ] && items+=("${f#"$MAIN"/}")
-done
-left=()
+# -- 4. its data, moved (one file system: a rename, nothing copied); its timers stopped first, made again from DIR after
+stop_units
+left=() moved=()
 for i in "${items[@]}"; do
     [ -e "$MAIN/$i" ] || [ -L "$MAIN/$i" ] || continue
     if [ -e "$TO/$i" ]; then
@@ -147,8 +199,10 @@ for i in "${items[@]}"; do
     [ "$(dirname "$TO/$i")" = "$TO" ] || do_ mkdir -p "$(dirname "$TO/$i")"
     do_ mv "$MAIN/$i" "$TO/$i" || die "moving $i failed: run this again (what moved stays moved)"
     [ -n "$DRY" ] || echo "  moved $i"
+    moved+=("$MAIN/$i" "$TO/$i")
 done
 [ ${#left[@]} -eq 0 ] || say "in both $MAIN and $TO, left in $MAIN for a look: ${left[*]}"
+[ ${#moved[@]} -eq 0 ] || repoint "${moved[@]}"
 
 # -- 5. the main config: the PC's keys only (the old one kept in the display's sandbox state)
 if [ -n "$DRY" ]; then
@@ -181,4 +235,5 @@ while IFS= read -r line; do
     rest+=("$line")
 done < <(git -C "$MAIN" status --porcelain --ignored --untracked-files=normal 2>/dev/null)
 [ ${#rest[@]} -eq 0 ] || { echo "  in $MAIN still (not moved: the PC's, or a local edit; look before deleting anything):"; printf '    %s\n' "${rest[@]}"; }
+start_units
 finish

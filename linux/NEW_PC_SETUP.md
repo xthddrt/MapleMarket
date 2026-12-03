@@ -330,8 +330,12 @@ cd ~/MapleMarket && linux/move_display.sh N
 - Where `~/MapleMarket-N` is another display's (HOME-2's `~/MapleMarket-5` is `:9`'s), move that one first:
   `linux/move_display.sh 9`, then `linux/move_display.sh 5`.
 
-The machine name stays, so its uploads go on under it. It refuses a running display. Then its runner starts from
-`~/MapleMarket-N` (4.7), and the report has no `note ... the PC's own` line.
+The machine name stays, so its uploads go on under it. It refuses a running display, and any program working in what moves or
+holding a file of it open (another display's buyer reading its database: it lists them). The display's own timers that run
+from there (made with `systemd-run`: `mm-buyer-report-N`) are stopped first and made again from `~/MapleMarket-N` after, the
+same schedule; one from a unit file stops the move. Another checkout's config path into what moved (a buyer's `crawl_db`) is
+made to name the new place, each change shown. Then its runner starts from `~/MapleMarket-N` (4.7), and the report has no
+`note ... the PC's own` line.
 
 ## 7. What is walled off
 
@@ -340,10 +344,12 @@ and account, logs, captures, `market.db`), its Wine prefix `~/.wine-nexon-N` (th
 Chrome folder `~/.config/google-chrome-maple-N` (`:5`: no `-5`), its sandbox state `~/.config/maple-sandbox-N` (each account's
 identity: machine id, MAC, host name, board, Windows ids; each account's game marks), its VPN namespace `mmN` with its own
 Mysterium sign-in and exit history, its X server `:N`, its systemd scopes `mmN-*`, and its own download of Nexon's installer
-(deleted once installed: two downloads of the same size differed in their bytes, 2026-12-03).
+(deleted once installed: every download is stamped, the same size and signer but its own sha256: HOME-1's and HOME-2's seven,
+2026-12-03).
 
 **Inside its sandbox** (`linux/sandbox.sh`), the game, the launcher and Chrome see none of the home folder but their own prefix
-and Chrome folder, their own `/tmp` with only their own X socket, no `/run/user` (no D-Bus, keyring or agents), their own
+and Chrome folder, their own nxl:// handler file (written for the display: the PC's can name another display's prefix), their
+own `/tmp` with only their own X socket, no `/run/user` (no D-Bus, keyring or agents), their own
 network (pasta, inside the display's VPN), their own identity, and the real CPU and GPU.
 
 **Read by every display alike, written by none:** the system's programs (Ubuntu, Wine, Chrome, Mesa), the PC's checkout
@@ -354,7 +360,8 @@ checked against their published checksums, the same bytes for anyone anywhere).
 **The checks:**
 - `python3 linux/display_walls.py`: every prefix, Chrome folder, account and checkout config on this PC, and anything two of them
   share: the same install value in two prefixes or Chrome folders (a copy), the same game mark or identity value for two accounts,
-  two displays on one VPN exit, two displays installed from one installer file, one config linked into two checkouts, one name,
+  two displays on one VPN exit, two displays installed from one installer file, a config path into another display's checkout
+  (a buyer's `crawl_db` reading a scraper's database), one config linked into two checkouts, one name,
   account or prefix in two configs. `nothing shared`, or what to fix. `python3 linux/display_walls.py checkout N`: display
   `:N`'s checkout (the one whose config names its prefix).
 - `python3 linux/display_walls.py check N PREFIX`: run by the sandbox before each start; a display built fresh that shares an

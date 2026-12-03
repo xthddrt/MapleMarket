@@ -308,6 +308,13 @@ try:
         os.makedirs(os.path.join(main, d))
         open(os.path.join(main, d, "a.txt"), "w").write(d)
     open(os.path.join(main, "templates", "dots.json"), "w").write('{"learned": 1}\n')
+    # (:8 a buyer reading the scrapers' databases directly, HOME-1 2026-12-03: one gone, :9's, and the PC's checkout's :5's)
+    eight = os.path.join(M, "MapleMarket-8")
+    os.makedirs(eight)
+    crawl = ["~/MapleMarket-3/market.db", "~/MapleMarket-5/market.db", "~/MapleMarket/market.db"]
+    json.dump({"machine": "home-x-d", "google_account": "eight@x.com", "wine_prefix": "~/.wine-nexon-8", "crawl_db": crawl},
+              open(os.path.join(eight, "config.local.json"), "w"))
+    open(os.path.join(nine, "market.db"), "w").write("nine")
     env = dict(os.environ, HOME=M, XDG_RUNTIME_DIR=os.path.join(M, "run"), MM_MAIN=main)
     sh = lambda script, *a: subprocess.run(["bash", os.path.join(ROOT, "linux", script), *a], env=env, capture_output=True, text=True,
                                            stdin=subprocess.DEVNULL)
@@ -324,11 +331,27 @@ try:
     check("new_display.sh: a rebuild of :5 given :9's checkout: refused before anything is set aside", (r.returncode, "is :9's checkout" in r.stdout), (1, True))
     r = sh("move_display.sh", "5", "--dry-run")
     check("move: the default ~/MapleMarket-5 is :9's here: refused, nothing moved", (r.returncode, "isn't :5's" in r.stdout), (1, True))
+    rep = walls().splitlines()
+    check("walls: a buyer's crawl_db into another display's checkout, and into the PC's checkout's database: SHARED; one gone: a note",
+          (sorted(ln.split("reads ")[1].split(":")[0] for ln in rep if ln.startswith("SHARED") and "crawl_db reads" in ln),
+           [ln for ln in rep if ln.startswith("note") and "MapleMarket-3/market.db, which isn't there" in ln] != []),
+          (["~/MapleMarket-5/market.db", "~/MapleMarket/market.db"], True))
+    holder = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1]); print('open', flush=True); time.sleep(60)",
+                               os.path.join(nine, "market.db")], stdout=subprocess.PIPE, text=True, cwd=M)
+    holder.stdout.readline()
+    r = sh("move_display.sh", "9")
+    holder.kill()
+    holder.wait()
+    check("move: refused while a program holds a file of it open (another display's buyer reading its database); nothing moved",
+          (r.returncode, "programs use" in r.stdout, f"pid {holder.pid}" in r.stdout, os.path.exists(nine)), (1, True, True, True))
     r = sh("move_display.sh", "9")
     nine_now = os.path.join(M, "MapleMarket-9")
     check("move: :9, in a checkout of its own named after another number, renamed to ~/MapleMarket-9 with everything in it",
           (r.returncode, os.path.exists(nine), json.load(open(os.path.join(nine_now, "config.local.json")))["machine"], walls("checkout", "9")),
           (0, False, "home-x-e", nine_now))
+    check("move: the buyer's crawl_db path into the renamed checkout names the new one (~/ kept, the list's order kept), the move says so",
+          (json.load(open(os.path.join(eight, "config.local.json")))["crawl_db"], "repointed" in r.stdout),
+          (["~/MapleMarket-3/market.db", "~/MapleMarket-9/market.db", "~/MapleMarket/market.db"], True))
     own = os.path.join(M, "MapleMarket-5")
     r = sh("move_display.sh", "5", "--dry-run")
     check("move: a dry run changes nothing", (r.returncode, os.path.exists(own), json.load(open(os.path.join(main, "config.local.json"))) == cfg5,
@@ -350,10 +373,38 @@ try:
            TOKEN in r.stdout + r.stderr, "templates/dots.json" in r.stdout), (True, True, False, True))
     check("move: :5's checkout reads as its own now, and the walls report has no 'PC's own' note",
           (walls("checkout", "5"), walls("whose", own), "is a display's checkout and the PC's own" in walls()), (own, "5", False))
+    check("move: :5's database read by the buyer from the PC's checkout: its path names :5's own checkout now",
+          json.load(open(os.path.join(eight, "config.local.json")))["crawl_db"][2], "~/MapleMarket-5/market.db")
     r = sh("move_display.sh", "5")
     check("move: run again once done: nothing to do", (r.returncode, "already" in r.stdout), (0, True))
 finally:
     shutil.rmtree(M, ignore_errors=True)
+
+# a display's systemd timers in what moves (HOME-1's :8 buyer report, 2026-12-03): which are the display's, and the line that
+# makes one again in the new place (systemctl's own output read back: checked by hand on mini-4 with a throwaway timer)
+H1 = "/h"
+fake = [{"unit": "mm-refresh-tabs.service", "timer": "mm-refresh-tabs.timer", "active": "inactive", "cwd": f"{H1}/MapleMarket",
+         "argv": ["/bin/bash", "refresh_tabs.sh"], "calendar": "hourly", "memory_max": "", "transient": True},
+        {"unit": "run-r1.service", "timer": "run-r1.timer", "active": "inactive", "cwd": f"{H1}/MapleMarket",
+         "argv": [f"{H1}/MapleMarket/.venv/bin/python", "buyer_report.py"], "calendar": "*-*-* *:00/5:00", "memory_max": "", "transient": True},
+        {"unit": "mm5-x.service", "timer": "", "active": "active", "cwd": f"{H1}/MapleMarket", "argv": ["/bin/true"], "calendar": "",
+         "memory_max": "", "transient": True}]
+real_units = dw.units
+dw.units = lambda paths: fake
+try:
+    check("units: in the PC's checkout only the display's own (named for it, or a display's program); the PC's tab refresh stays",
+          [u["unit"] for u in dw.display_units("5", f"{H1}/MapleMarket", main=True)], ["run-r1.service", "mm5-x.service"])
+finally:
+    dw.units = real_units
+b8 = {"unit": "mm-buyer-report-8.service", "timer": "mm-buyer-report-8.timer", "active": "inactive", "cwd": f"{H1}/MapleMarket-4",
+      "argv": [f"{H1}/MapleMarket-4/.venv/bin/python", "buyer_report.py"], "calendar": "*-*-* *:00/5:00", "memory_max": "838860800", "transient": True}
+check("units: the buyer report's timer made again from the new checkout, its schedule and memory limit kept",
+      dw.restart_command(b8, f"{H1}/MapleMarket-4", f"{H1}/MapleMarket-8"),
+      f"systemd-run --user --unit=mm-buyer-report-8 '--on-calendar=*-*-* *:00/5:00' -p MemoryMax=838860800 --working-directory={H1}/MapleMarket-8 "
+      f"{H1}/MapleMarket-8/.venv/bin/python buyer_report.py")
+sbx = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
+check("sandbox.sh: the nxl handler file inside is the display's own, written from its state, not the PC's (HOME-2's named :5's prefix)",
+      ('"$STATE/nexon-launcher-nxl.desktop" "$nxl"' in sbx, "xdg-mime query default" in sbx), (True, False))
 
 # the scripts
 nd = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
