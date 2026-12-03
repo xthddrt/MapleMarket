@@ -26,6 +26,9 @@ import packet_shop as ps
 GROUND = lambda fh: fh not in (None, 0) and fh < 65532   # (0: in the air, where a move message gives the jump's start;
                                                          #  65532-65534: ropes and ladders)
 START_S = 0.4        # the first map: the first key this long after the start
+RETRIES = 2          # a map tried again this many times (from where the owner entered it) before the route stops
+UP_MIN_S = 0.25      # a portal's Up held at least this long: the owner's 64 ms tap on map 10 went unseen by a game drawing
+                     # slower than that (work-1 :5, 2026-12-03 14:44, two games and a runner on 4 cores: "map 20 didn't come")
 ARRIVE_S = 6.0       # a map's "set field" must come this long after the last key on the map before
 WALK_PX_S = 154      # walking speed on the ground (the owner's move messages: 77 px each 0.5 s)
 
@@ -106,63 +109,103 @@ def main():
     if not ps.FEED.fresh():
         sys.exit(f"STOPPED: no fresh packet recording in {a.packets}")
     held = set()
+    maps = [r[0] for r in route]
+    if ps.FEED.map in maps[1:-1]:   # (a route stopped on a later map: on from that map, from where the owner entered it;
+        route = route[maps.index(ps.FEED.map):]   # owner, 2026-12-03: "upgrade the launch code", :5 stopped on map 10)
+        print(f"  on map {ps.FEED.map}: the route from there", flush=True)
 
     def let_go():
         for k in list(held):
             gio.key_up(k)
             held.discard(k)
 
+    def play(m, keys, where, anchor):
+        """The owner's keys on map m from anchor; None when played, else why it went off the owner's way."""
+        # (the owner's times; live = anchor + owner time, the anchor moved by every ground move message to where
+        #  the owner was at that x: a jump goes where the owner jumped, not just when; 2026-11-27 14:1x, by time
+        #  alone map 0 was 26 px behind at the first jump and the second hit the ledge's wall)
+        events = sorted([(t, "down", k) for t, h, k in keys] +
+                        [(t + (max(h, UP_MIN_S) if k == "up" else h), "up", k) for t, h, k in keys])
+        moved, seen, misses = 0.0, None, 0
+        for at, what, k in events:
+            while True:
+                ps.FEED.poll()
+                mv = ps.FEED.moved
+                if mv is not None and mv[0] != seen and ps.FEED.map == m and \
+                        mv[0] / 1e9 > anchor + keys[0][0] + 0.5 and GROUND(mv[3]):   # (standing, landing sends
+                    seen = mv[0]                                                       #  nothing: from walking on)
+                    t_owner = owner_time(where, mv[1], mv[2], mv[0] / 1e9 - anchor)
+                    if t_owner is None:
+                        misses += 1
+                        if misses >= 2:
+                            let_go()
+                            o = owner_at(where, mv[0] / 1e9 - anchor)
+                            return (f"at {mv[1:3]}, off the owner's way (the owner at that moment: "
+                                    f"{o and (round(o[0]), round(o[1]))})")
+                    else:
+                        misses = 0
+                        new_anchor = mv[0] / 1e9 - t_owner
+                        moved = max(moved, abs(new_anchor - anchor))
+                        anchor = new_anchor
+                now = time.time()
+                if now >= anchor + at - 0.002:
+                    break
+                time.sleep(min(0.005, anchor + at - now))
+            (gio.key_down if what == "down" else gio.key_up)(k)
+            (held.add if what == "down" else held.discard)(k)
+        print(f"  map {m}: {len(keys)} keys, timing moved by at most {moved * 1000:.0f} ms to the owner's places", flush=True)
+        return None
+
+    # A map whose next map didn't come, or that went off the owner's way: back to where the owner entered it (its portal's
+    # spot) and its keys again, up to RETRIES times a map (owner, 2026-12-03: "if one room to another fails. retrace to
+    # original portal position and try again")
     t_start = time.time()
+    n, tries, from_entry = 0, 0, True   # (from_entry: map n played from where the owner entered it: the first, a retry)
     try:
-        for n, (m, keys, where, start) in enumerate(route):
-            if n == 0:
+        while n < len(route):
+            m, keys, where, start = route[n]
+            if from_entry:
                 ps.FEED.poll()
                 if ps.FEED.map != m:
-                    sys.exit(f"STOPPED: on map {ps.FEED.map}, the route starts on {m}")
+                    sys.exit(f"STOPPED: on map {ps.FEED.map}, the route {'goes again' if tries else 'starts'} on {m}")
+                if not keys:   # (the last map: nothing to press)
+                    break
                 if walk_to(gio, start[0]) is None:   # (x: the owner's spawn was in the air; on the ground from there)
-                    sys.exit(f"STOPPED: couldn't walk to x {start[0]}, where the owner started (at {ps.FEED.moved})")
+                    sys.exit(f"STOPPED: couldn't walk to x {start[0]}, where the owner entered map {m} (at {ps.FEED.moved})")
                 time.sleep(0.5)
                 anchor = time.time() + START_S - keys[0][0]
             else:
-                end = time.time() + ARRIVE_S
+                end, again = time.time() + ARRIVE_S, True
                 while not (ps.FEED.map == m and ps.FEED.room_at / 1e9 > t_start):
-                    if time.time() > end:
-                        sys.exit(f"STOPPED: map {m} didn't come (on {ps.FEED.map})")
+                    if time.time() > end and again:   # (still on the map before, at its portal: Up once more)
+                        again, end = False, time.time() + ARRIVE_S
+                        print(f"  map {m} didn't come in {ARRIVE_S:.0f} s: Up again at the portal", flush=True)
+                        gio.key_down("up")
+                        time.sleep(UP_MIN_S)
+                        gio.key_up("up")
+                    elif time.time() > end:
+                        break
                     time.sleep(0.01)
                     ps.FEED.poll()
+                if not (ps.FEED.map == m and ps.FEED.room_at / 1e9 > t_start):
+                    if ps.FEED.map == route[n - 1][0] and tries < RETRIES:
+                        tries += 1
+                        print(f"  map {m} didn't come: back to where map {route[n - 1][0]} was entered, its keys again "
+                              f"({tries}/{RETRIES})", flush=True)
+                        n, from_entry = n - 1, True
+                        continue
+                    sys.exit(f"STOPPED: map {m} didn't come (on {ps.FEED.map})")
+                tries = 0
                 anchor = ps.FEED.room_at / 1e9   # (the set field's own time: the owner's keys were timed from it)
-            # (the owner's times; live = anchor + owner time, the anchor moved by every ground move message to where
-            #  the owner was at that x: a jump goes where the owner jumped, not just when; 2026-11-27 14:1x, by time
-            #  alone map 0 was 26 px behind at the first jump and the second hit the ledge's wall)
-            events = sorted([(t, "down", k) for t, h, k in keys] + [(t + h, "up", k) for t, h, k in keys])
-            moved, seen, misses = 0.0, None, 0
-            for at, what, k in events:
-                while True:
-                    ps.FEED.poll()
-                    mv = ps.FEED.moved
-                    if mv is not None and mv[0] != seen and ps.FEED.map == m and \
-                            mv[0] / 1e9 > anchor + keys[0][0] + 0.5 and GROUND(mv[3]):   # (standing, landing sends
-                        seen = mv[0]                                                       #  nothing: from walking on)
-                        t_owner = owner_time(where, mv[1], mv[2], mv[0] / 1e9 - anchor)
-                        if t_owner is None:
-                            misses += 1
-                            if misses >= 2:
-                                let_go()
-                                o = owner_at(where, mv[0] / 1e9 - anchor)
-                                sys.exit(f"STOPPED on map {m}: at {mv[1:3]}, off the owner's way (the owner at that "
-                                         f"moment: {o and (round(o[0]), round(o[1]))})")
-                        else:
-                            misses = 0
-                            new_anchor = mv[0] / 1e9 - t_owner
-                            moved = max(moved, abs(new_anchor - anchor))
-                            anchor = new_anchor
-                    now = time.time()
-                    if now >= anchor + at - 0.002:
-                        break
-                    time.sleep(min(0.005, anchor + at - now))
-                (gio.key_down if what == "down" else gio.key_up)(k)
-                (held.add if what == "down" else held.discard)(k)
-            print(f"  map {m}: {len(keys)} keys, timing moved by at most {moved * 1000:.0f} ms to the owner's places", flush=True)
+            off = play(m, keys, where, anchor)
+            if off:
+                if tries < RETRIES:
+                    tries += 1
+                    print(f"  map {m}: {off}: back to where it was entered, its keys again ({tries}/{RETRIES})", flush=True)
+                    from_entry = True
+                    continue
+                sys.exit(f"STOPPED on map {m}: {off}")
+            n, from_entry = n + 1, False
     finally:
         let_go()
     end = time.time() + ARRIVE_S

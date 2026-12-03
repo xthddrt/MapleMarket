@@ -324,7 +324,8 @@ def key_layout_box(g):
         confirm = layout_box(words(f, LAYOUT_AREA))
         if confirm:
             g.click(confirm[1], confirm[2])
-            if not g.wait(lambda f: not layout_box(words(f, LAYOUT_AREA)), 5):
+            # (15 s, was 5: on a loaded PC the box went away after more than 5 s, work-1 :5 2026-12-03 14:42)
+            if not g.wait(lambda f: not layout_box(words(f, LAYOUT_AREA)), 15):
                 stop(what, "CONFIRM clicked, the box is still there")
             log(f"  {what}: CONFIRM (Classic Style)")
             return

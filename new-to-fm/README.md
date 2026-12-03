@@ -78,9 +78,10 @@ Every stop presses nothing more, and the game stays where it was. From the log l
   `Alt (Jump)`, start the step they're part of). A box that stands elsewhere than in the owner's recording is found by its
   own button (the controls guide stood 17 px higher on linux-B and 47 px on mini-4 :8: found by its END CHAT).
   `tests/test_setup_character.py` checks the reading on mini-4 :8's screens.
-- **route: `off the owner's way` or `map N didn't come`.** The character is back where the map starts after a moment;
-  `--from route` from the map it's on only works from map 0. Otherwise `--from fm`, which plays on from any map of the
-  island.
+- **route: `off the owner's way` or `map N didn't come`.** Each map is tried again first: back to where it was entered
+  and its keys again, up to `RETRIES` (2) times, and a portal's Up is held at least 0.25 s (the owner's 64 ms tap went
+  unseen on a slow PC, work-1 :5 2026-12-03). Stopped all the same: `--from route` from the map it's on (0 to 30);
+  from map 40 on, `--from fm`.
 - **The VPN exit moved** (its address changed by itself; the game server then hears nothing): new_to_fm watches the
   display's tunnel. In fm it restarts the client on a new exit, logs back in and plays on, up to 3 times a run
   (`== fm: the VPN exit changed by itself ...`, `back in the game after the restart`). In create, setup and route it
