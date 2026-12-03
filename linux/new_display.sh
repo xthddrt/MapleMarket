@@ -204,7 +204,9 @@ if [ -n "$PLAN" ] || [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     if [ ! -f "$INSTALLER" ]; then
         found=$(find_installer)
         [ -n "$found" ] || { end_build_display; die "no NexonLauncherSetup.exe: download it from nexon.com into ~/Downloads (or $INSTALLER), then run this again" 4; }
-        do_ mkdir -p "$(dirname "$INSTALLER")" && do_ cp "$found" "$INSTALLER" && say "installer: $found ($(sha1sum "$found" | cut -c1-12)) kept in $INSTALLER"
+        # (a dry run goes on past a missing installer: nothing to show copied; Mini-1, 2026-12-02)
+        [ -z "$found" ] || { do_ mkdir -p "$(dirname "$INSTALLER")" && do_ cp "$found" "$INSTALLER" &&
+            say "installer: $found ($(sha1sum "$found" | cut -c1-12)) kept in $INSTALLER"; }
     fi
     say "the Nexon launcher, installed in :$N's sandbox"
     if [ -z "$DRY" ]; then
