@@ -21,10 +21,13 @@ items it holds and whether its store is open (central_server.trader_beat). The s
   one it can't goes to the other, which is the buyer until the top buyer next buys. No top buyer: the switch above.
 
 - the alternate priority (owner, 2026-12-03: "just alternate who is priority for each order"): with one live account's
-  config saying "alternate_priority" (over a top buyer), each order's first pick is the next account in turn by the
-  order's number, else the other if the first can't afford it whole. Both buy, and both keep their store between their
-  own trips (role "both"). An account out of its store (on a trip, or back and not yet setting one up) takes the turns
-  while it is out, so orders that come fast together don't close the other's store too (owner, 2026-12-03).
+  config saying "alternate_priority" (over a top buyer), each room's orders go whole to the account that would go
+  soonest (out of its store first, so no other store closes; then idle in its store; then setting one up), in turn
+  when they're even. Both buy, and both keep their store between their own trips (role "both").
+
+In every mode a room is never split: it goes to an account that may take every kind there and afford it all; and a room
+with an order worth 100k or more (central_server.HIGH_PROFIT) goes to the account that can get there first (out of its
+store and free, then idle in its store, then busy), at top speed (buyer.TOP_PROFIT).
 
 config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")

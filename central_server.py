@@ -938,17 +938,17 @@ def _account_machine(account):
 # priority. until i release that hold on nx buys"): an account's config "hold_kinds" (its beat's "holds", e.g. ["NX"],
 # trade_items.tradeable_ids' groups) are never routed to it, even alone; another live account takes them by the rules
 # above, and with none they wait unclaimed. Its roles and its priority for the other kinds stay as they are.
-# The alternate priority (owner, 2026-12-03: "another version of buyer seller allocation logic. and that is just alternate
-# who is priority for each order"): any live account whose config says "alternate_priority" (its beat's "alt") turns it on
-# for all, over the top buyer: each order's first pick is the next account in turn by the order's number (its id over the
-# live accounts that may take its kind, by name), else, as above, another that can afford it whole. Both buy and both keep
-# their store between their own trips (role "both", as a lone account). Out of its store first (owner, 2026-12-03: "if
-# someone goes to buy an order and they are not yet in a shop or starting a shop yet, they should buy all other buy orders
-# that come until they are in a shop. so shop closing is left to a minimum"): while an account's store is closed (on a trip,
-# or back and not yet setting one up: its beat's store_open and store_setup both false), the turns are among such accounts
-# only, so orders that come fast together go to the one already out instead of closing the other's store. And a room's
-# orders share one turn, its earliest open order's (with_turns; owner, 2026-12-03: "if one shop has multiple buy orders,
-# then only one buyer would be going to get them"): one account, one trip, where the order numbers alone split them.
+# Rooms whole (owner, 2026-12-03: "a room should not split it should be always which ever account can buy all of it goes";
+# route_room): all of a room's open orders go to one account, one trip, of those that may take every kind there and afford
+# them all; none can: each order alone, as above. The alternate priority ("just alternate who is priority for each order"):
+# any live account whose config says "alternate_priority" (its beat's "alt") turns it on for all, over the top buyer: the
+# room goes to the account that would go soonest (_rank: out of its store, on a trip or just back, first, "so shop closing is
+# left to a minimum"; then idle in its store; then setting one up), ties in turn by the room's earliest order number. Both
+# buy and both keep their store between their own trips (role "both"). A room with an order worth HIGH_PROFIT or more, in
+# any mode ("whatever free account goes for it regardless of the other rules ... the account that can reach it first"):
+# the account out of its store and free first, then one idle in its store, then one busy (on a trip or setting up). The
+# runner tells the server when its store closes for a trip and while it sets one up (store_open, store_setup); a trip is
+# an order it has claimed.
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1053,14 +1053,60 @@ def _goes_to(o, live, account):
     return bool(o.get("for_account")) or me is None or _affords(me, order_cost(o))
 
 
-def with_turns(db, rows, live):
-    """rows, each with "turn" for the alternate priority (route_order): its room's earliest open order, so all of a room's
-    orders go to one account (the alternate priority on only; else rows as they are)."""
-    if any(t.get("alt") for t in live):
-        first = {(c, r): i for c, r, i in db.execute(
-            "SELECT channel, room, MIN(id) FROM buy_orders WHERE status = 'open' GROUP BY channel, room")}
-        for o in rows:
-            o["turn"] = first.get((o.get("channel"), o.get("room")))
+HIGH_PROFIT = 100_000   # a room with an order expected to make this much or more goes to the account that can get there
+                        # first, whatever the mode (owner, 2026-12-03: "whatever free account goes for it regardless of the
+                        # other rules"; the runner's buyer.TOP_PROFIT, its top speed, the same)
+
+
+def _rank(t, hi):
+    """How soon account t would go for a room, 0 first (route_room). A room with a HIGH_PROFIT order: out of its store
+    and free, then idle in its store, then busy (on a trip, or setting its store up). Any other: out of its store (on a
+    trip or just back: no store closes for it), then idle in its store, then setting one up (owner, 2026-12-03: "shop
+    closing is left to a minimum")."""
+    out = not t["store_open"] and not t.get("setup")
+    if hi:
+        return 0 if out and not t.get("trip") else 1 if t["store_open"] else 2
+    return 0 if out else 1 if t["store_open"] else 2
+
+
+def route_room(orders, live, alt):
+    """The one account all of a room's open orders go to (owner, 2026-12-03: "a room should not split it should be always
+    which ever account can buy all of it goes"), or None: no account can take them all (each order is routed alone).
+    The accounts that may take every kind there and afford the whole room; a room with a HIGH_PROFIT order (any mode) or
+    the alternate priority: the best _rank, ties in turn by the room's earliest order number; else the top buyer, then the
+    buyer, then the fewest items held."""
+    kinds = {item_group(o.get("item_id")) for o in orders} - {None} if any(t["holds"] for t in live) else set()
+    cost = sum(order_cost(o) for o in orders)
+    can = [t for t in live if not kinds & set(t["holds"]) and _affords(t, cost)]
+    if not can:
+        return None
+    hi = any((o.get("expected_profit") or 0) >= HIGH_PROFIT for o in orders)
+    if hi or alt:
+        best = min(_rank(t, hi) for t in can)
+        tied = [t for t in can if _rank(t, hi) == best]
+        return tied[min(o["id"] for o in orders) % len(tied)]["account"]
+    buyer = _trader_buyer(live)
+    first = _top_trader(can) or next((t for t in can if t["account"] == buyer), None)
+    return (first or min(can, key=lambda t: (t["held"] or 0, -(t["mesos"] or 0), t["account"])))["account"]
+
+
+def with_rooms(db, rows, live):
+    """rows, each with "room_to": the account its whole room goes to (route_room over every open order there not handed
+    to one account), or None; the live accounts marked "trip" while an order they claimed is out. Two or more live."""
+    if len(live) < 2:
+        return rows
+    on_trip = {m for (m,) in db.execute("SELECT DISTINCT claimed_by FROM buy_orders WHERE status = 'claimed'")}
+    for t in live:
+        t["trip"] = t["machine"] in on_trip
+    cols = ("id", "channel", "room", "item_id", "price", "bundle_size", "units", "expected_profit")
+    rooms = {}
+    for r in db.execute(f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND for_account IS NULL"):
+        o = dict(zip(cols, r))
+        rooms.setdefault((o["channel"], o["room"]), []).append(o)
+    alt = any(t.get("alt") for t in live)
+    to = {k: route_room(v, live, alt) for k, v in rooms.items()}
+    for o in rows:
+        o["room_to"] = to.get((o.get("channel"), o.get("room")))
     return rows
 
 
@@ -1075,11 +1121,11 @@ def route_order(o, live):
         return NOBODY
     if len(live) < 2:
         return None
+    if o.get("room_to"):   # (its whole room's account: with_rooms, route_room)
+        return o["room_to"]
     cost = order_cost(o)
-    if any(t.get("alt") for t in live):   # (the alternate priority: each order's first pick in turn, by its number)
-        out = [t for t in able if not t["store_open"] and not t.get("setup")]   # (out of its store: those first)
-        pool = out or able
-        first = pool[int(o.get("turn") or o.get("id") or 0) % len(pool)]   # (a room's orders one turn: with_turns)
+    if any(t.get("alt") for t in live):   # (the alternate priority, a room no one account can take whole: in turn)
+        first = able[int(o.get("id") or 0) % len(able)]
     else:   # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
         buyer = _trader_buyer(live)
         first = _top_trader(able) or next((t for t in able if t["account"] == buyer), None)
@@ -1213,7 +1259,7 @@ def claim_orders(body):
                                    f"id IN ({', '.join('?' * len(stale))})", stale)
                         db.commit()
                         cand = [r for r in cand if r["id"] not in set(stale)]
-                    cand = [r for r in with_turns(db, cand, live) if _goes_to(r, live, account)]
+                    cand = [r for r in with_rooms(db, cand, live) if _goes_to(r, live, account)]
                     if not cand:
                         return {"orders": []}
                     ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (cand[0]["channel"], cand[0]["room"])]
@@ -1235,6 +1281,8 @@ def claim_orders(body):
                        "COALESCE(claimed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), raced_by = ? WHERE id = ?",
                        (machine, json.dumps(raced) if raced else None, r["id"]))
         db.commit()
+    if rows:
+        orders_changed()   # (an account on a trip now: where the next rooms go may have changed, route_room)
     return {"orders": rows}
 
 
@@ -3172,7 +3220,7 @@ class Handler(review_server.Handler):
                         cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id", "channel", "room")
                         age = "" if max_age is None else (" AND julianday(COALESCE(seen_at, created_at)) >= julianday('now') - "
                                                           "? / 86400.0")   # (its hour from its last sighting)
-                        rs = with_turns(db, [dict(zip(cols, r)) for r in db.execute(
+                        rs = with_rooms(db, [dict(zip(cols, r)) for r in db.execute(
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
                             (account,) + (() if max_age is None else (float(max_age),)))], live)
                         n = sum(1 for r in rs if _goes_to(r, live, account))

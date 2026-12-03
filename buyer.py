@@ -1580,7 +1580,9 @@ AFTER_BUY_PAUSE_S = (0.4, 0.9)   # before leaving the shop, and again before lea
                                  # everything you need from store exit speed can be slower")
 
 
-TOP_PROFIT = 200_000   # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP)
+TOP_PROFIT = 100_000   # an order expected to make this much or more: its whole trip at top speed (shop_reader.TOP; owner,
+                       # 2026-12-03: "if there is a 100k profit or higher buy order, then the buyers go at top speed, instead
+                       # of the 200k"; central_server.HIGH_PROFIT the same)
 _PACE = [None]         # the runner's own pace while TOP is on
 
 
