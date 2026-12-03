@@ -647,6 +647,9 @@ try:
                                   flush=True)
                             room_mover.SCREEN_CLEAR[0] = store.close_inventory(hwnd) and gone
                         closed.append(True)
+                        if traders.account():   # (out of our store now: the orders that come meanwhile come here first,
+                            traders.STATUS["store_open"] = False   #  the alternate priority; owner, 2026-12-03)
+                            traders.beat_now()
                     try:
                         # (stay: no trip back to the channel it stood in)
                         room_mover.serve_orders(hwnd, print, stay=True, before_trip=close_ours)
@@ -719,7 +722,16 @@ try:
                     if in_game or login.ensure_in_game(hwnd, print):
                         print("=== no buy order waiting: our store", flush=True)
                         store_since = time.time()
-                        own_store = store.open_own(hwnd, print)
+                        if traders.account():   # (setting our store up: not counted out of it for the alternate priority)
+                            traders.STATUS["store_setup"] = True
+                            traders.beat_now()
+                        try:
+                            own_store = store.open_own(hwnd, print)
+                        finally:
+                            if traders.account():
+                                traders.STATUS["store_setup"] = False
+                                trader_tick()
+                                traders.beat_now()
                         print("=== our store stands: waiting for buy orders in it" if own_store else
                               f"=== no store now: waiting for buy orders, the store tried again in {STORE_RETRY_S // 60} min",
                               flush=True)

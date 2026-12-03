@@ -33,10 +33,11 @@ def order(price, units=1, bundle=1, room=5, **kw):
     return cs.post_orders({"orders": [o]})["ids"][0]
 
 
-def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=(), alt=False):
+def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=(), alt=False, store_open=False,
+         setup=False):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
-                           "in_game": True, "slots": slots, "store_open": False, "top": top, "holds": list(holds),
-                           "alt": alt})
+                           "in_game": True, "slots": slots, "store_open": store_open, "top": top, "holds": list(holds),
+                           "alt": alt, "store_setup": setup})
 
 
 def pending(account):
@@ -400,12 +401,39 @@ a4 = order(400_000, room=7, item_id=NX)
 a4 = a4 if a4 % 2 else order(400_000, room=8, item_id=NX)
 checks.append(("Counterfeits' turn for an NX order it holds back: Brahma's",
                (pending(C), a4 in claim(B, MB) + claim(B, MB)), (0, True)))
+def drain():
+    db.execute("DELETE FROM buy_orders")
+    db.commit()
+
+
+# (out of its store first, owner 2026-12-03: "they should buy all other buy orders that come until they are in a shop")
+drain()
+beat(B, MB, 5_000_000, held=3, alt=True, store_open=False)   # (Brahma on a trip: its store closed)
+beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=True)
+f1, f2, f3 = order(100_000, room=21), order(100_000, room=22), order(100_000, room=23)
+checks.append(("Brahma out of its store, Counterfeits' store open: every order comes to Brahma, none closes Counterfeits'",
+               (pending(B), pending(C)), (3, 0)))
+drain()
+beat(B, MB, 5_000_000, held=3, alt=True, setup=True)   # (Brahma back, setting its store up)
+f4, f5 = order(100_000, room=24), order(100_000, room=25)
+checks.append(("Brahma setting its store up: in turn again (one each)", (pending(B), pending(C)), (1, 1)))
+drain()
+beat(B, MB, 5_000_000, held=3, alt=True, store_open=True)
+beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"], store_open=False)
+f6 = order(3_000_000, room=26)
+checks.append(("Counterfeits out but can't afford it whole: Brahma's", (pending(C), pending(B)), (0, 1)))
+drain()
 st = beat(B, MB, 5_000_000, held=3, alt=False)
 checks.append(("alternate off again: the top buyer as before", (st["mode"], st["top"]), ("top", C)))
 cfg["alternate_priority"] = True
+traders.STATUS["store_setup"] = True
 traders.beat(log=lambda *a: None)
-checks.append(("the runner's beat carries its config's alternate_priority",
-               db.execute("SELECT alt FROM traders WHERE account = ?", (C,)).fetchone()[0], 1))
+traders.STATUS["store_setup"] = False
+checks.append(("the runner's beat carries its config's alternate_priority and its store setup",
+               db.execute("SELECT alt, setup FROM traders WHERE account = ?", (C,)).fetchone(), (1, 1)))
+src = open(os.path.join(ROOT, "task_runner.py"), encoding="utf-8").read()
+checks.append(("task_runner: out of the store told at the trip's close, the setup told around open_own",
+               ('traders.STATUS["store_open"] = False' in src, 'traders.STATUS["store_setup"] = True' in src), (True, True)))
 
 fails = 0
 for what, got, want in checks:

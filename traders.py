@@ -23,7 +23,8 @@ items it holds and whether its store is open (central_server.trader_beat). The s
 - the alternate priority (owner, 2026-12-03: "just alternate who is priority for each order"): with one live account's
   config saying "alternate_priority" (over a top buyer), each order's first pick is the next account in turn by the
   order's number, else the other if the first can't afford it whole. Both buy, and both keep their store between their
-  own trips (role "both").
+  own trips (role "both"). An account out of its store (on a trip, or back and not yet setting one up) takes the turns
+  while it is out, so orders that come fast together don't close the other's store too (owner, 2026-12-03).
 
 config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
@@ -50,7 +51,7 @@ BEAT_S = 15               # a beat this often (the server's TRADER_LIVE_S, 60 s,
 STALE_S = 120             # no answer from the server for this long: this account is buyer and seller again
 DEFAULT_SLOTS = 18
 
-STATUS = {"store_open": False, "in_game": True, "available": True, "held": None, "note": None}   # (the runner's loop)
+STATUS = {"store_open": False, "store_setup": False, "in_game": True, "available": True, "held": None, "note": None}   # (the runner's loop)
 _state = {"state": None, "at": 0.0, "thread": False, "warned": None}
 _now = threading.Event()   # (set: beat at once, beat_now)
 
