@@ -122,6 +122,9 @@ sys.exit(0 if k and any(dw.chrome_key(m) == k for m in glob.glob(os.path.expandu
     fi
 fi
 [ -n "$DRY" ] || { mkdir -p "$STATE" && chmod 700 "$STATE" && echo "$MODE $(date '+%F %T')" > "$BUILDING"; }
+# (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run.
+#  HOME-2, 2026-12-02: "the dry run checks the OLD prefix ... and the dry run says nothing about them")
+PLAN=; [ -n "$DRY" ] && [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ] && PLAN=1
 
 # -- 4. the display, for wineboot's and the installers' windows: its X server only, as linux/own_display.sh starts it (not
 #    own_display.sh itself, which starts the sandbox on a prefix not made yet)
@@ -142,7 +145,7 @@ end_build_display() {
 [ -n "$DRY" ] || build_display
 
 # -- 5. Wine: a new prefix (wineboot makes its own ids), the real fonts, DXVK 2.3 for the game, no Direct3D for the launcher
-if [ ! -f "$PREFIX/system.reg" ]; then
+if [ -n "$PLAN" ] || [ ! -f "$PREFIX/system.reg" ]; then
     ls ~/.cache/wine/wine-mono-*.msi >/dev/null 2>&1 || say "no Wine Mono in ~/.cache/wine: wineboot may ask on :$N to download it (click Install there)"
     do_ mkdir -p "$PREFIX"
     say "wineboot (a new prefix)"
@@ -150,7 +153,7 @@ if [ ! -f "$PREFIX/system.reg" ]; then
         die "wineboot failed (logs/new_display.log)"
     [ -n "$DRY" ] || WINEPREFIX=$PREFIX wineserver -w
 fi
-if ! grep -qx dxvk2030 "$PREFIX/winetricks.log" 2>/dev/null; then
+if [ -n "$PLAN" ] || ! grep -qx dxvk2030 "$PREFIX/winetricks.log" 2>/dev/null; then
     say "winetricks: corefonts tahoma dxvk2030 (linux/NEW_PC_SETUP.md step 3)"
     [ -n "$DRY" ] || { WINEPREFIX=$PREFIX DISPLAY=:$N timeout 1800 winetricks -q corefonts tahoma dxvk2030 >> "$CHECKOUT/logs/new_display.log" 2>&1 &&
         for d in d3d9 d3d10core d3d11 dxgi; do
@@ -163,7 +166,7 @@ if [ "$VPN" = 1 ] && ! sudo -n test -d "/root/mystvpn-mm$N/mystvpn"; then
     end_build_display
     die "mm$N's VPN isn't signed in. The owner: sudo linux/vpn_netns.sh up $N, then sudo linux/vpn_netns.sh auth $N (approve the link it prints), or move a retired display's sign-in (linux/NEW_PC_SETUP.md, More displays, step 4). Then run this again: it goes on from here" 4
 fi
-if [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
+if [ -n "$PLAN" ] || [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     if [ ! -f "$INSTALLER" ]; then
         # (Nexon's public installer, the same file for everyone: from nexon.com, or one this PC already has)
         found=$(ls "$HOME"/Downloads/NexonLauncherSetup*.exe "$HOME"/.wine-nexon*/drive_c/NexonLauncherSetup.exe 2>/dev/null |
@@ -185,7 +188,7 @@ if [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     fi
 fi
 CLIENT=$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe
-if [ ! -f "$CLIENT" ]; then
+if [ -n "$PLAN" ] || [ ! -f "$CLIENT" ]; then
     say "the launcher's own update, from Nexon through :$N's sandbox (about 250 MB)"
     # Nexon's own starter, nexon_launcher.exe, downloads the launcher's UI (nexon_client.exe) and then starts it; waited for here (not
     # linux/nexon-launcher --update, which ends the download after 3 min), up to 15 min, started again only when the launcher's folder

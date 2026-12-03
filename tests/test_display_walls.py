@@ -145,6 +145,8 @@ check("new_display.sh: no cp -a, rsync or copytree anywhere in its code (only th
 check("new_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "new_display.sh")]).returncode, 0)
 check("new_display.sh: records the prefix as built fresh at its end, and refuses a running display",
       ("display_walls.py" in nd and '"$WALLS" birth' in nd, "is running" in nd), (True, True))
+check("new_display.sh: a rebuild's dry run shows every step (the old prefix still in place would make them look done; HOME-2, 2026-12-02)",
+      sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 4)
 sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
 check("sandbox.sh: the walls check runs before the identity is written, and exit 1 means no start",
       (sb.index("display_walls.py\" check") < sb.index("sandbox_identity.py\" \"$STATE\""), '[ $wrc = 1 ] && {' in sb), (True, True))
