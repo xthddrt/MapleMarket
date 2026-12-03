@@ -480,6 +480,28 @@ def end_leftover_game(log):
         time.sleep(POLL_S)
 
 
+_VPNS = {}
+
+
+def _vpn_script(n):
+    """linux/vpn_netns.sh as this PC's sudo runs it: this checkout's copy, else the PC's own (~/MapleMarket), whichever
+    `sudo -n ... signed_in N` answers (some PCs allow only the PC's: Mini-1 and Mini-2, 2026-12-03, a display moved into
+    ~/MapleMarket-5 got "a password is required"); this checkout's when neither does (its error then says why)."""
+    if n not in _VPNS:
+        mine = os.path.join(ROOT, "linux", "vpn_netns.sh")
+        pcs = os.path.join(os.environ.get("MM_MAIN") or os.path.expanduser("~/MapleMarket"), "linux", "vpn_netns.sh")
+        _VPNS[n] = mine
+        for s in (mine, pcs):
+            try:
+                if os.access(s, os.X_OK) and subprocess.run(["sudo", "-n", s, "signed_in", n], capture_output=True,
+                                                             timeout=30).returncode == 0:
+                    _VPNS[n] = s
+                    break
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return _VPNS[n]
+
+
 def new_vpn_exit(disp, log):
     """The display's VPN tunnel (mm<N>) taken down, its sandbox already stopped: the sandbox's next start finds it down
     and connects a new exit (linux/sandbox.sh: vpn_netns.sh up, then connect: the fastest of 3, the account's own
@@ -492,7 +514,7 @@ def new_vpn_exit(disp, log):
     try:
         # ("new": the exit IP left out of the next connects, linux/vpn_netns.sh AVOID; the fastest place gave the same
         #  one back each time otherwise)
-        r = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "down", n, "new"],
+        r = subprocess.run(["sudo", "-n", _vpn_script(n), "down", n, "new"],
                            capture_output=True, text=True, timeout=90)
         ok, why = r.returncode == 0, (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
     except (OSError, subprocess.SubprocessError) as e:
@@ -970,7 +992,7 @@ def current_exit():
     if not (LINUX and disp.startswith(":") and disp[1:].isdigit()):
         return None
     try:
-        out = subprocess.run(["sudo", "-n", os.path.join(ROOT, "linux", "vpn_netns.sh"), "status", disp[1:]],
+        out = subprocess.run(["sudo", "-n", _vpn_script(disp[1:]), "status", disp[1:]],
                              capture_output=True, text=True, timeout=30).stdout
         m = re.search(r"seen from inside.*?ip=([0-9a-fA-F:.]+)", out)
         if m:

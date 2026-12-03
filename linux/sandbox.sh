@@ -230,11 +230,19 @@ if ! up; then
     # -D 1.1.1.1 forwarded nothing, 2026-11-21). No tunnel, no sandbox (never this PC's own address).
     # A dropped tunnel (or a reboot) is connected again where it was, preferring its last IP (owner, 2026-11-22)
     # (or is up in a country that isn't one of vpn_netns.sh's VPN_COUNTRIES: connected again in one that is)
-    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" 2>> "$MM/logs/sandbox-$N.log" || {
+    # linux/vpn_netns.sh through sudo: this checkout's copy, else the PC's own (~/MapleMarket), whichever this PC's sudo
+    # allows: some allow only the PC's (Mini-1 and Mini-2, 2026-12-03: a display moved into ~/MapleMarket-5 got "a password
+    # is required" for every call, and no sandbox; linux/new_display.sh's vpn() asks the same way)
+    VPNS=$MM/linux/vpn_netns.sh
+    if [ "$VPN" = 1 ] && ! sudo -n "$VPNS" signed_in "$N" >/dev/null 2>&1; then
+        m=${MM_MAIN:-$HOME/MapleMarket}/linux/vpn_netns.sh
+        [ -x "$m" ] && sudo -n "$m" signed_in "$N" >/dev/null 2>&1 && VPNS=$m
+    fi
+    [ "$VPN" = 0 ] || sudo -n "$VPNS" check "$N" 2>> "$MM/logs/sandbox-$N.log" || {
         echo "$(date '+%F %T') :$N's VPN (mm$N) isn't connected, or not in an allowed country: connecting again" >> "$MM/logs/sandbox-$N.log"
-        sudo -n "$MM/linux/vpn_netns.sh" up "$N" >> "$MM/logs/sandbox-$N.log" 2>&1 &&
-            sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
-    [ "$VPN" = 0 ] || sudo -n "$MM/linux/vpn_netns.sh" check "$N" || {
+        sudo -n "$VPNS" up "$N" >> "$MM/logs/sandbox-$N.log" 2>&1 &&
+            sudo -n "$VPNS" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1; }
+    [ "$VPN" = 0 ] || sudo -n "$VPNS" check "$N" || {
         echo "$(date '+%F %T') no sandbox for :$N: its VPN (mm$N) isn't connected" >> "$MM/logs/sandbox-$N.log"
         touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, not 5 min)
         echo "sandbox.sh: :$N's VPN (mm$N) isn't connected: sudo linux/vpn_netns.sh up $N, then connect $N <country> [city] (linux/RUN_ON_OWN_DISPLAY.md)" >&2
@@ -250,7 +258,7 @@ if ! up; then
     # 09:00: :6's exit went dead, `check` kept passing, and every start was refused for 40 minutes)
     if [ $rc != 0 ] && [ "$VPN" = 1 ] && grep -q "exit IP of mm$N can't be read" "$STATE/exit.err"; then
         echo "$(date '+%F %T') :$N's VPN exit reaches nothing: connecting again where it was" >> "$MM/logs/sandbox-$N.log"
-        sudo -n "$MM/linux/vpn_netns.sh" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1
+        sudo -n "$VPNS" connect "$N" >> "$MM/logs/sandbox-$N.log" 2>&1
         exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
         tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
     fi
@@ -261,14 +269,14 @@ if ! up; then
     # Only an exit the internet places in one of vpn_netns.sh's VPN_COUNTRIES (owner, 2026-12-02: "lets only use vpn from
     # Canada, nothing from USA going forward until i change it"). `check` goes by the country mystvpn says; this is the live
     # exit's own. Elsewhere: a new exit (down, up, connect: in an allowed country), once per start; still elsewhere: no start
-    if [ "$VPN" = 1 ] && ! sudo -n "$MM/linux/vpn_netns.sh" allowed "$N" "${EXIT_REGION%%;*}"; then
+    if [ "$VPN" = 1 ] && ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"; then
         echo "$(date '+%F %T') :$N's VPN exit is in ${EXIT_REGION%%;*}, not an allowed country: a new exit" >> "$MM/logs/sandbox-$N.log"
-        { sudo -n "$MM/linux/vpn_netns.sh" down "$N" && sudo -n "$MM/linux/vpn_netns.sh" up "$N" &&
-            sudo -n "$MM/linux/vpn_netns.sh" connect "$N"; } >> "$MM/logs/sandbox-$N.log" 2>&1
+        { sudo -n "$VPNS" down "$N" && sudo -n "$VPNS" up "$N" &&
+            sudo -n "$VPNS" connect "$N"; } >> "$MM/logs/sandbox-$N.log" 2>&1
         exitout=$(python3 "$MM/linux/sandbox_exit.py" "$N" "$STATE" "$PREFIX" 2>"$STATE/exit.err"); rc=$?
         tee -a "$MM/logs/sandbox-$N.log" < "$STATE/exit.err" >/dev/null
         [ $rc = 0 ] && read -r TZN EXIT_REGION <<< "$exitout"
-        if [ $rc != 0 ] || ! sudo -n "$MM/linux/vpn_netns.sh" allowed "$N" "${EXIT_REGION%%;*}"; then
+        if [ $rc != 0 ] || ! sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"; then
             echo "$(date '+%F %T') no sandbox for :$N: its VPN exit isn't in an allowed country" >> "$MM/logs/sandbox-$N.log"
             touch "$MM/logs/sandbox-$N.novpn"   # (login.py: the next round of tries in WAIT_NO_VPN_S, as for no tunnel)
             echo "sandbox.sh: no sandbox for :$N: its VPN exit isn't in one of linux/vpn_netns.sh's VPN_COUNTRIES (logs/sandbox-$N.log)" >&2

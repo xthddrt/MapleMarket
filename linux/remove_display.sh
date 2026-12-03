@@ -95,7 +95,9 @@ if [ -z "$ASIDES" ]; then
     for p in $(pgrep -f "^Xwayland :$N( |\$)"); do
         case "$(readlink "/proc/$p/cwd")" in "$CHECKOUT"|"$(realpath -m "$MAIN")") kill "$p" && echo "its X server :$N closed" ;; esac
     done
-    vpn=$CHECKOUT/linux/vpn_netns.sh; [ -x "$vpn" ] || vpn=$MAIN/linux/vpn_netns.sh
+    # (the checkout's copy, else the PC's own: whichever this PC's sudo runs, as linux/sandbox.sh asks it)
+    vpn=$CHECKOUT/linux/vpn_netns.sh
+    { [ -x "$vpn" ] && sudo -n "$vpn" signed_in "$N" >/dev/null 2>&1; } || vpn=$MAIN/linux/vpn_netns.sh
     [ -x "$vpn" ] && sudo -n "$vpn" down "$N" >/dev/null 2>&1 &&
         echo "VPN namespace mm$N down (its Mysterium sign-in kept in /root/mystvpn-mm$N: a new display takes it with sudo linux/vpn_netns.sh take NEW $N)"
 fi

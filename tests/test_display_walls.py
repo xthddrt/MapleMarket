@@ -466,6 +466,11 @@ check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which 
       ('signed_in "$N"' in nd, 'signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;' in vn,
        [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, []))
 sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
+check("sandbox.sh, account_recover_mac.py, remove_display.sh: linux/vpn_netns.sh through sudo is the checkout's copy, else the PC's "
+      "(Mini-1, 2026-12-03: its sudo allows only ~/MapleMarket's, and a moved display got no sandbox)",
+      ('sudo -n "$MM/linux/vpn_netns.sh"' in sb, 'm=${MM_MAIN:-$HOME/MapleMarket}/linux/vpn_netns.sh' in sb,
+       '"sudo", "-n", os.path.join(ROOT' in open(os.path.join(ROOT, "account_recover_mac.py")).read(),
+       '|| vpn=$MAIN/linux/vpn_netns.sh' in open(os.path.join(ROOT, "linux", "remove_display.sh")).read()), (False, True, False, True))
 check("sandbox.sh: the walls check runs before the identity is written, and exit 1 means no start",
       (sb.index("display_walls.py\" check") < sb.index("sandbox_identity.py\" \"$STATE\""), '[ $wrc = 1 ] && {' in sb), (True, True))
 setup = open(os.path.join(ROOT, "linux", "NEW_PC_SETUP.md")).read()

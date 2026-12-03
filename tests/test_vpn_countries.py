@@ -92,7 +92,7 @@ chk = part(r"^check\).*?;;")
 check("check fails for a tunnel up in another country", "allowed_cc \"$cc_now\" ||" in chk and "exit 1" in chk, chk)
 check("allowed subcommand", re.search(r'^allowed\) allowed_cc "\$\{3:-\}" ;;', SCRIPT, re.M) is not None)
 check("sandbox.sh asks `allowed` for the live exit's country",
-      'vpn_netns.sh" allowed "$N" "${EXIT_REGION%%;*}"' in SANDBOX)
+      'sudo -n "$VPNS" allowed "$N" "${EXIT_REGION%%;*}"' in SANDBOX)
 
 for f in ("vpn_netns.sh", "sandbox.sh"):
     r = subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", f)], capture_output=True, text=True)
