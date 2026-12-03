@@ -41,14 +41,17 @@ display_up() {
 display_up
 # Kept up while the command runs: its window closed on the desktop ends the display and every game in it (14:20,
 # 18:13), and nothing brought it back; reopened within 5 s (the scraper's next sign-in starts the game again)
+# (Wine's windows keep their contents while covered: the launcher came back white and redrew slowly, 2026-11-23; and
+#  white where Chrome's sign-in had covered it, 2026-12-03). Detached, one per display, ending with the display, not with
+#  this command: a launcher started by itself (own_display.sh linux/nexon-launcher returns at once) had none.
+bstore_up() { setsid "$MM/.venv/bin/python" "$MM/linux/backing_store.py" "$NESTED" >/dev/null 2>&1 < /dev/null & }
+bstore_up
 ( while sleep 5; do
-      DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 || { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; }
+      DISPLAY=$NESTED xdpyinfo >/dev/null 2>&1 ||
+          { echo "$(date '+%F %T') $NESTED was gone: opened again" >>logs/xwayland.log; display_up; bstore_up; }
   done ) &
 KEEPER=$!
-# (Wine's windows keep their contents while covered: the launcher came back white and redrew slowly, 2026-11-23)
-"$MM/.venv/bin/python" linux/backing_store.py "$NESTED" &
-BSTORE=$!
-trap 'kill $KEEPER $BSTORE 2>/dev/null' EXIT
+trap 'kill $KEEPER 2>/dev/null' EXIT
 PREFIX=$(python3 -c "import json,os;print(os.path.expanduser(json.load(open('config.local.json')).get('wine_prefix','~/.wine')))")
 # (on the game's display: run with the desktop's DISPLAY, a prefix not yet running started its background programs
 #  there, and a Google sign-in page later opened on the owner's desktop, 2026-11-12 19:12:57)
