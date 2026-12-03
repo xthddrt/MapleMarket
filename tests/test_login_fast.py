@@ -77,6 +77,20 @@ try:
         login._login_try(1, log=lambda m: None, may_restart=False)
         checks.append((f"the login's channel, {what}", len(picks) == 1 and picks[0] in want, True))
     login.TARGET_CHANNEL[0] = None
+    # -- another world's channels shown (a new account's client: ZENITH's, work-1 :5 2026-12-03): the WINDIA tab first
+    W["zenith"] = [("Selecta", 254, 115), ("world/channel", 279, 140), ("ZENITH", 480, 185), ("WINDIA", 588, 185),
+                   ("ZENITH", 510, 372), ("Gototheselectedworld", 889, 374), ("CH.1", 442, 416), ("CH.2", 511, 416)]
+    W["windia"] = [("ZENITH", 480, 185), ("WINDIA", 588, 185), ("WINDIA", 510, 372), ("CH.18", 442, 416)]
+    clicks = []
+    sr.click = lambda hwnd, x, y, **k: clicks.append((x, y, bool(k.get("double"))))
+    login.channel_lit = lambda frame, x, y: True
+    frames = iter(["login", "zenith", "windia", "character", "game"])
+    sr.grab = lambda hwnd: next(frames)
+    login._login_try(1, log=lambda m: None, may_restart=False)
+    checks.append(("ZENITH's channels shown: the WINDIA tab, then a WINDIA channel (not ZENITH's CH.1)",
+                   [c for c in clicks if c[:2] in ((588, 185), (442, 416))], [(588, 185, False), (442, 416, True)]))
+    checks.append(("the world shown: read from the name over the channels", (login.selected_world(W["zenith"]),
+                   login.selected_world(W["windia"]), login.selected_world(W["login"])), ("zenith", "windia", None)))
     chat_box.keep_minimized, quick_slots.keep_hidden = saved_chat
 
     # -- logout with our own store open: no Esc (Esc there asks to close the store; :8, 2026-11-25 11:03)

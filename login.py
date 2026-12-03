@@ -31,6 +31,16 @@ def find(ws, test, right_of=0):
     return min(hits, key=lambda w: w[2]) if hits else None   # the highest one
 
 
+WORLD = "windia"   # the world every runner plays (the market it reads)
+
+
+def selected_world(ws):
+    """The world whose channels the world/channel screen lists: its name over them, one of the world tabs' names at the
+    top (2026-12-03, a new account's client: tabs ZENITH (185) and WINDIA, ZENITH's channels under its name at y 372)."""
+    tabs = {t.replace(" ", "").lower() for t, x, y in ws if y < 250}
+    return next((t.replace(" ", "").lower() for t, x, y in ws if y > 300 and t.replace(" ", "").lower() in tabs), None)
+
+
 def screen(ws):
     """Which login screen this is: "login", "world", "channels", "character", or None (the game, or loading)."""
     if find(ws, lambda t: t.startswith("ch.") and t[3:].isdigit()):
@@ -511,7 +521,7 @@ def _login_try(hwnd, log=print, may_restart=True):
             if w and may_click(now):
                 sr.click(hwnd, w[1], w[2])
         elif now == "world":
-            w = find(ws, lambda t: t == "windia")
+            w = find(ws, lambda t: t == WORLD)
             if w and may_click(now):
                 sr.click(hwnd, w[1], w[2])
         if find(ws, lambda t: "connecting" in t):
@@ -533,6 +543,17 @@ def _login_try(hwnd, log=print, may_restart=True):
                 time.sleep(1.0)
                 continue
             connecting = False
+            # (another world's channels listed, as a new account's client opens: its WORLD tab first. A new account on
+            #  work-1 :5 went straight to ZENITH's CH.1 and its character was made there, 2026-12-03; owner: "you ended
+            #  up not choosing windia as the world")
+            shown = selected_world(ws)
+            if shown and shown != WORLD:
+                w = find(ws, lambda t: t == WORLD)
+                if w and w[2] < 250 and may_click("world"):
+                    log(f"  login: {shown.upper()}'s channels shown: the {WORLD.upper()} tab ({_hms()})")
+                    sr.click(hwnd, w[1], w[2])
+                time.sleep(1.0)
+                continue
             tiles = {}
             for t, x, y in ws:
                 t = t.replace(" ", "").upper()
