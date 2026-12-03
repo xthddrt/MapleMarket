@@ -88,6 +88,14 @@ try:
                    (None, None, None)))
     write(setfield(0x1A5, 3, now + 30))
     checks.append(("... until a set field of the known numbers", ps.map_now(), ps.FM_MAP + 3))
+    # no build at all (the launcher's connection while it downloads the game: Mini-2 :6 and HOME-1 :5, 2026-12-03),
+    # then the game's own connection with the known build: nothing unknown, no alert
+    before = len(alerted)
+    write({"kind": "build", "conn": 4, "time_ns": now + 40, "build": None, "known": False, "numbers": None},
+          {"kind": "build", "conn": 5, "time_ns": now + 41, "build": "0x6afd0604", "known": True, "numbers": "2026-11-18"})
+    got = ps.start(log=logged.append)
+    checks.append(("a connection with no build (the game still downloading) isn't an unknown build: no alert",
+                   (got is not None, len(alerted) - before, ps.FEED.numbers_ok()), (True, 0, True)))
 finally:
     ps._setting, ps.alerts.record, ps.FEED = saved
 

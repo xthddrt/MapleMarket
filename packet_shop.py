@@ -783,7 +783,10 @@ class Feed:
         if kind == "build":
             known = r.get("known") and r.get("numbers") in _MSG_NAMES
             self.numbers = next(s for s in packet_numbers.SETS if s["name"] == r["numbers"]) if known else None
-            if not known:
+            # (no build at all: the game's file wasn't there or was being written, the launcher's connection while it
+            #  downloads the game; nothing known either way. A display's first start after its install raised the alert
+            #  "build None" on Mini-2 :6 and HOME-1 :5, 2026-12-03, while the game's own connections had the known build)
+            if not known and r.get("build") is not None:
                 self._unknown(r["time_ns"], f"the game's build {r.get('build')} isn't in packet_numbers.py (a game "
                                             "update renumbers the messages)")
             return

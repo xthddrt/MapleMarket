@@ -315,8 +315,12 @@ async def serve(port, until_gone, log):
         rec.build(conn, build, nums)
         if nums is None and build not in told_builds:
             told_builds.add(build)
-            log(f"packet_proxy: the game's build {build and hex(build)} isn't in packet_numbers.py: its messages aren't "
-                "recorded (a game update: tools/remap_packets.py, then a set in packet_numbers.py)")
+            if build is None:   # (the launcher's connection while it downloads the game: no file yet, no build to know)
+                log("packet_proxy: the game's file isn't there yet (being installed?): this connection's messages aren't "
+                    "recorded")
+            else:
+                log(f"packet_proxy: the game's build {hex(build)} isn't in packet_numbers.py: its messages aren't "
+                    "recorded (a game update: tools/remap_packets.py, then a set in packet_numbers.py)")
         numbers = Numbers(nums)
         side, told = ServerSide(), False
         client = ClientSide(side, numbers.base)
