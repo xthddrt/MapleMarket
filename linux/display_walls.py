@@ -29,6 +29,14 @@ not from a copy (owner: "if that still keeps a link of sorts, then most likely i
                                                     copy since): no start; 3: not built fresh (a prefix from before
                                                     2026-12-02, or a copy): rebuild it (linux/new_display.sh N --rebuild)
     python3 linux/display_walls.py birth N PREFIX   record PREFIX as :N's, built fresh now (linux/new_display.sh)
+    python3 linux/display_walls.py space            the displays this PC has against its limit, and what isn't used (sizes, last
+                                                    use): what the owner may delete (linux/remove_display.sh); exit 1 when over
+
+The limit (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full sandbox displays. and home- can have atmost 4. so
+anything that is not used needs to be deleted for storage purposes. so building a new one if you are at limit inform owner and they
+can decide what to delete"): "max_displays" in the main checkout's config.local.json (~/MapleMarket), 4 on the HOME PCs, 2 when it
+isn't set (the Minis and WORK). A display counts while its Wine prefix is there and a checkout's config or a display names it;
+a prefix set aside by a rebuild, or one nothing names, isn't used: it only takes space until the owner has it deleted.
 """
 import glob
 import hashlib
@@ -360,12 +368,69 @@ def report():
     return (1 if bad else 0), lines
 
 
+DEFAULT_MAX_DISPLAYS = 2   # (the Minis and WORK; the HOME PCs set "max_displays": 4)
+
+
+def max_displays():
+    c = _json(os.path.join(HOME, "MapleMarket", "config.local.json")) or {}
+    try:
+        return int(c.get("max_displays") or DEFAULT_MAX_DISPLAYS)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_DISPLAYS
+
+
+def size(path):
+    """Bytes under path (du), 0 when it can't be read."""
+    import subprocess
+    try:
+        out = subprocess.run(["du", "-sb", path], capture_output=True, text=True, timeout=600).stdout.split()
+        return int(out[0]) if out else 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def gb(b):
+    return f"{b / 1e9:.1f} GB"
+
+
+def last_used(path):
+    """When the prefix (or folder) was last written by a program in it: its newest registry file, else the folder itself."""
+    ts = [os.path.getmtime(os.path.join(path, f)) for f in ("user.reg", "system.reg", "Local State") if os.path.exists(os.path.join(path, f))]
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(max(ts) if ts else os.path.getmtime(path)))
+
+
+def displays_in_use():
+    """{prefix: display number or None}: the prefixes that count against the limit."""
+    by_prefix = {d["prefix"]: n for n, d in displays().items() if d["prefix"]}
+    return {p: by_prefix.get(p) for p, used in prefixes().items() if used}
+
+
+def space():
+    """(exit code, lines): the displays against the limit, and every prefix and Chrome folder nothing uses, with sizes."""
+    used, limit = displays_in_use(), max_displays()
+    lines = [f"displays: {len(used)} of at most {limit} on this PC (max_displays)" + ("  OVER THE LIMIT" if len(used) > limit else "")]
+    for p, n in used.items():
+        lines.append(f"  in use   :{n or '?'}  {p}  {gb(size(p))}, last used {last_used(p)}")
+    unused = [p for p, u in prefixes().items() if not u] + [m for m, u in chrome_folders().items() if not u]
+    total = 0
+    for p in unused:
+        b = size(p)
+        total += b
+        lines.append(f"  unused   {p}  {gb(b)}, last used {last_used(p)}")
+    if unused:
+        lines.append(f"unused: {gb(total)}. Not deleted here: the owner decides (linux/remove_display.sh; a display's set-asides: "
+                     "linux/remove_display.sh N --set-asides)")
+    return (1 if len(used) > limit else 0), lines
+
+
 def main(argv):
     if len(argv) == 4 and argv[1] == "check":
         code, lines = check(argv[2], argv[3])
     elif len(argv) == 4 and argv[1] == "birth":
         rec = write_birth(argv[2], argv[3])
         code, lines = 0, [f":{rec['display']}'s prefix {rec['prefix']} recorded as built fresh {rec['made']}"]
+    elif len(argv) == 2 and argv[1] == "space":
+        code, lines = space()
     elif len(argv) == 1:
         code, lines = report()
     else:
