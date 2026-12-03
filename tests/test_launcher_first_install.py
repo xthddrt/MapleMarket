@@ -146,6 +146,20 @@ try:
     got = ar.play(logs.append)
     checks.append(("slow Download window, DOWNLOAD still up after it, What's New in its own window: each clicked once",
                    (got, script), (99, [(201, 233), (151, 290), (716, 549), (1040, 598), (151, 291)])))
+    # :5 at 15:15: a What's New popup whose Close never takes (it was under the page's window): 46 clicks, no PLAY,
+    # everything restarted. Now: the popup in front before each click, POPUP_TRIES at most, then PLAY on the page
+    fronted, stuck = [], []
+    ar._front = lambda w: fronted.append(w["id"])
+    ar._launcher_windows = lambda: [win, POP]
+    ar._grab = lambda ws: ("popup" if ws == [POP] else "page", ws[0]["x"] if ws == [POP] else 0, ws[0]["y"] if ws == [POP] else 0)
+    ar._words = lambda img: POPUP if img == "popup" else READY
+    ar._click = lambda x, y: stuck.append((x, y))
+    ar.gio.find_window = lambda title: 99 if (151, 291) in stuck else None
+    got = ar.play(logs.append)
+    checks.append(("a popup that won't close: POPUP_TRIES clicks, each with the popup in front, then PLAY",
+                   (got, stuck, fronted.count(2) >= ar.POPUP_TRIES),
+                   (99, [(1040, 598)] * ar.POPUP_TRIES + [(151, 291)], True)))
+    ar._front = lambda w: None
     ar._launcher_windows, ar._grab, ar._words, ar._click = (lambda: [win]), \
         (lambda ws: (__import__("numpy").zeros((H, W, 3), "uint8"), 0, 0)), words, click
     ar.gio.find_window = lambda title: 99 if state["page"] == "started" else None

@@ -802,18 +802,38 @@ def _whats_new_close(ws):
     return None
 
 
+POPUP_TRIES = 3   # a What's New popup's Close clicked at most this many times in one PLAY step, then left open
+
+
 def _popup_close(wins):
-    """The screen point of Close on a What's New popup that is a window of its own, each launcher window read alone, or
-    None. Read with the page as one picture, it was under the page's window, which each look brings in front: the popup
-    stayed open over the download, 2026-12-03 14:14 on :5 (owner: "you are stalled")."""
+    """(the popup window, the screen point of its Close) of a What's New popup that is a window of its own, each
+    launcher window read alone, or None. Read with the page as one picture, it was under the page's window, which each
+    look brings in front: the popup stayed open over the download, 2026-12-03 14:14 on :5 (owner: "you are stalled")."""
     if len(wins) < 2:
         return None
     for w in wins:
         img, l, t = _grab([w])
         c = _whats_new_close(_words(img))
         if c:
-            return l + c[0], t + c[1]
+            return w, (l + c[0], t + c[1])
     return None
+
+
+def _close_popup(wins, tries, log):
+    """A What's New popup of its own closed: brought in front first (under the page's window, which each look brings in
+    front, a click on its Close went to the page: 46 clicks in a row, then no PLAY and everything restarted, work-1 :5
+    2026-12-03 15:15), at most POPUP_TRIES a PLAY step (then left: PLAY is on the page). True when it clicked."""
+    if tries[0] >= POPUP_TRIES:
+        return False
+    pop = _popup_close(wins)
+    if not pop:
+        return False
+    tries[0] += 1
+    log("  account fix: closing the What's New popup" + (f" (try {tries[0]} of {POPUP_TRIES})" if tries[0] > 1 else ""))
+    _front(pop[0])
+    _click(*pop[1])
+    time.sleep(0.5)
+    return True
 
 
 def _launcher_next(ws, w, h, pick_classic=False):
@@ -862,7 +882,7 @@ def play(log):
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
     google_since, google_look = None, 0.0
     navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
-    download_at, downloading = None, False
+    download_at, downloading, popups = None, False, [0]
     while time.time() < end:
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
@@ -896,11 +916,7 @@ def play(log):
                 continue
             time.sleep(POLL_S)
             continue
-        pop = _popup_close(wins)
-        if pop:
-            log("  account fix: closing the What's New popup")
-            _click(*pop)
-            time.sleep(0.5)
+        if _close_popup(wins, popups, log):
             continue
         _front(wins[0])
         img, l, t = _grab(wins)
@@ -978,10 +994,7 @@ def play(log):
             looked = time.time()
             wins = _launcher_windows()
             ws, img, l, t = [], None, 0, 0
-            pop = _popup_close(wins) if wins else None
-            if pop:
-                log("  account fix: closing the What's New popup")
-                _click(*pop)
+            if wins and _close_popup(wins, popups, log):
                 continue
             if wins:
                 try:
