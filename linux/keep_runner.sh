@@ -61,6 +61,11 @@ worked() {   # a room read since the last restart: a crawl log of a runner start
   return 1
 }
 say "watching $D until $(date -d @$END '+%F %T')"
+# (no runner at the keeper's start: the newest crawl log is an earlier run's, and a stop on purpose written at its end was
+#  that run's, not a word to this keeper. 2026-12-03 13:10: :5 and :6, started again on the owner's word, ended at once on
+#  the "stop_now.txt found" their 2026-12-02 11:41 stop had left there; owner: "check if anything is stuck and get all 3
+#  runners in". A runner already up at the start writes its stop into the newest log: that one counts)
+before=""; runner_up || before=$(ls -t logs/crawl_*.log 2>/dev/null | head -1)
 while [ "$(date +%s)" -lt "$END" ]; do
   sleep 60
   why=""; display=""
@@ -84,7 +89,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
       start "the login limit has room again"; last=$(date +%s)
       continue
     fi
-    asked=$(tail -n 5 "$crawl" 2>/dev/null | grep -m1 -o -E 'stop_(now|after_pass)\.txt found')
+    asked=""; [ "$crawl" = "$before" ] || asked=$(tail -n 5 "$crawl" 2>/dev/null | grep -m1 -o -E 'stop_(now|after_pass)\.txt found')
     if [ -n "$asked" ]; then say "the runner stopped on purpose ($asked): not started again; the keeper ends"; exit 0; fi
     why="runner not running"
   elif [ "${ARGS%% *}" = --mover ]; then
