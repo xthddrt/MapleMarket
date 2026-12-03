@@ -348,6 +348,11 @@ try:
     check("walls: any other config path into another display's checkout: SHARED",
           [ln for ln in walls().splitlines() if ln.startswith("SHARED") and "captures_from reads" in ln] != [], True)
     json.dump(cfg8, open(os.path.join(eight, "config.local.json"), "w"))
+    r = sh("move_display.sh", "9", "--dry-run")
+    rp = [ln.strip() for ln in r.stdout.splitlines() if "repoint" in ln]
+    check("move: a dry run names each config path it would repoint, nothing else on the line (HOME-1: '1' and empty lines, 2026-12-03)",
+          (r.returncode, rp, os.path.exists(nine)),
+          (0, [f"would repoint: {os.path.join(eight, 'config.local.json')}: crawl_db ~/MapleMarket-5/market.db -> ~/MapleMarket-9/market.db"], True))
     holder = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1]); print('open', flush=True); time.sleep(60)",
                                os.path.join(nine, "market.db")], stdout=subprocess.PIPE, text=True, cwd=M)
     holder.stdout.readline()

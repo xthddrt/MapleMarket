@@ -23,9 +23,13 @@ echo "== display $DISPLAY_N, checkout $HERE"
     echo "  note  $HERE is the PC's own checkout: a display built since 2026-12-03 has its own, ~/MapleMarket-$N (linux/new_display.sh)"
 
 echo "-- programs"
-for p in Xwayland xdpyinfo xwininfo xdotool wine winetricks google-chrome python3 bwrap pasta curl openssl git; do
+for p in Xwayland xdpyinfo xwininfo wine winetricks google-chrome python3 bwrap pasta curl openssl git; do
     command -v "$p" >/dev/null && ok "$p" || todo "$p is missing (linux/NEW_PC_SETUP.md, part 1)"
 done
+# (xdotool: no program here runs it, only a person following 4.4's keyboard-focus step; HOME-1, HOME-2, Mini-1 and Mini-5,
+#  2026-12-03: a TODO on every display of PCs that ran for weeks without it)
+command -v xdotool >/dev/null && ok xdotool ||
+    echo "  note  xdotool isn't installed: only by hand, 4.4's keyboard-focus step (sudo apt install xdotool)"
 command -v wine >/dev/null && { v=$(wine --version 2>/dev/null); case "$v" in wine-1[01].*) ok "$v";; *) todo "Wine is $v: Wine 10 or 11 is needed";; esac; }
 
 echo "-- this display's own files"

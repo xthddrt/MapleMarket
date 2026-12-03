@@ -94,7 +94,8 @@ start_units() {
     done
 }
 repoint() {   # OLD NEW pairs: other checkouts' config paths into what moved (a buyer's crawl_db), made to name the new place
-    python3 "$WALLS" repoint "$@" ${DRY:+--dry-run} | while read -r l; do echo "  ${DRY:+would repoint: }${DRY:-repointed: }$l"; done
+    local how="repointed"; [ -n "$DRY" ] && how="would repoint"   # (was "${DRY:-repointed: }": "1" in a dry run, HOME-1)
+    python3 "$WALLS" repoint "$@" ${DRY:+--dry-run} | while read -r l; do [ -n "$l" ] && echo "  $how: $l"; done
 }
 finish() {
     [ -n "$DRY" ] && { echo "dry run: nothing changed"; exit 0; }
