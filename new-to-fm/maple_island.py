@@ -111,9 +111,13 @@ RESUME_PX = 160               # standing: walk to our snail again only beyond th
 PATIENCE_S = (0.5, 1.2)       # standing near a snail that doesn't come: walk in to it after this
 C_REPEAT_S = (0.11, 0.2)      # attack: C pressed again after this (a press during a swing queues the next; was 0.1)
 C_HOLD_S = (0.04, 0.09)
-Z_GAP_S = (0.16, 0.3)         # pick-up: Z again after this (the owner: ~2.7 presses a pick-up)
 UP_GAP_S = (0.12, 0.22)       # Up at a portal: again after this (was every look: ~25 a second walking in)
 LOOK_S = (0.12, 0.25)         # a pause to look before the next nudge (pick-ups)
+LOOT_PASSES = 4               # pick-up: over the drop with Z held at most this many times, each way in turn
+PICK_LEAD_PX = (28, 45)       # ... Z down this far before it
+PICK_PAST_PX = (22, 38)       # ... and the walk on this far past it
+Z_HOLD_S = (0.15, 0.3)        # ... Z kept down this long standing on it, and over it at the end
+FFA_S = 15                    # anyone's drop: free to pick up this long after it fell
 KEY = {1: "right", -1: "left"}
 
 
@@ -814,9 +818,10 @@ class Player:
         return self.st.x_now(d, self.hold_since.get("right" if d > 0 else "left", 0.0) if d else 0.0)
 
     def our_drops(self):
-        st = self.st
-        return [(d, v) for d, v in st.drops.items() if v["mesos"]]   # (mesos only: shells, potions and the rest left;
-        # owner, 2026-11-28: "you don't have to pick up any other item other than mesos")
+        """Every drop we may pick up: ours, nobody's, or anyone's once FFA_S has passed (owner, 2026-12-03: "lets have
+        the logic to pick everything up"; was mesos only, 2026-11-28: shells, potions and the rest left)."""
+        st, now = self.st, time.time()
+        return [(d, v) for d, v in st.drops.items() if v["owner"] in (st.me, 0) or now - v["t"] > FFA_S]
 
     def fight(self, until_level=None, minutes=10.0, levelups=True, until_mesos=None):
         """Until the level (or the time). Committed actions, the owner's way (review of 15:14-15:16: re-deciding every
@@ -1321,45 +1326,41 @@ class Player:
         return (best[1], best[2]) if best else ([], None)
 
     def loot(self, drop, eyes=None):
-        """Walk to the drop, Z as we come over it, then a short step at a time (a person's: step(), a look between)
-        until within 8 px of it, Z (the owner picked up from 25 px at most, median 11; at 16 px the game sent no
-        pick-up, 15:56:59). Given up when a mob comes within 50 px or hits us. Was: up to 8 taps of 0.05 s and up,
-        each a stop, often back and forth (mini-4 :8, 2026-12-03)."""
+        """Walk over the drop with Z held, a person's way: Z down PICK_LEAD_PX before it, up PICK_PAST_PX past it, so
+        the game picks it up the moment we overlap it, wherever our position reads. Still there: back over it the other
+        way, LOOT_PASSES at most, a look between. Was a stop near it and Z taps of 0.07-0.1 s, from 20 px then 8: under
+        lag our position read up to ~0.5 s late, the stops overshot back and forth and the taps missed it (work-1 :5,
+        2026-12-03: 3 of 32 left by "tries"; owner: "sometimes the coins aren't picked up. maybe due to lag"). Given up
+        when a mob comes within 30 px or hits us before we're on it: kept, tried again when it's safe."""
         st = self.st
         v = st.drops[drop]
         hurt0, path, why = len(st.hurt), [], "tries"
-        near = 20   # (Z from 20 px first, owner 2026-11-28: "widen the range"; once Z there got nothing: 8 px)
-        for _ in range(6):
+        for _ in range(LOOT_PASSES):
             if drop not in st.drops:
                 break
-            near_drop = abs(v["x"] - st.pos[0]) <= near   # (there: Z first, whatever else; a shell on the ground looks
-            if not near_drop and (len(st.hurt) > hurt0 or self.mob_near(30)):   # like a snail, 16:15)
+            x = self.me_x()
+            path.append(round(x))
+            if abs(v["x"] - x) > PICK_PAST_PX[1] and (len(st.hurt) > hurt0 or self.mob_near(30)):
                 why = "a mob came"
                 break
             moved = st.pos[3]
-            dx = v["x"] - st.pos[0]
-            path.append(st.pos[0])
-            if abs(dx) <= near:
-                for _ in range(3):
-                    self.tap("z", 0.08)
-                    self.wait(human(Z_GAP_S))
-                    if drop not in st.drops:
-                        break
-                near = 8
-                continue
-            d = 1 if dx > 0 else -1
-            if abs(dx) <= 35:
-                self.step(d, (abs(dx) - 4) / WALK_PX_S)
-            else:
-                self.hold(KEY[d], True)
-                t0, z = time.time(), False
-                while time.time() - t0 < 2.0 and (v["x"] - self.me_x()) * d > near:   # (stops at it or once past it)
-                    if not z and (v["x"] - self.me_x()) * d <= 2 * near:   # (Z on the way over it, the owner's way)
-                        z = True
-                        self.tap("z", 0.07)
-                    self.wait(0.02)
-                self.release_all()
-            end = time.time() + 0.8   # (the move message as we stop: where we really are)
+            d = 1 if v["x"] > x else -1
+            lead, past = human(PICK_LEAD_PX), human(PICK_PAST_PX)
+            if abs(v["x"] - x) < lead:   # (on it or close: Z first, as a person standing on it would)
+                self.hold("z", True)
+                self.wait(human(Z_HOLD_S))
+            self.hold(KEY[d], True)
+            t0 = time.time()
+            while time.time() - t0 < 3.0 and drop in st.drops:
+                ahead = (v["x"] - self.me_x()) * d   # (> 0: still before it)
+                if "z" not in self.keys and ahead <= lead:
+                    self.hold("z", True)
+                if ahead < -past:
+                    break
+                self.wait(0.02)
+            self.wait(human(Z_HOLD_S) if drop in st.drops and "z" in self.keys else 0)   # (Z kept down a moment over it)
+            self.release_all()
+            end = time.time() + 1.5   # (the move message as we stop: where we really are)
             while time.time() < end and st.pos[3] == moved:
                 self.wait(0.03)
             self.wait(human(LOOK_S))
