@@ -248,7 +248,8 @@ try:
     rm = lambda *a: subprocess.run(["bash", os.path.join(ROOT, "linux", "remove_display.sh"), *a], env=env, capture_output=True, text=True)
     co = os.path.join(R, "MapleMarket")
     os.makedirs(co)
-    json.dump({"wine_prefix": "~/.wine-nexon"}, open(os.path.join(co, "config.local.json"), "w"))
+    json.dump({"wine_prefix": "~/.wine-nexon", "token": "t", "server": "s", "machine": "old-5", "google_account": "old@x.com"},
+              open(os.path.join(co, "config.local.json"), "w"))
     made = [os.path.join(R, x) for x in (".wine-nexon/drive_c", ".wine-nexon.set-aside-20261202-2300/drive_c",
                                           ".config/google-chrome-maple/Default", ".config/maple-sandbox-5/id")]
     for d in made:
@@ -262,6 +263,8 @@ try:
           [".config/google-chrome-maple", ".config/maple-sandbox-5", ".wine-nexon", "MapleMarket"])
     r = rm("5", "--yes")
     check("remove: --yes deletes the prefix, Chrome folder and state; the main checkout stays", (r.returncode, there()), (0, ["MapleMarket"]))
+    check("remove: a display deleted from the PC's own checkout: its keys out of the PC's config, the PC's kept (mini-4, 2026-12-03)",
+          json.load(open(os.path.join(co, "config.local.json"))), {"token": "t", "server": "s"})
     json.dump({"wine_prefix": "~"}, open(os.path.join(co, "config.local.json"), "w"))
     os.makedirs(os.path.join(R, "keep"))
     r = rm("5", "--yes")

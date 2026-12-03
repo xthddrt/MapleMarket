@@ -102,6 +102,24 @@ fi
 for i in "${items[@]}"; do
     rm -rf -- "$i" && echo "deleted $i"
 done
+if [ -z "$ASIDES" ] && [ "$CHECKOUT" = "$(realpath -m "$MAIN")" ] && [ -f "$MAIN/config.local.json" ] && [ ! -L "$MAIN/config.local.json" ]; then
+    # (a display that ran in the PC's own checkout: its keys out of the PC's config, which keeps the PC's only; mini-4's still
+    #  named the deleted z561 display's machine, account and prefix a day after, 2026-12-03)
+    python3 - "$MAIN/config.local.json" <<'EOF'
+import json, os, sys
+p = sys.argv[1]
+c = json.load(open(p))
+keep = ("server", "server_ip", "token", "interval_s", "launcher_command", "minimap_pinned", "ocr_threads", "max_displays")
+out = {k: c[k] for k in keep if k in c}
+if out != c:
+    fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(out, f, indent=2)
+    os.replace(p + ".tmp", p)
+    print(f"the PC's config keeps the PC's keys only; out: {', '.join(sorted(set(c) - set(out)))}")
+EOF
+    echo "its data in $MAIN stays (market.db, sync_state.db, logs/, captures/): the owner decides"
+fi
 if [ -n "$worktree" ]; then
     branch=$(git -C "$worktree" symbolic-ref -q --short HEAD)
     git -C "$MAIN" worktree remove --force "$worktree" && echo "deleted $worktree" &&
