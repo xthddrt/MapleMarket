@@ -59,6 +59,22 @@ prefix_of() { python3 -c "import json,os,sys; print(os.path.expanduser(json.load
 sandbox_up() { local p; p=$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/maple-sandbox-$N/pid" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
 runner_here() {   # (a runner or keeper whose working folder is this checkout)
     local p; for p in $(pgrep -f 'task_runner\.py|keep_runner\.sh'); do [ "$(readlink "/proc/$p/cwd")" = "$CHECKOUT" ] && return 0; done; return 1; }
+vpn_signed_in() {   # 0: mmN's mystvpn is signed in; 1: it isn't; 2: can't tell. Through linux/vpn_netns.sh, which every PC's sudo allows (a
+    # plain `sudo -n test` needs more than some PCs' sudo gives: Mini-1, 2026-12-02, "this PC's passwordless sudo covers only linux/vpn_netns.sh")
+    local s=$CHECKOUT/linux/vpn_netns.sh out; [ -x "$s" ] || s=$MAIN/linux/vpn_netns.sh
+    out=$(sudo -n "$s" signed_in "$N" 2>/dev/null)
+    case "$out" in yes) return 0 ;; no) return 1 ;; esac
+    # (a checkout from before `signed_in`: the script's own copy, then a plain test where this PC's sudo allows one)
+    out=$(sudo -n "$HERE/vpn_netns.sh" signed_in "$N" 2>/dev/null)
+    case "$out" in yes) return 0 ;; no) return 1 ;; esac
+    sudo -n true 2>/dev/null || return 2
+    sudo -n test -d "/root/mystvpn-mm$N/mystvpn"
+}
+find_installer() {   # Nexon's public installer, the same file for everyone: the one kept in ~/.cache/maple-market, or one this PC has
+    [ -f "$INSTALLER" ] && { echo "$INSTALLER"; return; }
+    ls "$HOME"/Downloads/NexonLauncherSetup*.exe "$HOME"/.wine-nexon*/drive_c/NexonLauncherSetup.exe 2>/dev/null |
+        while read -r f; do strings "$f" | grep -q 'Nullsoft.NSIS' && { echo "$f"; break; }; done
+}
 
 echo "== display :$N, $MODE$( [ -n "$DRY" ] && echo ' (dry run: nothing changes)'), checkout $CHECKOUT"
 
@@ -103,6 +119,22 @@ PREFIX=$( [ -f "$CHECKOUT/config.local.json" ] && prefix_of || echo "$HOME/.wine
 VPN=$( [ -f "$CHECKOUT/config.local.json" ] && python3 -c "import json,sys; print(0 if json.load(open(sys.argv[1])).get('vpn_netns', True) is False else 1)" "$CHECKOUT/config.local.json" || echo 1)
 say "prefix $PREFIX, Chrome $CHROME, state $STATE, $( [ "$VPN" = 1 ] && echo "VPN mm$N" || echo "no VPN (vpn_netns false)")"
 
+# (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run.
+#  HOME-2, 2026-12-02: "the dry run checks the OLD prefix ... and the dry run says nothing about them")
+PLAN=; [ -n "$DRY" ] && [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ] && PLAN=1
+# -- prerequisites of the launcher's steps, checked before anything is set aside or built: a rebuild that then stopped at the launcher
+#    left the display with no launcher (Mini-1, 2026-12-02: "the real run would set the prefix aside, wineboot and winetricks a new one,
+#    then stop at step 6 every time, leaving :5 with no launcher")
+if [ -n "$PLAN" ] || [ "$MODE" = rebuild ] || [ ! -f "$PREFIX/$LAUNCHER/bin/nexon_client/nexon_client.exe" ]; then
+    if [ "$VPN" = 1 ]; then
+        vpn_signed_in; case $? in
+            1) die "mm$N's VPN isn't signed in; nothing was set aside or built. The owner: sudo linux/vpn_netns.sh up $N, then sudo linux/vpn_netns.sh auth $N (approve the link it prints), or move a retired display's sign-in (linux/NEW_PC_SETUP.md, More displays, step 1). Then run this again" 4 ;;
+            2) die "can't tell whether mm$N's VPN is signed in (sudo -n linux/vpn_netns.sh signed_in $N didn't answer: pull main into $CHECKOUT first); nothing was set aside or built" 4 ;;
+        esac
+    fi
+    [ -n "$(find_installer)" ] || die "no NexonLauncherSetup.exe on this PC; nothing was set aside or built. The owner downloads it from nexon.com into ~/Downloads (or $INSTALLER), then run this again" 4
+fi
+
 # -- 3. rebuild: the old prefix set aside (its account's own marks saved first, so they can go back in: sandbox_identity.switch_markers)
 if [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ]; then
     aside=$PREFIX.set-aside-$(date +%Y%m%d-%H%M)
@@ -112,19 +144,12 @@ if [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ]; then
     fi
     do_ rm -f "$STATE/prefix-birth.json"
     # (a Chrome folder with another one's install value is a copy: set aside too, and the owner signs the new one in)
-    if python3 -c "
-import glob, os, sys
-sys.path.insert(0, sys.argv[2]); import display_walls as dw
-k = dw.chrome_key(sys.argv[1])
-sys.exit(0 if k and any(dw.chrome_key(m) == k for m in glob.glob(os.path.expanduser('~/.config/google-chrome-maple*')) if os.path.realpath(m) != os.path.realpath(sys.argv[1])) else 1)
-" "$CHROME" "$HERE"; then
+    if python3 -c "import sys; sys.path.insert(0, sys.argv[2]); import display_walls as dw; sys.exit(0 if dw.chrome_shares(sys.argv[1]) else 1)" \
+            "$CHROME" "$HERE"; then
         do_ mv "$CHROME" "$CHROME.set-aside-$(date +%Y%m%d-%H%M)" && [ -z "$DRY" ] && say "$CHROME was a copy of another display's Chrome folder: set aside; the owner signs the new one in"
     fi
 fi
 [ -n "$DRY" ] || { mkdir -p "$STATE" && chmod 700 "$STATE" && echo "$MODE $(date '+%F %T')" > "$BUILDING"; }
-# (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run.
-#  HOME-2, 2026-12-02: "the dry run checks the OLD prefix ... and the dry run says nothing about them")
-PLAN=; [ -n "$DRY" ] && [ "$MODE" = rebuild ] && [ ! -e "$BUILDING" ] && PLAN=1
 
 # -- 4. the display, for wineboot's and the installers' windows: its X server only, as linux/own_display.sh starts it (not
 #    own_display.sh itself, which starts the sandbox on a prefix not made yet)
@@ -162,16 +187,14 @@ if [ -n "$PLAN" ] || ! grep -qx dxvk2030 "$PREFIX/winetricks.log" 2>/dev/null; t
 fi
 
 # -- 6. the launcher, installed and updated inside the display's sandbox (its identity, its VPN): never from this PC's own address
-if [ "$VPN" = 1 ] && ! sudo -n test -d "/root/mystvpn-mm$N/mystvpn"; then
+if [ "$VPN" = 1 ] && ! vpn_signed_in; then
     end_build_display
-    die "mm$N's VPN isn't signed in. The owner: sudo linux/vpn_netns.sh up $N, then sudo linux/vpn_netns.sh auth $N (approve the link it prints), or move a retired display's sign-in (linux/NEW_PC_SETUP.md, More displays, step 4). Then run this again: it goes on from here" 4
+    die "mm$N's VPN isn't signed in (any more). The owner: sudo linux/vpn_netns.sh auth $N (approve the link it prints), or move a retired display's sign-in (linux/NEW_PC_SETUP.md, More displays, step 1). Then run this again: it goes on from here" 4
 fi
 if [ -n "$PLAN" ] || [ ! -f "$PREFIX/$LAUNCHER/nexon_launcher.exe" ]; then
     if [ ! -f "$INSTALLER" ]; then
-        # (Nexon's public installer, the same file for everyone: from nexon.com, or one this PC already has)
-        found=$(ls "$HOME"/Downloads/NexonLauncherSetup*.exe "$HOME"/.wine-nexon*/drive_c/NexonLauncherSetup.exe 2>/dev/null |
-                while read -r f; do strings "$f" | grep -q 'Nullsoft.NSIS' && { echo "$f"; break; }; done)
-        [ -n "$found" ] || { end_build_display; die "no NexonLauncherSetup.exe: download it from nexon.com into $INSTALLER, then run this again" 4; }
+        found=$(find_installer)
+        [ -n "$found" ] || { end_build_display; die "no NexonLauncherSetup.exe: download it from nexon.com into ~/Downloads (or $INSTALLER), then run this again" 4; }
         do_ mkdir -p "$(dirname "$INSTALLER")" && do_ cp "$found" "$INSTALLER" && say "installer: $found ($(sha1sum "$found" | cut -c1-12)) kept in $INSTALLER"
     fi
     say "the Nexon launcher, installed in :$N's sandbox"

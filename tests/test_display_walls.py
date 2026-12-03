@@ -134,6 +134,12 @@ try:
     code, lines = dw.report()
     check("chrome: two Chrome folders with one install value: SHARED", sum(ln.startswith("SHARED  Chrome") for ln in lines), 1)
     check("chrome: and the check of either names it", any("Chrome folder" in ln for ln in dw.check(7, b)[1]), True)
+    os.rename(dw.chrome_folder(6), dw.chrome_folder(6) + ".set-aside-20261202-2300")   # (:6 rebuilt: its copied Chrome set aside)
+    os.makedirs(dw.chrome_folder(6))
+    code, lines = dw.report()
+    check("chrome: a set-aside copy counts for nothing (WORK, 2026-12-02): lowercase, no exit 1, :7's check doesn't name it, :7's not a copy",
+          (code, [ln.split()[0] for ln in lines if "Chrome folders" in ln], any("Chrome folder" in ln for ln in dw.check(7, b)[1]),
+           dw.chrome_shares(dw.chrome_folder(7))), (0, ["shared"], False, []))
 finally:
     shutil.rmtree(T, ignore_errors=True)
 
@@ -146,7 +152,13 @@ check("new_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT
 check("new_display.sh: records the prefix as built fresh at its end, and refuses a running display",
       ("display_walls.py" in nd and '"$WALLS" birth' in nd, "is running" in nd), (True, True))
 check("new_display.sh: a rebuild's dry run shows every step (the old prefix still in place would make them look done; HOME-2, 2026-12-02)",
-      sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 4)
+      sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 5)
+vn = open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()
+check("new_display.sh: the VPN sign-in and the installer checked before the old prefix is set aside (Mini-1, 2026-12-02)",
+      nd.index("# -- prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; case" in nd[:nd.index("# -- 3.")], True)
+check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), a plain sudo test only as a fallback",
+      ('signed_in "$N"' in nd, 'signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;' in vn,
+       [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, ['sudo -n test -d "/ro']))
 sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
 check("sandbox.sh: the walls check runs before the identity is written, and exit 1 means no start",
       (sb.index("display_walls.py\" check") < sb.index("sandbox_identity.py\" \"$STATE\""), '[ $wrc = 1 ] && {' in sb), (True, True))
