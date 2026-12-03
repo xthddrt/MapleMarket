@@ -91,6 +91,15 @@ fi
 if [ "$MODE" = rebuild ]; then
     [ -f "$CHECKOUT/config.local.json" ] || die "no $CHECKOUT/config.local.json: which checkout is :$N's? (--checkout DIR)"
 fi
+# (a new display only within this PC's limit: owner, 2026-12-02, "all mini-pcs and work-pc can have at most 2 full sandbox displays. and
+#  home- can have atmost 4 ... building a new one if you are at limit inform owner and they can decide what to delete")
+if [ "$MODE" = new ] && [ ! -e "$BUILDING" ]; then
+    read -r have limit < <(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import display_walls as dw; print(len(dw.displays_in_use()), dw.max_displays())" "$HERE")
+    if [ "${have:-0}" -ge "${limit:-2}" ]; then
+        python3 "$WALLS" space
+        die "this PC has $have displays, its limit (max_displays in ~/MapleMarket/config.local.json: 2 on the Minis and WORK, 4 on the HOME PCs). Ask the owner which one to delete (linux/remove_display.sh N); nothing was built" 5
+    fi
+fi
 
 # -- 2. checkout and config (new): a worktree of main on a branch of its own; PC-wide keys only from the main checkout's config
 if [ ! -e "$CHECKOUT/.git" ]; then
@@ -241,6 +250,8 @@ end_build_display
 python3 "$WALLS" birth "$N" "$PREFIX" | while read -r l; do say "$l"; done
 rm -f "$BUILDING"
 python3 "$WALLS" check "$N" "$PREFIX" | while read -r l; do say "$l"; done
+aside=$(ls -d "$PREFIX".set-aside-* "$CHROME".set-aside-* 2>/dev/null | tr '\n' ' ')
+[ -z "$aside" ] || say "set aside, kept for now: $aside($(du -sch $aside 2>/dev/null | tail -1 | cut -f1)). Once :$N runs again, the owner decides: linux/remove_display.sh $N --set-asides --yes"
 cat <<EOF
 == :$N built from nothing. Left for the owner (linux/NEW_PC_SETUP.md, "More displays"):
    - the account: "google_account" in $CHECKOUT/config.local.json (and a buyer's keys, step 4)

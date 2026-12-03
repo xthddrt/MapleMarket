@@ -140,14 +140,53 @@ try:
     check("chrome: a set-aside copy counts for nothing (WORK, 2026-12-02): lowercase, no exit 1, :7's check doesn't name it, :7's not a copy",
           (code, [ln.split()[0] for ln in lines if "Chrome folders" in ln], any("Chrome folder" in ln for ln in dw.check(7, b)[1]),
            dw.chrome_shares(dw.chrome_folder(7))), (0, ["shared"], False, []))
+    # the limit (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full sandbox displays. and home- can have atmost 4")
+    code, lines = dw.space()
+    check("space: three displays in use against the default 2 (the Minis and WORK): over, exit 1; the set-aside copy listed as unused",
+          (dw.max_displays(), len(dw.displays_in_use()), code, "OVER THE LIMIT" in lines[0], any(ln.strip().startswith("unused") and aside in ln for ln in lines)),
+          (2, 3, 1, True, True))
+    os.makedirs(os.path.join(T, "MapleMarket"), exist_ok=True)
+    json.dump({"max_displays": 4}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
+    check("space: a HOME PC's max_displays 4: three is within it", (dw.max_displays(), dw.space()[0]), (4, 0))
 finally:
     shutil.rmtree(T, ignore_errors=True)
+
+# linux/remove_display.sh, in a home of its own: what it lists, what --yes deletes, what it refuses
+R = tempfile.mkdtemp()
+try:
+    env = dict(os.environ, HOME=R, XDG_RUNTIME_DIR=os.path.join(R, "run"))
+    rm = lambda *a: subprocess.run(["bash", os.path.join(ROOT, "linux", "remove_display.sh"), *a], env=env, capture_output=True, text=True)
+    co = os.path.join(R, "MapleMarket")
+    os.makedirs(co)
+    json.dump({"wine_prefix": "~/.wine-nexon"}, open(os.path.join(co, "config.local.json"), "w"))
+    made = [os.path.join(R, x) for x in (".wine-nexon/drive_c", ".wine-nexon.set-aside-20261202-2300/drive_c",
+                                          ".config/google-chrome-maple/Default", ".config/maple-sandbox-5/id")]
+    for d in made:
+        os.makedirs(d)
+    there = lambda: sorted(x for x in (".wine-nexon", ".wine-nexon.set-aside-20261202-2300", ".config/google-chrome-maple",
+                                        ".config/maple-sandbox-5", "MapleMarket") if os.path.exists(os.path.join(R, x)))
+    r = rm("5")
+    check("remove: without --yes it lists the display's folders and deletes nothing", (r.returncode, "nothing deleted" in r.stdout, len(there())), (0, True, 5))
+    r = rm("5", "--set-asides", "--yes")
+    check("remove: --set-asides --yes deletes only what a rebuild set aside", there(),
+          [".config/google-chrome-maple", ".config/maple-sandbox-5", ".wine-nexon", "MapleMarket"])
+    r = rm("5", "--yes")
+    check("remove: --yes deletes the prefix, Chrome folder and state; the main checkout stays", (r.returncode, there()), (0, ["MapleMarket"]))
+    json.dump({"wine_prefix": "~"}, open(os.path.join(co, "config.local.json"), "w"))
+    os.makedirs(os.path.join(R, "keep"))
+    r = rm("5", "--yes")
+    check("remove: a config naming ~ as the prefix deletes nothing", (r.returncode, os.path.isdir(os.path.join(R, "keep")), "refusing" in r.stderr), (1, True, True))
+finally:
+    shutil.rmtree(R, ignore_errors=True)
 
 # the scripts
 nd = open(os.path.join(ROOT, "linux", "new_display.sh")).read()
 code_lines = [ln for ln in nd.splitlines() if not ln.lstrip().startswith("#")]
 check("new_display.sh: no cp -a, rsync or copytree anywhere in its code (only the public installer is copied)",
       [ln.strip() for ln in code_lines if any(w in ln for w in ("cp -a", "rsync", "copytree", "cp -r"))], [])
+check("new_display.sh: a new display stops at the PC's limit before anything is made (exit 5)",
+      (nd.index("max_displays") < nd.index("# -- 2. checkout"), "is the owner's call" in nd or "Ask the owner which one to delete" in nd), (True, True))
+check("remove_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "remove_display.sh")]).returncode, 0)
 check("new_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "new_display.sh")]).returncode, 0)
 check("new_display.sh: records the prefix as built fresh at its end, and refuses a running display",
       ("display_walls.py" in nd and '"$WALLS" birth' in nd, "is running" in nd), (True, True))

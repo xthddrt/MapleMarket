@@ -126,6 +126,7 @@ cp linux/config.local.example.json config.local.json
 | `scrape_only` | `true` | `false` |
 | `money_account`, `buy_live` | — | `true` |
 | `vpn_netns` | (leave unset: VPN on) | `false` |
+| `max_displays` (main checkout only) | how many displays this PC may have: `2` on the Minis and WORK (the default), `4` on the HOME PCs | the same |
 
 ### The token (owner)
 
@@ -252,6 +253,26 @@ Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. Uploads are
 ```
 
 ## More displays on the same PC (`:6` to `:9`)
+
+**How many:** at most 2 displays on each Mini and on WORK, at most 4 on each HOME PC (owner, 2026-12-02: "all mini-pcs and
+work-pc can have at most 2 full sandbox displays. and home- can have atmost 4. so anything that is not used needs to be deleted for
+storage purposes. so building a new one if you are at limit inform owner and they can decide what to delete"). The HOME PCs set
+`"max_displays": 4` in `~/MapleMarket/config.local.json`; without it the limit is 2. `linux/new_display.sh` builds no new display
+at the limit: it lists the PC's displays and what isn't used, and stops. The owner then says which one to delete:
+```
+python3 linux/display_walls.py space
+```
+lists each display's prefix with its size and last use, and everything nothing uses (prefixes and Chrome folders set aside by a
+rebuild, retired ones). Deleting is the owner's call, one display at a time (it refuses a running one; without `--yes` it only
+lists what would go and the space it frees):
+```
+linux/remove_display.sh N [--checkout DIR] --yes
+```
+```
+linux/remove_display.sh N --set-asides --yes
+```
+The first deletes a whole display (prefix, Chrome folder, sandbox state with its accounts' identities, VPN namespace, and its
+checkout unless it is the main one); the second only what a rebuild of `:N` set aside, once the rebuilt display runs.
 
 Each display has its own checkout, Wine prefix, Chrome folder, sandbox identity, VPN tunnel, Google account and
 `machine` name, **all made from nothing**: nothing is copied from another display, ever (owner, 2026-12-02: "each new sandbox
