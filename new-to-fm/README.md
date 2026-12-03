@@ -76,5 +76,23 @@ Every stop presses nothing more, and the game stays where it was. From the log l
 - **A lossy VPN tunnel** (every Mysterium exit loses some packets, 2026-11-29) makes a dialog's server answer late.
   Setup's checks wait for each screen, so a late answer only slows a step down.
 
+## How human the keys were
+
+The fm stage presses keys a person's way (owner, 2026-12-03: "i want humanized inputs ... twitches of keyboard arrows";
+`maple_island.py`'s "a person's hands" and `Player.steer()`): a new way to walk only after a reaction (0.14-0.26 s), an
+arrow down at least 0.28-0.45 s (0.1 s when it must stop), 0.22-0.4 s between letting go of one arrow and pressing the
+other, one walk to a snail (a stop only when it comes at us), taps and their gaps drawn anew each time. Every key down
+and up of a run is in `logs/island-keys-<time>.jsonl`; the numbers, from it or from the packets:
+
+```bash
+.venv/bin/python new-to-fm/input_review.py keys logs/island-keys-<time>.jsonl
+```
+```bash
+.venv/bin/python new-to-fm/input_review.py moves captures/packets/proxy-<time>.jsonl HH:MM:SS HH:MM:SS
+```
+
+mini-4 :8's snails before it (2026-12-03 07:42:54-07:52:14): 336 walks in 9.3 min, 109 under 0.25 s, 19.3 changes of
+way a minute (the owner: 0.4). `tests/test_island_hands.py` checks the pace without a game.
+
 Each display's own checkout, prefix, Chrome folder and VPN: [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md), "More
 displays on the same PC".
