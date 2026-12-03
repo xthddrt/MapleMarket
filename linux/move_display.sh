@@ -156,8 +156,25 @@ items=("${DATA[@]}")
 for f in "$MAIN"/*.db "$MAIN"/*.db-wal "$MAIN"/*.db-shm "$MAIN"/*.db-journal "$MAIN"/market.db.before-*; do
     [ -e "$f" ] && items+=("${f#"$MAIN"/}")
 done
-present=(); for i in "${items[@]}"; do [ -e "$MAIN/$i" ] && present+=("$MAIN/$i"); done
-[ ${#present[@]} -eq 0 ] || ! holders "${present[@]}" || die "programs use :$N's files in $MAIN (above): stop them, then run this again; nothing moved"
+files=() dirs=()
+for i in "${items[@]}"; do
+    [ -e "$MAIN/$i" ] || continue
+    if [ -d "$MAIN/$i" ] && [ ! -L "$MAIN/$i" ]; then dirs+=("$MAIN/$i"); else files+=("$MAIN/$i"); fi
+done
+# (a database or state file in use: no move. A file in one of the folders (logs/) that a program of the PC holds open, :N being
+#  stopped: the PC's, and it stays; the rest of the folder moves. WORK, 2026-12-03: the PC's 13-day research job writes
+#  ~/MapleMarket/logs/refit_watch.out)
+[ ${#files[@]} -eq 0 ] || ! holders "${files[@]}" || die "programs use :$N's files in $MAIN (above): stop them, then run this again; nothing moved"
+HELD= held=
+if [ ${#dirs[@]} -gt 0 ] && held=$(python3 "$WALLS" users "${dirs[@]}"); [ -n "$held" ]; then
+    say "held open by programs of the PC (not :$N's: it is stopped), so these stay in $MAIN; the rest of their folders moves:"
+    printf '%s\n' "$held" | awk -F'\t' '{printf "    %s (pid %s: %s)\n", $3, $1, $2}'
+    HELD=$(printf '%s\n' "$held" | cut -f3 | sort -u)
+fi
+is_held() {   # $1: a path; held itself, or holding a held file
+    local h; while IFS= read -r h; do [ -n "$h" ] || continue; [ "$h" = "$1" ] && return 0; [[ "$h" == "$1/"* ]] && return 0; done <<< "$HELD"
+    return 1
+}
 plan_units "$MAIN" --main
 
 # -- 2. its checkout: a worktree of main on a branch of its own, the PC's .venv (code, read only)
@@ -193,6 +210,21 @@ stop_units
 left=() moved=()
 for i in "${items[@]}"; do
     [ -e "$MAIN/$i" ] || [ -L "$MAIN/$i" ] || continue
+    if [ -n "$HELD" ] && is_held "$MAIN/$i"; then
+        # (a folder with a file the PC's own program holds: every other entry moves, one by one; the held ones stay)
+        do_ mkdir -p "$TO/$i"
+        n=0 kept=0
+        for e in "$MAIN/$i"/* "$MAIN/$i"/.[!.]*; do
+            [ -e "$e" ] || [ -L "$e" ] || continue
+            if is_held "$e"; then kept=$((kept + 1)); continue; fi
+            if [ -e "$TO/$i/${e##*/}" ]; then left+=("$i/${e##*/}"); continue; fi
+            n=$((n + 1))
+            [ -n "$DRY" ] || mv "$e" "$TO/$i/" || die "moving $e failed: run this again (what moved stays moved)"
+        done
+        echo "  ${DRY:+would have }moved $n entries of $i/; $kept held open stay in $MAIN/$i"
+        moved+=("$MAIN/$i" "$TO/$i")
+        continue
+    fi
     if [ -e "$TO/$i" ]; then
         # (a folder the worktree made empty is replaced; anything with content in both is left for a look)
         if [ -d "$TO/$i" ] && [ -z "$(ls -A "$TO/$i" 2>/dev/null)" ]; then do_ rmdir "$TO/$i"; else left+=("$i"); continue; fi

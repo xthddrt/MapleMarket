@@ -373,11 +373,20 @@ try:
     r = sh("move_display.sh", "5", "--dry-run")
     check("move: a dry run changes nothing", (r.returncode, os.path.exists(own), json.load(open(os.path.join(main, "config.local.json"))) == cfg5,
                                               os.path.exists(os.path.join(main, "market.db"))), (0, False, True, True))
+    open(os.path.join(main, "logs", "b.log"), "w").write("b")
+    pc_job = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1], 'a'); print('open', flush=True); time.sleep(60)",
+                               os.path.join(main, "logs", "refit_watch.out")], stdout=subprocess.PIPE, text=True, cwd=main)
+    pc_job.stdout.readline()
     r = sh("move_display.sh", "5")
-    moved = ("market.db", "market.db-wal", "sync_state.db", "room_views.json", "stop_now.txt", "logs/a.txt", "captures/a.txt")
+    pc_job.kill()
+    pc_job.wait()
+    moved = ("market.db", "market.db-wal", "sync_state.db", "room_views.json", "stop_now.txt", "logs/a.txt", "logs/b.log", "captures/a.txt")
     check("move: its data in its own checkout, none left in the PC's",
           (r.returncode, [f for f in moved if not os.path.exists(os.path.join(own, f))], [f for f in moved if os.path.exists(os.path.join(main, f))]),
           (0, [], []))
+    check("move: a log the PC's own job holds open (WORK's 13-day refit watcher, 2026-12-03) stays in the PC's logs/, said so; the rest moves",
+          (os.path.exists(os.path.join(main, "logs", "refit_watch.out")), os.path.exists(os.path.join(own, "logs", "refit_watch.out")),
+           "stay in" in r.stdout), (True, False, True))
     oc = os.path.join(own, "config.local.json")
     check("move: its own config (not a link, mode 600): every key but max_displays; the PC's config keeps the PC's keys only",
           (os.path.islink(oc), oct(os.stat(oc).st_mode & 0o777), json.load(open(oc)) == {k: v for k, v in cfg5.items() if k != "max_displays"},
