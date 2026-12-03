@@ -37,9 +37,9 @@ Everything from **the display's own checkout** (its sandbox writes the game's me
 | Stage | File | What |
 |---|---|---|
 | create | `create_character.py NAME` | 12 STR / 5 DEX / 4 / 4, the name (taken: the next, in place), OK; each screen checked against the owner's (`data/ref/create`) |
-| setup | `setup_character.py --slot N` | log in; first-login set-up: Shift = jump, C = attack, graphics Very Low (`data/ref/setup`) |
+| setup | `setup_character.py --slot N` | log in (`data/ref/setup` 00, 01); the first-login set-up, each step read off the screen (OCR; a box by its own button) and checked after: the key layout box's CONFIRM, the controls guide's OK wherever it stands, chat minimized, quick slots hidden, graphics Very Low, Shift = jump, C = attack |
 | route | `replay_route.py` | the tutorial maps 0 -> 40 by the owner's own keys (`data/route.json`) |
-| fm | `maple_island.py to-fm` | snails to 150 mesos (mesos picked up only; level-ups: AP to HP, no SP), Shanks's ship (any AP left over goes to HP on arriving in a map; rest to full HP only in Lith Harbor, and after a revive), the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
+| fm | `maple_island.py to-fm` | snails to 150 mesos (mesos picked up only; level-ups: AP to HP, no SP), Shanks's ship (any AP left over goes to HP on arriving in a map; rest to full HP only in Lith Harbor, and after a revive anywhere but Southperry: from there straight to Shanks), the owner's ledges to each portal (`data/owner_paths.json`), the planned death on 10001020, the town, the FM's door |
 
 Under them: `terrain.py` (the game's map file: footholds, ladders, ropes, portals, and the path planner),
 `mob_packets.py`, `stat_packets.py` (the messages; `python new-to-fm/mob_packets.py` and `stat_packets.py` check
@@ -58,11 +58,14 @@ Every stop presses nothing more, and the game stays where it was. From the log l
   points counter, not the numbers. Cancel on the creation screen (back to character select) and run `--from create`.
   On a slow PC two counter changes can fall between two looks; STR may count 7 of its 8 (it stops at the cap of 12
   anyway), and the 0-points check before OK is what proves 12/5/4/4.
-- **setup: `STOPPED at '<step>'`.** Look at the screen, finish that step by hand if needed, then run setup from the next
-  step: `DISPLAY=:N MM_NESTED=1 .venv/bin/python new-to-fm/setup_character.py --slot 1 --from "<next step>"`, then
-  `new_to_fm.py NAME --from route`. The step names are `STEPS` in setup_character.py. A dialog that stands elsewhere than
-  in the owner's recording (the controls guide stood 17 px higher on linux-B) is now found by its screen patch
-  (`MAY_MOVE`). The Key Bindings drops (`DROPS`) move the cursor onto the key before their check.
+- **setup: `STOPPED at '<step>': <what it read>`.** Each step from the key layout box on reads the screen and acts only
+  when its setting isn't so already, so it can run again from any step, even one done: `DISPLAY=:N MM_NESTED=1
+  .venv/bin/python new-to-fm/setup_character.py --slot 1 --from "<step>"`, then `new_to_fm.py NAME --from route`. The
+  steps (`STEPS` in setup_character.py): `the character`, `Select a character`, `key layout box`, `controls guide`,
+  `chat window`, `quick slots`, `graphics`, `key bindings` (the names of before 2026-12-03, such as `Graphic tab` or
+  `Alt (Jump)`, start the step they're part of). A box that stands elsewhere than in the owner's recording is found by its
+  own button (the controls guide stood 17 px higher on linux-B and 47 px on mini-4 :8: found by its END CHAT).
+  `tests/test_setup_character.py` checks the reading on mini-4 :8's screens.
 - **route: `off the owner's way` or `map N didn't come`.** The character is back where the map starts after a moment;
   `--from route` from the map it's on only works from map 0. Otherwise `--from fm`, which plays on from any map of the
   island.

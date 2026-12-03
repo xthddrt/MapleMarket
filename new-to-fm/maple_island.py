@@ -58,10 +58,12 @@ NPC_FOUND = 0.8
 AP_STAT = ("HP", HP_UP, 0x800)    # all AP to max HP (owner, 2026-11-27 20:3x: "instead of str, add the stat of level up to
                                   # hp ... you can tank more hits on the way there"; it was STR 0x40, before that DEX 0x80)
 EGG = 2010002
+SOUTHPERRY = 60       # (its map in the packets): never a rest there, after a revive either (to_fm)
 HEAL_TOWN = 10000000   # Lith Harbor: the one rest to full HP on the way (Southperry: straight to Shanks; owner, 2026-11-28:
                        # "it should go to shanks asap ... healing should be done in lith harbor not southperry")
 ROPE_OFF_ABOVE = 50   # off a rope (a rope hop) from at least this far over the landing ledge
 PORTAL_STOP_PX = 20   # arrows let go this near a portal; Up tapped all the way in
+REST_SAY_S = 20      # while resting to full HP, the HP said this often
 PORTAL_UP_PX = 60      # Up tapped from this far from a portal, still walking in (the owner pressed it ~20 px out)   # (rest to full HP there before setting off)
 TICK_S = 0.01          # the fight loop's pace (with the screen's ~40 ms: ~20 a second; at 0.05 and every message
                        # decoded it was ~6 a second, and a snail closed 30-40 px between two looks, 17:17)
@@ -1462,11 +1464,32 @@ class Player:
         self.log(f"Shanks: {len(texts())} pages, map {old} -> {new}, mesos {st.stats.get('mesos')}")
         return new
 
-    def die_and_revive(self, limit_s=120):
+    def mob_to_die_on(self, ter, mine, x, y):
+        """(its platform, its x now) of the mob quickest to reach by the terrain (plan_to_mob), else the nearest as the
+        crow flies; None when no mob is seen."""
+        st = self.st
+        if not st.mobs:
+            return None
+        for m in st.mobs.values():   # (a mob's platform: set by the fight loop only)
+            if m.get("pid") is None:
+                m["pid"] = ter.plat_of.get(m.get("fh"))
+                if m["pid"] is None:
+                    m["pid"] = ter.platform_at(st.mob_x(m), m["y"] - 2)
+        if mine is not None:
+            _, k = self.plan_to_mob(ter, mine, x, y)
+            if k is not None:
+                return st.mobs[k]["pid"], st.mob_x(st.mobs[k])
+        m = min(st.mobs.values(), key=lambda m: abs(st.mob_x(m) - x) + 3 * abs(m["y"] - y))
+        return m["pid"], st.mob_x(m)
+
+    def die_and_revive(self, limit_s=180):
         """The owner's shortcut to the town (19:26): walk into the mobs here until HP is 0, then REVIVE IN TOWN
-        (the box's button, 639,451 on the display); the town's set_field confirms it."""
+        (the box's button, 639,451 on the display); the town's set_field confirms it. A mob up or down a ledge: onto its
+        ledge first by the terrain (walk_to: running jumps, ladders, falls), then into it (owner, 2026-12-03, mini-4 :8
+        under 10001020's first ledge for 2 min while the pigs walked above: "there are ledges why isn't it jumping. fix
+        that"; it only ever held Left or Right toward the nearest mob, into the ledge's wall)."""
         st, end = self.st, time.time() + limit_s
-        old = st.map
+        old, going = st.map, None
         self.keys, self.hold_since = getattr(self, "keys", set()), getattr(self, "hold_since", {})
         try:
             while time.time() < end and st.stats.get("hp", 1) > 0:
@@ -1475,9 +1498,20 @@ class Player:
                     self.tap("right", 0.05)
                     self.wait(0.3)
                     continue
-                x, y = st.pos[0], st.pos[1]
-                near = sorted((abs(st.mob_x(m) - x) + 3 * abs(m["y"] - y), st.mob_x(m) - x) for m in st.mobs.values())
-                d = near[0][1] if near else 1
+                ter = terrain.terrain(st.map)
+                x, y, fh = self.me_x(), st.pos[1], st.pos[2]
+                mine = ter.plat_of.get(fh)
+                if mine is None and not fh:
+                    mine = ter.platform_at(x, y - 2)
+                target = self.mob_to_die_on(ter, mine, x, y)
+                if target is not None and None not in (target[0], mine) and target[0] != mine:
+                    if going != target[0]:
+                        self.log(f"die_and_revive: the mob is on platform {target[0]}, we're on {mine}: there first")
+                        going = target[0]
+                    self.release_all()
+                    self.walk_to(target[0], int(target[1]), near=30, limit_s=max(1.0, min(20.0, end - time.time())))
+                    continue
+                d = target[1] - x if target is not None else 1
                 self.only("right" if d > 0 else "left")
                 self.hold("right" if d > 0 else "left", True)
                 self.wait(0.3)
@@ -1505,14 +1539,19 @@ class Player:
         if st.stats.get("hp", top) >= top:
             return True
         self.release_all()
-        self.log(f"resting to full HP ({st.stats.get('hp')}/{top})")
+        self.log(f"resting to full HP ({st.stats.get('hp')}/{top}; up to {limit_s} s)")
+        said = time.time()
         while time.time() < end:
             st.poll()
             top = st.stats.get("max_hp") or st.top_hp
             if st.stats.get("hp", 0) >= top:
                 self.log(f"full HP ({st.stats.get('hp')}/{top})")
                 return True
+            if time.time() - said >= REST_SAY_S:   # (resting said nothing for minutes, which looked stuck; owner,
+                said = time.time()                 # 2026-12-03, after the revive in Southperry: "new to fm isn't doing
+                self.log(f"  resting: HP {st.stats.get('hp')}/{top}")   # anything anymore past that step")
             time.sleep(0.5)
+        self.log(f"not at full HP after {limit_s} s ({st.stats.get('hp')}/{top}): going on")
         return False
 
     def to_fm(self):
@@ -1537,8 +1576,14 @@ class Player:
                     self.click((639, 451))
                     if self.wait_map(old, 5.0) is not None:
                         break
-                self.log(f"died on map {old}: revived on map {st.map}")
-                self.heal_full()
+                if st.map == SOUTHPERRY:   # (never rest there: Shanks at once, the rest in Lith Harbor; owner, 2026-12-03,
+                    # after :8 rested 2 min 21 s in Southperry: "it should never heal while in southperry. it should always
+                    # go straight to shanks if it is in southperry")
+                    self.log(f"died on map {old}: revived in Southperry (map {st.map}): straight to Shanks, the rest in "
+                             f"Lith Harbor")
+                else:
+                    self.log(f"died on map {old}: revived on map {st.map}")
+                    self.heal_full()
                 continue
             step = route.get(st.map)
             if st.stats.get("ap") and step is not None and step != "die":   # (AP left over, on arriving in any map:
