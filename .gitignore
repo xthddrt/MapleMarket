@@ -11,9 +11,14 @@ config.local.json
 
 # Python
 .venv/
+.venv
 .venv-research/
 __pycache__/
 *.pyc
+
+# new-to-fm's name tag of each character it plays (maple_island.py writes it at its first look; per account, made again
+# when missing): a display's runtime file, not code
+new-to-fm/data/templates/tag_*.png
 
 # Scraper control file
 stop_after_pass.txt
