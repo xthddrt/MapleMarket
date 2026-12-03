@@ -946,7 +946,9 @@ def _account_machine(account):
 # someone goes to buy an order and they are not yet in a shop or starting a shop yet, they should buy all other buy orders
 # that come until they are in a shop. so shop closing is left to a minimum"): while an account's store is closed (on a trip,
 # or back and not yet setting one up: its beat's store_open and store_setup both false), the turns are among such accounts
-# only, so orders that come fast together go to the one already out instead of closing the other's store.
+# only, so orders that come fast together go to the one already out instead of closing the other's store. And a room's
+# orders share one turn, its earliest open order's (with_turns; owner, 2026-12-03: "if one shop has multiple buy orders,
+# then only one buyer would be going to get them"): one account, one trip, where the order numbers alone split them.
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -1051,6 +1053,17 @@ def _goes_to(o, live, account):
     return bool(o.get("for_account")) or me is None or _affords(me, order_cost(o))
 
 
+def with_turns(db, rows, live):
+    """rows, each with "turn" for the alternate priority (route_order): its room's earliest open order, so all of a room's
+    orders go to one account (the alternate priority on only; else rows as they are)."""
+    if any(t.get("alt") for t in live):
+        first = {(c, r): i for c, r, i in db.execute(
+            "SELECT channel, room, MIN(id) FROM buy_orders WHERE status = 'open' GROUP BY channel, room")}
+        for o in rows:
+            o["turn"] = first.get((o.get("channel"), o.get("room")))
+    return rows
+
+
 def route_order(o, live):
     """The account an open order goes to now; None: anyone's (fewer than two live traders, none holding its kind back);
     NOBODY: every live one holds its kind back (it waits). An order handed to one account (for_account) stays its."""
@@ -1066,7 +1079,7 @@ def route_order(o, live):
     if any(t.get("alt") for t in live):   # (the alternate priority: each order's first pick in turn, by its number)
         out = [t for t in able if not t["store_open"] and not t.get("setup")]   # (out of its store: those first)
         pool = out or able
-        first = pool[int(o.get("id") or 0) % len(pool)]
+        first = pool[int(o.get("turn") or o.get("id") or 0) % len(pool)]   # (a room's orders one turn: with_turns)
     else:   # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
         buyer = _trader_buyer(live)
         first = _top_trader(able) or next((t for t in able if t["account"] == buyer), None)
@@ -1200,7 +1213,7 @@ def claim_orders(body):
                                    f"id IN ({', '.join('?' * len(stale))})", stale)
                         db.commit()
                         cand = [r for r in cand if r["id"] not in set(stale)]
-                    cand = [r for r in cand if _goes_to(r, live, account)]
+                    cand = [r for r in with_turns(db, cand, live) if _goes_to(r, live, account)]
                     if not cand:
                         return {"orders": []}
                     ids = [r["id"] for r in cand if (r["channel"], r["room"]) == (cand[0]["channel"], cand[0]["room"])]
@@ -3156,12 +3169,12 @@ class Handler(review_server.Handler):
                         # (buyer/seller accounts live: only the orders that go to this account now count for it,
                         #  route_order: the seller's poll stays quiet while the buyer can afford them, and nobody's for
                         #  a kind it holds back)
-                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id")
+                        cols = ("id", "created_at", "for_account", "price", "bundle_size", "units", "item_id", "channel", "room")
                         age = "" if max_age is None else (" AND julianday(COALESCE(seen_at, created_at)) >= julianday('now') - "
                                                           "? / 86400.0")   # (its hour from its last sighting)
-                        rs = [dict(zip(cols, r)) for r in db.execute(
+                        rs = with_turns(db, [dict(zip(cols, r)) for r in db.execute(
                             f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND {mine}{age}",
-                            (account,) + (() if max_age is None else (float(max_age),)))]
+                            (account,) + (() if max_age is None else (float(max_age),)))], live)
                         n = sum(1 for r in rs if _goes_to(r, live, account))
                     # ?race=1&machine=M (two buyers, no shop): an order another machine has claimed counts too while it can
                     # still be raced for (claim_orders' race rule: not done, young enough, not claimed or raced by M yet).

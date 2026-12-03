@@ -383,6 +383,11 @@ checks.append(("room_mover: a trip's misses that may still be up and the login l
                 "traders.release(batch, log, {o[\"id\"]: f\"{traders.account()}: {why}\" for o in batch})" in src),
                (True, True)))
 
+def drain():
+    db.execute("DELETE FROM buy_orders")
+    db.commit()
+
+
 # --- the alternate priority (owner, 2026-12-03: "just alternate who is priority for each order")
 clear()
 beat(B, MB, 5_000_000, held=3, alt=True)
@@ -394,6 +399,11 @@ first = {a1: [B, C][a1 % 2], a2: [B, C][a2 % 2]}
 checks.append(("two orders in a row: one each, by the order's number",
                (pending(B), pending(C), claim(B, MB) + claim(C, MC)), (1, 1, [o for o in (a1, a2) if first[o] == B]
                                                                     + [o for o in (a1, a2) if first[o] == C])))
+drain()
+r1, r2, r3 = order(200_000, room=31), order(150_000, room=31), order(100_000, room=31)
+checks.append(("three orders from one room (one shop): all to one account, one trip (by the room's earliest)",
+               sorted((pending(B), pending(C))), [0, 3]))
+drain()
 a3 = order(3_000_000, room=5)
 a3 = a3 if a3 % 2 else order(3_000_000, room=6)   # (an odd number: Counterfeits' turn, its 2M can't cover 3M)
 checks.append(("Counterfeits' turn but too dear for it: Brahma's", (pending(C), claim(B, MB)[-1:]), (0, [a3])))
@@ -401,11 +411,6 @@ a4 = order(400_000, room=7, item_id=NX)
 a4 = a4 if a4 % 2 else order(400_000, room=8, item_id=NX)
 checks.append(("Counterfeits' turn for an NX order it holds back: Brahma's",
                (pending(C), a4 in claim(B, MB) + claim(B, MB)), (0, True)))
-def drain():
-    db.execute("DELETE FROM buy_orders")
-    db.commit()
-
-
 # (out of its store first, owner 2026-12-03: "they should buy all other buy orders that come until they are in a shop")
 drain()
 beat(B, MB, 5_000_000, held=3, alt=True, store_open=False)   # (Brahma on a trip: its store closed)
