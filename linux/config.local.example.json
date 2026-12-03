@@ -1,13 +1,10 @@
 {
-  "scrape_only": true,
-  "wine_prefix": "~/.wine-nexon",
-  "launcher_command": "/home/bob/.local/bin/nexon-launcher",
-  "google_account": "physics11rz@gmail.com",
-  "machine": "linux",
   "server": "https://maplestory-market.com",
-  "token": "<the owner's server token: copy it from ~/MapleMarket/config.local.json on the main PC; never commit it>",
-  "interval_s": 60,
   "server_ip": "16.55.71.78",
+  "token": "<the owner's server token: linux/NEW_PC_SETUP.md part 3; never commit it, never paste it in a chat>",
+  "interval_s": 60,
+  "launcher_command": "~/.local/bin/nexon-launcher",
   "minimap_pinned": true,
-  "ocr_threads": 3
+  "ocr_threads": 3,
+  "max_displays": 2
 }

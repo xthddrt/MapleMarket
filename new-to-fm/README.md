@@ -7,7 +7,7 @@ running it needs. Nothing outside git: the recordings it was built from are cut 
 
 ## Before (once)
 
-- A Linux PC set up as [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md) steps 1-5: the code (`requirements-linux.txt`
+- A Linux PC set up as [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md) parts 1-4 (to 4.5): the code (`requirements-linux.txt`
   in `.venv`), the game in the display's Wine prefix, `config.local.json` (its `wine_prefix` is where the map file is
   read), the display's Chrome signed in.
 - This repo's main from this folder's commit on. `packet_numbers.py` there makes the display's packet recording keep the
@@ -94,5 +94,5 @@ and up of a run is in `logs/island-keys-<time>.jsonl`; the numbers, from it or f
 mini-4 :8's snails before it (2026-12-03 07:42:54-07:52:14): 336 walks in 9.3 min, 109 under 0.25 s, 19.3 changes of
 way a minute (the owner: 0.4). `tests/test_island_hands.py` checks the pace without a game.
 
-Each display's own checkout, prefix, Chrome folder and VPN: [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md), "More
-displays on the same PC".
+Each display's own checkout, prefix, Chrome folder and VPN: [linux/NEW_PC_SETUP.md](../linux/NEW_PC_SETUP.md), part 4
+(a display) and part 7 (what is walled off).

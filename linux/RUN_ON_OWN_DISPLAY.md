@@ -4,25 +4,30 @@ This is how the MapleStory client, its Nexon launcher and the Google sign-in run
 desktop, so the owner can keep using the PC. Everything the scraper does (clicks, keys, screenshots) stays inside
 that window. It is written so another agent can repeat it exactly.
 
-## Quick start (this PC)
+## Quick start
+
+A new PC or a new display: `linux/NEW_PC_SETUP.md`, from its part 1 (the PC) or part 4 (a display). Each display runs from
+its own checkout, `~/MapleMarket-N`, built by `linux/new_display.sh`; `~/MapleMarket` is the PC's own (code, `.venv`, the
+PC config with the server token). A display ready to run:
 
 ```
-cd ~/MapleMarket && git pull
-linux/setup_own_display.sh        # checks everything, fixes what it can, lists what's left
-linux/own_display.sh .venv/bin/python task_runner.py --mover --channel 1-40 --next oldest --repeat
+cd ~/MapleMarket-N && MM_DISPLAY=:N linux/setup_own_display.sh     # every line ok, or a TODO with what does it
+```
+```
+systemd-run --user --scope -q --unit=mmN-keeper-$(date +%H%M%S) bash -c 'cd ~/MapleMarket-N && MM_DISPLAY=:N setsid nohup linux/keep_runner.sh 24 >/dev/null 2>&1 </dev/null & disown'
 ```
 
-- **Google account:** `physics11rz@gmail.com`. The launcher signs in with "Continue with Google", and the scraper
-  picks this account in "Choose an account" (`google_account` in `config.local.json`). Its Chrome for display `:5`
-  is `~/.config/google-chrome-maple`, profile "Profile 2", already signed in on this PC. Only the owner types its
-  password, if a sign-in is ever needed again.
-- **Files git doesn't hold:** `config.local.json` (with the server `token`) and `.venv/` live in `~/MapleMarket`.
-  In a worktree or fresh clone, `setup_own_display.sh` links them from there. On another PC, start from
-  `linux/config.local.example.json` (all keys, except the token, which the owner provides).
-- **Always run from `~/MapleMarket`,** or a worktree set up by the script. Other copies have no config or venv, and
-  then "not set up" errors appear.
-- `setup_own_display.sh` also catches the one problem a killed block loop leaves behind: `launcher_command` still
-  pointing at monitor-filter's `kf-launcher`.
+- **Google account:** each display's own, `google_account` in its `config.local.json`. The launcher signs in with "Continue
+  with Google", and the runner picks that account in "Choose an account". Only the owner types its password, if a sign-in is
+  ever needed again.
+- **Files git doesn't hold:** each display's `config.local.json` is its own file (mode 600: the PC config's keys, then its
+  name, account and prefix), never a link to another checkout's; its `.venv` is a link to the PC's.
+- `setup_own_display.sh` also catches a config whose `launcher_command` doesn't end in `nexon-launcher` (a killed block loop
+  once left monitor-filter's `kf-launcher` there).
+
+The sections below were written on the first PC, display `:5` in `~/MapleMarket` with `~/.wine-nexon` and
+`~/.config/google-chrome-maple`; on a display built since 2026-12-03 read `~/MapleMarket-N`, `~/.wine-nexon-N` and
+`~/.config/google-chrome-maple-N` (`:5`: no `-5` on the Chrome folder).
 
 ## What it looks like
 
@@ -405,7 +410,7 @@ folder) and the account starts with its own set or none. Until then the first ac
 copied prefix handed the previous account's device stamp to the next one unless they were deleted by hand. A set put back leaves
 out every value another account on this PC has too (the device stamp by the account number it names), and a prefix with no
 marks (one rebuilt from nothing, `linux/new_display.sh --rebuild`) gets the account's own saved set back. Displays are built from
-nothing now (`linux/new_display.sh`, `linux/display_walls.py`; `linux/NEW_PC_SETUP.md`, More displays).
+nothing now (`linux/new_display.sh`, `linux/display_walls.py`; `linux/NEW_PC_SETUP.md`, part 4).
 
 **Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
 drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process
@@ -435,7 +440,7 @@ owner's: a fresh Chrome first shows Chrome's terms, then the email and password 
 orders", "keep the usual sandbox logic for everything except the ip address"):** `~/MapleMarket-4` (branch `scraper-4`,
 a `git worktree` of `~/MapleMarket`, `.venv` linked to its), `machine` `linux4`, its own Google account (in its
 `config.local.json` only). `wine_prefix` `~/.wine-nexon-4`: a copy (the way displays were made until 2026-12-02; to be rebuilt
-from nothing, `linux/NEW_PC_SETUP.md`, "Rebuilding a display") of `~/.wine-nexon-3` with `NexonLauncher`'s cookies,
+from nothing, `linux/NEW_PC_SETUP.md`, part 6) of `~/.wine-nexon-3` with `NexonLauncher`'s cookies,
 storage and caches removed and the game's device marks (`maple_ur`, `maple_hf2`, `maple_hf`, `maple_te` in `user.reg`)
 deleted, so nothing of another account comes along. `"vpn_netns": false`: no VPN namespace, this PC's own address (the
 rest of the sandbox as on the other displays; `linux/sandbox.sh`'s header). The buyer's keys: `"scrape_only": false`,
