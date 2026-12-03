@@ -18,7 +18,12 @@
 #                                               of /root needs sudo, and some PCs' sudo allows only this script)
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
-#   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace ("new" after it: accepted, nothing more)
+#   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace and its DNS file ("new" after it: accepted)
+#   sudo linux/vpn_netns.sh fetch N URL FILE    download URL through the tunnel, as the user (not root), into FILE: a display's own
+#                                               copy of Nexon's installer (linux/new_display.sh); exit 1 when the tunnel isn't up
+#   sudo linux/vpn_netns.sh take N OLD          move mm<OLD>'s Mysterium sign-in to mm<N> (OLD's tunnel taken down first), its
+#                                               exit-history left behind: a deleted display's sign-in for a new one. Refused when
+#                                               mm<N> is signed in already (one sign-in in two tunnels at once breaks both)
 set -eu
 cmd=${1:-}; N=${2:-}
 case "$N" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 up|auth|connect|status|check|down <N: display 5-9, or 1-99 for others> ..." >&2; exit 2 ;; esac
@@ -359,6 +364,28 @@ history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftim
 down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
-      ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true ;;
-*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down <display 5-9> ..." >&2; exit 2 ;;
+      ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true
+      rm -rf "/etc/netns/$NS" ;;   # (its DNS file: `up` writes it again)
+fetch) # (a display's own download through its own exit, never this PC's address: Nexon's installer, one per display; owner,
+       #  2026-12-03: "a full wall between the two that nothing is sharing any folders or data or access". Two downloads of
+       #  NexonLauncherSetup.exe that morning were the same size and differed in their bytes: one kept for every display
+       #  could carry one download's own bytes into each)
+       url=${3:-}; out=${4:-}
+       case "$url" in https://*) ;; *) echo "usage: sudo $0 fetch N https://... FILE" >&2; exit 2 ;; esac
+       [ -n "$out" ] || { echo "usage: sudo $0 fetch N https://... FILE" >&2; exit 2; }
+       tunnel_up || { echo "$NS: the tunnel isn't up: sudo $0 connect $N first" >&2; exit 1; }
+       # (as the user, not root: the file is theirs, and the kill switch lets only their programs out, through the tunnel)
+       ip netns exec "$NS" setpriv --reuid "$USERID" --regid "$USERID" --init-groups \
+           env -i HOME=/tmp PATH=/usr/bin:/bin curl -sS --fail -L --max-time 900 --retry 2 -A 'Mozilla/5.0' -o "$out" "$url" ;;
+take) OLD=${3:-}
+      case "$OLD" in [1-9]|[1-9][0-9]) ;; *) echo "usage: sudo $0 take N OLD" >&2; exit 2 ;; esac
+      [ "$OLD" != "$N" ] || { echo "usage: sudo $0 take N OLD (two different displays)" >&2; exit 2; }
+      FROM=/root/mystvpn-mm$OLD
+      [ -d "$FROM/mystvpn" ] || { echo "mm$OLD has no Mysterium sign-in to move" >&2; exit 1; }
+      [ ! -d "$CONF/mystvpn" ] || { echo "$NS is signed in already: nothing moved" >&2; exit 1; }
+      "$0" down "$OLD"   # (its tunnel off first: one sign-in in two tunnels at once breaks both)
+      mkdir -p "$CONF" && chmod 700 "$CONF"
+      mv "$FROM/mystvpn" "$CONF/"
+      echo "mm$OLD's Mysterium sign-in moved to $NS (mm$OLD's exit-history left behind: the new account keeps none of its IPs)" ;;
+*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down|fetch|take <display 5-9> ..." >&2; exit 2 ;;
 esac

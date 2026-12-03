@@ -31,6 +31,12 @@ not from a copy (owner: "if that still keeps a link of sorts, then most likely i
     python3 linux/display_walls.py birth N PREFIX   record PREFIX as :N's, built fresh now (linux/new_display.sh)
     python3 linux/display_walls.py space            the displays this PC has against its limit, and what isn't used (sizes, last
                                                     use): what the owner may delete (linux/remove_display.sh); exit 1 when over
+    python3 linux/display_walls.py others N         the displays other than :N, one a line, tab-separated: number, account,
+                                                    machine, checkout, size, last use, running or stopped (linux/new_display.sh
+                                                    asks of each: delete it fully, or keep it)
+
+The report also checks the checkouts' configs (config_walls): a config that is a link to another checkout's, and a machine name,
+Google account or Wine prefix named by two checkouts, are shared; every display's are its own.
 
 The limit (owner, 2026-12-02: "all mini-pcs and work-pc can have at most 2 full sandbox displays. and home- can have atmost 4. so
 anything that is not used needs to be deleted for storage purposes. so building a new one if you are at limit inform owner and they
@@ -135,14 +141,29 @@ def _real(p):
     return os.path.realpath(os.path.expanduser(p))
 
 
+MAIN = os.path.join(HOME, "MapleMarket")   # (the PC's own checkout: its code, .venv and PC-wide config; a display's on old PCs)
+
+
+def configs():
+    """{checkout: {"config": its config.local.json, "link": where it points when it's a link to another checkout's}} of every
+    checkout in the home folder (~/*/config.local.json)."""
+    out = {}
+    for cfg in sorted(glob.glob(os.path.join(HOME, "*", "config.local.json"))):
+        out[_real(os.path.dirname(cfg))] = {"config": _json(cfg) or {},
+                                             "link": _real(cfg) if os.path.islink(cfg) else None}
+    return out
+
+
 def displays():
-    """{n: {state, prefix, chrome}} of every display with a sandbox state folder here; prefix from STATE/prefix (linux/sandbox.sh
-    writes it at each start), else from the checkout whose config names the display's last account."""
-    by_account = {}
-    for cfg in glob.glob(os.path.join(HOME, "*", "config.local.json")):
-        c = _json(cfg) or {}
+    """{n: {state, prefix, chrome, account, checkout, machine}} of every display with a sandbox state folder here; prefix from
+    STATE/prefix (linux/sandbox.sh writes it at each start), else from the checkout whose config names the display's last
+    account; checkout: the one whose config names that prefix."""
+    by_account, by_prefix = {}, {}
+    for co, c in configs().items():
+        c = c["config"]
         if c.get("wine_prefix"):
             by_account.setdefault((c.get("google_account") or "").strip().lower(), _real(c["wine_prefix"]))
+            by_prefix.setdefault(_real(c["wine_prefix"]), (co, c))
     out = {}
     for st in sorted(glob.glob(os.path.join(HOME, ".config", "maple-sandbox-*"))):
         n = st.rsplit("-", 1)[-1]
@@ -150,7 +171,10 @@ def displays():
             continue
         p = (_read(os.path.join(st, "prefix")) or b"").decode().strip()
         acct = (_read(os.path.join(st, "google_account")) or b"").decode().strip().lower()
-        out[n] = {"state": st, "prefix": _real(p) if p else by_account.get(acct), "chrome": chrome_folder(n), "account": acct}
+        prefix = _real(p) if p else by_account.get(acct)
+        co, c = by_prefix.get(prefix, (None, {}))
+        out[n] = {"state": st, "prefix": prefix, "chrome": chrome_folder(n), "account": acct or (c.get("google_account") or ""),
+                  "checkout": co, "machine": c.get("machine") or ""}
     return out
 
 
@@ -364,8 +388,81 @@ def report():
                 if m > n and ey.get("ip") == ex["ip"] and not ey.get("no_vpn"):
                     bad += 1
                     lines.append(f"SHARED  :{n} and :{m} were last on the same VPN exit")
+    walls, notes = config_walls()
+    bad += len(walls)
+    lines += walls + notes
     lines.append("nothing shared" if not bad else f"{bad} shared or linked")
     return (1 if bad else 0), lines
+
+
+LEGACY_INSTALLER = os.path.join(HOME, ".cache", "maple-market", "NexonLauncherSetup.exe")   # (one for every display, until
+# 2026-12-03: each display downloads its own now, linux/new_display.sh)
+
+
+def config_walls():
+    """([SHARED lines], [notes]) of the checkouts' configs: a config that is a link to another checkout's (one config for two
+    displays), one machine name, Google account or Wine prefix named by two checkouts; notes: the PC's main checkout used as a
+    display's too, and the PC-wide installer copy of before 2026-12-03."""
+    cs, shared, notes = configs(), [], []
+    for co, c in cs.items():
+        if c["link"]:
+            shared.append(f"SHARED  {co}/config.local.json is a link to {c['link']}: one config for two checkouts")
+    for key, what in (("machine", "machine name"), ("google_account", "Google account"), ("wine_prefix", "Wine prefix")):
+        by = {}
+        for co, c in cs.items():
+            if c["link"]:
+                continue
+            v = (c["config"].get(key) or "").strip()
+            if v:
+                by.setdefault(_real(v) if key == "wine_prefix" else v.lower(), []).append(co)
+        for v, cos in by.items():
+            if len(cos) > 1:
+                shown = label(v) if key == "google_account" else v
+                shared.append(f"SHARED  the {what} {shown} in {', '.join(cos)}: each display has its own")
+    live = lambda co: os.path.isdir(_real(cs[co]["config"].get("wine_prefix") or "/nonexistent"))   # noqa: E731
+    others = [co for co in cs if co != _real(MAIN) and live(co)]
+    if _real(MAIN) in cs and live(_real(MAIN)) and others:
+        notes.append(f"note    {MAIN} is a display's checkout and the PC's own (its code, .venv and PC-wide config): "
+                     "a display built since 2026-12-03 has a checkout of its own, ~/MapleMarket-N")
+    if os.path.exists(LEGACY_INSTALLER):
+        notes.append(f"unused  {LEGACY_INSTALLER}: one installer for every display, from before 2026-12-03 (each display "
+                     f"downloads its own now): rm {LEGACY_INSTALLER}")
+    return shared, notes
+
+
+def running(n, checkout=None):
+    """Display :n in use now: its sandbox, its X server, or a runner or keeper working in its checkout."""
+    import subprocess
+    pid = (_read(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", f"maple-sandbox-{n}", "pid"))
+           or b"").decode().strip()
+    if pid.isdigit() and os.path.exists(f"/proc/{pid}"):
+        return True
+    ps = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True).stdout.splitlines()
+    for line in ps:
+        p, _, args = line.strip().partition(" ")
+        if re.match(rf"^\S*Xwayland :{n}( |$)", args):
+            return True
+        if checkout and re.search(r"task_runner\.py|keep_runner\.sh", args):
+            try:
+                if os.path.realpath(f"/proc/{p}/cwd") == _real(checkout):
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def others(n):
+    """The displays on this PC other than :n, for linux/new_display.sh's question (delete each fully, or keep it): number,
+    account, machine name, checkout, the prefix's size and last use, running now."""
+    out = []
+    for m, d in sorted(displays().items(), key=lambda kv: int(kv[0])):
+        if m == str(n):
+            continue
+        p = d["prefix"] if d["prefix"] and os.path.isdir(d["prefix"]) else None
+        out.append({"n": m, "account": d["account"] or "-", "machine": d["machine"] or "-", "checkout": d["checkout"] or "-",
+                    "size": gb(size(p)) if p else "no prefix", "last_used": last_used(p) if p else "-",
+                    "running": running(m, d["checkout"])})
+    return out
 
 
 DEFAULT_MAX_DISPLAYS = 2   # (the Minis and WORK; the HOME PCs set "max_displays": 4)
@@ -431,6 +528,9 @@ def main(argv):
         code, lines = 0, [f":{rec['display']}'s prefix {rec['prefix']} recorded as built fresh {rec['made']}"]
     elif len(argv) == 2 and argv[1] == "space":
         code, lines = space()
+    elif len(argv) == 3 and argv[1] == "others":
+        code, lines = 0, ["\t".join([o["n"], o["account"], o["machine"], o["checkout"], o["size"], o["last_used"],
+                                     "running" if o["running"] else "stopped"]) for o in others(argv[2])]
     elif len(argv) == 1:
         code, lines = report()
     else:

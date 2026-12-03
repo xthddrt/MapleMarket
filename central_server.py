@@ -1670,13 +1670,17 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2-D",
     "linux-home-2-E": "home-2-E",
     "richard-linux-6": "work-1",
-    "mini-5-6": "mini-5.1"}   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
-PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
+    "mini-5-6": "mini-5.1",   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
+    "mini-4-8": "mini-4.1"}   # (mini-4 :8, built from nothing 2026-12-03; owner: "make sure mini-4.1 is showing in the pc tab".
+#                               Its config said "mini-4.1" at first: the server refuses a machine name with a dot, every upload a 400)
+PCS_RETIRED = {"linux3", "richard-linux", "linux-B", "mini-5", "mini-4"}   # PCs no longer used, left off the PCs tab (owner, 2026-11-28: "the two
 #   down ones are never used anymore you can just remove those rows"; their logs are kept). linux-B: its :5 account
 #   (lucasleemewtwo, Google's recovery-phone checks) stopped; linux-B-6 (:6) took its place as mini-2 (owner, 2026-11-29:
 #   "update the pc tab in the website so it replaces the lucasleemewtwo account which is now going to not be running")
 #   mini-5: its :5 account (yadecuche) was banned by Nexon on 2026-11-30; mini-5-6 (:6, zenithplays250, moved from home-2-C)
 #   took its place as mini-5.1 (owner, 2026-12-01: "fully retire the last wayland", "on the pc tab name this mini-5.1")
+#   mini-4: its :5 account (z561...) was blocked by Nexon on 2026-11-30 and the display retired (owner, 2026-12-01); mini-4-8
+#   (:8, built from nothing) took its place as mini-4.1
 PC_ACCOUNTS = os.path.join(ROOT, "pc_accounts.json")   # {machine: its Google account}, on the server only (not in git): for a
                                                      # PC whose log hasn't named its account (pc_account)
 _ACCOUNTS = [0, {}]   # (the last pc_log id read for accounts, {machine: account})

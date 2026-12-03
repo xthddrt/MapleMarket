@@ -148,8 +148,81 @@ try:
     os.makedirs(os.path.join(T, "MapleMarket"), exist_ok=True)
     json.dump({"max_displays": 4}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
     check("space: a HOME PC's max_displays 4: three is within it", (dw.max_displays(), dw.space()[0]), (4, 0))
+
+    # the checkouts' configs (owner, 2026-12-03: "a full wall between the two that nothing is sharing any folders or data or access")
+    shared, notes = dw.config_walls()
+    check("configs: three displays with their own configs share nothing", shared, [])
+    cfg6 = os.path.join(T, "MapleMarket-6", "config.local.json")
+    json.dump({"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.1"}, open(cfg6, "w"))
+    json.dump({"wine_prefix": "~/.wine-nexon-7", "google_account": "SIX@x.com", "machine": "pc.1"},
+              open(os.path.join(T, "MapleMarket-7", "config.local.json"), "w"))
+    shared, _ = dw.config_walls()
+    check("configs: one machine name and one Google account (any case) in two checkouts: both SHARED",
+          sorted(ln.split()[2] for ln in shared), ["Google", "machine"])
+    json.dump({"wine_prefix": "~/.wine-nexon-7", "google_account": "seven@x.com", "machine": "pc.2"},
+              open(os.path.join(T, "MapleMarket-7", "config.local.json"), "w"))
+    os.remove(cfg6)
+    os.symlink(os.path.join(T, "MapleMarket-5", "config.local.json"), cfg6)
+    shared, _ = dw.config_walls()
+    check("configs: a config that is a link to another checkout's: SHARED (setup_own_display.sh made such links until 2026-12-03)",
+          [ln for ln in shared if "is a link to" in ln and "MapleMarket-6" in ln] != [], True)
+    os.remove(cfg6)
+    json.dump({"wine_prefix": "~/.wine-nexon-6", "google_account": "six@x.com", "machine": "pc.3"}, open(cfg6, "w"))
+    os.makedirs(os.path.dirname(dw.LEGACY_INSTALLER))
+    open(dw.LEGACY_INSTALLER, "wb").write(b"MZ")
+    json.dump({"max_displays": 4, "wine_prefix": "~/.wine-nexon-5"}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
+    shared, notes = dw.config_walls()
+    check("configs: the PC's checkout also a live display's, and the PC-wide installer of before 2026-12-03: notes, not SHARED",
+          (len(shared), sorted(ln.split()[0] for ln in notes)), (1, ["note", "unused"]))
+    # (shared: :5 and the PC's checkout name one prefix, ~/.wine-nexon-5, in this made-up home)
+    o = dw.others(6)
+    check("others: the displays but :6, each with its account, prefix size and stopped",
+          [(x["n"], x["account"], x["running"]) for x in o], [("5", "five@x.com", False), ("7", "seven@x.com", False)])
 finally:
     shutil.rmtree(T, ignore_errors=True)
+
+# linux/nexon_installer.py: what isn't Nexon's installer
+import nexon_installer as ni  # noqa: E402
+F = tempfile.mkdtemp()
+try:
+    small = os.path.join(F, "small.exe")
+    open(small, "wb").write(b"MZ" + b"\0" * 100)
+    big = os.path.join(F, "big.exe")
+    open(big, "wb").write(b"MZ" + b"\0" * 2_000_000)
+    check("installer: a small file (an error page) and a big file that isn't a PE are refused",
+          (ni.check(small)[0], ni.check(big)[0], "too small" in ni.check(small)[1], "PE" in ni.check(big)[1]), (False, False, True, True))
+    check("installer: its address is Nexon's own server, over HTTPS", ni.URL.startswith("https://download.nxfs.nexon.com/"), True)
+finally:
+    shutil.rmtree(F, ignore_errors=True)
+
+# linux/new_display.sh in a made-up home: with other displays here and no answer, it lists them and stops (exit 6) before anything
+# is made or asked of the server; an unknown display to delete stops it too
+H = tempfile.mkdtemp()
+try:
+    main = os.path.join(H, "MapleMarket")
+    os.makedirs(main)
+    json.dump({"token": "t", "server": "https://example.invalid"}, open(os.path.join(main, "config.local.json"), "w"))
+    os.makedirs(os.path.join(H, ".config", "maple-sandbox-16", "id"))
+    open(os.path.join(H, ".config", "maple-sandbox-16", "google_account"), "w").write("old@x.com\n")
+    env = dict(os.environ, HOME=H, XDG_RUNTIME_DIR=os.path.join(H, "run"), MM_MAIN=main)
+    nd_run = lambda *a: subprocess.run(["bash", os.path.join(ROOT, "linux", "new_display.sh"), *a], env=env, capture_output=True,
+                                       text=True, stdin=subprocess.DEVNULL)
+    r = nd_run("17", "--machine", "pc-9", "--dry-run")
+    check("new_display.sh: another display here and no answer: lists :16 and stops, exit 6, nothing made",
+          (r.returncode, ":16  account old@x.com" in r.stdout, "--keep-others" in r.stdout, os.path.exists(os.path.join(H, "MapleMarket-17"))),
+          (6, True, True, False))
+    r = nd_run("17", "--machine", "pc-9", "--delete-others", "15", "--dry-run")
+    check("new_display.sh: --delete-others of a display that isn't here: stops, nothing deleted", (r.returncode, "isn't one of" in r.stdout), (1, True))
+    r = nd_run("17", "--machine", "pc-9", "--keep-others", "--dry-run")
+    check("new_display.sh: --keep-others: past the question, then the server's word on the name (here: no .venv, so it stops)",
+          (r.returncode, "kept: every other display" in r.stdout, "couldn't ask the server" in r.stdout), (1, True, True))
+    r = nd_run("17", "--machine", "mini-4.1", "--keep-others", "--dry-run")
+    check("new_display.sh: a machine name the server refuses (a dot: every upload a 400, mini-4 :8 2026-12-03): stopped",
+          (r.returncode, "the server refuses it" in r.stdout), (1, True))
+    r = nd_run("17", "--machine", "pc-9", "--checkout", main, "--keep-others", "--dry-run")
+    check("new_display.sh: never a new display in the PC's own checkout", (r.returncode, "never runs in the PC's own checkout" in r.stdout), (1, True))
+finally:
+    shutil.rmtree(H, ignore_errors=True)
 
 # linux/remove_display.sh, in a home of its own: what it lists, what --yes deletes, what it refuses
 R = tempfile.mkdtemp()
@@ -185,7 +258,20 @@ code_lines = [ln for ln in nd.splitlines() if not ln.lstrip().startswith("#")]
 check("new_display.sh: no cp -a, rsync or copytree anywhere in its code (only the public installer is copied)",
       [ln.strip() for ln in code_lines if any(w in ln for w in ("cp -a", "rsync", "copytree", "cp -r"))], [])
 check("new_display.sh: a new display stops at the PC's limit before anything is made (exit 5)",
-      (nd.index("max_displays") < nd.index("# -- 2. checkout"), "is the owner's call" in nd or "Ask the owner which one to delete" in nd), (True, True))
+      (nd.index("max_displays") < nd.index("# -- 5. checkout"), "is the owner's call" in nd or "Ask the owner which one to delete" in nd), (True, True))
+check("new_display.sh: the other displays asked about (delete fully, or keep) before the limit and before anything is made",
+      nd.index("# -- 2. the other displays") < nd.index("# -- 3. this PC's limit") < nd.index("# -- 5. checkout"), True)
+check("new_display.sh: no PC-wide installer, no installer looked for in another display's prefix; its own download through its tunnel",
+      (".cache/maple-market" in "\n".join(code_lines), ".wine-nexon*/drive_c" in nd, 'vpn fetch "$N"' in nd), (False, False, True))
+check("new_display.sh: its config never a link (ln -s only for the PC's .venv)",
+      [ln.split("#")[0].strip() for ln in code_lines if "ln -s" in ln], ['do_ ln -s "$MAIN/.venv" "$CHECKOUT/.venv"'])
+check("new_display.sh: the machine name asked of the server before the checkout is made",
+      nd.index('"/api/status"') < nd.index("# -- 5. checkout"), True)
+so = open(os.path.join(ROOT, "linux", "setup_own_display.sh")).read()
+check("setup_own_display.sh: never links another checkout's config into a display's", "ln -s" in so and "config.local.json linked" in so, False)
+check("vpn_netns.sh: fetch runs curl as the user in the namespace; take refuses a tunnel signed in already",
+      ('setpriv --reuid "$USERID"' in open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read().split("\nfetch)")[1].split("\ntake)")[0],
+       "is signed in already" in open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()), (True, True))
 check("remove_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "remove_display.sh")]).returncode, 0)
 check("new_display.sh: bash -n", subprocess.run(["bash", "-n", os.path.join(ROOT, "linux", "new_display.sh")]).returncode, 0)
 check("new_display.sh: records the prefix as built fresh at its end, and refuses a running display",
@@ -193,11 +279,12 @@ check("new_display.sh: records the prefix as built fresh at its end, and refuses
 check("new_display.sh: a rebuild's dry run shows every step (the old prefix still in place would make them look done; HOME-2, 2026-12-02)",
       sum(ln.startswith("if [ -n \"$PLAN\" ] ||") for ln in nd.splitlines()), 5)
 vn = open(os.path.join(ROOT, "linux", "vpn_netns.sh")).read()
-check("new_display.sh: the VPN sign-in and the installer checked before the old prefix is set aside (Mini-1, 2026-12-02)",
-      nd.index("# -- prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; case" in nd[:nd.index("# -- 3.")], True)
-check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), a plain sudo test only as a fallback",
+check("new_display.sh: the VPN sign-in and the installer's download checked before the old prefix is set aside (Mini-1, 2026-12-02)",
+      nd.index("# -- 6. the launcher's prerequisites") < nd.index('do_ mv "$PREFIX" "$aside"') and "vpn_signed_in; case" in nd[:nd.index("# -- 7.")]
+      and nd.index('vpn fetch "$N"') < nd.index("# -- 7."), True)
+check("new_display.sh: the sign-in asked of linux/vpn_netns.sh signed_in (which every PC's sudo allows), no plain sudo test",
       ('signed_in "$N"' in nd, 'signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;' in vn,
-       [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, ['sudo -n test -d "/ro']))
+       [ln.strip()[:20] for ln in code_lines if "sudo -n test" in ln]), (True, True, []))
 sb = open(os.path.join(ROOT, "linux", "sandbox.sh")).read()
 check("sandbox.sh: the walls check runs before the identity is written, and exit 1 means no start",
       (sb.index("display_walls.py\" check") < sb.index("sandbox_identity.py\" \"$STATE\""), '[ $wrc = 1 ] && {' in sb), (True, True))

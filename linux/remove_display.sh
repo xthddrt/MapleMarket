@@ -4,16 +4,19 @@
 # storage purposes. so building a new one if you are at limit inform owner and they can decide what to delete").
 #
 #   linux/remove_display.sh N [--checkout DIR]                 what deleting display :N removes, and the space it frees: nothing deleted
-#   linux/remove_display.sh N [--checkout DIR] --yes           deletes it: its Wine prefix and anything set aside from it, its Chrome
-#                                                              folder (and set-asides), its sandbox state (the accounts' identities and
-#                                                              game marks), its VPN namespace, and its checkout (a worktree; the main
-#                                                              checkout ~/MapleMarket stays: it holds the PC's .venv)
+#   linux/remove_display.sh N [--checkout DIR] --yes           deletes it fully: its Wine prefix and anything set aside from it, its
+#                                                              Chrome folder (and set-asides), its sandbox state (the accounts'
+#                                                              identities and game marks), its X server window, its VPN namespace, and
+#                                                              its checkout ~/MapleMarket-N with its logs, captures and market.db (a
+#                                                              worktree; the main checkout ~/MapleMarket stays: the PC's code, .venv and
+#                                                              config). linux/new_display.sh runs this for the displays the owner says
+#                                                              to delete before building a new one
 #   linux/remove_display.sh N --set-asides [--yes]             only what a rebuild of :N set aside (linux/new_display.sh --rebuild)
 #
 # Only on the owner's word: what to delete is the owner's call, display by display (linux/display_walls.py space lists what each
 # takes). It refuses a display that is running, and deletes only folders named the way displays name them (~/.wine-nexon*,
 # ~/.config/google-chrome-maple*, ~/.config/maple-sandbox-N, a worktree ~/MapleMarket-*). The VPN's Mysterium sign-in
-# (/root/mystvpn-mmN) is kept: move it to another display (linux/NEW_PC_SETUP.md, More displays, step 1).
+# (/root/mystvpn-mmN) is kept: a new display takes it (sudo linux/vpn_netns.sh take NEW N; linux/new_display.sh does it itself).
 set -u
 usage() { sed -n '7,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
@@ -28,7 +31,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 MAIN=${MM_MAIN:-$HOME/MapleMarket}
-[ -n "$CHECKOUT" ] || { [ "$N" = 5 ] && CHECKOUT=$MAIN || CHECKOUT=$HOME/MapleMarket-$N; }
+# (every display's own checkout ~/MapleMarket-N since 2026-12-03; :5 of before then ran in the main checkout)
+[ -n "$CHECKOUT" ] || { CHECKOUT=$HOME/MapleMarket-$N; [ "$N" = 5 ] && [ ! -e "$CHECKOUT" ] && CHECKOUT=$MAIN; }
 CHECKOUT=$(realpath -m "$CHECKOUT")
 STATE=$HOME/.config/maple-sandbox-$N
 CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N
@@ -75,8 +79,14 @@ if [ -z "$ASIDES" ] && { sandbox_up || runner_here; }; then
     echo "refusing: :$N is running (its sandbox or a runner in $CHECKOUT); stop it first. Nothing deleted" >&2; exit 1
 fi
 if [ -z "$ASIDES" ]; then
+    # (its window too, when nothing else of it runs: the X server own_display.sh left (started in the display's checkout) or a
+    #  build left (started from the main one); never one of another home's, a test's or another user's)
+    for p in $(pgrep -f "^Xwayland :$N( |\$)"); do
+        case "$(readlink "/proc/$p/cwd")" in "$CHECKOUT"|"$(realpath -m "$MAIN")") kill "$p" && echo "its X server :$N closed" ;; esac
+    done
     vpn=$CHECKOUT/linux/vpn_netns.sh; [ -x "$vpn" ] || vpn=$MAIN/linux/vpn_netns.sh
-    [ -x "$vpn" ] && sudo -n "$vpn" down "$N" >/dev/null 2>&1 && echo "VPN namespace mm$N down (its Mysterium sign-in kept in /root/mystvpn-mm$N)"
+    [ -x "$vpn" ] && sudo -n "$vpn" down "$N" >/dev/null 2>&1 &&
+        echo "VPN namespace mm$N down (its Mysterium sign-in kept in /root/mystvpn-mm$N: a new display takes it with sudo linux/vpn_netns.sh take NEW $N)"
 fi
 for i in "${items[@]}"; do
     rm -rf -- "$i" && echo "deleted $i"
