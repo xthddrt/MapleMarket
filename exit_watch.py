@@ -39,8 +39,9 @@ def _display():
 
 def _vpn_on():
     try:
+        import home_line
         import sync_client
-        return sync_client.load_config().get("vpn_netns", True) is not False
+        return not home_line.uses_home_line(sync_client.load_config())   # (this PC's own line: a buyer/seller only)
     except (Exception, SystemExit):   # noqa: BLE001  (no config here: not a runner's display)
         return False
 

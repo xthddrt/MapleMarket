@@ -32,8 +32,11 @@ try:
         subprocess.run = lambda cmd, rc=rc, **k: ran.append(cmd) or types.SimpleNamespace(returncode=rc)
         checks.append((f"vpn_dead, the look's exit {rc}: {want}", arm.vpn_dead(), want))
     checks.append(("... asked from inside mm6, as sandbox_exit.py does", ran[0][:6], ["sudo", "-n", "ip", "netns", "exec", "mm6"]))
-    arm._cfg = lambda: {"vpn_netns": False}
-    checks.append(("... a display without a VPN namespace: False, nothing asked", (arm.vpn_dead(), len(ran)), (False, 4)))
+    arm._cfg = lambda: {"vpn_netns": False, "money_account": True}
+    checks.append(("... a display without a VPN namespace (a buyer): False, nothing asked", (arm.vpn_dead(), len(ran)), (False, 4)))
+    arm._cfg = lambda: {"vpn_netns": False, "scrape_only": True}
+    checks.append(('... a scraper whose config says "vpn_netns": false: its VPN asked all the same (home_line.py)',
+                   (arm.vpn_dead(), len(ran)), (True, 5)))
     arm._cfg = lambda: {}
     del os.environ["MM_SANDBOX"]
     checks.append(("... no sandbox: False", arm.vpn_dead(), False))

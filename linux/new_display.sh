@@ -235,7 +235,8 @@ EOF
 fi
 [ -L "$CHECKOUT/config.local.json" ] && die "$CHECKOUT/config.local.json is a link to another checkout's config: a display has its own (move the link away, run this again)"
 PREFIX=$( [ -f "$CHECKOUT/config.local.json" ] && prefix_of || echo "$HOME/.wine-nexon-$N")
-VPN=$( [ -f "$CHECKOUT/config.local.json" ] && python3 -c "import json,sys; print(0 if json.load(open(sys.argv[1])).get('vpn_netns', True) is False else 1)" "$CHECKOUT/config.local.json" || echo 1)
+# (this PC's own line only for a buyer/seller whose config says "vpn_netns": false, home_line.py; anything else, an error too: its VPN)
+VPN=1; [ -f "$CHECKOUT/config.local.json" ] && [ "$(python3 "$HERE/../home_line.py" "$CHECKOUT/config.local.json")" = home ] && VPN=0
 say "prefix $PREFIX, Chrome $CHROME, state $STATE, $( [ "$VPN" = 1 ] && echo "VPN mm$N" || echo "no VPN (vpn_netns false)")"
 
 # (a rebuild's dry run: the old prefix is still in place, so every step below would look done; each is shown as it will run.

@@ -61,7 +61,7 @@ print(os.path.expanduser(c.get("wine_prefix") or ""))
 sys.exit(1 if bad else 0)
 EOF
     ) || TODO=$((TODO+1))
-    VPN=$(python3 -c "import json; print(0 if json.load(open('config.local.json')).get('vpn_netns', True) is False else 1)")
+    VPN=1; [ "$(python3 home_line.py config.local.json)" = home ] && VPN=0   # (this PC's own line: only a buyer/seller, home_line.py)
 fi
 if [ -x .venv/bin/python ]; then ok ".venv$( [ -L .venv ] && echo " (the PC's: $(readlink .venv))")"
 else todo "no .venv: ln -s $MAIN/.venv .venv (the PC's Python, part 2)"

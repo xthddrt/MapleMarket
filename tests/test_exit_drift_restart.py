@@ -135,9 +135,13 @@ try:
     checks.append(("... it can't be: False, said, the sandbox starts on it as it is",
                    (arm.new_vpn_exit(":5", logs.append), "couldn't be taken down" in logs[-1]), (False, True)))
     ran.clear()
-    arm._cfg = lambda: {"vpn_netns": False}
-    checks.append(("... no VPN of its own (a buyer): nothing done", (arm.new_vpn_exit(":8", logs.append), ran),
+    arm._cfg = lambda: {"vpn_netns": False, "money_account": True}
+    checks.append(("... no VPN of its own (a buyer): nothing done", (arm.new_vpn_exit(":8", logs.append), list(ran)),
                    (False, [])))
+    subprocess.run = lambda cmd, **kw: ran.append(cmd) or types.SimpleNamespace(returncode=0, stderr="")
+    arm._cfg = lambda: {"vpn_netns": False, "scrape_only": True}
+    checks.append(('... a scraper whose config says "vpn_netns": false: its VPN all the same, taken down (home_line.py)',
+                   (arm.new_vpn_exit(":5", logs.append), ran[-1][3:] if ran else None), (True, ["down", "5", "new"])))
 finally:
     subprocess.run, arm._cfg = real_run, saved_cfg
     if saved_env is None:

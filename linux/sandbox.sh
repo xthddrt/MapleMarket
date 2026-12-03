@@ -31,10 +31,12 @@
 # through a FIFO. linux/own_display.sh sets MM_SANDBOX to this script; linux/nexon-launcher and the scraper's sign-in
 # Chrome come here when it's set. Process numbers inside are the sandbox's own: game_io/linux.py maps windows' back.
 #
-# No VPN: only a checkout whose config.local.json says "vpn_netns": false (owner, 2026-11-24, the buyer's display: "keep
-# the usual sandbox logic for everything except the ip address. so it uses our real ip address"): pasta runs in this
-# PC's own network, everything else as above (the fence, the redirect, the zone and region following the exit, now
-# this PC's own). Anything else, a missing key included, is the VPN: a display never falls back to the real IP.
+# No VPN: only a buyer/seller display (money_account set, not scrape_only) whose config.local.json says "vpn_netns": false
+# (owner, 2026-11-24, the buyer's display: "keep the usual sandbox logic for everything except the ip address. so it uses our
+# real ip address"; 2026-12-03: "make sure only buyer seller accounts use local ip address. and im ok with them sharing that
+# as well"; home_line.py): pasta runs in this PC's own network, everything else as above (the fence, the redirect, the zone
+# and region following the exit, now this PC's own). Anything else, a missing key and a scraper's "vpn_netns": false
+# included, is the VPN: a scraper never uses the real IP.
 set -u
 N=${DISPLAY:-}; N=${N#:}; N=${N%%.*}
 case "$N" in [5-9]|1[0-9]) ;; *) echo "sandbox.sh: DISPLAY is '${DISPLAY:-}': only the game's own displays (:5-:19)" >&2; exit 1 ;; esac
@@ -71,7 +73,10 @@ if ! up; then
     for _ in $(seq 30); do [ -S "$XSOCK" ] && break; sleep 0.5; done   # (the display's keeper opens it again within 5 s)
     [ -S "$XSOCK" ] || { echo "sandbox.sh: $XSOCK isn't there: the display :$N isn't up (linux/own_display.sh opens it)" >&2; exit 1; }
     command -v pasta >/dev/null || { echo "sandbox.sh: pasta is missing: sudo apt install passt" >&2; exit 1; }
-    read -r VPN PREFIX ACCOUNT < <(python3 -c "import json,os;c=json.load(open('$MM/config.local.json'));print(0 if c.get('vpn_netns', True) is False else 1,os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
+    # (this PC's own line only for a buyer/seller whose config says "vpn_netns": false, home_line.py; any other display its VPN,
+    #  a scraper's "vpn_netns": false too, said in the log)
+    read -r VPN PREFIX ACCOUNT < <(python3 -c "import json,os,sys;sys.path.insert(0,'$MM');import home_line;c=json.load(open('$MM/config.local.json'));print(0 if home_line.uses_home_line(c) else 1,os.path.expanduser(c.get('wine_prefix','~/.wine')),c.get('google_account',''))")
+    python3 "$MM/home_line.py" "$MM/config.local.json" 2>&1 >/dev/null | sed "s/^/$(date '+%F %T') /" >> "$MM/logs/sandbox-$N.log"
     CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N   # (as linux/xdg-open)
     touch "$MM/logs/xdg-open.log"   # (the one file of logs/ written from inside: linux/xdg-open's)
     # Chrome's profile lock names the host that took it: one left by another account's identity (its own host name)

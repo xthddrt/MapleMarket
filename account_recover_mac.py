@@ -37,6 +37,7 @@ import mss
 import numpy as np
 
 import game_io as gio
+import home_line
 import shop_reader as sr
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -486,7 +487,7 @@ def new_vpn_exit(disp, log):
     game anyway, and its node moves again (Mini-5 2026-11-29). True when taken down; False (nothing done) without a VPN
     of its own (config vpn_netns false) or when it couldn't be (the sandbox then starts on the tunnel as it is)."""
     n = disp[1:] if disp.startswith(":") else ""
-    if not n.isdigit() or _cfg().get("vpn_netns", True) is False:
+    if not n.isdigit() or home_line.uses_home_line(_cfg()):   # (this PC's own line: a buyer/seller, home_line.py)
         return False
     try:
         # ("new": the exit IP left out of the next connects, linux/vpn_netns.sh AVOID; the fastest place gave the same
@@ -555,7 +556,7 @@ def vpn_dead():
     one try): the game's connection went silent with it (2026-11-27 15:27:52 on :6, and 08:38; the 3 launcher tries
     can't work then, only the sandbox's start connects it again: restart_everything first). False when not known."""
     disp = os.environ.get("DISPLAY", "")
-    if not (LINUX and os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or _cfg().get("vpn_netns", True) is False:
+    if not (LINUX and os.environ.get("MM_SANDBOX") and disp[1:].isdigit()) or home_line.uses_home_line(_cfg()):
         return False
     cmd = ["sudo", "-n", "ip", "netns", "exec", f"mm{disp[1:]}", "setpriv", "--reuid", str(os.getuid()),
            "--regid", str(os.getgid()), "--clear-groups", "curl", "-sS", "--fail", "--max-time", "10",
