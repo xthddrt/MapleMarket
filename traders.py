@@ -20,10 +20,16 @@ items it holds and whether its store is open (central_server.trader_beat). The s
   one account's config saying "top_buyer", every order goes to it while its mesos cover it whole, whoever bought last;
   one it can't goes to the other, which is the buyer until the top buyer next buys. No top buyer: the switch above.
 
+- the alternate priority (owner, 2026-12-03: "just alternate who is priority for each order"): with one live account's
+  config saying "alternate_priority" (over a top buyer), each order's first pick is the next account in turn by the
+  order's number, else the other if the first can't afford it whole. Both buy, and both keep their store between their
+  own trips (role "both").
+
 config.local.json, per PC:
     "trade_account": "Counterfeits"   this account's name (the character's): turns this on (with "money_account")
     "store_slots": 12                 its store permit's slots (18 if not given)
     "top_buyer": true                 this account is the top buyer (one account only)
+    "alternate_priority": true        the accounts take turns being first for each order (any one account turns it on)
     "hold_kinds": ["NX"]              kinds this account doesn't buy for now (trade_items.tradeable_ids' groups: "NX",
                                       "stat scroll", "stars", "etc"; owner, 2026-12-01: "counterfeit account can get buy
                                       orders for everything except nx. but is still priority. until i release that hold
@@ -103,7 +109,7 @@ def beat(log=print):
         return False
     import sync_client
     body = {"account": a, "machine": _cfg().get("machine"), "mesos": _mesos(), "slots": slots(),
-            "top": bool(_cfg().get("top_buyer")), "holds": holds(), **STATUS}
+            "top": bool(_cfg().get("top_buyer")), "alt": bool(_cfg().get("alternate_priority")), "holds": holds(), **STATUS}
     if sell_only():   # (shop sell only mode: can't take orders, so the server routes none here and doesn't count it live)
         body.update(available=False, note=sell_only_note())
     try:

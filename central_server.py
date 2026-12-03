@@ -770,7 +770,7 @@ def open_ops_db(main=None):
         CREATE TABLE IF NOT EXISTS traders (      -- each buyer/seller account's latest beat (traders.py; owner, 2026-12-01)
             account TEXT PRIMARY KEY, machine TEXT, at TEXT NOT NULL, mesos INTEGER, available INTEGER, in_game INTEGER,
             slots INTEGER, store_open INTEGER, held INTEGER, last_bought_at TEXT, chosen_at TEXT, note TEXT, top INTEGER,
-            holds TEXT);
+            holds TEXT, alt INTEGER);
     """)
     db.executescript(buyers.SCHEMA)   # (the Buyers tab: order verdicts, the buyer PCs' reports)
     tcols = [r[1] for r in db.execute("PRAGMA table_info(traders)")]
@@ -780,6 +780,8 @@ def open_ops_db(main=None):
         db.execute("ALTER TABLE traders ADD COLUMN top INTEGER")   # (... and before the top buyer, 2026-12-01)
     if "holds" not in tcols:
         db.execute("ALTER TABLE traders ADD COLUMN holds TEXT")   # (... and before the kinds held back, 2026-12-01)
+    if "alt" not in tcols:
+        db.execute("ALTER TABLE traders ADD COLUMN alt INTEGER")   # (... and before the alternate priority, 2026-12-03)
     if "door" not in [r[1] for r in db.execute("PRAGMA table_info(room_spots)")]:
         # (the room's free door spot, px from the door; NULL: none free, or not counted. Owner, 2026-11-26)
         db.execute("ALTER TABLE room_spots ADD COLUMN door INTEGER")
@@ -934,6 +936,11 @@ def _account_machine(account):
 # priority. until i release that hold on nx buys"): an account's config "hold_kinds" (its beat's "holds", e.g. ["NX"],
 # trade_items.tradeable_ids' groups) are never routed to it, even alone; another live account takes them by the rules
 # above, and with none they wait unclaimed. Its roles and its priority for the other kinds stay as they are.
+# The alternate priority (owner, 2026-12-03: "another version of buyer seller allocation logic. and that is just alternate
+# who is priority for each order"): any live account whose config says "alternate_priority" (its beat's "alt") turns it on
+# for all, over the top buyer: each order's first pick is the next account in turn by the order's number (its id over the
+# live accounts that may take its kind, by name), else, as above, another that can afford it whole. Both buy and both keep
+# their store between their own trips (role "both", as a lone account).
 TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within a minute, and a slow server window that holds
 #  up a beat or two doesn't drop a live one back to the open pool; was 90, then 45; owner, 2026-12-01: "lets do 60s")
 
@@ -941,7 +948,7 @@ TRADER_LIVE_S = 60   # (four beats: a crashed runner stops getting orders within
 def _live_traders(db):
     """[{account, machine, mesos, held, last_bought_at, ...}] of the accounts live now, by name."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "top", "holds")
+            "chosen_at", "top", "holds", "alt")
     try:
         rows = db.execute(f"SELECT {', '.join(cols)} FROM traders WHERE available = 1 AND julianday(at) >= "
                           "julianday('now') - ? / 86400.0 ORDER BY account", (TRADER_LIVE_S,)).fetchall()
@@ -1049,11 +1056,12 @@ def route_order(o, live):
         return NOBODY
     if len(live) < 2:
         return None
-    buyer = _trader_buyer(live)
     cost = order_cost(o)
-    top = _top_trader(able)
-    # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
-    first = top or next((t for t in able if t["account"] == buyer), None)
+    if any(t.get("alt") for t in live):   # (the alternate priority: each order's first pick in turn, by its number)
+        first = able[int(o.get("id") or 0) % len(able)]
+    else:   # (a top buyer first, whoever bought last; else the buyer, if it may take this kind)
+        buyer = _trader_buyer(live)
+        first = _top_trader(able) or next((t for t in able if t["account"] == buyer), None)
     if first is not None and _affords(first, cost):
         return first["account"]
     can = sorted((t for t in able if t is not first and _affords(t, cost)),
@@ -1067,7 +1075,7 @@ def trader_state(db, account=None):
     """Every trader's latest beat, the live ones, the buyer, each live one's role (buyer, seller; one live: both) and,
     for `account`, its own role ("you")."""
     cols = ("account", "machine", "at", "mesos", "available", "in_game", "slots", "store_open", "held", "last_bought_at",
-            "chosen_at", "note", "top", "holds")
+            "chosen_at", "note", "top", "holds", "alt")
     try:
         rows = [dict(zip(cols, r)) for r in db.execute(f"SELECT {', '.join(cols)} FROM traders ORDER BY account")]
     except sqlite3.OperationalError:
@@ -1079,11 +1087,13 @@ def trader_state(db, account=None):
             t["holds"] = []
     live = _live_traders(db)
     buyer = _trader_buyer(live)
-    roles = {t["account"]: ("both" if len(live) == 1 else "buyer" if t["account"] == buyer else "seller") for t in live}
-    top = _top_trader(live) if len(live) >= 2 else None
-    return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer if len(live) >= 2 else None,
+    alt = len(live) >= 2 and any(t.get("alt") for t in live)
+    roles = {t["account"]: ("both" if len(live) == 1 or alt else "buyer" if t["account"] == buyer else "seller") for t in live}
+    top = _top_trader(live) if len(live) >= 2 and not alt else None
+    return {"traders": rows, "live": [t["account"] for t in live], "buyer": buyer if len(live) >= 2 and not alt else None,
             "roles": roles, "you": roles.get(account), "live_s": TRADER_LIVE_S,
-            "mode": None if len(live) < 2 else "top" if top else "switch", "top": top["account"] if top else None}
+            "mode": None if len(live) < 2 else "alternate" if alt else "top" if top else "switch",
+            "top": top["account"] if top else None}
 
 
 def trader_beat(body):
@@ -1096,17 +1106,17 @@ def trader_beat(body):
     num = lambda k: None if body.get(k) is None else int(body[k])
     with ops_lock:
         db = ops()
-        old = db.execute("SELECT mesos, available, machine, top, holds FROM traders WHERE account = ?", (account,)).fetchone()
-        top = int(bool(body.get("top")))
+        old = db.execute("SELECT mesos, available, machine, top, holds, alt FROM traders WHERE account = ?", (account,)).fetchone()
+        top, alt = int(bool(body.get("top"))), int(bool(body.get("alt")))
         holds = json.dumps(sorted({str(k) for k in body.get("holds") or []}))
         db.execute("INSERT INTO traders (account, machine, at, mesos, available, in_game, slots, store_open, held, note, top, "
-                   "holds) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
+                   "holds, alt) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account) "
                    "DO UPDATE SET machine = excluded.machine, at = excluded.at, mesos = excluded.mesos, available = "
                    "excluded.available, in_game = excluded.in_game, slots = excluded.slots, store_open = excluded.store_open, "
-                   "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds",
+                   "held = excluded.held, note = excluded.note, top = excluded.top, holds = excluded.holds, alt = excluded.alt",
                    (account, machine, num("mesos"), int(bool(body.get("available", True))), int(bool(body.get("in_game"))),
                     num("slots"), int(bool(body.get("store_open"))), num("held"), (str(body.get("note") or "")[:200] or None),
-                    top, holds))
+                    top, holds, alt))
         stale = reopen_stale_claims(db)
         live = _live_traders(db)
         if len(live) >= 2 and not any(t["last_bought_at"] or t["chosen_at"] for t in live):
@@ -1117,7 +1127,7 @@ def trader_beat(body):
         db.commit()
         state = trader_state(db, account)
     if (stale or old is None or old[0] != num("mesos") or bool(old[1]) != bool(body.get("available", True))
-            or bool(old[3]) != bool(top) or (old[4] or "[]") != holds):
+            or bool(old[3]) != bool(top) or (old[4] or "[]") != holds or bool(old[5]) != bool(alt)):
         orders_changed()   # (who an open order goes to may have changed: every held poll counts again)
     return state
 

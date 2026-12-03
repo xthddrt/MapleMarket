@@ -33,9 +33,10 @@ def order(price, units=1, bundle=1, room=5, **kw):
     return cs.post_orders({"orders": [o]})["ids"][0]
 
 
-def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=()):
+def beat(account, machine, mesos, held=0, available=True, slots=18, top=False, holds=(), alt=False):
     return cs.trader_beat({"account": account, "machine": machine, "mesos": mesos, "held": held, "available": available,
-                           "in_game": True, "slots": slots, "store_open": False, "top": top, "holds": list(holds)})
+                           "in_game": True, "slots": slots, "store_open": False, "top": top, "holds": list(holds),
+                           "alt": alt})
 
 
 def pending(account):
@@ -380,6 +381,31 @@ checks.append(("room_mover: a trip's misses that may still be up and the login l
                ("again = [o for o in whole if orders.still_open(results.get(o[\"id\"]))]" in src,
                 "traders.release(batch, log, {o[\"id\"]: f\"{traders.account()}: {why}\" for o in batch})" in src),
                (True, True)))
+
+# --- the alternate priority (owner, 2026-12-03: "just alternate who is priority for each order")
+clear()
+beat(B, MB, 5_000_000, held=3, alt=True)
+st = beat(C, MC, 2_000_000, held=10, slots=12, top=True, holds=["NX"])
+checks.append(("alternate priority on (Brahma's config), over Counterfeits' top buyer: both buy and sell",
+               (st["mode"], st["top"], st["buyer"], st["roles"]), ("alternate", None, None, {B: "both", C: "both"})))
+a1, a2 = order(300_000, room=3), order(300_000, room=4)
+first = {a1: [B, C][a1 % 2], a2: [B, C][a2 % 2]}
+checks.append(("two orders in a row: one each, by the order's number",
+               (pending(B), pending(C), claim(B, MB) + claim(C, MC)), (1, 1, [o for o in (a1, a2) if first[o] == B]
+                                                                    + [o for o in (a1, a2) if first[o] == C])))
+a3 = order(3_000_000, room=5)
+a3 = a3 if a3 % 2 else order(3_000_000, room=6)   # (an odd number: Counterfeits' turn, its 2M can't cover 3M)
+checks.append(("Counterfeits' turn but too dear for it: Brahma's", (pending(C), claim(B, MB)[-1:]), (0, [a3])))
+a4 = order(400_000, room=7, item_id=NX)
+a4 = a4 if a4 % 2 else order(400_000, room=8, item_id=NX)
+checks.append(("Counterfeits' turn for an NX order it holds back: Brahma's",
+               (pending(C), a4 in claim(B, MB) + claim(B, MB)), (0, True)))
+st = beat(B, MB, 5_000_000, held=3, alt=False)
+checks.append(("alternate off again: the top buyer as before", (st["mode"], st["top"]), ("top", C)))
+cfg["alternate_priority"] = True
+traders.beat(log=lambda *a: None)
+checks.append(("the runner's beat carries its config's alternate_priority",
+               db.execute("SELECT alt FROM traders WHERE account = ?", (C,)).fetchone()[0], 1))
 
 fails = 0
 for what, got, want in checks:
