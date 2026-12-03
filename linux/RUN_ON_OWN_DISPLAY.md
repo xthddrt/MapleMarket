@@ -399,6 +399,13 @@ of the change went to the account that was running (remathrepa); `user.reg.befor
 accounts shared it. The other accounts' earlier shared marks stay in Nexon's records: this stops new links, it can't remove old
 ones. Check after a restart with an account switch: C 0x71's marker and the first C 0xb9's account number in the new
 recording (`client-server/docs/CATEGORIES.md` A4).
+**Never another account's (2026-12-02, owner: "so there is never any overlap").** A prefix that holds marks while its display's
+state has no `marker-owner` yet (a copy of another display's prefix) has them set aside (`foreign-marks-<time>.json` in the state
+folder) and the account starts with its own set or none. Until then the first account to start took the prefix's set over, so a
+copied prefix handed the previous account's device stamp to the next one unless they were deleted by hand. A set put back leaves
+out every value another account on this PC has too (the device stamp by the account number it names), and a prefix with no
+marks (one rebuilt from nothing, `linux/new_display.sh --rebuild`) gets the account's own saved set back. Displays are built from
+nothing now (`linux/new_display.sh`, `linux/display_walls.py`; `linux/NEW_PC_SETUP.md`, More displays).
 
 **Not built yet: the user name.** It's still the real one: `/home/richard` is in the prefix's path, the `C:`/`Z:`
 drives, Wine's `C:\users\richard` (the game's settings) and the `nxl://` hand-off's handler, and the scraper's process
@@ -427,7 +434,8 @@ owner's: a fresh Chrome first shows Chrome's terms, then the email and password 
 **`:8`, the buyer (set up 2026-11-24; owner: "a buy scraper where it does absolutely nothing except execute on buy
 orders", "keep the usual sandbox logic for everything except the ip address"):** `~/MapleMarket-4` (branch `scraper-4`,
 a `git worktree` of `~/MapleMarket`, `.venv` linked to its), `machine` `linux4`, its own Google account (in its
-`config.local.json` only). `wine_prefix` `~/.wine-nexon-4`: a copy of `~/.wine-nexon-3` with `NexonLauncher`'s cookies,
+`config.local.json` only). `wine_prefix` `~/.wine-nexon-4`: a copy (the way displays were made until 2026-12-02; to be rebuilt
+from nothing, `linux/NEW_PC_SETUP.md`, "Rebuilding a display") of `~/.wine-nexon-3` with `NexonLauncher`'s cookies,
 storage and caches removed and the game's device marks (`maple_ur`, `maple_hf2`, `maple_hf`, `maple_te` in `user.reg`)
 deleted, so nothing of another account comes along. `"vpn_netns": false`: no VPN namespace, this PC's own address (the
 rest of the sandbox as on the other displays; `linux/sandbox.sh`'s header). The buyer's keys: `"scrape_only": false`,

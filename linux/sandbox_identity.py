@@ -10,15 +10,21 @@ the prefix's system.reg, with the account's own install date (InstallDate and In
 Wine install and older than Windows 10) and a Windows 10 Pro 21H1's release values. ProductId and DigitalProductId stay as they are: Wine's
 defaults, the same on every Wine install (wine.inf), so not identifying; a random one would stand out.
 The game's own marks in user.reg (maple_ur, maple_hf2 = the device stamp, maple_hf, maple_te) are the account's too: kept in its folder and
-put back when it starts (switch_markers). The user name isn't part of it yet (the protocol's status).
+put back when it starts (switch_markers), without any value another account on this PC has too. The user name isn't part of it yet
+(the protocol's status).
+
+    python3 linux/sandbox_identity.py save-marks STATE_DIR PREFIX  the prefix's marks saved to the folder of the account that ran
+                                                                    last (linux/new_display.sh, before it sets a prefix aside)
 
 Migration: the identity in use before this protocol (STATE/machine-id and STATE/mac, host name "maple", the prefix's
 own MachineGuid) only ever went with one account in the sandbox; it becomes the identity of the account given the
 first time this runs, so that account doesn't look like a new device.
 """
+import glob
 import hashlib
 import json
 import os
+import time
 import re
 import secrets
 import shutil
@@ -224,7 +230,13 @@ def put_values(path, keys, values):
 # account number (checked in the 11-23 and 11-24 recordings, 2026-11-24; owner: "Yes, fix it"). Now each account keeps its own set in its
 # identity folder (markers.json): when a different account starts, the one that ran last has its set saved, and the new one's set is put in
 # the registry, or none at all (a new account starts like a fresh install; the game makes its own). STATE/marker-owner says whose set the
-# prefix holds. An account that already shared them before this keeps the set the prefix had (the account that ran last, then).
+# prefix holds.
+# Never another account's (owner, 2026-12-02: "so there is never any overlap"): a prefix that holds marks no account of this display made
+# (no marker-owner yet: a copy of another display's prefix) has them set aside (STATE/foreign-marks-<time>.json) and the account starts
+# with its own set or none; until then the first account took over what the prefix had, and a copied prefix handed one account's device
+# stamp to the next (linux/NEW_PC_SETUP.md said to delete them by hand). A set put back leaves out every value another account on this PC
+# has too (any display's STATE/id/*/markers.json; the device stamp by the account number it was issued to): the game makes that one again.
+# A prefix with no marks gets the account's own saved set back (a prefix rebuilt from nothing: linux/new_display.sh --rebuild).
 MARKER_KEY = "Software\\\\Wizet\\\\MapleStoryClassic"   # (as user.reg spells it)
 MARKER_RE = re.compile(r'"(maple_[^"]*)"=')
 
@@ -261,12 +273,19 @@ def read_markers(path):
 
 
 def write_markers(path, markers):
-    """user.reg with exactly these maple_* values in MARKER_KEY (the others, and every other key, as they were); False when the key isn't there."""
+    """user.reg with exactly these maple_* values in MARKER_KEY (the others, and every other key, as they were); the key made, at the end,
+    when it isn't there yet (a prefix where the game never ran) and there is something to put in it."""
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
         lines = f.readlines()
     span = _marker_span(lines)
     if not span:
-        return False
+        if not markers:
+            return True
+        now = time.time()
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["\n", f"[{MARKER_KEY}] {int(now)}\n", "#time=%x\n" % int((now + 11644473600) * 10 ** 7)]
+        span = (len(lines), len(lines))
     body, kept, i, at = lines[span[0]:span[1]], [], 0, None
     while i < len(body):
         if MARKER_RE.match(body[i]):
@@ -287,25 +306,76 @@ def write_markers(path, markers):
     return True
 
 
+def _save_json(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    with open(path + ".tmp", "w") as out:
+        json.dump(data, out, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def own_markers(state, me, markers):
+    """markers without the values another account on this PC has too: every other account folder of this display (STATE/id/*) and of
+    every display next to it (../maple-sandbox-*/id/*). The device stamp counts as the same when it names the same account number."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import display_walls as dw
+    files = set(glob.glob(os.path.join(state, "id", "*", "markers.json")))
+    files |= set(glob.glob(os.path.join(os.path.dirname(os.path.abspath(state)), "maple-sandbox-*", "id", "*", "markers.json")))
+    others = []
+    for f in sorted(os.path.realpath(x) for x in files):
+        if os.path.basename(os.path.dirname(f)) == me:
+            continue   # (the same account on another display of this PC: its own values)
+        try:
+            others.append(dw.marks_from_lines(json.load(open(f))))
+        except (OSError, ValueError):
+            pass
+    values = dw.marks_from_lines(markers)
+    keep = {}
+    for name, lines in markers.items():
+        b = values.get(name, b"")
+        if name in dw.MARKS and len(b) >= 4 and any(o.get(name) == b for o in others):
+            continue
+        acct = dw.stamp_account(b) if name == "maple_hf2" else None
+        if acct and any(dw.stamp_account(o.get("maple_hf2", b"")) == acct for o in others):
+            continue
+        keep[name] = lines
+    return keep
+
+
+def save_markers(state, prefix):
+    """The prefix's maple_* values saved to the folder of the account that ran last (STATE/marker-owner); that account's name, or None."""
+    path, owner_file = os.path.join(prefix, "user.reg"), os.path.join(state, "marker-owner")
+    if not (os.path.exists(path) and os.path.exists(owner_file)):
+        return None
+    owner, have = open(owner_file).read().strip(), read_markers(path)
+    if owner and have:
+        _save_json(os.path.join(state, "id", owner, "markers.json"), have)
+    return owner or None
+
+
 def switch_markers(state, account, prefix):
     """The registry's maple_* values for the account that starts now (no wineserver of the prefix running): the account that ran last
-    has the prefix's set saved to its folder; a different one gets its own saved set, or none."""
+    has the prefix's set saved to its folder; a different one gets its own saved set, or none; a prefix with marks no account of this
+    display made has them set aside; one with none gets the account's saved set. What is put in leaves out other accounts' values."""
     path = os.path.join(prefix, "user.reg")
     if not os.path.exists(path):
         return
     me, owner_file = slug(account), os.path.join(state, "marker-owner")
-    owner = open(owner_file).read().strip() if os.path.exists(owner_file) else me
+    owner = open(owner_file).read().strip() if os.path.exists(owner_file) else None
     mine = lambda a: os.path.join(state, "id", a, "markers.json")
+    saved = lambda: own_markers(state, me, json.load(open(mine(me)))) if os.path.exists(mine(me)) else {}
     have = read_markers(path)
-    if have:
-        os.makedirs(os.path.dirname(mine(owner)), mode=0o700, exist_ok=True)
-        with open(mine(owner) + ".tmp", "w") as out:
-            json.dump(have, out, indent=1)
-        os.replace(mine(owner) + ".tmp", mine(owner))
-    if owner != me:
+    if owner is None and have:   # (a copy of another display's prefix, or one from before switch_markers: not this account's)
+        _save_json(os.path.join(state, "foreign-marks-%s.json" % time.strftime("%Y%m%d-%H%M%S")), have)
         if not os.path.exists(path + ".before-marker-split"):
-            shutil.copy2(path, path + ".before-marker-split")   # (once: the registry as the accounts shared it)
-        write_markers(path, json.load(open(mine(me))) if os.path.exists(mine(me)) else {})
+            shutil.copy2(path, path + ".before-marker-split")
+        write_markers(path, saved())
+    else:
+        if have:
+            _save_json(mine(owner), have)
+        if owner != me or not have:
+            if have and not os.path.exists(path + ".before-marker-split"):
+                shutil.copy2(path, path + ".before-marker-split")   # (once: the registry as the accounts shared it)
+            write_markers(path, saved())
     with open(owner_file, "w") as out:
         out.write(me + "\n")
 
@@ -439,6 +509,8 @@ def region(state, prefix, country, province):
 if __name__ == "__main__":
     if len(sys.argv) == 6 and sys.argv[1] == "region":
         print(region(*sys.argv[2:]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "save-marks":
+        print(save_markers(*sys.argv[2:]) or "")
     elif len(sys.argv) == 4:
         print(ensure(*sys.argv[1:]))
     else:

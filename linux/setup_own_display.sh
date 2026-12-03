@@ -60,7 +60,7 @@ if [ "$(readlink -f "$HOME/.local/bin/nexon-launcher")" = "$(readlink -f "$MAIN/
 else mkdir -p "$HOME/.local/bin" && ln -sf "$MAIN/linux/nexon-launcher" "$HOME/.local/bin/nexon-launcher" && fix "~/.local/bin/nexon-launcher -> $MAIN/linux/nexon-launcher"
 fi
 [ -d "$PREFIX/drive_c/Program Files (x86)/Nexon/Nexon Launcher" ] && ok "Nexon launcher in $PREFIX" ||
-    todo "install the Nexon launcher into $PREFIX (WINEPREFIX=$PREFIX wine Nexon_Launcher_Setup.exe, from nexon.com), then run: ~/.local/bin/nexon-launcher --update"
+    todo "build the display's prefix from nothing: linux/new_display.sh ${DISPLAY_N#:} (--rebuild for a display that ran before; linux/NEW_PC_SETUP.md, More displays)"
 [ -f "$PREFIX/drive_c/Nexon/Library/maplestorycw/appdata/MapleStory.exe" ] && ok "MapleStory installed" ||
     todo "install MapleStory from the launcher (once, on $DISPLAY_N or the desktop)"
 [ -x "$HOME/.local/bin/nexon-launcher-patch" ] && ok "nexon-launcher-patch" || todo "~/.local/bin/nexon-launcher-patch is missing (re-applies the app.asar patch after a launcher update; see linux/nexon-launcher)"
