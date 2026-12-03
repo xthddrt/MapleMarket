@@ -408,8 +408,8 @@ def report():
             for m, e in ds.items():
                 ey = _json(os.path.join(e["state"], "exit-region.json")) or {}
                 if m > n and ey.get("ip") == ex["ip"] and not ey.get("no_vpn"):
-                    bad += 1
-                    lines.append(f"SHARED  :{n} and :{m} were last on the same VPN exit")
+                    # (allowed: owner, 2026-12-03, "vpn shared is fine i dont care about that"; shown, not counted)
+                    lines.append(f"note    :{n} and :{m} were last on the same VPN exit (allowed)")
     walls, notes = config_walls()
     bad += len(walls)
     lines += walls + notes
@@ -464,9 +464,10 @@ def config_walls():
     if os.path.exists(LEGACY_INSTALLER):
         notes.append(f"unused  {LEGACY_INSTALLER}: one installer for every display, from before 2026-12-03 (each display "
                      f"downloads its own now): rm {LEGACY_INSTALLER}")
-    # (a path in one display's config into another display's checkout: a buyer's "crawl_db", the scraper's market.db on the same
-    #  PC, read directly; HOME-1 :8 reading :6's, 2026-12-03. The PC's own checkout counts only for its data, its code is
-    #  everyone's)
+    # (a path in one display's config into another display's checkout: SHARED. But a buyer's "crawl_db", a scraper's database
+    #  on the same PC read directly (read-only), for its fallback room list, space chances and where shops stand: allowed,
+    #  shown (HOME-1 :8 reading :6's; owner, 2026-12-03: "so it sounds like a non issue"). The PC's own checkout counts only
+    #  for its data, its code is everyone's)
     for co, c in cs.items():
         if c["link"]:
             continue
@@ -475,7 +476,10 @@ def config_walls():
                 inside = p == other or p.startswith(other + os.sep)
                 if other == co or not inside or (other == _real(MAIN) and not _is_data(os.path.relpath(p, other))):
                     continue
-                shared.append(f"SHARED  {co}'s {key} reads {raw}: in {other}, another display's checkout")
+                if key == "crawl_db" and p.endswith(".db"):
+                    notes.append(f"note    {co}'s crawl_db reads {raw}: another display's database, read-only (allowed)")
+                else:
+                    shared.append(f"SHARED  {co}'s {key} reads {raw}: in {other}, another display's checkout")
             if p.startswith(os.path.join(HOME, "MapleMarket")) and not os.path.exists(p):
                 notes.append(f"note    {co}'s {key} names {raw}, which isn't there")
     return shared, notes

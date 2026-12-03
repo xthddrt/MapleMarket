@@ -331,11 +331,20 @@ try:
     check("new_display.sh: a rebuild of :5 given :9's checkout: refused before anything is set aside", (r.returncode, "is :9's checkout" in r.stdout), (1, True))
     r = sh("move_display.sh", "5", "--dry-run")
     check("move: the default ~/MapleMarket-5 is :9's here: refused, nothing moved", (r.returncode, "isn't :5's" in r.stdout), (1, True))
+    for n in ("5", "9"):   # (two displays last on one VPN exit: allowed, owner 2026-12-03)
+        json.dump({"ip": "203.0.113.7", "region": "QC"}, open(os.path.join(M, ".config", f"maple-sandbox-{n}", "exit-region.json"), "w"))
     rep = walls().splitlines()
-    check("walls: a buyer's crawl_db into another display's checkout, and into the PC's checkout's database: SHARED; one gone: a note",
-          (sorted(ln.split("reads ")[1].split(":")[0] for ln in rep if ln.startswith("SHARED") and "crawl_db reads" in ln),
-           [ln for ln in rep if ln.startswith("note") and "MapleMarket-3/market.db, which isn't there" in ln] != []),
-          (["~/MapleMarket-5/market.db", "~/MapleMarket/market.db"], True))
+    check("walls: a buyer's crawl_db into another display's checkout or the PC's checkout's database: an allowed note each, not SHARED; "
+          "one gone: a note; one VPN exit for two: a note; nothing shared",
+          (sorted(ln.split("reads ")[1].split(":")[0] for ln in rep if ln.startswith("note") and "crawl_db reads" in ln and "(allowed)" in ln),
+           [ln for ln in rep if ln.startswith("note") and "MapleMarket-3/market.db, which isn't there" in ln] != [],
+           [ln for ln in rep if ln.startswith("note") and "same VPN exit (allowed)" in ln] != [], rep[-1]),
+          (["~/MapleMarket-5/market.db", "~/MapleMarket/market.db"], True, True, "nothing shared"))
+    cfg8 = json.load(open(os.path.join(eight, "config.local.json")))
+    json.dump(dict(cfg8, captures_from="~/MapleMarket-5/captures"), open(os.path.join(eight, "config.local.json"), "w"))
+    check("walls: any other config path into another display's checkout: SHARED",
+          [ln for ln in walls().splitlines() if ln.startswith("SHARED") and "captures_from reads" in ln] != [], True)
+    json.dump(cfg8, open(os.path.join(eight, "config.local.json"), "w"))
     holder = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1]); print('open', flush=True); time.sleep(60)",
                                os.path.join(nine, "market.db")], stdout=subprocess.PIPE, text=True, cwd=M)
     holder.stdout.readline()

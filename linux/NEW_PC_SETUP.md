@@ -360,9 +360,10 @@ checked against their published checksums, the same bytes for anyone anywhere).
 **The checks:**
 - `python3 linux/display_walls.py`: every prefix, Chrome folder, account and checkout config on this PC, and anything two of them
   share: the same install value in two prefixes or Chrome folders (a copy), the same game mark or identity value for two accounts,
-  two displays on one VPN exit, two displays installed from one installer file, a config path into another display's checkout
-  (a buyer's `crawl_db` reading a scraper's database), one config linked into two checkouts, one name,
-  account or prefix in two configs. `nothing shared`, or what to fix. `python3 linux/display_walls.py checkout N`: display
+  two displays installed from one installer file, a config path into another display's checkout, one config linked into two
+  checkouts, one name, account or prefix in two configs. `nothing shared`, or what to fix. Shown as notes, allowed by the owner
+  (2026-12-03), not counted: two displays on one VPN exit, and a buyer's `crawl_db` reading a scraper's database on the same PC
+  (read-only). `python3 linux/display_walls.py checkout N`: display
   `:N`'s checkout (the one whose config names its prefix).
 - `python3 linux/display_walls.py check N PREFIX`: run by the sandbox before each start; a display built fresh that shares an
   install value since doesn't start.
