@@ -25,7 +25,8 @@ DIALOG = PAGE[:5] + [("DOWNLOAD", 151, 292), ("Download", 533, 144), ("MapleStor
 LOADING = PAGE[:5] + [("37%", 166, 291), ("Downloaded I 357.71 MB / 1.08 GB 12.42 MB/s", 341, 281), ("Installed", 233, 299)] + BAR
 READY = PAGE + [("PLAY", 151, 291)]
 SCREENS = {"games": GAMES, "download": PAGE + [("DOWNLOAD", 151, 292)], "dialog": DIALOG, "loading": LOADING,
-           "play": READY}
+           "play": READY,
+           "playnow": PAGE + [("PLAY NOW", 151, 290)]}   # (a Nexon account that never played: :5, 2026-12-03 14:10)
 checks = []
 
 
@@ -40,6 +41,7 @@ checks.append(("the Download window: its Download button, not its title or the p
                ("the Download window's Download", (716, 549))))
 checks.append(("downloading: wait", nxt("loading"), ("wait", None)))
 checks.append(("PLAY's page: nothing to click before PLAY (MAPLAYer isn't PLAY)", nxt("play"), None))
+checks.append(("a new Nexon account's PLAY NOW: taken as DOWNLOAD", nxt("playnow"), ("DOWNLOAD", (151, 290))))
 
 
 # -- play() through the whole way, the launcher's page going as the clicks take it
@@ -55,7 +57,7 @@ class Clock:
 
 clock, clicks, state = Clock(), [], {"page": "games", "polls": 0}
 GOES = {(199, 696): {"games": "download"}, (201, 233): {}, (151, 292): {"download": "dialog"},
-        (716, 549): {"dialog": "loading"}, (151, 291): {"play": "started"}}
+        (151, 290): {"playnow": "dialog"}, (716, 549): {"dialog": "loading"}, (151, 291): {"play": "started"}}
 
 
 def words(img):
@@ -97,6 +99,56 @@ try:
     checks.append(("  each step logged", [m for m in logs if "account fix: " in m and "downloading" not in m][:5],
                    ["  account fix: the MapleStory tab", "  account fix: Classic World", "  account fix: DOWNLOAD",
                     "  account fix: the Download window's Download", "  account fix: PLAY"]))
+
+    # a new Nexon account's launcher on MapleStory's page with PLAY NOW: Classic World, PLAY NOW, Download, PLAY
+    clicks.clear()
+    state.update(page="playnow", polls=0)
+    got = ar.play(logs.append)
+    checks.append(("PLAY NOW: Classic World, PLAY NOW, the Download window's Download, the download, PLAY",
+                   (got, list(clicks)), (99, [(201, 233), (151, 290), (716, 549), (151, 291)])))
+
+    # :5 at 14:13 (owner: "you are stalled"): the Download window slow to open (PLAY NOW clicked once, not again 5 s
+    # later), DOWNLOAD still shown after its window's Download (not clicked a third time), and What's New in a window of
+    # its own over the download (closed by its own Close, read alone: under the page in one picture)
+    POP = {"id": 2, "x": 300, "y": 100, "w": 802, "h": 526, "owner": "nexon_client.exe", "title": "Nexon Global Launcher"}
+    POPUP = [("What's New", 100, 20), ("ClassicWorld", 300, 200), ("Settings", 60, 500), ("Close", 740, 498)]
+    slow = {"page": "playnow", "looks": 0, "popup": False}
+    script = []
+
+    def slow_words(img):
+        if img == "popup":
+            return POPUP if slow["popup"] else []
+        slow["looks"] += 1
+        if slow["page"] == "opening" and slow["looks"] > 12:   # (the Download window: about 12 looks after PLAY NOW)
+            slow["page"] = "dialog"
+        elif slow["page"] == "starting" and slow["looks"] > 6:   # (the download shows up 6 looks after Download)
+            slow["page"], slow["popup"], slow["looks"] = "loading", True, 0
+        elif slow["page"] == "loading" and slow["looks"] > 8:
+            slow["page"] = "play"
+        page = {"opening": "playnow", "starting": "download"}.get(slow["page"], slow["page"])
+        return SCREENS.get(page, [])
+
+    def slow_click(x, y):
+        script.append((x, y))
+        if (x, y) == (151, 290) and slow["page"] == "playnow":
+            slow["page"], slow["looks"] = "opening", 0
+        elif (x, y) == (716, 549) and slow["page"] == "dialog":
+            slow["page"], slow["looks"] = "starting", 0
+        elif (x, y) == (300 + 740, 100 + 498):
+            slow["popup"] = False
+        elif (x, y) == (151, 291) and slow["page"] == "play":
+            slow["page"] = "started"
+
+    ar._launcher_windows = lambda: [win, POP] if slow["popup"] else [win]
+    ar._grab = lambda ws: ("popup" if ws == [POP] else "page", ws[0]["x"] if ws == [POP] else 0, ws[0]["y"] if ws == [POP] else 0)
+    ar._words, ar._click = slow_words, slow_click
+    ar.gio.find_window = lambda title: 99 if slow["page"] == "started" else None
+    got = ar.play(logs.append)
+    checks.append(("slow Download window, DOWNLOAD still up after it, What's New in its own window: each clicked once",
+                   (got, script), (99, [(201, 233), (151, 290), (716, 549), (1040, 598), (151, 291)])))
+    ar._launcher_windows, ar._grab, ar._words, ar._click = (lambda: [win]), \
+        (lambda ws: (__import__("numpy").zeros((H, W, 3), "uint8"), 0, 0)), words, click
+    ar.gio.find_window = lambda title: 99 if state["page"] == "started" else None
 
     # an installed display's launcher, as every start before: straight to PLAY, nothing else clicked
     clicks.clear()

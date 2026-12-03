@@ -802,14 +802,29 @@ def _whats_new_close(ws):
     return None
 
 
+def _popup_close(wins):
+    """The screen point of Close on a What's New popup that is a window of its own, each launcher window read alone, or
+    None. Read with the page as one picture, it was under the page's window, which each look brings in front: the popup
+    stayed open over the download, 2026-12-03 14:14 on :5 (owner: "you are stalled")."""
+    if len(wins) < 2:
+        return None
+    for w in wins:
+        img, l, t = _grab([w])
+        c = _whats_new_close(_words(img))
+        if c:
+            return l + c[0], t + c[1]
+    return None
+
+
 def _launcher_next(ws, w, h, pick_classic=False):
     """The launcher's page with no PLAY on it: (what, (x, y)) to click next, as the owner does on a new display, ("wait",
     None) while the game downloads, or None. ws: its words, (text, x, y) in its picture, w x h.
       - its games page (a new display's launcher opens there; owner, 2026-12-03: "if you look at the launcher bottom left
         there is a maplestory button. you have to click that to get to the launcher's play button"): the bar's MapleStory
       - MapleStory's page, pick_classic: its "Classic World" switch (the game this runner plays), before PLAY or DOWNLOAD
-      - MapleStory's page with DOWNLOAD (the game not installed: a display built from nothing): DOWNLOAD, then in the
-        Download window it opens (C:\\Nexon\\Library\\maplestorycw, the folder linux/setup_own_display.sh checks) Download
+      - MapleStory's page with DOWNLOAD (the game not installed: a display built from nothing), or PLAY NOW (the same
+        button for a Nexon account that never played, 2026-12-03 on :5): it, then in the Download window it opens
+        (C:\\Nexon\\Library\\maplestorycw, the folder linux/setup_own_display.sh checks) Download
       - its progress ("Downloaded ... / 1.08 GB", "Installed ...", a %): waited for, then PLAY"""
     joined = _letters(" ".join(t for t, _, _ in ws))
     if "changefolder" in joined or "diskspacerequired" in joined:   # (the Download window)
@@ -822,7 +837,7 @@ def _launcher_next(ws, w, h, pick_classic=False):
         pill = next(((x, y) for t, x, y in ws if _letters(t) == "classicworld" and x < w * 0.45 and y < h * 0.5), None)
         if pill:
             return "Classic World", pill
-    d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD"), None)
+    d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD" or _letters(t) == "playnow"), None)
     if d:
         return "DOWNLOAD", d
     if "pcgames" in joined and "allgames" in joined:   # (the games page and its bar at the bottom)
@@ -833,6 +848,8 @@ def _launcher_next(ws, w, h, pick_classic=False):
 
 
 NEXT_GAP_S = 4             # between two of _launcher_next's clicks (each page's time to come up)
+DOWNLOAD_GAP_S = 30        # DOWNLOAD (PLAY NOW) clicked again only this long after, and never once its window's Download
+#                            was: its window took over 5 s to open, and DOWNLOAD went in 3 times (:5, 2026-12-03 14:13)
 INSTALL_MAX_S = 60 * 60    # the game's first download (about 1.1 GB, through the display's VPN) waited for at most this
 
 
@@ -845,6 +862,7 @@ def play(log):
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
     google_since, google_look = None, 0.0
     navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
+    download_at, downloading = None, False
     while time.time() < end:
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
@@ -878,6 +896,12 @@ def play(log):
                 continue
             time.sleep(POLL_S)
             continue
+        pop = _popup_close(wins)
+        if pop:
+            log("  account fix: closing the What's New popup")
+            _click(*pop)
+            time.sleep(0.5)
+            continue
         _front(wins[0])
         img, l, t = _grab(wins)
         ws = _words(img)
@@ -908,12 +932,17 @@ def play(log):
         if step and step[0] == "DOWNLOAD" and not navigated:   # (Classic World picked first)
             navigated = True
             continue
+        if step and step[0] == "DOWNLOAD" and (downloading or (download_at and time.time() - download_at < DOWNLOAD_GAP_S)):
+            time.sleep(POLL_S)   # (clicked already: its Download window, or the download, on the way)
+            continue
         if step and time.time() >= next_at:
             _shot(img, _letters(step[0]))
             log(f"  account fix: {step[0]}")
             _click(l + step[1][0], t + step[1][1])
             navigated = navigated or step[0] in ("the MapleStory tab", "DOWNLOAD")
             classic = classic or step[0] == "Classic World"
+            download_at = time.time() if step[0] == "DOWNLOAD" else download_at
+            downloading = downloading or step[0] == "the Download window's Download"
             next_at, end = time.time() + NEXT_GAP_S, max(end, time.time() + LAUNCHER_WAIT_S)
             continue
         time.sleep(POLL_S)
@@ -949,6 +978,11 @@ def play(log):
             looked = time.time()
             wins = _launcher_windows()
             ws, img, l, t = [], None, 0, 0
+            pop = _popup_close(wins) if wins else None
+            if pop:
+                log("  account fix: closing the What's New popup")
+                _click(*pop)
+                continue
             if wins:
                 try:
                     _front(wins[0])   # (read in front: never the app behind it)
@@ -966,6 +1000,13 @@ def play(log):
                 _shot(img, "maintenance")
                 maintenance.seen()
                 raise Maintenance("the game is under maintenance (the launcher says so): trying again in half an hour")
+            dl = _launcher_next(ws, 10**4, 10**4) if ws else None   # (the Download window after a PLAY that was PLAY NOW)
+            if dl and dl[0] == "the Download window's Download":
+                _shot(img, "download_window")
+                log("  account fix: the Download window's Download")
+                _click(l + dl[1][0], t + dl[1][1])
+                hard_end = max(hard_end, time.time() + INSTALL_MAX_S)
+                continue
             pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
             if pct is not None or "downloaded" in text.lower() or "installed" in text.lower():
                 updating = True
