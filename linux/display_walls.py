@@ -100,6 +100,21 @@ def chrome_key(folder):
     return short(k) if k else None
 
 
+def chrome_folders():
+    """{path: in use}: every display's Chrome folder (in use), and any other ~/.config/google-chrome-maple* folder (not in use: set
+    aside by a rebuild, or retired). A set-aside copy counts for nothing: it no longer runs (WORK, 2026-12-02: with it counted, the
+    second display rebuilt had its own Chrome folder set aside too, and lost its Google sign-in)."""
+    used = {_real(chrome_folder(n)) for n in displays()}
+    found = {_real(p) for p in glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*")) if os.path.isdir(p)}
+    return {p: p in used for p in sorted(used | found) if os.path.isdir(p)}
+
+
+def chrome_shares(folder):
+    """The Chrome folders in use, other than folder, with folder's install value: copies of it, or it of them."""
+    k = chrome_key(folder)
+    return [m for m, used in chrome_folders().items() if used and m != _real(folder) and k and chrome_key(m) == k] if k else []
+
+
 def chrome_folder(n):
     return os.path.join(HOME, ".config", "google-chrome-maple" + ("" if str(n) == "5" else f"-{n}"))
 
@@ -277,10 +292,8 @@ def check(n, prefix):
     copied = shares(prefix, others)
     for other, same in copied:
         lines.append(f":{n}'s prefix has the same {', '.join(same)} as {other}: one is a copy of the other")
-    ck = chrome_key(chrome_folder(n))
-    for m in sorted(glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*"))):
-        if _real(m) != _real(chrome_folder(n)) and ck and chrome_key(m) == ck:
-            lines.append(f":{n}'s Chrome folder has the same install value as {m}: one is a copy of the other")
+    for m in chrome_shares(chrome_folder(n)):
+        lines.append(f":{n}'s Chrome folder has the same install value as {m}: one is a copy of the other")
     accts = accounts()
     mine = {a["account"] for a in accts if a["display"] == n}
     for a, b, same in account_links(accts):
@@ -321,15 +334,17 @@ def report():
             bad += live
             lines.append(f"{'SHARED' if live else 'shared'}  {p} and {other}: the same {', '.join(same)}"
                          + ("" if live else " (one not in use)"))
-    keys = {}
-    for m in sorted(glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*"))):
+    keys, cf = {}, chrome_folders()
+    for m in cf:
         k = chrome_key(m)
         if k:
             keys.setdefault(k, []).append(m)
     for k, ms in keys.items():
         if len(ms) > 1:
-            bad += 1
-            lines.append(f"SHARED  Chrome folders {', '.join(ms)}: the same install value")
+            live = sum(cf[m] for m in ms) > 1
+            bad += live
+            lines.append(f"{'SHARED' if live else 'shared'}  Chrome folders {', '.join(ms)}: the same install value"
+                         + ("" if live else " (not more than one in use)"))
     for a, b, same in account_links(accounts()):
         bad += 1
         lines.append(f"LINKED  {label(a['account'])} (:{a['display']}) and {label(b['account'])} (:{b['display']}): the same {', '.join(same)}")

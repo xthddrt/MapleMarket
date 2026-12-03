@@ -14,6 +14,8 @@
 #   sudo linux/vpn_netns.sh status N            its mystvpn status and the public IP seen from inside
 #   sudo linux/vpn_netns.sh check N             exit 0 only when its tunnel is up in one of VPN_COUNTRIES (linux/sandbox.sh); notes its exit IP in the history
 #   sudo linux/vpn_netns.sh allowed N CC        exit 0 only when country CC is one of VPN_COUNTRIES (linux/sandbox.sh, on the live exit)
+#   sudo linux/vpn_netns.sh signed_in N         prints yes when that namespace's mystvpn is signed in, no when not (linux/new_display.sh: a test
+#                                               of /root needs sudo, and some PCs' sudo allows only this script)
 #   sudo linux/vpn_netns.sh history N           the exit IPs its sandbox has run under, newest first (the IP mystvpn SAYS: not the address the
 #                                               internet sees, `status`'s "seen from inside"; the sandbox's zone follows linux/sandbox_exit.py)
 #   sudo linux/vpn_netns.sh down N              disconnect and remove the namespace ("new" after it: accepted, nothing more)
@@ -352,10 +354,11 @@ check) tunnel_up || exit 1
        [ -z "$cc_now" ] || allowed_cc "$cc_now" || { echo "$NS: its exit is in $cc_now, not one of VPN_COUNTRIES ($VPN_COUNTRIES)" >&2; exit 1; }
        note_ip ;;
 allowed) allowed_cc "${3:-}" ;;
+signed_in) [ -d "$CONF/mystvpn" ] && echo yes || echo no ;;
 history) [ -s "$HIST" ] && tac "$HIST" | awk '{printf "%s  %s  %s %s\n", strftime("%F %T", $1), $2, $3, $4}' || echo "no history for $NS" ;;
 down) myst disconnect 2>/dev/null || true
       ip link del "$H" 2>/dev/null || true; ip netns del "$NS" 2>/dev/null || true
       iptables -t nat -D POSTROUTING -s "$NET.0/30" -o "$(ip -4 route show default table 199 | awk '{print $5}')" -j MASQUERADE 2>/dev/null || true
       ip rule del from "$NET.0/30" lookup 199 2>/dev/null || true ;;
-*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|history|down <display 5-9> ..." >&2; exit 2 ;;
+*) echo "usage: sudo $0 up|auth|connect|status|check|allowed|signed_in|history|down <display 5-9> ..." >&2; exit 2 ;;
 esac
