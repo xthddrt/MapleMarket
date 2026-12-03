@@ -8,8 +8,10 @@ A display's own, all made from nothing by linux/new_display.sh: its checkout, Wi
 accounts' identities and game marks) and VPN tunnel. A copied Wine prefix carries values made once, at the prefix's first
 start, and never changed after (2026-12-02: identical in each of HOME-1's three displays, all copies of one prefix, and in
 mini-4's :6, a copy of the blocked z561's):
-  mntemp        C:\\ProgramData\\mntemp: 16 random bytes the game writes at its first start (one second before its anti-cheat
-                installs its service)
+  mntemp        C:\\ProgramData\\mntemp: 16 bytes the game writes at its first start (one second before its anti-cheat
+                installs its service), made from the account's identity, not at random: the same account on a prefix built
+                fresh writes the same 16 bytes again (HOME-2 :5, 2026-12-03: its new prefix's equal to the one its first start
+                wrote on 11-27; the other accounts' new ones each their own). Two accounts' in-use prefixes with one: a copy
   launcher_key  the launcher's encryption key (its Local State's os_crypt.encrypted_key, random per install)
   video_id      Wine's id for the graphics card (system.reg, ...\\Device Parameters, "VideoID"), made by wineboot
   audio_id      Wine's ids for the sound devices (user.reg, winealsa.drv\\devices, "guid")
@@ -342,7 +344,10 @@ def check(n, prefix):
     state = state_folder(n)
     lines, code = [], 0
     fresh, why = born_fresh(state, prefix)
-    others = [p for p in prefixes() if p != prefix]
+    # (only the prefixes in use: a set-aside one no longer runs, as for Chrome folders. The same account's mntemp comes back on
+    #  its new prefix (above), so its own old one, set aside, shares it: HOME-2 :5 was refused a start for that, 2026-12-03 13:23,
+    #  its VPN exit changed and the sandbox started again; owner: "check that all the runners are scraping data properly")
+    others = [p for p, used in prefixes().items() if used and p != prefix]
     copied = shares(prefix, others)
     for other, same in copied:
         lines.append(f":{n}'s prefix has the same {', '.join(same)} as {other}: one is a copy of the other")

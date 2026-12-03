@@ -105,6 +105,17 @@ try:
     check("report: a copy set aside that shares with a live prefix still shows (lowercase: one not in use), no exit 1 for it",
           (code, [ln.split()[0] for ln in lines if aside in ln and ("SHARED" in ln or "shared" in ln)]), (0, ["shared"]))
     check("check: the rebuilt :6 walled off", dw.check(6, c)[0], 0)
+    keep = open(os.path.join(c, "drive_c", "ProgramData", "mntemp"), "rb").read()
+    own = os.urandom(16)   # (the account's own mntemp, on its set-aside prefix and again on its new one)
+    open(os.path.join(aside, "drive_c", "ProgramData", "mntemp"), "wb").write(own)
+    open(os.path.join(c, "drive_c", "ProgramData", "mntemp"), "wb").write(own)
+    check("check: the same mntemp as a set-aside prefix (the account's own, made again from its identity: HOME-2 :5, 2026-12-03): "
+          "still walled off, exit 0", dw.check(6, c)[0], 0)
+    shutil.copy(os.path.join(b, "drive_c", "ProgramData", "mntemp"), os.path.join(c, "drive_c", "ProgramData", "mntemp"))
+    code, lines = dw.check(6, c)
+    check("check: the same mntemp as another display's prefix in use: no start, exit 1, named", (code, any(b in ln for ln in lines)),
+          (1, True))
+    open(os.path.join(c, "drive_c", "ProgramData", "mntemp"), "wb").write(keep)
 
     # the game's marks and the identities, per account
     marks(s6, "six@x.com", ur="28,48,56,56,47,57,2b,4c,53,53,70")
