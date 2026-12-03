@@ -1162,10 +1162,22 @@ def claim_orders(body):
                     #  when fewer than two are live; never a kind it holds back); with two or more, a claim naming no
                     #  account, or one not live, gets none of them. Only the columns routing needs read first: an order
                     #  nobody may take waits open)
-                    cols = ("id", "channel", "room", "for_account", "price", "bundle_size", "units", "item_id")
+                    cols = ("id", "channel", "room", "for_account", "price", "bundle_size", "units", "item_id", "age_s")
                     cand = [dict(zip(cols, r)) for r in db.execute(
-                        f"SELECT {', '.join(cols)} FROM buy_orders WHERE status = 'open' AND (for_account IS NULL OR "
-                        "for_account = ?) ORDER BY id", (account,))]
+                        "SELECT id, channel, room, for_account, price, bundle_size, units, item_id, (julianday('now') - "
+                        "julianday(created_at)) * 86400.0 FROM buy_orders WHERE status = 'open' AND (for_account IS NULL "
+                        "OR for_account = ?) ORDER BY id", (account,))]
+                    # (an order no live account may take (its kind held back by all of them), older than the claimer's
+                    #  max_age_s: closed here, so no backlog waits for an account that comes back later, which would then
+                    #  report them stale one room at a time while fresh orders wait; HOME-1's review, 2026-12-01)
+                    limit = float(body.get("max_age_s") or 3600)
+                    stale = [r["id"] for r in cand if r["age_s"] > limit and route_order(r, live) == NOBODY]
+                    if stale:
+                        db.execute(f"UPDATE buy_orders SET status = 'done', result = 'skipped: no live account takes "
+                                   f"its kind (the owner''s hold)', done_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE "
+                                   f"id IN ({', '.join('?' * len(stale))})", stale)
+                        db.commit()
+                        cand = [r for r in cand if r["id"] not in set(stale)]
                     cand = [r for r in cand if _goes_to(r, live, account)]
                     if not cand:
                         return {"orders": []}
