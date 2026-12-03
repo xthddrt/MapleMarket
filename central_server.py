@@ -1681,7 +1681,9 @@ PC_NAMES = {   # each PC's name on the PCs tab (owner, 2026-11-28): home-1 = the
     "Linux-A": "mini-1", "linux-B-6": "mini-2",   # (linux-B :6, CobbleCinder's account since 2026-11-29; was linux-B :5)
     "linux-home-2": "home-2-A", "linux-home-2-B": "home-2-B", "linux-home-2-C": "home-2-C", "linux-home-2-D": "home-2-D",
     "linux-home-2-E": "home-2-E",
-    "richard-linux-6": "work-1",
+    "richard-linux-6": "work-1.1.1", "richard-linux-5": "work-1.2.1",   # (WORK's :6, icbc; its :5, a new account
+    #   from 2026-12-03, its machine renamed from the retired richard-linux; owner: "it should upload to the pc tab with
+    #   name work-1.2.1 and the existing runner here should be work-1.1.1")
     "mini-5-6": "mini-5.1",   # (mini-5 :6, zenithplays250's account since 2026-12-01; was mini-5 :5)
     "mini-4-8": "mini-4.1"}   # (mini-4 :8, built from nothing 2026-12-03; owner: "make sure mini-4.1 is showing in the pc tab".
 #                               Its config said "mini-4.1" at first: the server refuses a machine name with a dot, every upload a 400)
