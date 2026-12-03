@@ -92,6 +92,15 @@ if ! up; then
     #  launcher sent stalled 5, 10 or 15 s; Google's sign-in page "Next" seemed to do nothing, the launcher showed its
     #  Error 404 page. Chrome and Wine both read these options)
     printf 'nameserver 10.0.2.3\noptions timeout:1 attempts:4\n' > "$STATE/resolv.conf"
+    # Walled off from every other display here (owner, 2026-12-02: "each new sandbox and wayland display should have a full completely
+    # walled off and separate everything. so there is never any overlap"; linux/display_walls.py): a prefix built fresh by
+    # linux/new_display.sh that now shares a value made once per install with another prefix (a copy since) doesn't start; one from
+    # before it (copied from another display's, the way every display was made until then) starts, with the warning in the log,
+    # until it is rebuilt (linux/new_display.sh N --rebuild). STATE/prefix: which prefix this display runs (display_walls.py's report)
+    printf '%s\n' "$PREFIX" > "$STATE/prefix"
+    walls=$(python3 "$MM/linux/display_walls.py" check "$N" "$PREFIX" 2>&1); wrc=$?
+    [ $wrc = 0 ] || printf '%s %s\n' "$(date '+%F %T')" "$walls" >> "$MM/logs/sandbox-$N.log"
+    [ $wrc = 1 ] && { printf 'sandbox.sh: %s\n' "$walls" >&2; exit 1; }
     # (a wineserver of this prefix outside: a second one on the same prefix breaks it; ends a game started outside)
     WINEPREFIX=$PREFIX wineserver -k 2>/dev/null
     # The account's identity (the identity protocol, linux/RUN_ON_OWN_DISPLAY.md: one per account, kept, never shared):

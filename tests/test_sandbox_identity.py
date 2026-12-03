@@ -205,10 +205,19 @@ with tempfile.TemporaryDirectory() as t:
     marks = ["maple_hf", "maple_hf2", "maple_te", "maple_ur"]
     others = ['"maple_ur"="a sub key\'s own value, not a mark of the install"', '"maple_x"="not in the game\'s key"']
     own_lines = lambda text: [ln for ln in text.splitlines() if ln.startswith('"maple_') and ln not in others]
+    # (owner, 2026-12-02: "never any overlap": a prefix whose marks no account of this display made is a copy; until then the first
+    #  account took them over, and a copied prefix handed one account's device stamp to the next)
     si.ensure(state2, "first@gmail.com", prefix2)
-    checks.append(("marks: the first account to start keeps the set the prefix has, saved in its folder, registry untouched",
-                   (open(ureg).read() == UR, sorted(json.load(open(mine("first@gmail.com")))), open(os.path.join(state2, "marker-owner")).read().strip()),
-                   (True, marks, "first@gmail.com")))
+    foreign = [f for f in os.listdir(state2) if f.startswith("foreign-marks-")]
+    checks.append(("marks: a prefix with marks but no account of this display behind them (a copy): set aside, the account starts with none",
+                   (names(), len(foreign), sorted(json.load(open(os.path.join(state2, foreign[0])))) if foreign else None,
+                    os.path.exists(mine("first@gmail.com")), open(ureg + ".before-marker-split").read() == UR,
+                    open(os.path.join(state2, "marker-owner")).read().strip()),
+                   ([], 1, marks, False, True, "first@gmail.com")))
+    open(ureg, "w").write(UR)   # (the game makes the first account's own marks while it runs)
+    si.ensure(state2, "first@gmail.com", prefix2)
+    checks.append(("marks: the same account again: its set saved in its folder, the registry untouched",
+                   (open(ureg).read() == UR, sorted(json.load(open(mine("first@gmail.com"))))), (True, marks)))
     si.ensure(state2, "second@gmail.com", prefix2)
     left = open(ureg).read()
     checks.append(("marks: another account starts with none (a fresh install); the sub key's and other keys' values and everything else stay",
@@ -226,6 +235,37 @@ with tempfile.TemporaryDirectory() as t:
     checks.append(("marks: and the second again: its own set back, the first's gone from the registry",
                    (names(), [ln.strip() for ln in open(ureg).read().splitlines() if ln.startswith('"maple_hf2"') or ln.startswith('"maple_ur"=hex')]),
                    (["maple_hf2", "maple_ur"], ['"maple_hf2"=hex:11,22', '"maple_ur"=hex:99'])))
+    # another display's account with the first's maple_ur, and a device stamp issued to the first's account number (a copy, once)
+    import display_walls as dw
+    enc = lambda s: ",".join("%02x" % (ord(c) * 2) for c in s[::-1])
+    checks.append(("marks: a device stamp names the account number it was issued to",
+                   dw.stamp_account(dw.marks_from_lines(si.read_markers(ureg + ".before-marker-split"))["maple_hf2"]), "197935680"))
+    third = os.path.join(t, "maple-sandbox-9", "id", "third@gmail.com")
+    os.makedirs(third)
+    json.dump({"maple_ur": ['"maple_ur"=hex:28,48,56,56,47,57,2b,4c,53,53,70\n'],
+               "maple_hf2": [f'"maple_hf2"=hex:{enc("20261201/101010|197935680|20-E01C38-7D689C-2E62E4|")}\n']},
+              open(os.path.join(third, "markers.json"), "w"))
+    si.ensure(state2, "first@gmail.com", prefix2)
+    checks.append(("marks: put back without a value another account here has too (maple_ur; the stamp by its account number)",
+                   names(), ["maple_hf", "maple_te"]))
+    # a prefix rebuilt from nothing (no game key yet): the account's own saved set goes back in, the key made for it
+    state3, prefix3 = os.path.join(t, "maple-sandbox-8"), os.path.join(t, "prefix3")
+    os.makedirs(os.path.join(state3, "id", "solo@gmail.com"))
+    os.makedirs(prefix3)
+    open(os.path.join(state3, "marker-owner"), "w").write("solo@gmail.com\n")
+    json.dump({"maple_te": ['"maple_te"=hex:01,02,03,04,05\n'], "maple_ur": ['"maple_ur"=hex:aa,bb,cc,dd,ee\n']},
+              open(os.path.join(state3, "id", "solo@gmail.com", "markers.json"), "w"))
+    u3 = os.path.join(prefix3, "user.reg")
+    open(u3, "w").write('WINE REGISTRY Version 2\n\n[Software\\\\Wine] 1\n"Version"="win10"\n')
+    open(os.path.join(prefix3, "system.reg"), "w").write(REG)
+    si.ensure(state3, "solo@gmail.com", prefix3)
+    checks.append(("marks: a rebuilt prefix gets the account's own set back, in a game key made for it; the rest stays",
+                   (sorted(si.read_markers(u3)), '"Version"="win10"' in open(u3).read(),
+                    open(u3).read().count("[Software\\\\Wizet\\\\MapleStoryClassic]")),
+                   (["maple_te", "maple_ur"], True, 1)))
+    checks.append(("marks: save-marks keeps the running account's live set in its folder",
+                   (si.save_markers(state3, prefix3), sorted(json.load(open(os.path.join(state3, "id", "solo@gmail.com", "markers.json"))))),
+                   ("solo@gmail.com", ["maple_te", "maple_ur"])))
     os.remove(ureg)
     si.ensure(state2, "second@gmail.com", prefix2)
     checks.append(("marks: a prefix without user.reg (nothing run yet) is no error and makes none", os.path.exists(ureg), False))

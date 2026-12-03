@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Every game display on this PC walled off from every other (owner, 2026-12-02: "each new sandbox and wayland display should
+have a full completely walled off and separate everything. so there is never any overlap. so no more copying any from anything
+in one to another when you create a new sandbox wayland"; "this should apply to existing 3 account one pc like home1 and home2
+as well").
+
+A display's own, all made from nothing by linux/new_display.sh: its checkout, Wine prefix, Chrome folder, sandbox state (its
+accounts' identities and game marks) and VPN tunnel. A copied Wine prefix carries values made once, at the prefix's first
+start, and never changed after (2026-12-02: identical in each of HOME-1's three displays, all copies of one prefix, and in
+mini-4's :6, a copy of the blocked z561's):
+  mntemp        C:\\ProgramData\\mntemp: 16 random bytes the game writes at its first start (one second before its anti-cheat
+                installs its service)
+  launcher_key  the launcher's encryption key (its Local State's os_crypt.encrypted_key, random per install)
+  video_id      Wine's id for the graphics card (system.reg, ...\\Device Parameters, "VideoID"), made by wineboot
+  audio_id      Wine's ids for the sound devices (user.reg, winealsa.drv\\devices, "guid")
+The same value in two prefixes: one is a copy of the other, or both of a third. A copied Chrome folder carries Chrome's own
+random install value (chrome_key) the same way.
+
+The game's marks in user.reg (maple_ur, the device stamp maple_hf2 with the account number it was issued to, maple_te;
+linux/sandbox_identity.py keeps each account's set) are compared across every account on this PC, and each account's identity
+(linux/sandbox_identity.py: machine-id, MAC, host name, MachineGuid, board, install date) too: the same value for two accounts
+links them. On prefixes built fresh, a mark the game makes the same for two accounts comes from this PC itself (its hardware),
+not from a copy (owner: "if that still keeps a link of sorts, then most likely it is the hardware itself").
+
+    python3 linux/display_walls.py                  every prefix, Chrome folder and account on this PC, and what any two
+                                                    share (exit 1 if anything)
+    python3 linux/display_walls.py check N PREFIX   display :N, before each start (linux/sandbox.sh); exit 0: walled off,
+                                                    1: built fresh, but shares an install value with another prefix now (a
+                                                    copy since): no start; 3: not built fresh (a prefix from before
+                                                    2026-12-02, or a copy): rebuild it (linux/new_display.sh N --rebuild)
+    python3 linux/display_walls.py birth N PREFIX   record PREFIX as :N's, built fresh now (linux/new_display.sh)
+"""
+import glob
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+TOKENS = ("mntemp", "launcher_key", "video_id", "audio_id")
+MARKS = ("maple_ur", "maple_hf2", "maple_te")   # (maple_hf is one byte, 00, the same everywhere: no mark of anything)
+IDENTITY = ("machine_id", "mac", "hostname", "machine_guid", "gateway_mac", "install_date")
+
+
+def short(b):
+    return hashlib.sha1(b if isinstance(b, bytes) else str(b).encode()).hexdigest()[:10]
+
+
+def _read(path, n=None):
+    try:
+        with open(path, "rb") as f:
+            return f.read() if n is None else f.read(n)
+    except OSError:
+        return None
+
+
+def _json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def reg_values(path, section_part, name):
+    """Every value `name` in a Wine .reg file whose section's name (backslashes single) contains section_part."""
+    data = _read(path)
+    if not data:
+        return []
+    out, sec, key = [], None, f'"{name}"='
+    for ln in data.decode("utf-8", "surrogateescape").replace("\\\n  ", "").splitlines():
+        if ln.startswith("["):
+            sec = ln[1:ln.rfind("]")].replace("\\\\", "\\")
+        elif sec is not None and section_part in sec and ln.startswith(key):
+            out.append(ln[len(key):].strip())
+    return out
+
+
+def install_tokens(prefix):
+    """{token: set of short hashes} of the values a prefix gets once and keeps (TOKENS above); empty sets for those it lacks."""
+    got = {t: set() for t in TOKENS}
+    m = _read(os.path.join(prefix, "drive_c", "ProgramData", "mntemp"))
+    if m:
+        got["mntemp"].add(short(m))
+    for ls in glob.glob(os.path.join(prefix, "drive_c", "users", "*", "AppData", "Roaming", "NexonLauncher", "Local State")):
+        k = ((_json(ls) or {}).get("os_crypt") or {}).get("encrypted_key")
+        if k:
+            got["launcher_key"].add(short(k))
+    got["video_id"] = {short(v.lower()) for v in reg_values(os.path.join(prefix, "system.reg"), "Device Parameters", "VideoID")}
+    got["audio_id"] = {short(v.lower()) for v in reg_values(os.path.join(prefix, "user.reg"), "winealsa.drv\\devices", "guid")}
+    return got
+
+
+def chrome_key(folder):
+    """A Chrome folder's own random value, made at its first start and kept (Local State's
+    user_experience_metrics.limited_entropy_randomization_source; Chrome on Linux has no os_crypt key there): the same in a copy."""
+    k = ((_json(os.path.join(folder, "Local State")) or {}).get("user_experience_metrics") or {}).get("limited_entropy_randomization_source")
+    return short(k) if k else None
+
+
+def chrome_folder(n):
+    return os.path.join(HOME, ".config", "google-chrome-maple" + ("" if str(n) == "5" else f"-{n}"))
+
+
+def state_folder(n):
+    return os.path.join(HOME, ".config", f"maple-sandbox-{n}")
+
+
+def _real(p):
+    return os.path.realpath(os.path.expanduser(p))
+
+
+def displays():
+    """{n: {state, prefix, chrome}} of every display with a sandbox state folder here; prefix from STATE/prefix (linux/sandbox.sh
+    writes it at each start), else from the checkout whose config names the display's last account."""
+    by_account = {}
+    for cfg in glob.glob(os.path.join(HOME, "*", "config.local.json")):
+        c = _json(cfg) or {}
+        if c.get("wine_prefix"):
+            by_account.setdefault((c.get("google_account") or "").strip().lower(), _real(c["wine_prefix"]))
+    out = {}
+    for st in sorted(glob.glob(os.path.join(HOME, ".config", "maple-sandbox-*"))):
+        n = st.rsplit("-", 1)[-1]
+        if not n.isdigit():
+            continue
+        p = (_read(os.path.join(st, "prefix")) or b"").decode().strip()
+        acct = (_read(os.path.join(st, "google_account")) or b"").decode().strip().lower()
+        out[n] = {"state": st, "prefix": _real(p) if p else by_account.get(acct), "chrome": chrome_folder(n), "account": acct}
+    return out
+
+
+def prefixes():
+    """{path: in use} of every Wine prefix on this PC: the ones a checkout's config or a display names (in use), and any other
+    ~/.wine-nexon* folder (not in use: retired, or set aside by a rebuild)."""
+    used = {_real(c["wine_prefix"]) for cfg in glob.glob(os.path.join(HOME, "*", "config.local.json"))
+            for c in [_json(cfg) or {}] if c.get("wine_prefix")}
+    used |= {d["prefix"] for d in displays().values() if d["prefix"]}
+    found = {_real(p) for p in glob.glob(os.path.join(HOME, ".wine-nexon*")) if os.path.isdir(os.path.join(p, "drive_c"))}
+    return {p: p in used for p in sorted(used | found) if os.path.isdir(p)}
+
+
+def shares(prefix, others):
+    """[(other prefix, [tokens they have the same])]"""
+    mine, out = install_tokens(prefix), []
+    for o in others:
+        if _real(o) == _real(prefix):
+            continue
+        theirs = install_tokens(o)
+        same = [t for t in TOKENS if mine[t] & theirs[t]]
+        if same:
+            out.append((o, same))
+    return out
+
+
+def read_birth(state):
+    return _json(os.path.join(state, "prefix-birth.json"))
+
+
+def write_birth(n, prefix, state=None):
+    state = state or state_folder(n)
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    t = install_tokens(_real(prefix))
+    rec = {"display": int(n), "prefix": _real(prefix), "made": time.strftime("%Y-%m-%d %H:%M:%S"), "by": "linux/new_display.sh",
+           "video_id": sorted(t["video_id"]), "audio_id": sorted(t["audio_id"])}
+    with open(os.path.join(state, "prefix-birth.json.tmp"), "w") as f:
+        json.dump(rec, f, indent=1)
+    os.replace(os.path.join(state, "prefix-birth.json.tmp"), os.path.join(state, "prefix-birth.json"))
+    return rec
+
+
+def born_fresh(state, prefix):
+    """(True, why) when STATE's birth record is this prefix's: the same path and the same Wine ids it was born with."""
+    b = read_birth(state)
+    if not b:
+        return False, "no birth record: not built by linux/new_display.sh (a prefix from before 2026-12-02, or a copy)"
+    if _real(b.get("prefix", "")) != _real(prefix):
+        return False, f"its birth record is for {b.get('prefix')}, not this prefix"
+    t = install_tokens(_real(prefix))
+    born = set(b.get("video_id") or []) | set(b.get("audio_id") or [])
+    if born and not born & (t["video_id"] | t["audio_id"]):
+        return False, "the prefix at this path isn't the one built there (its Wine ids changed: replaced by another since)"
+    return True, f"built fresh {b.get('made')}"
+
+
+# ---- the game's marks and the identities, per account
+
+def _reg_bytes(value):
+    """A .reg value (after '=') as bytes: hex lists decoded, anything else as written."""
+    v = value.replace("\\\n  ", "").replace("\\\n", "").strip()
+    m = re.match(r"hex(?:\([0-9a-f]+\))?:(.*)$", v, re.S)
+    if m:
+        try:
+            return bytes(int(x, 16) for x in re.split(r"[,\s]+", m.group(1)) if x)
+        except ValueError:
+            return v.encode()
+    return v.encode()
+
+
+def marks_from_lines(sets):
+    """{name: bytes} from sandbox_identity's {name: [lines]} (markers.json, or read_markers of a user.reg)."""
+    out = {}
+    for name, lines in (sets or {}).items():
+        text = "".join(lines)
+        if "=" in text:
+            out[name] = _reg_bytes(text.split("=", 1)[1])
+    return out
+
+
+def stamp_account(b):
+    """The account number a device stamp (maple_hf2) was issued to, or None: its bytes halved spell, backwards,
+    'yyyymmdd/hhmmss|<account number>|<id>|'."""
+    try:
+        parts = "".join(chr(c // 2) for c in b)[::-1].split("|")
+    except (TypeError, ValueError):
+        return None
+    return parts[1] if len(parts) > 2 and parts[1].isdigit() else None
+
+
+def _live_marks(prefix):
+    if not prefix or not os.path.exists(os.path.join(prefix, "user.reg")):
+        return {}
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sandbox_identity as si
+    return marks_from_lines(si.read_markers(os.path.join(prefix, "user.reg")))
+
+
+def accounts():
+    """[{display, account, marks, identity}] for every account folder of every display here (STATE/id/<account>); the account
+    that ran last on a display gets the marks its prefix holds now (the newest), the others their saved set."""
+    out = []
+    for n, d in displays().items():
+        owner = (_read(os.path.join(d["state"], "marker-owner")) or b"").decode().strip()
+        for folder in sorted(glob.glob(os.path.join(d["state"], "id", "*"))):
+            acct = os.path.basename(folder)
+            ident = _json(os.path.join(folder, "identity.json"))
+            if ident is None and not os.path.exists(os.path.join(folder, "markers.json")):
+                continue
+            marks = marks_from_lines(_json(os.path.join(folder, "markers.json")))
+            if acct == owner:
+                marks = _live_marks(d["prefix"]) or marks
+            out.append({"display": n, "account": acct, "marks": marks, "identity": ident or {}})
+    return out
+
+
+def account_links(accts):
+    """[(account a, account b, what)] for every two different accounts with a mark or an identity value the same."""
+    out = []
+    for i, a in enumerate(accts):
+        for b in accts[i + 1:]:
+            if a["account"] == b["account"]:
+                continue   # (one account on two displays of this PC: its own values, the same on purpose)
+            same = [m for m in MARKS if len(a["marks"].get(m, b"")) >= 4 and a["marks"].get(m) == b["marks"].get(m)]
+            sa, sb = stamp_account(a["marks"].get("maple_hf2", b"")), stamp_account(b["marks"].get("maple_hf2", b""))
+            if sa and sa == sb and "maple_hf2" not in same:
+                same.append("maple_hf2 (a stamp issued to the same account number)")
+            same += [f"identity {k}" for k in IDENTITY if a["identity"].get(k) and a["identity"].get(k) == b["identity"].get(k)]
+            if same:
+                out.append((a, b, same))
+    return out
+
+
+def label(acct):
+    return (acct[:4] + "…") if acct and acct != "default" else (acct or "?")
+
+
+# ---- the two commands
+
+def check(n, prefix):
+    """(exit code, lines) for display :n about to start on prefix; see the header."""
+    n, prefix = str(n), _real(prefix)
+    state = state_folder(n)
+    lines, code = [], 0
+    fresh, why = born_fresh(state, prefix)
+    others = [p for p in prefixes() if p != prefix]
+    copied = shares(prefix, others)
+    for other, same in copied:
+        lines.append(f":{n}'s prefix has the same {', '.join(same)} as {other}: one is a copy of the other")
+    ck = chrome_key(chrome_folder(n))
+    for m in sorted(glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*"))):
+        if _real(m) != _real(chrome_folder(n)) and ck and chrome_key(m) == ck:
+            lines.append(f":{n}'s Chrome folder has the same install value as {m}: one is a copy of the other")
+    accts = accounts()
+    mine = {a["account"] for a in accts if a["display"] == n}
+    for a, b, same in account_links(accts):
+        if a["account"] in mine or b["account"] in mine:
+            both_fresh = all(born_fresh(state_folder(x["display"]), displays()[x["display"]]["prefix"] or "")[0] for x in (a, b))
+            lines.append(f"accounts {label(a['account'])} (:{a['display']}) and {label(b['account'])} (:{b['display']}) have the same "
+                         + ", ".join(same) + (": both prefixes built fresh, so the game made it from this PC itself (its hardware)"
+                                               if both_fresh else ""))
+    if not fresh:
+        code = 3
+        lines.insert(0, f":{n}'s prefix {prefix} isn't walled off: {why}. Rebuild it: linux/new_display.sh {n} --rebuild")
+    elif copied:
+        code = 1
+        lines.insert(0, f"no start: :{n}'s prefix was built fresh but now shares install values with another prefix (a copy since)")
+    else:
+        lines.insert(0, f":{n}'s prefix {prefix}: {why}, shares no install value with any other prefix here")
+    return code, lines
+
+
+def report():
+    """(exit code, lines) for every prefix, Chrome folder and account here."""
+    ps, ds = prefixes(), displays()
+    by_prefix = {d["prefix"]: n for n, d in ds.items() if d["prefix"]}
+    lines, bad = [], 0
+    for p, used in ps.items():
+        n = by_prefix.get(p)
+        fresh = born_fresh(state_folder(n), p) if n else (False, "no display")
+        lines.append(f"{p}  " + (f":{n}" if n else "-") + ("" if used else " (not in use)")
+                     + (f"  built fresh {read_birth(state_folder(n)).get('made')}" if fresh[0] else "  NOT built fresh"))
+    seen = set()
+    for p in ps:
+        for other, same in shares(p, [q for q in ps if q != p]):
+            pair = tuple(sorted((p, other)))
+            if pair in seen:
+                continue
+            seen.add(pair)
+            live = ps[p] and ps[other]
+            bad += live
+            lines.append(f"{'SHARED' if live else 'shared'}  {p} and {other}: the same {', '.join(same)}"
+                         + ("" if live else " (one not in use)"))
+    keys = {}
+    for m in sorted(glob.glob(os.path.join(HOME, ".config", "google-chrome-maple*"))):
+        k = chrome_key(m)
+        if k:
+            keys.setdefault(k, []).append(m)
+    for k, ms in keys.items():
+        if len(ms) > 1:
+            bad += 1
+            lines.append(f"SHARED  Chrome folders {', '.join(ms)}: the same install value")
+    for a, b, same in account_links(accounts()):
+        bad += 1
+        lines.append(f"LINKED  {label(a['account'])} (:{a['display']}) and {label(b['account'])} (:{b['display']}): the same {', '.join(same)}")
+    for n, d in ds.items():
+        ex = _json(os.path.join(d["state"], "exit-region.json")) or {}
+        if ex.get("ip") and not ex.get("no_vpn"):
+            for m, e in ds.items():
+                ey = _json(os.path.join(e["state"], "exit-region.json")) or {}
+                if m > n and ey.get("ip") == ex["ip"] and not ey.get("no_vpn"):
+                    bad += 1
+                    lines.append(f"SHARED  :{n} and :{m} were last on the same VPN exit")
+    lines.append("nothing shared" if not bad else f"{bad} shared or linked")
+    return (1 if bad else 0), lines
+
+
+def main(argv):
+    if len(argv) == 4 and argv[1] == "check":
+        code, lines = check(argv[2], argv[3])
+    elif len(argv) == 4 and argv[1] == "birth":
+        rec = write_birth(argv[2], argv[3])
+        code, lines = 0, [f":{rec['display']}'s prefix {rec['prefix']} recorded as built fresh {rec['made']}"]
+    elif len(argv) == 1:
+        code, lines = report()
+    else:
+        print(__doc__.split("\n\n")[-1], file=sys.stderr)
+        return 2
+    print("\n".join(lines))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

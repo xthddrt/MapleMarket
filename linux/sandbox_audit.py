@@ -36,6 +36,9 @@ Why each check (sandbox.sh's header says what it hides):
           layer that renames the graphics card, no Mesa software renderer) and the CPU model is this PC's real one everywhere
           (Wine's cpuid brand code untouched, /proc/cpuinfo's model name the host's): the anti-cheat runs cpuid itself, so a made-up
           name would disagree with the hash it reads (owner, 2026-11-22: "Use real CPU name").
+  walls   the display's Wine prefix was built from nothing (linux/new_display.sh) and shares no install value with another prefix on
+          this PC, its Chrome folder no install value with another's, and its accounts no game mark or identity value with another
+          account here (owner, 2026-12-02: "so there is never any overlap"; linux/display_walls.py).
 """
 import glob
 import json
@@ -290,6 +293,16 @@ def check_exit(state, live, disp="N"):
                    f"(stop the runner, `DISPLAY=:{disp} linux/sandbox.sh --stop`, start the runner again)")
 
 
+def check_walls(disp, prefix):
+    """linux/display_walls.py's check of this display: PASS walled off, FAIL anything shared or not built fresh."""
+    if not prefix:
+        return None, "no wine_prefix in this checkout's config.local.json"
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import display_walls
+    code, lines = display_walls.check(disp, prefix)
+    return code == 0 and len(lines) == 1, "; ".join(lines)
+
+
 def sandbox_pids(init):
     ns = os.readlink(f"/proc/{init}/ns/pid")
     out = []
@@ -368,6 +381,8 @@ def main(argv):
         ("exit", check_exit(st, live_exit(disp), disp)),
         ("hw", check_hw(root, sandbox_pids(init), (read("/proc/meminfo") or b"").decode(), (read("/proc/cpuinfo", 1 << 20) or b"").decode())),
     ]
+    cfg = read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.local.json")) or {}
+    results.append(("walls", check_walls(disp, os.path.expanduser(cfg["wine_prefix"]) if cfg.get("wine_prefix") else None)))
     rules = fence_rules(init)
     results.append(("fence", (None, "needs sudo -n nsenter") if rules is None else
                     ("mm_fence" in rules and "mm_fence6" in rules, "LAN fence rules in place" if "mm_fence" in rules else "NO fence rules")))

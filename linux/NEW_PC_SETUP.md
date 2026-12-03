@@ -70,11 +70,20 @@ Optional: clone `client-server` to `~/client-server` too. With it, the sandbox r
 
 ## 3. The game (once per Wine prefix)
 
-Steps 2 and 3 change the prefix. Run them with the launcher and the game closed and the display's sandbox stopped
-(`DISPLAY=:5 linux/sandbox.sh --stop`): a second wineserver on the prefix breaks it, and the sandbox's own wineserver
-writes over the changes when it exits.
+**Every display's prefix is built from nothing by `linux/new_display.sh`, never copied from another display's**
+(owner, 2026-12-02: "each new sandbox and wayland display should have a full completely walled off and separate everything.
+so there is never any overlap"). It does steps 1-3 below by itself, installs the launcher inside the display's sandbox and lets
+it update itself through the display's VPN. On a new PC, for the first display (`:5`, in `~/MapleMarket`): fill in step 4's
+`config.local.json` and sign in step 5's VPN first, then:
+```
+linux/new_display.sh 5 --checkout ~/MapleMarket
+```
+The steps, for reference (and for a prefix that needs one of them again). Steps 2 and 3 change the prefix. Run them with the
+launcher and the game closed and the display's sandbox stopped (`DISPLAY=:5 linux/sandbox.sh --stop`): a second wineserver on
+the prefix breaks it, and the sandbox's own wineserver writes over the changes when it exits.
 
-1. Install the Nexon launcher and MapleStory into a prefix of their own, `~/.wine-nexon`.
+1. Install the Nexon launcher and MapleStory into a prefix of their own, `~/.wine-nexon` (`wineboot -i`, then
+   `NexonLauncherSetup.exe` inside the display's sandbox; the game from the launcher, after the owner's sign-in).
 2. Install the real fonts:
    ```
    WINEPREFIX=~/.wine-nexon winetricks -q corefonts tahoma
@@ -245,45 +254,74 @@ Watch progress in `logs/crawl_*.log` and `logs/keep_runner_<N>.log`. Uploads are
 ## More displays on the same PC (`:6` to `:9`)
 
 Each display has its own checkout, Wine prefix, Chrome folder, sandbox identity, VPN tunnel, Google account and
-`machine` name. Nothing is shared with another account's display. This is how linux-B's `:6` was set up on
-2026-11-29 for a brand-new account (`N` = 6 below), with `:5` retired. Each display uses about 4 GB of RAM.
+`machine` name, **all made from nothing**: nothing is copied from another display, ever (owner, 2026-12-02: "each new sandbox
+and wayland display should have a full completely walled off and separate everything. so there is never any overlap. so no
+more copying any from anything in one to another"). Each display uses about 4 GB of RAM, and its prefix about 3 GB once the
+game is in.
 
-1. **Checkout:** a worktree of main on a branch of its own. The runner's pull fast-forwards it to main.
-   ```
-   git -C ~/MapleMarket fetch origin
-   git -C ~/MapleMarket worktree add -b display-N ~/MapleMarket-N origin/main
-   ln -s ~/MapleMarket/.venv ~/MapleMarket-N/.venv
-   ```
-2. **Wine prefix:** a copy, with the other account's traces taken out (2.9 GB; the game stays installed):
-   ```
-   cp -a ~/.wine-nexon ~/.wine-nexon-N
-   cd ~/.wine-nexon-N/drive_c/users/$USER/AppData/Roaming/NexonLauncher
-   rm -rf Network "Local Storage" "Session Storage" WebStorage databases IndexedDB blob_storage sentry lockfile
-   ```
-   - **Keep `Cache` and `Code Cache`.** Without them, the first launcher start downloads its whole page again through
-     the VPN: minutes of a white or black window on `:6`. The sandbox clears `Cache/Cache_Data` by itself when the
-     exit's region changes.
-   - In `~/.wine-nexon-N/user.reg`, delete the game's device marks, the `"maple_*"` values (4 on linux-B; `maple_ur`
-     runs over several lines). Also delete the old account's per-character keys,
-     `[Software\\Wizet\\MapleStoryClassic\\g*_*]` and `[...\\l_*]` (3 on linux-B), which are named by character ID.
-   - Then check that nothing mentions the old account: `grep -rl <old email> ~/.wine-nexon-N` prints nothing.
-3. **`config.local.json`** in `~/MapleMarket-N`: a copy of the PC's, with `"wine_prefix": "~/.wine-nexon-N"`,
-   `"machine": "<pc>-N"` (linux-B's is `linux-B-6`) and `"google_account"` set to the new account. Mode 600.
-4. **VPN tunnel `mmN`:** `sudo linux/vpn_netns.sh up N`, then sign its Mysterium in. Either the owner approves
+Until 2026-12-02 this section copied the PC's prefix (`cp -a`) and deleted the old account's traces by hand. A copy keeps what the game, its anti-cheat, the launcher and Wine make once per install and never change:
+`C:\ProgramData\mntemp` (16 random bytes from the game's first start), the anti-cheat's service and its logs, the launcher's
+encryption key, Wine's graphics and sound ids, the overlay's profile, the web cache, and, when the marks weren't deleted, the
+previous account's device stamp (`maple_hf2`, which names the account number it was issued to and goes back to Nexon on the next
+connection). To the game, every display copied from one prefix was one install: HOME-1's three displays all had one `mntemp`, and
+the three accounts blocked from 2026-11-30 to 12-02 were made on copies of one played prefix. `linux/display_walls.py` finds these
+values in every prefix of a PC.
+
+1. **VPN tunnel `mmN`** (the owner): `sudo linux/vpn_netns.sh up N`, then sign its Mysterium in: the owner approves
    `sudo linux/vpn_netns.sh auth N` in a browser, or, when a display is retired, its sign-in moves over:
    `sudo linux/vpn_netns.sh down OLD`, then `sudo mv /root/mystvpn-mmOLD/mystvpn /root/mystvpn-mmN/`. Move it, never
    copy it: one sign-in in two tunnels at once breaks both. Leave `exit-history` behind, so the new account doesn't
    prefer the old one's IPs. The sandbox's start connects the exit (the fastest of 3, packet loss counted).
-5. **Chrome folder:** `~/.config/google-chrome-maple-N`, chosen by the display number. The owner signs it in during
-   the launcher's first Google sign-in. Never copy a signed-in profile there.
-6. **Check:** `MM_DISPLAY=:N linux/setup_own_display.sh` lists what's left.
-7. **First start, the owner signing in:**
+   A buyer has no tunnel: set `"vpn_netns": false` in its config after step 2 (the builder stops before the launcher and says so).
+2. **Build it** (about 15 minutes; `--dry-run` shows the steps first):
+   ```
+   linux/new_display.sh N --machine <pc>-N --account <its google account>
+   ```
+   It makes the checkout `~/MapleMarket-N` (a worktree of main on the branch `display-N`, the main checkout's `.venv`
+   linked), its `config.local.json` (mode 600: the server, the token and the PC's settings from the main checkout's
+   config; never another display's account, machine name, prefix or roles), and the prefix `~/.wine-nexon-N`: `wineboot`,
+   the fonts, DXVK 2.3 and the launcher's no-Direct3D overrides (step 3), then Nexon's installer and the launcher's own update
+   inside the display's sandbox, through its VPN. The installer is Nexon's public `NexonLauncherSetup.exe`, kept in
+   `~/.cache/maple-market` (the same file for everyone). At the end the prefix is recorded as built fresh
+   (`~/.config/maple-sandbox-N/prefix-birth.json`). Stopped half way (no VPN sign-in yet, a slow download): run it again; it
+   goes on from where it stopped. A buyer's keys (step 4's table) are set by hand in the new config afterwards.
+3. **Chrome folder:** `~/.config/google-chrome-maple-N`, made empty by the display's first start. The owner signs it in
+   during the launcher's first Google sign-in. Never copy a signed-in profile there, or any other display's Chrome folder.
+4. **Check:** `MM_DISPLAY=:N linux/setup_own_display.sh` lists what's left, and `python3 linux/display_walls.py` prints
+   every prefix of the PC and anything two of them share (`nothing shared`, or what to rebuild).
+5. **First start, the owner signing in, then the game installed from the launcher:**
    ```
    cd ~/MapleMarket-N && MM_DISPLAY=:N systemd-run --user --scope --quiet --unit=mm-launcher-N linux/own_display.sh linux/nexon-launcher
    ```
    A new Google login with no Nexon account gets Nexon's "Create Your New Account" pages: country, date of birth, a
-   name of 2-64 characters, the terms. Those are the owner's to fill in. A new account then goes to the FM with
-   `new-to-fm/` (its README), and the runner starts through the keeper with `MM_DISPLAY=:N`.
+   name of 2-64 characters, the terms. Those are the owner's to fill in. The launcher then offers MapleStory to install
+   (about 2 GB, through the VPN): install it from there. A new account then goes to the FM with `new-to-fm/` (its README),
+   and the runner starts through the keeper with `MM_DISPLAY=:N`.
+
+### Rebuilding a display made before 2026-12-02
+
+Every display set up before `linux/new_display.sh` (HOME-1's, HOME-2's, the Minis') has a copied prefix, or is the prefix
+the others were copied from: rebuild each one, one display at a time (owner, 2026-12-02: "this should apply to existing 3
+account one pc like home1 and home2 as well"). Until it is rebuilt, the display still starts, and its sandbox log and
+`linux/sandbox_audit.py :N` (`walls`) say it isn't walled off. Once rebuilt, its sandbox refuses to start if its prefix ever
+shares an install value with another prefix (a copy).
+
+1. Stop the display's runner (in its checkout: `touch stop_after_pass.txt`, or `.venv/bin/python tools/stop_runner.py`), then
+   `DISPLAY=:N linux/sandbox.sh --stop`.
+2. Rebuild it, naming its checkout when that isn't `~/MapleMarket-N` (on HOME-1, `:6` runs from `~/MapleMarket-2`):
+   ```
+   linux/new_display.sh N --rebuild --checkout ~/MapleMarket-<its checkout>
+   ```
+   The old prefix is set aside next to the new one, `~/.wine-nexon-N.set-aside-<date>`, kept (delete it by hand once the
+   new one runs). What stays the display's: its checkout and config, its account and that account's identity (the same
+   device to Google and Nexon), its Chrome sign-in (unless the Chrome folder is a copy of another display's: then it is set aside
+   too and the owner signs the new one in), and the account's own game marks, put back at the next start without any value
+   another account on this PC has too (`linux/sandbox_identity.py`, `switch_markers`).
+3. The launcher's first start, signed in (the runner's own sign-in does it when the display's Chrome is still signed in),
+   and MapleStory installed from the launcher (step 5 above). Then the runner, through the keeper, as before.
+4. `python3 linux/display_walls.py` once every display of the PC is rebuilt: `nothing shared`. A line `LINKED ... the same
+   maple_ur` between two accounts whose prefixes were both built fresh means the game made that value from the PC itself (its
+   hardware), not from a copy: tell the owner.
 
 What to expect, and what isn't normal:
 
