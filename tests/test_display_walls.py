@@ -149,6 +149,23 @@ try:
     json.dump({"max_displays": 4}, open(os.path.join(T, "MapleMarket", "config.local.json"), "w"))
     check("space: a HOME PC's max_displays 4: three is within it", (dw.max_displays(), dw.space()[0]), (4, 0))
 
+    # the installer each launcher came from (HOME-1 and HOME-2, rebuilt 2026-12-02 from one PC-wide copy)
+    code, lines = dw.report()
+    check("installer: displays built fresh with no installer on record: a note each (more than one display here), not SHARED",
+          sorted(ln.split()[1] for ln in lines if ln.startswith("note") and "installer of its own" in ln), [":6", ":7"])
+    inst1, inst2 = os.path.join(T, "one.exe"), os.path.join(T, "two.exe")
+    open(inst1, "wb").write(b"MZ one")
+    open(inst2, "wb").write(b"MZ two")
+    dw.write_birth(6, c, installer=inst1)
+    dw.write_birth(7, b, installer=inst1)
+    code, lines = dw.report()
+    check("installer: two displays installed from one file: SHARED, exit 1",
+          (code, [ln for ln in lines if ln.startswith("SHARED") and "one installer file" in ln and ":6 and :7" in ln] != []), (1, True))
+    dw.write_birth(7, b, installer=inst2)
+    code, lines = dw.report()
+    check("installer: each from its own download: nothing about installers, exit 0",
+          (code, [ln for ln in lines if "installer" in ln and "PC-wide installer of" not in ln and "unused" not in ln]), (0, []))
+
     # the checkouts' configs (owner, 2026-12-03: "a full wall between the two that nothing is sharing any folders or data or access")
     shared, notes = dw.config_walls()
     check("configs: three displays with their own configs share nothing", shared, [])
@@ -251,6 +268,92 @@ try:
     check("remove: a config naming ~ as the prefix deletes nothing", (r.returncode, os.path.isdir(os.path.join(R, "keep")), "refusing" in r.stderr), (1, True, True))
 finally:
     shutil.rmtree(R, ignore_errors=True)
+
+# A display's checkout found by its prefix, not its number (HOME-2, 2026-12-03: :5 in the PC's own ~/MapleMarket, and
+# ~/MapleMarket-5 :9's): the builder and the remover take :5's own and refuse another display's; linux/move_display.sh moves :5
+# out of the PC's checkout into one of its own (owner, 2026-12-03: "Yes, close them")
+M = tempfile.mkdtemp()
+try:
+    git = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x", "-c", "init.defaultBranch=main", *a],
+                                              cwd=cwd, capture_output=True, text=True, check=True)
+    main = os.path.join(M, "MapleMarket")
+    nine = os.path.join(M, "MapleMarket-5")
+    os.makedirs(os.path.join(main, "templates"))
+    shutil.copy(os.path.join(ROOT, ".gitignore"), main)
+    open(os.path.join(main, "templates", "dots.json"), "w").write("{}\n")
+    git("init", "-q", main)
+    git("add", "-A", cwd=main)
+    git("commit", "-qm", "x", cwd=main)
+    git("init", "-q", "--bare", os.path.join(M, "origin.git"))
+    git("remote", "add", "origin", os.path.join(M, "origin.git"), cwd=main)
+    git("push", "-q", "origin", "main", cwd=main)
+    git("fetch", "-q", "origin", cwd=main)
+    TOKEN = "tok-" + uuid.uuid4().hex
+    cfg5 = {"server": "https://example.invalid", "token": TOKEN, "max_displays": 4, "machine": "home-x", "google_account": "five@x.com",
+            "wine_prefix": "~/.wine-nexon", "scrape_only": True}
+    json.dump(cfg5, open(os.path.join(main, "config.local.json"), "w"))
+    git("worktree", "add", "-q", "-b", "display-2", nine, "origin/main", cwd=main)
+    json.dump({"token": TOKEN, "machine": "home-x-e", "google_account": "nine@x.com", "wine_prefix": "~/.wine-nexon-5"},
+              open(os.path.join(nine, "config.local.json"), "w"))
+    for n, p, a in (("5", ".wine-nexon", "five@x.com"), ("9", ".wine-nexon-5", "nine@x.com")):
+        st = os.path.join(M, ".config", f"maple-sandbox-{n}")
+        os.makedirs(os.path.join(st, "id", a))
+        open(os.path.join(st, "prefix"), "w").write(os.path.join(M, p) + "\n")
+        open(os.path.join(st, "google_account"), "w").write(a + "\n")
+        os.makedirs(os.path.join(M, p, "drive_c"))
+    os.makedirs(os.path.join(main, ".venv"))
+    for f in ("market.db", "market.db-wal", "sync_state.db", "room_views.json", "stop_now.txt"):
+        open(os.path.join(main, f), "w").write(f)
+    for d in ("logs", "captures"):
+        os.makedirs(os.path.join(main, d))
+        open(os.path.join(main, d, "a.txt"), "w").write(d)
+    open(os.path.join(main, "templates", "dots.json"), "w").write('{"learned": 1}\n')
+    env = dict(os.environ, HOME=M, XDG_RUNTIME_DIR=os.path.join(M, "run"), MM_MAIN=main)
+    sh = lambda script, *a: subprocess.run(["bash", os.path.join(ROOT, "linux", script), *a], env=env, capture_output=True, text=True,
+                                           stdin=subprocess.DEVNULL)
+    walls = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "linux", "display_walls.py"), *a], env=env, capture_output=True,
+                                      text=True).stdout.strip()
+    check("checkout N: found by the display's prefix (:5 in the PC's checkout, :9 in ~/MapleMarket-5), not by its number",
+          (walls("checkout", "5"), walls("checkout", "9"), walls("whose", nine)), (main, nine, "9"))
+    r = sh("remove_display.sh", "5")
+    check("remove: :5 is the PC's checkout's display here, not ~/MapleMarket-5's (:9's), and nothing is deleted",
+          (r.returncode, f"checkout {main}" in r.stdout, ".wine-nexon-5" in r.stdout), (0, True, False))
+    r = sh("remove_display.sh", "5", "--checkout", nine, "--set-asides", "--yes")
+    check("remove: --checkout naming another display's checkout: refused, nothing deleted", (r.returncode, "is :9's checkout" in r.stderr), (1, True))
+    r = sh("new_display.sh", "5", "--rebuild", "--checkout", nine, "--dry-run")
+    check("new_display.sh: a rebuild of :5 given :9's checkout: refused before anything is set aside", (r.returncode, "is :9's checkout" in r.stdout), (1, True))
+    r = sh("move_display.sh", "5", "--dry-run")
+    check("move: the default ~/MapleMarket-5 is :9's here: refused, nothing moved", (r.returncode, "isn't :5's" in r.stdout), (1, True))
+    r = sh("move_display.sh", "9")
+    nine_now = os.path.join(M, "MapleMarket-9")
+    check("move: :9, in a checkout of its own named after another number, renamed to ~/MapleMarket-9 with everything in it",
+          (r.returncode, os.path.exists(nine), json.load(open(os.path.join(nine_now, "config.local.json")))["machine"], walls("checkout", "9")),
+          (0, False, "home-x-e", nine_now))
+    own = os.path.join(M, "MapleMarket-5")
+    r = sh("move_display.sh", "5", "--dry-run")
+    check("move: a dry run changes nothing", (r.returncode, os.path.exists(own), json.load(open(os.path.join(main, "config.local.json"))) == cfg5,
+                                              os.path.exists(os.path.join(main, "market.db"))), (0, False, True, True))
+    r = sh("move_display.sh", "5")
+    moved = ("market.db", "market.db-wal", "sync_state.db", "room_views.json", "stop_now.txt", "logs/a.txt", "captures/a.txt")
+    check("move: its data in its own checkout, none left in the PC's",
+          (r.returncode, [f for f in moved if not os.path.exists(os.path.join(own, f))], [f for f in moved if os.path.exists(os.path.join(main, f))]),
+          (0, [], []))
+    oc = os.path.join(own, "config.local.json")
+    check("move: its own config (not a link, mode 600): every key but max_displays; the PC's config keeps the PC's keys only",
+          (os.path.islink(oc), oct(os.stat(oc).st_mode & 0o777), json.load(open(oc)) == {k: v for k, v in cfg5.items() if k != "max_displays"},
+           json.load(open(os.path.join(main, "config.local.json")))), (False, "0o600", True, {"server": cfg5["server"], "token": TOKEN, "max_displays": 4}))
+    kept = [os.path.join(M, ".config", "maple-sandbox-5", f) for f in os.listdir(os.path.join(M, ".config", "maple-sandbox-5")) if f.startswith("config-before-move-")]
+    check("move: the whole old config kept in the display's sandbox state, mode 600",
+          (len(kept), kept and json.load(open(kept[0])) == cfg5, kept and oct(os.stat(kept[0]).st_mode & 0o777)), (1, True, "0o600"))
+    check("move: a worktree of main with the PC's .venv linked; the token never printed; the PC's local edit named, not moved",
+          (os.path.exists(os.path.join(own, ".git")), os.path.realpath(os.path.join(own, ".venv")) == os.path.realpath(os.path.join(main, ".venv")),
+           TOKEN in r.stdout + r.stderr, "templates/dots.json" in r.stdout), (True, True, False, True))
+    check("move: :5's checkout reads as its own now, and the walls report has no 'PC's own' note",
+          (walls("checkout", "5"), walls("whose", own), "is a display's checkout and the PC's own" in walls()), (own, "5", False))
+    r = sh("move_display.sh", "5")
+    check("move: run again once done: nothing to do", (r.returncode, "already" in r.stdout), (0, True))
+finally:
+    shutil.rmtree(M, ignore_errors=True)
 
 # the scripts
 nd = open(os.path.join(ROOT, "linux", "new_display.sh")).read()

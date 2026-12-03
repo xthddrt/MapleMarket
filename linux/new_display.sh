@@ -14,7 +14,8 @@
 #   linux/new_display.sh N --rebuild [--checkout DIR]
 #        an existing display :N: its Wine prefix made again from nothing, the old one set aside next to it (kept; the owner has it
 #        deleted once the new one runs). The checkout, account, its identity and own game marks stay; so does the Chrome sign-in,
-#        unless that folder is a copy of another display's
+#        unless that folder is a copy of another display's. Its checkout: the one whose config names :N's prefix (refused when
+#        --checkout names another display's)
 #   --installer FILE   Nexon's installer from this file (a copy; checked) instead of the display's own download
 #   --dry-run          what it would do; nothing changes, nothing is deleted
 #
@@ -37,7 +38,7 @@
 # Left for the owner after it (linux/NEW_PC_SETUP.md, part 4): the display's Chrome and Google sign-in, Nexon's account pages,
 # and the game's download in the launcher.
 set -u
-usage() { sed -n '8,19p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '8,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 N=${1:-}; shift 2>/dev/null
 case "$N" in [5-9]|1[0-9]) ;; *) usage ;; esac
 MODE=new MACHINE= ACCOUNT= CHECKOUT= DRY= OTHERS_ANSWER= DELETE= GIVEN_INSTALLER=
@@ -55,9 +56,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 MAIN=$(realpath -m "${MM_MAIN:-$HOME/MapleMarket}")   # (the PC's own checkout: its code, .venv and PC-wide config; never a new display's)
+HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)   # (this script's linux/: its display_walls.py, sandbox_identity.py, ...)
+WALLS=$HERE/display_walls.py
 if [ -z "$CHECKOUT" ]; then
-    CHECKOUT=$HOME/MapleMarket-$N
-    # (a display from before 2026-12-03 may run in the main checkout: :5 on most PCs)
+    # (an existing display's: the checkout whose config names its prefix, not one found by its number: on HOME-2 ~/MapleMarket-5
+    #  is :9's, and "5 --rebuild" would have taken it: :9's prefix set aside under :5's Chrome and identity. A display from before
+    #  2026-12-03 may run in the main checkout: :5 on most PCs)
+    [ "$MODE" = rebuild ] && CHECKOUT=$(python3 "$WALLS" checkout "$N" 2>/dev/null)
+    [ -n "$CHECKOUT" ] || CHECKOUT=$HOME/MapleMarket-$N
     [ "$MODE" = rebuild ] && [ ! -e "$CHECKOUT" ] && [ "$N" = 5 ] && CHECKOUT=$MAIN
 fi
 CHECKOUT=$(realpath -m "$CHECKOUT")
@@ -67,8 +73,6 @@ BUILDING=$STATE/building   # (a build of this display under way: a run again goe
 BUILD=$STATE/build         # (the build's own downloads: Nexon's installer; deleted at the end)
 INSTALLER=$BUILD/NexonLauncherSetup.exe
 LAUNCHER="drive_c/Program Files (x86)/Nexon/Nexon Launcher"
-HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)   # (this script's linux/: its display_walls.py, sandbox_identity.py, ...)
-WALLS=$HERE/display_walls.py
 export PATH=/opt/wine-stable/bin:$PATH WINEDEBUG=-all
 say() { local l; l="$(date '+%F %T') $*"; echo "$l"; [ -d "$CHECKOUT/logs" ] && echo "$l" >> "$CHECKOUT/logs/new_display.log"; return 0; }
 die() { say "STOP: $1"; [ -n "$DRY" ] && [ "${2:-1}" = 4 ] && { echo "  (dry run: going on as if done)"; return 0; }; exit "${2:-1}"; }
@@ -118,6 +122,9 @@ if [ "$MODE" = new ] && [ ! -e "$BUILDING" ]; then
 fi
 if [ "$MODE" = rebuild ]; then
     [ -f "$CHECKOUT/config.local.json" ] || die "no $CHECKOUT/config.local.json: which checkout is :$N's? (--checkout DIR)"
+    owner=$(python3 "$WALLS" whose "$CHECKOUT" 2>/dev/null)
+    [ -z "$owner" ] || [ "$owner" = "$N" ] ||
+        die "$CHECKOUT is :$owner's checkout (its config names :$owner's prefix), not :$N's: nothing set aside or built. :$N's is the one python3 linux/display_walls.py checkout $N prints (--checkout DIR)"
 fi
 
 # -- 2. the other displays on this PC: each deleted fully, or kept; the owner's answer, never a guess
@@ -371,7 +378,7 @@ fi
 #    database loaded from the server
 [ -n "$DRY" ] && { echo "== dry run: nothing changed"; exit 0; }
 end_build_display
-python3 "$WALLS" birth "$N" "$PREFIX" | while read -r l; do say "$l"; done
+python3 "$WALLS" birth "$N" "$PREFIX" "$INSTALLER" | while read -r l; do say "$l"; done   # (the installer's sha256 recorded: one file for two displays shows)
 rm -f "$BUILDING"
 rm -rf "$BUILD"
 python3 "$WALLS" check "$N" "$PREFIX" | while read -r l; do say "$l"; done

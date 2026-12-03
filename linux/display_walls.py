@@ -28,12 +28,17 @@ not from a copy (owner: "if that still keeps a link of sorts, then most likely i
                                                     1: built fresh, but shares an install value with another prefix now (a
                                                     copy since): no start; 3: not built fresh (a prefix from before
                                                     2026-12-02, or a copy): rebuild it (linux/new_display.sh N --rebuild)
-    python3 linux/display_walls.py birth N PREFIX   record PREFIX as :N's, built fresh now (linux/new_display.sh)
+    python3 linux/display_walls.py birth N PREFIX [INSTALLER]
+                                                    record PREFIX as :N's, built fresh now, from INSTALLER (its sha256: two
+                                                    displays installed from one file are SHARED) (linux/new_display.sh)
     python3 linux/display_walls.py space            the displays this PC has against its limit, and what isn't used (sizes, last
                                                     use): what the owner may delete (linux/remove_display.sh); exit 1 when over
     python3 linux/display_walls.py others N         the displays other than :N, one a line, tab-separated: number, account,
                                                     machine, checkout, size, last use, running or stopped (linux/new_display.sh
                                                     asks of each: delete it fully, or keep it)
+    python3 linux/display_walls.py checkout N       display :N's checkout: the one whose config names its prefix (exit 1: none
+                                                    here); not found by number (HOME-2's ~/MapleMarket-5 is :9's)
+    python3 linux/display_walls.py whose DIR        the display whose checkout DIR is (exit 1: none)
 
 The report also checks the checkouts' configs (config_walls): a config that is a link to another checkout's, and a machine name,
 Google account or Wine prefix named by two checkouts, are shared; every display's are its own.
@@ -205,12 +210,20 @@ def read_birth(state):
     return _json(os.path.join(state, "prefix-birth.json"))
 
 
-def write_birth(n, prefix, state=None):
+def write_birth(n, prefix, state=None, installer=None):
+    """The birth record; with the installer the launcher came from, its sha256: two displays installed from one file show
+    (report: each display downloads its own since 2026-12-03, as two downloads differed in their bytes)."""
     state = state or state_folder(n)
     os.makedirs(state, mode=0o700, exist_ok=True)
     t = install_tokens(_real(prefix))
     rec = {"display": int(n), "prefix": _real(prefix), "made": time.strftime("%Y-%m-%d %H:%M:%S"), "by": "linux/new_display.sh",
            "video_id": sorted(t["video_id"]), "audio_id": sorted(t["audio_id"])}
+    if installer and os.path.isfile(installer):
+        h = hashlib.sha256()
+        with open(installer, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        rec["installer_sha256"] = h.hexdigest()
     with open(os.path.join(state, "prefix-birth.json.tmp"), "w") as f:
         json.dump(rec, f, indent=1)
     os.replace(os.path.join(state, "prefix-birth.json.tmp"), os.path.join(state, "prefix-birth.json"))
@@ -391,6 +404,21 @@ def report():
     walls, notes = config_walls()
     bad += len(walls)
     lines += walls + notes
+    # (the installer each display's launcher came from: one file for two is shared; displays built before 2026-12-03 used the
+    #  PC-wide copy and have no record of it: a note where there is more than one display)
+    live = {n: read_birth(d["state"]) for n, d in sorted(ds.items(), key=lambda kv: int(kv[0])) if d["prefix"] and ps.get(d["prefix"])}
+    by_file = {}
+    for n, b in live.items():
+        if b and b.get("installer_sha256"):
+            by_file.setdefault(b["installer_sha256"], []).append(n)
+        elif b and len(live) > 1:
+            lines.append(f"note    :{n} was built from no installer of its own on record (before 2026-12-03 every display here used one "
+                         f"PC-wide copy): rebuild it for its own download (linux/NEW_PC_SETUP.md part 6)")
+    for h, ns in by_file.items():
+        if len(ns) > 1:
+            bad += 1
+            lines.append(f"SHARED  {' and '.join(':' + n for n in ns)} were installed from one installer file ({h[:10]}): each display "
+                         "downloads its own")
     lines.append("nothing shared" if not bad else f"{bad} shared or linked")
     return (1 if bad else 0), lines
 
@@ -449,6 +477,22 @@ def running(n, checkout=None):
             except OSError:
                 pass
     return False
+
+
+def checkout_of(n):
+    """Display :n's checkout: the one whose config names its prefix (STATE/prefix, written at each start). None when no checkout
+    here names it. Not ~/MapleMarket-N by its number: on HOME-2 ~/MapleMarket-5 is :9's, and :5 runs in ~/MapleMarket."""
+    d = displays().get(str(n))
+    return d["checkout"] if d else None
+
+
+def whose(checkout):
+    """The number of the display whose prefix this checkout's config names, or None (no config, no prefix, or no display's)."""
+    c = (configs().get(_real(checkout)) or {}).get("config") or {}
+    if not c.get("wine_prefix"):
+        return None
+    p = _real(c["wine_prefix"])
+    return next((n for n, d in sorted(displays().items(), key=lambda kv: int(kv[0])) if d["prefix"] == p), None)
 
 
 def others(n):
@@ -523,14 +567,17 @@ def space():
 def main(argv):
     if len(argv) == 4 and argv[1] == "check":
         code, lines = check(argv[2], argv[3])
-    elif len(argv) == 4 and argv[1] == "birth":
-        rec = write_birth(argv[2], argv[3])
+    elif len(argv) in (4, 5) and argv[1] == "birth":
+        rec = write_birth(argv[2], argv[3], installer=argv[4] if len(argv) == 5 else None)
         code, lines = 0, [f":{rec['display']}'s prefix {rec['prefix']} recorded as built fresh {rec['made']}"]
     elif len(argv) == 2 and argv[1] == "space":
         code, lines = space()
     elif len(argv) == 3 and argv[1] == "others":
         code, lines = 0, ["\t".join([o["n"], o["account"], o["machine"], o["checkout"], o["size"], o["last_used"],
                                      "running" if o["running"] else "stopped"]) for o in others(argv[2])]
+    elif len(argv) == 3 and argv[1] in ("checkout", "whose"):
+        got = checkout_of(argv[2]) if argv[1] == "checkout" else whose(argv[2])
+        code, lines = (0, [got]) if got else (1, [])
     elif len(argv) == 1:
         code, lines = report()
     else:

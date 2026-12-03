@@ -15,7 +15,7 @@ Do the parts in order. Part 1-3 are once per PC; part 4 is once per display; par
 | 3 | The PC's config and the server token | **owner** gives the token; agent checks it | ~5 min |
 | 4 | Each display: VPN, build, sign-ins, game, FM, runner | agent, with the **owner** for the VPN approval and the sign-ins | ~30 min + ~20 min to the FM |
 | 5 | Deleting a display | agent, on the **owner's** word | ~1 min |
-| 6 | Rebuilding a display made before 2026-12-02 | agent | ~15 min |
+| 6 | Walling off a display made before 2026-12-03: rebuilt from its own installer, a checkout of its own | agent, on the **owner's** word | ~15 min + ~1 min |
 | 7 | What is walled off, and the checks | - | - |
 | 8 | Troubleshooting | - | - |
 
@@ -266,38 +266,72 @@ cd ~/MapleMarket && linux/remove_display.sh N
 ```bash
 cd ~/MapleMarket && linux/remove_display.sh N --yes
 ```
-It refuses a running display. It deletes its Wine prefix (and anything set aside from it), its Chrome folder, its sandbox state
-(the accounts' identities and game marks), its X server window, its VPN namespace, and its checkout `~/MapleMarket-N` with its
-logs, captures and database; the PC's own checkout stays. Its Mysterium sign-in stays in `/root/mystvpn-mmN` for a new display
+It refuses a running display, and a `--checkout` that is another display's (without one it takes the checkout whose config names
+`:N`'s prefix, not one found by its number). It deletes its Wine prefix (and anything set aside from it), its Chrome folder, its
+sandbox state (the accounts' identities and game marks), its X server window, its VPN namespace, and its checkout `~/MapleMarket-N`
+with its logs, captures and database; the PC's own checkout stays. Its Mysterium sign-in stays in `/root/mystvpn-mmN` for a new display
 (4.2). `python3 linux/display_walls.py space` lists every display against the limit and what nothing uses (sizes, last use).
 What a rebuild set aside, once the rebuilt display runs: `linux/remove_display.sh N --set-asides --yes`.
 
-## 6. Rebuilding a display made before 2026-12-02
+## 6. Walling off a display made before 2026-12-03
+
+Two steps, each on the owner's word, one display at a time, with the display stopped (part 8, "Stopping a display").
+`python3 linux/display_walls.py` says which a PC still needs.
+
+### 6.1 Rebuilt from nothing, from its own installer
 
 Until 2026-12-02 displays were made by copying a Wine prefix (`cp -a`), and a copy carries what the game, its anti-cheat, the
 launcher and Wine make once per install (`C:\ProgramData\mntemp`, the anti-cheat's service and logs, the launcher's key, Wine's
 graphics and sound ids, the overlay's profile, the previous account's device stamp). To the game, every display copied from one
 prefix was one install: HOME-1's three displays shared one `mntemp`, and the three accounts blocked from 2026-11-30 to 12-02 were
-made on copies of one played prefix. Such a display still starts, and `python3 linux/display_walls.py` says `NOT built fresh`.
-Rebuild each one, one at a time:
+made on copies of one played prefix. Such a display still starts, and the report says `NOT built fresh`. Displays rebuilt on
+2026-12-02 were installed from one PC-wide installer (`~/.cache/maple-market/NexonLauncherSetup.exe`); since 2026-12-03 each
+display downloads its own (two downloads differed in their bytes), and its birth record keeps that file's sha256. The report says
+`note :N was built from no installer of its own on record` for those, and `SHARED ... one installer file` for two installed from
+one file. Rebuild each such display:
 
-1. Stop it (part 8, "Stopping a display").
-2. Rebuild it, naming its checkout when it isn't `~/MapleMarket-N` (an old `:5` runs in `~/MapleMarket`; on HOME-1 `:6` runs
-   in `~/MapleMarket-2`):
+1. A dry run, then the rebuild:
    ```bash
-   cd ~/MapleMarket && linux/new_display.sh N --rebuild --checkout ~/MapleMarket-<its checkout>
+   cd ~/MapleMarket && linux/new_display.sh N --rebuild --dry-run
    ```
+   ```bash
+   cd ~/MapleMarket && linux/new_display.sh N --rebuild
+   ```
+   Its checkout is the one whose config names its prefix (`python3 linux/display_walls.py checkout N`), never found by its number
+   (HOME-2's `~/MapleMarket-5` is `:9`'s). `--checkout DIR` only when that prints nothing; the builder refuses another display's.
    The old prefix is set aside next to the new one (`~/.wine-nexon-N.set-aside-<date>`), kept until the owner has it deleted
-   (part 5). What stays the display's: its checkout and config, its account and that account's identity, its Chrome sign-in
-   (unless its Chrome folder is a copy of another display's: then it is set aside too and the owner signs the new one in), and the
-   account's own game marks.
-3. Its first start and the game, as 4.4-4.5 (the runner's own sign-in does it while the Chrome is still signed in); then the
+   (part 5; each set-aside is 2-6 GB: look at the free space first). What stays the display's: its checkout and config, its account
+   and that account's identity, its Chrome sign-in (unless its Chrome folder is a copy of another display's: then it is set aside
+   too and the owner signs the new one in), and the account's own game marks, without any value another account here has too.
+2. Its first start and the game, as 4.4-4.5 (the runner's own sign-in does it while the Chrome is still signed in); then the
    runner, as 4.7.
-4. Once every display of the PC is rebuilt: `python3 linux/display_walls.py` prints `nothing shared`. A line `LINKED ... the
-   same maple_ur` between two accounts whose prefixes were both built fresh means the game made it from the PC's own hardware,
-   not a copy: tell the owner.
+3. Once every display of the PC is rebuilt: `python3 linux/display_walls.py` prints `nothing shared`, and the old PC-wide
+   installer can go (the owner's word): `rm ~/.cache/maple-market/NexonLauncherSetup.exe`. A line `LINKED ... the same maple_ur`
+   between two accounts whose prefixes were both built fresh means the game made it from the PC's own hardware, not a copy: tell
+   the owner (on mini-4, a fresh prefix's `maple_ur` differed from the blocked z561's on the same PC, 2026-12-03).
 
-An old display in the PC's own checkout (`~/MapleMarket`) keeps running there; once it is deleted, its replacement gets its own.
+### 6.2 A checkout of its own, `~/MapleMarket-N`
+
+A display made before 2026-12-03 may run in the PC's own checkout `~/MapleMarket` (`:5` on most PCs: the report's `note ... is a
+display's checkout and the PC's own`), or in a checkout named after another number (HOME-1's `:6` in `~/MapleMarket-2`). Each
+goes to `~/MapleMarket-N`:
+```bash
+cd ~/MapleMarket && linux/move_display.sh N --dry-run
+```
+```bash
+cd ~/MapleMarket && linux/move_display.sh N
+```
+- **From the PC's checkout**, the display's config keys (machine name, account, prefix, buyer keys, with the server and token)
+  go into a config of its own, and its data moves with it (`market.db` and the other databases, `logs/`, `captures/`, upload
+  state, stop files): a rename, nothing copied. The PC's config keeps the PC's keys only (server, token, `max_displays`, ...);
+  the whole old config is kept in `~/.config/maple-sandbox-N/config-before-move-<time>.json`. The PC's local edits (learned
+  portal spots) are listed, not moved.
+- **From a checkout named after another number**, the checkout is renamed (`git worktree move`), everything in it along.
+- Where `~/MapleMarket-N` is another display's (HOME-2's `~/MapleMarket-5` is `:9`'s), move that one first:
+  `linux/move_display.sh 9`, then `linux/move_display.sh 5`.
+
+The machine name stays, so its uploads go on under it. It refuses a running display. Then its runner starts from
+`~/MapleMarket-N` (4.7), and the report has no `note ... the PC's own` line.
 
 ## 7. What is walled off
 
@@ -320,8 +354,9 @@ checked against their published checksums, the same bytes for anyone anywhere).
 **The checks:**
 - `python3 linux/display_walls.py`: every prefix, Chrome folder, account and checkout config on this PC, and anything two of them
   share: the same install value in two prefixes or Chrome folders (a copy), the same game mark or identity value for two accounts,
-  two displays on one VPN exit, one config linked into two checkouts, one name, account or prefix in two configs. `nothing
-  shared`, or what to fix.
+  two displays on one VPN exit, two displays installed from one installer file, one config linked into two checkouts, one name,
+  account or prefix in two configs. `nothing shared`, or what to fix. `python3 linux/display_walls.py checkout N`: display
+  `:N`'s checkout (the one whose config names its prefix).
 - `python3 linux/display_walls.py check N PREFIX`: run by the sandbox before each start; a display built fresh that shares an
   install value since doesn't start.
 - `MM_DISPLAY=:N linux/setup_own_display.sh`: one display, everything (4.7).

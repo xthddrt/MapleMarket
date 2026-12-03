@@ -31,9 +31,20 @@ while [ $# -gt 0 ]; do
     esac
 done
 MAIN=${MM_MAIN:-$HOME/MapleMarket}
-# (every display's own checkout ~/MapleMarket-N since 2026-12-03; :5 of before then ran in the main checkout)
-[ -n "$CHECKOUT" ] || { CHECKOUT=$HOME/MapleMarket-$N; [ "$N" = 5 ] && [ ! -e "$CHECKOUT" ] && CHECKOUT=$MAIN; }
+WALLS=$(dirname "$(readlink -f "$0")")/display_walls.py
+# (the display's checkout: the one whose config names its prefix, not one found by its number: on HOME-2 ~/MapleMarket-5 is :9's,
+#  so ":5" would have taken :9's prefix and set-asides (found 2026-12-03, before any harm); every display's own ~/MapleMarket-N since 2026-12-03, and :5 of
+#  before then ran in the main checkout)
+if [ -z "$CHECKOUT" ]; then
+    CHECKOUT=$(python3 "$WALLS" checkout "$N" 2>/dev/null)
+    [ -n "$CHECKOUT" ] || { CHECKOUT=$HOME/MapleMarket-$N; [ "$N" = 5 ] && [ ! -e "$CHECKOUT" ] && CHECKOUT=$MAIN; }
+fi
 CHECKOUT=$(realpath -m "$CHECKOUT")
+owner=$(python3 "$WALLS" whose "$CHECKOUT" 2>/dev/null)
+if [ -n "$owner" ] && [ "$owner" != "$N" ]; then
+    echo "refusing: $CHECKOUT is :$owner's checkout (its config names :$owner's prefix), not :$N's; nothing deleted. :$N's is the one python3 linux/display_walls.py checkout $N prints (--checkout DIR)" >&2
+    exit 1
+fi
 STATE=$HOME/.config/maple-sandbox-$N
 CHROME=$HOME/.config/google-chrome-maple; [ "$N" = 5 ] || CHROME=$CHROME-$N
 PREFIX=
