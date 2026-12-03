@@ -91,7 +91,7 @@ echo "-- the game"
 [ -n "$PREFIX" ] && [ -f "$PREFIX/drive_c/Program Files (x86)/Nexon/Nexon Launcher/bin/nexon_client/nexon_client.exe" ] &&
     ok "the Nexon launcher" || todo "no Nexon launcher in the prefix: linux/new_display.sh $N goes on where it stopped"
 [ -n "$PREFIX" ] && [ -f "$PREFIX/drive_c/Nexon/Library/maplestorycw/appdata/MapleStory.exe" ] && ok "MapleStory installed" ||
-    todo "install MapleStory from the launcher, signed in (part 4, step 4.5)"
+    echo "  note  MapleStory isn't installed yet: the runner's first start downloads it (the launcher's MapleStory tab, Classic World, DOWNLOAD; account_recover_mac.play)"
 
 echo "-- the VPN (mm$N)"
 if [ "$VPN" = 0 ]; then ok "none: vpn_netns false (a buyer)"

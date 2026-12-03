@@ -392,7 +392,7 @@ cat <<EOF
 == :$N built from nothing, walled off. Next (linux/NEW_PC_SETUP.md, part 4, from step 4.4):
    - start it with the launcher:
        cd $CHECKOUT && MM_DISPLAY=:$N systemd-run --user --scope --quiet --unit=mm$N-launcher-\$(date +%H%M%S) linux/own_display.sh linux/nexon-launcher
-   - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages, then MapleStory installed from the launcher
+   - the owner, in its window: Chrome's first-run terms, the Google sign-in ($(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('google_account') or 'its account')" "$CHECKOUT/config.local.json")), Nexon's account pages (MapleStory itself: the runner's first start downloads it)
    - a new account to the FM (new-to-fm/README.md), then the runner through the keeper with MM_DISPLAY=:$N
    - check it: MM_DISPLAY=:$N linux/setup_own_display.sh (in $CHECKOUT)
 EOF

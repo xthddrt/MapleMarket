@@ -17,6 +17,7 @@ saved = {n: getattr(ar, n) for n in ("_launcher_windows", "_windows", "_chrome_s
                                      "_words", "_shot", "_front", "_nudge_if_blank", "_launcher_shows_play",
                                      "_google_words", "GOOGLE_STALL_S")}
 saved["sleep"], saved["LINUX"] = ar.time.sleep, ar.LINUX
+saved_keys = (ar.gio.key_down, ar.gio.key_up)
 
 
 def run(pages):
@@ -43,6 +44,8 @@ def run(pages):
             return []
     ar._words = look
     ar._find_and_click = lambda get, test, what, log, **k: clicks.append(what)
+    ar.gio.key_down = lambda k: clicks.append(f"key {k}")   # (Back: never a real key from a test)
+    ar.gio.key_up = lambda k: None
     try:
         ar.sign_in_with_google(ACCOUNT, lambda m: None)
         return clicks, "returned"
@@ -52,10 +55,18 @@ def run(pages):
 
 checks = []
 try:
-    got = run(["Sign in Email or phone Forgot email? Next"])
-    checks.append(("asked for the address again: the owner's (alerted and waited for by _launch), nothing typed",
-                   got, (["Continue with Google", f"the account {ACCOUNT}"], "owner's turn")))
-    got = run(["Sign in to continue to Nexon account Email or phone Next"])
+    # (asked for the address after the account's click: Back and the account again first, once; owner, 2026-12-03:
+    #  "i pressed back and pressed the account and it got you signed in")
+    got = run(["Sign in Email or phone Forgot email? Next", "Sign in Email or phone Forgot email? Next"])
+    checks.append(("asked for the address again, after Back and the account again too: the owner's (alerted and "
+                   "waited for by _launch), nothing typed", got,
+                   (["Continue with Google", f"the account {ACCOUNT}", "key alt", "key left", f"the account {ACCOUNT}"],
+                    "owner's turn")))
+    got = run(["Sign in Email or phone Forgot email? Next", "Returning to the Launcher."])
+    checks.append(("asked for the address once: Back, the account again, handed back", got,
+                   (["Continue with Google", f"the account {ACCOUNT}", "key alt", "key left", f"the account {ACCOUNT}"],
+                    "returned")))
+    got = run(["Sign in to continue to Nexon account Email or phone Next"] * 2)
     checks.append(("... Google's page whose title names Nexon is not the hand-back: still the owner's", got[1],
                    "owner's turn"))
     got = run(["Welcome Enter your password Next"])
@@ -94,6 +105,7 @@ try:
     finally:
         ar.gio.find_window, ar.LAUNCHER_WAIT_S = real_find, real_wait
 finally:
+    ar.gio.key_down, ar.gio.key_up = saved_keys
     for n, v in saved.items():
         if n == "sleep":
             ar.time.sleep = v

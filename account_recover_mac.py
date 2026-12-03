@@ -287,12 +287,20 @@ def _nudge_if_blank(win, ws, img=None):
         _click(win["x"] + win["w"] // 2, win["y"] + 100)
 
 
-def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0):
+STEADY_S = 1.0   # steady=True: the text at the same place (STEADY_PX) this long before it's clicked
+STEADY_PX = 3
+
+
+def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_words=(), ready=None, min_y=0,
+                    steady=False):
     """Click the first text that test() accepts on the windows get_wins() returns (brought in front); waits up to
     timeout. ready: a phrase that must show first (the page loaded); min_y: text above this is never clicked (as in
-    account_recover: desk1's bookmark matched the account while the page loaded). Raises Stuck (screen saved) if it
-    never shows, or OwnersTurn if a stop word shows."""
-    end, img = time.time() + timeout, None
+    account_recover: desk1's bookmark matched the account while the page loaded). steady: only once the text has stayed
+    at one place STEADY_S (a page still loading moves; owner, 2026-12-03, :6: "click use another account instaed of the
+    email to use and it lead you to enter new email": Google's "Choose an account" read while loading, its account 32 px
+    lower than once loaded, and the click landed in the "Use another account" row under it). Raises Stuck (screen saved)
+    if it never shows, or OwnersTurn if a stop word shows."""
+    end, img, seen = time.time() + timeout, None, None
     while time.time() < end:
         wins = get_wins()
         if not wins:
@@ -315,6 +323,12 @@ def _find_and_click(get_wins, test, what, log, timeout=STEP_TIMEOUT_S, stop_word
             time.sleep(POLL_S)
             continue
         hit = next(((x, y) for w, x, y in ws if y >= min_y and test(w.lower())), None)
+        if hit and steady:   # (where it is now, and since when)
+            if not seen or abs(seen[0][0] - (l + hit[0])) > STEADY_PX or abs(seen[0][1] - (t + hit[1])) > STEADY_PX:
+                seen = ((l + hit[0], t + hit[1]), time.time())
+            if time.time() - seen[1] < STEADY_S:
+                time.sleep(POLL_S)
+                continue
         if hit:
             _shot(img, what.replace(" ", "_").replace("@", "_at_"))
             log(f"  account fix: {what}")
@@ -739,8 +753,8 @@ def sign_in_with_google(account, log):
         raise Stuck("Google's sign-in page didn't open in the browser")
     _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
                     # (not "choose an account": OCR read Chrome's dark page as "hoose an account", 2026-11-10 07:32)
-                    stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP)
-    end = time.time() + 20
+                    stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP, steady=True)
+    end, backed = time.time() + 20, False
     while time.time() < end:   # (anything after the account choice that wants input: the owner's)
         wins = _signin_page()
         if not wins:
@@ -748,6 +762,25 @@ def sign_in_with_google(account, log):
         _front(wins[0])   # (the launcher, raised over Chrome, hid Google's next page: 2026-11-29)
         img, _, _ = _grab(wins[:1])
         joined = " ".join(w for w, _, _ in _words(img)).lower()
+        if "email or phone" in joined and not backed:
+            # (the click may have landed on "Use another account": back to "Choose an account" and the account again,
+            #  once, as the owner did, 2026-12-03 on :6: "i pressed back and pressed the account and it got you signed in")
+            _shot(img, "google_asks_email_back")
+            log("  account fix: Google asks for the address: back, and the account again")
+            backed = True
+            gio.key_down("alt")
+            gio.key_down("left")
+            gio.key_up("left")
+            gio.key_up("alt")
+            time.sleep(1)
+            try:
+                _find_and_click(_chrome_signin, lambda w: is_account(w, account), f"the account {account}", log,
+                                stop_words=STOP_WORDS, ready="hoose an account", min_y=BROWSER_TOP, steady=True,
+                                timeout=15)
+            except Stuck:   # (no "Choose an account" to go back to: Google forgot the account, as before)
+                raise EmailAsked(EMAIL_ASKED)
+            end = time.time() + 20
+            continue
         if "email or phone" in joined:
             # (Google forgot the account after its choice and asked for the address again: the owner's, 2026-11-29)
             _shot(img, "google_asks_email")
@@ -769,13 +802,49 @@ def _whats_new_close(ws):
     return None
 
 
+def _launcher_next(ws, w, h, pick_classic=False):
+    """The launcher's page with no PLAY on it: (what, (x, y)) to click next, as the owner does on a new display, ("wait",
+    None) while the game downloads, or None. ws: its words, (text, x, y) in its picture, w x h.
+      - its games page (a new display's launcher opens there; owner, 2026-12-03: "if you look at the launcher bottom left
+        there is a maplestory button. you have to click that to get to the launcher's play button"): the bar's MapleStory
+      - MapleStory's page, pick_classic: its "Classic World" switch (the game this runner plays), before PLAY or DOWNLOAD
+      - MapleStory's page with DOWNLOAD (the game not installed: a display built from nothing): DOWNLOAD, then in the
+        Download window it opens (C:\\Nexon\\Library\\maplestorycw, the folder linux/setup_own_display.sh checks) Download
+      - its progress ("Downloaded ... / 1.08 GB", "Installed ...", a %): waited for, then PLAY"""
+    joined = _letters(" ".join(t for t, _, _ in ws))
+    if "changefolder" in joined or "diskspacerequired" in joined:   # (the Download window)
+        # (its button "Download", the lowest of its words so: its title is one too, the page's DOWNLOAD behind it isn't)
+        btn = max(((y, x) for t, x, y in ws if t.strip() == "Download"), default=None)
+        return ("the Download window's Download", (btn[1], btn[0])) if btn and "cancel" in joined else None
+    if any(t.strip().endswith("%") and t.strip()[:-1].isdigit() for t, _, _ in ws) or "downloaded" in joined:
+        return "wait", None
+    if pick_classic:
+        pill = next(((x, y) for t, x, y in ws if _letters(t) == "classicworld" and x < w * 0.45 and y < h * 0.5), None)
+        if pill:
+            return "Classic World", pill
+    d = next(((x, y) for t, x, y in ws if t.strip() == "DOWNLOAD"), None)
+    if d:
+        return "DOWNLOAD", d
+    if "pcgames" in joined and "allgames" in joined:   # (the games page and its bar at the bottom)
+        tab = min(((x, y) for t, x, y in ws if _letters(t) == "maplestory" and y > h * 0.85), default=None)
+        if tab:
+            return "the MapleStory tab", tab
+    return None
+
+
+NEXT_GAP_S = 4             # between two of _launcher_next's clicks (each page's time to come up)
+INSTALL_MAX_S = 60 * 60    # the game's first download (about 1.1 GB, through the display's VPN) waited for at most this
+
+
 def play(log):
-    """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window. Google's
-    sign-in page still open meanwhile (no hand-back): looked at every 5 s, in front: the address or a check asked for,
-    OwnersTurn (the owner's: _launch waits for them); open GOOGLE_STALL_S with nothing asked, Stuck (started again)
-    instead of the whole LAUNCHER_WAIT_S (180 s on a game display)."""
+    """PLAY in the launcher (its "What's New" popup closed, before or after); wait for the game's window. No PLAY: the
+    launcher's next page (_launcher_next: the MapleStory tab, Classic World, the game's first download, waited for).
+    Google's sign-in page still open meanwhile (no hand-back): looked at every 5 s, in front: the address or a check
+    asked for, OwnersTurn (the owner's: _launch waits for them); open GOOGLE_STALL_S with nothing asked, Stuck (started
+    again) instead of the whole LAUNCHER_WAIT_S (180 s on a game display)."""
     end, reopened = time.time() + LAUNCHER_WAIT_S, False
     google_since, google_look = None, 0.0
+    navigated, classic, next_at, install_end, said_pct = False, False, 0.0, None, None
     while time.time() < end:
         hwnd = gio.find_window(GAME_TITLE)
         if hwnd:   # (PLAY pressed already, by the owner: the launcher's PLAY only spins while the game runs)
@@ -819,12 +888,34 @@ def play(log):
             _click(l + close[0], t + close[1])
             time.sleep(0.5)
             continue
+        size = getattr(img, "shape", None) or (wins[0].get("h", 0), wins[0].get("w", 0))   # (its picture's h, w)
+        step = _launcher_next(ws, size[1], size[0], pick_classic=navigated and not classic)
         p = next(((x, y) for w, x, y in ws if w.strip().upper() == "PLAY"), None)
-        if p:
+        if p and not (step and step[0] == "Classic World"):
             _shot(img, "play")
             log("  account fix: PLAY")
             _click(l + p[0], t + p[1])
             break
+        if step and step[0] == "wait":   # (the game's first download: as long as it goes on, up to INSTALL_MAX_S)
+            install_end = install_end or time.time() + INSTALL_MAX_S
+            end = max(end, min(install_end, time.time() + GAME_START_S))
+            pct = next((w.strip() for w, _, _ in ws if w.strip().endswith("%") and w.strip()[:-1].isdigit()), None)
+            if pct and pct != said_pct:
+                log(f"  account fix: the launcher is downloading the game ({pct})")
+                said_pct = pct
+            time.sleep(2)
+            continue
+        if step and step[0] == "DOWNLOAD" and not navigated:   # (Classic World picked first)
+            navigated = True
+            continue
+        if step and time.time() >= next_at:
+            _shot(img, _letters(step[0]))
+            log(f"  account fix: {step[0]}")
+            _click(l + step[1][0], t + step[1][1])
+            navigated = navigated or step[0] in ("the MapleStory tab", "DOWNLOAD")
+            classic = classic or step[0] == "Classic World"
+            next_at, end = time.time() + NEXT_GAP_S, max(end, time.time() + LAUNCHER_WAIT_S)
+            continue
         time.sleep(POLL_S)
     else:
         wins = _launcher_windows()
